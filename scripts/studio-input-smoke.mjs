@@ -12,6 +12,57 @@ import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 
 const {chromium, expect} = createRequire(import.meta.url)('@playwright/test');
+
+async function checkPanelLayout(page, panel) {
+  const placement = panel.getByLabel('面板位置');
+  const divider = panel.getByRole('separator', {name:'调整侧栏宽度'});
+  const shell = panel.locator('.shell');
+  const timeline = page.locator('#agent-layers');
+  const viewport = page.viewportSize();
+  const drag = async (locator, dx, dy, cancel = false) => {
+    const box = await locator.boundingBox();
+    const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, {steps:4});
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+  };
+  await expect(timeline).toBeVisible();
+  await expect(placement).toHaveValue('right');
+  const initial = await shell.boundingBox();
+  assert.equal((await timeline.boundingBox()).width, initial.x);
+  await drag(divider, -60, 0);
+  assert.equal((await shell.boundingBox()).width, initial.width + 60);
+  await placement.selectOption('left');
+  await divider.press('ArrowRight');
+  const left = await shell.boundingBox();
+  assert.equal(left.x, 0);
+  assert.equal(left.width, initial.width + 70);
+  assert.equal((await timeline.boundingBox()).x, left.width);
+  await panel.getByLabel('收起面板').click();
+  assert.equal((await timeline.boundingBox()).width, viewport.width);
+  await panel.locator('.toggle').click();
+  assert.deepEqual(await shell.boundingBox(), left);
+  await page.setViewportSize({width:900,height:550});
+  await expect(placement).toHaveValue('float');
+  assert.equal((await timeline.boundingBox()).width, 900);
+  await page.setViewportSize(viewport);
+  await expect(placement).toHaveValue('left');
+  const title = panel.locator('.identity');
+  await drag(title, 160, 50, true);
+  assert.deepEqual(await shell.boundingBox(), left);
+  await drag(title, 160, 50);
+  await expect(placement).toHaveValue('float');
+  await drag(title, 50, 20);
+  const floating = await shell.boundingBox();
+  assert.equal(floating.x, 210);
+  assert.equal(floating.y, 70);
+  await placement.selectOption('right');
+  await placement.selectOption('float');
+  assert.deepEqual(await shell.boundingBox(), floating);
+}
+
 const cwd = path.resolve(process.argv[2]);
 const cli = fileURLToPath(new URL('../bin.mjs', import.meta.url));
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-input-'));
@@ -74,6 +125,7 @@ try {
   await page.keyboard.type(' abc');
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('下一行');
+  await checkPanelLayout(page, panel);
   await page.waitForTimeout(1100);
   assert.equal(checks, 0);
   await expect(chat).toHaveValue('输入测试 abc\n下一行');
@@ -104,8 +156,14 @@ try {
   await expect(panel.locator('.shell > .error')).toHaveText('模拟发送失败');
   await expect(chat).toHaveValue('输入测试 abc\n下一行');
   assert.equal(submissions, 1);
+  const floating = await panel.locator('.shell').boundingBox();
+  await page.reload();
+  await panel.locator('.toggle').click();
+  assert.deepEqual(await panel.locator('.shell').boundingBox(), floating);
+  await panel.getByLabel('面板位置').selectOption('reset');
+  await expect(panel.getByLabel('面板位置')).toHaveValue('right');
   assert.deepEqual(errors, []);
-  console.log('PASS Studio chat and refinement input, Pi detection, focus and draft preservation');
+  console.log('PASS Studio panel layout, chat and refinement input, Pi detection, focus and draft preservation');
 } finally {
   clearTimeout(timer);
   await browser?.close();

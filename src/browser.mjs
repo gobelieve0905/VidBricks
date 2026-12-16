@@ -1,6 +1,7 @@
 import {createStudioAdapter} from './selection.mjs';
 import {positionId} from './position.mjs';
 import {styles} from './styles.mjs';
+import {setupPanelLayout} from './panel-layout.mjs';
 import {createRefinement} from './refine.mjs';
 import {turnModel, sessionModel, formatModel} from './models.mjs';
 
@@ -64,9 +65,12 @@ export function mount(endpoint) {
     const host = node('aside');
     host.id = 'remotion-agent-panel';
     const shadow = host.attachShadow({mode: 'open'});
-    const toggle = button('精修', () => {
+    const toggle = button('精修与对话', () => {
+      const focusPanel = shadow.activeElement === toggle;
       shell.hidden = !shell.hidden;
       toggle.setAttribute('aria-expanded', String(!shell.hidden));
+      updateLayout();
+      if (!shell.hidden && focusPanel) placement.focus({preventScroll: true});
       if (!shell.hidden) { if (screen === 'refine') refine.open(); void refresh(); }
     }, 'toggle');
     toggle.setAttribute('aria-expanded', 'false');
@@ -87,7 +91,8 @@ export function mount(endpoint) {
       control.setAttribute('aria-label', name);
     }
     const headerActions = node('div', '', 'row');
-    headerActions.append(reload, collapse);
+    const placement = node('select', '', 'placement');
+    headerActions.append(reload, placement, collapse);
     head.append(headings, headerActions);
     const navigation = node('nav');
     const status = node('div', '', 'error');
@@ -154,6 +159,7 @@ export function mount(endpoint) {
     shell.append(head, navigation, actionProgress, status, sessionBar, content, refinePanel, composer);
     shadow.append(node('style', styles), shell, toggle);
     document.body.append(host);
+    const updateLayout = setupPanelLayout({host, shell, head, headings, picker: placement, toggle});
 
     let data;
     let loadedHistoryProject;
