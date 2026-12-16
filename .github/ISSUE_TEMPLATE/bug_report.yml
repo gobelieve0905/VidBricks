@@ -1,33 +1,42 @@
-name: Bug report
-description: Report a reproducible Studio Agent problem
-title: "[Bug]: "
+name: Bug · 报告问题
+description: 反馈使用 Studio Agent 时遇到的错误或异常
+title: "bug: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: Do not include credentials, private video projects, local tokens, or unredacted paths.
-  - type: input
-    id: version
+      value: 反馈内容会公开显示。请勿上传私人项目，粘贴报错或截图前请遮挡账号、密钥、本地路径和私人素材。
+  - type: textarea
+    id: bug
     attributes:
-      label: App version and platform
-      placeholder: 0.3.5, macOS arm64 / Windows x64
+      label: 问题描述
+      description: 你在做什么操作时遇到了什么问题？如果有报错，请附上报错内容。
+      placeholder: 例如，点击「导出」后进度一直停在 0%，没有生成视频文件。
     validations:
       required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 电脑环境
+      description: 请填写操作系统及版本。如果方便，也请提供芯片或处理器型号、Studio Agent 版本。
+      placeholder: 例如，Windows 11，Intel i7-12700，Studio Agent 0.4.0
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 问题截图（选填）
+      description: 建议在这里粘贴或拖入能看清异常的截图。
+    validations:
+      required: false
   - type: textarea
     id: steps
     attributes:
-      label: Steps to reproduce
-      description: List the smallest repeatable sequence.
+      label: 复现步骤（选填）
+      description: 如果能再次触发问题，请按顺序列出操作步骤。
+      placeholder: |
+        1. 打开一个已有工程
+        2. 选择 MP4 格式
+        3. 点击「导出」
     validations:
-      required: true
-  - type: textarea
-    id: expected
-    attributes:
-      label: Expected and actual behavior
-    validations:
-      required: true
-  - type: textarea
-    id: logs
-    attributes:
-      label: Redacted logs or screenshots
-      description: Remove project names, home-directory paths, account details, tokens, and media.
+      required: false

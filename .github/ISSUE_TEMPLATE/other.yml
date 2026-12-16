@@ -1,0 +1,11 @@
+name: Other · 其他反馈
+description: 咨询使用方法、指出文档问题或提供其他反馈
+title: "other: "
+body:
+  - type: textarea
+    id: details
+    attributes:
+      label: 描述
+      description: 请说明你想咨询或反馈的内容。
+    validations:
+      required: true

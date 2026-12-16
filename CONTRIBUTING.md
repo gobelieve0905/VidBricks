@@ -4,8 +4,9 @@ Thanks for helping improve Remotion Studio Agent. Please open an issue first for
 
 ## Before opening an issue or pull request
 
-- Use the latest release and include the app version, OS and CPU architecture.
-- Describe a small reproduction and expected behavior.
+- **Bug** reports require a description of the problem and your computer environment. Include your OS and version. Screenshots and steps to reproduce are helpful but optional.
+- **Feature** requests only require a description of the change you want.
+- **Other** issues only require a description of your question or feedback.
 - Redact private project names, personal paths, account data, tokens and media. Never attach a real user's refinement file or credentials.
 - Keep changes to the public source, protocols, fixtures and reproducible build scripts. Local `qa/`, `releases/`, app bundles, project folders and generated media are intentionally ignored.
 

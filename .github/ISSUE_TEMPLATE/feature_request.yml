@@ -1,32 +1,13 @@
-name: Feature request
-description: Suggest a user-facing improvement
-title: "[Feature]: "
+name: Feature · 功能需求
+description: 提出新功能或改进现有功能的建议
+title: "feature: "
 labels: ["enhancement"]
 body:
   - type: textarea
-    id: problem
+    id: feature
     attributes:
-      label: User problem
-      description: What task is difficult today?
-    validations:
-      required: true
-  - type: textarea
-    id: proposal
-    attributes:
-      label: Proposed behavior
-      description: Describe the workflow and how you would know it worked.
-    validations:
-      required: true
-  - type: dropdown
-    id: area
-    attributes:
-      label: Area
-      options:
-        - Desktop editor
-        - Layers and timeline
-        - AI integrations
-        - Video projects and export
-        - Packaging or platform support
-        - Documentation
+      label: 需求描述
+      description: 你希望新增或改进什么功能？它能帮你解决什么问题？
+      placeholder: 例如，希望能一次导出多个工程，方便批量制作视频。
     validations:
       required: true

@@ -160,8 +160,9 @@ Windows CI 会检查工程库布局、工程操作、浏览器输入、安装包
 ## 贡献与支持
 
 - [参与贡献](CONTRIBUTING.md)
-- [报告可复现的问题](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=bug_report.yml)
+- [报告 Bug](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=bug_report.yml)
 - [提出功能建议](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=feature_request.yml)
+- [提交其他反馈](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=other.yml)
 - [私下报告安全问题](https://github.com/gobelieve0905/remotion-studio-agent/security/advisories/new)
 
 ## 隐私
