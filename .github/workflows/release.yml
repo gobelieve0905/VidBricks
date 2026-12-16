@@ -26,17 +26,18 @@ jobs:
           hdiutil verify releases/*.dmg
           target="$RUNNER_TEMP/解压 测试"
           ditto -x -k releases/*mac-arm64.zip "$target"
-          codesign --verify --strict "$target/Remotion Studio Agent.app"
+          codesign --verify --deep --strict "$target/Remotion Studio Agent.app"
+          codesign -dv "$target/Remotion Studio Agent.app" 2>&1 | grep -q 'Signature=adhoc'
           node macos/smoke.mjs "$target/Remotion Studio Agent.app"
           node scripts/package-skill.mjs
           unzip -tq releases/*skill*.zip
-      - name: 构建 Windows 便携包并验收解压版
+      - name: 构建 Windows 安装包与便携包并验收解压版
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           ./windows/build.ps1
           $target = Join-Path $env:RUNNER_TEMP '解压 测试'
-          $zip = (Get-Item releases/Studio-*-win-x64.zip).FullName
+          $zip = (Get-Item releases/Studio-*-win-x64-Portable.zip).FullName
           [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $target)
           node macos/smoke.mjs $target
       - uses: actions/upload-artifact@v4
@@ -48,6 +49,7 @@ jobs:
             releases/*.dmg
             releases/*.zip
             releases/*.tgz
+            releases/*.exe
             releases/*.md
   publish:
     if: startsWith(github.ref, 'refs/tags/')
@@ -74,8 +76,8 @@ jobs:
           notes="docs/releases/$TAG.md"
           title=$(head -1 "$notes" | sed 's/^# //')
           tail -n +2 "$notes" > notes.md
-          mv windows-assets/*win-x64.zip release-assets/
-          test "$(ls -1 release-assets | wc -l)" -eq 6
+          cp windows-assets/* release-assets/
+          test "$(ls -1 release-assets | wc -l)" -eq 7
           (cd release-assets && sha256sum * > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
           gh release create "$TAG" --verify-tag --draft --title "$title" --notes-file notes.md
           gh release upload "$TAG" release-assets/*

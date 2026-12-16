@@ -55,8 +55,60 @@ private final class Worker {
     func stop() { try? input.fileHandleForWriting.close() }
 }
 
+private final class UpdateManager: ObservableObject {
+    @Published var status = ""
+    @Published var automatic: Bool {
+        didSet { UserDefaults.standard.set(automatic, forKey:"automaticUpdates") }
+    }
+    private var timer: Timer?
+    init() {
+        automatic = UserDefaults.standard.bool(forKey:"automaticUpdates")
+        timer = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
+            guard let self, self.automatic else { return }
+            self.check(automatic: true)
+        }
+        if automatic { DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self] in self?.check(automatic:true) } }
+    }
+    func check(automatic: Bool = false) {
+        guard let url=URL(string:"https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest") else{return}
+        status="正在检查更新…"
+        var request=URLRequest(url:url);request.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
+        URLSession.shared.dataTask(with:request){[weak self] data,_,error in
+            guard let self else{return}
+            guard let data, let object=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
+                  let tag=object["tag_name"] as? String,
+                  let assets=object["assets"] as? [[String:Any]],
+                  let asset=assets.first(where:{($0["name"] as? String)?.hasSuffix("mac-arm64.dmg")==true}),
+                  let expected=(asset["digest"] as? String)?.replacingOccurrences(of:"sha256:",with:""),
+                  let raw=asset["browser_download_url"] as? String,let download=URL(string:raw) else {
+                DispatchQueue.main.async { self.status="检查更新失败：\(error?.localizedDescription ?? "GitHub Release 信息无效")" };return
+            }
+            let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+            let latest=tag.trimmingCharacters(in:CharacterSet(charactersIn:"v"))
+            if latest.compare(current,options:.numeric) != .orderedDescending {
+                DispatchQueue.main.async { self.status="当前已是最新版 v\(current)" };return
+            }
+            guard automatic else { DispatchQueue.main.async { self.status="发现新版本 \(tag)。启用自动更新后会下载安装。" };return }
+            DispatchQueue.main.async { self.status="正在下载 \(tag)…" }
+            URLSession.shared.downloadTask(with:download){file,_,downloadError in
+                guard let file,downloadError==nil else {DispatchQueue.main.async{self.status="更新下载失败：\(downloadError?.localizedDescription ?? "未知错误")"};return}
+                do {
+                    let target=FileManager.default.temporaryDirectory.appendingPathComponent("Remotion-Studio-Agent-update.dmg")
+                    try? FileManager.default.removeItem(at:target);try FileManager.default.moveItem(at:file,to:target)
+                    let helper=resources.appendingPathComponent("update-macos.sh")
+                    let process=Process();process.executableURL=URL(fileURLWithPath:"/bin/bash")
+                    process.arguments=[helper.path,target.path,Bundle.main.bundleURL.path,expected]
+                    try process.run()
+                    DispatchQueue.main.async { self.status="已下载更新，正在替换应用…";NSApp.terminate(nil) }
+                } catch { DispatchQueue.main.async { self.status="无法启动更新程序：\(error.localizedDescription)" } }
+            }.resume()
+        }.resume()
+    }
+}
+
 private final class Library: ObservableObject {
     static let shared = Library()
+    let updates = UpdateManager()
     @Published var recent = [String]()
     @Published var running = Set<String>()
     @Published var busy: String?
@@ -194,6 +246,7 @@ private final class Library: ObservableObject {
 
 private struct Home: View {
     @ObservedObject var library = Library.shared
+    @ObservedObject var updates = Library.shared.updates
     @State private var targeted=false
     @State private var plugins=false
     var body: some View {
@@ -239,7 +292,10 @@ private struct Home: View {
                 if library.busy != nil {ProgressView().controlSize(.small)}
                 else {Image(systemName:library.failed ? "exclamationmark.triangle.fill":"info.circle").foregroundStyle(library.failed ? Color.orange:accent)}
                 Text(library.status).font(.callout).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
-                Spacer();if library.busy != nil {Button("取消"){library.cancel()}}
+                Spacer()
+                Toggle("自动更新",isOn:$updates.automatic).toggleStyle(.switch).labelsHidden().help("自动检查并安装 GitHub 最新正式版")
+                Button("检查更新"){updates.check()}
+                if library.busy != nil {Button("取消"){library.cancel()}}
             }.padding(.horizontal,24).padding(.vertical,16)
         }.frame(minWidth:710,idealWidth:780,minHeight:390,idealHeight:480)
         .overlay(RoundedRectangle(cornerRadius:10).stroke(targeted ? accent : Color.clear,lineWidth:3).allowsHitTesting(false))
@@ -276,6 +332,16 @@ private struct Home: View {
                 }.disabled(library.managing)
                 if !library.clientStatus.isEmpty {Text(library.clientStatus).font(.callout).textSelection(.enabled)}
                 Text("ChatGPT 需支持本地插件的桌面端 Codex 工作区。添加后重启客户端，在插件目录中安装。普通云端对话无法直接连接本机。 ").font(.caption).foregroundStyle(.secondary)
+                Divider()
+                Text("应用更新").font(.headline)
+                Toggle("自动检查并安装 GitHub 最新稳定版",isOn:$updates.automatic)
+                HStack {
+                    Button("检查更新"){updates.check()}
+                    Button("下载并安装"){updates.check(automatic:true)}
+                    Text(updates.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+                Text("自动更新会下载最新版并替换此应用。工程文件和本地设置会保留。首次安装的 macOS 安全提示取决于 Apple 开发者签名与公证。")
+                    .font(.caption).foregroundStyle(.secondary)
                 Divider()
                 HStack{
                     Button("复制应用 MCP 配置"){

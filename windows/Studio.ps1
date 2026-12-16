@@ -15,31 +15,72 @@ if ($InspectProject) {
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $script:workers = @{}
+$script:settingsPath = Join-Path $env:APPDATA 'Remotion Studio Agent\settings.json'
+$script:settings = @{autoUpdate=$false;recent=@()}
+if(Test-Path $script:settingsPath){try{$saved=Get-Content $script:settingsPath -Raw -Encoding UTF8|ConvertFrom-Json;$script:settings.autoUpdate=[bool]$saved.autoUpdate;$script:settings.recent=@($saved.recent)}catch{}}
+function Save-Settings {
+  $parent=Split-Path $script:settingsPath -Parent
+  New-Item -ItemType Directory -Force $parent|Out-Null
+  $script:settings|ConvertTo-Json -Depth 5|Set-Content $script:settingsPath -Encoding UTF8
+}
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Remotion Studio Agent'
 $form.Icon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'Studio.ico'))
-$form.ClientSize = New-Object Drawing.Size(670,510)
+$form.ClientSize = New-Object Drawing.Size(760,570)
+$form.MinimumSize = New-Object Drawing.Size(700,520)
 $form.AllowDrop = $true
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object Drawing.Font('Microsoft YaHei UI',10)
 $panel = New-Object Windows.Forms.FlowLayoutPanel
 $panel.Dock = 'Fill'
 $panel.AutoScroll = $true
-$panel.Padding = New-Object Windows.Forms.Padding(18)
+$panel.WrapContents = $false
+$panel.FlowDirection = 'TopDown'
+$panel.Padding = New-Object Windows.Forms.Padding(22)
 $form.Controls.Add($panel)
 function Label($text,$height){
   $l = New-Object Windows.Forms.Label
   $l.Text = $text
-  $l.Size = New-Object Drawing.Size(615,$height)
+  $l.Size = New-Object Drawing.Size(680,$height)
   $panel.Controls.Add($l)
   return $l
 }
 function Button($text,$action){
   $b = New-Object Windows.Forms.Button
   $b.Text = $text
-  $b.Size = New-Object Drawing.Size(146,36)
+  $b.Size = New-Object Drawing.Size(160,38)
+  $b.Margin = New-Object Windows.Forms.Padding(4,4,8,4)
   $b.Add_Click($action)
   $panel.Controls.Add($b)
+}
+function Heading($text){
+  $l=Label $text 30
+  $l.Font=New-Object Drawing.Font('Microsoft YaHei UI',11,[Drawing.FontStyle]::Bold)
+}
+function Save-Recent($dir){
+  $script:settings.recent=@($dir)+@($script:settings.recent|Where-Object{$_ -ne $dir}|Select-Object -First 11)
+  Save-Settings
+}
+function Check-Update([bool]$automatic=$false){
+  try {
+    $release=Invoke-RestMethod -Uri 'https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest' -Headers @{Accept='application/vnd.github+json';'User-Agent'='Remotion-Studio-Agent'} -TimeoutSec 12
+    $current=(Get-Content (Join-Path $PSScriptRoot 'agent\package.json') -Raw -Encoding UTF8|ConvertFrom-Json).version
+    if([version]($release.tag_name.TrimStart('v')) -le [version]$current){$status.Text="当前已是最新版 v$current。";return}
+    $asset=$release.assets|Where-Object{$_.name -match 'win-x64-Setup\.exe$'}|Select-Object -First 1
+    if(!$asset){throw '最新版 Release 中没有 Windows 安装程序。'}
+    if($workers.Count -gt 0){$status.Text='请先停止正在运行的工程，再安装更新。';return}
+    if(!$automatic -and [Windows.Forms.MessageBox]::Show("发现版本 $($release.tag_name)，现在下载并安装？",'发现更新','YesNo') -ne 'Yes') {return}
+    $status.Text="正在下载 $($release.tag_name)…"
+    $download=Join-Path $env:TEMP $asset.name
+    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $download -TimeoutSec 300
+    if($asset.digest -and $asset.digest -match '^sha256:(.+)$'){
+      $actual=(Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant()
+      if($actual -ne $Matches[1].ToLowerInvariant()){Remove-Item $download -Force;throw '安装包 SHA-256 校验失败。'}
+    }else{Remove-Item $download -Force;throw 'Release 没有提供安装包 SHA-256。'}
+    $process=Start-Process -FilePath $download -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru
+    $status.Text='更新安装程序已启动，应用将关闭以完成覆盖安装。'
+    $form.BeginInvoke([Action]{$form.Close()})|Out-Null
+  } catch {$status.Text="检查更新失败：$($_.Exception.Message)"}
 }
 function Folder {
   $p = New-Object Windows.Forms.FolderBrowserDialog
@@ -63,7 +104,7 @@ function Open-Project($dir,$mode){
     $p = New-Object Diagnostics.Process
     $p.StartInfo.FileName = $node
     # Double trailing backslashes before the closing quote (including drive roots).
-    $quotedDir = $dir -replace '(\\+)$', '$1$1'
+    $quotedDir = $dir -replace '(\+)$', '$1$1'
     $p.StartInfo.Arguments = '"'+$workspace+'" '+$mode+' "'+$quotedDir+'"'
     $p.StartInfo.UseShellExecute = $false
     $p.StartInfo.RedirectStandardInput = $true
@@ -72,6 +113,7 @@ function Open-Project($dir,$mode){
     $p.StartInfo.CreateNoWindow = $true
     [void]$p.Start()
     $workers[$dir] = @{process=$p;line=$p.StandardOutput.ReadLineAsync()}
+    Save-Recent $dir
     $status.Text = '正在准备工程…'
   } catch {$status.Text = $_.Exception.Message}
 }
@@ -80,15 +122,35 @@ function Plugin($action){
   if($msg.error){$status.Text=$msg.error;return}
   $status.Text = "$($msg.source) $($msg.version) · 在 Pi 终端输入 /login、/model，完成后刷新。"
 }
-$intro = Label '拖入工程文件夹、package.json 或 remotion-agent-project.json' 44
-Button '打开工程' {Open-Project (Folder) 'open'}
+$intro = Label 'Remotion Studio Agent' 38
+$intro.Font=New-Object Drawing.Font('Microsoft YaHei UI',20,[Drawing.FontStyle]::Bold)
+[void](Label '新建、打开并精修视频工程。无需安装或登录任何 AI 客户端。' 34)
 Button '新建工程' {
   $save = New-Object Windows.Forms.SaveFileDialog
   $save.FileName = '我的视频工程'
   if($save.ShowDialog() -eq 'OK'){Open-Project $save.FileName 'new'}
 }
-[void](Label '可选 AI 与工具（不影响手动编辑）' 28)
-Button 'Pi 终端' {Start-Process (Join-Path $PSScriptRoot 'studio-agent.cmd') -ArgumentList 'setup'}
+Button '打开工程' {Open-Project (Folder) 'open'}
+Heading '最近使用'
+$recentPanel=New-Object Windows.Forms.FlowLayoutPanel
+$recentPanel.Size=New-Object Drawing.Size(680,190);$recentPanel.AutoScroll=$true;$recentPanel.FlowDirection='TopDown';$recentPanel.WrapContents=$false
+$panel.Controls.Add($recentPanel)
+foreach($dir in @($script:settings.recent)){
+  if(!(Test-Path -LiteralPath $dir)){continue}
+  $b=New-Object Windows.Forms.Button;$b.Text=(Split-Path $dir -Leaf)+"`n$dir";$b.TextAlign='MiddleLeft';$b.Size=New-Object Drawing.Size(650,48)
+  $b.Add_Click({$selected=$this.Tag;Open-Project $selected 'open'}.GetNewClosure())
+  $b.Tag=$dir;$recentPanel.Controls.Add($b)
+}
+Heading '更新'
+$autoUpdate=New-Object Windows.Forms.CheckBox;$autoUpdate.Text='自动检查并安装 GitHub 上的稳定版更新';$autoUpdate.AutoSize=$true;$autoUpdate.Checked=!!$script:settings.autoUpdate
+$autoUpdate.Add_CheckedChanged({$script:settings.autoUpdate=$autoUpdate.Checked;Save-Settings})
+$panel.Controls.Add($autoUpdate)
+Button '检查更新' {Check-Update $false}
+$updateTimer=New-Object Windows.Forms.Timer;$updateTimer.Interval=86400000;$updateTimer.Add_Tick({if($autoUpdate.Checked){Check-Update $true}});$updateTimer.Start()
+if($autoUpdate.Checked){$form.Add_Shown({Check-Update $true})}
+Heading 'AI 与工具（可选）'
+[void](Label '手动新建、编辑、保存和导出无需 Pi、Codex、Claude 或模型账号。' 30)
+Button '打开 Pi 终端' {Start-Process (Join-Path $PSScriptRoot 'studio-agent.cmd') -ArgumentList 'setup'}
 Button '接入教程' {Start-Process notepad.exe -ArgumentList ('"'+$PSScriptRoot+'\agent\CHATGPT.md"')}
 Button '检测 Pi' {Plugin 'status'}
 Button '安装 Pi' {Plugin 'install'}
@@ -132,6 +194,7 @@ $timer.Add_Tick({
  }
 })
 $form.Add_FormClosing({param($sender,$e)
+ $timer.Stop();$updateTimer.Stop()
  if($workers.Count -and [Windows.Forms.MessageBox]::Show('已保存所有草稿并停止 Studio？','退出','OKCancel') -ne 'OK'){$e.Cancel=$true;return}
  foreach($w in $workers.Values){$w.process.StandardInput.Close()}
 })
