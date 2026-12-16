@@ -303,6 +303,8 @@ private struct Home: View {
                 else {Image(systemName:library.failed ? "exclamationmark.triangle.fill":"info.circle").foregroundStyle(library.failed ? Color.orange:accent)}
                 Text(library.status).font(.callout).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 Spacer()
+                if !updates.status.isEmpty { Text(updates.status).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                if updates.status.contains("发现新版本") { Button("立即下载并安装"){updates.check(automatic:true)} }
                 Toggle("自动更新",isOn:$updates.automatic).toggleStyle(.switch).labelsHidden().help("自动检查并安装 GitHub 最新正式版")
                 Button("检查更新"){updates.check()}
                 if library.busy != nil {Button("取消"){library.cancel()}}
