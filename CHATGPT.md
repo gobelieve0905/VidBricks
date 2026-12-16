@@ -1,5 +1,9 @@
 # 在 ChatGPT 和 Studio 内使用
 
+## 0.3.4 全 AI 客户端精细化编辑
+
+内置 Pi 精修、应用级 MCP、CLI、Pi 扩展和 ChatGPT/Codex/Claude 本地插件共用 `applyRefineOperations` 校验及图层协议。先调用 `studio_guide` 读取精确的操作范围和关键帧示例。图层快照包含采样姿态、源帧、完整关键帧、裁剪、父子层级、层序、属性约束和共享 family。单实例属性用 layer patch；明确要求全 family 修改才用 component 操作。所有外部更改仍经 preview、revision 校验并进入 Studio 可撤销草稿。
+
 ## 0.3.2 从 AI 客户端安装 Studio 插件
 
 打开 Studio「插件与工具」。这些插件在本机启动应用内置的 stdio 连接，配置不含工程路径，无需 Pi 或中转服务器。外部客户端可读取当前在线编辑窗口的图层、名称和内容，并写入草稿。模型处理工具结果仍遵循该客户端设置。

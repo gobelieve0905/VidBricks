@@ -1,6 +1,7 @@
 import {Type} from 'typebox';
 import {studioRequest} from './app-plugin.mjs';
 export default function setup(pi){
+  pi.registerTool({name:'studio_guide',label:'Studio · editing guide',parameters:Type.Object({}),description:'Read shared fine-edit operations, constraints, keyframe and hierarchy rules, with examples.',execute:async()=>({content:[{type:'text',text:await import('node:fs/promises').then(fs=>fs.readFile(new URL('../STUDIO-EDITING-V1.md',import.meta.url),'utf8'))}],details:{}})});
   const selector={project:Type.String(),windowId:Type.Optional(Type.String()),composition:Type.Optional(Type.String()),frame:Type.Optional(Type.Integer())};
   for(const method of ['projects','layers','preview','apply']){
     const fields=method==='projects'?{}:method==='layers'?selector:{...selector,revision:Type.String(),action:Type.Optional(Type.String()),ids:Type.Optional(Type.Array(Type.String())),target:Type.Optional(Type.String()),inheritTime:Type.Optional(Type.Boolean()),operations:Type.Optional(Type.Array(Type.Object({op:Type.String(),id:Type.String(),value:Type.Unknown()})))};

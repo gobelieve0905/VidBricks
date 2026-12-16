@@ -39,7 +39,8 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
 }
 
 export async function serveAppMcp(){
-  const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'Call studio_projects, then studio_layers for the explicitly requested project. Preview before applying. Save in Studio.'});
+  const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'Call studio_guide for the shared precision-edit contract. Call studio_projects, then studio_layers for the explicitly requested project. Preview before applying. Save in Studio.'});
+  server.registerTool('studio_guide',{description:'Read exact editing operations, keyframe rules, shared component semantics, hierarchy behavior, and the preview/apply workflow.',inputSchema:{},annotations:readable},async()=>result(fs.readFileSync(path.join(packageRoot,'STUDIO-EDITING-V1.md'),'utf8')));
   const scope={project:z.string(),windowId:z.string().optional(),composition:z.string().optional(),frame:z.number().int().optional()};
   const change={...scope,revision:z.string(),action:z.enum(['up','down','front','back','inside','out','above','below','group','delete']).optional(),ids:z.array(z.string()).optional(),target:z.string().optional(),inheritTime:z.boolean().optional(),operations:z.array(z.object({op:z.string(),id:z.string(),value:z.unknown()})).optional()};
   for(const [method,inputSchema,description] of [['projects',{},'List open projects and editing windows'],['layers',{...scope,query:z.string().max(200).optional(),selectedOnly:z.boolean().optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(100).optional()},'Read live draft and selection. Filter by name/id, selectedOnly or page via offset and limit.'],['preview',change,'Review changes without modifying the draft'],['apply',change,'Apply confirmed changes as one undoable edit; save in Studio']]){

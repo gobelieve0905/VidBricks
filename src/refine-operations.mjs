@@ -1,6 +1,6 @@
 import {contentValue, record, setContentValue, validateContentOverrides} from './content.mjs';
 import {positionOffset} from './position.mjs';
-import {changePose,duplicateLayers,editLayers,layerGraph,layerFrame,layerData,sampleLayer,validateLayers} from './layers.mjs';
+import {changePose,duplicateLayers,editLayers,groupLayers,arrangeLayers,layerData,layerGraph,layerFrame,sampleLayer,validateLayers} from './layers.mjs';
 import {eventFrame} from './timing.mjs';
 import {resolveTransforms, scaleMin, scaleMax, scalePercent} from './transform.mjs';
 
@@ -27,12 +27,33 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
   for (const operation of operations) {
     const {op, id, value} = operation ?? {};
     if (!record(operation) || typeof op !== 'string' || typeof id !== 'string' || Object.keys(operation).some(key => !['op','id','value'].includes(key))) throw Error('AI 操作格式无效');
-    const key = `${op === 'move' ? 'position' : op}/${id}`;
+    const keyId=op==='arrange'&&Array.isArray(value?.ids)?[...value.ids].sort().join(','):id;
+    const key = `${op === 'move' ? 'position' : op}/${keyId}`;
     if (seen.has(key)) throw Error(`AI 提议重复编辑同一属性：${id}`);
     seen.add(key);
     const object = scene?layerGraph(scene,values).nodes.get(id):byId.get(id);
     let before, after, label;
-    if (op === 'frame') {
+    if (scene && op==='arrange') {
+      const allowed=['up','down','front','back','above','below','inside','out','group','delete'];
+      if(!record(value)||Object.keys(value).some(k=>!['action','ids','target','inheritTime'].includes(k))||!allowed.includes(value.action))throw Error('图层排列指令无效');
+      const ids=value.ids??[id];
+      if(!Array.isArray(ids)||!ids.length||!ids.every(x=>typeof x==='string')||!ids.includes(id))throw Error('图层排列目标无效');
+      const graph=layerGraph(scene,values);
+      if(ids.some(x=>!graph.nodes.has(x)||graph.nodes.get(x).removed||graph.nodes.get(x).disabled))throw Error('排列图层不存在、已锁定或已删除');
+      const beforeState=ids.map(x=>({id:x,parentId:graph.nodes.get(x).parentId,order:graph.nodes.get(x).order}));
+      if(value.action==='delete')values=editLayers(scene,values,Object.fromEntries(graph.roots(ids).map(n=>[n.id,{deleted:true}])));
+      else if(value.action==='group')values=groupLayers(scene,values,ids).values;
+      else values=arrangeLayers(scene,values,ids,value.action,value.target,{frame,inheritTime:value.inheritTime===true});
+      layerGraph(scene,values);before=JSON.stringify(beforeState);after=JSON.stringify({action:value.action,ids,target:value.target});label=`图层排列 · ${value.action}`;
+    } else if (scene && op==='component') {
+      if(!record(value)||Object.keys(value).length===0)throw Error('组件属性补丁无效');
+      const graph=layerGraph(scene,values),members=graph.all.filter(n=>n.family===id&&!n.disabled&&!n.removed);
+      if(!members.length)throw Error(`找不到可编辑的共享组件 ${id}`);
+      const data=layerData(scene,values),components={...data.components,[id]:{...data.components[id],...value}};
+      const next=editLayers(scene,values,{},components);layerGraph(scene,next);
+      before=JSON.stringify(data.components[id]??{});after=JSON.stringify(components[id]);
+      label=`${id} · 共享组件属性`;values=next;
+    } else if (op === 'frame') {
       const event = eventById.get(id) ?? (scene&&object.link?eventById.get(object.link):undefined);
       if (!event || !bounded(value, event.min, event.max)) throw Error(`事件或帧数无效：${id}`);
       before = eventFrame(values, event, event.legacyKey ? values.landings[event.legacyKey] : undefined);
@@ -47,7 +68,7 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         const result=duplicateLayers(scene,values,[id],{full:value==='full',detached:value==='detached'});
         label=`${object.name} · 复制`;before=id;after=result.ids[0];values=result.values;
       } else if(scene&&op==='layer'){
-        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','props','keys'].includes(k)))throw Error('图层属性无效');
+        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','props','keys','order'].includes(k)))throw Error('图层属性无效');
         const old=layerData(scene,values).edits[id]??{};
         const patch=value.props?{...value,props:{...old.props,...value.props}}:value;
         values=editLayers(scene,values,{[id]:patch});validateLayers(values.layers);

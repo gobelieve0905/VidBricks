@@ -20,7 +20,7 @@ Mac（Apple 芯片）用户解压桌面版后，双击「Remotion Studio Agent�
 需要 Node.js 22.19 或更高版本、npm 和一个可用的 Pi 模型账号或 API Key。首次安装依赖需要 npm 仓库可访问。运行 `setup` 后，按供应商要求登录，并用 `/model` 选择模型。已有 Pi 配置可直接使用，CC Switch 也是可选的配置入口。
 
 ```sh
-npm install -g /path/to/remotion-studio-agent-0.3.2.tgz
+npm install -g /path/to/remotion-studio-agent-0.3.4.tgz
 remotion-studio-agent setup
 remotion-studio-agent generate ./my-video --prompt "做一条 5 秒的咖啡店开业动态海报，背景、吧台、咖啡杯和文字分层。"
 cd my-video
@@ -39,7 +39,7 @@ npm run render
 
 - `remotion-studio-agent setup` 可在 Pi 中加载随包的[制作 Skill](skills/remotion-studio-refinement/SKILL.md)。如要在已独立安装的 Pi 会话中使用，可通过 `pi install` 指向全局 npm 安装目录中的 `remotion-studio-agent` 包。用 `npm root -g` 查该目录。随后可用 `/skill:remotion-studio-refinement` 显式加载。
 - `remotion-studio-agent init ./my-video` 可从起步样板新建工程，之后执行 `npm install`。生成命令与样板都会将插件发行包随项目放入 `vendor/`。
-- 已有 Remotion 工程可执行 `npm install -D /path/to/remotion-studio-agent-0.3.2.tgz`，再使用 `npx remotion-studio-agent studio src/index.ts`（替换为实际入口）。已有的 `--public-dir`、`--props` 和 `--config` 等参数可继续传入。`--pi /path/to/pi` 或 `REMOTION_AGENT_PI` 可指定已有 Pi。使用 `--no-open` 时，请打开终端打印的完整 `Remotion Agent Studio` 链接完成绑定。
+- 已有 Remotion 工程可执行 `npm install -D /path/to/remotion-studio-agent-0.3.4.tgz`，再使用 `npx remotion-studio-agent studio src/index.ts`（替换为实际入口）。已有的 `--public-dir`、`--props` 和 `--config` 等参数可继续传入。`--pi /path/to/pi` 或 `REMOTION_AGENT_PI` 可指定已有 Pi。使用 `--no-open` 时，请打开终端打印的完整 `Remotion Agent Studio` 链接完成绑定。
 - 项目特有的时间规则可通过时间接口 v1 声明。旧项目的保存数据仍能由通用接口读取。
 
 ## ChatGPT 接入
