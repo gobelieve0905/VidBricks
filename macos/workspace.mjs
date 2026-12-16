@@ -1,0 +1,108 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {fileURLToPath} from 'node:url';
+import {createInterface} from 'node:readline';
+
+const resources = path.dirname(fileURLToPath(import.meta.url));
+const agent = path.join(resources,'agent/bin.mjs');
+const archive = path.join(resources,'agent.tgz');
+const npm = path.join(resources,'npm/bin/npm-cli.js');
+const file = name => fs.statSync(name,{throwIfNoEntry:false})?.isFile() === true;
+const send = data => process.stdout.write(JSON.stringify(data)+'\n');
+const fail = message => {throw new Error(message)};
+function read(root,name,optional=false) {
+  const p=path.join(root,name);
+  if (!file(p)) {
+    if(optional)return null;
+    fail('这个文件夹没有 package.json。请选择包含该文件的 Remotion 工程文件夹。');
+  }
+  try {return JSON.parse(fs.readFileSync(p,'utf8'));}
+  catch {fail(`${name} 无法读取，请检查文件内容和访问权限。`);}
+}
+function local(root,name) {
+  if (typeof name!=='string'||!name||name.startsWith('-')||path.isAbsolute(name)||/[\0\r\n]/.test(name)) return false;
+  const p=path.resolve(root,name);
+  return p.startsWith(root+path.sep) && fs.existsSync(p) && fs.realpathSync(p).startsWith(root+path.sep);
+}
+const entryFile = (root,name) => local(root,name)&&/\.[cm]?[jt]sx?$/.test(name)&&file(path.resolve(root,name));
+// Read conventional Studio entry arguments as data. Never execute the project's npm scripts.
+function studioHints(pkg){
+  return Object.values(pkg.scripts??{}).flatMap(s=>{
+    if(typeof s!=='string') return [];
+    const match=s.match(/(?:^|\s)(?:remotion|remotion-studio-agent)\s+studio\s+([^\s;&|]+)([^;&|]*)/);
+    if(!match)return [];
+    const unquote=x=>x?.replace(/^['"]|['"]$/g,'');
+    return [{entry:unquote(match[1]),publicDir:unquote(match[2].match(/\s--public-dir(?:=|\s+)(\S+)/)?.[1])}];
+  });
+}
+export function inspect(folder,override){
+  if(!fs.existsSync(folder))fail('找不到工程文件夹，可能已移动。请重新选择。');
+  const root=fs.realpathSync(folder);
+  const pkg=read(root,'package.json');
+  const spec=read(root,'remotion-agent-project.json',true);
+  const deps={...pkg?.dependencies,...pkg?.devDependencies};
+  if (!deps.remotion && !file(path.join(root,'node_modules/remotion/package.json'))) fail('没有找到 Remotion。请选择视频工程的根目录，而不是 MP4、素材目录或上级文件夹。');
+  const hints=studioHints(pkg);
+  const names=['src/index','src/remotion/index','remotion/index','src/entry','index'].flatMap(base=>['tsx','jsx','ts','js'].map(ext=>`${base}.${ext}`));
+  const candidates=[...hints.map(h=>h.entry),...names];
+  const entry=override || spec?.entry || candidates.find(n=>entryFile(root,n));
+  if(!entryFile(root,entry))return {pick:true};
+  const selected=path.relative(root,path.resolve(root,entry));
+  const publicDir=spec?.publicDir??hints.find(h=>path.resolve(root,h.entry)===path.join(root,selected))?.publicDir;
+  if(publicDir && (!local(root,publicDir)||!fs.statSync(path.resolve(root,publicDir)).isDirectory()))fail('找不到指定的公开素材目录。请检查工程是否完整。');
+  const required=['remotion','@remotion/cli','react','react-dom'];
+  const missing=[...new Set([...required,...Object.keys(deps)])].filter(name=>!file(path.join(root,'node_modules',name,'package.json')));
+  if(missing.some(name=>!deps[name]))fail('工程缺少 Remotion、React 或 Studio 依赖声明。请使用完整的 Remotion 工程。');
+  if(missing.length && ['yarn.lock','pnpm-lock.yaml','bun.lock','bun.lockb'].some(n=>file(path.join(root,n)))&&!file(path.join(root,'package-lock.json')))fail('该工程使用其他包管理器。当前只可自动安装 npm 工程，请选择已备好依赖的版本。');
+  const id=spec?.compositions?.[0]?.id;
+  return {entry:`./${selected}`,publicDir,install:!!missing.length,editable:!!spec,composition:typeof id==='string'&&/^[\w-]+$/.test(id)?id:undefined};
+}
+let active;
+function run(root,args,output){
+  active=spawn(process.execPath,args,{cwd:root,stdio:['ignore',output?'pipe':'ignore','ignore'],env:{...process.env,PATH:`${path.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin`}});
+  if(output)createInterface({input:active.stdout}).on('line',output);
+  return once(active,'exit').then(([code])=>{active=null;return code;});
+}
+async function main(){
+  const [mode,folder,override]=process.argv.slice(2);
+  if(mode==='inspect')return send(inspect(folder,override));
+  if(!['new','open','install'].includes(mode))fail('无法识别的操作。');
+  if(mode==='new'){
+    if(fs.existsSync(folder))fail('这个名称已被使用，请换个名字。不会覆盖原文件。');
+    if(await run(path.dirname(folder),[agent,'init',folder,'--package',archive])!==0)fail('创建失败。请选择一个可写的位置和新的工程名称。');
+  }
+  let plan=inspect(folder,override);
+  if(plan.pick)fail('入口已更改，请重新选择工程。');
+  if(plan.install){
+    if(mode==='open')fail('依赖发生变化，请重新打开工程确认安装。');
+    send({progress:'正在准备依赖，首次安装可能需要几分钟…'});
+    const fresh=!fs.existsSync(path.join(folder,'node_modules')) && file(path.join(folder,'package-lock.json'));
+    const flags=[fresh?'ci':'install','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=1'];
+    if(await run(folder,[npm,...flags])!==0)fail('依赖安装失败。请检查网络、磁盘空间，以及工程里的 vendor 文件夹是否完整，再重新打开。');
+    plan=inspect(folder,override);
+    if(plan.install||plan.pick)fail('依赖仍不完整，请检查工程是否包含全部本地素材包和依赖。');
+  }
+  send({progress:'正在启动 Studio…'});
+  const args=[agent,'studio',plan.entry,'--no-open'];
+  if(plan.publicDir)args.push(`--public-dir=${plan.publicDir}`);
+  let ready=false,reason='无法启动 Studio。请检查工程入口和 Remotion 版本。';
+  const timer=setTimeout(()=>{reason='启动超时。请检查工程后重试。';active?.kill();},90000);
+  const code=await run(folder,args,line=>{
+    if(line.includes('后台版本不同'))reason=' 旧版后台仍在运行。请先保存工作，再运行新版附带的 remotion-studio-agent stop，或重新登录 macOS。';
+    const m=line.match(/^Remotion Agent Studio: (http:\/\/localhost:\d+\/#remotion-agent=[a-f0-9]{64})$/);
+    if(!m||ready)return;
+    clearTimeout(timer);ready=true;
+    const url=new URL(m[1]);if(plan.composition)url.pathname='/'+plan.composition;
+    send({ready:url.href});
+  });
+  clearTimeout(timer);
+  if(!ready||code!==0)fail(reason);
+}
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+  const stop=()=>{if(active)active.kill('SIGTERM');else process.exit(0);};
+  process.once('SIGTERM',stop);
+  process.stdin.on('end',stop).resume();
+  main().catch(error=>{send({error:error.code?'无法访问工程，请检查目录权限和剩余空间。':error.message});process.exitCode=1;}).finally(()=>process.stdin.pause());
+}

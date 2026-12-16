@@ -1,0 +1,169 @@
+import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {fileURLToPath} from 'node:url';
+
+const tools = fileURLToPath(new URL('./pi-tools.mjs', import.meta.url));
+const generationTools = fileURLToPath(new URL('./generation-tools.mjs', import.meta.url));
+const flags = ['--mode', 'rpc', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files', '--no-prompt-templates', '--offline', '--no-approve'];
+const publicModel = model => model && ({provider: model.provider, id: model.id, name: model.name});
+
+export function resolvePi(executable) {
+  if (executable) return {command: executable, prefix: []};
+  const rpc = import.meta.resolve('@earendil-works/pi-coding-agent/rpc-entry');
+  return {command: process.execPath, prefix: [fileURLToPath(new URL('./cli.js', rpc))]};
+}
+
+export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) {
+  const {command, prefix} = resolvePi(executable === 'pi' ? undefined : executable);
+  const child = spawn(command, [...prefix, ...flags, ...args], {
+    cwd, env: {...process.env, REMOTION_AGENT_CANDIDATE: candidate ?? ''},
+    stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+  });
+  const pending = new Map();
+  let diagnostics = '';
+  let ended;
+  let rejectExit;
+  const exit = new Promise((_, reject) => { rejectExit = reject; });
+  exit.catch(() => {});
+  function fail(error) {
+    if (ended) return;
+    ended = error;
+    for (const {reject, timer} of pending.values()) { clearTimeout(timer); reject(error); }
+    pending.clear();
+    rejectExit(error);
+  }
+  child.stderr.setEncoding('utf8').on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-600); });
+  child.stdin.on('error', fail);
+  child.on('error', error => fail(Error(error.code === 'ENOENT' ? '未找到 Pi。请安装 Pi 或设置 REMOTION_AGENT_PI。' : error.message)));
+  child.on('exit', code => fail(Error(`Pi 已退出 (${code ?? 'signal'})${diagnostics.trim() ? '，请检查 Pi 的版本和本地配置。' : '。'}`)));
+  let text = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => {
+    text += chunk;
+    if (text.length > 32_000_000) { fail(Error('Pi 响应超出大小限制')); child.kill(); return; }
+    let end;
+    while ((end = text.indexOf('\n')) !== -1) {
+      const line = text.slice(0, end);
+      text = text.slice(end + 1);
+      let record;
+      try { record = JSON.parse(line); } catch { continue; }
+      if (!record || typeof record !== 'object') continue;
+      const request = pending.get(record.id);
+      if (record.type === 'response' && request) {
+        pending.delete(record.id);
+        clearTimeout(request.timer);
+        if (record.success) request.resolve(record.data);
+        else request.reject(Error(record.error || 'Pi 未接受命令'));
+      } else if (record.type !== 'response') onEvent(record);
+    }
+  });
+  function call(type, data = {}) {
+    if (ended) return Promise.reject(ended);
+    const id = randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { pending.delete(id); reject(Error(`Pi 未及时回应 ${type}`)); }, 15_000);
+      pending.set(id, {resolve, reject, timer});
+      child.stdin.write(JSON.stringify({id, type, ...data}) + '\n');
+    });
+  }
+  async function close() {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+    const closed = once(child, 'close');
+    const timer = setTimeout(() => child.kill('SIGKILL'), 1500);
+    child.stdin.end();
+    try { await closed; } finally { clearTimeout(timer); }
+  }
+  return {call, close, exit};
+}
+
+export async function requestPiText({executable, cwd, model, prompt, signal, generation = false, onProgress = () => {}}) {
+  signal.throwIfAborted();
+  const args = generation ? ['--session-dir', '.video-agent-sessions', '--no-builtin-tools', '--tools', 'video_list,video_read,video_write,video_check', '--extension', generationTools] : ['--no-session', '--no-tools'];
+  if (model) args.push('--model', model);
+  let complete;
+  const settled = new Promise(resolve => { complete = resolve; });
+  let reply;
+  const pi = connectPi(executable, cwd, args, undefined, event => {
+    if (event.type === 'tool_execution_start') onProgress(event.toolName);
+    if (event.type === 'message_end' && event.message?.role === 'assistant') reply = event.message;
+    if (event.type === 'agent_settled') complete(event);
+  });
+  const cancel = () => { void pi.close(); };
+  signal.addEventListener('abort', cancel, {once: true});
+  try {
+    const state = await pi.call('get_state');
+    if (!state.model) throw Error('Pi 未配置模型。请先运行 remotion-studio-agent setup。');
+    const started = await pi.call('prompt', {message: prompt});
+    if (started?.disposition !== 'started') throw Error('Pi 未启动生成请求');
+    const result = await Promise.race([settled, pi.exit]);
+    if (result.aborted) throw Error('生成已停止');
+    if (reply?.stopReason === 'error') {
+      const reason=String(reply.errorMessage??'').replace(/Bearer\s+\S+|sk-[A-Za-z0-9_-]+/gi,'[redacted]').slice(0,600);
+      throw Error(`模型请求失败。${reason||'请检查模型的登录、额度与网络。'}`);
+    }
+    const answer = reply?.content?.filter(block => block.type === 'text').map(block => block.text).join('\n');
+    if (!answer?.trim()) throw Error('模型未返回结果，请重试');
+    return answer;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    await pi.close();
+  }
+}
+
+export async function inspectPi(executable, cwd) {
+  const pi = connectPi(executable, cwd, ['--no-session', '--no-tools']);
+  try {
+    const [state, available] = await Promise.all([pi.call('get_state'), pi.call('get_available_models')]);
+    return {selected: publicModel(state.model), models: available.models.map(publicModel)};
+  } finally { await pi.close(); }
+}
+
+export async function runPi({executable, cwd, session, sessionDir, candidate, instruction, model, onProgress, signal}) {
+  signal.throwIfAborted();
+  let finish;
+  const settled = new Promise(resolve => { finish = resolve; });
+  let answer = '';
+  let error = '';
+  const pi = connectPi(executable, cwd, [
+    '--session-dir', sessionDir, '--session-id', session,
+    '--no-builtin-tools', '--tools', 'project_list,project_read,project_replace', '--extension', tools,
+  ], candidate, event => {
+    if (event.type === 'message_update' && event.assistantMessageEvent?.type === 'text_delta') {
+      answer = (answer + event.assistantMessageEvent.delta).slice(-80_000);
+      onProgress({answer});
+    }
+    if (event.type === 'tool_execution_start') onProgress({activity: event.toolName});
+    if (event.type === 'message_end' && event.message?.role === 'assistant') {
+      const message = event.message;
+      const text = message.content?.filter(block => block.type === 'text').map(block => block.text).join('\n');
+      if (text) answer = text.slice(0, 80_000);
+      error = message.stopReason === 'error' ? (message.errorMessage ?? '模型请求失败') : '';
+    }
+    if (event.type === 'agent_settled') finish(event);
+  });
+  let cancelTimer;
+  const cancel = () => {
+    void pi.call('abort').catch(() => {});
+    cancelTimer = setTimeout(() => void pi.close(), 2500);
+  };
+  signal.addEventListener('abort', cancel, {once: true});
+  try {
+    if (model) await pi.call('set_model', {provider: model.provider, modelId: model.id});
+    const state = await pi.call('get_state');
+    if (!state.model) throw Error('Pi 没有可用模型，请在 CC Switch 和 Pi 中配置后重试');
+    onProgress({model: publicModel(state.model)});
+    signal.throwIfAborted();
+    const started = await pi.call('prompt', {message: instruction});
+    if (started?.disposition === 'started') {
+      const result = await Promise.race([settled, pi.exit]);
+      if (result.aborted) throw Error('任务已停止');
+    } else if (started?.disposition !== 'handled') throw Error('Pi 未启动本次请求');
+    signal.throwIfAborted();
+    if (error) throw Error(error);
+    return answer;
+  } finally {
+    clearTimeout(cancelTimer);
+    signal.removeEventListener('abort', cancel);
+    await pi.close();
+  }
+}

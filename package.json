@@ -1,0 +1,46 @@
+{
+  "name": "remotion-studio-agent",
+  "version": "0.2.0",
+  "description": "Generate editable Remotion video projects with AI and refine them in Studio",
+  "type": "module",
+  "bin": {
+    "remotion-studio-agent": "./bin.mjs"
+  },
+  "files": [
+    "bin.mjs",
+    "src",
+    "README.md",
+    "POSITION-V1.md",
+    "TRANSFORM-V2.md",
+    "TIMING-V1.md",
+    "CONTENT-V1.md",
+    "LAYERS-V1.md",
+    "skills",
+    "starter",
+    "CHATGPT.md"
+  ],
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "acorn": "8.19.2",
+    "zod": "4.4.3"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "exports": {
+    "./position": "./src/position.mjs",
+    "./transform": "./src/transform.mjs",
+    "./timing": "./src/timing.mjs",
+    "./layers": "./src/layers.mjs",
+    "./content": "./src/content.mjs"
+  },
+  "pi": {
+    "skills": [
+      "./skills"
+    ]
+  }
+}

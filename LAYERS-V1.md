@@ -1,0 +1,23 @@
+# 图层接口 v1
+
+发行包 0.2.0 起，所有新合成用同一数据模型驱动 Studio 和导出。可运行的最小实现见 `starter/src/index.jsx` 和 `starter/remotion-agent-project.json`。
+
+## 工程
+
+根目录必须包含 package.json、可安装的 vendor 包、remotion-agent-project.json、remotion-agent-refine.json（初始为 `{"positions":{},"landings":{}}`）。声明 `positionVersion:2`、项目内的 `entry` 和 `publicDir`。每个合成声明 `layerVersion:1`、`id,width,height`、整数帧 `duration` 或 `timing.duration`、`objects` 和实际连接图层运行时的源码相对路径 `layerEntry`（缺省同入口）。
+
+每个实例一条记录。ID 用英数开头，最多 80 个英数、冒号、横线或下划线，整个工程唯一，改名和排序后不变。每行声明 id、name、component、pivot（全画幅像素）、scalable:true。`group:true` 可含子层，`parentId` 引用本合成组。按数组顺序从后向前绘制，组内顺序独立。`from,to` 为半开帧区间。音轨用 `audio:true`，音量乘 alpha，裁剪入点同时调整素材 trim。属性 `props` 只放渲染实际读取的数字、字符串或布尔值，`options` 提供合法选项数组。默认以 component 作为共享 family。关联动画和音效用相同 `link`，随主实例复制的附属层标记 `related:true`，渲染用 `batch` 查找同一批副本，再回退到原锚点。`visual` 副本不触发关联事件。命中和素材引用均使用实际实例 ID。
+
+## 运行时
+
+```js
+import {layerGraph,layerFrame,subscribeIsolation} from 'remotion-studio-agent/layers';
+const graph = useMemo(()=>layerGraph(scene,values),[scene,values]);
+const {rows,nodes} = layerFrame(graph,values,frame,editing ? solo : []);
+```
+
+`editing = isStudio && !isRendering`。仅在 editing 时通过 useLayoutEffect 订阅 subscribeToPositionDraft 和 subscribeIsolation，返回清理函数。values 使用草稿或已保存 JSON。渲染仅使用已保存 JSON。每帧遍历 rows，按 `row.source` 找原始素材或绘制函数，以 `row.id` 为实例键。跳过 !visible 的层。位置使用 `tr.pivot`，或对基准画面应用 `tr.x,tr.y,tr.scale` 一次。动态图层可向 layerFrame 传第 5 个参数 `(row,localFrame)=>[px,py]`。`time` 是移时后的源帧，`cutIn/cutOut` 是含父级裁剪的范围。将 `alpha` 乘入所有绘制操作。使用 `props`（已合并共享属性与实例覆盖），用 contentValue 读取声明过的素材。程序化组没有素材，按子层边界提供选区。动画的锚点从 nodes 读取最终坐标。不可复用原始 objects 数组绘制副本。
+
+Studio 全画幅根元素带 `positionPreview({width,height,version:2})` 和 timingPreview，并声明 `data-layer-frame={frame}` 与 `data-layer-ranges={JSON.stringify(objects.filter(o=>o.from!==undefined||o.to!==undefined).map(o=>[o.id,o.from??null,o.to??null]))}`。时间轴从这些标记读取当前播放帧和合成范围，不读取 Studio 中其他时间轴。命中范围应贴合实际图形；Canvas 组用独立 `transformTarget` 代理提供可选边界。所有 visible 且未 disabled 的视觉实例有 transformTarget(row,row.tr) 和 data-studio-agent-target，值为 JSON.stringify({id:row.id,name:row.name,component:row.component,source:'项目内文件'})。透明命中层与画面同序同坐标，避免父组遮住子项。时间轴可选非当前帧实例，Solo 仅预览。精修文件 layers 按合成 ID 保存 edits、components，包含父级、来源、隐藏、锁定、移时、裁剪、关键帧和复制关系。请通过 SDK 修改，勿重建文件覆盖用户精修。
+
+执行 `remotion-studio-agent check --layers`。它检查脚本、图层结构、引用、运行时接入标记和复制求值。仍需实际抽帧、导入、点选、保存重开验证可视行为。

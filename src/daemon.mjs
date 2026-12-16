@@ -1,0 +1,178 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import {spawn} from 'node:child_process';
+import {randomBytes, timingSafeEqual} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {saveJson, readJson} from './files.mjs';
+import {daemonFile, history, port, projects, protocol, recover, registerProject, stateDir} from './state.mjs';
+import {makeJobs} from './jobs.mjs';
+import {inspectPi} from './pi.mjs';
+import {readRefinement, saveRefinement} from './refine-store.mjs';
+import {suggestRefinement} from './refine-ai.mjs';
+import {checkProjectContent, readProjectManifest} from './content-project.mjs';
+
+const adminToken = randomBytes(32).toString('hex');
+const studios = new Map();
+const starting = new Map();
+const jobs = makeJobs();
+const browserOrigins = studioPort => [`http://localhost:${studioPort}`, `http://127.0.0.1:${studioPort}`];
+const entry = fileURLToPath(new URL('../bin.mjs', import.meta.url));
+const checkedProject = (index, id) => {
+  if (typeof id !== 'string' || !Object.hasOwn(index, id)) throw Error('找不到项目');
+  return index[id];
+};
+const matches = (a, b) => typeof a === 'string' && a.length === b.length && Buffer.byteLength(a) === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+function studioInfo(binding, composition, session) {
+  const url = new URL(`http://localhost:${binding.port}`);
+  if (typeof composition === 'string' && /^[\w-]{1,160}$/.test(composition)) url.pathname = `/${composition}`;
+  const fragment = new URLSearchParams({'remotion-agent': binding.token});
+  if (session) fragment.set('session', session);
+  url.hash = fragment.toString();
+  return {url: url.href};
+}
+
+async function openProject(project, composition, session) {
+  if (session && !history(project.id).some(item => item.id === session)) throw Error('找不到原会话');
+  const existing = [...studios.values()].find(studio => studio.project.id === project.id && studio.ready);
+  if (existing) return studioInfo(existing, composition, session);
+  if (!starting.has(project.id)) {
+    const child = spawn(process.execPath, [entry, 'studio', ...project.args, '--no-open'], {cwd: project.root, stdio: 'ignore', windowsHide: true});
+    const ready = new Promise((resolve, reject) => {
+      const stop = error => { clearInterval(poll); clearTimeout(timeout); reject(error); };
+      const poll = setInterval(() => {
+        const binding = [...studios.values()].find(studio => studio.project.id === project.id && studio.ready);
+        if (binding) { clearInterval(poll); clearTimeout(timeout); resolve(binding); }
+      }, 200);
+      const timeout = setTimeout(() => { child.kill(); stop(Error('Studio 启动超时')); }, 20_000);
+      child.once('error', stop);
+      child.once('exit', () => stop(Error('无法启动原项目，请在项目目录重新运行 Studio 启动命令')));
+    });
+    starting.set(project.id, ready);
+    void ready.finally(() => starting.delete(project.id)).catch(() => {});
+  }
+  return studioInfo(await starting.get(project.id), composition, session);
+}
+
+async function readBody(req) {
+  if (req.headers['content-type'] !== 'application/json') throw Error('需要 application/json');
+  const chunks = [];
+  const limit = ['/refine/save', '/refine/suggest'].includes(req.url) ? 4_200_000 : 64_000;
+  let length = 0;
+  for await (const chunk of req) {
+    length += chunk.length;
+    if (length > limit) throw Error('请求过大');
+    chunks.push(chunk);
+  }
+  const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('请求格式无效');
+  return body;
+}
+
+const server = http.createServer(async (req, res) => {
+  const origin = req.headers.origin;
+  const cors = origin && [...studios.values()].some(binding => browserOrigins(binding.port).includes(origin))
+    ? {'Access-Control-Allow-Origin': origin, Vary: 'Origin'} : {};
+  const send = (status, data, headers = {}) => {
+    res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors, ...headers});
+    res.end(data === undefined ? undefined : JSON.stringify(data));
+  };
+  if (req.headers.host !== `127.0.0.1:${port}`) return send(403, {error: '本机连接无效'});
+  if (req.method === 'OPTIONS' && cors['Access-Control-Allow-Origin']) {
+    return send(204, undefined, {'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST'});
+  }
+  if (req.method !== 'POST') return send(405, {error: '请求方法无效'});
+  const token = req.headers.authorization?.replace(/^Bearer /, '');
+  try {
+    if (!origin && matches(token, adminToken)) {
+      const body = await readBody(req);
+      if (req.url === '/admin/ping') return send(200, {protocol, pid: process.pid});
+      if (req.url === '/admin/register') {
+        if (!Number.isInteger(body.port) || body.port < 1024 || body.port > 65535 || !Array.isArray(body.args) || !body.args.every(arg => typeof arg === 'string')) throw Error('Studio 注册参数无效');
+        const project = registerProject(body.root, body.args);
+        const studioToken = randomBytes(32).toString('hex');
+        studios.set(studioToken, {token: studioToken, project, port: body.port, executable: body.executable || 'pi', ready: false});
+        return send(200, studioInfo(studios.get(studioToken)));
+      }
+      if (req.url === '/admin/ready') {
+        const binding = studios.get(body.token);
+        if (!binding) throw Error('Studio 连接已过期');
+        binding.ready = true;
+        return send(200, {ok: true});
+      }
+      if (req.url === '/admin/unregister') {
+        studios.delete(body.token);
+        return send(200, {ok: true});
+      }
+      if (req.url === '/admin/stop') {
+        if (jobs.tasks(projects()).length) throw Error('还有任务正在运行');
+        send(200, {ok: true});
+        server.close();
+        return;
+      }
+    }
+    const binding = studios.get(token);
+    if (!binding || !browserOrigins(binding.port).includes(origin)) return send(401, {error: 'Studio 连接已过期，请从启动命令重新打开'});
+    const {project, executable} = binding;
+    const body = await readBody(req);
+    const index = projects();
+    const destination = body.project ? checkedProject(index, body.project) : project;
+    switch (req.url) {
+      case '/state': return send(200, {
+        current: project.id,
+        projects: Object.values(index).map(({id, name, root}) => ({id, name, root})),
+        history: body.all === true
+          ? Object.values(index).flatMap(item => history(item.id).map(session => ({...session, projectId: item.id})))
+          : history(destination.id),
+        tasks: jobs.tasks(index),
+      });
+      case '/refine/read': {
+        const refinement = readRefinement(project.root);
+        const manifest = refinement && readProjectManifest(project.root);
+        if (manifest) checkProjectContent(project.root, manifest);
+        const catalog = manifest?.compositions?.map(scene => scene.layerVersion===1 ? scene : ({id: scene.id,
+          objects: (scene.objects ?? []).filter(object => object.content).map(({id, content}) => ({id, content}))}));
+        return send(200, refinement && {...refinement, catalog});
+      }
+      case '/refine/suggest': {
+        const cancel = new AbortController();
+        const onClose = () => cancel.abort();
+        res.once('close', onClose);
+        try {
+          const suggestion = await suggestRefinement({root: project.root, executable, body,
+            signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(120_000)])});
+          if (!res.destroyed) return send(200, suggestion);
+          return;
+        } finally { res.off('close', onClose); }
+      }
+      case '/refine/save':
+        if (jobs.tasks({[project.id]: project}).length) throw Error('请等当前项目的 Agent 任务结束后再保存精修');
+        return send(200, saveRefinement(project.root, body));
+      case '/models': return send(200, await inspectPi(executable, project.root));
+      case '/open': return send(200, await openProject(destination, body.composition, body.session));
+      case '/submit': return send(200, jobs.submit(project, executable, body));
+      case '/cancel': return send(200, jobs.stop(destination, body.job));
+      case '/proposal': return send(200, jobs.proposal(destination, body.job));
+      case '/apply':
+        if (destination.id !== project.id) throw Error('请切回任务原项目后应用修改');
+        return send(200, jobs.apply(project, body.job, body.reverse === true));
+      default: return send(404, {error: '未知操作'});
+    }
+  } catch (error) {
+    if (!res.destroyed && !res.headersSent) send(400, {error: error.message || '操作失败'});
+  }
+});
+
+fs.mkdirSync(stateDir, {recursive: true, mode: 0o700});
+server.listen(port, '127.0.0.1', () => {
+  recover();
+  saveJson(daemonFile, {pid: process.pid, token: adminToken, protocol});
+});
+server.on('error', error => {
+  if (error.code !== 'EADDRINUSE') console.error(error.message);
+  process.exitCode = 1;
+});
+server.on('close', () => {
+  try { if (readJson(daemonFile).pid === process.pid) fs.rmSync(daemonFile, {force: true}); }
+  catch { /* Startup may not have reached registration. */ }
+});

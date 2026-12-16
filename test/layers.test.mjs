@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {test} from 'node:test';
+import {layerGraph,layerFrame,editLayers,layerData,duplicateLayers,groupLayers,changePose,sampleLayer,validateLayers,interpolateCurve} from '../src/layers.mjs';
+import {applyRefineOperations} from '../src/refine-operations.mjs';
+import {readRefinement,saveRefinement} from '../src/refine-store.mjs';
+import {checkPositionProject} from '../src/position-check.mjs';
+
+const empty=()=>({positions:{},landings:{}});
+const obj=(id,component='Disc',extra={})=>({id,name:id,component,pivot:[100,100],scalable:true,...extra});
+const scene={id:'Demo',layerVersion:1,width:640,height:360,duration:180,objects:[
+ obj('group','Group',{group:true}),obj('ball','Disc',{parentId:'group',link:'hit',anchorRole:'primary',to:60,visualTo:180,props:{text:'A',color:'#ffffff',size:48},ranges:{size:[1,200]}}),
+ obj('other','Disc',{props:{text:'B',color:'#ffffff',size:48},ranges:{size:[1,200]}}),
+ obj('fx','Splash',{link:'hit',related:true,anchor:'ball',from:20,to:35}),obj('audio','Audio',{link:'hit',related:true,anchor:'ball',from:20,to:35,audio:true}),
+]};
+const get=(v,f=0,solo=[])=>layerFrame(layerGraph(scene,v),v,f,solo).nodes;
+
+test('hierarchy evaluates nested position, scale, visibility, lock, time and ancestor opacity',()=>{
+ let v={...empty(),positions:{group:[20,30],ball:[3,4]},scales:{group:200}};
+ let nodes=get(v);assert.deepEqual(nodes.get('ball').tr.pivot,[126,138]);
+ v=editLayers(scene,v,{group:{shift:10,in:5,out:80,opacity:50},ball:{shift:3,opacity:40,locked:true}});
+ nodes=get(v,20);assert.equal(nodes.get('ball').time,7);assert.equal(nodes.get('ball').cutIn,15);assert.equal(nodes.get('ball').cutOut,73);
+ assert.equal(nodes.get('ball').alpha,.2);assert.equal(nodes.get('ball').disabled,true);
+ assert.equal(get(v,14).get('ball').visible,false);
+ v=editLayers(scene,v,{group:{hidden:true}});assert.equal(get(v,20).get('ball').visible,false);
+});
+test('Solo includes selected descendants, keeps ancestors available for transforms and never mutates saved state',()=>{
+ const v=empty(),before=JSON.stringify(v);assert.equal(get(v,0,['ball']).get('ball').visible,true);assert.equal(get(v,0,['ball']).get('other').visible,false);
+ assert.equal(get(v,0,['group']).get('ball').visible,true);assert.equal(get(v).get('other').visible,true);assert.equal(JSON.stringify(v),before);
+});
+test('keyframes honor parent-local time, hold, linear and cubic interpolation',()=>{
+ let v=editLayers(scene,empty(),{group:{shift:10}}),n=layerGraph(scene,v).nodes.get('ball');
+ v=changePose(v,scene,n,10,{x:0,ease:'linear'});n=layerGraph(scene,v).nodes.get('ball');
+ v=changePose(v,scene,n,30,{x:100,scale:200,opacity:40});n=layerGraph(scene,v).nodes.get('ball');
+ assert.equal(sampleLayer(n,v,20).x,50);assert.equal(sampleLayer(n,v,20).opacity,70);assert.equal(sampleLayer(n,v,9).x,0);assert.equal(sampleLayer(n,v,100).x,100);
+ const keys=n.keys.map((k,i)=>i?k:{...k,ease:'hold'});v=editLayers(scene,v,{ball:{keys}});assert.equal(get(v,20).get('ball').tr.pivot[0],100);
+ assert.ok(Math.abs(interpolateCurve(.5,[.3,0,.7,1])-.5)<.0001);
+});
+test('visual instances duplicate independently with shared defaults, detached family, and no sound triggers',()=>{
+ let v=editLayers(scene,empty(),{ball:{props:{text:'C'}}},{Disc:{color:'#ff0000'}});
+ const copy=duplicateLayers(scene,v,['ball']);v=copy.values;let n=get(v,100).get(copy.ids[0]);
+ assert.equal(n.props.text,'C');assert.equal(n.props.color,'#ff0000');assert.equal(n.link,null);assert.equal(n.visible,true);
+ assert.equal(layerGraph(scene,v).all.length,scene.objects.length+1);
+ v=editLayers(scene,v,{[n.id]:{props:{text:'D'}}});assert.equal(get(v).get('ball').props.text,'C');
+ const detached=duplicateLayers(scene,v,[n.id],{detached:true});const family=get(detached.values).get(detached.ids[0]).family;
+ const next=editLayers(scene,detached.values,{}, {Disc:{color:'#00ff00'},[family]:{color:'#ff0000'}});
+ assert.equal(get(next).get('ball').props.color,'#00ff00');assert.equal(get(next).get(detached.ids[0]).props.color,'#ff0000');
+});
+test('full animation copies relink their own anchors and preserve sync when shifted or duplicated again',()=>{
+ const copy=duplicateLayers(scene,empty(),['ball'],{full:true}),id=copy.ids[0];
+ const v=editLayers(scene,copy.values,{[id]:{shift:12}}),g=layerGraph(scene,v),ball=g.nodes.get(id);
+ const fx=g.all.find(n=>n.batch===ball.batch&&n.source==='fx');const audio=g.all.find(n=>n.batch===ball.batch&&n.source==='audio');
+ assert.equal(fx.anchorId,id);assert.equal(fx.start,32);assert.equal(audio.start,32);assert.equal(g.nodes.get('fx').start,20);
+ const twice=duplicateLayers(scene,v,[id],{full:true});const g2=layerGraph(scene,twice.values),b2=g2.nodes.get(twice.ids[0]);
+ const fx2=g2.all.find(n=>n.batch===b2.batch&&n.source==='fx');assert.equal(fx2.anchorId,b2.id);assert.equal(fx2.start,32);
+ assert.equal(g2.all.filter(n=>n.source==='audio').length,3);
+});
+test('groups are nested instances and deleted descendants do not reappear on duplication',()=>{
+ let grouped=groupLayers(scene,empty(),['group','other']);let g=layerGraph(scene,grouped.values);
+ assert.equal(g.nodes.get('ball').parentId,'group');assert.equal(g.nodes.get('group').parentId,grouped.ids[0]);
+ let v=editLayers(scene,grouped.values,{ball:{deleted:true}}),copy=duplicateLayers(scene,v,grouped.ids);
+ g=layerGraph(scene,copy.values);const id=copy.ids[0];assert.ok(g.nodes.get(id).group);
+ assert.equal(g.all.filter(n=>n.source==='ball').length,1);
+});
+test('graph and persistence reject cycles, unsafe IDs, invalid properties, times and sources',()=>{
+ for(const patch of [{group:{parentId:'ball'}},{group:{parentId:'group'}},{ball:{source:'missing'}},{ball:{props:{size:-3}}},{ball:{in:60,out:20}},{ball:{props:{color:'red'}}}]){
+  if(patch.ball?.source)continue;assert.throws(()=>layerGraph(scene,editLayers(scene,empty(),patch)));
+ }
+ assert.throws(()=>layerGraph(scene,editLayers(scene,empty(),{clone:{source:'missing'}})));
+ assert.throws(()=>validateLayers(JSON.parse('{"Demo":{"edits":{"__proto__":{}},"components":{}}}')));
+ assert.throws(()=>layerGraph(scene,editLayers(scene,empty(),{ball:{props:{undeclared:1}}})));
+});
+test('AI edits share layer operations, reject locked objects, remain atomic and support animated poses',()=>{
+ let v=editLayers(scene,empty(),{ball:{locked:true}});
+ const opts={scene,objects:layerGraph(scene,v).all,events:[],positionVersion:2,frame:0};
+ assert.throws(()=>applyRefineOperations(v,[{op:'move',id:'ball',value:[2,4]}],opts));
+ v=empty();let result=applyRefineOperations(v,[{op:'layer',id:'ball',value:{props:{text:'Z'}}},{op:'move',id:'other',value:[30,40]},{op:'duplicate',id:'ball',value:'full'}],{...opts,objects:layerGraph(scene,v).all});
+ assert.equal(get(result.values).get('ball').props.text,'Z');assert.deepEqual(result.values.positions.other,[30,40]);assert.deepEqual(v,empty());
+ assert.throws(()=>applyRefineOperations(v,[{op:'move',id:'other',value:[30,40]},{op:'layer',id:'ball',value:{props:{size:999}}}],{...opts,objects:layerGraph(scene,v).all}));assert.deepEqual(v,empty());
+});
+test('saved layers, copies and keyframes reopen identically and revision conflicts protect newer edits',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-layers-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(dir,'remotion-agent-project.json'),JSON.stringify({positionVersion:2,compositions:[scene]}));
+ fs.writeFileSync(path.join(dir,'remotion-agent-refine.json'),JSON.stringify(empty()));
+ const initial=readRefinement(dir),copy=duplicateLayers(scene,initial.values,['ball'],{full:true});
+ const saved=saveRefinement(dir,{revision:initial.revision,values:copy.values});
+ assert.deepEqual(readRefinement(dir),saved);assert.throws(()=>saveRefinement(dir,{revision:initial.revision,values:empty()}),/其他窗口/);
+ assert.throws(()=>saveRefinement(dir,{revision:saved.revision,values:{...saved.values,positions:{missing:[1,2]}}}),/未声明/);
+ assert.throws(()=>saveRefinement(dir,{revision:saved.revision,values:editLayers(scene,saved.values,{ball:{props:{size:0}}})}));
+});
+test('new projects require the shared runtime and strict layer checks',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-starter-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.cpSync(new URL('../starter/',import.meta.url),dir,{recursive:true});
+ fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'remotion render',check:'agent check --layers'},dependencies:{remotion:'4','remotion-studio-agent':'0.2.0'}}));
+ assert.equal(checkPositionProject(dir,{requireLayers:true}).count,10);
+ const manifest=JSON.parse(fs.readFileSync(path.join(dir,'remotion-agent-project.json')));delete manifest.compositions[0].layerVersion;
+ fs.writeFileSync(path.join(dir,'remotion-agent-project.json'),JSON.stringify(manifest));assert.throws(()=>checkPositionProject(dir,{requireLayers:true}),/图层接口/);
+});

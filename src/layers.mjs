@@ -1,0 +1,226 @@
+import {isPositionId,positionOffset} from './position.mjs';
+import {resolveTransforms,scalePercent} from './transform.mjs';
+
+// The manifest owns immutable source definitions. Only edits, added nodes and
+// component overrides go in the draft. No functions or preview flags on disk.
+const validId = id => isPositionId(id) && !Object.hasOwn(Object.prototype,id);
+const record = x => x && typeof x==='object' && !Array.isArray(x);
+const check = (condition,message='图层数据无效') => { if (!condition) throw Error(message); };
+const number = (v,min,max) => Number.isFinite(v) && v>=min && v<=max;
+const frame = n => Number.isSafeInteger(n) && Math.abs(n)<1e8;
+const text = v => typeof v==='string' && v.length<=500;
+const fields = {
+  source:validId,parentId:v=>v===null||validId(v),family:validId,name:v=>text(v)&&v.trim(),
+  group:v=>v===true,pivot:p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite),
+  order:Number.isFinite,shift:frame,in:frame,out:frame,opacity:n=>number(n,0,100),
+  hidden:v=>typeof v==='boolean',locked:v=>typeof v==='boolean',deleted:v=>v===true,
+  visual:v=>typeof v==='boolean',link:v=>v===null||validId(v),batch:validId,
+  props:validProps,keys:validKeys,
+};
+function validProps(p){return record(p)&&Object.entries(p).every(([k,v])=>validId(k)&&(text(v)||typeof v==='boolean'||Number.isFinite(v)))}
+export function validateLayerScene(scene){
+  check(record(scene)&&validId(scene.id)&&Array.isArray(scene.objects),'无效图层合成');
+  for(const n of scene.objects){
+    check(record(n)&&validId(n.id)&&text(n.name)&&n.name.trim()&&validId(n.component)&&validId(n.family??n.component),'图层定义无效');
+    check(Array.isArray(n.pivot)&&n.pivot.length===2&&n.pivot.every(Number.isFinite),`图层缺少坐标 ${n.id}`);
+    check(n.parentId===undefined||validId(n.parentId));
+    for(const k of ['from','to','visualTo'])check(n[k]===undefined||frame(n[k]),`图层时间无效 ${n.id}`);
+    check(n.props===undefined||validProps(n.props),`图层默认属性无效 ${n.id}`);
+    for(const [k,list] of Object.entries(n.options??{}))check(Object.hasOwn(n.props??{},k)&&Array.isArray(list)&&list.includes(n.props[k]),`图层选项无效 ${n.id}`);
+    for(const [k,range] of Object.entries(n.ranges??{}))check(Object.hasOwn(n.props??{},k)&&Array.isArray(range)&&range.length===2&&range.every(Number.isFinite)&&range[0]<=range[1],`图层属性范围无效 ${n.id}`);
+  }
+  return scene;
+}
+const limits={x:[-4096,4096],y:[-4096,4096],scale:[10,400],opacity:[0,100]};
+function validKeys(keys){
+  return Array.isArray(keys)&&keys.every((k,i)=>record(k)&&frame(k.f)&&(!i||k.f>keys[i-1].f)&&
+    Object.keys(k).every(key=>['f','ease'].includes(key)||Object.hasOwn(limits,key))&&
+    Object.entries(limits).every(([key,range])=>number(k[key],...range))&&
+    (['hold','linear','smooth','in','out'].includes(k.ease)||Array.isArray(k.ease)&&k.ease.length===4&&k.ease.every(n=>number(n,0,1))));
+}
+export function validateLayers(layers){
+  check(record(layers));
+  for(const [id,s] of Object.entries(layers)){
+    check(validId(id)&&record(s)&&Object.keys(s).every(k=>['edits','components'].includes(k))&&record(s.edits)&&record(s.components));
+    for(const [key,p] of Object.entries(s.components)) check(validId(key)&&validProps(p));
+    for(const [key,e] of Object.entries(s.edits)) check(validId(key)&&record(e)&&Object.entries(e).every(([k,v])=>Object.hasOwn(fields,k)&&fields[k](v)),`图层参数无效 ${key}`);
+  }
+  return layers;
+}
+export const layerData=(scene,values)=>values.layers?.[scene.id]??{edits:{},components:{}};
+export function editLayers(scene,values,changes,components){
+  const data=layerData(scene,values), edits={...data.edits};
+  for(const [key,change] of Object.entries(changes)){
+    edits[key]={...edits[key],...change};
+    for(const k of Object.keys(edits[key]))if(edits[key][k]===undefined)delete edits[key][k];
+  }
+  return {...values,layers:{...values.layers,[scene.id]:{edits,components:components??data.components}}};
+}
+export function layerGraph(scene,values){
+  validateLayerScene(scene);
+  if(values.layers)validateLayers(values.layers);
+  const {edits,components}=layerData(scene,values);
+  const base=new Map(scene.objects.map(n=>[n.id,n])),nodes=new Map(),children=new Map();
+  const duration=scene.duration??scene.timing?.duration;
+  check(frame(duration)&&duration>0&&base.size===scene.objects.length,'图层时长或 ID 无效');
+  function add(id,src,order){
+    const e=edits[id]??{};
+    check(!base.has(id)||e.source===undefined||e.source===id,`不能替换原始图层来源 ${id}`);
+    check(validId(id)&&src&&!nodes.has(id),`找不到图层来源 ${id}`);
+    const family=e.family??src.family??src.component;
+    const props={...src.props,...components[family],...e.props};
+    for(const [key,range] of Object.entries(src.ranges??{}))check(number(props[key],...range),`属性超出范围 ${id} / ${key}`);
+    for(const [k,v] of Object.entries(props)){
+      const def=src.props?.[k];
+      check(typeof v===typeof def&&(!src.options?.[k]||src.options[k].includes(v))&&(!['color','tint'].includes(k)||typeof def!=='string'||/^#[\da-f]{6}$/i.test(v)),`图层属性无效 ${id} / ${k}`);
+    }
+    const n={...src,...e,id,source:src.id,family,props,order:e.order??src.order??order,parentId:e.parentId===null?undefined:e.parentId??src.parentId};
+    nodes.set(id,n);
+    if(!children.has(n.parentId)) children.set(n.parentId,[]);
+    children.get(n.parentId).push(n);
+  }
+  scene.objects.forEach((n,i)=>add(n.id,n,i));
+  for(const [id,e] of Object.entries(edits))if(!base.has(id))add(id,e.source?base.get(e.source):e.group&&e.pivot&&{id,component:'Group',group:true,pivot:e.pivot,scalable:true,name:'预合成'},nodes.size);
+  const all=[];
+  function visit(parent,depth){
+    check(depth<100,'嵌套图层过深');
+    const list=children.get(parent?.id)??[];
+    check(!list.length||!parent||parent.group,'父级必须是组');
+    for(const n of list.sort((a,b)=>a.order-b.order)){
+      n.depth=depth;
+      n.offset=(parent?.offset??0)+(n.shift??0);
+      n.start=(n.in??n.from??0)+n.offset;
+      n.end=(n.out??(n.visual?n.visualTo:undefined)??n.to??duration)+n.offset;
+      check(n.end>n.start,`出点必须晚于入点 ${n.id}`);
+      n.cutIn=Math.max(parent?.cutIn??0,n.start);
+      n.cutOut=Math.min(parent?.cutOut??duration,n.end);
+      n.disabled=!!(n.locked||parent?.disabled);
+      n.removed=!!(n.deleted||parent?.removed);
+      n.invisible=!!(n.hidden||parent?.invisible||n.removed);
+      all.push(n);visit(n,depth+1);
+    }
+  }
+  visit(undefined,0);
+  check(nodes.size===all.length,'存在循环或找不到图层父级');
+  const ancestors=n=>{const a=[];while(n?.parentId){n=nodes.get(n.parentId);a.push(n)}return a};
+  const roots=ids=>all.filter(n=>ids.includes(n.id)&&!ancestors(n).some(p=>ids.includes(p.id)));
+  const linkAnchors=new Map();
+  for(const n of all)if(n.link&&!n.related&&!n.removed){
+    const key=`${n.batch??''}/${n.link}`;
+    if(!linkAnchors.has(key)||n.anchorRole==='primary')linkAnchors.set(key,n);
+  }
+  const sourceIndex=new Map();
+  for(const n of all)if(!n.removed)sourceIndex.set(`${n.batch??''}/${n.source}`,n);
+  const visited=new Set(),visiting=new Set();
+  function timing(n){
+    if(visited.has(n.id))return;
+    check(!visiting.has(n.id),'图层时间关联存在循环');visiting.add(n.id);
+    const parent=nodes.get(n.parentId);
+    if(parent)timing(parent);
+    const anchor=n.link&&n.related?(sourceIndex.get(`${n.batch??''}/${n.anchor}`)??linkAnchors.get(`${n.batch??''}/${n.link}`)):undefined;
+    if(anchor)timing(anchor);
+    const parentOffset=parent?.offset??0,linkOffset=anchor?.offset??0;
+    const lineage=ancestors(n),shared=anchor&&ancestors(anchor).find(p=>lineage.some(a=>a.id===p.id));
+    n.offset=parentOffset+(n.shift??0)+(anchor&&!lineage.some(p=>p.id===anchor.id)?linkOffset-(shared?.offset??0):0);
+    n.start=(n.in??n.from??0)+n.offset;
+    n.end=(n.out??(n.visual?n.visualTo:undefined)??n.to??duration)+n.offset;
+    n.cutIn=Math.max(parent?.cutIn??0,n.start);n.cutOut=Math.min(parent?.cutOut??duration,n.end);
+    n.invisible=!!(n.hidden||parent?.invisible||n.removed||anchor?.invisible);
+    n.anchorId=anchor?.id;
+    visited.add(n.id);visiting.delete(n.id);
+  }
+  for(const n of all)timing(n);
+  return {all,nodes,children,ancestors,roots,duration};
+}
+export function interpolateCurve(t,ease){
+  if(Array.isArray(ease)){
+    const bez=(a,b,x)=>3*(1-x)**2*x*a+3*(1-x)*x*x*b+x**3;
+    let lo=0,hi=1;
+    for(let i=0;i<18;i++) { const x=(lo+hi)/2; if(bez(ease[0],ease[2],x)<t)lo=x;else hi=x; }
+    return bez(ease[1],ease[3],(lo+hi)/2);
+  }
+  return ease==='hold'?0:ease==='smooth'?t*t*(3-2*t):ease==='in'?t*t:ease==='out'?t*(2-t):t;
+}
+export function sampleLayer(n,values,f){
+  const [x,y]=positionOffset(values.positions,n.id);
+  if(!n.keys?.length)return {x,y,scale:scalePercent(values,n.id),opacity:n.opacity??100};
+  const i=n.keys.findIndex(k=>k.f>f-n.offset);
+  if(i<=0)return n.keys.at(i===0?0:-1);
+  const a=n.keys[i-1],b=n.keys[i],u=interpolateCurve((f-n.offset-a.f)/(b.f-a.f),a.ease);
+  return Object.fromEntries(Object.keys(limits).map(k=>[k,a[k]+(b[k]-a[k])*u]));
+}
+// Optional dynamic pivots are evaluated at each instance's source frame.
+export function layerFrame(graph,values,f,solo=[],pivot){
+  const positions={},scales={},active=new Set(solo.filter(id=>graph.nodes.has(id)));
+  const rows=graph.all.map(n=>{
+    const time=f-n.offset, s=sampleLayer(n,values,f);
+    positions[n.id]=[s.x,s.y]; scales[n.id]=s.scale;
+    return {...n,time,pivot:pivot?.(n,time)??n.pivot,alpha:s.opacity/100};
+  });
+  const transforms=resolveTransforms(rows,{positions,scales});
+  const nodes=new Map();
+  for(const n of rows){
+    const parent=nodes.get(n.parentId);
+    n.tr=transforms.get(n.id);
+    n.alpha*=parent?.alpha??1;
+    n.isolated=!active.size||active.has(n.id)||!!parent?.isolated;
+    n.visible=n.isolated&&!n.invisible&&f>=n.cutIn&&f<n.cutOut&&n.alpha>0;
+    nodes.set(n.id,n);
+  }
+  return {rows,nodes};
+}
+export function subscribeIsolation(listener){
+  const fn=()=>listener(window.__agentIsolation??[]);
+  window.addEventListener('remotion-agent:isolate',fn);fn();
+  return ()=>window.removeEventListener('remotion-agent:isolate',fn);
+}
+export function changePose(values,scene,n,frame,patch){
+  const pose={...sampleLayer(n,values,frame),...patch};
+  for(const [k,[min,max]] of Object.entries(limits))pose[k]=Math.min(max,Math.max(min,Math.round(pose[k])));
+  if(n.keys?.length||patch.ease){
+    const f=frame-n.offset,keys=(n.keys??[]).filter(k=>k.f!==f);
+    keys.push({...pose,f,ease:patch.ease??n.keys?.find(k=>k.f===f)?.ease??'linear'});
+    return editLayers(scene,values,{[n.id]:{keys:keys.sort((a,b)=>a.f-b.f)}});
+  }
+  const next={...values,positions:{...values.positions,[n.id]:[pose.x,pose.y]},scales:{...values.scales,[n.id]:pose.scale}};
+  return patch.opacity===undefined?next:editLayers(scene,next,{[n.id]:{opacity:pose.opacity}});
+}
+const uid=()=>`i-${crypto.randomUUID()}`;
+export function groupLayers(scene,values,ids){
+  const graph=layerGraph(scene,values),rows=graph.roots(ids);
+  check(rows.length&&rows.every(n=>!n.disabled&&n.parentId===rows[0].parentId),'请选择同级未锁定的图层');
+  const id=uid(),pivot=[0,1].map(i=>Math.round(rows.reduce((sum,n)=>sum+n.pivot[i],0)/rows.length));
+  const edits={[id]:{name:'预合成',parentId:rows[0].parentId??null,group:true,pivot,order:rows[0].order}};
+  for(const n of rows)edits[n.id]={parentId:id};
+  return {values:editLayers(scene,values,edits),ids:[id]};
+}
+export function duplicateLayers(scene,values,ids,{full=false,detached=false,source=values}={}){
+  const graph=layerGraph(scene,source),root=graph.roots(ids);
+  check(root.length&&root.every(n=>!n.removed&&!n.disabled),'请选择未锁定的图层');
+  const selected=new Set(root.map(n=>n.id));
+  if(full){
+    const originals=graph.all.filter(n=>selected.has(n.id)||graph.ancestors(n).some(p=>selected.has(p.id)));
+    const links=new Set(originals.filter(n=>n.link).map(n=>`${n.batch??''}/${n.link}`));
+    for(const n of graph.all)if(!n.removed&&links.has(`${n.batch??''}/${n.link}`)&&n.related)selected.add(n.id);
+  }
+  const mapping=new Map(),families=new Map(),batch=uid(),changes={};
+  const next={...values,positions:{...values.positions},scales:{...values.scales},content:{...values.content}};
+  const data=layerData(scene,source),components={...layerData(scene,values).components};
+  for(const n of graph.all){
+    if(n.removed||(!selected.has(n.id)&&!mapping.has(n.parentId))||(!full&&n.related&&n.audio&&!selected.has(n.id)&&!root.some(p=>p.audio)))continue;
+    const id=uid(),parent=mapping.get(n.parentId),e=data.edits[n.id]??{};
+    mapping.set(n.id,id);
+    const family=detached?(families.get(n.family)??uid()):n.family;
+    if(detached){families.set(n.family,family);components[family]={...data.components[n.family]}}
+    changes[id]={...e,...(n.component==='Group'&&e.group&&!e.source?{group:true,pivot:n.pivot}:{source:n.source}),family,
+      name:parent?n.name:`${n.name} 副本`,parentId:parent??n.parentId??null,order:n.order+(parent?0:0.001),batch,
+      visual:full?false:!!(n.visual||n.link),link:full?n.link??null:null,locked:false};
+    const offset=parent||n.audio||full&&n.related?0:24;
+    next.positions[id]=positionOffset(source.positions,n.id).map(v=>Math.min(4096,v+offset));
+    if(e.keys&&offset)changes[id].keys=e.keys.map(k=>({...k,x:Math.min(4096,k.x+offset),y:Math.min(4096,k.y+offset)}));
+    if(source.scales?.[n.id])next.scales[id]=source.scales[n.id];
+    if(source.content?.[n.id])next.content[id]=source.content[n.id];
+  }
+  if(!Object.keys(next.content).length)delete next.content;
+  return {values:editLayers(scene,next,changes,components),ids:root.map(n=>mapping.get(n.id))};
+}

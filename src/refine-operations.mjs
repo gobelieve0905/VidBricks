@@ -1,0 +1,94 @@
+import {contentValue, record, setContentValue, validateContentOverrides} from './content.mjs';
+import {positionOffset} from './position.mjs';
+import {changePose,duplicateLayers,editLayers,layerGraph,layerFrame,layerData,sampleLayer,validateLayers} from './layers.mjs';
+import {eventFrame} from './timing.mjs';
+import {resolveTransforms, scaleMin, scaleMax, scalePercent} from './transform.mjs';
+
+const bounded = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
+
+export function setEventFrame(values, event, frame) {
+  if (frame === eventFrame(values, event, event.legacyKey ? values.landings[event.legacyKey] : undefined)) return values;
+  const timing = {...values.timing};
+  const landings = {...values.landings};
+  if (event.legacyKey) delete landings[event.legacyKey];
+  if (frame === event.base) delete timing[event.id];
+  else timing[event.id] = frame - event.base;
+  return {...values, timing, landings};
+}
+
+// Each batch is atomic. The caller publishes only the final, validated draft.
+export function applyRefineOperations(draft, operations, {objects, events, positionVersion, scene, frame=0}) {
+  if (!Array.isArray(operations) || !operations.length || operations.length > 30) throw Error('AI 提议需要包含 1–30 项编辑');
+  const byId = new Map(objects.map(object => [object.id, object]));
+  const eventById = new Map(events.map(event => [event.id, event]));
+  const seen = new Set();
+  let values = draft;
+  const changes = [];
+  for (const operation of operations) {
+    const {op, id, value} = operation ?? {};
+    if (!record(operation) || typeof op !== 'string' || typeof id !== 'string' || Object.keys(operation).some(key => !['op','id','value'].includes(key))) throw Error('AI 操作格式无效');
+    const key = `${op === 'move' ? 'position' : op}/${id}`;
+    if (seen.has(key)) throw Error(`AI 提议重复编辑同一属性：${id}`);
+    seen.add(key);
+    const object = scene?layerGraph(scene,values).nodes.get(id):byId.get(id);
+    let before, after, label;
+    if (op === 'frame') {
+      const event = eventById.get(id) ?? (scene&&object.link?eventById.get(object.link):undefined);
+      if (!event || !bounded(value, event.min, event.max)) throw Error(`事件或帧数无效：${id}`);
+      before = eventFrame(values, event, event.legacyKey ? values.landings[event.legacyKey] : undefined);
+      after = value;
+      label = `${event.name} · 事件帧`;
+      values = setEventFrame(values, event, after);
+    } else {
+      if (!object) throw Error(`当前合成未声明对象：${id}`);
+      if (object.removed||object.disabled&&!(op==='layer'&&value?.locked===false&&Object.keys(value).length===1))throw Error(`图层不可编辑 ${id}`);
+      if (scene && op==='duplicate') {
+        if(!['visual','full','detached'].includes(value))throw Error('无效的复制方式');
+        const result=duplicateLayers(scene,values,[id],{full:value==='full',detached:value==='detached'});
+        label=`${object.name} · 复制`;before=id;after=result.ids[0];values=result.values;
+      } else if(scene&&op==='layer'){
+        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','opacity','props','keys'].includes(k)))throw Error('图层属性无效');
+        const old=layerData(scene,values).edits[id]??{};
+        const patch=value.props?{...value,props:{...old.props,...value.props}}:value;
+        values=editLayers(scene,values,{[id]:patch});validateLayers(values.layers);
+        layerGraph(scene,values);
+        label=`${object.name} · 图层`;before=JSON.stringify(old);after=JSON.stringify({...old,...patch});
+      } else if (op === 'move' || op === 'position') {
+        if (!Array.isArray(value) || value.length !== 2 || !value.every(n => bounded(n, -4096, 4096))) throw Error(`位置参数无效：${id}`);
+        const sample=scene&&sampleLayer(object,values,frame);
+        before = sample?[sample.x,sample.y]:positionOffset(values.positions, id);
+        const parentScale = op === 'move' && positionVersion === 2 ? (scene?layerFrame(layerGraph(scene,values),values,frame).nodes.get(id).tr.parentScale:resolveTransforms(objects, values).get(id).parentScale) : 1;
+        after = op === 'move' ? before.map((n, i) => Math.round(n + value[i] / parentScale)) : value;
+        if (!after.every(n => bounded(n, -4096, 4096))) throw Error(`位置偏移超出范围：${id}`);
+        label = `${object.name} · 位置`;
+        const positions = {...values.positions};
+        if (after.some(Boolean)) positions[id] = after;
+        else delete positions[id];
+        values = object.keys?.length&&scene?changePose(values,scene,layerGraph(scene,values).nodes.get(id),frame,{x:after[0],y:after[1]}):{...values, positions};
+      } else if (op === 'scale') {
+        if (positionVersion !== 2 || object.scalable !== true || !bounded(value, scaleMin, scaleMax)) throw Error(`对象不支持该缩放：${id}`);
+        before = scene?sampleLayer(object,values,frame).scale:scalePercent(values, id);
+        after = value;
+        label = `${object.name} · 缩放 (%)`;
+        const scales = {...values.scales};
+        if (after === 100) delete scales[id];
+        else scales[id] = after;
+        values = object.keys?.length&&scene?changePose(values,scene,layerGraph(scene,values).nodes.get(id),frame,{scale:after}):{...values, scales};
+      } else if (['text','color','asset'].includes(op) && Object.hasOwn(object.content ?? {}, op)) {
+        if (value !== null) validateContentOverrides({[id]: {[op]: value}}, byId);
+        before = contentValue(values, object, op);
+        after = value === null ? contentValue({}, object, op) : value;
+        label = `${object.name} · ${{text:'文案',color:'颜色',asset:'素材'}[op]}`;
+        values = setContentValue(values, object, op, value);
+        if (op === 'asset') {
+          const name = path => `${object.content.asset.options.find(item => item.path === path)?.name ?? '素材'} (${path})`;
+          before = name(before);
+          after = name(after);
+        }
+      } else throw Error(`对象未开放该属性：${id} / ${op}`);
+    }
+    if (JSON.stringify(before) !== JSON.stringify(after)) changes.push({label, before, after});
+  }
+  if (!changes.length) throw Error('AI 提议未改变当前草稿');
+  return {values, changes};
+}

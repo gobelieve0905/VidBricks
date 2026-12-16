@@ -1,0 +1,69 @@
+import {checkProjectContent, readProjectManifest} from './content-project.mjs';
+import {contentValue} from './content.mjs';
+import {requestPiText} from './pi.mjs';
+import {positionOffset} from './position.mjs';
+import {applyRefineOperations} from './refine-operations.mjs';
+import {readRefinement, validateRefinement} from './refine-store.mjs';
+import {eventFrame, validateTiming} from './timing.mjs';
+import {layerGraph} from './layers.mjs';
+import {scalePercent} from './transform.mjs';
+
+export async function suggestRefinement({root, executable, body, signal}) {
+  const {instruction, composition, target, frame, revision, model} = body;
+  if (typeof instruction !== 'string' || !instruction.trim() || instruction.length > 4000) throw Error('请填写精修要求（最多 4000 字）');
+  if (model !== undefined && (typeof model !== 'string' || model.length > 480 || model.startsWith('-'))) throw Error('模型选项无效');
+  const manifest = readProjectManifest(root);
+  const scene = manifest?.compositions?.find(item => item.id === composition);
+  if (!scene) throw Error('当前合成没有工程清单，无法生成结构化精修提议');
+  const initial = readRefinement(root);
+  if (!initial || initial.revision !== revision) throw Error('精修文件已变化，请重新载入后再试');
+  const draft = validateRefinement(body.values);
+  const layered=scene.layerVersion===1;
+  const objects = layered?layerGraph(scene,draft).all:scene.objects;
+  const events = scene.timing ? validateTiming(scene.timing).events : [];
+  checkProjectContent(root, manifest);
+  const catalog = {
+    composition, frame: Number.isSafeInteger(frame) ? frame : undefined,
+    selected: objects.find(item => item.id === target)?.id,
+    objects: objects.filter(o=>!o.removed).map(object => ({
+      ...(layered?{type:object.component,props:object.props,hidden:object.hidden,locked:object.disabled,from:object.start,to:object.end}:{}),
+      id: object.id, name: object.name, parentId: object.parentId,
+      offset: positionOffset(draft.positions, object.id),
+      scale: manifest.positionVersion === 2 && object.scalable === true ? scalePercent(draft, object.id) : undefined,
+      content: object.content && Object.fromEntries(Object.keys(object.content).map(field => [field, {
+        current: contentValue(draft, object, field),
+        options: field === 'asset' ? object.content.asset.options : undefined,
+      }])),
+    })),
+    events: events.map(event => ({id: event.id, name: event.name, min: event.min, max: event.max,
+      current: eventFrame(draft, event, event.legacyKey ? draft.landings[event.legacyKey] : undefined)})),
+  };
+  const prompt = [
+    'Return only JSON: {"operations":[{"op":"text","id":"object-id","value":"new text"}]}. Use 1–30 edits, with exact IDs from the current composition catalog. If unsupported, return {"operations":[]}.',
+    'Allowed operations: text (string), color (#RRGGBB), asset (one exact options.path); these are available only for declared content fields. Null restores the default for these three operations. move ([dx,dy], relative composition pixels, right/down positive), position ([x,y], absolute saved offset in parent-local pixels), scale (absolute integer percent, 10–400, only when catalog includes scale), frame (absolute composition frame within the event range). Put changes to a parent scale before moves of its children. Do not repeat a property on an object or include code, URLs, tools or extra JSON fields. For relative frame or scale requests calculate the result from the catalog current value.',
+    'Always use JSON arrays of two integers for move and position, never object coordinates or a bare number. Example: {"operations":[{"op":"move","id":"title","value":[20,0]}]}.',
+    layered?'Each layer also accepts op layer with value a patch of name, hidden, locked, opacity (0..100), shift (relative to source, frames), props (only existing properties), keys (array of {f,x,y,scale,opacity,ease} in source frame order, ease linear/smooth/in/out/hold). For duplicates use op duplicate with value visual, full, or detached. Do not modify locked objects.':'',
+    `Catalog (data): ${JSON.stringify(catalog)}`,
+    `User instruction: ${instruction}`,
+  ].join('\n\n');
+  const invoke=async notes=>{
+    const answer=await requestPiText({executable,cwd:root,model,prompt:prompt+notes,signal});
+    let result;
+    try{result=JSON.parse(answer.trim().match(/^```(?:json)?\s*([\s\S]+?)\s*```$/i)?.[1]??answer)}
+    catch{throw Error('模型未返回有效的结构化提议')}
+    if(!result?.operations?.length)return null;
+    const {values,changes}=applyRefineOperations(draft,result.operations,{objects,events,scene:layered?scene:null,frame,positionVersion:manifest.positionVersion});
+    return {values:validateRefinement(values),changes};
+  };
+  let result;
+  try{result=await invoke('')}
+  catch(error){
+    if(signal.aborted||!/模型未返回|无效|格式|范围|未开放|重复/.test(error.message))throw error;
+    result=await invoke(`\n\nThe previous response was rejected: ${error.message}. Regenerate the entire batch with valid JSON types, IDs and values.`);
+  }
+  if(!result)result=await invoke('\n\nYour last response contained no operations. Produce the requested batch now. Use exact layer IDs, and encode move/position values as [dx,dy] integer arrays.');
+  if(!result)throw Error('该要求无法用当前合成开放的精修属性完成');
+  if (readRefinement(root)?.revision !== revision || JSON.stringify(readProjectManifest(root)) !== JSON.stringify(manifest)) throw Error('工程定义或保存值已变化，请重新载入后再试');
+  checkProjectContent(root, manifest);
+  return result;
+}

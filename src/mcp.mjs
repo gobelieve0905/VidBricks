@@ -1,0 +1,87 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
+import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
+import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import {z} from 'zod';
+import {createWorkspace} from './project-workspace.mjs';
+import {checkPositionProject} from './position-check.mjs';
+
+const packageRoot = fileURLToPath(new URL('../',import.meta.url));
+const metadata = JSON.parse(fs.readFileSync(path.join(packageRoot,'package.json'),'utf8'));
+const result = data => ({content:[{type:'text',text:typeof data==='string'?data:JSON.stringify(data,null,2)}]});
+const readable = {readOnlyHint:true,destructiveHint:false,openWorldHint:false};
+const writable = {readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false};
+
+export function makeMcpServer(root, workspace = createWorkspace(root)) {
+  const server = new McpServer({name:'remotion-studio-agent',version:metadata.version},{instructions:
+    'Create and refine editable Remotion video projects in the user-selected directory. Read video_guide before authoring. There is no video duration or genre restriction. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or render process is exposed by these tools.'});
+  server.registerTool('video_guide',{description:'Read the bundled video production skill and versioned editing contracts. Use before creating video sources.',inputSchema:{document:z.enum(['skill','position','transform','timing','content','layers','readme']).default('skill')},annotations:readable},async({document})=>{
+    const names={skill:'skills/remotion-studio-refinement/SKILL.md',position:'POSITION-V1.md',transform:'TRANSFORM-V2.md',timing:'TIMING-V1.md',layers:'LAYERS-V1.md',content:'CONTENT-V1.md',readme:'README.md'};
+    return result(fs.readFileSync(path.join(packageRoot,names[document]),'utf8'));
+  });
+  server.registerTool('video_list',{description:'List files in the bound project directory.',inputSchema:{directory:z.string().default('.')},annotations:readable},async({directory})=>result(workspace.list(directory)));
+  server.registerTool('video_read',{description:'Read a project text source, including pending changes.',inputSchema:{path:z.string()},annotations:readable},async({path:name})=>result(workspace.read(name)??'File does not exist.'));
+  server.registerTool('video_stage',{description:'Stage one complete UTF-8 source file for review. May create parent directories on apply. Does not execute code or alter the live project.',inputSchema:{path:z.string(),content:z.string()},annotations:{...writable,destructiveHint:false}},async({path:name,content})=>result(workspace.stage(name,content)));
+  server.registerTool('video_proposal',{description:'Review pending before/after source changes before applying.',inputSchema:{},annotations:readable},async()=>result(workspace.proposal()));
+  server.registerTool('video_apply',{description:'Apply staged project source changes after user confirmation. Does not install dependencies, start Studio, or render.',inputSchema:{},annotations:writable},async()=>result({applied:workspace.apply(),next:'Review project dependencies and scripts, then run npm install and npm run studio locally.'}));
+  server.registerTool('video_undo',{description:'Undo the most recent MCP apply if those files have not changed since.',inputSchema:{},annotations:writable},async()=>result({restored:workspace.undo()}));
+  server.registerTool('video_check',{description:'Validate the saved project object and timing contracts. Does not render.',inputSchema:{},annotations:readable},async()=>result(checkPositionProject(root,{requireLayers:true})));
+  return server;
+}
+
+export async function serveMcp({root,stdio=false,port=43924,tokenFile}) {
+  root=fs.realpathSync(root);
+  const workspace=createWorkspace(root);
+  if (stdio) {
+    const server=makeMcpServer(root,workspace);
+    await server.connect(new StdioServerTransport());
+    return server;
+  }
+  if (!Number.isInteger(port)||port<0||port>65535) throw Error('MCP 端口无效');
+  let token;
+  if(tokenFile) {
+    token=fs.readFileSync(tokenFile,'utf8').trim();
+    if(!/^[a-f\d]{64}$/.test(token))throw Error('MCP token 文件需要 64 位十六进制随机字符串');
+  } else token=crypto.randomBytes(32).toString('hex');
+  const route=`/mcp/${token}`;
+  const httpServer=http.createServer(async(req,res)=>{
+    // The unguessable connector path is a bearer capability. Never log requests or connector URLs.
+    const requestPath=req.url?.split('?')[0]??'';
+    const supplied=Buffer.from(requestPath), expected=Buffer.from(route);
+    if(supplied.length!==expected.length||!crypto.timingSafeEqual(supplied,expected)) {res.writeHead(404).end();return;}
+    if(req.headers.origin&&!['https://chatgpt.com','https://chat.openai.com'].includes(req.headers.origin)) {res.writeHead(403).end();return;}
+    if(!['POST','GET','DELETE'].includes(req.method)) {res.writeHead(405).end();return;}
+    const server=makeMcpServer(root,workspace);
+    const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
+    res.on('close',()=>{void transport.close();void server.close();});
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req,res);
+    } catch {
+      if(!res.headersSent)res.writeHead(500).end('MCP request failed');else res.end();
+    }
+  });
+  await new Promise((resolve,reject)=>{httpServer.once('error',reject);httpServer.listen(port,'127.0.0.1',resolve);});
+  const address=httpServer.address();
+  const connectionFile=path.join(root,`.remotion-agent-mcp-${address.port}.json`);
+  try {
+    fs.writeFileSync(connectionFile,JSON.stringify({url:`http://127.0.0.1:${address.port}${route}`,root,port:address.port},null,2)+'\n',{mode:0o600,flag:'wx'});
+  } catch (error) {
+    await new Promise(resolve=>httpServer.close(resolve));
+    throw Error(`无法创建私有 MCP 连接文件。若有旧文件，请确认旧服务已停止后移除。${error.code??error.message}`);
+  }
+  console.error(`MCP 已绑定到所选工程，连接信息保存在 ${connectionFile}。请勿公开该文件或连接地址。`);
+  console.error('ChatGPT 需要可达的 HTTPS 地址或 Secure MCP Tunnel。接入说明见发行包 CHATGPT.md。');
+  const close=()=>{httpServer.close();httpServer.closeAllConnections();};
+  process.once('SIGINT',close);
+  process.once('SIGTERM',close);
+  httpServer.once('close',()=>{
+    process.off('SIGINT',close);process.off('SIGTERM',close);
+    fs.rmSync(connectionFile,{force:true});
+  });
+  return httpServer;
+}

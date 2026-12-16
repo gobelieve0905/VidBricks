@@ -1,0 +1,26 @@
+{
+  "positionVersion": 2,
+  "timingVersion": 1,
+  "contentVersion": 1,
+  "entry": "src/index.jsx",
+  "compositions": [{
+    "id": "LayeredScene", "layerVersion":1, "width": 640, "height": 360,
+    "objects": [
+      {"id":"scene:backdrop", "name":"窗景底色", "component":"Backdrop", "pivot":[320,180], "scalable":true},
+      {"id":"scene:platform", "name":"展示台", "component":"Platform", "pivot":[320,245], "scalable":true},
+      {"id":"cards:a", "name":"珊瑚组", "component":"Group", "pivot":[160,160], "scalable":true, "group":true},
+      {"id":"cards:a:disc", "name":"珊瑚圆盘", "component":"Disc", "pivot":[126,160], "parentId":"cards:a", "scalable":true},
+      {"id":"cards:a:tile", "name":"金色卡片", "component":"Tile", "pivot":[194,160], "parentId":"cards:a", "scalable":true},
+      {"id":"cards:b", "name":"蓝色组", "component":"Group", "pivot":[470,160], "scalable":true, "group":true},
+      {"id":"cards:b:disc", "name":"蓝色圆盘", "component":"Disc", "pivot":[436,160], "parentId":"cards:b", "scalable":true},
+      {"id":"cards:b:tile", "name":"青色卡片", "component":"Tile", "pivot":[504,160], "parentId":"cards:b", "scalable":true},
+      {"id":"scene:title", "name":"展示台标题", "component":"Title", "pivot":[320,50], "scalable":true,
+        "content":{"text":"设计展厅", "color":"#f5f2ea"}},
+      {"id":"scene:artwork", "name":"展览图案", "component":"Artwork", "pivot":[320,139], "scalable":true,
+        "content":{"asset":{"kind":"image", "default":"artwork/sunrise.svg", "options":[
+          {"name":"晨光", "path":"artwork/sunrise.svg"}, {"name":"夜色", "path":"artwork/night.svg"}
+        ]}}}
+    ],
+    "timing":{"duration":90,"events":[{"id":"cards:highlight", "name":"金色卡片亮起", "base":24, "min":8, "max":50, "range":[0,60]}]}
+  }]
+}
