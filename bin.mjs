@@ -109,7 +109,8 @@ async function studio(input) {
     const languageRule = {loader: locate('./src/studio-zh-loader.cjs'), enforce: 'pre'};
     fs.writeFileSync(generated, `${config ? `import ${JSON.stringify(config)};\n` : ''}import {Config} from '@remotion/cli/config';\nconst entry = ${JSON.stringify(entry)};\nconst addAgent = config => {\n  const rule = {...${JSON.stringify(languageRule)}, test: ${/[\\/]@remotion[\\/]studio[\\/]dist[\\/].*\.m?js$/}};\n  if (Array.isArray(config.entry)) return {...config, entry: [entry, ...config.entry], module: {...config.module, rules:[rule, ...(config.module?.rules ?? [])]}};\n  console.warn('Remotion Agent: unsupported Studio bundler entry. Studio will start without the panel.');\n  return config;\n};\nif (Config.overrideBundlerConfig) Config.overrideBundlerConfig(addAgent);\nelse Config.overrideWebpackConfig(addAgent);\n`);
     // Avoid reusing a stock Studio that has no injected panel.
-    const child = spawn(process.execPath, [cli, 'studio', ...args, '--force-new', '--no-open', '--log=info', '--config', generated, '--port', String(studioPort)], {cwd: root, stdio: ['inherit', 'pipe', 'inherit'], windowsHide: true});
+    const preload = process.platform === 'win32' ? ['--require', locate('./src/windows-claude.cjs')] : [];
+    const child = spawn(process.execPath, [...preload, cli, 'studio', ...args, '--force-new', '--no-open', '--log=info', '--config', generated, '--port', String(studioPort)], {cwd: root, stdio: ['inherit', 'pipe', 'inherit'], windowsHide: true});
     const stopped = once(child, 'close');
     let std = '';
     let ready = false;

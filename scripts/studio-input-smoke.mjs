@@ -86,10 +86,13 @@ try {
   await panel.locator('nav').getByText('精修').click();
   await expect(refine).toHaveValue('移动标题 20px');
   await check.click();
+  const loading = panel.getByRole('progressbar', {name:'正在处理请求'});
+  await expect(loading).toBeVisible();
   await refine.click();
   await page.keyboard.press('End');
   await page.keyboard.insertText('。');
   await expect(generate).toBeEnabled();
+  await expect(loading).toBeHidden();
   await expect(refine).toBeFocused();
   await expect(refine).toHaveValue('移动标题 20px。');
   await panel.getByText('对话', {exact:true}).click();

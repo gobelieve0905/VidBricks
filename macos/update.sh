@@ -6,12 +6,12 @@ expected="$3"
 mount="$(mktemp -d)"
 stage="$(mktemp -d)"
 backup="${app_path}.update-backup"
-cleanup(){ hdiutil detach "$mount" -quiet >/dev/null 2>&1 || true; rm -rf "$mount" "$stage"; }
+cleanup(){ hdiutil detach "$mount" -quiet >/dev/null 2>&1 || true; rm -rf "$mount" "$stage"; case "$image" in */Studio-????????-????-????-????-????????????.dmg) rm -f "$image";; esac; }
 trap cleanup EXIT
-hdiutil attach "$image" -nobrowse -quiet -mountpoint "$mount"
-/usr/bin/ditto "$mount/Remotion Studio Agent.app" "$stage/Remotion Studio Agent.app"
 actual=$(/usr/bin/shasum -a 256 "$image" | /usr/bin/awk '{print $1}')
 [[ "$actual" == "$expected" ]] || { echo '更新包校验失败，未安装。' >&2; exit 1; }
+hdiutil attach "$image" -nobrowse -quiet -mountpoint "$mount"
+/usr/bin/ditto "$mount/Remotion Studio Agent.app" "$stage/Remotion Studio Agent.app"
 /usr/bin/codesign --verify --deep --strict "$stage/Remotion Studio Agent.app"
 if [[ ! -w "$(dirname "$app_path")" ]]; then
   echo '没有权限覆盖应用。请将应用安装到用户 Applications 文件夹后重试。' >&2

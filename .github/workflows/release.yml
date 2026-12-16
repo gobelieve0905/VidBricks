@@ -19,6 +19,15 @@ jobs:
         with:
           node-version: 24.22.1
           cache: npm
+      - name: Check shared first-launch content on both platforms
+        run: node scripts/desktop-parity-smoke.mjs
+      - name: macOS unit, integration, and browser input checks
+        if: runner.os == 'macOS'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          tools="$RUNNER_TEMP/test-tools"
+          npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund --no-save '@earendil-works/pi-coding-agent@1.10.0' '@playwright/test@1.65.1'
+          REMOTION_AGENT_PI="$tools/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" npm test
       - name: 构建 macOS 安装包并验收解压版
         if: runner.os == 'macOS'
         run: |
@@ -33,6 +42,34 @@ jobs:
           npm run package:codex
           unzip -t releases/remotion-studio-agent-codex.zip
           unzip -tq releases/*skill*.zip
+      - name: macOS 浏览器输入、焦点和草稿保留
+        if: runner.os == 'macOS'
+        run: |
+          tools="$RUNNER_TEMP/test-tools"
+          NODE_PATH="$tools/node_modules" "$tools/node_modules/.bin/playwright" install chromium --only-shell
+          NODE_PATH="$tools/node_modules" node scripts/studio-input-smoke.mjs "$RUNNER_TEMP/解压 测试/standard"
+      - name: First launch from downloaded macOS packages
+        if: runner.os == 'macOS'
+        run: |
+          target="$RUNNER_TEMP/解压 测试"
+          mount="$RUNNER_TEMP/DMG 安装源"
+          installed="$RUNNER_TEMP/Applications/Remotion Studio Agent.app"
+          mkdir -p "$mount" "$(dirname "$installed")"
+          hdiutil attach releases/*.dmg -nobrowse -readonly -mountpoint "$mount"
+          ditto "$mount/Remotion Studio Agent.app" "$installed"
+          hdiutil detach "$mount"
+          swiftc scripts/macos-first-launch-smoke.swift -o "$RUNNER_TEMP/mac-first-launch-smoke"
+          "$RUNNER_TEMP/mac-first-launch-smoke" "$installed" "$RUNNER_TEMP/mac-library-first-launch.png"
+          "$RUNNER_TEMP/mac-first-launch-smoke" "$target/Remotion Studio Agent.app" "$RUNNER_TEMP/mac-library-portable-first-launch.png"
+      - name: Save macOS first-launch screens
+        if: runner.os == 'macOS' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-first-launch-screens
+          path: |
+            ${{ runner.temp }}/mac-library-first-launch.png
+            ${{ runner.temp }}/mac-library-portable-first-launch.png
+          if-no-files-found: warn
       - name: Windows 单元测试与集成测试
         if: runner.os == 'Windows'
         shell: pwsh
@@ -45,6 +82,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:REMOTION_AGENT_PI = Join-Path $tools 'node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js'
           npm.cmd test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NODE_PATH = Join-Path $tools 'node_modules'
+          & "$env:NODE_PATH\.bin\playwright.cmd" install chromium --only-shell
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: 构建 Windows 安装包与便携包并验收解压版
         if: runner.os == 'Windows'
         shell: pwsh
@@ -59,15 +100,14 @@ jobs:
         shell: pwsh
         run: |
           $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'test-tools\node_modules'
-          & "$env:NODE_PATH\.bin\playwright.cmd" install chromium --only-shell
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/studio-input-smoke.mjs (Join-Path $env:RUNNER_TEMP '解压 测试\standard')
+
       - name: 保存 Windows 工程库界面供对照
         if: runner.os == 'Windows' && always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-library-preview
-          path: ${{ runner.temp }}/windows-library.png
+          name: windows-first-launch-screens
+          path: ${{ runner.temp }}/windows-library*.png
           if-no-files-found: warn
       - name: 安装 Windows EXE 并验证快捷方式和主窗口
         if: runner.os == 'Windows'
@@ -80,7 +120,6 @@ jobs:
           if (!(Test-Path "$installed\Studio.exe") -or !(Test-Path "$installed\runtime\node.exe")) { throw 'Installed app files are missing' }
           $inspect = & "$installed\runtime\node.exe" "$installed\workspace.mjs" inspect "$installed\standard"
           if ($LASTEXITCODE -ne 0 -or !$inspect -or ($inspect | ConvertFrom-Json).install) { throw 'Installed standard project is incomplete' }
-          Write-Host "Installed and verified standard project at $installed"
           $shell = New-Object -ComObject WScript.Shell
           foreach ($folder in 'DesktopDirectory','Programs') {
             $link = Join-Path ([Environment]::GetFolderPath($folder)) 'Remotion Studio Agent.lnk'
@@ -90,24 +129,37 @@ jobs:
             Write-Host "Verified shortcut: $link"
             if ($folder -eq 'Programs') { $startMenuLink = $link }
           }
-          # Exercise the installed binary, legacy ZIP entry point and real shortcut.
-          foreach ($entry in "$installed\Studio.exe","$installed\Studio.cmd",$startMenuLink) {
+          $firstRun = Join-Path $env:RUNNER_TEMP 'first-launch-user'
+          $portable = Join-Path $env:RUNNER_TEMP '解压 测试'
+          $launches = @(
+            @{ Entry = "$installed\Studio.exe"; Expected = "$installed\Studio.exe" },
+            @{ Entry = (Join-Path $portable 'Studio.exe'); Expected = (Join-Path $portable 'Studio.exe') },
+            @{ Entry = "$installed\Studio.cmd"; Expected = "$installed\Studio.exe" },
+            @{ Entry = $startMenuLink; Expected = "$installed\Studio.exe" }
+          )
+          foreach ($launch in $launches) {
+            $user = Join-Path $firstRun ([guid]::NewGuid().ToString())
+            $env:APPDATA = Join-Path $user 'Roaming'
+            $env:LOCALAPPDATA = Join-Path $user 'Local'
+            $env:USERPROFILE = $user
+            $env:HOME = $user
+            New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA | Out-Null
             $started = Get-Date
-            Start-Process -FilePath $entry
+            Start-Process -FilePath $launch.Entry
             do {
               Start-Sleep -Milliseconds 500
               $studio = Get-Process -Name Studio -ErrorAction SilentlyContinue |
-                Where-Object { $_.StartTime -ge $started -and $_.Path -eq "$installed\Studio.exe" -and $_.MainWindowTitle -eq '工程库' } |
+                Where-Object { $_.StartTime -ge $started -and $_.Path -eq $launch.Expected -and $_.MainWindowTitle -eq '工程库' } |
                 Select-Object -First 1
             } until ($studio -or (Get-Date) -gt $started.AddSeconds(30))
-            if (!$studio) { throw "$entry did not open the Studio window" }
+            if (!$studio) { throw "$($launch.Entry) did not open the first-launch window" }
             Write-Host "Window visible after $([int]((Get-Date) - $started).TotalMilliseconds) ms"
             # Keep a process handle so the exit code remains available after closing.
             $null = $studio.Handle
             Start-Sleep -Seconds 2
             $studio.Refresh()
-            if ($studio.HasExited -or !$studio.Responding) { throw "$entry did not stay responsive" }
-            Write-Host "$entry opened responsive window '$($studio.MainWindowTitle)' (PID $($studio.Id))"
+            if ($studio.HasExited -or !$studio.Responding) { throw "$($launch.Entry) did not stay responsive" }
+            Write-Host "$($launch.Entry) opened responsive window '$($studio.MainWindowTitle)' (PID $($studio.Id))"
             if (!$studio.CloseMainWindow() -or !$studio.WaitForExit(10000) -or $studio.ExitCode -ne 0) { throw 'Studio did not close cleanly' }
           }
           Get-FileHash -Algorithm SHA256 $setup | Format-List

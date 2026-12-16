@@ -13,6 +13,31 @@ internal sealed partial class Library
         if(!valid) throw new Exception(message);
     }
 
+    internal static void TestDownload()
+    {
+        var bytes=new byte[204800];
+        foreach(long size in new long[]{bytes.Length,0,bytes.Length+1}) {
+            var values=new List<int>();
+            using(var input=new MemoryStream(bytes))
+            using(var output=new MemoryStream()) {
+                try {
+                    CopyDownload(input,output,size,values.Add,System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                    Require(size<=bytes.Length && output.Length==bytes.Length,"Partial download accepted");
+                    Require(size==0 ? values.Count==0 : values.SequenceEqual(new[]{40,80,100}),"Invalid download progress");
+                } catch(InvalidDataException) { Require(size>bytes.Length,"Unexpected download error"); }
+            }
+        }
+    }
+
+    static void CheckCorners(Control control,Color background)
+    {
+        using(var image=new Bitmap(control.Width,control.Height)) {
+            control.DrawToBitmap(image,control.ClientRectangle);
+            foreach(int x in new[]{0,image.Width-1}) foreach(int y in new[]{0,image.Height-1})
+                Require(image.GetPixel(x,y).GetBrightness()>background.GetBrightness()-0.1f,"Dark corner on "+control.AccessibleName);
+        }
+    }
+
     internal static void TestLibrary(string output)
     {
         var preferences=new Preferences {recent=new List<string>(),entries=new Dictionary<string,string>()};
@@ -23,6 +48,13 @@ internal sealed partial class Library
             var actions=window.header.Controls.OfType<Button>().ToArray();
             Require(actions.Select(b=>b.Text).SequenceEqual(new[]{"插件与工具","新建工程","打开工程"}),"Unexpected library actions");
             Require(window.list.Controls.Count==0 && !window.cancel.Visible,"Invalid empty state");
+            using(var firstLaunch=new Bitmap(window.Width,window.Height)) {
+                window.DrawToBitmap(firstLaunch,new Rectangle(Point.Empty,window.Size));
+                firstLaunch.Save(Path.Combine(output,"windows-library.png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
+            foreach(var action in actions) CheckCorners(action,Theme.Paper);
+            CheckCorners(window.automatic,Theme.Paper);
+            CheckCorners(window.check,Theme.Paper);
             string dir=Path.Combine(Workspace.Root,"standard");
             window.settings.recent.Add(dir);
             window.RefreshRows();
@@ -37,12 +69,30 @@ internal sealed partial class Library
             }
             using(var image=new Bitmap(window.Width,window.Height)) {
                 window.DrawToBitmap(image,new Rectangle(Point.Empty,window.Size));
-                image.Save(Path.Combine(output,"windows-library.png"),System.Drawing.Imaging.ImageFormat.Png);
+                image.Save(Path.Combine(output,"windows-library-recent.png"),System.Drawing.Imaging.ImageFormat.Png);
             }
             using(var worker=new Workspace()) {
                 window.Busy(worker);
                 Require(!window.header.Enabled && !window.list.Enabled && window.cancel.Visible,"Busy state broken");
+                Require(window.preparation.Visible && window.preparation.Percent==null,"Initial preparation not visible");
+                window.ProjectProgress(new Reply { progress="正在准备内置依赖",percent=64 });
+                window.checking=true;
+                window.UpdateStatus("正在下载 v0.4.1  38%",false,38);
+                Application.DoEvents();
+                Require(window.preparation.Percent==64 && window.downloadBar.Percent==38,"Progress bars not independent");
+                Require(window.preparation.Left==Theme.Px(24) && window.preparation.Right<window.cancel.Left &&
+                    window.cancel.Right<window.downloadBar.Left && window.downloadBar.Right<window.automatic.Left,"Progress overlaps controls");
+                using(var busy=new Bitmap(window.Width,window.Height)) {
+                    window.DrawToBitmap(busy,new Rectangle(Point.Empty,window.Size));
+                    busy.Save(Path.Combine(output,"windows-library-progress.png"),System.Drawing.Imaging.ImageFormat.Png);
+                }
+                window.ProjectProgress(new Reply { progress="正在启动 Studio…" });
+                Require(window.preparation.Percent==null && window.downloadBar.Visible,"Launch did not reset copy percent");
                 window.cancel.PerformClick();
+                Require(!window.preparation.Visible && window.downloadBar.Visible,"Cancel hid the wrong progress");
+                window.checking=false;
+                window.UpdateStatus("当前已是最新版");
+                Require(!window.downloadBar.Visible && window.check.Enabled,"Download progress not cleared");
                 Require(worker.Stopped && window.header.Enabled && window.list.Enabled,"Cancel did not restore library");
                 window.sessions[dir]=worker;
                 window.RefreshRows();
@@ -76,6 +126,7 @@ internal static class LibrarySmoke
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        Library.TestDownload();
         Library.TestLibrary(args[0]);
         Console.WriteLine("Windows library layout and interactions OK");
     }

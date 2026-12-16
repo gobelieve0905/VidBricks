@@ -2,6 +2,8 @@ export const styles = `
 :host{position:fixed;right:14px;bottom:14px;z-index:2147482000;color:#edf0f3;font:13px/1.5 system-ui,sans-serif;color-scheme:dark;--surface:#1b1d20;--control:#24272b;--border:#363a40;--muted:#aeb4bd;--accent:#a9caff}
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
+progress{display:block;width:100%;height:6px;flex:none;accent-color:var(--accent);margin:4px 0}
+.shell>progress{margin:0}
 button,select,textarea,input{font:inherit;color:inherit}
 button,select,input{min-height:30px;border:1px solid var(--border);border-radius:6px;background:var(--control);padding:4px 8px}
 button{cursor:pointer}

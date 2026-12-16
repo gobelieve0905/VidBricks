@@ -39,8 +39,11 @@ async function open(mode){
       const msg=JSON.parse(line);
       if(msg.error)throw Error(msg.error);
       if(msg.progress){
-        if(msg.progress.endsWith('100%'))prepared=true;
-        console.log(mode,Math.round(performance.now()-start)+'ms',msg.progress);
+        if(msg.percent!=null){
+          assert.ok(Number.isInteger(msg.percent)&&msg.percent>=0&&msg.percent<=100);
+          if(msg.percent===100)prepared=true;
+        }
+        console.log(mode,Math.round(performance.now()-start)+'ms',msg.progress,msg.percent??'');
       }
       if(!msg.ready)continue;
       if(win)assert.equal(prepared,mode==='new','Windows should prepare the bundled runtime only once');

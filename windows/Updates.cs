@@ -20,10 +20,14 @@ internal sealed partial class Library
         public string name { get; set; }
         public string browser_download_url { get; set; }
         public string digest { get; set; }
+        public long size { get; set; }
     }
 
     readonly Timer updateTimer=new Timer();
+    readonly System.Threading.CancellationTokenSource updateCancellation=new System.Threading.CancellationTokenSource();
     Label updateLabel;
+    ProgressStrip dialogDownload;
+    ActionButton dialogCheck,dialogInstall;
     bool checking;
 
     void ScheduleUpdates()
@@ -36,29 +40,56 @@ internal sealed partial class Library
         updateTimer.Start();
     }
 
-    void UpdateStatus(string text,bool available=false)
+    void UpdateStatus(string text,bool available=false,int? percent=null)
     {
-        update=text;
-        if(updateLabel!=null) updateLabel.Text=text;
-        hint.SetToolTip(footer,text);
+        if(IsDisposed) return;
+        updateText.Text=text;
+        hint.SetToolTip(updateText,text);
+        downloadBar.ShowProgress(checking,percent);
         install.Visible=available;
+        check.Enabled=!checking;
+        SyncDialogUpdate();
         LayoutFooter();
+    }
+
+    void SyncDialogUpdate()
+    {
+        if(updateLabel==null) return;
+        updateLabel.Text=updateText.Text;
+        dialogDownload.ShowProgress(checking,downloadBar.Percent);
+        dialogCheck.Enabled=dialogInstall.Enabled=!checking && !managing;
+    }
+
+    internal static async Task CopyDownload(Stream input,Stream output,long size,Action<int> report,System.Threading.CancellationToken token)
+    {
+        var buffer=new byte[81920];
+        long received=0;
+        int count,last=-1;
+        while((count=await input.ReadAsync(buffer,0,buffer.Length,token).ConfigureAwait(false))>0) {
+            await output.WriteAsync(buffer,0,count,token).ConfigureAwait(false);
+            received+=count;
+            if(size<=0) continue;
+            if(received>size) throw new InvalidDataException("安装包大小不符。");
+            int percent=(int)(100.0*received/size);
+            if(percent!=last) { report(percent); last=percent; }
+        }
+        if(received==0 || (size>0 && received!=size)) throw new InvalidDataException("安装包下载不完整。");
     }
 
     async void CheckUpdate(bool download,bool explicitInstall=false)
     {
-        if(checking) return;
+        if(checking || managing) return;
         checking=true;
-        check.Enabled=false;
         UpdateStatus("正在检查更新…");
-        string target=null;
+        string target=null,stage="检查更新";
         try {
             ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-            using(var http=new HttpClient { Timeout=TimeSpan.FromMinutes(5) }) {
+            using(var http=new HttpClient())
+            using(var timeout=System.Threading.CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token)) {
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("Remotion-Studio-Agent");
                 const string api="https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest";
                 string data;
-                using(var timeout=new System.Threading.CancellationTokenSource(12000))
+                timeout.CancelAfter(12000);
                 using(var response=await http.GetAsync(api,timeout.Token))
                     data=await response.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
                 var release=Workspace.Json.Deserialize<Release>(data);
@@ -68,34 +99,55 @@ internal sealed partial class Library
                 }
                 string available="发现新版本 "+release.tag_name;
                 if(!download || (!explicitInstall && !automatic.Checked)) { UpdateStatus(available,true); return; }
-                if(current!=null || sessions.Count!=0) { UpdateStatus("请先停止工程再安装更新。",true); return; }
+                if(current!=null || sessions.Count!=0 || managing) { UpdateStatus("请先完成当前任务并停止工程。",true); return; }
                 var asset=release.assets.FirstOrDefault(a=>a.name.EndsWith("-win-x64-Setup.exe",StringComparison.OrdinalIgnoreCase));
                 if(asset==null || asset.digest==null || !asset.digest.StartsWith("sha256:"))
                     throw new InvalidDataException("缺少 Windows 安装包或 SHA-256。");
-                UpdateStatus("正在下载 "+release.tag_name+"…");
+                stage="下载更新";
+                string label="正在下载 "+release.tag_name;
+                UpdateStatus(label+"…");
+                timeout.CancelAfter(TimeSpan.FromMinutes(5));
                 target=Path.Combine(Path.GetTempPath(),"Studio-"+Guid.NewGuid().ToString("N")+".exe");
-                using(var response=await http.GetAsync(asset.browser_download_url))
-                using(var output=new FileStream(target,FileMode.CreateNew,FileAccess.Write,FileShare.None,81920,true))
-                    await response.EnsureSuccessStatusCode().Content.CopyToAsync(output);
+                using(var response=await http.GetAsync(asset.browser_download_url,HttpCompletionOption.ResponseHeadersRead,timeout.Token))
+                using(var input=await response.EnsureSuccessStatusCode().Content.ReadAsStreamAsync())
+                using(timeout.Token.Register(input.Dispose))
+                using(var output=new FileStream(target,FileMode.CreateNew,FileAccess.Write,FileShare.None,81920,true)) {
+                    long total=response.Content.Headers.ContentLength??asset.size;
+                    IProgress<int> progress=new Progress<int>(value=>{
+                        if(stage=="下载更新" && checking && !IsDisposed) UpdateStatus(label+"  "+value+"%",false,value);
+                    });
+                    await CopyDownload(input,output,total,progress.Report,timeout.Token);
+                }
+                stage="校验更新";
+                UpdateStatus("正在校验安装包…");
                 string hash=await Task.Run(()=>{
                     using(var sha=SHA256.Create())
                     using(var file=File.OpenRead(target)) return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","");
                 });
                 if(!String.Equals(asset.digest,"sha256:"+hash,StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("安装包 SHA-256 校验失败。");
-                if(current!=null || sessions.Count!=0 || (!explicitInstall && !automatic.Checked)) {
+                if(IsDisposed || updateCancellation.IsCancellationRequested) return;
+                if(current!=null || sessions.Count!=0 || managing || (!explicitInstall && !automatic.Checked)) {
                     UpdateStatus(available,true); return;
                 }
-                Process.Start(target,"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART");
+                stage="安装更新";
+                UpdateStatus("正在启动安装程序…");
+                Process.Start(target,"/SILENT /SUPPRESSMSGBOXES /NORESTART");
                 target=null;
                 quitting=true;
                 Close();
             }
-        } catch(Exception ex) { UpdateStatus("检查更新失败："+ex.Message); }
+        } catch(OperationCanceledException) { UpdateStatus(stage+"超时，请重试。"); }
+        catch(Exception ex) { UpdateStatus(stage+"失败："+ex.Message); }
         finally {
             checking=false;
-            if(!IsDisposed) check.Enabled=true;
-            if(target!=null) try { File.Delete(target); } catch(IOException) {}
+            if(!IsDisposed) {
+                downloadBar.ShowProgress(false);
+                check.Enabled=true;
+                SyncDialogUpdate();
+                LayoutFooter();
+            }
+            if(target!=null) try { File.Delete(target); } catch(IOException) {} catch(UnauthorizedAccessException) {}
         }
     }
 }

@@ -46,6 +46,14 @@ macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、�
 
 安装后应用首页有“自动更新”开关，默认关闭。开启后会定期检查 GitHub 最新正式版本、验证下载包 SHA-256，并在没有运行中的工程时自动安装。手动下载新版后，Windows 安装程序使用原安装位置覆盖升级；macOS 在 Applications 文件夹拖入新版 App 并选择“替换”。两端都会保留用户设置和工程目录。
 
+### Windows 0.4.0 安装版启动报错 800A01B6
+
+如果 Windows Script Host 提示 `Studio.vbs` 第 2 行不支持 `files`，无需重装。
+
+1. 按 Win + R，输入 `%LOCALAPPDATA%\Programs\Remotion Studio Agent` 并回车。如果安装时更改了路径，请打开实际安装目录。
+2. 要立即使用，双击 `Studio.cmd`。
+3. 要恢复桌面和开始菜单快捷方式，用记事本打开同目录的 `Studio.vbs`，将第 2 行改为 `Set files = CreateObject("Scripting.FileSystemObject")`，保存后再从快捷方式启动。
+
 ## 为什么用 Studio Agent
 
 - **逐实例编辑：** 图层 ID 稳定；支持前后排序、组与子层、预合成、隐藏、锁定、Solo、复制和跨组移动。

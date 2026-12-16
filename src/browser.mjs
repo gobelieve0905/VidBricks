@@ -15,6 +15,11 @@ function node(tag, value, className) {
   if (className) element.className = className;
   return element;
 }
+function progress(label) {
+  const bar = node('progress');
+  bar.setAttribute('aria-label', label);
+  return bar;
+}
 function button(label, action, className) {
   const element = node('button', label, className);
   element.type = 'button';
@@ -90,7 +95,7 @@ export function mount(endpoint) {
     const content = node('div', '', 'content');
     const refinePanel = node('div', '', 'content refine-panel');
     refinePanel.hidden = true;
-    refine = createRefinement({studio, request, panel: refinePanel, node, button,
+    refine = createRefinement({studio, request, panel: refinePanel, node, button, progress,
       aiReady: () => !!(model.value || defaultModel),
       aiHint: () => hint.textContent,
       selectedModel: () => {
@@ -144,7 +149,9 @@ export function mount(endpoint) {
     details.append(model, scope, send);
     send.disabled = true;
     composer.append(target, hint, text, details);
-    shell.append(head, navigation, status, sessionBar, content, refinePanel, composer);
+    const actionProgress = progress('正在处理请求');
+    actionProgress.hidden = true;
+    shell.append(head, navigation, actionProgress, status, sessionBar, content, refinePanel, composer);
     shadow.append(node('style', styles), shell, toggle);
     document.body.append(host);
 
@@ -188,11 +195,12 @@ export function mount(endpoint) {
     async function action(run) {
       if (pending) return;
       pending = true;
+      actionProgress.hidden = false;
       send.disabled = true;
       report();
       try { await run(); }
       catch (error) { report(error); }
-      finally { pending = false; updateAI(); }
+      finally { pending = false; actionProgress.hidden = true; updateAI(); }
     }
     function updateAI(){
       const ready=!!(model.value||defaultModel);
@@ -275,7 +283,10 @@ export function mount(endpoint) {
       subject.textContent = item?.title ?? (sessionId ? '当前会话' : '新会话');
       subject.title = subject.textContent;
       updateModelDisplay(item);
-      if (!item) content.append(node('p', sessionId ? '正在加载会话…' : '暂无对话', 'muted empty'));
+      if (!item) {
+        content.append(node('p', sessionId ? '正在加载会话…' : '暂无对话', 'muted empty'));
+        if (sessionId) content.append(progress('正在加载会话'));
+      }
       else for (const turn of item.turns) content.append(renderTurn(turn, data.current));
     }
     function currentSession() {
@@ -326,7 +337,7 @@ export function mount(endpoint) {
       list.replaceChildren();
       const selectedProject = browseProject || data?.current;
       if (!selectedProject || loadedHistoryProject !== selectedProject) {
-        list.append(node('p', '正在加载会话…', 'muted'));
+        list.append(node('p', '正在加载会话…', 'muted'), progress('正在加载会话'));
         return;
       }
       const query = historyQuery.trim().toLocaleLowerCase();
@@ -353,7 +364,7 @@ export function mount(endpoint) {
       for (const item of tasks) {
         const card = node('article', '', 'card');
         card.append(node('strong', item.name), node('p', item.instruction), node('div', [statuses(item.status), item.activity].filter(Boolean).join(' · '), 'muted'),
-          button('停止', () => action(async () => { await request('/cancel', {project: item.project, job: item.id}); await refresh(); }), 'quiet'));
+          progress(statuses(item.status)), button('停止', () => action(async () => { await request('/cancel', {project: item.project, job: item.id}); await refresh(); }), 'quiet'));
         content.append(card);
       }
     }
@@ -380,6 +391,7 @@ export function mount(endpoint) {
       summary.title = detail;
       meta.append(badge, summary);
       card.append(node('div', turn.instruction, 'prompt'), meta);
+      if (active.includes(turn.status)) card.append(progress(statuses(turn.status)));
       if (turn.answer) card.append(node('div', turn.answer, 'answer'));
       if (turn.error) card.append(node('div', turn.error, 'error'));
       const actions = node('div', '', 'row');

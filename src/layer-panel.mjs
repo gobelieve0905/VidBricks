@@ -265,7 +265,14 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     for(const k of Object.keys(n.content??{}))add(field(k,contentValue(values,n,k),v=>apply(setContentValue(values,n,k,v)),k==='color'?'color':'text',k==='asset'?n.content.asset.options.map(a=>a.path):null));
     add(button('复制完整动画',()=>paste({full:true})),button('复制并独立',()=>paste({detached:true})),button('删除',remove));
   }
-  function paintStatus(){const s=state();status.replaceChildren(el('span',error||s.error||(s.busy?'处理中…':s.dirty?'● 未保存':'已同步'),error||s.error?'error':''),el('small',`　${frame} / ${graph?.duration} 帧　${ids.length} 个选中　${solo.length?'临时隔离中　':''}${clip?'已复制 '+clip.ids.length+' 层':''}`))}
+  const taskProgress=el('progress');
+  taskProgress.setAttribute('aria-label','正在处理图层');
+  taskProgress.style.cssText='width:96px;height:6px;accent-color:#a9caff';
+  function paintStatus(){
+    const s=state();
+    taskProgress.hidden=!s.busy;
+    status.replaceChildren(taskProgress,el('span',error||s.error||(s.busy?'处理中…':s.dirty?'● 未保存':'已同步'),error||s.error?'error':''),el('small',`　${frame} / ${graph?.duration} 帧　${ids.length} 个选中　${solo.length?'临时隔离中　':''}${clip?'已复制 '+clip.ids.length+' 层':''}`));
+  }
   let nativeBox,nativeFlex;
   function layout(){
     const region=[...document.querySelectorAll('[role="region"]')].find(e=>['时间轴','Timeline'].includes(e.getAttribute('aria-label')));

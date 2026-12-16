@@ -35,16 +35,16 @@ internal sealed partial class Library : Form
 
     readonly Preferences settings;
     readonly Dictionary<string,Workspace> sessions=new Dictionary<string,Workspace>(StringComparer.OrdinalIgnoreCase);
-    readonly Panel header=new Panel(), list=new Panel(), footer=new Panel();
+    readonly Panel header=new Surface(), list=new Surface(), footer=new Surface();
     readonly ToolTip hint=new ToolTip();
     readonly NotifyIcon tray=new NotifyIcon();
-    readonly System.Windows.Forms.Timer spinner=new System.Windows.Forms.Timer { Interval=80 };
+    readonly ProgressStrip preparation=new ProgressStrip("工程准备进度"), downloadBar=new ProgressStrip("应用更新进度");
+    readonly Label updateText=new Label { TextAlign=ContentAlignment.MiddleRight,AutoEllipsis=true,UseMnemonic=false,ForeColor=Theme.Muted };
     readonly UpdateSwitch automatic=new UpdateSwitch();
     readonly ActionButton check,install,cancel;
     readonly TextBox status=new TextBox();
     Workspace current;
     bool quitting,failed,targeted;
-    string update="";
     static readonly string Documents=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 
     internal Library(Preferences preferences)
@@ -61,7 +61,6 @@ internal sealed partial class Library : Form
         ClientSize=Theme.Box(0,0,720,452).Size;
         MinimumSize=SizeFromClientSize(Theme.Box(0,0,710,390).Size);
         DoubleBuffered=true;
-        spinner.Tick+=(s,e)=>footer.Invalidate(Theme.Box(22,18,20,20));
         header.AccessibleName="Remotion Studio Agent · 拖入工程文件夹或工程清单";
         list.AccessibleName="最近使用";
         header.Bounds=Theme.Box(0,0,720,144);
@@ -85,7 +84,7 @@ internal sealed partial class Library : Form
         footer.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
         footer.Paint+=(s,e)=>{
             Theme.Prepare(e.Graphics);
-            Theme.Footer(e.Graphics,LogicalWidth,"",failed,current!=null,update,install.Visible);
+            Theme.Footer(e.Graphics,LogicalWidth,failed,current!=null);
         };
         footer.Resize+=(s,e)=>LayoutFooter();
         status.ReadOnly=true;
@@ -94,7 +93,8 @@ internal sealed partial class Library : Form
         status.BackColor=BackColor;
         status.ForeColor=ForeColor;
         status.AccessibleName="工程状态";
-        footer.Controls.Add(status);
+        updateText.Font=new Font(Font.FontFamily,8.25f);
+        footer.Controls.AddRange(new Control[]{status,preparation,updateText,downloadBar});
         automatic.Checked=settings.autoUpdate;
         automatic.CheckedChanged+=(s,e)=>{
             settings.autoUpdate=automatic.Checked;
@@ -162,15 +162,24 @@ internal sealed partial class Library : Form
     void LayoutFooter()
     {
         int right=LogicalWidth-24;
-        cancel.Visible=current!=null;
-        if(current!=null) { cancel.Left=Theme.Px(right-52); right-=60; }
+        bool busy=current!=null;
+        cancel.Visible=busy;
         check.Left=Theme.Px(right-71);
         automatic.Bounds=Theme.Box(right-121,14,40,28);
         right-=133;
-        if(install.Visible) { install.Left=Theme.Px(right-113); right-=116; }
-        int available=right-54-(String.IsNullOrEmpty(update)?0:Math.Min(180,right-254));
-        status.Bounds=Theme.Box(48,10,available,38);
-        if(status.GetLineFromCharIndex(status.TextLength)==0) status.Top=Theme.Px(18);
+        if(install.Visible) { install.Left=Theme.Px(right-113); right-=121; }
+        int updateWidth=String.IsNullOrEmpty(updateText.Text)?0:Math.Min(184,right-260);
+        updateText.Bounds=Theme.Box(right-updateWidth,checking?7:10,updateWidth,checking?24:35);
+        downloadBar.Bounds=Theme.Box(right-updateWidth,35,updateWidth,6);
+        right-=updateWidth+12;
+        if(busy) { cancel.Left=Theme.Px(right-52); right-=62; }
+        if(busy) {
+            status.Bounds=Theme.Box(24,9,right-24,22);
+            preparation.Bounds=Theme.Box(24,35,right-24,6);
+        } else {
+            status.Bounds=Theme.Box(48,10,right-48,38);
+            if(status.GetLineFromCharIndex(status.TextLength)==0) status.Top=Theme.Px(18);
+        }
         footer.Invalidate();
     }
 
@@ -182,10 +191,16 @@ internal sealed partial class Library : Form
         LayoutFooter();
     }
 
+    void ProjectProgress(Reply msg)
+    {
+        preparation.ShowProgress(true,msg.percent);
+        Status(msg.progress+(msg.percent.HasValue?"  "+msg.percent+"%":""));
+    }
+
     void Busy(Workspace w)
     {
         current=w;
-        spinner.Enabled=w!=null;
+        preparation.ShowProgress(w!=null);
         header.Enabled=list.Enabled=w==null;
         LayoutFooter();
     }
@@ -216,7 +231,7 @@ internal sealed partial class Library : Form
         int y=0;
         foreach(string dir in settings.recent) {
             bool live=sessions.ContainsKey(dir);
-            var card=new Panel { Bounds=Theme.Box(0,y,672,66), AccessibleName=dir,
+            var card=new Surface { Bounds=Theme.Box(0,y,672,66), AccessibleName=dir,
                 Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right };
             var name=Path.GetFileName(dir);
             card.Paint+=(s,e)=>{
@@ -225,7 +240,7 @@ internal sealed partial class Library : Form
             };
             hint.SetToolTip(card,dir);
             int w=live?90:46;
-            AddButton(card,live?"回到 Studio":"打开",()=>Open(dir),614-w,21,w,25);
+            AddButton(card,live?"回到 Studio":"打开",()=>Open(dir),614-w,21,w,25).BackColor=Theme.Row;
             var menu=new ContextMenuStrip();
             menu.Items.Add("在资源管理器中显示",null,(s,e)=>Reveal(dir));
             if(live) menu.Items.Add("停止工程",null,(s,e)=>Stop(dir));
@@ -234,7 +249,7 @@ internal sealed partial class Library : Form
             });
             card.ContextMenuStrip=menu;
             card.Disposed+=(s,e)=>menu.Dispose();
-            AddButton(card,"更多操作",()=>menu.Show(card,card.Width-Theme.Px(48),Theme.Px(48)),621,20,34,26,"more");
+            AddButton(card,"更多操作",()=>menu.Show(card,card.Width-Theme.Px(48),Theme.Px(48)),621,20,34,26,"more").BackColor=Theme.Row;
             list.Controls.Add(card);
             y+=74;
         }
@@ -290,7 +305,7 @@ internal sealed partial class Library : Form
                 Status("请选择工程入口。");
                 using(var picker=new OpenFileDialog { InitialDirectory=dir,Title="选择调用 registerRoot 的工程入口",
                     Filter="JavaScript / TypeScript|*.tsx;*.jsx;*.ts;*.js;*.mts;*.mjs;*.cts;*.cjs",RestoreDirectory=true }) {
-                    if(picker.ShowDialog(this)!=DialogResult.OK) return;
+                    if(picker.ShowDialog(this)!=DialogResult.OK) { Status("已取消，未打开工程。"); return; }
                     string prefix=dir.TrimEnd('\\')+"\\";
                     if(!picker.FileName.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException("请选择工程文件夹中的 JavaScript 或 TypeScript 入口文件。");
@@ -320,7 +335,7 @@ internal sealed partial class Library : Form
             Status(mode=="new"?"正在创建分层样板…":"正在准备工程…");
             try {
                 await worker.Run(mode,dir,entry,msg=>{
-                    if(msg.progress!=null) Status(msg.progress);
+                    if(msg.progress!=null && current==worker) ProjectProgress(msg);
                     if(msg.ready==null || worker.Url!=null) return;
                     if(!Regex.IsMatch(msg.ready,@"\Ahttp://localhost:[0-9]+/[\w-]*#remotion-agent=[a-f0-9]{64}\z"))
                         throw new InvalidDataException("Studio 地址无效。");
@@ -336,7 +351,7 @@ internal sealed partial class Library : Form
                 });
                 if(!worker.Stopped && (current==worker || current==null))
                     Status(worker.Url==null?"打开失败，请检查工程是否完整。":"工程已关闭。",worker.Url==null);
-            } catch(Exception ex) { if(!worker.Stopped) Status(ex.Message,true); }
+            } catch(Exception ex) { if(!worker.Stopped && (current==worker || current==null)) Status(ex.Message,true); }
             finally {
                 if(current==worker) Busy(null);
                 Workspace session;
@@ -405,7 +420,7 @@ internal sealed partial class Library : Form
         }
         if(current!=null) current.Stop();
         foreach(var worker in sessions.Values) worker.Stop();
-        spinner.Dispose();
+        updateCancellation.Cancel();
         updateTimer.Dispose();
         tray.Dispose();
         hint.RemoveAll();

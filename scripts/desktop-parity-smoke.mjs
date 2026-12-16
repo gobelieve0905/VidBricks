@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const root = new URL('../', import.meta.url);
+const mac = fs.readFileSync(new URL('macos/Studio.swift', root), 'utf8');
+const windows = fs.readFileSync(new URL('windows/Studio.cs', root), 'utf8');
+const theme = fs.readFileSync(new URL('windows/Theme.cs', root), 'utf8');
+
+const macStatus = mac.slice(mac.indexOf('@Published var status'), mac.indexOf('@Published var failed'));
+const macHome = mac.slice(mac.indexOf('private struct Home: View'), mac.indexOf('private class Delegate'));
+const windowsHome = windows.slice(windows.indexOf('internal Library(Preferences'), windows.indexOf('int LogicalWidth'));
+const windowsHeader = theme.slice(theme.indexOf('internal static void Header'), theme.indexOf('internal static void Empty'));
+const windowsEmpty = theme.slice(theme.indexOf('internal static void Empty'), theme.indexOf('internal static void Card'));
+const windowsUpdate = theme.slice(theme.indexOf('internal sealed class UpdateSwitch'));
+
+const sharedCopy = [
+  'Remotion Studio Agent',
+  '拖入工程文件夹或工程清单',
+  '最近使用',
+  '工程保存在原位置',
+  '打开第一个 Remotion 工程',
+  '选择包含 package.json 的工程文件夹，或新建一个分层样板。',
+  '选择工程文件夹，Studio 将在默认浏览器中打开。',
+  '插件与工具',
+  '新建工程',
+  '打开工程',
+  '自动检查并安装 GitHub 最新稳定版',
+  '检查更新',
+];
+
+for (const [platform, source] of [
+  ['macOS', macStatus + macHome],
+  ['Windows', windowsHeader + windowsEmpty + windowsHome + windowsUpdate],
+]) {
+  assert.ok(source.length > 0, `${platform} first-launch UI section could not be located`);
+  for (const phrase of sharedCopy) {
+    assert.ok(source.includes(phrase), `${platform} first-launch screen is missing shared copy: ${phrase}`);
+  }
+  const positions = ['插件与工具', '新建工程', '打开工程'].map(label => source.indexOf(label));
+  assert.ok(positions.every(position => position >= 0), `${platform} first-launch actions are incomplete`);
+  assert.ok(positions[0] < positions[1] && positions[1] < positions[2], `${platform} first-launch actions changed order`);
+}
+
+console.log('PASS macOS and Windows first-launch content and primary actions match');

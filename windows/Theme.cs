@@ -7,6 +7,7 @@ using System.Windows.Forms;
 internal static class Theme
 {
     internal static readonly Color Paper = Color.FromArgb(242, 241, 240);
+    internal static readonly Color Row = Color.FromArgb(232,231,230);
     internal static readonly Color Ink = Color.FromArgb(38, 38, 38);
     internal static readonly Color Muted = Color.FromArgb(108, 108, 108);
     internal static readonly Color Blue = Color.FromArgb(55, 95, 226);
@@ -111,7 +112,7 @@ internal static class Theme
 
     internal static void Card(Graphics g, int width, string name, string path, bool live)
     {
-        Fill(g,Color.FromArgb(232,231,230),0,0,width,66,12);
+        Fill(g,Row,0,0,width,66,12);
         if (live) {
             using (var b = new SolidBrush(Color.FromArgb(29,158,79))) g.FillEllipse(b,18,21,24,24);
             Play(g,26,26.5f,Color.White);
@@ -121,19 +122,23 @@ internal static class Theme
         Text(g,path,11.5f,Muted,56,34,space,20,false,StringAlignment.Near,true);
     }
 
-    internal static void Footer(Graphics g, int width, string status, bool failed, bool busy, string update, bool install)
+    internal static void Footer(Graphics g,int width,bool failed,bool busy)
     {
         using (var p = new Pen(Line)) g.DrawLine(p,0,0,width,0);
+        if(busy) return;
         var c=failed ? Color.DarkOrange : Blue;
-        using (var p = new Pen(c,1.3f)) {
-            if (busy) g.DrawArc(p,25,21,13,13,(Environment.TickCount/3)%360,285);
-            else g.DrawEllipse(p,25,21,12,12);
-        }
-        if (!busy) Text(g,failed?"!":"i",10,c,23,18,16,18,true,StringAlignment.Center);
-        int right=width-157-(busy?60:0)-(install?116:0);
-        int updateWidth=String.IsNullOrEmpty(update)?0:Math.Min(180, right-254);
-        Text(g,status,12.5f,Ink,47,10,right-54-updateWidth,35);
-        Text(g,update,11,Muted,right-updateWidth,10,updateWidth,35,false,StringAlignment.Far);
+        using (var p = new Pen(c,1.3f)) g.DrawEllipse(p,25,21,12,12);
+        Text(g,failed?"!":"i",10,c,23,18,16,18,true,StringAlignment.Center);
+    }
+
+    internal static void Progress(Graphics g,int width,int? percent)
+    {
+        if(width<6) return;
+        Fill(g,Color.FromArgb(215,218,226),0,0,width,5,2.5f);
+        if(percent==0) return;
+        float bar=percent.HasValue ? Math.Max(5,width*percent.Value/100f) : Math.Max(5,width*0.32f);
+        float x=percent.HasValue ? 0 : (width-bar)*(float)(0.5-0.5*Math.Cos(Environment.TickCount*Math.PI/900));
+        Fill(g,Blue,x,0,bar,5,2.5f);
     }
 
     internal static void Switch(Graphics g,bool enabled)
@@ -180,6 +185,46 @@ internal static class Theme
     }
 }
 
+internal sealed class Surface : Panel
+{
+    internal Surface() { DoubleBuffered=true; ResizeRedraw=true; }
+}
+
+internal sealed class ProgressStrip : Control
+{
+    readonly Timer animation=new Timer { Interval=40 };
+    internal int? Percent { get; private set; }
+    internal ProgressStrip(string description)
+    {
+        AccessibleName=description;
+        AccessibleRole=AccessibleRole.ProgressBar;
+        TabStop=false;
+        Visible=false;
+        DoubleBuffered=true;
+        ResizeRedraw=true;
+        animation.Tick+=(s,e)=>Invalidate();
+        VisibleChanged+=(s,e)=>animation.Enabled=Visible && !Percent.HasValue;
+    }
+    internal void ShowProgress(bool active,int? percent=null)
+    {
+        Percent=percent;
+        Visible=active;
+        animation.Enabled=Visible && !percent.HasValue;
+        Invalidate();
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Theme.Paper);
+        Theme.Prepare(e.Graphics);
+        Theme.Progress(e.Graphics,(int)Math.Round(Width/Theme.Scale),Percent);
+    }
+    protected override void Dispose(bool disposing)
+    {
+        if(disposing) animation.Dispose();
+        base.Dispose(disposing);
+    }
+}
+
 internal sealed class ActionButton : Button
 {
     readonly string style;
@@ -190,7 +235,9 @@ internal sealed class ActionButton : Button
         Text=AccessibleName=text;
         FlatStyle=FlatStyle.Flat;
         FlatAppearance.BorderSize=0;
-        BackColor=Color.Transparent;
+        UseVisualStyleBackColor=false;
+        BackColor=Theme.Paper;
+        SetStyle(ControlStyles.Opaque | ControlStyles.UserPaint,true);
         Cursor=Cursors.Hand;
         Click+=(s,e)=>action();
         DoubleBuffered=true;
@@ -201,6 +248,9 @@ internal sealed class ActionButton : Button
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); pressed=false; Invalidate(); }
     protected override void OnPaint(PaintEventArgs e)
     {
+        // ButtonBase can skip background painting. Initialize every buffered pixel,
+        // including the antialiased corners and the area behind the shadow.
+        e.Graphics.Clear(BackColor);
         var saved=e.Graphics.Save();
         Theme.Prepare(e.Graphics);
         Theme.Button(e.Graphics,Text,(int)Math.Round(Width/Theme.Scale),(int)Math.Round(Height/Theme.Scale),style,hover,pressed,Enabled);
@@ -216,10 +266,14 @@ internal sealed class UpdateSwitch : CheckBox
         AccessibleName="自动检查并安装 GitHub 最新稳定版";
         Cursor=Cursors.Hand;
         AutoSize=false;
+        UseVisualStyleBackColor=false;
+        BackColor=Theme.Paper;
+        SetStyle(ControlStyles.Opaque | ControlStyles.UserPaint,true);
         DoubleBuffered=true;
     }
     protected override void OnPaint(PaintEventArgs e)
     {
+        e.Graphics.Clear(BackColor);
         Theme.Prepare(e.Graphics);
         Theme.Switch(e.Graphics,Checked);
         e.Graphics.ResetTransform();

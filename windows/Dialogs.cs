@@ -7,6 +7,7 @@ using System.Windows.Forms;
 internal sealed partial class Library
 {
     Reply lastPi;
+    bool managing;
     string clientStatus="";
 
     Form Sheet(string title,int w,int h)
@@ -73,11 +74,14 @@ internal sealed partial class Library
             var toggle=new CheckBox { Text=automatic.AccessibleName,Checked=automatic.Checked,Bounds=Theme.Box(22,327,550,25) };
             toggle.CheckedChanged+=(s,e)=>automatic.Checked=toggle.Checked;
             view.Controls.Add(toggle);
-            AddButton(view,"检查更新",()=>CheckUpdate(false),22,359,84,28);
-            AddButton(view,"下载并安装",()=>CheckUpdate(true,true),116,359,100,28);
-            updateLabel=Caption(view,update,358,32);
+            dialogCheck=AddButton(view,"检查更新",()=>CheckUpdate(false),22,359,84,28);
+            dialogInstall=AddButton(view,"下载并安装",()=>CheckUpdate(true,true),116,359,100,28);
+            updateLabel=Caption(view,updateText.Text,352,27);
             updateLabel.Left=Theme.Px(225);
             updateLabel.Width=Theme.Px(360);
+            dialogDownload=new ProgressStrip("应用更新进度") { Bounds=Theme.Box(227,381,354,6) };
+            view.Controls.Add(dialogDownload);
+            SyncDialogUpdate();
             Caption(view,"自动更新会下载最新版并替换此应用。工程文件和本地设置会保留。",393,30);
             var result=new TextBox { ReadOnly=true,Multiline=true,BackColor=Theme.Paper,BorderStyle=BorderStyle.None,
                 Bounds=Theme.Box(22,525,560,60),ForeColor=Theme.Muted };
@@ -90,10 +94,12 @@ internal sealed partial class Library
                 WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),UseShellExecute=true
             }));
             Action<Reply> showPi=null;
-            bool managing=false;
+            var taskBar=new ProgressStrip("插件操作进度") { Bounds=Theme.Box(22,514,560,6) };
+            view.Controls.Add(taskBar);
             Action<string,string> run=async (command,action)=>{
                 if(managing) return;
                 managing=true;
+                taskBar.ShowProgress(true);
                 result.Text=command=="clients"?"正在准备客户端插件…":"正在处理 Pi 插件…";
                 foreach(Control control in view.Controls) if(control is Button || control==piActions) control.Enabled=false;
                 try {
@@ -109,7 +115,9 @@ internal sealed partial class Library
                 } catch(Exception ex) { result.Text=ex.Message; }
                 finally {
                     managing=false;
+                    taskBar.ShowProgress(false);
                     foreach(Control control in view.Controls) if(control is Button || control==piActions) control.Enabled=true;
+                    SyncDialogUpdate();
                 }
             };
             box.FormClosing+=(s,e)=>{ if(managing && e.CloseReason==CloseReason.UserClosing) e.Cancel=true; };
@@ -143,6 +151,8 @@ internal sealed partial class Library
             AddButton(view,"复制 CLI 路径",()=>safe(()=>copy(Path.Combine(Workspace.Root,"studio-agent.cmd"))),225,478,125,28);
             box.ShowDialog(this);
             updateLabel=null;
+            dialogCheck=dialogInstall=null;
+            dialogDownload=null;
         }
     }
 }

@@ -154,12 +154,12 @@ async function main(){
     if(!fs.existsSync(path.join(folder,'node_modules'))&&file(lock)&&file(standard)&&file(archivePath)&&
        fs.readFileSync(lock).equals(fs.readFileSync(standard))&&fs.readFileSync(archivePath).equals(fs.readFileSync(archive))&&
        JSON.stringify(read(folder,'package.json').dependencies)===JSON.stringify(read(base,'package.json').dependencies)){
-      send({progress:'正在使用内置 Remotion 初始化工程…'});
+      send({progress:'正在检查内置依赖…'});
       const stage=fs.mkdtempSync(path.join(folder,'.remotion-runtime-'));
       try{
         const source=path.join(base,'node_modules'),dest=path.join(stage,'node_modules');
         if(process.platform==='win32'){
-          await copyWindowsRuntime(source,dest,percent=>send({progress:`正在准备内置依赖… ${percent}%`}),cancellation.signal);
+          await copyWindowsRuntime(source,dest,percent=>send({progress:'正在准备内置依赖',percent}),cancellation.signal);
         }else{
           await fs.promises.cp(source,dest,{recursive:true,verbatimSymlinks:true,mode:fs.constants.COPYFILE_FICLONE});
         }

@@ -10,7 +10,7 @@ import {scaleMin, scaleMax, scalePercent, transformMeta} from './transform.mjs';
 const binding = '[data-remotion-agent-refine]';
 const integer = (v,min,max) => Math.max(min, Math.min(max, Math.round(v)));
 
-export function createRefinement({studio, request, panel, node, button, selectedModel, aiReady, aiHint}) {
+export function createRefinement({studio, request, panel, node, button, progress, selectedModel, aiReady, aiHint}) {
   let saved, revision, draft, busy = false;
   let catalog, proposal, previewing = false, instruction = '';
   const textBuffers = new Map();
@@ -320,6 +320,7 @@ export function createRefinement({studio, request, panel, node, button, selected
     if (!force && (state === snapshot || editingField)) return;
     snapshot = state;
     panel.replaceChildren();
+    if (busy) panel.append(progress(draft ? '正在处理精修' : '正在读取精修参数'));
     if (!draft) {
       panel.append(node('p', busy ? '正在读取精修参数…' : error || '当前项目未接入精修', 'muted'));
       if (!busy) panel.append(button('重新载入', () => void work(load), 'quiet'));

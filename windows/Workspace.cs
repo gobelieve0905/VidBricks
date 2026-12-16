@@ -39,6 +39,7 @@ internal sealed class Reply
 {
     public string error { get; set; }
     public string progress { get; set; }
+    public int? percent { get; set; }
     public string ready { get; set; }
     public string source { get; set; }
     public string version { get; set; }

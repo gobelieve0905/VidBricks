@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CryptoKit
 
 private let fm = FileManager.default
 private let documents = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -8,6 +9,7 @@ private let accent = Color(red:0.22, green:0.38, blue:0.88)
 private struct Message: Decodable {
     var error: String?
     var progress: String?
+    var percent: Int?
     var ready: String?
     var message: String?
     var directory: String?
@@ -56,64 +58,167 @@ private final class Worker {
     func stop() { try? input.fileHandleForWriting.close() }
 }
 
+// Use a delegate-backed task so byte callbacks and the temporary file's
+// lifetime are both owned by the same serial delegate queue.
+private final class DownloadMeter: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    let size: Int64
+    let target: URL
+    let report: @MainActor @Sendable (Int) -> Void
+    private var last = -1
+    private var completion: CheckedContinuation<Void, Error>?
+    private var fileError: Error?
+
+    init(size: Int64, target: URL, report: @escaping @MainActor @Sendable (Int) -> Void) {
+        self.size = size
+        self.target = target
+        self.report = report
+    }
+
+    func download(from url: URL) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            completion = continuation
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForResource = 300
+            let session = URLSession(configuration:configuration, delegate:self, delegateQueue:nil)
+            session.downloadTask(with:url).resume()
+            session.finishTasksAndInvalidate()
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        let total = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : size
+        guard total > 0 else { return }
+        let value = min(100, Int(100 * Double(totalBytesWritten) / Double(total)))
+        if value != last {
+            last = value
+            DispatchQueue.main.async { [report] in report(value) }
+        }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard (downloadTask.response as? HTTPURLResponse)?.statusCode == 200 else {
+            fileError = URLError(.badServerResponse)
+            return
+        }
+        do { try FileManager.default.moveItem(at:location,to:target) }
+        catch { fileError = error }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let failure = error ?? fileError { completion?.resume(throwing:failure) }
+        else { completion?.resume() }
+        completion = nil
+    }
+}
+
 private final class UpdateManager: ObservableObject {
+    private struct Release: Decodable {
+        struct Asset: Decodable {
+            let name: String
+            let browser_download_url: URL
+            let digest: String?
+            let size: Int64?
+        }
+        let tag_name: String
+        let assets: [Asset]
+    }
     @Published var status = ""
+    @Published private(set) var checking = false
+    @Published private(set) var available = false
+    @Published private(set) var percent: Int?
     @Published var automatic: Bool {
         didSet {
             UserDefaults.standard.set(automatic, forKey:"automaticUpdates")
-            if automatic { check(automatic:true) }
+            if automatic { check(background:true) }
         }
     }
     private var timer: Timer?
+    private var transfer: UUID?
     init() {
         automatic = UserDefaults.standard.bool(forKey:"automaticUpdates")
         timer = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
-            guard let self, self.automatic else { return }
-            self.check(automatic: true)
+            self?.check(background:true)
         }
-        if automatic { DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self] in self?.check(automatic:true) } }
+        if automatic { DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self] in self?.check(background:true) } }
     }
-    func check(automatic: Bool = false) {
-        guard let url=URL(string:"https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest") else{return}
-        status="正在检查更新…"
-        var request=URLRequest(url:url);request.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
-        URLSession.shared.dataTask(with:request){[weak self] data,_,error in
-            guard let self else{return}
-            guard let data, let object=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
-                  let tag=object["tag_name"] as? String,
-                  let assets=object["assets"] as? [[String:Any]],
-                  let asset=assets.first(where:{($0["name"] as? String)?.hasSuffix("mac-arm64.dmg")==true}),
-                  let expected=(asset["digest"] as? String)?.replacingOccurrences(of:"sha256:",with:""),
-                  let raw=asset["browser_download_url"] as? String,let download=URL(string:raw) else {
-                DispatchQueue.main.async { self.status="检查更新失败：\(error?.localizedDescription ?? "GitHub Release 信息无效")" };return
-            }
-            let current=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
-            let latest=tag.trimmingCharacters(in:CharacterSet(charactersIn:"v"))
-            if latest.compare(current,options:.numeric) != .orderedDescending {
-                DispatchQueue.main.async { self.status="当前已是最新版 v\(current)" };return
-            }
-            guard automatic else { DispatchQueue.main.async { self.status="发现新版本 \(tag)。启用自动更新后会下载安装。" };return }
-            DispatchQueue.main.async { self.status="正在下载 \(tag)…" }
-            URLSession.shared.downloadTask(with:download){file,_,downloadError in
-                guard let file,downloadError==nil else {DispatchQueue.main.async{self.status="更新下载失败：\(downloadError?.localizedDescription ?? "未知错误")"};return}
-                do {
-                    let target=FileManager.default.temporaryDirectory.appendingPathComponent("Remotion-Studio-Agent-update.dmg")
-                    try? FileManager.default.removeItem(at:target);try FileManager.default.moveItem(at:file,to:target)
-                    let helper=resources.appendingPathComponent("update-macos.sh")
-                    let appPath=Bundle.main.bundleURL.path
-                    let process=Process()
-                    if FileManager.default.isWritableFile(atPath:URL(fileURLWithPath:appPath).deletingLastPathComponent().path) {
-                        process.executableURL=URL(fileURLWithPath:"/bin/bash")
-                        process.arguments=[helper.path,target.path,appPath,expected]
-                    } else {
-                        process.executableURL=URL(fileURLWithPath:"/usr/bin/osascript")
-                        process.arguments=["-e","on run argv","-e","do shell script (quoted form of item 1 of argv) & \" \" & (quoted form of item 2 of argv) & \" \" & (quoted form of item 3 of argv) & \" \" & (quoted form of item 4 of argv) with administrator privileges","-e","end run",helper.path,target.path,appPath,expected]
-                    }
-                    try process.run()
-                    DispatchQueue.main.async { self.status="已下载更新，正在替换应用…";NSApp.terminate(nil) }
-                } catch { DispatchQueue.main.async { self.status="无法启动更新程序：\(error.localizedDescription)" } }
-            }.resume()
-        }.resume()
+
+    private var idle: Bool {
+        let library = Library.shared
+        return library.busy == nil && library.running.isEmpty && !library.managing
+    }
+
+    func check(install: Bool = false, background: Bool = false) {
+        guard !checking, !background || automatic else { return }
+        checking = true
+        available = false
+        status = "正在检查更新…"
+        Task { @MainActor in
+            var stage = "检查更新"
+            defer { transfer = nil; percent = nil; checking = false }
+            do {
+                let url = URL(string:"https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest")!
+                var request = URLRequest(url:url, timeoutInterval:12)
+                request.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
+                let (data, response) = try await URLSession.shared.data(for:request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                let release = try JSONDecoder().decode(Release.self, from:data)
+                let tag = release.tag_name
+                let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+                guard tag.trimmingCharacters(in:CharacterSet(charactersIn:"v")).compare(current, options:.numeric) == .orderedDescending else {
+                    status = "当前已是最新版 v\(current)"
+                    return
+                }
+                guard install || (background && automatic) else {
+                    available = true; status = "发现新版本 \(tag)"; return
+                }
+                guard idle else { available = true; status = "请先完成当前任务并停止工程。"; return }
+                guard let asset = release.assets.first(where:{$0.name.hasSuffix("mac-arm64.dmg")}),
+                      let digest = asset.digest, digest.hasPrefix("sha256:") else {
+                    status = "缺少 macOS 安装包或 SHA-256。"; return
+                }
+                let expected = String(digest.dropFirst(7)).lowercased()
+                stage = "下载更新"
+                status = "正在下载 \(tag)…"
+                let id = UUID()
+                transfer = id
+                let target = fm.temporaryDirectory.appendingPathComponent("Studio-\(id).dmg")
+                var handedOff = false
+                defer { if !handedOff { try? fm.removeItem(at:target) } }
+                let meter = DownloadMeter(size:asset.size ?? 0, target:target) { [weak self] value in
+                    guard let self, self.transfer == id else { return }
+                    self.percent = value
+                }
+                try await meter.download(from:asset.browser_download_url)
+                transfer = nil; percent = nil
+                stage = "校验更新"
+                status = "正在校验安装包…"
+                let actual = try await Task.detached {
+                    let handle = try FileHandle(forReadingFrom:target)
+                    defer { try? handle.close() }
+                    var hash = SHA256()
+                    while let block = try handle.read(upToCount:1024*1024), !block.isEmpty { hash.update(data:block) }
+                    return hash.finalize().map { String(format:"%02x",$0) }.joined()
+                }.value
+                guard actual == expected else { status = "安装包 SHA-256 校验失败。"; return }
+                guard idle, install || automatic else { available = true; status = "发现新版本 \(tag)"; return }
+                stage = "启动安装程序"
+                status = "正在启动安装程序…"
+                let helper = resources.appendingPathComponent("update-macos.sh")
+                let appPath = Bundle.main.bundleURL.path
+                let process = Process()
+                if fm.isWritableFile(atPath:Bundle.main.bundleURL.deletingLastPathComponent().path) {
+                    process.executableURL=URL(fileURLWithPath:"/bin/bash")
+                    process.arguments=[helper.path,target.path,appPath,expected]
+                } else {
+                    process.executableURL=URL(fileURLWithPath:"/usr/bin/osascript")
+                    process.arguments=["-e","on run argv","-e","do shell script (quoted form of item 1 of argv) & \" \" & (quoted form of item 2 of argv) & \" \" & (quoted form of item 3 of argv) & \" \" & (quoted form of item 4 of argv) with administrator privileges","-e","end run",helper.path,target.path,appPath,expected]
+                }
+                try process.run()
+                handedOff = true
+                NSApp.terminate(nil)
+            } catch { status = "\(stage)失败：\(error.localizedDescription)" }
+        }
     }
 }
 
@@ -122,7 +227,8 @@ private final class Library: ObservableObject {
     let updates = UpdateManager()
     @Published var recent = [String]()
     @Published var running = Set<String>()
-    @Published var busy: String?
+    @Published var busy: String? { didSet { percent = nil } }
+    @Published var percent: Int?
     @Published var status = "选择工程文件夹，Studio 将在默认浏览器中打开。"
     @Published var failed = false
     private var sessions = [String:Worker]()
@@ -240,7 +346,7 @@ private final class Library: ObservableObject {
                     else if self.busy == nil {self.issue(msg?.error ?? "工程已关闭。")}
                     return
                 }
-                if let progress = msg?.progress {self.status = progress}
+                if let progress = msg?.progress, self.current === w {self.status = progress; self.percent = msg?.percent}
                 guard let ready = msg?.ready, let u = URL(string:ready), u.scheme=="http",u.host=="localhost",u.port != nil,u.fragment?.hasPrefix("remotion-agent=") == true else {return}
                 w.studio = u; self.sessions[path] = w; self.running.insert(path); self.busy = nil; self.current = nil
                 self.recent.removeAll{$0 == path}; self.recent.insert(path,at:0)
@@ -259,6 +365,33 @@ private final class Library: ObservableObject {
     func stopAll(){ current?.stop();sessions.values.forEach{$0.stop()} }
 }
 
+private struct TaskProgress: View {
+    let title: String
+    let percent: Int?
+    var body: some View {
+        VStack(alignment:.leading, spacing:4) {
+            HStack(spacing:6) {
+                Text(title).lineLimit(1).help(title)
+                Spacer(minLength:0)
+                if let percent { Text("\(percent)%").monospacedDigit().foregroundStyle(.secondary) }
+            }
+            ProgressView(value:percent.map { Double($0)/100 })
+                .progressViewStyle(.linear).tint(accent).accessibilityLabel(title)
+        }
+    }
+}
+
+private struct UpdateStatus: View {
+    @ObservedObject var updates: UpdateManager
+    var body: some View {
+        if updates.checking {
+            TaskProgress(title:updates.status,percent:updates.percent).frame(width:180)
+        } else if !updates.status.isEmpty {
+            Text(updates.status).foregroundStyle(.secondary).lineLimit(2).help(updates.status).textSelection(.enabled)
+        }
+    }
+}
+
 private struct Home: View {
     @ObservedObject var library = Library.shared
     @ObservedObject var updates = Library.shared.updates
@@ -269,7 +402,7 @@ private struct Home: View {
             HStack(spacing:14){
                 Image(systemName:"play.rectangle.on.rectangle.fill").font(.system(size:32)).foregroundStyle(accent)
                 VStack(alignment:.leading,spacing:4){
-                    Text("Remotion Studio Agent").font(.system(size:23,weight:.bold))
+                    Text("Remotion Studio Agent").font(.system(size:23,weight:.bold)).lineLimit(1).minimumScaleFactor(0.85)
                     Text("拖入工程文件夹或工程清单").foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -304,15 +437,18 @@ private struct Home: View {
             }
             Divider()
             HStack(spacing:10){
-                if library.busy != nil {ProgressView().controlSize(.small)}
-                else {Image(systemName:library.failed ? "exclamationmark.triangle.fill":"info.circle").foregroundStyle(library.failed ? Color.orange:accent)}
-                Text(library.status).font(.callout).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
-                Spacer()
-                if !updates.status.isEmpty { Text(updates.status).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                if updates.status.contains("发现新版本") { Button("立即下载并安装"){updates.check(automatic:true)} }
-                Toggle("自动更新",isOn:$updates.automatic).toggleStyle(.switch).labelsHidden().help("自动检查并安装 GitHub 最新正式版")
-                Button("检查更新"){updates.check()}
-                if library.busy != nil {Button("取消"){library.cancel()}}
+                if library.busy != nil {
+                    TaskProgress(title:library.status,percent:library.percent).font(.callout).frame(minWidth:175,maxWidth:320)
+                    Button("取消"){library.cancel()}
+                } else {
+                    Image(systemName:library.failed ? "exclamationmark.triangle.fill":"info.circle").foregroundStyle(library.failed ? Color.orange:accent)
+                    Text(library.status).font(.callout).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                }
+                Spacer(minLength:0)
+                UpdateStatus(updates:updates).font(.caption).frame(maxWidth:updates.status.isEmpty ? 0 : 185, alignment:.trailing)
+                if updates.available { Button("立即下载并安装"){updates.check(install:true)} }
+                Toggle("自动检查并安装 GitHub 最新稳定版",isOn:$updates.automatic).toggleStyle(.switch).labelsHidden().help("自动检查并安装 GitHub 最新稳定版")
+                Button("检查更新"){updates.check()}.disabled(updates.checking)
             }.padding(.horizontal,24).padding(.vertical,16)
         }.frame(minWidth:710,idealWidth:780,minHeight:390,idealHeight:480)
         .overlay(RoundedRectangle(cornerRadius:10).stroke(targeted ? accent : Color.clear,lineWidth:3).allowsHitTesting(false))
@@ -325,7 +461,12 @@ private struct Home: View {
         }
         .sheet(isPresented:$plugins){
             VStack(alignment:.leading,spacing:16){
-                HStack{Text("插件与外部工具").font(.title2);Spacer();Button("完成"){plugins=false}}
+                HStack{
+                    Text("插件与外部工具").font(.title2)
+                    Spacer()
+                    if library.managing {TaskProgress(title:"正在处理插件…",percent:nil).font(.caption).frame(width:180)}
+                    Button("完成"){plugins=false}.disabled(library.managing)
+                }.interactiveDismissDisabled(library.managing)
                 Text("Pi Agent · "+(library.plugin.source ?? "可选，尚未检测")+" "+(library.plugin.version ?? "")).font(.headline)
                 if let error=library.plugin.error {Text(error).foregroundColor(.orange)}
                 HStack{
@@ -336,7 +477,6 @@ private struct Home: View {
                     }else if library.plugin.source != nil && library.plugin.version==nil {Button("安装 Pi 插件"){library.manage("install")}}
                     if library.plugin.version != nil {Button("打开 Pi 终端"){NSWorkspace.shared.open(resources.appendingPathComponent("Pi.command"))}}
                     Button("检测 Pi"){library.manage("status")}
-                    if library.managing {ProgressView().controlSize(.small)}
                 }.disabled(library.managing)
                 Text("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。可先输入要求，发送前在 Studio 面板点「检测 Pi」。无需 AI 也可以编辑和导出。")
                 Divider()
@@ -353,9 +493,9 @@ private struct Home: View {
                 Text("应用更新").font(.headline)
                 Toggle("自动检查并安装 GitHub 最新稳定版",isOn:$updates.automatic)
                 HStack {
-                    Button("检查更新"){updates.check()}
-                    Button("下载并安装"){updates.check(automatic:true)}
-                    Text(updates.status).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    Button("检查更新"){updates.check()}.disabled(updates.checking || library.managing)
+                    Button("下载并安装"){updates.check(install:true)}.disabled(updates.checking || library.managing)
+                    UpdateStatus(updates:updates).font(.callout)
                 }
                 Text("自动更新会下载最新版并替换此应用。工程文件和本地设置会保留。首次安装的 macOS 安全提示取决于 Apple 开发者签名与公证。")
                     .font(.caption).foregroundStyle(.secondary)
