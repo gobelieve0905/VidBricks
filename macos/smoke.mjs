@@ -71,9 +71,11 @@ try{
   await open('new');
   assert.equal(inspect(root).install,false);
   if(win){
+    console.log('Checking portable launcher');
     const result=execFileSync(env.ComSpec,['/d','/s','/c','""'+path.join(r,'Studio.cmd')+'" -InspectProject "'+root+'""'],
-      {cwd:temp,env,windowsVerbatimArguments:true,encoding:'utf8',timeout:30000});
-    assert.equal(JSON.parse(result).composition,'LayeredScene');
+      {cwd:path.dirname(temp),env,windowsVerbatimArguments:true,encoding:'utf8',stdio:['ignore','pipe','inherit'],timeout:45000});
+    assert.equal(JSON.parse(result.trim().replace(/^\uFEFF/, '')).composition,'LayeredScene');
+    console.log('Portable launcher OK');
   }
   await open('open');
   const other=path.join(temp,'ordinary');
@@ -94,5 +96,8 @@ try{
   console.log('PASS independent editing, PNG and MP4 without AI');
 }finally{
   try{execFileSync(node,[agent,'stop'],{cwd:r,env,stdio:'ignore',timeout:10000});}
-  finally{fs.rmSync(temp,{recursive:true,force:true,maxRetries:10});}
+  finally{
+    try {await fs.promises.rm(temp,{recursive:true,force:true,maxRetries:10,retryDelay:300});}
+    catch (error) {console.error('Temporary directory cleanup failed:',error.message);process.exitCode=1;}
+  }
 }

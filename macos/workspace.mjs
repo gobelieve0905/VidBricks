@@ -146,6 +146,7 @@ async function main(){
 if(process.argv[1] && path.relative(process.argv[1],fileURLToPath(import.meta.url))===''){
   const stop=()=>{if(active)stopActive();else process.exit(0);};
   process.once('SIGTERM',stop);
-  process.stdin.on('end',stop).resume();
-  main().catch(error=>{send({error:error.message});process.exitCode=1;}).finally(()=>process.stdin.pause());
+  const monitor=['new','open','install'].includes(process.argv[2]);
+  if(monitor)process.stdin.on('end',stop).resume();
+  main().catch(error=>{send({error:error.message});process.exitCode=1;}).finally(()=>{if(monitor)process.stdin.pause();});
 }
