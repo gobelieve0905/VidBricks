@@ -59,6 +59,22 @@ export function inspect(folder,override){
   const id=spec?.compositions?.[0]?.id;
   return {entry:`./${selected.split(path.sep).join('/')}`,publicDir,install:!!missing.length,editable:!!spec,composition:typeof id==='string'&&/^[\w-]+$/.test(id)?id:undefined};
 }
+const base=path.join(resources,'standard');
+function createFromTemplate(folder){
+  let created=false;
+  try {
+    fs.mkdirSync(folder);
+    created=true;
+    // Copy only the packaged project. Dependencies go through the same checks as imports.
+    for (const name of ['package.json','package-lock.json','remotion-agent-project.json',
+      'remotion-agent-refine.json','src','public','vendor','README.md']) {
+      fs.cpSync(path.join(base,name),path.join(folder,name),{recursive:true,errorOnExist:true,force:false});
+    }
+  } catch (error) {
+    if (!created && error.code==='EEXIST') fail('这个名称已被使用，请换个名字。不会覆盖原文件。');
+    fail(`创建工程失败：${error.message}`);
+  }
+}
 let active;
 function stopActive(){
   if (!active) return;
@@ -83,15 +99,11 @@ async function main(){
   }
   if(mode==='inspect')return send(inspect(folder,override));
   if(!['new','open','install'].includes(mode))fail('无法识别的操作。');
-  if(mode==='new'){
-    if(fs.existsSync(folder))fail('这个名称已被使用，请换个名字。不会覆盖原文件。');
-    if(await run(path.dirname(folder),[agent,'init',folder,'--package',archive])!==0)fail('创建失败。请选择一个可写的位置和新的工程名称。');
-  }
+  if(mode==='new')createFromTemplate(folder);
   let plan=inspect(folder,override);
   if(plan.pick)fail('入口已更改，请重新选择工程。');
   if(plan.install){
     if(mode==='open')fail('依赖发生变化，请重新打开工程确认安装。');
-    const base=path.join(resources,'standard');
     const lock=path.join(folder,'package-lock.json');
     const standard=path.join(base,'package-lock.json');
     const archivePath=path.join(folder,'vendor',`remotion-studio-agent-${read(path.join(resources,'agent'),'package.json').version}.tgz`);
@@ -105,6 +117,7 @@ async function main(){
         fs.renameSync(path.join(stage,'node_modules'),path.join(folder,'node_modules'));
       }finally{fs.rmSync(stage,{recursive:true,force:true})}
     }else{
+    if(mode==='new')fail('内置样板校验失败，请重新完整解压或安装应用。');
     send({progress:'正在准备依赖，首次安装可能需要几分钟…'});
     const fresh=!fs.existsSync(path.join(folder,'node_modules')) && file(path.join(folder,'package-lock.json'));
     const flags=[fresh?'ci':'install','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=1'];
@@ -127,11 +140,11 @@ async function main(){
     send({ready:url.href});
   });
   clearTimeout(timer);
-  if(!ready||code!==0)fail(reason);
+  if(!ready||code!==0)fail(`${reason}（退出码：${code ?? '已停止'}）`);
 }
 if(process.argv[1] && path.relative(process.argv[1],fileURLToPath(import.meta.url))===''){
   const stop=()=>{if(active)stopActive();else process.exit(0);};
   process.once('SIGTERM',stop);
   process.stdin.on('end',stop).resume();
-  main().catch(error=>{send({error:error.code?'无法访问工程，请检查目录权限和剩余空间。':error.message});process.exitCode=1;}).finally(()=>process.stdin.pause());
+  main().catch(error=>{send({error:error.message});process.exitCode=1;}).finally(()=>process.stdin.pause());
 }
