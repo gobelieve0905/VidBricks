@@ -205,7 +205,7 @@ private struct Home: View {
                     Text("拖入工程文件夹或工程清单").foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("插件与工具"){plugins=true;library.manage("status")}
+                Button("插件与工具"){plugins=true}
                 Button {library.create()} label:{Label("新建工程",systemImage:"plus")}.keyboardShortcut("n").controlSize(.large)
                 Button {library.choose()} label:{Label("打开工程",systemImage:"folder")}.keyboardShortcut("o").controlSize(.large).buttonStyle(.borderedProminent).tint(accent)
             }.padding(24).disabled(library.busy != nil)
@@ -253,19 +253,19 @@ private struct Home: View {
         .sheet(isPresented:$plugins){
             VStack(alignment:.leading,spacing:16){
                 HStack{Text("插件与外部工具").font(.title2);Spacer();Button("完成"){plugins=false}}
-                Text("Pi Agent · "+(library.plugin.source ?? "检测中…")+" "+(library.plugin.version ?? "")).font(.headline)
+                Text("Pi Agent · "+(library.plugin.source ?? "可选，尚未检测")+" "+(library.plugin.version ?? "")).font(.headline)
                 if let error=library.plugin.error {Text(error).foregroundColor(.orange)}
                 HStack{
                     if library.plugin.installed==true {
                         Button(library.plugin.disabled==true ? "启用插件":"禁用插件"){library.manage(library.plugin.disabled==true ? "enable":"disable")}
                         Button("更新插件"){library.manage("update")}
                         Button("卸载插件"){library.manage("uninstall")}
-                    }else if library.plugin.version==nil {Button("安装 Pi 插件"){library.manage("install")}}
+                    }else if library.plugin.source != nil && library.plugin.version==nil {Button("安装 Pi 插件"){library.manage("install")}}
                     if library.plugin.version != nil {Button("打开 Pi 终端"){NSWorkspace.shared.open(resources.appendingPathComponent("Pi.command"))}}
-                    Button("重新检测"){library.manage("status")}
+                    Button("检测 Pi"){library.manage("status")}
                     if library.managing {ProgressView().controlSize(.small)}
                 }.disabled(library.managing)
-                Text("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。配置后在 Studio 的 Pi 面板点刷新。无需 AI 也可以编辑和导出。")
+                Text("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。配置后在 Studio 的精修面板点 ↻ 检测模型。无需 AI 也可以编辑和导出。")
                 Divider()
                 Text("外部 AI 客户端插件").font(.headline)
                 Text("一次接入全部已打开工程。插件可读取图层及选区，修改进入可撤销的草稿。无需配置 Pi。")

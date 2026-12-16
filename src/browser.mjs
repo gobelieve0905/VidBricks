@@ -59,18 +59,18 @@ export function mount(endpoint) {
     const host = node('aside');
     host.id = 'remotion-agent-panel';
     const shadow = host.attachShadow({mode: 'open'});
-    const toggle = button('Pi Agent', () => {
+    const toggle = button('精修', () => {
       shell.hidden = !shell.hidden;
       toggle.setAttribute('aria-expanded', String(!shell.hidden));
-      if (!shell.hidden) void refresh();
+      if (!shell.hidden) { if (screen === 'refine') refine.open(); void refresh(); }
     }, 'toggle');
     toggle.setAttribute('aria-expanded', 'false');
     toggle.setAttribute('aria-controls', 'remotion-agent-shell');
     const shell = node('section', '', 'shell');
     shell.id = 'remotion-agent-shell';
-    shell.setAttribute('aria-label', 'Remotion Pi Agent');
+    shell.setAttribute('aria-label', 'Remotion Studio Agent');
     shell.hidden = true;
-    const title = node('strong', 'Pi Agent');
+    const title = node('strong', 'Studio Agent');
     const projectLabel = node('div', '', 'muted project');
     const head = node('header');
     const headings = node('div', '', 'identity');
@@ -136,7 +136,7 @@ export function mount(endpoint) {
     text.placeholder = '描述要改的画面或节奏…';
     text.setAttribute('aria-label', '修改要求');
     text.maxLength = 8000;
-    const hint=node('div','正在检测 Pi…','muted');
+    const hint=node('div','AI 为可选功能。需要 Pi 时，配置完成后点 ↻ 检测模型。','muted');
     const send = node('button', '发送给 Pi', 'primary');
     send.type = 'submit';
     details.append(model, scope, send);
@@ -148,9 +148,9 @@ export function mount(endpoint) {
     let data;
     let loadedHistoryProject;
     let historyQuery = '';
-    let screen = 'chat';
     let browseProject;
     let sessionId = resume && /^[a-f0-9-]{36}$/.test(resume) ? resume : sessionStorage.getItem(activeSessionKey) ?? undefined;
+    let screen = sessionId ? 'chat' : 'refine';
     if (sessionId) sessionStorage.setItem(activeSessionKey, sessionId);
     let expanded;
     let snapshotKey;
@@ -432,7 +432,7 @@ export function mount(endpoint) {
     }, 350);
     setInterval(() => { if (!shell.hidden && !document.hidden) void refresh(); }, 900);
     if (sessionId) toggle.click();
-    if (token) { refine.init(); void loadModels(); }
+    if (token) refine.init();
     repaint(true);
   }
 }

@@ -1,17 +1,30 @@
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
+param([string]$InspectProject)
+
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $node = Join-Path $PSScriptRoot 'runtime\node.exe'
 $workspace = Join-Path $PSScriptRoot 'workspace.mjs'
+if (!(Test-Path -LiteralPath $node -PathType Leaf) -or !(Test-Path -LiteralPath $workspace -PathType Leaf)) {
+  throw '请先完整解压 Windows ZIP，再从解压目录运行 Studio.cmd。'
+}
+if ($InspectProject) {
+  & $node $workspace inspect $InspectProject
+  exit $LASTEXITCODE
+}
+
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
 $script:workers = @{}
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Remotion Studio Agent'
-$form.ClientSize = New-Object Drawing.Size(670,470)
+$form.Icon = [Drawing.Icon]::new((Join-Path $PSScriptRoot 'Studio.ico'))
+$form.ClientSize = New-Object Drawing.Size(670,510)
 $form.AllowDrop = $true
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object Drawing.Font('Microsoft YaHei UI',10)
 $panel = New-Object Windows.Forms.FlowLayoutPanel
 $panel.Dock = 'Fill'
+$panel.AutoScroll = $true
 $panel.Padding = New-Object Windows.Forms.Padding(18)
 $form.Controls.Add($panel)
 function Label($text,$height){
@@ -49,7 +62,9 @@ function Open-Project($dir,$mode){
     }
     $p = New-Object Diagnostics.Process
     $p.StartInfo.FileName = $node
-    $p.StartInfo.Arguments = '"'+$workspace+'" '+$mode+' "'+$dir.TrimEnd('\')+'"'
+    # Double trailing backslashes before the closing quote (including drive roots).
+    $quotedDir = $dir -replace '(\\+)$', '$1$1'
+    $p.StartInfo.Arguments = '"'+$workspace+'" '+$mode+' "'+$quotedDir+'"'
     $p.StartInfo.UseShellExecute = $false
     $p.StartInfo.RedirectStandardInput = $true
     $p.StartInfo.RedirectStandardOutput = $true
@@ -72,6 +87,7 @@ Button '新建工程' {
   $save.FileName = '我的视频工程'
   if($save.ShowDialog() -eq 'OK'){Open-Project $save.FileName 'new'}
 }
+[void](Label '可选 AI 与工具（不影响手动编辑）' 28)
 Button 'Pi 终端' {Start-Process (Join-Path $PSScriptRoot 'studio-agent.cmd') -ArgumentList 'setup'}
 Button '接入教程' {Start-Process notepad.exe -ArgumentList ('"'+$PSScriptRoot+'\agent\CHATGPT.md"')}
 Button '检测 Pi' {Plugin 'status'}
@@ -87,7 +103,7 @@ function ClientPlugin($action){
   if($action -ne 'register'){Start-Process explorer.exe -ArgumentList ('/select,"'+$msg.directory+'"')}
 }
 Button 'ChatGPT / Codex' {ClientPlugin 'register'}
-Button 'Claude Desktop' {ClientPlugin 'claude'}
+Button '导出 Claude 扩展' {ClientPlugin 'claude'}
 Button '导出插件目录' {ClientPlugin 'export'}
 Button '复制应用 MCP 配置' {
   Set-Clipboard -Value (@{mcpServers=@{studio=@{command=$node;args=@("$PSScriptRoot\agent\bin.mjs",'mcp','--app','--stdio')}}}|ConvertTo-Json -Depth 5)
@@ -107,7 +123,7 @@ $timer.Add_Tick({
   $w=$workers[$dir]
   if(!$w.line.IsCompleted){continue}
   $line=$w.line.Result
-  if(!$line){$workers.Remove($dir);continue}
+  if($null -eq $line){$workers.Remove($dir);$w.process.Dispose();continue}
   $w.line=$w.process.StandardOutput.ReadLineAsync()
   $msg=$line|ConvertFrom-Json
   if($msg.ready -match '^http://localhost:\d+/[\w-]*#remotion-agent=[a-f0-9]{64}$'){Start-Process $msg.ready;$status.Text='Studio 已打开，请在关闭前保存草稿。'}

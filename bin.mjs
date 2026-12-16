@@ -138,10 +138,14 @@ async function studio(input) {
       }).catch(error => { startupFailed = true; console.error(error.message); child.kill(); });
     });
     const interrupt = () => child.kill();
+    if (process.send) {
+      process.once('disconnect', interrupt);
+      if (!process.connected) interrupt();
+    }
     process.on('SIGINT', interrupt);
     process.on('SIGTERM', interrupt);
     try { const [code] = await stopped; process.exitCode = startupFailed ? 1 : code ?? 0; }
-    finally { process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt); }
+    finally { process.off('disconnect', interrupt); process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt); if (process.connected) process.disconnect(); }
   } finally {
     fs.rmSync(scratch, {recursive: true, force: true});
     if (studioToken) await stage(token, 'unregister', {token: studioToken}).catch(() => {});

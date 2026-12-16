@@ -16,12 +16,18 @@
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><strong>下载 Studio</strong></a> ·
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.5.zip"><strong>单独下载视频制作 Skill</strong></a> ·
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.6.zip"><strong>单独下载视频制作 Skill</strong></a> ·
   <a href="STUDIO-EDITING-V1.md">精细编辑协议</a> ·
   <a href="CHATGPT.md">AI 接入</a>
 </p>
 
 Remotion Studio Agent 是一个跨平台桌面编辑器和视频工程工具链。它让时间轴、图层树和工程源码共享同一套可编辑数据。用户可以手动编辑、保存并导出；Pi、CLI、MCP 与外部 AI 插件都是可选入口。
+
+## 独立使用
+
+macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、保存和导出都无需 Pi、Codex、Claude 或模型账号。打开工程后点「精修」即可编辑。仅在需要 Pi 时点击「检测 Pi」或面板的 ↻。外部客户端配置仅在主动添加或导出时生成。
+
+标准工程自带运行依赖。预览和导出需要兼容浏览器；首次渲染可能需要下载浏览器。Windows 若提示脚本被阻止，请核对下载校验和及系统策略；受管理设备请联系管理员。
 
 ## 下载与安装
 
@@ -29,13 +35,13 @@ Remotion Studio Agent 是一个跨平台桌面编辑器和视频工程工具链�
 
 | 下载项 | 适用平台 | 安装方式 |
 |---|---|---|
-| [macOS 一键安装 DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.3.5-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications。macOS 包尚未经过 Apple 公证；首次启动如遇 Gatekeeper 拦截，在 Finder 中右键 App 并选择“打开”。 |
-| [macOS 便携 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.3.5-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `Remotion Studio Agent.app`。 |
-| [Studio Windows x64](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.3.5-win-x64.zip) | Windows 10/11 x64 | 解压后双击带应用图标的 `Studio Agent.lnk`，也可运行 `Studio.cmd`。随包包含 Node 与新建样板所需的 Remotion 依赖。 |
-| [Remotion 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.5.zip) | 支持 Agent Skills 的 AI 客户端 | 下载后导入 `skills/remotion-studio-refinement/SKILL.md`。ZIP 同时包含协议文档和起步样板，Skill 的相对链接可正常使用。 |
-| [单文件 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.5.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。一般推荐 ZIP 版本。 |
+| [macOS 一键安装 DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.3.6-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications。macOS 包尚未经过 Apple 公证；首次启动如遇 Gatekeeper 拦截，在 Finder 中右键 App 并选择“打开”。 |
+| [macOS 便携 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.3.6-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `Remotion Studio Agent.app`。 |
+| [Studio Windows x64](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.3.6-win-x64.zip) | Windows 10/11 x64 | 完整解压后双击 `Studio.cmd`。随包包含 Node 与新建样板所需的 Remotion 依赖。 |
+| [Remotion 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.6.zip) | 支持 Agent Skills 的 AI 客户端 | 下载后导入 `skills/remotion-studio-refinement/SKILL.md`。ZIP 同时包含协议文档和起步样板，Skill 的相对链接可正常使用。 |
+| [单文件 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.6.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。一般推荐 ZIP 版本。 |
 | [SHA-256 校验和](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | 所有下载包 | 下载后按文件名核对 SHA-256。 |
-| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.3.5.tgz) | Node.js 22.19+ | 下载后用 npm 全局安装，或添加到已有 Remotion 项目。 |
+| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.3.6.tgz) | Node.js 22.19+ | 下载后用 npm 全局安装，或添加到已有 Remotion 项目。 |
 
 打开应用后，可以选“打开工程”或“新建工程”，也可以把工程目录、`package.json` 或 `remotion-agent-project.json` 拖入窗口。新建样板不要求预装 Node、Remotion 或 Pi。已有工程按自身依赖运行；需要安装依赖时应用会先提示。
 
@@ -64,7 +70,7 @@ Remotion Studio Agent 是一个跨平台桌面编辑器和视频工程工具链�
 AI 生成命令需要 Node.js 22.19+、npm、可用 Pi 和已配置的模型。手动编辑不需要这些前置条件。
 
 ```sh
-npm install -g ./remotion-studio-agent-0.3.5.tgz
+npm install -g ./remotion-studio-agent-0.3.6.tgz
 remotion-studio-agent setup
 remotion-studio-agent generate ./my-video \
   --prompt "制作一条 5 秒的咖啡店开业短片，标题、背景和道具都要能单独编辑。"
@@ -89,7 +95,7 @@ npm run studio
 在工程根目录安装 CLI 包，并将入口替换成你的实际入口：
 
 ```sh
-npm install -D /path/to/remotion-studio-agent-0.3.5.tgz
+npm install -D /path/to/remotion-studio-agent-0.3.6.tgz
 npx remotion-studio-agent studio src/index.ts
 ```
 
@@ -112,8 +118,8 @@ CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突
 
 Skill ZIP 可脱离桌面应用单独下载并安装到支持 Agent Skills 的客户端。它指导 AI 构建 Studio Agent 可导入、可分层精修的 Remotion 视频工程；ZIP 同时带上 Skill 使用的图层、变换、时间、内容协议与运行样板。
 
-- [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.5.zip)
-- [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.5.md)
+- [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.6.zip)
+- [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.6.md)
 
 Skill 源码在 [`skills/remotion-studio-refinement/`](skills/remotion-studio-refinement/)，可通过 [`node scripts/package-skill.mjs`](scripts/package-skill.mjs) 单独重新打包。
 
