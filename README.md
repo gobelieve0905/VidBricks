@@ -1,95 +1,139 @@
-# Remotion Studio Agent
+<p align="center">
+  <img src="assets/remotion-studio-agent-icon.svg" alt="Remotion Studio Agent app icon" width="160" height="160">
+</p>
 
-**把 Remotion 工程变成可视化、可逐层精修、可由 AI 协作编辑的视频工作区。**
+<h1 align="center">Remotion Studio Agent</h1>
 
-Remotion Studio Agent 是 macOS 与 Windows 桌面编辑器，也提供命令行、Pi 扩展、应用级 MCP 和外部 AI 客户端插件。没有配置 AI 时，仍可手动打开、编辑、保存和导出工程。
+<p align="center"><strong>把 Remotion 视频工程变成可视化、可逐层精修、可由 AI 协作编辑的工作区。</strong></p>
 
-[下载最新版本](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest) · [单独下载视频工程 Skill](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.4.zip) · [浏览编辑协议](STUDIO-EDITING-V1.md) · [查看接入说明](CHATGPT.md)
+<p align="center">
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/gobelieve0905/remotion-studio-agent?display_name=tag&label=release"></a>
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/gobelieve0905/remotion-studio-agent?style=flat"></a>
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/actions/workflows/release.yml"><img alt="Windows package build" src="https://img.shields.io/github/actions/workflow/status/gobelieve0905/remotion-studio-agent/release.yml?label=Release%20build"></a>
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="macOS Apple silicon" src="https://img.shields.io/badge/macOS-Apple%20silicon-111827"></a>
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4"></a>
+</p>
 
-## 下载
+<p align="center">
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><strong>下载 Studio</strong></a> ·
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.5.zip"><strong>单独下载视频制作 Skill</strong></a> ·
+  <a href="STUDIO-EDITING-V1.md">精细编辑协议</a> ·
+  <a href="CHATGPT.md">AI 接入</a>
+</p>
 
-| 平台 / 文件 | 下载 | 说明 |
+Remotion Studio Agent 是一个跨平台桌面编辑器和视频工程工具链。它让时间轴、图层树和工程源码共享同一套可编辑数据。用户可以手动编辑、保存并导出；Pi、CLI、MCP 与外部 AI 插件都是可选入口。
+
+## 下载与安装
+
+从 [最新 Release](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest) 获取应用。每个版本都附带安装文件、更新说明及 SHA-256 校验值。
+
+| 下载项 | 适用平台 | 安装方式 |
 |---|---|---|
-| macOS Apple 芯片 | [Studio 0.3.4 macOS arm64](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.3.4-mac-arm64.zip) | macOS 13 或更新版本。应用使用本机临时签名，尚未经过 Apple 公证。首次打开若被系统拦截，请在 Finder 中右键应用并选择“打开”。 |
-| Windows x64 | [Studio 0.3.4 Windows x64](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.3.4-win-x64.zip) | 解压后运行 `Studio.cmd`。随包包含 Node 和 Remotion 样板依赖。首次打开可信工程时，可按提示安装工程依赖。 |
-| 独立视频工程 Skill | [Skill 与所需接口、样板 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.4.zip) · [仅 Skill 文件](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.4.md) | ZIP 保留目录结构并包含 Skill 引用的接口文档及样板。可下载后单独安装到支持 Agent Skills 的 AI 客户端。 |
-| 命令行发行包 | [npm tarball](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.3.4.tgz) | 需 Node.js 22.19+ 和 npm。 |
+| [macOS 一键安装 DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.3.5-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications。macOS 包尚未经过 Apple 公证；首次启动如遇 Gatekeeper 拦截，在 Finder 中右键 App 并选择“打开”。 |
+| [macOS 便携 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.3.5-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `Remotion Studio Agent.app`。 |
+| [Studio Windows x64](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.3.5-win-x64.zip) | Windows 10/11 x64 | 解压后双击带应用图标的 `Studio Agent.lnk`，也可运行 `Studio.cmd`。随包包含 Node 与新建样板所需的 Remotion 依赖。 |
+| [Remotion 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.5.zip) | 支持 Agent Skills 的 AI 客户端 | 下载后导入 `skills/remotion-studio-refinement/SKILL.md`。ZIP 同时包含协议文档和起步样板，Skill 的相对链接可正常使用。 |
+| [单文件 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.5.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。一般推荐 ZIP 版本。 |
+| [SHA-256 校验和](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | 所有下载包 | 下载后按文件名核对 SHA-256。 |
+| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.3.5.tgz) | Node.js 22.19+ | 下载后用 npm 全局安装，或添加到已有 Remotion 项目。 |
 
-所有版本的校验和列在 GitHub Release 页面。公开仓库表示源码可见，不代表授予重新分发许可；请在分发前确认权利归属。
+打开应用后，可以选“打开工程”或“新建工程”，也可以把工程目录、`package.json` 或 `remotion-agent-project.json` 拖入窗口。新建样板不要求预装 Node、Remotion 或 Pi。已有工程按自身依赖运行；需要安装依赖时应用会先提示。
 
-## 功能
+## 为什么用 Studio Agent
 
-- 图层时间轴：实例化图层、稳定 ID、前后层级、父子组、预合成、隐藏、锁定、独立副本和 Solo 预览。
-- 精细动画：位置、缩放、透明度、入出点、时间偏移、逐帧关键帧和插值曲线。
-- 组件编辑：共享 family 属性与单实例覆盖分开保存；可选择视觉副本、完整动画副本或脱离共享组件的副本。
-- 一致的编辑流程：Pi 与外部 AI 使用相同精修数据、revision 检查和属性校验。外部修改先预览，再应用到 Studio 草稿；Studio 提供撤销、重做和显式保存。
-- 多种 AI 接入：可选内置 Pi、Pi 扩展、应用级 MCP、CLI、Node 插件，以及 ChatGPT/Codex/Claude 的本地客户端插件。
-- 离线编辑：手动编辑与保存不依赖 AI 账号或模型。新建标准样板使用随包 Remotion 依赖。
+- **逐实例编辑：** 图层 ID 稳定；支持前后排序、组与子层、预合成、隐藏、锁定、Solo、复制和跨组移动。
+- **精细调时：** 修改入点、出点、时间偏移、动画关键帧、透明度和缓动曲线。
+- **共享组件与副本：** 组件默认属性可共享；实例覆盖、视觉副本、完整动画副本和独立组件副本分开管理。
+- **预览与导出共用数据：** Studio 草稿支持撤销和重做；保存后预览与 Remotion 导出读取同一份精修数据。
+- **AI 按需接入：** 内置 Pi、应用级 MCP、CLI、Node 插件、Pi 扩展和外部 AI 客户端插件可各自使用。
+- **未配置 AI 也可编辑：** 手动改图层、保存、预览与导出不依赖模型、AI 账号或外部服务。
 
-桌面应用级连接要求目标工程已在 Studio 打开。调用必须明确指定工程 ID 和编辑窗口，服务不会根据前台窗口猜测目标。详见 [AI 客户端接入](CHATGPT.md) 与 [精细编辑协议](STUDIO-EDITING-V1.md)。
+外部 AI 必须明确选择工程和编辑窗口。修改先经过 revision 检查与预览，再进入 Studio 可撤销草稿，由用户在 Studio 保存。详细操作见[精细编辑协议](STUDIO-EDITING-V1.md)。
 
-## 安装与使用
+## 快速开始
 
-### 桌面应用
+### 桌面版
 
-1. 从上面的 Release 下载对应平台压缩包并解压。
-2. 启动 Remotion Studio Agent，选择“打开工程”或“新建工程”。也可把工程目录、`package.json` 或 `remotion-agent-project.json` 拖入窗口。
-3. 在浏览器 Studio 中编辑图层，使用“保存精修”保存，然后通过工程自己的 Remotion 命令预览或导出。
-4. 如需 AI，打开“插件与工具”配置 Pi 或添加外部客户端。AI 未配置时，手动编辑功能仍可用。
+1. 下载并安装对应平台的 Studio 包。
+2. 选择“打开工程”或“新建工程”。
+3. 在 Studio 中编辑时间轴和图层；保存后使用工程导出命令生成视频。
+4. 如果要接入 AI，在“插件与工具”中添加客户端插件或配置可选 Pi。
 
-### npm / 命令行
+### 从需求生成视频工程
+
+AI 生成命令需要 Node.js 22.19+、npm、可用 Pi 和已配置的模型。手动编辑不需要这些前置条件。
 
 ```sh
-npm install -g ./remotion-studio-agent-0.3.4.tgz
-remotion-studio-agent init ./my-video
+npm install -g ./remotion-studio-agent-0.3.5.tgz
+remotion-studio-agent setup
+remotion-studio-agent generate ./my-video \
+  --prompt "制作一条 5 秒的咖啡店开业短片，标题、背景和道具都要能单独编辑。"
+
 cd my-video
 npm run check
 npm run studio
 npm run render
 ```
 
-从需求生成新视频工程需要已配置 Pi 和一个可用模型：
+也可以用样板新建空工程：
 
 ```sh
-remotion-studio-agent setup
-remotion-studio-agent generate ./my-video --prompt "制作一条 5 秒的咖啡店开业短片，标题、背景和道具分别可编辑。"
+remotion-studio-agent init ./my-video
+cd my-video
+npm install
+npm run studio
 ```
 
-已有 Remotion 工程可在其根目录添加插件包，再按实际入口启动：
+### 导入已有 Remotion 工程
+
+在工程根目录安装 CLI 包，并将入口替换成你的实际入口：
 
 ```sh
-npm install -D /path/to/remotion-studio-agent-0.3.4.tgz
+npm install -D /path/to/remotion-studio-agent-0.3.5.tgz
 npx remotion-studio-agent studio src/index.ts
 ```
 
-工程运行时与图层协议见 [图层接口 v1](LAYERS-V1.md)。创建可精修视频工程时，也可单独下载 [Remotion Studio Refinement Skill](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.4.zip)。
+图层协议要求合成声明 `layerVersion: 1`、实际 `layerEntry`、稳定图层 ID，并让预览和渲染读取相同的 `layerFrame` 结果。迁移约束和完整示例见[图层接口](LAYERS-V1.md)及[制作 Skill](skills/remotion-studio-refinement/SKILL.md)。
 
-## AI 客户端
+## AI 客户端接入
 
-Studio「插件与工具」页面可添加 ChatGPT 桌面端 Codex 插件、导出 Claude Desktop 扩展或复制应用级 MCP 配置。应用级工具一次连接整个 Studio Agent，不需要为每个工程配置，也不要求安装 Pi。普通 ChatGPT 云端对话不能直接访问本机 stdio；此发行版不会为此启用第三方隧道或模型中转。
+在 Studio 的“插件与工具”中选择 ChatGPT/Codex 本地插件、导出 Claude Desktop 扩展，或复制应用级 MCP 配置。一次配置即可连接整个应用，不需要为每个工程配置，也不依赖 Pi。
 
-客户端先读取 `studio_projects`，明确选择工程和窗口，调用 `studio_layers` 读取当前草稿，再使用 `studio_preview` 检查修改；用户确认后调用 `studio_apply`。更改进入 Studio 撤销历史，保存仍在 Studio 完成。CLI 和 Node API 使用同一应用服务。
+标准工作流：
 
-## 下载独立 Skill
+1. 读取 `studio_projects`，由用户指定工程和在线窗口。
+2. 用 `studio_layers` 查看当前帧、选区、草稿 revision 和图层状态。
+3. 用 `studio_preview` 预览精确修改；向用户说明影响范围。
+4. 用户确认后调用 `studio_apply`；回到 Studio 撤销、重做或保存。
 
-[直接下载 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.4.zip)。它包含 `skills/remotion-studio-refinement/SKILL.md` 及所需图层、内容、变换、时间协议和样板文件，可脱离完整桌面应用安装或导入 AI 客户端。
+CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突保护。普通 ChatGPT 云端会话不能直接调用本机 stdio；Studio Agent 不读取其他 App 的 Cookie，也不提供远程模型代理。参阅 [ChatGPT 与 MCP 接入说明](CHATGPT.md)。
 
-[单独下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.4.md) 适合已具备协议上下文的客户端。建议一般用户下载 ZIP，避免 Skill 的相对链接和接口约束缺失。
+## 独立安装视频制作 Skill
 
-## 文档
+Skill ZIP 可脱离桌面应用单独下载并安装到支持 Agent Skills 的客户端。它指导 AI 构建 Studio Agent 可导入、可分层精修的 Remotion 视频工程；ZIP 同时带上 Skill 使用的图层、变换、时间、内容协议与运行样板。
 
-- [AI 客户端接入](CHATGPT.md)
-- [跨 Pi、CLI、MCP 和插件的精细编辑协议](STUDIO-EDITING-V1.md)
-- [图层接口 v1](LAYERS-V1.md)
-- [内容接口 v1](CONTENT-V1.md)
-- [位置与缩放接口](POSITION-V1.md) 和 [变换 v2](TRANSFORM-V2.md)
-- [时间接口 v1](TIMING-V1.md)
-- [可运行起步样板](starter/README.md)
-- [视频工程制作 Skill](skills/remotion-studio-refinement/SKILL.md)
+- [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.5.zip)
+- [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.5.md)
 
-## 开发与发布
+Skill 源码在 [`skills/remotion-studio-refinement/`](skills/remotion-studio-refinement/)，可通过 [`node scripts/package-skill.mjs`](scripts/package-skill.mjs) 单独重新打包。
 
-需要 Node.js 22.19+。在 Windows x64 上运行 `windows/build.ps1` 构建便携包；GitHub Actions 会在发布版本 tag 时构建并附加 Windows x64 ZIP。macOS 桌面包使用 `macos/build.sh`。可通过 `node scripts/package-skill.mjs` 生成可单独下载的 Skill ZIP 和 Markdown 文件。
+## 文档索引
+
+| 文档 | 内容 |
+|---|---|
+| [Studio 精细编辑协议](STUDIO-EDITING-V1.md) | AI 客户端的图层操作、关键帧、共享属性与预览流程 |
+| [图层接口 v1](LAYERS-V1.md) | 工程清单、实例图层、层级与渲染运行时 |
+| [内容接口 v1](CONTENT-V1.md) | 文案、颜色与素材替换 |
+| [位置接口 v1](POSITION-V1.md) | 自绘对象的基础位置编辑 |
+| [变换接口 v2](TRANSFORM-V2.md) | 组、子层与等比缩放 |
+| [时间接口 v1](TIMING-V1.md) | 离散时间事件与音画联动 |
+| [起步样板](starter/README.md) | 可运行的分层 Remotion 项目 |
+| [视频工程制作 Skill](skills/remotion-studio-refinement/SKILL.md) | 生成与验收视频代码工程 |
+| [客户端与 MCP 配置](CHATGPT.md) | 外部 AI、Pi、CLI 与 MCP 连接方法 |
+
+## 开发
+
+需要 Node.js 22.19+。运行测试并打包 npm 发行包：
 
 ```sh
 npm ci
@@ -97,8 +141,17 @@ npm test
 npm pack
 ```
 
-Windows 仍需 Windows 实机验收，尤其是拖放、中文路径、依赖安装、浏览器渲染和卸载。Windows Release 包由 Windows CI 生成，当前未完成实机验收。版本相关限制与构建来源会列在对应 Release 页面。
+macOS 桌面包在 macOS 上通过 `macos/package-release.sh` 生成 DMG 和便携 ZIP；图标源文件为 [`assets/remotion-studio-agent-icon.svg`](assets/remotion-studio-agent-icon.svg)。Windows x64 包由 `windows/build.ps1` 构建。推送 `v*` tag 后，GitHub Actions 并行构建 macOS/Windows 安装包，并在两者完成后生成 SHA-256 清单。
 
-## 隐私与数据
+Windows x64 包由 Windows CI 构建；Windows 真机验收仍需单独完成。macOS 包为本机签名，尚未公证。当前公开仓库没有声明 OSI 开源许可证；公开可见不代表获得再分发授权。
 
-Studio Agent 不读取其他客户端的 Cookie 或会话，不提供模型代理。AI 客户端仍使用各自选择的模型和账号。项目工程、草稿和本地会话保存在用户选择的本机目录；请不要把密钥、账号配置、个人工程、QA 数据或本机构建产物提交到公共仓库。
+## 贡献与支持
+
+- [参与贡献](CONTRIBUTING.md)
+- [报告可复现的问题](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=bug_report.yml)
+- [提出功能建议](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=feature_request.yml)
+- [私下报告安全问题](https://github.com/gobelieve0905/remotion-studio-agent/security/advisories/new)
+
+## 隐私
+
+Studio Agent 不读取其他客户端的 Cookie、会话或登录凭据，也不提供模型代理。AI 使用对应客户端自己的账号和模型。工程、草稿及本地会话存放于用户选择的目录或本机应用数据目录。请勿提交账号配置、密钥、私人视频工程、QA 数据或本地构建包。

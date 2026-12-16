@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(node -p 'require("./package.json").version')
 archive="$PWD/releases/remotion-studio-agent-$version.tgz"
+node scripts/build-icons.mjs
 app="${1:-$PWD/releases/Remotion Studio Agent.app}"
 if [[ -e "$app" ]]; then echo '目标已存在，请选择新路径。' >&2; exit 1; fi
 stage=$(mktemp -d)
@@ -12,6 +13,7 @@ r="$base/Resources"
 mkdir -p "$base/MacOS" "$r/runtime" "$r/agent"
 swiftc -parse-as-library -O -swift-version 5 -target arm64-apple-macosx13.0 macos/Studio.swift -o "$base/MacOS/StudioAgent"
 cp macos/Info.plist "$base/Info.plist"
+cp macos/AppIcon.icns "$r/AppIcon.icns"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$base/Info.plist"
 cp macos/workspace.mjs "$r/"
 cp "$archive" "$r/agent.tgz"

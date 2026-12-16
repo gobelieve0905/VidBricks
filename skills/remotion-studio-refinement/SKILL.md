@@ -9,7 +9,7 @@ description: 创建或修改任意类型的 Remotion 视频工程，交付可由
 
 ## 所有新工程的交付要求
 
-先读 [图层接口 v1](../../LAYERS-V1.md) 和 [可运行样板](../../starter/src/index.jsx)。Studio Agent、项目 vendor 及运行时使用同一发行版本（0.2.0 起）。直接用发行根目录 `node bin.mjs init <新目录>` 创建骨架，或在 generate 已创建的目录内保留其依赖、接入代码和脚本。ChatGPT/MCP 通过 `video_guide` 读取 `layers`。生成过程不再依赖任何特定视频的文件、ID 或目录。用户通过应用「打开工程」选择含 package.json 的根目录即可进入首个合成。
+先读 [图层接口 v1](../../LAYERS-V1.md) 和 [可运行样板](../../starter/src/index.jsx)。Studio Agent、项目 vendor 及运行时必须使用兼容的同一发行版本。直接用发行根目录 `node bin.mjs init <新目录>` 创建骨架，或在 generate 已创建的目录内保留其依赖、接入代码和脚本。ChatGPT/MCP 通过 `video_guide` 读取本 Skill 和 `layers`。生成过程不再依赖任何特定视频的文件、ID 或目录。用户通过应用「打开工程」选择含 package.json 的根目录即可进入首个合成。
 
 所有合成均声明 layerVersion 1 和实际 layerEntry。所有可移动、可替换、可选择的对象及音轨都有稳定图层 ID。为重复组件声明共享默认属性和实例覆盖，含子层的组件建为可进入的预合成。按镜头、组、实例组织，明确定义父子变换、绘制顺序、入出点、事件 link、复制的批次关系以及纯视觉副本行为。Canvas/SVG/WebGL/3D/视频/React 都要接入。敏感的缓存必须随实例变更失效。
 

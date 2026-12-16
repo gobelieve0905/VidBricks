@@ -1,0 +1,61 @@
+name: Build and publish release packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  macos-arm64:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: npm
+      - name: Build DMG and portable ZIP
+        run: ./macos/package-release.sh
+      - name: Attach macOS packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" releases/Remotion-Studio-Agent-*-mac-arm64.dmg releases/Remotion-Studio-Agent-*-mac-arm64.zip --clobber
+
+  windows-x64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: npm
+      - name: Build portable Windows package
+        shell: pwsh
+        run: ./windows/build.ps1
+      - name: Attach Windows package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: pwsh
+        run: gh release upload $env:TAG (Get-Item releases/Studio-*-win-x64.zip).FullName --clobber
+
+  checksums:
+    needs: [macos-arm64, windows-x64]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create SHA-256 manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir release-assets
+          gh release download "$TAG" --repo "$GH_REPO" --dir release-assets
+          cd release-assets
+          sha256sum * | sort -k2 > SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$GH_REPO" --clobber
+          gh release edit "$TAG" --repo "$GH_REPO" --draft=false --latest=true

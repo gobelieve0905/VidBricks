@@ -14,9 +14,16 @@ Check
 Copy-Item package-lock.json "$out\agent"
 Copy-Item (Get-Command node.exe).Source "$out\runtime\node.exe"
 Copy-Item (Join-Path (Split-Path (Get-Command npm.cmd).Source -Parent) 'node_modules\npm') "$out\npm" -Recurse
-Copy-Item macos\workspace.mjs,windows\studio-agent.cmd $out
+Copy-Item macos\workspace.mjs,windows\studio-agent.cmd,windows\Studio.ico,assets\remotion-studio-agent-icon.svg $out
 Get-Content windows\Studio.ps1 -Raw -Encoding UTF8 | Set-Content "$out\Studio.ps1" -Encoding UTF8
 '@powershell.exe -NoProfile -STA -File "%~dp0Studio.ps1"' | Set-Content "$out\Studio.cmd" -Encoding ASCII
+$shell = New-Object -ComObject WScript.Shell
+$shortcut = $shell.CreateShortcut((Join-Path $out 'Studio Agent.lnk'))
+$shortcut.TargetPath = Join-Path $out 'Studio.cmd'
+$shortcut.WorkingDirectory = $out
+$shortcut.IconLocation = Join-Path $out 'Studio.ico'
+$shortcut.Description = 'Remotion Studio Agent'
+$shortcut.Save()
 npm.cmd ci --prefix "$out\agent" --ignore-scripts --omit=dev --no-audit --no-fund
 Check
 node "$out\agent\bin.mjs" init "$out\standard" --package "$out\agent.tgz"

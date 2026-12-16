@@ -1,6 +1,6 @@
 {
   "name": "remotion-studio-agent",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Generate editable Remotion video projects with AI and refine them in Studio",
   "type": "module",
   "bin": {

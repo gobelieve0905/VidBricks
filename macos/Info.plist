@@ -2,9 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>StudioAgent</string>
-<key>CFBundleIdentifier</key><string>local.remotion-studio-agent.library</string>
+<key>CFBundleIdentifier</key><string>com.remotionstudioagent.app</string>
 <key>CFBundleName</key><string>Remotion Studio Agent</string>
 <key>CFBundleDisplayName</key><string>Remotion Studio Agent</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>2</string>
 <key>CFBundleShortVersionString</key><string>0.1.15</string>
