@@ -5,6 +5,7 @@ $out=Join-Path $PWD "releases\Studio-$version-win-x64"
 if(Test-Path $out){throw 'Choose a fresh output directory'}
 function Check {if($LASTEXITCODE -ne 0){throw "Build step failed: $LASTEXITCODE"}}
 New-Item -ItemType Directory -Force "$out\agent","$out\runtime" | Out-Null
+New-Item -ItemType Directory -Force releases | Out-Null
 npm.cmd pack --silent --pack-destination releases
 Check
 Copy-Item "releases\remotion-studio-agent-$version.tgz" "$out\agent.tgz"
