@@ -40,6 +40,13 @@ jobs:
           $zip = (Get-Item releases/Studio-*-win-x64-Portable.zip).FullName
           [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $target)
           node macos/smoke.mjs $target
+          $setup = (Get-Item releases/Studio-*-win-x64-Setup.exe).FullName
+          $installed = Join-Path $env:RUNNER_TEMP 'Installed Studio'
+          $proc = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$installed" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Windows installer failed: $($proc.ExitCode)" }
+          if (!(Test-Path "$installed\Studio.vbs") -or !(Test-Path "$installed\runtime\node.exe")) { throw 'Installed app files are missing' }
+          $inspect = & "$installed\runtime\node.exe" "$installed\workspace.mjs" inspect "$installed\standard"
+          if (($inspect | ConvertFrom-Json).install) { throw 'Installed standard project is incomplete' }
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/')
         with:
