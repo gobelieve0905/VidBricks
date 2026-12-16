@@ -14,7 +14,7 @@ const windowsEmpty = theme.slice(theme.indexOf('internal static void Empty'), th
 const windowsUpdate = theme.slice(theme.indexOf('internal sealed class UpdateSwitch'));
 
 const sharedCopy = [
-  'Remotion Studio Agent',
+  'VidBricks',
   '拖入工程文件夹或工程清单',
   '最近使用',
   '工程保存在原位置',

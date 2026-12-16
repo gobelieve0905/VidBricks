@@ -73,9 +73,9 @@ export function mount(endpoint) {
     toggle.setAttribute('aria-controls', 'remotion-agent-shell');
     const shell = node('section', '', 'shell');
     shell.id = 'remotion-agent-shell';
-    shell.setAttribute('aria-label', 'Remotion Studio Agent');
+    shell.setAttribute('aria-label', 'VidBricks');
     shell.hidden = true;
-    const title = node('strong', 'Studio Agent');
+    const title = node('strong', 'VidBricks');
     const projectLabel = node('div', '', 'muted project');
     const head = node('header');
     const headings = node('div', '', 'identity');
@@ -185,7 +185,7 @@ export function mount(endpoint) {
     function report(error = '') { status.textContent = error.message || error; }
     const projectName = id => data?.projects.find(project => project.id === id)?.name ?? '';
     async function request(route, payload = {}) {
-      if (!token) throw Error('请打开项目启动命令给出的 Remotion Agent Studio 链接。');
+      if (!token) throw Error('请打开项目启动命令给出的 VidBricks 链接。');
       const response = await fetch(endpoint + route, {method: 'POST', headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'},
         body: JSON.stringify(payload), signal: AbortSignal.timeout(route === '/refine/suggest' ? 125_000 : route === '/open' ? 28_000 : 18_000)});
       const result = await response.json();

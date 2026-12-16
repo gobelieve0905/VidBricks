@@ -19,6 +19,7 @@ function tempDir(t) {
 function pluginRoot(dir) {
   const catalog = read(path.join(dir,'.agents/plugins/marketplace.json'));
   assert.equal(catalog.name,'remotion-studio');
+  assert.equal(catalog.interface.displayName,'VidBricks');
   const entry = catalog.plugins.find(p => p.name === 'remotion-studio-agent');
   assert.equal(entry.source.source,'local');
   return path.resolve(dir,entry.source.path);
@@ -35,6 +36,7 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
   assert.equal(pluginRoot(dir),dir);
   const manifest = read(path.join(dir,'.codex-plugin/plugin.json'));
   assert.equal(manifest.name,'remotion-studio-agent');
+  assert.equal(manifest.interface.displayName,'VidBricks');
   assert.equal(manifest.version,read(path.join(root,'package.json')).version);
   for (const file of ['.codex-plugin/plugin.json',manifest.mcpServers,manifest.skills+'studio-editor/SKILL.md','start.mjs','README.md']) {
     assert.deepEqual(fs.readFileSync(path.join(source,file)),fs.readFileSync(path.join(dir,file)));
@@ -76,4 +78,5 @@ test('existing desktop extension export remains separate', t => {
     ? execFileSync('tar.exe',['-xOf',path.basename(file),'manifest.json'],{cwd:path.dirname(file)})
     : execFileSync('/usr/bin/unzip',['-p',file,'manifest.json']));
   assert.equal(manifest.server.entry_point,'server.cjs');
+  assert.equal(manifest.display_name,'VidBricks');
 });

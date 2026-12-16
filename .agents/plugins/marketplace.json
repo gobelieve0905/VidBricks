@@ -1,7 +1,7 @@
 {
   "name": "remotion-studio",
   "interface": {
-    "displayName": "Remotion Studio Agent"
+    "displayName": "VidBricks"
   },
   "plugins": [
     {

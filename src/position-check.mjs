@@ -1,3 +1,4 @@
+import {scanAnimation,checkEdits} from './animation-check.mjs';
 import {layerGraph,layerFrame,duplicateLayers} from './layers.mjs';
 import {sourceText} from './files.mjs';
 import {isPositionId, positionContractVersion, positionPreview} from './position.mjs';
@@ -7,14 +8,15 @@ import {readRefinement} from './refine-store.mjs';
 import {validateContentOverrides} from './content.mjs';
 import {checkProjectContent} from './content-project.mjs';
 
-export function checkPositionProject(root,{requireLayers=false}={}) {
+export function checkPositionProject(root,{requireLayers=false,edits=false}={}) {
   const manifestText = sourceText(root, 'remotion-agent-project.json');
   if (!manifestText) throw Error('缺少 remotion-agent-project.json');
   const spec = JSON.parse(manifestText);
   if (!spec || ![positionContractVersion, 2].includes(spec.positionVersion)) throw Error('需要位置接口 v1 或 v2');
   if (typeof spec.entry !== 'string' || !/\.[cm]?[jt]sx?$/.test(spec.entry) || !sourceText(root, spec.entry)) throw Error('Remotion 入口无效');
   if (!Array.isArray(spec.compositions) || !spec.compositions.length) throw Error('请声明合成');
-  const compositions = new Set();
+  const compositions = new Set(),scanned=new Set(),warnings=[];
+  let simulated=0;
   const ids = new Set(), scalable = new Set(), eventIds = new Set();
   if (spec.timingVersion !== undefined && spec.timingVersion !== timingVersion) throw Error('不支持的时间接口版本');
   for (const composition of spec.compositions) {
@@ -62,7 +64,14 @@ export function checkPositionProject(root,{requireLayers=false}={}) {
     layerFrame(graph,state.values,0);
     const candidate=graph.all.find(n=>!n.removed&&!n.disabled&&!n.group&&!n.audio);
     if(candidate)layerGraph(scene,duplicateLayers(scene,state.values,[candidate.id]).values);
+    if(edits)simulated+=checkEdits(scene,state.values);
     if(requireLayers){
+      const entry=scene.layerEntry==='src/Stage.jsx'?'src/art.jsx':scene.layerEntry??spec.entry;
+      if(!scanned.has(entry)){
+        warnings.push(...scanAnimation(root,entry));scanned.add(entry);
+      }
+      if(!scene.animationVersion&&scene.objects.some(o=>o.animation||o.timeMode||o.sync))
+        warnings.push({message:scene.id+' 未启用 animationVersion:1，动画配置不会生效'});
       const src=sourceText(root,scene.layerEntry??spec.entry);
       if(scene.layerEntry==='src/Stage.jsx' && src?.includes('export function createVideo(')) {
         const entry=sourceText(root,spec.entry);
@@ -84,5 +93,5 @@ export function checkPositionProject(root,{requireLayers=false}={}) {
   for (const key of Object.keys(state.values.scales ?? {})) if (!scalable.has(key)) throw Error(`未声明可缩放：${key}`);
   for (const key of Object.keys(state.values.timing ?? {})) if (!eventIds.has(key)) throw Error(`存在未声明的时间事件：${key}`);
   if (state.values.content !== undefined) validateContentOverrides(state.values.content, content);
-  return {events:eventIds.size, version: spec.positionVersion, count: ids.size, entry: spec.entry, ...(spec.contentVersion !== undefined && {content: content.size})};
+  return {...(warnings.length?{warnings}:{}),...(edits?{simulated}:{}),events:eventIds.size, version: spec.positionVersion, count: ids.size, entry: spec.entry, ...(spec.contentVersion !== undefined && {content: content.size})};
 }

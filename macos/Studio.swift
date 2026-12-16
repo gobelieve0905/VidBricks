@@ -402,7 +402,7 @@ private struct Home: View {
             HStack(spacing:14){
                 Image(systemName:"play.rectangle.on.rectangle.fill").font(.system(size:32)).foregroundStyle(accent)
                 VStack(alignment:.leading,spacing:4){
-                    Text("Remotion Studio Agent").font(.system(size:23,weight:.bold)).lineLimit(1).minimumScaleFactor(0.85)
+                    Text("VidBricks").font(.system(size:23,weight:.bold)).lineLimit(1).minimumScaleFactor(0.85)
                     Text("拖入工程文件夹或工程清单").foregroundStyle(.secondary)
                 }
                 Spacer()

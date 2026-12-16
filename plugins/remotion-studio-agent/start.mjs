@@ -16,7 +16,7 @@ const root = roots.filter(dir => path.isAbsolute(dir))
   .map(dir => dir.endsWith('.app') ? path.join(dir, 'Contents/Resources') : dir)
   .find(dir => file(path.join(dir, runtime)) && file(path.join(dir, 'agent/bin.mjs')));
 if (!root) {
-  console.error('找不到 Remotion Studio Agent。请安装桌面应用，或将 REMOTION_STUDIO_AGENT_DIR 设为 .app 或 Windows 安装目录的绝对路径。');
+  console.error('找不到 VidBricks。请安装桌面应用，或将 REMOTION_STUDIO_AGENT_DIR 设为 .app 或 Windows 安装目录的绝对路径。');
   process.exit(1);
 }
 

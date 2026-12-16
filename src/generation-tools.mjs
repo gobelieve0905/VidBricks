@@ -20,6 +20,6 @@ export default function register(pi) {
     execute:async(_,args)=>result(workspace.read(args.path)??'File does not exist.')});
   pi.registerTool({name:'video_write',label:'Write video source',description:'Create or update one file in this new video project. Creates parent directories. Write the complete UTF-8 content. No commands are executed.',parameters:Type.Object({path:Type.String(),content:Type.String()}),
     execute:async(_,args)=>{workspacePath(process.cwd(),args.path);workspace.stage(args.path,args.content);return result({written:workspace.apply()});}});
-  pi.registerTool({name:'video_check',label:'Check video contracts',description:'Check declared editable objects and timing events against saved refinement values. Does not render.',parameters:Type.Object({}),
+  pi.registerTool({name:'video_check',label:'Check video contracts',description:'Check declared editable objects and timing events against saved refinement values. Reports source animation timing warnings. Does not render.',parameters:Type.Object({}),
     execute:async()=>result(checkPositionProject(process.cwd(),{requireLayers:true}))});
 }

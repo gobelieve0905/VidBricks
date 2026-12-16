@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {version}=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
 const name='remotion-studio-agent';
-const description='Inspect and edit live video layers in a selected Remotion Studio Agent window. Changes enter the undoable draft.';
+const description='Inspect and edit live video layers in a selected VidBricks window. Changes enter the undoable draft.';
 const write=(file,obj)=>{
   fs.mkdirSync(path.dirname(file),{recursive:true});
   fs.writeFileSync(file,JSON.stringify(obj,null,2)+'\n',{flag:'wx'});
@@ -51,8 +51,8 @@ export function claudeBundle(dir){
   const output=path.join(dir,'Remotion-Studio-Agent.mcpb');
   try{
     const server={command:process.execPath,args:[path.join(root,'bin.mjs'),'mcp','--app','--stdio']};
-    write(path.join(stage,'manifest.json'),{manifest_version:'0.3',name,version,display_name:'Remotion Studio Agent',description,author:{name:'Studio Agent'},server:{type:'node',entry_point:'server.cjs',mcp_config:{command:'node',args:['${__dirname}/server.cjs']}}});
-    fs.writeFileSync(path.join(stage,'server.cjs'),`const {spawn}=require('node:child_process');\nconst child=spawn(${JSON.stringify(server.command)},${JSON.stringify(server.args)},{stdio:'inherit',windowsHide:true});\nchild.on('error',()=>{console.error('Open Studio Agent and re-export the extension.');process.exitCode=1});\nchild.on('exit',code=>{process.exitCode=code??1});\nprocess.on('SIGTERM',()=>child.kill());\n`);
+    write(path.join(stage,'manifest.json'),{manifest_version:'0.3',name,version,display_name:'VidBricks',description,author:{name:'VidBricks'},server:{type:'node',entry_point:'server.cjs',mcp_config:{command:'node',args:['${__dirname}/server.cjs']}}});
+    fs.writeFileSync(path.join(stage,'server.cjs'),`const {spawn}=require('node:child_process');\nconst child=spawn(${JSON.stringify(server.command)},${JSON.stringify(server.args)},{stdio:'inherit',windowsHide:true});\nchild.on('error',()=>{console.error('Open VidBricks and re-export the extension.');process.exitCode=1});\nchild.on('exit',code=>{process.exitCode=code??1});\nprocess.on('SIGTERM',()=>child.kill());\n`);
     if(process.platform==='win32'){
       execFileSync('tar.exe',['-a','-cf','extension.zip','manifest.json','server.cjs'],{cwd:stage,windowsHide:true});
       fs.renameSync(path.join(stage,'extension.zip'),output);
@@ -63,7 +63,7 @@ export function claudeBundle(dir){
 export function prepareClients(action){
   if (action === 'marketplace') return {
     clipboard:'https://github.com/gobelieve0905/remotion-studio-agent.git',
-    message:'已复制 GitHub 地址。请在 Codex 添加此市场，再安装 Remotion Studio Agent。',
+    message:'已复制 GitHub 地址。请在 Codex 添加此市场，再安装 VidBricks。',
   };
   if (action === 'mcp') {
     const args = [path.join(root,'bin.mjs'),'mcp','--app','--stdio'];

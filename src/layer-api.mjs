@@ -39,8 +39,14 @@ export function layerRequest(root,request={},workspace,live){
   function visit(parent){for(const n of [...(graph.children.get(parent)??[])].reverse()){
     if(n.removed)continue;
     const {id,name,component,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,visible,tr,props,keys,alpha,content}=nodes.get(n.id);
-    rows.push({id,name,component,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,visible,pivot:tr.pivot,scale:tr.scale,alpha,content:content&&{...content,...values.content?.[id]},props,keys});visit(id);
+    const timing=scene.animationVersion===1?{
+      timeMode:n.clock?.mode,animation:n.animation,sync:n.sync,motion:nodes.get(n.id).motion,
+      period:n.period,sourceFrame:nodes.get(n.id).time,shift:n.shift??0,in:n.in,out:n.out
+    }:{};
+    rows.push({id,name,component,...timing,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,
+      visible,pivot:tr.pivot,scale:tr.scale,alpha,content:content&&{...content,...values.content?.[id]},props,keys});
+    visit(id);
   }}
   visit(undefined);
-  return {revision,composition:scene.id,frame,preview:!!(action||operations),rows};
+  return {revision,composition:scene.id,...(scene.animationVersion?{animationVersion:scene.animationVersion}:{}),frame,preview:!!(action||operations),rows};
 }

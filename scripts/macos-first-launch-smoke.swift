@@ -72,7 +72,7 @@ let image: CGImage = try await withCheckedThrowingContinuation { continuation in
     }
 }
 let text = try recognizedText(image)
-for phrase in ["Remotion Studio Agent", "新建工程", "打开工程", "最近使用", "打开第一个 Remotion 工程"] {
+for phrase in ["VidBricks", "新建工程", "打开工程", "最近使用", "打开第一个 Remotion 工程"] {
     try require(text.contains(phrase), "First-launch window is missing visible text: \(phrase)\n\(text)")
 }
 try FileManager.default.createDirectory(at: screenshotURL.deletingLastPathComponent(), withIntermediateDirectories: true)

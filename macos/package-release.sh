@@ -13,5 +13,5 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 cp -R "$app" "$stage/Remotion Studio Agent.app"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "Remotion Studio Agent $version" -srcfolder "$stage" -ov -format UDZO "releases/Remotion-Studio-Agent-$version-mac-arm64.dmg"
+hdiutil create -volname "VidBricks $version" -srcfolder "$stage" -ov -format UDZO "releases/Remotion-Studio-Agent-$version-mac-arm64.dmg"
 rm -rf "releases/build-$version"

@@ -33,7 +33,7 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
   server.registerTool('video_proposal',{description:'Review pending before/after source changes before applying.',inputSchema:{},annotations:readable},async()=>result(workspace.proposal()));
   server.registerTool('video_apply',{description:'Apply staged project source changes after user confirmation. Does not install dependencies, start Studio, or render.',inputSchema:{},annotations:writable},async()=>result({applied:workspace.apply(),next:'Review project dependencies and scripts, then run npm install and npm run studio locally.'}));
   server.registerTool('video_undo',{description:'Undo the most recent MCP apply if those files have not changed since.',inputSchema:{},annotations:writable},async()=>result({restored:workspace.undo()}));
-  server.registerTool('video_check',{description:'Validate the saved project object and timing contracts. Does not render.',inputSchema:{},annotations:readable},async()=>result(checkPositionProject(root,{requireLayers:true})));
+  server.registerTool('video_check',{description:'Validate the saved project object and timing contracts. Reports source animation timing warnings. Does not render.',inputSchema:{},annotations:readable},async()=>result(checkPositionProject(root,{requireLayers:true})));
   return server;
 }
 

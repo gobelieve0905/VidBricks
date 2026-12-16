@@ -1,5 +1,5 @@
 name: Bug · 报告问题
-description: 反馈使用 Studio Agent 时遇到的错误或异常
+description: 反馈使用 VidBricks 时遇到的错误或异常
 title: "bug: "
 labels: ["bug"]
 body:
@@ -18,8 +18,8 @@ body:
     id: environment
     attributes:
       label: 电脑环境
-      description: 请填写操作系统及版本。如果方便，也请提供芯片或处理器型号、Studio Agent 版本。
-      placeholder: 例如，Windows 11，Intel i7-12700，Studio Agent 0.4.0
+      description: 请填写操作系统及版本。如果方便，也请提供芯片或处理器型号、VidBricks 版本。
+      placeholder: 例如，Windows 11，Intel i7-12700，VidBricks 0.4.0
     validations:
       required: true
   - type: textarea

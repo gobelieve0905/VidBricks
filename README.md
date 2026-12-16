@@ -1,10 +1,12 @@
 <p align="center">
-  <img src="assets/remotion-studio-agent-icon.svg" alt="Remotion Studio Agent app icon" width="160" height="160">
+  <img src="assets/remotion-studio-agent-icon.svg" alt="VidBricks app icon" width="160" height="160">
 </p>
 
-<h1 align="center">Remotion Studio Agent</h1>
+<h1 align="center">VidBricks</h1>
 
-<p align="center"><strong>把 Remotion 视频工程变成可视化、可逐层精修、可由 AI 协作编辑的工作区。</strong></p>
+<p align="center"><strong>面向广告设计师的 AI 组件化视频设计工具。通过自然语言生成代码视频工程，支持逐组件精修、多版本制作与批量交付。</strong></p>
+
+<p align="center">VidBricks 构建于 <a href="https://www.remotion.dev/">Remotion</a> 之上。</p>
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/gobelieve0905/remotion-studio-agent?display_name=tag&label=release"></a>
@@ -15,13 +17,40 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><strong>下载 Studio</strong></a> ·
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><strong>下载 VidBricks</strong></a> ·
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.zip"><strong>单独下载视频制作 Skill</strong></a> ·
   <a href="STUDIO-EDITING-V1.md">精细编辑协议</a> ·
   <a href="CHATGPT.md">AI 接入</a>
 </p>
 
-Remotion Studio Agent 是一个跨平台桌面编辑器和视频工程工具链。它让时间轴、图层树和工程源码共享同一套可编辑数据。用户可以手动编辑、保存并导出；Pi、CLI、MCP 与外部 AI 插件都是可选入口。
+用自然语言描述广告，AI 会编写 React 组件，生成可继续编辑的 Remotion 视频工程。Remotion 负责预览和渲染，VidBricks 让你在画布、图层树和时间轴上选中要改的内容。
+
+## 让 AI 改整片，或只改你选中的部分
+
+**你决定 AI 改哪里、改多大范围。** 初稿阶段，可以让 AI 重写整片、重排多个镜头。定稿前，可以选定组件、某个实例或动画关键帧，让 AI 针对目标精修，减少反复描述位置和误改其他内容的情况。
+
+以一条咖啡广告为例，同一个价格标签组件可以在多个镜头中出现，每一次出现都是一个可单独修改的实例。
+
+| 你想改什么 | 可以这样告诉 AI | 操作方式 |
+|---|---|---|
+| 全片或多个镜头 | 把整条广告从新品介绍改成限时促销，重排三个镜头，保留商品和品牌 Logo。 | 在「对话」中发起工程源码修改，检查改动后再应用。 |
+| 共享组件 | 把当前合成里所有价格标签的默认底色改成橙色。 | 在「精修」中明确要求修改共享属性，预览受影响的实例。 |
+| 选中的实例 | 只改第二个镜头里选中的价格标签，把 29.9 改成 19.9，其他标签保持不变。 | 选中该实例，修改它的文案，保留共享默认值。 |
+| 指定帧的动画 | 在第 48 帧，把选中的按钮向右移 12 像素，保留其他关键帧。 | 选中已有位置关键帧的按钮，把播放头移到第 48 帧，预览调整前后的运动。 |
+
+**局部改稿时，先选对象，再定位到目标帧。** 在「AI 精修要求」里说明要改什么、哪些内容要保留。AI 根据当前选区、帧和草稿提出修改。核对目标和效果后，再接受到可撤销的草稿。精修只覆盖工程已开放的属性。需要改写绘制逻辑时，可单独发起源码修改。详见[精细编辑协议](STUDIO-EDITING-V1.md)。
+
+## 多版本制作与批量交付
+
+复用同一套组件，为不同商品、文案或画幅建立多个 Remotion 合成。当前可用脚本批量导出，桌面端暂未提供一键批量导出面板。
+
+例如，工程里有两个合成 `CoffeeA` 和 `CoffeeB`。保存精修后，在已安装 CLI 的工程根目录执行以下命令，分别导出两版广告。请将示例 ID 换成工程中的实际合成 ID。
+
+```sh
+for id in CoffeeA CoffeeB; do
+  npx --no-install remotion-studio-agent render --composition "$id" "$id.mp4" || break
+done
+```
 
 ## 独立使用
 
@@ -32,6 +61,8 @@ macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、�
 ## 下载与安装
 
 从 [最新 Release](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest) 获取应用。每个版本都附带安装文件、更新说明及 SHA-256 校验值。
+
+VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼容现有工程和自动更新，安装路径、发行包文件名、CLI 命令和插件标识沿用原名，无需迁移工程。
 
 | 下载项 | 适用平台 | 安装方式 |
 |---|---|---|
@@ -54,7 +85,7 @@ macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、�
 2. 要立即使用，双击 `Studio.cmd`。
 3. 要恢复桌面和开始菜单快捷方式，用记事本打开同目录的 `Studio.vbs`，将第 2 行改为 `Set files = CreateObject("Scripting.FileSystemObject")`，保存后再从快捷方式启动。
 
-## 为什么用 Studio Agent
+## 为什么用 VidBricks
 
 - **逐实例编辑：** 图层 ID 稳定；支持前后排序、组与子层、预合成、隐藏、锁定、Solo、复制和跨组移动。
 - **精细调时：** 修改入点、出点、时间偏移、动画关键帧、透明度和缓动曲线。
@@ -69,7 +100,7 @@ macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、�
 
 ### 桌面版
 
-1. 下载并安装对应平台的 Studio 包。
+1. 下载并安装对应平台的 VidBricks 安装包。
 2. 选择“打开工程”或“新建工程”。
 3. 在 Studio 中编辑时间轴和图层；保存后使用工程导出命令生成视频。
 4. 如果要接入 AI，可按下方说明在 Codex 安装插件，或在“插件与工具”中配置可选 Pi。
@@ -122,9 +153,9 @@ npx remotion-studio-agent studio src/index.ts
 
 ## Codex 插件
 
-安装 Studio 桌面应用，并确保 Codex 可以运行 Node.js 22.19+ 的 `node`。插件自带编辑 Skill 和本地 MCP 配置，适用于所有已打开的工程，无需 Pi。以下两种安装方式任选一种。
+安装 VidBricks 桌面应用，并确保 Codex 可以运行 Node.js 22.19+ 的 `node`。插件自带编辑 Skill 和本地 MCP 配置，适用于所有已打开的工程，无需 Pi。以下两种安装方式任选一种。
 
-1. **GitHub 插件市场**。在 Codex 中添加市场来源 `gobelieve0905/remotion-studio-agent`，再安装 Remotion Studio Agent。Studio 的「复制 GitHub 市场地址」可复制仓库链接。
+1. **GitHub 插件市场**。在 Codex 中添加市场来源 `gobelieve0905/remotion-studio-agent`，再安装 VidBricks。Studio 的「复制 GitHub 市场地址」可复制仓库链接。
 2. **插件 ZIP**。从 [GitHub Releases](https://github.com/gobelieve0905/remotion-studio-agent/releases) 下载 `remotion-studio-agent-codex.zip`，或在「插件与工具」中导出。将 ZIP 解压到固定目录，保留隐藏文件，在 Codex 添加这个本地市场并安装插件。
 
 详见[两种方式的安装命令及验证方法](plugins/remotion-studio-agent/README.md)。如果只需 MCP，可在 Studio 复制 Codex MCP 配置，使用应用内置的 Node，无需另装插件。
@@ -136,7 +167,7 @@ npx remotion-studio-agent studio src/index.ts
 3. 用 `studio_preview` 预览精确修改；向用户说明影响范围。
 4. 用户确认后调用 `studio_apply`；回到 Studio 撤销、重做或保存。
 
-CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突保护。普通 ChatGPT 云端会话不能直接调用本机 stdio；Studio Agent 不读取其他 App 的 Cookie，也不提供远程模型代理。参阅 [ChatGPT 与 MCP 接入说明](CHATGPT.md)。
+CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突保护。普通 ChatGPT 云端会话不能直接调用本机 stdio；VidBricks 不读取其他 App 的 Cookie，也不提供远程模型代理。参阅 [ChatGPT 与 MCP 接入说明](CHATGPT.md)。
 
 ## 独立安装视频制作 Skill
 
@@ -161,6 +192,23 @@ CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突
 - [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.md)
 
 Skill 源码在 [`skills/remotion-studio-refinement/`](skills/remotion-studio-refinement/)，可通过 [`node scripts/package-skill.mjs`](scripts/package-skill.mjs) 单独重新打包。
+
+## 轨道时长与动画
+
+源码版新工程在图层属性中选择时间模式。标题、横幅适合“自适应停留”。例如出点由 62 延长到 177，11 帧的退场从第 51 帧改到第 166 帧。把音效同步设为“退场开始”，声音随退场移动。配乐保持独立。详见[动画与音效同步](LAYERS-V1.md#动画与音效同步)。
+
+未启用动画接口的旧工程保持原有播放逻辑。新后台会校验新增的动画字段。若提示后台版本不同，请先保存所有编辑，按提示停止旧版后台再打开工程。在旧工程根目录用新版 CLI 运行以下命令，目录须在原工程之外且尚不存在。
+
+```sh
+remotion-studio-agent check --layers
+remotion-studio-agent migrate-animation ../video-upgraded
+cd ../video-upgraded
+npm run check -- --edits
+```
+
+迁移会复制工程、打包当前运行时、用 npm 安装依赖并检查副本。跳过隐藏文件、依赖和常见构建目录，符号链接需先换成实际文件。副本默认用源素材裁剪。若原画面用图层源帧写死动画长度，可在迁移时追加 `--stretch 图层ID`，或在副本中切换“等比变速”。直接读取全局帧的旧组件需要改用图层时间。迁移不会重写自定义组件、混音或精修记录。
+
+用 `npm run check -- --frames` 检查可信标准样板的实际画面，会运行工程组件并调用 Remotion 无头渲染器，首次可能需要下载浏览器。自建入口可用 `--edits` 做数据检查，并独立抽帧。生成命令在安装依赖后对声明了持续显示的图层自动抽帧，发现全透明样本时最多追加一次模型修正并复验。
 
 ## 文档索引
 
@@ -200,4 +248,4 @@ Windows CI 会检查工程库布局、工程操作、浏览器输入、安装包
 
 ## 隐私
 
-Studio Agent 不读取其他客户端的 Cookie、会话或登录凭据，也不提供模型代理。AI 使用对应客户端自己的账号和模型。工程、草稿及本地会话存放于用户选择的目录或本机应用数据目录。请勿提交账号配置、密钥、私人视频工程、QA 数据或本地构建包。
+VidBricks 不读取其他客户端的 Cookie、会话或登录凭据，也不提供模型代理。AI 使用对应客户端自己的账号和模型。工程、草稿及本地会话存放于用户选择的目录或本机应用数据目录。请勿提交账号配置、密钥、私人视频工程、QA 数据或本地构建包。

@@ -1,10 +1,10 @@
-# 在 ChatGPT 和 Studio 内使用
+# VidBricks 的 AI 接入与精修
 
-## 在 Codex 中安装 Studio 插件
+## 在 Codex 中安装 VidBricks 插件
 
-先安装 Remotion Studio Agent 桌面应用。插件需要 Codex 能从 PATH 运行 Node.js 22.19+ 的 `node`。插件内含编辑 Skill 和本地 MCP 服务的启动配置，不需要 Pi 或中转服务器。插件可以读取已打开窗口的选区、图层和内容，在确认后将修改写入可撤销的草稿。模型如何处理工具结果取决于 Codex 的设置。
+先安装 VidBricks 桌面应用。插件需要 Codex 能从 PATH 运行 Node.js 22.19+ 的 `node`。插件内含编辑 Skill 和本地 MCP 服务的启动配置，不需要 Pi 或中转服务器。插件可以读取已打开窗口的选区、图层和内容，在确认后将修改写入可撤销的草稿。模型如何处理工具结果取决于 Codex 的设置。
 
-**GitHub 插件市场**。在 Codex 的插件市场添加 GitHub 来源 `gobelieve0905/remotion-studio-agent`，然后安装 Remotion Studio Agent。也可以在终端运行以下命令。
+**GitHub 插件市场**。在 Codex 的插件市场添加 GitHub 来源 `gobelieve0905/remotion-studio-agent`，然后安装 VidBricks。也可以在终端运行以下命令。
 
 ```sh
 codex plugin marketplace add gobelieve0905/remotion-studio-agent

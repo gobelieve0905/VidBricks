@@ -1,3 +1,4 @@
+import {timeModes,syncModes,effects,sourceTime,sourceToFrame} from './animation.mjs';
 import {arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,duplicateLayers,groupLayers,interpolateCurve} from './layers.mjs';
 import {transformTarget} from './transform.mjs';
 import {setContentValue,contentValue} from './content.mjs';
@@ -17,11 +18,11 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     button,select,input{background:#252c34;border:1px solid var(--line);color:inherit;padding:3px 6px;border-radius:4px;font:inherit;min-height:23px}button{cursor:pointer}button:hover,button.on{background:#294769;color:#badeff;border-color:#4977a8}input{width:118px}input[type=number]{width:62px}input[type=color]{width:40px;padding:0}button:disabled{opacity:.5}strong{color:#90c4ff}small{color:#a4b2c2}.error{color:#ffae84}
     .layerMenu{position:fixed;z-index:3;background:#202831;border:1px solid #526779;box-shadow:0 4px 15px #0008;border-radius:7px;display:grid;min-width:116px;padding:5px}.layerMenu button{text-align:left;border:none}
     [data-place=above]{box-shadow:inset 0 2px #79c6ff}[data-place=below]{box-shadow:inset 0 -2px #79c6ff}[data-place=inside]{background:#245f89;outline:1px solid #79c6ff;outline-offset:-1px}
-    main{display:flex;flex:1;min-height:0}.tree{flex:1;overflow:auto;min-width:0;position:relative;scrollbar-width:thin}.row{gap:0;height:26px;border-bottom:1px solid #292f37}.row:hover{background:#222b35}.row.selected{background:#244262}.row.dim .name{opacity:.5}.row button{border:none;background:transparent;padding:0 4px;min-width:20px}.row button:hover{background:#455366}.info{width:var(--label);flex:none;overflow:hidden;gap:0;border-right:1px solid #444e59}.name{flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left}.track{position:relative;flex:1;height:100%;cursor:crosshair;background:repeating-linear-gradient(90deg,#8392a21c 0 1px,transparent 1px 10%)}.track:after{content:'';position:absolute;left:var(--play);height:100%;width:1px;background:#ff9975;opacity:var(--play-opacity,1);pointer-events:none}.bar{position:absolute;top:4px;height:17px;min-width:2px;background:#3978ae;border-radius:3px;cursor:grab;touch-action:none}.bar.group{background:#565884}.bar.audio{background:#287963}.selected .bar{outline:1px solid #abdcff}.bar i{position:absolute;width:6px;height:100%;cursor:ew-resize;background:#ffffff26}.bar i:last-child{right:0}.tick{position:absolute;top:5px;color:#ffd779;pointer-events:none}.ruler{position:sticky;top:0;background:#1c2229;z-index:1}.ruler .track{display:flex;align-items:center;justify-content:space-between;color:#9daebf}
+    main{display:flex;flex:1;min-height:0}.tree{flex:1;overflow:auto;min-width:0;position:relative;scrollbar-width:thin}.row{gap:0;height:26px;border-bottom:1px solid #292f37}.row:hover{background:#222b35}.row.selected{background:#244262}.row.dim .name{opacity:.5}.row button{border:none;background:transparent;padding:0 4px;min-width:20px}.row button:hover{background:#455366}.info{width:var(--label);flex:none;overflow:hidden;gap:0;border-right:1px solid #444e59}.name{flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left}.track{position:relative;flex:1;height:100%;cursor:crosshair;background:repeating-linear-gradient(90deg,#8392a21c 0 1px,transparent 1px 10%)}.track:after{content:'';position:absolute;left:var(--play);height:100%;width:1px;background:#ff9975;opacity:var(--play-opacity,1);pointer-events:none}.bar{position:absolute;top:4px;height:17px;min-width:2px;background:#3978ae;border-radius:3px;cursor:grab;touch-action:none}.bar.group{background:#565884}.repeat{position:absolute;top:4px;height:17px;pointer-events:none;background:linear-gradient(90deg,#287963aa var(--pulse),transparent var(--pulse))}.bar.audio{background:#287963}.selected .bar{outline:1px solid #abdcff}.bar i{position:absolute;width:6px;height:100%;cursor:ew-resize;background:#ffffff26}.bar i:last-child{right:0}.tick{position:absolute;top:5px;color:#ffd779;pointer-events:none}.ruler{position:sticky;top:0;background:#1c2229;z-index:1}.ruler .track{display:flex;align-items:center;justify-content:space-between;color:#9daebf}
     aside{width:clamp(230px,22vw,340px);border-left:1px solid var(--line);padding:8px;overflow:auto;background:#1c2229}aside div{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:6px}aside label{display:inline-flex;gap:4px;align-items:center}aside .long{width:100%}aside canvas{background:#131820;border-radius:4px}footer{border-top:1px solid var(--line);padding-right:120px}.handle{height:4px;cursor:ns-resize;background:#364251;flex:none}.handle:hover{background:#709ac1}.open{position:fixed;right:119px;bottom:15px;padding:7px 12px;border-radius:16px} @media(max-width:760px){:host{--label:186px}aside{width:196px}}
   `));
   const dock=el('section'),nav=el('nav'),head=el('header'),main=el('main'),tree=el('div',null,'tree'),info=el('aside'),status=el('footer'),grip=el('div',null,'handle');
-  let scene,graph,values,current,ranges,ids=[],solo=[],expanded=new Set(),scope,mode='layers',filter='',frame=0,clip,error='',resize,active=false,dragging=false,customHeight,focusRow,component=false;
+  let scene,live,graph,values,current,ranges,ids=[],solo=[],expanded=new Set(),scope,mode='layers',filter='',frame=0,clip,error='',resize,active=false,dragging=false,customHeight,focusRow,component=false;
   const state=()=>read();
   const primary=()=>graph?.nodes.get(ids.at(-1));
   const safe=fn=>{try{error='';fn()}catch(e){error=e.message;paintStatus()}};
@@ -125,29 +126,67 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     const box=e.currentTarget.getBoundingClientRect(),y=(e.clientY-box.top)/box.height;
     return n.group&&y>.25&&y<.75?'inside':y<.5?'above':'below';
   }
+  function placeBar(bar,n){
+    bar.hidden=n.cutIn>=n.cutOut;
+    bar.style.left=pct(n.cutIn);
+    bar.style.width=pct(Math.max(0,n.cutOut-n.cutIn),true);
+    const echo=bar.nextElementSibling;
+    if(!echo?.classList.contains('repeat'))return;
+    echo.hidden=!n.period||bar.hidden;
+    if(echo.hidden)return;
+    echo.style.left=pct(n.cutIn+n.period);
+    echo.style.width=pct(Math.max(0,n.repeatOut-n.cutIn-n.period),true);
+    echo.style.backgroundSize=100*n.period/Math.max(1,n.repeatOut-n.cutIn-n.period)+'% 100%';
+    echo.style.setProperty('--pulse',100*(n.cutOut-n.cutIn)/n.period+'%');
+  }
   function timeDrag(e,n,bar){
-    if(n.disabled||e.button!==0)return;
-    e.preventDefault();e.stopPropagation();const part=e.target.dataset.edge,rect=bar.parentNode.getBoundingClientRect();
-    const parent=graph.nodes.get(n.parentId);
-    const min=parent?.cutIn??0,max=parent?.cutOut??graph.duration;
-    let delta=0;dragging=true;bar.setPointerCapture(e.pointerId);
-    bar.onpointermove=ev=>{
-      const [a,b]=span();
+    if(n.disabled||e.button!==0||dragging||locked())return;
+    e.preventDefault();e.stopPropagation();
+    const part=e.target.dataset.edge,rect=bar.parentNode.getBoundingClientRect();
+    const parent=graph.nodes.get(n.parentId),owner=n.audio&&graph.nodes.get(n.anchorId);
+    const min=Math.max(parent?.cutIn??0,owner?.cutIn??0);
+    const max=Math.min(parent?.cutOut??graph.duration,owner?.cutOut??graph.duration);
+    const [a,b]=span(),bars=[...tree.querySelectorAll('.bar')];
+    let pending,last=0;
+    function delta(ev){
       const d=Math.round((ev.clientX-e.clientX)/rect.width*(b-a));
-      if(part==='start')delta=Math.max(min-n.cutIn,Math.min(n.cutOut-n.cutIn-1,d));
-      else if(part==='end')delta=Math.max(n.cutIn+1-n.cutOut,Math.min(max-n.cutOut,d));
-      else delta=Math.max(min+1-n.end,Math.min(max-1-n.start,d));
-      const start=part==='start'?n.cutIn+delta:Math.max(min,n.start+(part?0:delta));
-      const end=part==='end'?n.cutOut+delta:Math.min(max,n.end+(part?0:delta));
-      bar.style.left=pct(start);bar.style.width=pct(end-start,true);status.textContent=`${n.name}　${start} – ${end} 帧`;
+      if(part==='start')return Math.max(min-n.cutIn,Math.min(n.cutOut-n.cutIn-1,d));
+      if(part==='end')return Math.max(n.cutIn+1-n.cutOut,Math.min(max-n.cutOut,d));
+      return Math.max(min+1-n.end,Math.min(max-1-n.start,d));
+    }
+    const fields=d=>part==='start'?{in:n.cutIn-n.offset+d}:part==='end'?{out:n.cutOut-n.offset+d}:{shift:(n.shift??0)+d};
+    function cleanup(){
+      cancelAnimationFrame(pending);
+      dragging=false;
+      bar.onpointermove=bar.onpointercancel=bar.onlostpointercapture=bar.onpointerup=null;
+      window.removeEventListener('blur',cancel);
+    }
+    function cancel(){cleanup();draw()}
+    bar.setPointerCapture(e.pointerId);dragging=true;
+    window.addEventListener('blur',cancel);
+    bar.onpointermove=ev=>{
+      if(ev.pointerId!==e.pointerId)return;
+      const d=delta(ev);
+      if(d===last)return;
+      last=d;cancelAnimationFrame(pending);
+      pending=requestAnimationFrame(()=>safe(()=>{
+        const preview=d?layerGraph(live,editLayers(scene,values,{[n.id]:fields(d)})):graph;
+        for(const item of bars)placeBar(item,preview.nodes.get(item.closest('.row').dataset.id));
+        const row=preview.nodes.get(n.id);
+        status.textContent=`${n.name}　${row.cutIn} – ${row.cutOut} 帧`;
+      }));
     };
-    bar.onpointercancel=()=>{dragging=false;draw()};
-    bar.onpointerup=()=>safe(()=>{
-      dragging=false;bar.onpointermove=null;
-      if(!delta){select(n.id,e.shiftKey);return}
-      ids=[n.id];
-      patch([n],part==='start'?{in:n.cutIn-n.offset+delta}:part==='end'?{out:n.cutOut-n.offset+delta}:{shift:(n.shift??0)+delta});
-    });
+    bar.onpointercancel=bar.onlostpointercapture=cancel;
+    bar.onpointerup=ev=>{
+      if(ev.pointerId!==e.pointerId)return;
+      cleanup();
+      safe(()=>{
+        const d=delta(ev);
+        if(!d){select(n.id,e.shiftKey);return}
+        ids=[n.id];
+        try{patch([n],fields(d))}catch(err){draw();throw err}
+      });
+    };
   }
   const span=()=>{const n=graph.nodes.get(scope);return n&&n.cutIn<n.cutOut?[n.cutIn,n.cutOut]:[0,graph.duration]};
   const pct=(f,relative=false)=>{const [a,b]=span();return `${100*(f-(relative?0:a))/(b-a)}%`};
@@ -193,11 +232,13 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
       const line=el('div',null,'track');line.onclick=point;
       if(n.cutIn<n.cutOut){
         const bar=el('div',null,`bar ${n.group?'group':n.audio?'audio':''}`);bar.title=`${n.start} – ${n.end} 帧 · 拖动移时，拖两端裁剪`;
-        bar.style.left=pct(n.cutIn);bar.style.width=pct(n.cutOut-n.cutIn,true);
+
         for(const edge of ['start','end']){const handle=el('i');handle.dataset.edge=edge;bar.append(handle)}
         bar.onpointerdown=e=>timeDrag(e,n,bar);bar.onclick=e=>e.stopPropagation();line.append(bar);
+        if(n.period)line.append(el('div',null,'repeat'));
+        placeBar(bar,n);
       }
-      for(const k of n.keys??[]){const f=k.f+n.offset;if(f<start||f>=end)continue;const dot=el('span','◆','tick');dot.style.left=pct(f);line.append(dot)}
+      for(const k of n.keys??[]){const f=sourceToFrame(n,k.f);if(f<start||f>=end)continue;const dot=el('span','◆','tick');dot.style.left=pct(f);line.append(dot)}
       item.append(label,line);frag.append(item);
       if(opened||mode==='audio')for(const c of [...(graph.children.get(n.id)??[])].reverse())row(c,depth+1);
     }
@@ -231,12 +272,33 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     add(button(inheritTime?'跨组：继承父组时间':'跨组：保持源帧',()=>{inheritTime=!inheritTime;inspect()}));
     add(field('名称',n.name,v=>patchOne({name:v}),'text'));
     add(field('入',n.start,v=>patchOne({in:v-n.offset})),field('出',n.end,v=>patchOne({out:v-n.offset})),field('移时',n.shift??0,v=>patchOne({shift:v})));
+    if(scene.animationVersion===1){
+      const choice=(label,options,value,fn)=>field(label,options[value],v=>fn(Object.keys(options).find(k=>options[k]===v)),'text',Object.values(options));
+      if(n.clock){
+        add(choice('时间模式',timeModes,n.clock.mode,timeMode=>patchOne({timeMode})));
+        for(const [side,label] of [['enter','入场'],['exit','退场']]){
+          const effect=n.animation?.[side];
+          const set=(type,duration)=>{
+            const animation={...n.animation};
+            if(type==='none')delete animation[side];
+            else animation[side]={type,duration};
+            patchOne({animation});
+          };
+          add(choice(label,{none:'无',...effects[side]},effect?.type??'none',type=>set(type,effect?.duration??10)),
+            ...(effect?[field(label+'帧数',effect.duration,d=>set(effect.type,d))]:[]));
+        }
+        if(n.animation?.exit)add(el('small',`第 ${n.clock.exitStart} 帧开始退场`));
+      }else if(n.anchorId&&Number.isInteger(n.from)&&Number.isInteger(n.to)){
+        add(choice('音效同步',syncModes,n.sync??'action',sync=>patchOne({sync})));
+        if(n.period)add(el('small',`每 ${n.period} 帧重复`));
+      }
+    }
     const labels=n.audio?{opacity:'音量 %'}:{x:'X',y:'Y',scale:'缩放 %',opacity:'透明 %'};
     add(...Object.entries(labels).map(([k,label])=>field(label,Math.round(p[k]),v=>bulk({[k]:v}))));
-    const local=frame-n.offset,k=n.keys?.find(x=>x.f===local);
+    const local=sourceTime(n,frame),k=n.keys?.find(x=>x.f===local);
     const key= ease=>apply(poseChange(values,n,{ease}));
     add(button(k?'◆ 删除关键帧':'◇ 添加关键帧',()=>k?patchOne({keys:n.keys.filter(i=>i!==k)}):key('linear')),
-      button('‹',()=>seek((n.keys?.filter(i=>i.f<local).at(-1)?.f??local)+n.offset)),button('›',()=>seek((n.keys?.find(i=>i.f>local)?.f??local)+n.offset)));
+      button('‹',()=>seek(sourceToFrame(n,n.keys?.filter(i=>i.f<local).at(-1)?.f??local))),button('›',()=>seek(sourceToFrame(n,n.keys?.find(i=>i.f>local)?.f??local))));
     if(k){
       const curves={'线性':'linear','保持':'hold','缓动':'smooth','缓入':'in','缓出':'out','贝塞尔':[.3,0,.7,1]};
       add(field('出段曲线',Object.keys(curves).find(a=>curves[a]===k.ease)??'贝塞尔',v=>key(curves[v]),'text',Object.keys(curves)));
@@ -310,7 +372,7 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     if(force||current!==s.draft||time!==ranges){
       ranges=time;current=values=s.draft;
       const overrides=new Map(time?JSON.parse(time).map(([id,from,to])=>[id,{from:from??undefined,to:to??undefined}]):[]);
-      const live=overrides.size?{...scene,objects:scene.objects.map(o=>overrides.has(o.id)?{...o,...overrides.get(o.id)}:o)}:scene;
+      live=overrides.size?{...scene,objects:scene.objects.map(o=>overrides.has(o.id)?{...o,...overrides.get(o.id)}:o)}:scene;
       graph=layerGraph(live,values);
       ids=ids.filter(id=>graph.nodes.has(id)&&!graph.nodes.get(id).removed);
       if(graph.nodes.get(scope)?.removed||!graph.nodes.has(scope))scope=undefined;

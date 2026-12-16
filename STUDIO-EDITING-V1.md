@@ -16,6 +16,7 @@
 
 - `move`: `[dx,dy]` 相对画面像素。`position`: `[x,y]` 父级局部的绝对偏移。`scale`: 绝对百分比，10–400。选定帧修改已有动画时，工具会改变该帧姿态关键帧。
 - `layer`: 局部图层补丁 `{name,hidden,locked,opacity,shift,in,out,order,props,keys}`。只修改清单已声明的 props，并遵守 `options`、`ranges` 和类型。in/out 是源时间轴帧；shift 是父时间轴偏移。裁剪必须满足出点晚于入点。
+- 在 `animationVersion:1` 合成中，`layer` 还接受 `timeMode`、`animation` 和绑定音效的 `sync`。时间模式可选 adaptive、stretch、loop、hold、source、custom。sync 可选 action、start、exit、end。animation 整体替换，修改一端时保留另一端，用空对象关闭效果。示例 `{"op":"layer","id":"title","value":{"out":177,"animation":{"exit":{"type":"scaleOut","duration":11}}}}`。读取图层时检查 motion、timeMode 和 anchorId，主层移动时无需给关联音效再加相同 shift。
 - `keys`: 替换该层完整关键帧数组，形如 `[{"f":0,"x":0,"y":0,"scale":100,"opacity":100,"ease":"smooth"}]`。f 是严格递增的源帧。坐标、缩放和透明度均需在支持范围内。ease 可为 linear、smooth、in、out、hold 或四个 0–1 数值的 cubic Bezier。先读取现有数组，保留未要求改动的关键帧和通道值。关键帧按指定当前帧解释时，move/scale 自动编辑该帧的动画姿态。
 - `component`: `id` 是准确的 family ID，value 是该 family 已声明的属性补丁；会同时影响该 family 的所有实例。只有用户明确要求统一改共享组件时才使用。单实例改动使用 `layer` 的 `props`。
 - `frame`: 已声明事件的绝对合成帧，受事件范围限制。
@@ -78,4 +79,4 @@ AI 工具修改编辑器参数和工程源码是两类操作。普通实例位�
 
 自动化单位/集成覆盖见仓库测试；跨平台渲染、长时父组运动的整段世界轨迹烘焙及外部客户端 UI 必须在对应目标环境实测。
 
-本协议适用于任意遵循 `layerVersion:1` 的合成。Studio Agent 导入时读取工程声明，不要求 AI 提供方、模型、Pi 或每工程连接配置。
+本协议适用于任意遵循 `layerVersion:1` 的合成。VidBricks 导入时读取工程声明，不要求 AI 提供方、模型、Pi 或每工程连接配置。

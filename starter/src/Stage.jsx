@@ -18,7 +18,7 @@ function AgentSfx({row, asset}) {
 }
 
 // Keep the edit surface and export on the same frame, geometry and paint order.
-function Stage({scene, parts, pivot, background}) {
+function Stage({scene, parts, pivot, background, audit}) {
   const {width, height, objects, timing} = scene;
   const {isStudio, isRendering} = useRemotionEnvironment();
   const editing = isStudio && !isRendering;
@@ -27,11 +27,11 @@ function Stage({scene, parts, pivot, background}) {
   const [solo, setSolo] = useState([]);
   useLayoutEffect(() => editing ? subscribeToPositionDraft(setDraft) : undefined, [editing]);
   useLayoutEffect(() => editing ? subscribeIsolation(setSolo) : undefined, [editing]);
-  const values = editing && draft ? draft : saved;
+  const values = audit?.values ?? (editing && draft ? draft : saved);
   const graph = useMemo(() => layerGraph(scene, values), [scene, values]);
   const ranges = useMemo(() => JSON.stringify(objects.filter(o => o.from !== undefined || o.to !== undefined)
     .map(o => [o.id, o.from ?? null, o.to ?? null])), [objects]);
-  const {rows, nodes} = layerFrame(graph, values, frame, editing ? solo : [], pivot);
+  const {rows, nodes} = layerFrame(graph, values, frame, audit?.only ? [audit.only] : editing ? solo : [], pivot);
   const art = [], targets = [];
   for (const row of rows) {
     if (!row.visible) continue;
@@ -44,7 +44,7 @@ function Stage({scene, parts, pivot, background}) {
     const [x, y] = row.tr.pivot;
     const style = {position:'absolute', left:x-w/2, top:y-h/2, width:w, height:h,
       transform:`scale(${row.tr.scale})`, opacity:row.alpha};
-    const element = <Part row={row} time={row.time} props={row.props} width={w} height={h}
+    const element = <Part row={row} time={row.time} motion={row.motion} props={row.props} width={w} height={h}
       text={contentValue(values,row,'text')} color={contentValue(values,row,'color')}
       asset={contentValue(values,row,'asset')} values={values} scene={scene} nodes={nodes}/>;
     if (row.audio) {
@@ -59,7 +59,7 @@ function Stage({scene, parts, pivot, background}) {
         style={{...style,background:'transparent',border:0,padding:0,pointerEvents:'auto',cursor:'move',touchAction:'none'}}/>
     );
   }
-  return <AbsoluteFill style={{background,overflow:'hidden'}}>
+  return <AbsoluteFill style={{background:audit?'transparent':background,overflow:'hidden'}}>
     {art}
     {editing && <AbsoluteFill data-layer-frame={frame} data-layer-ranges={ranges}
       {...positionPreview({width,height,version:2})} {...(timing ? timingPreview(timing) : {})}
@@ -67,9 +67,9 @@ function Stage({scene, parts, pivot, background}) {
   </AbsoluteFill>;
 }
 
-export function createVideo(parts, {pivot, background} = {}) {
+export function createVideo(parts, {pivot, background} = {}, auditFrames = false) {
   const compositions = plan.compositions.map(scene => {
-    const Video = () => <Stage scene={scene} parts={parts} pivot={pivot} background={background}/>;
+    const Video = props => <Stage audit={auditFrames ? props : undefined} scene={scene} parts={parts} pivot={pivot} background={background}/>;
     return <Composition key={scene.id} id={scene.id} component={Video} width={scene.width} height={scene.height}
       fps={scene.fps ?? 30} durationInFrames={scene.duration ?? scene.timing.duration}/>;
   });

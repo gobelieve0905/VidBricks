@@ -107,7 +107,7 @@ async function studio(input) {
     const generated = path.join(scratch, 'config.js');
     fs.writeFileSync(entry, `import { mount } from ${JSON.stringify(locate('./src/browser.mjs'))};\nmount(${JSON.stringify(endpoint)});\n`);
     const languageRule = {loader: locate('./src/studio-zh-loader.cjs'), enforce: 'pre'};
-    fs.writeFileSync(generated, `${config ? `import ${JSON.stringify(config)};\n` : ''}import {Config} from '@remotion/cli/config';\nconst entry = ${JSON.stringify(entry)};\nconst addAgent = config => {\n  const rule = {...${JSON.stringify(languageRule)}, test: ${/[\\/]@remotion[\\/]studio[\\/]dist[\\/].*\.m?js$/}};\n  if (Array.isArray(config.entry)) return {...config, entry: [entry, ...config.entry], module: {...config.module, rules:[rule, ...(config.module?.rules ?? [])]}};\n  console.warn('Remotion Agent: unsupported Studio bundler entry. Studio will start without the panel.');\n  return config;\n};\nif (Config.overrideBundlerConfig) Config.overrideBundlerConfig(addAgent);\nelse Config.overrideWebpackConfig(addAgent);\n`);
+    fs.writeFileSync(generated, `${config ? `import ${JSON.stringify(config)};\n` : ''}import {Config} from '@remotion/cli/config';\nconst entry = ${JSON.stringify(entry)};\nconst addAgent = config => {\n  const rule = {...${JSON.stringify(languageRule)}, test: ${/[\\/]@remotion[\\/]studio[\\/]dist[\\/].*\.m?js$/}};\n  if (Array.isArray(config.entry)) return {...config, entry: [entry, ...config.entry], module: {...config.module, rules:[rule, ...(config.module?.rules ?? [])]}};\n  console.warn('VidBricks: unsupported Studio bundler entry. Studio will start without the panel.');\n  return config;\n};\nif (Config.overrideBundlerConfig) Config.overrideBundlerConfig(addAgent);\nelse Config.overrideWebpackConfig(addAgent);\n`);
     // Avoid reusing a stock Studio that has no injected panel.
     const preload = process.platform === 'win32' ? ['--require', locate('./src/windows-claude.cjs')] : [];
     const child = spawn(process.execPath, [...preload, cli, 'studio', ...args, '--force-new', '--no-open', '--log=info', '--config', generated, '--port', String(studioPort)], {cwd: root, stdio: ['inherit', 'pipe', 'inherit'], windowsHide: true});
@@ -129,7 +129,9 @@ async function studio(input) {
         return;
       }
       void stage(token, 'ready', {token: studioToken}).then(() => {
-        console.log(`Remotion Agent Studio: ${binding.url}`);
+        // Older desktop launchers parse the original prefix from the output pipe.
+        const label = process.stdout.isTTY ? "VidBricks" : "Remotion Agent Studio";
+        console.log(`${label}: ${binding.url}`);
         if (!input.includes('--no-open')) open(binding.url);
       }).catch(error => { startupFailed = true; console.error(error.message); child.kill(); });
     });
@@ -213,6 +215,18 @@ async function createProject(root, release) {
   }
 }
 
+function diagnostics(result) {
+  for (const {file,line,message} of result.warnings??[]) console.warn([file,line,message].filter(Boolean).join(' · '));
+  if (result.simulated!==undefined) console.log(`时间轴模拟编辑 ${result.simulated} 项`);
+}
+async function inspectFrames(root,layer,required) {
+  const {verifyFrames}=await import('./src/animation-render.mjs');
+  const result=await verifyFrames(root,{layer,required});
+  console.log(`实际抽帧 ${result.frames} 张，异常 ${result.failures.length} 张`);
+  for(const issue of result.failures)console.error(JSON.stringify(issue));
+  return result.failures;
+}
+
 async function initProject(args) {
   const release = take(args, '--package');
   if (args.length !== 1) throw Error('用法：remotion-studio-agent init <新目录> [--package <发行包.tgz>]');
@@ -246,6 +260,11 @@ async function generateProject(args) {
   const cancel = () => controller.abort();
   process.on('SIGINT', cancel);
   process.on('SIGTERM', cancel);
+  function validateGenerated(){
+    diagnostics(checkPositionProject(root,{requireLayers:true,edits:true}));
+    const scenes=readJson(path.join(root,'remotion-agent-project.json')).compositions;
+    if(scenes.some(s=>s.animationVersion!==1))throw Error('新工程需要 animationVersion:1 以启用可编辑动画');
+  }
   await createProject(root, release);
   try {
     console.log('正在制作 Remotion 工程…');
@@ -257,7 +276,7 @@ async function generateProject(args) {
       fs.readFileSync(path.join(root,name)).equals(fs.readFileSync(locate('./starter/'+name))));
     if (unchanged) throw Error('AI 未修改示例画面或工程清单，请继续制作所需视频');
     fs.writeFileSync(path.join(root,'GENERATION.md'),answer+'\n');
-    checkPositionProject(root,{requireLayers:true});
+    validateGenerated();
   } catch (error) {
     throw Error(`生成未完成，已写入文件保留在 ${root}，可以继续编辑。${error.message}`);
   } finally {
@@ -266,6 +285,15 @@ async function generateProject(args) {
   }
   try { await npm(['install','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=1'],root); }
   catch { throw Error(`工程源码已保留在 ${root}，依赖安装未完成，可在该目录重试 npm install --ignore-scripts。`); }
+  const failures=await inspectFrames(root);
+  if(failures.length){
+    console.log('正在修正抽帧异常并重新验收…');
+    const correction=await requestPiText({executable,cwd:root,model,signal:controller.signal,generation:true,
+      prompt:message+'\n修复已有工程。仅修正下列图层的动画逻辑，保留原配置与验收标记，勿重建工程。\n'+JSON.stringify(failures.slice(0,30))});
+    fs.appendFileSync(path.join(root,'GENERATION.md'),'\n'+correction+'\n');
+    validateGenerated();
+    if((await inspectFrames(root,undefined,failures)).length)throw Error('动画抽帧仍有异常，已保留工程 '+root);
+  }
   console.log(`可精修工程已生成到 ${root}。进入工程运行 npm run studio 或 npm run render。依赖安装未执行 lifecycle scripts。`);
 }
 
@@ -314,15 +342,27 @@ try {
     if(args.length>1)throw Error('用法：remotion-studio-agent mcp [工程目录] [--stdio|--port 43924] [--token-file <文件>]');
     await serveMcp({root:path.resolve(args[0]??'.'),stdio,port:port===undefined?43924:Number(port),tokenFile});
   }
+  else if(command==='migrate-animation'){
+    const {migrateAnimation}=await import('./src/animation-migrate.mjs');
+    const stretch=[];
+    for(let id;(id=take(args,'--stretch'))!==undefined;)stretch.push(id);
+    if(args.length!==1)throw Error('用法：migrate-animation <副本目录> [--stretch 图层ID]…');
+    const result=await migrateAnimation(process.cwd(),path.resolve(args[0]),{npm,agentRoot:locate('./'),stretch});
+    diagnostics(result);
+    console.log('动画迁移副本 '+result.target);
+  }
   else if (command === 'check') {
     const {checkPositionProject} = await import('./src/position-check.mjs');
-    const result = checkPositionProject(process.cwd(),{requireLayers:process.argv.includes('--layers')});
+    const frames=args.includes('--frames'),edits=frames||args.includes('--edits');
+    const result = checkPositionProject(process.cwd(),{requireLayers:edits||args.includes('--layers'),edits});
+    diagnostics(result);
+    if(frames&&(await inspectFrames(process.cwd(),take(args,'--layer'))).length)process.exitCode=1;
     console.log(`位置接口 v${result.version}：${result.count} 个位置对象，${result.events} 个时间事件${result.content === undefined ? '' : `，${result.content} 个内容对象`}，${result.entry}`);
   } else if (command === 'stop') {
     const token = await probe(true);
     if (token) await stage(token, 'stop');
-    console.log('Remotion Agent 本地后台已停止');
-  } else console.log('remotion-studio-agent studio [entry] [--pi <executable>] [Remotion Studio options]\nremotion-studio-agent setup\n' + generateUsage + '\nremotion-studio-agent init <新目录> [--package <发行包.tgz>]\nremotion-studio-agent mcp [工程目录] [--stdio|--port 43924]\nremotion-studio-agent check\nremotion-studio-agent stop');
+    console.log('VidBricks 本地后台已停止');
+  } else console.log('VidBricks · 基于 Remotion 的 AI 组件化视频设计工具\n\nremotion-studio-agent studio [entry] [--pi <executable>] [Remotion Studio options]\nremotion-studio-agent setup\n' + generateUsage + '\nremotion-studio-agent init <新目录> [--package <发行包.tgz>]\nremotion-studio-agent mcp [工程目录] [--stdio|--port 43924]\nremotion-studio-agent check [--layers] [--edits] [--frames] [--layer ID]\nremotion-studio-agent migrate-animation <副本目录> [--stretch 图层ID]…\nremotion-studio-agent stop');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

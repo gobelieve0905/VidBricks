@@ -1,7 +1,7 @@
 {
   "name": "remotion-studio-agent",
   "version": "0.4.1",
-  "description": "Generate editable Remotion video projects with AI and refine them in Studio",
+  "description": "VidBricks is an AI video design tool for ad designers built on Remotion. Generate video projects from prompts and refine entire scenes, individual component instances or keyframes.",
   "type": "module",
   "bin": {
     "remotion-studio-agent": "./bin.mjs"
@@ -23,10 +23,12 @@
     "CHATGPT.md"
   ],
   "dependencies": {
+    "@babel/parser": "7.24.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "acorn": "8.19.2",
-    "zod": "4.4.3",
-    "typebox": "1.3.27"
+    "pngjs": "7.0.0",
+    "typebox": "1.3.27",
+    "zod": "4.4.3"
   },
   "engines": {
     "node": ">=22.19.0"

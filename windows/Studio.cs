@@ -61,7 +61,7 @@ internal sealed partial class Library : Form
         ClientSize=Theme.Box(0,0,720,452).Size;
         MinimumSize=SizeFromClientSize(Theme.Box(0,0,710,390).Size);
         DoubleBuffered=true;
-        header.AccessibleName="Remotion Studio Agent · 拖入工程文件夹或工程清单";
+        header.AccessibleName="VidBricks · 拖入工程文件夹或工程清单";
         list.AccessibleName="最近使用";
         header.Bounds=Theme.Box(0,0,720,144);
         header.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
@@ -121,7 +121,7 @@ internal sealed partial class Library : Form
             if(files!=null && files.Length==1) Open(files[0],true);
             else Status("请一次拖入一个工程文件夹或工程清单。",true);
         };
-        tray.Text="Remotion Studio Agent";
+        tray.Text="VidBricks";
         tray.Icon=Icon;
         tray.DoubleClick+=(s,e)=>Restore();
         tray.ContextMenuStrip=new ContextMenuStrip();

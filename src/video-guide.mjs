@@ -40,7 +40,7 @@ function layerPreferences({level, overrides = []}) {
 
 export function generationPrompt(instruction, preferences = {}) {
   return [
-    '当前为 generate 新工程。直接替换样板的两个文件，按需添加文件。保留入口、Stage、依赖、脚本、精修文件和 vendor。勿添加生命周期脚本、凭据或本机绝对路径，勿虚构素材。仅按需用 video_list、video_read、video_guide。用 video_check 检查并修正。工具不能执行命令或渲染，由 CLI 安装依赖。',
+    '当前为 generate 新工程。直接替换样板的两个文件，按需添加文件。保留入口、Stage、依赖、脚本、精修文件和 vendor。勿添加生命周期脚本、凭据或本机绝对路径，勿虚构素材。仅按需用 video_list、video_read、video_guide。新合成必须保留 animationVersion:1。使用声明式入退场和 AgentSfx 跟随，持续可见的关键层标记 verifyVisible:true。用 video_check 检查并修正 warnings。工具不能执行命令或渲染，由 CLI 安装依赖。',
     videoGuide('skill'),
     layerPreferences(preferences),
     '用户需求：\n'+instruction,

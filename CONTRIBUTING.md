@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve Remotion Studio Agent. Please open an issue first for a large behavior change so the editing contract and cross-platform implications are clear.
+Thanks for helping improve VidBricks. Please open an issue first for a large behavior change so the editing contract and cross-platform implications are clear.
 
 ## Before opening an issue or pull request
 

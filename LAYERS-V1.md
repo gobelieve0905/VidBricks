@@ -49,3 +49,37 @@ Studio 全画幅根元素带 `positionPreview({width,height,version:2})` 和 tim
 ### 0.3 层级约定
 
 `layerFrame().rows` 已排为从背景到前景的绘制顺序，按该顺序绘制与生成命中目标。图层树和 `video_layers` 按同级前景在上展示。允许改变父组，以当前 parentId 求值，勿按原始父级硬编码。验收跨组、右键置顶、移出组和多选排序，保存重开并抽帧检查遮挡。编辑器和 MCP 不需要 Pi，勿把 Pi 加入生成工程的依赖。
+
+## 动画与音效同步
+
+新合成在 `layerVersion:1` 旁声明 `animationVersion:1`。未声明的旧合成保留源帧、父裁剪及旧版音效偏移规则。旧的项目依赖也需要升级，见 [迁移说明](README.md#轨道时长与动画)。
+
+以下是同一合成的两条记录，素材需在 public 目录实际存在，并在工程声明 contentVersion 1。
+
+```json
+[
+  {"id":"label","name":"横幅","component":"Title","pivot":[320,180],"scalable":true,"from":0,"to":62,
+   "link":"dismiss","timeMode":"adaptive","verifyVisible":true,
+   "animation":{"enter":{"type":"fadeIn","duration":8},"exit":{"type":"scaleOut","duration":11}}},
+  {"id":"dismiss-sfx","name":"收起声","component":"AgentSfx","audio":true,"pivot":[0,0],
+   "link":"dismiss","related":true,"anchor":"label","from":51,"to":57,"sync":"exit",
+   "content":{"asset":{"kind":"audio","default":"close.wav","options":[{"name":"收起","path":"close.wav"}]}}}
+]
+```
+
+`animation.enter` 可选 fadeIn 或 scaleIn，`exit` 可选 fadeOut 或 scaleOut，duration 为正整数帧。入退场分别乘到图层及其子级的透明度或缩放上。Stage 自动处理，组件不重复应用。自适应停留遇到很短的片段会压缩入退场，保留一帧完整显示。同源区间的子层默认跟随父组。单独移时、修剪或指定源素材裁剪的子层保留独立边界。
+
+| timeMode | 源帧和事件行为 |
+| --- | --- |
+| adaptive | 默认。保持入退场速度，延长中段时停在退场前一帧 |
+| stretch | 将整个源区间按比例映射至有效区间，关键帧和事件一同变速 |
+| loop | 重复原片段，动作声与退场声逐周期触发 |
+| hold | 超过源时长后保持末帧，动作声只触发一次 |
+| source | 源帧只随移时变化，修剪不会重置播放头，适合媒体 |
+| custom | 保持线性源帧，组件用 motion 自定义内部时序 |
+
+`row.time` 是映射后的源帧。`row.motion` 同时作为 motion 参数传给标准样板画面组件。localFrame 从实际入点开始，duration 为有效时长，progress 为 0–1，remaining 为距离排他出点的帧数。enterProgress、exitProgress 为阶段进度。避免用绝对合成帧再次控制整层显隐。用 `sourceToFrame(row, f)` 可从源帧定位合成中的首次触发位置。
+
+绑定音效用 sync 选择触发点。action 默认跟随源动作帧与 eventId 偏移。start 从有效入点播放。exit 跟随退场起点，没有退场时按末尾对齐。end 将音效末尾贴到主层出点。独立 shift 微调延迟，in/out 裁剪源素材。声音保持原速且不会越过主层有效区间。循环声音到下一次触发时截断上一段。不要给配乐绑定操作层。
+
+`check --layers` 和 `video_check` 返回 JSX/TSX 文件及可疑行号，固定插值和全局帧诊断只作提示。`check --edits` 在内存中对可编辑图层模拟延长、缩短、移时与完整复制，受父级空间限制。`check --frames` 再用标准 Stage 单独渲染持续显示的图层，检测抽样帧是否全透明。默认抽查自适应且有退场的图层，可用 verifyVisible 显式选择或排除，也可用 `--layer ID` 单独指定。任意自绘、遮挡和混音仍需人工复核。正常预览和导出不会读取验收参数。

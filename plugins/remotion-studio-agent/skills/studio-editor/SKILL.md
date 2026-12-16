@@ -1,6 +1,6 @@
 ---
 name: studio-editor
-description: Use for inspecting and editing live projects, windows, layers, timing, and keyframes in Remotion Studio Agent.
+description: Use for inspecting and editing live projects, windows, layers, timing, and keyframes in VidBricks.
 ---
 
 Call studio_projects first. Read studio_guide for the exact editing contract and operation examples. Identify the requested project by name and use its exact id as project. If ambiguous, ask which project or window. Never assume the frontmost editor. If the project is offline, ask the user to open it in Studio.

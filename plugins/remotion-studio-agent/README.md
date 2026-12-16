@@ -1,16 +1,16 @@
-# Remotion Studio Agent for Codex
+# VidBricks for Codex
 
 在 Codex 中查看 Studio 的实时选区、图层和关键帧。修改先预览，确认后进入可撤销的草稿。保存仍在 Studio 中完成。
 
 ## 准备
 
-安装 Remotion Studio Agent 桌面应用，并确保 Codex 能从 PATH 运行 Node.js 22.19+ 的 `node`。无需 Pi、第三方配置管理器或额外的模型密钥。插件通过本地 stdio 调用应用自带的 MCP 服务。
+安装 VidBricks 桌面应用，并确保 Codex 能从 PATH 运行 Node.js 22.19+ 的 `node`。无需 Pi、第三方配置管理器或额外的模型密钥。插件通过本地 stdio 调用应用自带的 MCP 服务。
 
 默认查找 macOS 的 `/Applications/Remotion Studio Agent.app`、`~/Applications/Remotion Studio Agent.app`，或 Windows 的 `%LOCALAPPDATA%\Programs\Remotion Studio Agent`。使用便携版或自定义目录时，在启动 Codex 前将环境变量 `REMOTION_STUDIO_AGENT_DIR` 设为 .app 或包含 runtime 和 agent 的 Windows 应用目录的绝对路径。
 
 ## 安装方式一 · GitHub 插件市场
 
-在 Codex 的插件市场添加 GitHub 来源 `gobelieve0905/remotion-studio-agent`。选中 Remotion Studio Agent 市场，再安装同名插件。也可以在终端运行以下命令。
+在 Codex 的插件市场添加 GitHub 来源 `gobelieve0905/remotion-studio-agent`。选中 VidBricks 市场，再安装同名插件。也可以在终端运行以下命令。
 
 ```sh
 codex plugin marketplace add gobelieve0905/remotion-studio-agent

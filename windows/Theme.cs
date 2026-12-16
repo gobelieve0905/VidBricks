@@ -91,7 +91,7 @@ internal static class Theme
         Fill(g,Paper,34,35,35,28,7);
         Fill(g,Blue,36,37,31,24,5);
         Play(g,47,42,Paper);
-        Text(g,"Remotion Studio Agent",23,Ink,82,21,width-404,31,true);
+        Text(g,"VidBricks",23,Ink,82,21,width-404,31,true);
         Text(g,"拖入工程文件夹或工程清单",13,Muted,83,51,width-405,21);
         using (var pen = new Pen(Line)) g.DrawLine(pen,0,95,width,95);
         Text(g,"最近使用",14,Ink,23,108,128,24,true);

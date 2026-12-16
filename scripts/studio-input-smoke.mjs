@@ -56,6 +56,8 @@ try {
   await page.goto(url.href);
   const panel = page.locator('#remotion-agent-panel');
   await panel.locator('.toggle').click();
+  await expect(panel.locator('.identity strong')).toHaveText('VidBricks');
+  await expect(panel.locator('.shell')).toHaveAttribute('aria-label', 'VidBricks');
   const refine = panel.getByLabel('AI 精修要求');
   const chat = panel.getByLabel('修改要求', {exact:true});
   const check = panel.getByRole('button', {name:'检测 Pi 与刷新模型'});

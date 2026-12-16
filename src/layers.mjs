@@ -1,5 +1,7 @@
 import {isPositionId,positionOffset} from './position.mjs';
 import {resolveTransforms,scalePercent} from './transform.mjs';
+import {timeModes,syncModes,isMode,hasClock,validAnimation,setClock,sourceTime,animationState,cueOffset,cueAt} from './animation.mjs';
+export {sourceTime,sourceToFrame,animationState} from './animation.mjs';
 import {eventFrame} from './timing.mjs';
 
 // The manifest owns immutable source definitions. Only edits, added nodes and
@@ -17,11 +19,15 @@ const fields = {
   hidden:v=>typeof v==='boolean',locked:v=>typeof v==='boolean',deleted:v=>v===true,
   visual:v=>typeof v==='boolean',link:v=>v===null||validId(v),batch:validId,
   props:validProps,keys:validKeys,
+  animation:validAnimation,timeMode:v=>isMode(timeModes,v),sync:v=>isMode(syncModes,v),
 };
 function validProps(p){return record(p)&&Object.entries(p).every(([k,v])=>validId(k)&&(text(v)||typeof v==='boolean'||Number.isFinite(v)))}
 export function validateLayerScene(scene){
   check(record(scene)&&validId(scene.id)&&Array.isArray(scene.objects),'无效图层合成');
+  check(scene.animationVersion===undefined||scene.animationVersion===1,'不支持的动画接口版本');
+  if(scene.animationVersion===1&&scene.defaultTimeMode!==undefined)check(isMode(timeModes,scene.defaultTimeMode),'无效的默认时间模式');
   for(const n of scene.objects){
+    if(scene.animationVersion===1&&n?.verifyVisible!==undefined)check(typeof n.verifyVisible==='boolean','verifyVisible 应为布尔值');
     check(record(n)&&validId(n.id)&&text(n.name)&&n.name.trim()&&validId(n.component)&&validId(n.family??n.component),'图层定义无效');
     check(Array.isArray(n.pivot)&&n.pivot.length===2&&n.pivot.every(Number.isFinite),`图层缺少坐标 ${n.id}`);
     check(n.parentId===undefined||validId(n.parentId));
@@ -83,6 +89,13 @@ export function layerGraph(scene,values){
       check(typeof v===typeof def&&(!src.options?.[k]||src.options[k].includes(v))&&(!['color','tint'].includes(k)||typeof def!=='string'||/^#[\da-f]{6}$/i.test(v)),`图层属性无效 ${id} / ${k}`);
     }
     const n={...src,...e,id,source:src.id,family,props,order:e.order??src.order??order,parentId:e.parentId===null?undefined:e.parentId??src.parentId};
+    for(const key of ['animation','timeMode','sync']){
+      if(Object.hasOwn(e,key))check(scene.animationVersion===1,'请先迁移工程以启用动画接口');
+      if(scene.animationVersion===1 && n[key]!==undefined){
+        check(fields[key](n[key]) && (key==='sync'?n.audio&&src.anchor&&frame(n.from)&&frame(n.to):!n.audio),
+          `动画参数无效 ${id} / ${key}`);
+      }
+    }
     nodes.set(id,n);
     if(!children.has(n.parentId)) children.set(n.parentId,[]);
     children.get(n.parentId).push(n);
@@ -137,18 +150,32 @@ export function layerGraph(scene,values){
     const parentOffset=parent?.offset??0,linkOffset=anchor?.offset??0;
     const lineage=ancestors(n),shared=anchor&&ancestors(anchor).find(p=>lineage.some(a=>a.id===p.id));
     n.offset=parentOffset+(n.shift??0)+(anchor&&!lineage.some(p=>p.id===anchor.id)?linkOffset-(shared?.offset??0):0);
-    if(bound&&anchor&&n.component==='AgentSfx'){
+    // Timed custom sounds share the action clock too. In migrated source
+    // clips, retain the legacy component's event handling until opted in.
+    const timedCue=scene.animationVersion===1&&frame(n.from)&&frame(n.to)&&
+      (n.sync||anchor?.clock?.mode!=='source'||scene.defaultTimeMode!=='source');
+    if(bound&&anchor&&(n.component==='AgentSfx'||timedCue)){
       const event=events.get(n.eventId??anchor.eventId);
-      if(event)n.offset+=eventFrame(values,event,event.legacyKey?values.landings?.[event.legacyKey]:0)-event.base;
+      const delta=event?eventFrame(values,event,event.legacyKey?values.landings?.[event.legacyKey]:0)-event.base:0;
+      if(scene.animationVersion===1&&anchor.clock){
+        n.offset+=cueOffset(n,anchor,delta)-anchor.offset;
+        if(anchor.clock.mode==='loop'&&(!n.sync||n.sync==='action'||(n.sync==='exit'&&anchor.clock.exit)))n.period=anchor.clock.span;
+      }else n.offset+=delta;
     }
     n.start=(n.in??n.from??0)+n.offset;
     n.end=(n.out??(n.visual?n.visualTo:undefined)??n.to??duration)+n.offset;
     n.cutIn=Math.max(parent?.cutIn??0,n.start);n.cutOut=Math.min(parent?.cutOut??duration,n.end);
+    if(scene.animationVersion===1&&!n.audio)setClock(n,parent,duration,scene.defaultTimeMode);
     if(bound){
       n.removed=!!(n.removed||!anchor||anchor.removed);
       if(anchor){
         n.cutIn=Math.max(n.cutIn,anchor.cutIn);
         n.cutOut=Math.min(n.cutOut,anchor.cutOut);
+        if(scene.animationVersion===1&&n.period){
+          n.repeatIn=Math.max(parent?.cutIn??0,anchor.cutIn);
+          n.repeatOut=Math.min(parent?.cutOut??duration,anchor.cutOut);
+          n.cutOut=Math.min(n.cutOut,n.start+n.period);
+        }
       }
     }
     n.invisible=!!(n.hidden||parent?.invisible||n.removed||anchor?.invisible);
@@ -156,7 +183,7 @@ export function layerGraph(scene,values){
     visited.add(n.id);visiting.delete(n.id);
   }
   for(const n of all)timing(n);
-  return {all,nodes,children,ancestors,roots,duration};
+  return {all,nodes,children,ancestors,roots,duration,animationVersion:scene.animationVersion};
 }
 export function interpolateCurve(t,ease){
   if(Array.isArray(ease)){
@@ -170,29 +197,37 @@ export function interpolateCurve(t,ease){
 export function sampleLayer(n,values,f){
   const [x,y]=positionOffset(values.positions,n.id);
   if(!n.keys?.length)return {x,y,scale:scalePercent(values,n.id),opacity:n.opacity??100};
-  const i=n.keys.findIndex(k=>k.f>f-n.offset);
+  const time=sourceTime(n,f),i=n.keys.findIndex(k=>k.f>time);
   if(i<=0)return n.keys.at(i===0?0:-1);
-  const a=n.keys[i-1],b=n.keys[i],u=interpolateCurve((f-n.offset-a.f)/(b.f-a.f),a.ease);
+  const a=n.keys[i-1],b=n.keys[i],u=interpolateCurve((time-a.f)/(b.f-a.f),a.ease);
   return Object.fromEntries(Object.keys(limits).map(k=>[k,a[k]+(b[k]-a[k])*u]));
 }
 // Optional dynamic pivots are evaluated at each instance's source frame.
 export function layerFrame(graph,values,f,solo=[],pivot){
   const positions={},scales={},active=new Set(solo.filter(id=>graph.nodes.has(id)));
-  const rows=graph.all.map(n=>{
-    const time=f-n.offset, s=sampleLayer(n,values,f);
-    positions[n.id]=[s.x,s.y]; scales[n.id]=s.scale;
-    return {...n,time,pivot:pivot?.(n,time)??n.pivot,alpha:s.opacity/100};
+  const rows=graph.all.map(original=>{
+    const n=graph.animationVersion===1&&original.repeatOut!==undefined?cueAt(original,f):original;
+    const time=sourceTime(n,f),s=sampleLayer(n,values,f);
+    const motion=hasClock(n)?animationState(n,f,time):null;
+    positions[n.id]=[s.x,s.y]; scales[n.id]=s.scale*(motion?.scale??1);
+    const row={...n,time,alpha:s.opacity/100*(motion?.opacity??1)};
+    if(motion)row.motion=motion;
+    row.pivot=pivot?.(motion?row:n,time)??n.pivot;
+    return row;
   });
   const transforms=resolveTransforms(rows,{positions,scales});
-  const nodes=new Map();
+  const nodes=new Map(),gain=new Map();
   for(const n of rows){
     const parent=nodes.get(n.parentId);
     n.tr=transforms.get(n.id);
-    n.alpha*=parent?.alpha??1;
+    // Visual fades do not mute the first audio attack. Manual opacity and
+    // volume keyframes still affect both the group and its audio descendants.
+    if(hasClock(n)&&n.group)gain.set(n.id,sampleLayer(n,values,f).opacity/100*(gain.get(n.parentId)??1));
+    n.alpha*=(n.audio?gain.get(n.parentId):undefined)??parent?.alpha??1;
     const owner=n.audio&&graph.nodes.get(n.anchorId);
     n.isolated=!active.size||active.has(n.id)||!!parent?.isolated||
       !!(owner&&(active.has(owner.id)||graph.ancestors(owner).some(p=>active.has(p.id))));
-    n.visible=n.isolated&&!n.invisible&&f>=n.cutIn&&f<n.cutOut&&n.alpha>0;
+    n.visible=n.isolated&&!n.invisible&&f>=n.cutIn&&f<n.cutOut&&n.alpha>0&&(n.audio||n.tr.scale>0);
     nodes.set(n.id,n);
   }
   return {rows,nodes};
@@ -206,7 +241,7 @@ export function changePose(values,scene,n,frame,patch){
   const pose={...sampleLayer(n,values,frame),...patch};
   for(const [k,[min,max]] of Object.entries(limits))pose[k]=Math.min(max,Math.max(min,Math.round(pose[k])));
   if(n.keys?.length||patch.ease){
-    const f=frame-n.offset,keys=(n.keys??[]).filter(k=>k.f!==f);
+    const f=sourceTime(n,frame),keys=(n.keys??[]).filter(k=>k.f!==f);
     keys.push({...pose,f,ease:patch.ease??n.keys?.find(k=>k.f===f)?.ease??'linear'});
     return editLayers(scene,values,{[n.id]:{keys:keys.sort((a,b)=>a.f-b.f)}});
   }
@@ -335,7 +370,7 @@ export function arrangeLayers(scene, values, ids, action, targetId, {frame: at=0
       }
       return v;
     };
-    const local=at-dst.offset;
+    const local=sourceTime(dst,at);
     if(n.keys?.length){
       const keys=n.keys.map(convert);
       if(inheritTime&&dst.offset!==n.offset){
