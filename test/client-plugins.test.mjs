@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../',import.meta.url));
 const read = file => JSON.parse(fs.readFileSync(file,'utf8'));
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'studio 插件 '));
-  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  t.after(() => fs.promises.rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200}));
   return dir;
 }
 function pluginRoot(dir) {
@@ -47,13 +47,17 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
   fs.symlinkSync(root,path.join(app,'agent'),'junction');
   fs.copyFileSync(process.execPath,path.join(app,'runtime',process.platform === 'win32' ? 'node.exe' : 'node'));
   const client = new Client({name:'codex-zip-test',version:'1.0.0'});
-  t.after(() => client.close());
-  await client.connect(new StdioClientTransport({...server, cwd:dir,
-    env:{PATH:process.env.PATH,REMOTION_STUDIO_AGENT_DIR:app,REMOTION_AGENT_HOME:temp}}));
-  assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name).sort(),
-    ['studio_apply','studio_guide','studio_layers','studio_preview','studio_projects']);
-  const guide = await client.callTool({name:'studio_guide',arguments:{}});
-  assert.match(guide.content[0].text,/Studio 精细化编辑协议/);
+  try {
+    await client.connect(new StdioClientTransport({...server, cwd:dir,
+      env:{PATH:process.env.PATH,REMOTION_STUDIO_AGENT_DIR:app,REMOTION_AGENT_HOME:temp}}));
+    assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name).sort(),
+      ['studio_apply','studio_guide','studio_layers','studio_preview','studio_projects']);
+    const guide = await client.callTool({name:'studio_guide',arguments:{}});
+    assert.match(guide.content[0].text,/Studio 精细化编辑协议/);
+  } finally {
+    // Windows keeps the working directory locked until the plugin exits.
+    await client.close();
+  }
 });
 
 test('Codex setup copies a GitHub source or app-scoped TOML and never auto-registers', () => {
