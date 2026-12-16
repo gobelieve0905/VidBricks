@@ -15,10 +15,34 @@ export function videoGuide(document) {
   return fs.readFileSync(new URL('../'+guides[document],import.meta.url),'utf8');
 }
 
-export function generationPrompt(instruction) {
+function layerLevel(value) {
+  const level = value.trim().toUpperCase();
+  if (!/^L[0-3]$/.test(level)) throw Error('分层等级应为 L0、L1、L2 或 L3');
+  return level;
+}
+
+function layerPreferences({level, overrides = []}) {
+  if (level === undefined && !overrides.length) return '';
+  const local = new Map();
+  for (const entry of overrides) {
+    const [scope, value, ...extra] = entry.split('=');
+    const parts = scope.split('/').map(part => part.trim());
+    if (!value || extra.length || parts.includes('') || /[\r\n]/.test(entry)) {
+      throw Error('--layer-override 应为 范围=等级，例如 第二镜头/杯子=L3');
+    }
+    const target = parts.join('/');
+    if (local.has(target)) throw Error(`重复的局部分层范围：${target}`);
+    local.set(target, layerLevel(value));
+  }
+  const plan = {全片: level === undefined ? undefined : layerLevel(level), 局部: Object.fromEntries(local)};
+  return '分层偏好（同范围优先采用此设置，/ 表示从属关系）' + JSON.stringify(plan);
+}
+
+export function generationPrompt(instruction, preferences = {}) {
   return [
-    '你正在 generate 的新工程内。保留 src/index.jsx 和 src/Stage.jsx。已有依赖声明、脚本、精修文件和 vendor。直接用 video_write 替换 remotion-agent-project.json 和 src/art.jsx，按需添加文件。保留 Remotion、React 和本地插件依赖，勿添加生命周期脚本、凭据或本机绝对路径。不要虚构素材。仅在需要时使用 video_list、video_read、video_guide。用 video_check 检查并修正错误。当前工具不能执行命令或渲染，安装由外层 CLI 处理。',
+    '当前为 generate 新工程。直接替换样板的两个文件，按需添加文件。保留入口、Stage、依赖、脚本、精修文件和 vendor。勿添加生命周期脚本、凭据或本机绝对路径，勿虚构素材。仅按需用 video_list、video_read、video_guide。用 video_check 检查并修正。工具不能执行命令或渲染，由 CLI 安装依赖。',
     videoGuide('skill'),
+    layerPreferences(preferences),
     '用户需求：\n'+instruction,
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }

@@ -221,17 +221,23 @@ async function initProject(args) {
   console.log(`${root} · 接下来运行 npm install、npm run check、npm run studio`);
 }
 
+const generateUsage = 'remotion-studio-agent generate <新目录> (--prompt "视频需求" | --brief <文件>) [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
 async function generateProject(args) {
   const {requestPiText} = await import('./src/pi.mjs');
   const {checkPositionProject} = await import('./src/position-check.mjs');
+  const {generationPrompt} = await import('./src/video-guide.mjs');
   const prompt = take(args, '--prompt');
   const brief = take(args, '--brief');
+  const level = take(args, '--layer-level');
+  const overrides = [];
+  for (let value; (value = take(args, '--layer-override')) !== undefined;) overrides.push(value);
   const model = take(args, '--model');
   const release = take(args, '--package');
   const executable = take(args, '--pi') ?? process.env.REMOTION_AGENT_PI;
-  if (args.length !== 1 || Boolean(prompt) === Boolean(brief)) throw Error('用法：remotion-studio-agent generate <新目录> --prompt "视频需求"（也可用 --brief <文件>）');
+  if (args.length !== 1 || Boolean(prompt) === Boolean(brief)) throw Error('用法：' + generateUsage);
   const instruction = prompt ?? fs.readFileSync(brief, 'utf8');
   if (!instruction.trim() || instruction.length > 20_000) throw Error('视频需求应为 1–20000 字符');
+  const message = generationPrompt(instruction, {level, overrides});
   const root = path.resolve(args[0]);
   if (fs.existsSync(root)) throw Error('请选择尚不存在的项目目录');
   const cwd = path.dirname(root);
@@ -242,8 +248,6 @@ async function generateProject(args) {
   process.on('SIGTERM', cancel);
   await createProject(root, release);
   try {
-    const {generationPrompt} = await import('./src/video-guide.mjs');
-    const message = generationPrompt(instruction);
     console.log('正在制作 Remotion 工程…');
     const answer = await requestPiText({executable, cwd:root, model, prompt:message, signal:controller.signal, generation:true, onProgress:tool=>{
       console.log(`制作进度 · ${tool}`);
@@ -318,7 +322,7 @@ try {
     const token = await probe(true);
     if (token) await stage(token, 'stop');
     console.log('Remotion Agent 本地后台已停止');
-  } else console.log('remotion-studio-agent studio [entry] [--pi <executable>] [Remotion Studio options]\nremotion-studio-agent setup\nremotion-studio-agent generate <新目录> --prompt "视频需求"\nremotion-studio-agent init <新目录> [--package <发行包.tgz>]\nremotion-studio-agent mcp [工程目录] [--stdio|--port 43924]\nremotion-studio-agent check\nremotion-studio-agent stop');
+  } else console.log('remotion-studio-agent studio [entry] [--pi <executable>] [Remotion Studio options]\nremotion-studio-agent setup\n' + generateUsage + '\nremotion-studio-agent init <新目录> [--package <发行包.tgz>]\nremotion-studio-agent mcp [工程目录] [--stdio|--port 43924]\nremotion-studio-agent check\nremotion-studio-agent stop');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
 import register from '../src/generation-tools.mjs';
 import {generationPrompt, guides, videoGuide} from '../src/video-guide.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
@@ -49,6 +51,34 @@ test('generation loads only the skill; optional contracts can be fetched individ
     assert.ok(!prompt.includes(text));
   }
   await assert.rejects(()=>guide('../package.json'),/未知制作文档/);
+});
+
+test('generation keeps local layer choices scoped and does not replace a natural-language global level',()=>{
+  const instruction='全片 L2，片尾店名可改';
+  const prompt=generationPrompt(instruction,{overrides:[' 第二镜头 / 杯子 = l3','第二镜头=L0','片尾=L1']});
+  assert.ok(prompt.includes('{"局部":{"第二镜头/杯子":"L3","第二镜头":"L0","片尾":"L1"}}'));
+  assert.ok(prompt.endsWith(instruction));
+  assert.ok(!generationPrompt(instruction).includes('分层偏好（'));
+  for (const level of ['L0','L1','L2','L3']) {
+    const explicit=generationPrompt(instruction,{level:level.toLowerCase(),overrides:['背景=L0']});
+    assert.ok(explicit.includes(JSON.stringify({全片:level,局部:{背景:'L0'}})));
+  }
+});
+
+test('generation rejects invalid levels, empty paths and duplicate local choices before creating a project',t=>{
+  assert.throws(()=>generationPrompt('预览',{level:'L4'}),/分层等级/);
+  for (const invalid of ['背景','背景=L4','=L0','镜头//杯子=L3','背景=','背景=L1=L2','背景\n标题=L0']) {
+    assert.throws(()=>generationPrompt('预览',{overrides:[invalid]}),/layer-override|分层等级/);
+  }
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'remotion-layer-preferences-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const root=path.join(dir,'sample');
+  const cli=fileURLToPath(new URL('../bin.mjs',import.meta.url));
+  const result=spawnSync(process.execPath,[cli,'generate',root,'--prompt','预览','--layer-level=L1',
+    '--layer-override','镜头 / 杯子=L3','--layer-override=镜头/杯子=L0'],{encoding:'utf8'});
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/重复的局部分层范围/);
+  assert.equal(fs.existsSync(root),false);
 });
 
 test('two writes produce a checked single-layer composition without replacing the Studio runtime',async t=>{
