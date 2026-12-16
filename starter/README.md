@@ -1,11 +1,5 @@
-# 分层展示台
+# Remotion 视频工程
 
-这是随发行包提供的独立起步工程。请通过 `remotion-studio-agent init <新目录> --package <发行包.tgz>` 生成项目。生成后运行 `npm install`、`npm run check`、`npm run studio`。
+在工程根目录使用 Node.js 22.19+。首次运行 `npm ci --ignore-scripts`，然后执行 `npm run check`。用 Studio Agent 打开此目录，或执行 `npm run studio`。精修后先保存，再执行 `npm run render` 导出 video.mp4。用 `npm run still` 抽取预览帧。
 
-- 拖空白处的窗景、底下的展示台，另一层应保持不动。
-- 在「图层与时间轴」点选组件、搜索子层，或双击一个组进入。对选中对象拖动画布上的移动/缩放控件，或用属性精确修改；剪裁直接拖时间条边缘。窗口太窄时可横向滚动工具栏。
-- 单层用眼睛隐藏（保存后影响导出），菱形 Solo 仅影响当前预览。用复制粘贴创建独立实例；设两个姿态关键帧确认中间帧插值。
-- 点画面上方的「设计展厅」修改标题和颜色，点中间的图案将「晨光」换成「夜色」。
-- 在「精修」提交「把展示台标题向右移 20 像素，金色卡片晚 6 帧亮起」。切换查看提议与原稿，接受后一步撤销这两项。AI 提议需要已配置的 Pi 模型。
-- 金色卡片默认在第 24 帧亮起，用「时间与节奏」可改为第 30 帧。`npm run still` 默认抽取第 26 帧用于区分保存前后。
-- 用 `Ctrl+Z` / `⌘Z` 撤销草稿，保存并重开后复核。提交 `vendor/` 中的插件包及生成的锁文件，复制到新目录即可 `npm ci`。
+画面由 `src/art.jsx` 定义，对象和时长见 `remotion-agent-project.json`。保留 `src/Stage.jsx` 可复用位置、缩放、图层、选中和草稿逻辑。修改已有对象时保持 ID 稳定，保留 `remotion-agent-refine.json`。交付工程时带上 vendor、锁文件、源码和素材，排除 node_modules、会话记录和凭据。

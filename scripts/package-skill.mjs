@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {guides} from '../src/video-guide.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {version}=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
@@ -13,15 +14,21 @@ const markdown=path.join(out,`${basename}.md`);
 fs.copyFileSync(path.join(root,'skills/remotion-studio-refinement/SKILL.md'),markdown);
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-skill-'));
 const bundle=path.join(temp,basename);
-const files=['skills/remotion-studio-refinement/SKILL.md','README.md','POSITION-V1.md','TRANSFORM-V2.md','TIMING-V1.md','CONTENT-V1.md','LAYERS-V1.md','STUDIO-EDITING-V1.md','starter/README.md','starter/src/index.jsx','starter/remotion-agent-project.json'];
+const skill=path.join(bundle,path.dirname(guides.skill));
 try {
-  for(const file of files){
-    const dest=path.join(bundle,file);
-    fs.mkdirSync(path.dirname(dest),{recursive:true});
-    fs.copyFileSync(path.join(root,file),dest);
+  // Installing the skill folder alone must also bring its runnable scaffold.
+  fs.mkdirSync(path.join(skill,'assets'),{recursive:true});
+  fs.mkdirSync(path.join(skill,'references'));
+  fs.copyFileSync(markdown,path.join(skill,'SKILL.md'));
+  for(const [name,file] of Object.entries(guides)){
+    if(name!=='skill') fs.copyFileSync(path.join(root,file),path.join(skill,'references',name+'.md'));
   }
+  execFileSync(process.execPath,[path.join(root,'bin.mjs'),'init',path.join(skill,'assets','project')],{cwd:root});
   const zip=path.join(out,`${basename}.zip`);
-  if(process.platform==='win32')execFileSync('tar.exe',['-a','-cf',zip,'-C',temp,basename],{windowsHide:true});
-  else execFileSync('/usr/bin/zip',['-qr',zip,basename],{cwd:temp});
+  // Build a fresh archive so deleted files cannot survive an earlier package.
+  const archive=path.join(temp,basename+'.zip');
+  if(process.platform==='win32')execFileSync('tar.exe',['-a','-cf',archive,'-C',temp,basename],{windowsHide:true});
+  else execFileSync('/usr/bin/zip',['-qr',archive,basename],{cwd:temp});
+  fs.copyFileSync(archive,zip);
   console.log(JSON.stringify({markdown,zip,version}));
 } finally {fs.rmSync(temp,{recursive:true,force:true})}

@@ -68,7 +68,7 @@ ChatGPT 云端需要可达的 HTTPS 服务或 OpenAI Secure MCP Tunnel。`http:/
 1. 优先用 OpenAI Secure MCP Tunnel 连接本机服务。隧道若使用 stdio，可执行 `remotion-studio-agent mcp /absolute/project --stdio`。若使用 HTTP，把私有连接信息中的完整地址填入隧道配置。
 2. 也可把本机服务接到自己管理的 HTTPS 反向代理；将私有连接地址的主机部分替换为 HTTPS 主机，保留完整 `/mcp/<访问凭据>` 路径。路径凭据已经授权工程读写，此接入不另要求 OAuth。不要公开无保护的源目录服务，不要在代理日志中记录完整路径。
 3. 在 ChatGPT 的 Plugins 页面添加 custom MCP server，填写名称，选择 Tunnel 或 HTTPS URL，连接并查看工具。部分账号界面显示为 Apps / Connectors，需要在设置中开启开发者模式，入口以实际账号为准。当前连接采用私有路径授权，选择 No authentication，而非填写 OpenAI API Key。
-4. 在新会话中启用该 MCP / 插件，要求 ChatGPT 先读取 `video_guide`，列逐镜头对象清单，再逐文件 `video_stage`。查看 `video_proposal` 后确认 `video_apply`。
+4. 在新会话中启用该 MCP / 插件，让 ChatGPT 读取一次 `video_guide` 的 `skill` 文档，按独立编辑需求确定图层，复用样板并用 `video_stage` 暂存需要改动的文件。仅在需要时读取相应协议。查看 `video_proposal` 后确认 `video_apply`。
 5. 在本机检查生成的依赖和 scripts，运行 `npm install`、`npm run check`、`npm run studio`。用 Studio 精修并保存，运行工程自己的 `npm run render` 导出。
 
 MCP 工具包括 `video_guide`、`video_list`、`video_read`、`video_stage`、`video_proposal`、`video_apply`、`video_undo` 和 `video_check`。它们只能访问绑定目录的工程文本，不能读取账号凭据、穿过符号链接或执行 shell。`video_apply` 会把 AI 代码写进工程，执行这些代码前请检查。暂存和最后一次撤销记录在当前 MCP 进程内，重启服务后清空，已经应用的源码继续保留。

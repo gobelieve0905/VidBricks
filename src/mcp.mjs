@@ -11,6 +11,7 @@ import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/st
 import {z} from 'zod';
 import {createWorkspace} from './project-workspace.mjs';
 import {checkPositionProject} from './position-check.mjs';
+import {guides, videoGuide} from './video-guide.mjs';
 
 const packageRoot = fileURLToPath(new URL('../',import.meta.url));
 const metadata = JSON.parse(fs.readFileSync(path.join(packageRoot,'package.json'),'utf8'));
@@ -24,10 +25,8 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
   const scope={composition:z.string().optional(),frame:z.number().int().optional()};
   server.registerTool('video_layers',{description:'Read staged layers in front-to-back tree order and their revision.',inputSchema:scope,annotations:readable},async args=>result(layerRequest(root,args,workspace)));
   server.registerTool('video_edit_layers',{description:'Stage a layer change for review. Use revision from video_layers. Use video_proposal before video_apply.',inputSchema:{...scope,revision:z.string(),ids:z.array(z.string()).optional(),target:z.string().optional(),action:z.enum(['up','down','front','back','above','below','inside','out','group','delete']).optional(),operations:z.array(z.object({id:z.string(),op:z.string(),value:z.unknown()})).optional()},annotations:{...writable,destructiveHint:false}},async args=>result(layerRequest(root,args,workspace)));
-  server.registerTool('video_guide',{description:'Read the bundled video production skill and versioned editing contracts. Use before creating video sources.',inputSchema:{document:z.enum(['skill','position','transform','timing','content','layers','readme']).default('skill')},annotations:readable},async({document})=>{
-    const names={skill:'skills/remotion-studio-refinement/SKILL.md',position:'POSITION-V1.md',transform:'TRANSFORM-V2.md',timing:'TIMING-V1.md',layers:'LAYERS-V1.md',content:'CONTENT-V1.md',readme:'README.md'};
-    return result(fs.readFileSync(path.join(packageRoot,names[document]),'utf8'));
-  });
+  server.registerTool('video_guide',{description:'Read the production skill once. Fetch a specific contract only when needed.',inputSchema:{document:z.enum(Object.keys(guides)).default('skill')},annotations:readable},
+    async({document})=>result(videoGuide(document)));
   server.registerTool('video_list',{description:'List files in the bound project directory.',inputSchema:{directory:z.string().default('.')},annotations:readable},async({directory})=>result(workspace.list(directory)));
   server.registerTool('video_read',{description:'Read a project text source, including pending changes.',inputSchema:{path:z.string()},annotations:readable},async({path:name})=>result(workspace.read(name)??'File does not exist.'));
   server.registerTool('video_stage',{description:'Stage one complete UTF-8 source file for review. May create parent directories on apply. Does not execute code or alter the live project.',inputSchema:{path:z.string(),content:z.string()},annotations:{...writable,destructiveHint:false}},async({path:name,content})=>result(workspace.stage(name,content)));

@@ -82,7 +82,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) 
 
 export async function requestPiText({executable, cwd, model, prompt, signal, generation = false, onProgress = () => {}}) {
   signal.throwIfAborted();
-  const args = generation ? ['--session-dir', '.video-agent-sessions', '--no-builtin-tools', '--tools', 'video_list,video_read,video_write,video_check', '--extension', generationTools] : ['--no-session', '--no-tools'];
+  const args = generation ? ['--session-dir', '.video-agent-sessions', '--no-builtin-tools', '--tools', 'video_list,video_read,video_write,video_check,video_guide', '--extension', generationTools] : ['--no-session', '--no-tools'];
   if (model) args.push('--model', model);
   let complete;
   const settled = new Promise(resolve => { complete = resolve; });

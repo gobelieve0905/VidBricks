@@ -64,6 +64,18 @@ export function checkPositionProject(root,{requireLayers=false}={}) {
     if(candidate)layerGraph(scene,duplicateLayers(scene,state.values,[candidate.id]).values);
     if(requireLayers){
       const src=sourceText(root,scene.layerEntry??spec.entry);
+      if(scene.layerEntry==='src/Stage.jsx' && src?.includes('export function createVideo(')) {
+        const entry=sourceText(root,spec.entry);
+        if(!entry.includes('registerRoot'))throw Error('保留 src/index.jsx 中的 registerRoot，在 src/art.jsx 编写画面');
+        if(!sourceText(root,'src/art.jsx')?.trim())throw Error('缺少 src/art.jsx 画面组件');
+        if(scene.fps!==undefined&&(!Number.isFinite(scene.fps)||scene.fps<=0))throw Error('fps 必须是正数');
+        for(const item of scene.objects){
+          if(item.size!==undefined&&(!Array.isArray(item.size)||item.size.length!==2||!item.size.every(x=>Number.isFinite(x)&&x>0)))
+            throw Error(`图层 size 必须为正数宽高 ${item.id}`);
+          if(item.eventId!==undefined&&!scene.timing?.events.some(e=>e.id===item.eventId))
+            throw Error(`找不到图层时间事件 ${item.id}`);
+        }
+      }
       for(const marker of ['remotion-studio-agent/layers','layerGraph','layerFrame','subscribeIsolation','subscribeToPositionDraft','isRendering','transformTarget','data-studio-agent-target','data-layer-frame','data-layer-ranges'])if(!src?.includes(marker))throw Error(`${scene.id} 的 layerEntry 缺少 ${marker}`);
     }
   }

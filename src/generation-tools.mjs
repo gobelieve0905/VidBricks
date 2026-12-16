@@ -1,6 +1,6 @@
 import {Type} from 'typebox';
-import {workspacePath} from './project-workspace.mjs';
-import {createWorkspace} from './project-workspace.mjs';
+import {workspacePath,createWorkspace} from './project-workspace.mjs';
+import {guides,videoGuide} from './video-guide.mjs';
 import {checkPositionProject} from './position-check.mjs';
 
 export default function register(pi) {
@@ -11,6 +11,9 @@ export default function register(pi) {
     const output={content,truncated:content!==text};
     return {content:[{type:'text',text:output.content+(output.truncated?'\nOutput truncated at 50 KiB / 2000 lines. Read a smaller source file.':'')}],details:{}};
   };
+  pi.registerTool({name:'video_guide',label:'Read one video contract',description:'Optional reference for advanced edits. The production skill is already in the prompt.',
+    parameters:Type.Object({document:Type.Union(Object.keys(guides).filter(name=>name!=='skill').map(name=>Type.Literal(name)))}),
+    execute:async(_,{document})=>result(videoGuide(document))});
   pi.registerTool({name:'video_list',label:'List video project',description:'List the project directory. Paths are project-relative.',parameters:Type.Object({directory:Type.Optional(Type.String())}),
     execute:async(_,args)=>result(workspace.list(args.directory??'.'))});
   pi.registerTool({name:'video_read',label:'Read video source',description:'Read a project text source. Output is limited to 50 KiB or 2000 lines; split large scenes into smaller source files.',parameters:Type.Object({path:Type.String()}),

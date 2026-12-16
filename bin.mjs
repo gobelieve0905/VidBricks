@@ -241,23 +241,17 @@ async function generateProject(args) {
   process.on('SIGINT', cancel);
   process.on('SIGTERM', cancel);
   await createProject(root, release);
-  const referenceNames = ['POSITION-V1.md','TRANSFORM-V2.md','TIMING-V1.md','CONTENT-V1.md','LAYERS-V1.md','skills/remotion-studio-refinement/SKILL.md'];
-  const reference = referenceNames.map(name => `\n## ${name}\n${fs.readFileSync(locate(`./${name}`),'utf8')}`).join('\n');
   try {
-    const message = [
-      'Create the complete Remotion video project requested by the user in the current new project directory. You have video_list, video_read, video_write and video_check. Use these tools to write complete source files incrementally. Do not return a project as a giant JSON or pretend files have been written. Existing files are only a starter and may be replaced.',
-      'There is no imposed video duration, shot count, frame-rate, resolution, style or genre limit. Follow the user’s requested duration and type. Arbitrary React/Remotion code, SVG/Canvas/WebGL, 3D dependencies, audio, video, images and supplied assets may be used. For large projects split implementation into files and scenes. Do not replace requested content with the starter demo. Dependencies must be real and versioned. Do not add lifecycle scripts. Never include credentials or private machine paths in the project. Do not fabricate unavailable assets. Document external assets and acquisition steps if needed.',
-      'Deliver working package.json scripts studio, render and check, the Remotion composition entry, editable object and event contracts, refinement state, a per-shot object inventory in EDITING.md and a README with installation and rendering instructions. All scripts must use the actual entry and composition ID. Preserve the local vendor plugin dependency and existing Remotion/React versions. Use the versioned contracts below for actual editable geometry, timing, text, color and replacement assets as appropriate. Every composition must implement LAYERS-V1 including editable nested instances, shared preview/render evaluation, selection, duplication and timing. Adapt the starter implementation. Run video_check and fix all errors before completing. Explain unresolved asset dependencies honestly.',
-      reference,
-      `User request:\n${instruction}`,
-    ].join('\n\n');
-    console.log('正在让 AI 分镜并逐文件制作 Remotion 工程…');
-    let writes=0;
+    const {generationPrompt} = await import('./src/video-guide.mjs');
+    const message = generationPrompt(instruction);
+    console.log('正在制作 Remotion 工程…');
     const answer = await requestPiText({executable, cwd:root, model, prompt:message, signal:controller.signal, generation:true, onProgress:tool=>{
-      if(tool==='video_write') writes++;
       console.log(`制作进度 · ${tool}`);
     }});
-    if (!writes) throw Error('AI 未写入视频源码，起步样板尚未被制作为要求的视频');
+    // Tool start events include failed writes and documentation-only changes.
+    const unchanged = ['remotion-agent-project.json','src/art.jsx','src/index.jsx','src/Stage.jsx'].every(name =>
+      fs.readFileSync(path.join(root,name)).equals(fs.readFileSync(locate('./starter/'+name))));
+    if (unchanged) throw Error('AI 未修改示例画面或工程清单，请继续制作所需视频');
     fs.writeFileSync(path.join(root,'GENERATION.md'),answer+'\n');
     checkPositionProject(root,{requireLayers:true});
   } catch (error) {

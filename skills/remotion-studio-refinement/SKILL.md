@@ -1,43 +1,38 @@
 ---
 name: remotion-studio-refinement
-description: 创建或修改任意类型的 Remotion 视频工程，交付可由 Remotion Studio Agent 直接导入、逐实例编辑、复制、嵌套、调时和持久化的项目。
+description: 根据需求或素材制作、修改和导出 Remotion 视频，保留可在 Remotion Studio Agent 中精修的工程。适用于快速出片、局部改稿和精细分层。
 ---
 
-# 制作可在 Remotion Studio 精修的视频
+# 快速制作 Remotion 视频
 
-默认交付可编辑工程及成片。将本文件的真实位置向上两层作为发行根目录：[位置 v1](../../POSITION-V1.md)、[组变换 v2](../../TRANSFORM-V2.md)、[时间事件 v1](../../TIMING-V1.md)、[内容 v1](../../CONTENT-V1.md)、[启动说明](../../README.md)和[样板](../../starter/README.md)均随发行包提供。使用同一版本的插件及这些接口；本 Skill 不需要已有视频工程或原始素材目录。
+先实现用户要看的画面、动作和节奏。尊重指定的素材、时长、画幅、风格和交付格式。缺省项按用途合理决定，只有关键素材或方向无法确定时再问。直接写工程。除非用户要求，省去逐镜头清单、方案复述和单独的编辑说明。
 
-## 所有新工程的交付要求
+## 按编辑意图分层
 
-先读 [图层接口 v1](../../LAYERS-V1.md) 和 [可运行样板](../../starter/src/index.jsx)。Studio Agent、项目 vendor 及运行时必须使用兼容的同一发行版本。直接用发行根目录 `node bin.mjs init <新目录>` 创建骨架，或在 generate 已创建的目录内保留其依赖、接入代码和脚本。ChatGPT/MCP 通过 `video_guide` 读取本 Skill 和 `layers`。生成过程不再依赖任何特定视频的文件、ID 或目录。用户通过应用「打开工程」选择含 package.json 的根目录即可进入首个合成。
+- 只要成片或快速预览、没有独立编辑要求时，可用一个场景组件完成画面，镜头内部自由编排。
+- 默认只给需要独立移动、替换、改字或调时的内容建层，如背景、主角、标题、字幕和独立音轨。杯子的高光、纹理和阴影随杯子绘制。成百个粒子由一个组件按帧生成。动态效果可以很丰富，图层数量按需求决定。
+- 用户指定的对象必须能独立编辑。例如要求蒸汽单独调速，就给蒸汽自己的 ID 和速度参数。要求逐物件分层、嵌套或独立复制时，按要求细分。合成素材先整体使用，需分离时核实是否有可用素材，说明实际限制。
+- 改稿只读相关场景和属性，保留现有 ID、精修值及用户改动。只拆本次需要单改的部分。重复镜头共用组件和数据，动画由帧驱动。
 
-所有合成均声明 layerVersion 1 和实际 layerEntry。所有可移动、可替换、可选择的对象及音轨都有稳定图层 ID。为重复组件声明共享默认属性和实例覆盖，含子层的组件建为可进入的预合成。按镜头、组、实例组织，明确定义父子变换、绘制顺序、入出点、事件 link、复制的批次关系以及纯视觉副本行为。Canvas/SVG/WebGL/3D/视频/React 都要接入。敏感的缓存必须随实例变更失效。
+## 直接开工
 
-预览和渲染都遍历 layerFrame 计算的 rows，以实例 ID 选中，以 source 找素材，读取 visible、alpha、time、props 和 tr。程序化复制和排序必须生效。锁定和隐藏层不拦截鼠标。临时隔离仅在 Studio 生效。导出只能读取保存值。修改旧工程先备份并保留现有精修 ID 和设置。
+已有工程原地增量修改。新工程使用以下一种入口，避免重复初始化或再调用另一个模型。
 
-## 开工前列对象清单
+- 本地有 CLI 用 `remotion-studio-agent init <新目录>`，源码仓库用 `node bin.mjs init <新目录>`。独立 ZIP 可直接复制本 Skill 的 `assets/project/` 到新目录，保留 vendor、锁文件和两份 JSON。不要改样板原件。
+- `generate` 已初始化工程，用 `video_write` 写文件，`video_check` 检查。只返回简短结果。
+- 工程 MCP 用 `video_stage` 暂存改动，展示 `video_proposal`，用户确认后 `video_apply`，再 `video_check`。这些工具不能安装或渲染。
 
-按合成 → 镜头 → 图层或组 → 实例，逐项列出：名称、稳定 ID、父组、独立素材或绘制入口、Studio 选中方式、可调参数、坐标和帧基准、跟随关系、保存方式与验收点。检查实际出现的底景、场景结构、主体与道具、前景、文字与 UI、特效、各类音轨。凡是可能独立移动、替换、改样式或调时序的元素都应拆开。举例：海岛底景与泳道、城市远景与道路、桌面与道具使用各自的素材或绘制入口；移动场景结构仅带动明确声明的附着对象，更换底景不能移动场景结构。若输入是合成图，先取得可独立使用的底景和前景。不要把物体烘焙进底景。
+## 新样板通常只改两个文件
 
-## 初始化与实现
+1. `remotion-agent-project.json` 用下面的结构替换示例。沿用 LayeredScene 和入口可复用导出脚本。duration 是总帧数，objects 从后往前排列。每个对象的 id 全工程唯一且稳定，pivot 是画幅内中心坐标，size 是未缩放的宽高，省略时铺满画幅。可选 from、to 为左闭右开帧区间。
+2. `src/art.jsx` 导入 React，定义画面并用 `export default {Title}` 导出组件表。保留原入口 `src/index.jsx`。每个 component 对应一个 React 组件，在自己的框内绘制。组件接收 `{time,row,props,width,height,text,color,asset}`，用源帧 time 驱动动画，片段内帧为 `time - (row.from ?? 0)`，文案和颜色从传入值读取。整层运动可在同一文件加 `export const options={pivot:(row,time)=>[x,y]}` 同步命中位置，其他层返回 undefined。Stage 已处理变换、透明度、复制、选中、草稿与导出，无需重写。
 
-1. 所有视频需求统一可用 `remotion-studio-agent generate <新目录> --brief <需求文件>`，由 AI 逐文件实现 Remotion 工程。发行包不限定视频类型、总时长、镜头数量、帧率或画幅。按需求使用 React、SVG、Canvas、WebGL、3D、图像、已有视频、声音或外部生成素材。长片拆分场景文件并逐镜头验收。素材和依赖必须真实可得，缺失素材应明确说明。也可用 `init` 从示例起步。两个命令都会把插件包放入 `vendor/`。保留依赖锁文件；不要将 API Key 或账号凭据交付给接收者。
-2. 在 ChatGPT 中使用时，先通过 MCP 的 `video_guide` 读取本 Skill 和接口，再用 `video_stage` 按镜头写文件，展示 `video_proposal`，用户确认后 `video_apply`。不要求再调用另一个 AI。MCP 只提供工程源码工具，用户在本机检查依赖后启动 Studio。
-3. 每个可编辑实例接入图层接口。可以保留 Remotion `Interactive` / `Sequence` 作为原生轨道，避免原生和插件重复写入同一属性。编辑对象 ID 在工程内唯一，改名和移时不变。Canvas、SVG 或 WebGL 的命中区域与实际绘制共享变换。用 `positionPreview`、`transformTarget` 和 `subscribeToPositionDraft` 对接；CLI 仅用已保存的精修值。命中代理与控件不上成片。
-4. 原生写回的轨道和关键帧用原生接口。自绘的离散时点用 `timingPreview` / `eventFrame`；画面、声音与命中区域共用有效帧，项目负责联动和边界。标明每项由原生还是插件保存，避免双重写入。
-5. 为需要在 Studio 直接修改的标题、字幕、配色和素材按对象声明 `contentVersion: 1`。实际渲染和预览一起读取 `contentValue`，把可替换素材和默认素材随工程交付。AI 可基于同一份清单生成提议，接受后进入手动草稿历史。
-6. 交付两份清单数据 `remotion-agent-project.json`、`remotion-agent-refine.json`，以及 `npm run studio`、`npm run check`、可复现的安装和导出指令。首次进入浏览器使用启动器输出的完整绑定链接。
+```json
+{"positionVersion":2,"contentVersion":1,"entry":"src/index.jsx","compositions":[{"id":"LayeredScene","layerVersion":1,"layerEntry":"src/Stage.jsx","width":1080,"height":1920,"fps":30,"duration":150,"objects":[{"id":"title","name":"标题","component":"Title","pivot":[540,480],"size":[960,160],"scalable":true,"content":{"text":"晨光","color":"#FFDB85"}}]}]}
+```
 
-## 交付验收
+仅在需要时查对应协议。旧版没有 Stage 或要自建渲染入口时查 layers，父子变换查 transform，离散事件查 timing，可替换素材查 content。工具可用 `video_guide` 按 document 读取，ZIP 见 `references/`，源码见发行根目录的对应协议文件。自建入口保留 layerVersion 1，预览与导出共用 layerFrame，导出只读保存值。音轨按 row.alpha 调音量并同步裁剪。
 
-- `npm run check` 必须调用 `remotion-studio-agent check --layers`，`npm run render` 须可运行。所有合成检查通过后，逐镜头对照对象清单，抽检实际生成的渲染与命中区域。检查未完成或资源缺失时，明确报告缺口。
-- 在应用中打开工程，实测画布和图层双向选择、折叠、搜索、单层隐藏、Solo、锁定、多选、编组、双击进入预合成、排序、复制粘贴、独立副本与组件默认、删除。拖动时间条和入出点，添加两个关键帧并改插值，验证父组和子层时间。保存后重开并导出对照帧，确认隐藏影响成片、Solo 不影响成片，副本与原件独立。用工程副本测试，不覆盖用户草稿。
-- 在另一个目录仅凭交付文件执行 `npm ci`、`npm run check` 和 `npm run studio`；不能引用任一已有视频项目。
-- 在画布实际移动背景和场景结构，分别验证另一层不变。实际移动、缩放组和子项，验证同类对象隔离、跟随几何及重叠时命中。仅能选中、源码分文件或时间轴有名字都不算操作通过。
-- 选中对象后实际改文案、颜色和登记的替换素材。生成一次包含多个属性的 AI 提议，验证预览切换、接受后一次撤销、再保存重开及导出。
-- 调整时间事件，核对定位、循环和约定联动；有音轨时检查音画同步。实测 `Ctrl+Z` / `⌘Z` 撤销、重做、保存重开及 CLI 抽帧，文字输入保留其撤销历史。注明未实现或未实测项。
+## 验收与交付
 
-
-### 0.3 层级约定
-
-`layerFrame().rows` 已排为从背景到前景的绘制顺序，按该顺序绘制与生成命中目标。图层树和 `video_layers` 按同级前景在上展示。允许改变父组，以当前 parentId 求值，勿按原始父级硬编码。验收跨组、右键置顶、移出组和多选排序，保存重开并抽帧检查遮挡。编辑器和 MCP 不需要 Pi，勿把 Pi 加入生成工程的依赖。
+复用已安装依赖。新工程需要时用 `npm ci --ignore-scripts`。运行 `npm run check`（含 `check --layers`），抽查代表帧、转场和用户指定的编辑点。按要求用 `npm run render` 交付成片和工程，复用已完成的渲染。只要预览或工程就按需导出。仅在修改编辑运行时或用户要求全面验收时，扩展到交互、保存重开和导出对照。明确未验证项、缺失素材和交付路径，不交付凭据或会话记录。

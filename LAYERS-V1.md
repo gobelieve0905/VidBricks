@@ -1,6 +1,10 @@
 # 图层接口 v1
 
-发行包 0.2.0 起，所有新合成用同一数据模型驱动 Studio 和导出。可运行的最小实现见 `starter/src/index.jsx` 和 `starter/remotion-agent-project.json`。
+发行包 0.2.0 起，所有新合成用同一数据模型驱动 Studio 和导出。可运行样板的画面在 `starter/src/art.jsx`，图层定义在 `starter/remotion-agent-project.json`，共用运行时在 `starter/src/Stage.jsx`。
+
+## 复用 Stage
+
+设置 `layerEntry: "src/Stage.jsx"`，用 `export default {Title, Hero}` 导出与 component 同名的 React 组件。组件在以 pivot 为中心的 size 框内绘制，省略 size 默认画幅宽高。纯组织组不用 size 和绘制组件。视觉元素直接使用 `text/color/asset`、源帧 `time`、已合并的 `props` 及 `width/height`。还可读取 `scene/row/nodes/values`。用 `export const options = {pivot:(row,time)=>…}` 设置动态中心，返回 undefined 时沿用原坐标。事件目标可设置 eventId，动画通过 eventFrame 读取。音轨组件自行处理音量和裁剪。自建入口时遵循下文协议。
 
 ## 工程
 
