@@ -1,4 +1,4 @@
-import {layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,duplicateLayers,groupLayers,interpolateCurve} from './layers.mjs';
+import {arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,duplicateLayers,groupLayers,interpolateCurve} from './layers.mjs';
 import {transformTarget} from './transform.mjs';
 import {setContentValue,contentValue} from './content.mjs';
 
@@ -15,6 +15,8 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     *{box-sizing:border-box} [hidden]{display:none!important} section{background:#171b20;border-top:1px solid #3c4652;display:flex;flex-direction:column;height:100%;box-shadow:0 -4px 16px #0003}
     nav,header,footer,.row,.info{display:flex;align-items:center;gap:4px;white-space:nowrap} nav,header,footer{padding:4px 8px;overflow:auto;flex:none;scrollbar-width:thin} nav{background:#20262d;padding-right:108px}
     button,select,input{background:#252c34;border:1px solid var(--line);color:inherit;padding:3px 6px;border-radius:4px;font:inherit;min-height:23px}button{cursor:pointer}button:hover,button.on{background:#294769;color:#badeff;border-color:#4977a8}input{width:118px}input[type=number]{width:62px}input[type=color]{width:40px;padding:0}button:disabled{opacity:.5}strong{color:#90c4ff}small{color:#a4b2c2}.error{color:#ffae84}
+    .layerMenu{position:fixed;z-index:3;background:#202831;border:1px solid #526779;box-shadow:0 4px 15px #0008;border-radius:7px;display:grid;min-width:116px;padding:5px}.layerMenu button{text-align:left;border:none}
+    [data-place=above]{box-shadow:inset 0 2px #79c6ff}[data-place=below]{box-shadow:inset 0 -2px #79c6ff}[data-place=inside]{background:#245f89;outline:1px solid #79c6ff;outline-offset:-1px}
     main{display:flex;flex:1;min-height:0}.tree{flex:1;overflow:auto;min-width:0;position:relative;scrollbar-width:thin}.row{gap:0;height:26px;border-bottom:1px solid #292f37}.row:hover{background:#222b35}.row.selected{background:#244262}.row.dim .name{opacity:.5}.row button{border:none;background:transparent;padding:0 4px;min-width:20px}.row button:hover{background:#455366}.info{width:var(--label);flex:none;overflow:hidden;gap:0;border-right:1px solid #444e59}.name{flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left}.track{position:relative;flex:1;height:100%;cursor:crosshair;background:repeating-linear-gradient(90deg,#8392a21c 0 1px,transparent 1px 10%)}.track:after{content:'';position:absolute;left:var(--play);height:100%;width:1px;background:#ff9975;opacity:var(--play-opacity,1);pointer-events:none}.bar{position:absolute;top:4px;height:17px;min-width:2px;background:#3978ae;border-radius:3px;cursor:grab;touch-action:none}.bar.group{background:#565884}.bar.audio{background:#287963}.selected .bar{outline:1px solid #abdcff}.bar i{position:absolute;width:6px;height:100%;cursor:ew-resize;background:#ffffff26}.bar i:last-child{right:0}.tick{position:absolute;top:5px;color:#ffd779;pointer-events:none}.ruler{position:sticky;top:0;background:#1c2229;z-index:1}.ruler .track{display:flex;align-items:center;justify-content:space-between;color:#9daebf}
     aside{width:clamp(230px,22vw,340px);border-left:1px solid var(--line);padding:8px;overflow:auto;background:#1c2229}aside div{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:6px}aside label{display:inline-flex;gap:4px;align-items:center}aside .long{width:100%}aside canvas{background:#131820;border-radius:4px}footer{border-top:1px solid var(--line);padding-right:120px}.handle{height:4px;cursor:ns-resize;background:#364251;flex:none}.handle:hover{background:#709ac1}.open{position:fixed;right:119px;bottom:15px;padding:7px 12px;border-radius:16px} @media(max-width:760px){:host{--label:186px}aside{width:196px}}
   `));
@@ -100,10 +102,27 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     }
     return next;
   }
-  function sort(id,target){
-    const a=graph.nodes.get(id);if(!a||a.parentId!==target.parentId||a.disabled||target.disabled)throw Error('可在同一父组中调整顺序');
-    const list=graph.children.get(a.parentId).slice(),i=list.indexOf(a),j=list.indexOf(target);list.splice(i,1);list.splice(j,0,a);
-    update(Object.fromEntries(list.map((n,order)=>[n.id,{order}])));
+  const orderActions=[['上移','up'],['下移','down'],['置顶','front'],['置底','back'],['移出组','out']];
+  function arrange(action,target,selection=ids){
+    const next=arrangeLayers(scene,values,selection,action,target);
+    if(next===values)return;
+    const moved=layerGraph(scene,next).roots(selection);
+    revealCreated({values:next,ids:moved.map(n=>n.id)});
+  }
+  const menu=el('div',null,'layerMenu');menu.hidden=true;root.append(menu);
+  window.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(menu))menu.hidden=true},true);
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){menu.hidden=true;e.stopImmediatePropagation()}},true);
+  function context(e,n){
+    e.preventDefault();e.stopPropagation();if(!ids.includes(n.id))select(n.id);
+    const entries=[...orderActions.map(([name,action])=>[name,()=>arrange(action)]),['编组',group],['复制',copy],['粘贴',fromClip],['删除',remove]];
+    menu.replaceChildren(...entries.map(([name,fn])=>button(name,()=>{menu.hidden=true;fn()})));
+    menu.hidden=false;
+    menu.style.left=Math.max(0,Math.min(innerWidth-menu.offsetWidth,e.clientX))+'px';
+    menu.style.top=Math.max(0,Math.min(innerHeight-menu.offsetHeight,e.clientY))+'px';
+  }
+  function placement(e,n){
+    const box=e.currentTarget.getBoundingClientRect(),y=(e.clientY-box.top)/box.height;
+    return n.group&&y>.25&&y<.75?'inside':y<.5?'above':'below';
   }
   function timeDrag(e,n,bar){
     if(n.disabled||e.button!==0)return;
@@ -161,7 +180,14 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
       },'name',`${n.name} · ${n.component} · ${n.id}`);
       title.onmousedown=e=>{if(e.detail>1)e.preventDefault()};
       title.draggable=true;title.ondragstart=e=>e.dataTransfer.setData('application/x-layer',n.id);
-      label.ondragover=e=>e.preventDefault();label.ondrop=e=>{e.preventDefault();safe(()=>sort(e.dataTransfer.getData('application/x-layer'),n))};
+      item.oncontextmenu=e=>context(e,n);
+      label.ondragover=e=>{if(!e.dataTransfer.types.includes('application/x-layer'))return;e.preventDefault();label.dataset.place=placement(e,n)};
+      label.ondragleave=e=>{if(!label.contains(e.relatedTarget))delete label.dataset.place};
+      label.ondrop=e=>{
+        e.preventDefault();delete label.dataset.place;
+        const id=e.dataTransfer.getData('application/x-layer');if(!id||id===n.id)return;
+        const where=placement(e,n);safe(()=>arrange(where,n.id,ids.includes(id)?ids:[id]));
+      };
       label.append(toggle,title);
       const line=el('div',null,'track');line.onclick=point;
       if(n.cutIn<n.cutOut){
@@ -172,9 +198,9 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
       }
       for(const k of n.keys??[]){const f=k.f+n.offset;if(f<start||f>=end)continue;const dot=el('span','◆','tick');dot.style.left=pct(f);line.append(dot)}
       item.append(label,line);frag.append(item);
-      if(opened||mode==='audio')for(const c of graph.children.get(n.id)??[])row(c,depth+1);
+      if(opened||mode==='audio')for(const c of [...(graph.children.get(n.id)??[])].reverse())row(c,depth+1);
     }
-    for(const n of graph.children.get(base?.id)??[])row(n,0);
+    for(const n of [...(graph.children.get(base?.id)??[])].reverse())row(n,0);
     tree.replaceChildren(frag);tree.scrollTop=top;
     if(focusRow){tree.querySelector(`[data-id="${focusRow}"]`)?.scrollIntoView({block:'nearest'});focusRow=null}
   }
@@ -200,6 +226,7 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     add(el('strong',ids.length>1?`已选 ${ids.length} 层`:n.component),button('定位',()=>seek(n.cutIn)),...(n.group?[button('进入',()=>enter(n))]:[]));
     if(n.disabled){add(el('small','已锁定，请先解锁父组或当前层'));return}
     const patchOne=v=>patch([n],v),p=sampleLayer(n,values,frame),edit=layerData(scene,values);
+    add(...orderActions.map(([name,action])=>button(name,()=>arrange(action))));
     add(field('名称',n.name,v=>patchOne({name:v}),'text'));
     add(field('入',n.start,v=>patchOne({in:v-n.offset})),field('出',n.end,v=>patchOne({out:v-n.offset})),field('移时',n.shift??0,v=>patchOne({shift:v})));
     const labels=n.audio?{opacity:'音量 %'}:{x:'X',y:'Y',scale:'缩放 %',opacity:'透明 %'};
@@ -252,7 +279,7 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     }else Object.assign(host.style,{position:'fixed',top:'auto',height:mode==='native'?'0':`${height()}px`});
   }
   function draw(){
-    if(!graph)return;show.hidden=mode!=='native';dock.hidden=!show.hidden;layout();
+    menu.hidden=true;if(!graph)return;show.hidden=mode!=='native';dock.hidden=!show.hidden;layout();
     if(dock.hidden)return;
     nav.replaceChildren(button('图层与时间轴',()=>{mode='layers';draw()},mode==='layers'?'on':''),button('音频',()=>{mode='audio';scope=undefined;draw()},mode==='audio'?'on':''),button('Remotion 原生',()=>{mode='native';draw()}),button('↶ 撤销',undo),button('↷ 重做',redo),button('保存',save,'on'),button('放弃草稿',reload),button('编组',group),button('复制',copy),button('粘贴',fromClip),button('创建副本',()=>paste()),button('隐藏',()=>patch(graph.roots(ids),{hidden:!primary()?.hidden})),button('锁定',()=>patch(graph.roots(ids),{locked:!primary()?.locked})),button('取消隔离',()=>{solo=[];isolate();draw()}));
     const search=el('input');search.type='search';search.placeholder='查找图层或组件';search.value=filter;search.oninput=()=>{filter=search.value;renderTree()};

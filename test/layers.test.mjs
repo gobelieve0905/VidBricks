@@ -98,3 +98,21 @@ test('new projects require the shared runtime and strict layer checks',t=>{
  const manifest=JSON.parse(fs.readFileSync(path.join(dir,'remotion-agent-project.json')));delete manifest.compositions[0].layerVersion;
  fs.writeFileSync(path.join(dir,'remotion-agent-project.json'),JSON.stringify(manifest));assert.throws(()=>checkPositionProject(dir,{requireLayers:true}),/图层接口/);
 });
+
+import {arrangeLayers} from '../src/layers.mjs';
+test('stack order is stable across multi-selection, nesting, ungroup and saved graph',()=>{
+ const order=(v,parent)=>layerGraph(scene,JSON.parse(JSON.stringify(v))).children.get(parent).map(n=>n.id);
+ let v=arrangeLayers(scene,empty(),['fx','other'],'front');
+ assert.deepEqual(order(v),['group','audio','other','fx']);
+ v=arrangeLayers(scene,v,['other','fx'],'down');
+ assert.deepEqual(order(v),['group','other','fx','audio']);
+ v=arrangeLayers(scene,v,['other'],'below','ball');
+ assert.deepEqual(order(v,'group'),['other','ball']);
+ v=arrangeLayers(scene,v,['other'],'up');
+ assert.deepEqual(order(v,'group'),['ball','other']);
+ v=arrangeLayers(scene,v,['other'],'out');
+ assert.deepEqual(order(v),['group','other','fx','audio']);
+ assert.throws(()=>arrangeLayers(scene,v,['group'],'above','ball'));
+ assert.throws(()=>arrangeLayers(scene,editLayers(scene,v,{group:{locked:true}}),['fx'],'inside','group'));
+ assert.equal(layerGraph(scene,v).nodes.get('ball').parentId,'group');
+});

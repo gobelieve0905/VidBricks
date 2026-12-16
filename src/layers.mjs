@@ -224,3 +224,49 @@ export function duplicateLayers(scene,values,ids,{full=false,detached=false,sour
   if(!Object.keys(next.content).length)delete next.content;
   return {values:editLayers(scene,next,changes,components),ids:root.map(n=>mapping.get(n.id))};
 }
+
+// Store back-to-front paint indices. Only the tree reverses this order.
+export function arrangeLayers(scene, values, ids, action, targetId) {
+  const graph = layerGraph(scene, values);
+  const roots = graph.roots(ids);
+  const moving = new Set(roots.map(n => n.id));
+  const parent = roots[0]?.parentId;
+  check(roots.length && ids.every(id => graph.nodes.has(id)) &&
+    roots.every(n => !n.disabled && !n.removed && n.parentId === parent), '请选择同级未锁定的图层');
+  const target = graph.nodes.get(targetId);
+  let dest = parent;
+  if (['above','below','inside'].includes(action)) {
+    check(target && !target.removed && !target.disabled, '目标图层不可用');
+    check(![target,...graph.ancestors(target)].some(n => moving.has(n.id)), '不能放入自身或子层');
+    if (action === 'inside') check(target.group, '目标必须是组');
+    dest = action === 'inside' ? target.id : target.parentId;
+  } else if (action === 'out') {
+    check(parent, '已经位于根级');
+    dest = graph.nodes.get(parent).parentId;
+  } else check(['front','back','up','down'].includes(action), '未知层级操作');
+  const siblings = graph.children.get(dest) ?? [];
+  const list = siblings.filter(n => !moving.has(n.id) && !n.removed);
+  if (action === 'up' || action === 'down') {
+    const order = siblings.filter(n => !n.removed);
+    if (action === 'down') order.reverse();
+    for (let i=order.length-2; i>=0; i--) {
+      if (moving.has(order[i].id) && !moving.has(order[i+1].id)) [order[i],order[i+1]]=[order[i+1],order[i]];
+    }
+    if (action === 'down') order.reverse();
+    list.splice(0,list.length,...order);
+  } else {
+    let i = action === 'back' ? 0 : list.length;
+    if (action === 'above' || action === 'below') i = list.indexOf(target) + Number(action === 'above');
+    if (action === 'out') i = list.indexOf(graph.nodes.get(parent))+1;
+    list.splice(i,0,...roots);
+  }
+  const changes = {};
+  list.forEach((n,order) => {
+    if (n.order !== order) changes[n.id]={order};
+    if (moving.has(n.id) && parent !== dest) changes[n.id]={...changes[n.id],parentId:dest??null};
+  });
+  if (!Object.keys(changes).length) return values;
+  const next=editLayers(scene,values,changes);
+  layerGraph(scene,next);
+  return next;
+}
