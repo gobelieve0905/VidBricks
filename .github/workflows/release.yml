@@ -36,9 +36,8 @@ jobs:
         run: |
           ./windows/build.ps1
           $target = Join-Path $env:RUNNER_TEMP '解压 测试'
-          New-Item -ItemType Directory $target | Out-Null
-          tar -xf (Get-Item releases/Studio-*-win-x64.zip).FullName -C $target
-          if ($LASTEXITCODE) { throw '解压失败' }
+          $zip = (Get-Item releases/Studio-*-win-x64.zip).FullName
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $target)
           node macos/smoke.mjs $target
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/')
