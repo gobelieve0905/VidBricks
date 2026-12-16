@@ -1,6 +1,12 @@
 # 在 ChatGPT 和 Studio 内使用
 
-## Studio 内置 AI
+## 外部 AI 与可选 Pi 可以同时使用
+
+桌面端可复制 MCP stdio 配置到支持本地工具的 Claude Desktop、Claude Code、Cursor、Codex 等客户端。配置中的工程目录由你选择。仅有 ChatGPT 官方客户端时，若不支持直接本机接入且要求无额外中转，请用工程文件或修改提议手动交换，不启用远程 MCP。Pi 的 Codex 授权不等同于官方 ChatGPT App 会话。Studio 不读取其他应用的登录状态。
+
+外部工具可用 `video_layers` 获取前景优先列表，`video_edit_layers` 按 revision 暂存修改，再用 `video_proposal`、`video_apply`、`video_undo`。CLI 在工程根目录运行 `studio-agent layers list`，或把 JSON 传给 `studio-agent layers -` 的标准输入，例如 `{"revision":"上一步返回值","action":"inside","ids":["cards:a:disc"],"target":"cards:b"}`。不带 `--apply` 仅预览，写盘后重新读取 revision。也可以提供 `operations` 数组，如 `[{"op":"move","id":"scene:title","value":[20,0]}]`。操作基于已保存数据，切勿把未保存的浏览器画面当成磁盘状态。`studio-agent preview frame.png --frame=20` 和 `studio-agent render video.mp4` 仅在本机运行可信工程。
+
+## Studio 可选 Pi 插件
 
 本发行包通过 Pi 的模型接口支持 OpenAI API 模型，以及 Pi 提供的 ChatGPT / Codex 账号登录。运行：
 

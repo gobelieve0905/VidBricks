@@ -21,3 +21,8 @@ const {rows,nodes} = layerFrame(graph,values,frame,editing ? solo : []);
 Studio 全画幅根元素带 `positionPreview({width,height,version:2})` 和 timingPreview，并声明 `data-layer-frame={frame}` 与 `data-layer-ranges={JSON.stringify(objects.filter(o=>o.from!==undefined||o.to!==undefined).map(o=>[o.id,o.from??null,o.to??null]))}`。时间轴从这些标记读取当前播放帧和合成范围，不读取 Studio 中其他时间轴。命中范围应贴合实际图形；Canvas 组用独立 `transformTarget` 代理提供可选边界。所有 visible 且未 disabled 的视觉实例有 transformTarget(row,row.tr) 和 data-studio-agent-target，值为 JSON.stringify({id:row.id,name:row.name,component:row.component,source:'项目内文件'})。透明命中层与画面同序同坐标，避免父组遮住子项。时间轴可选非当前帧实例，Solo 仅预览。精修文件 layers 按合成 ID 保存 edits、components，包含父级、来源、隐藏、锁定、移时、裁剪、关键帧和复制关系。请通过 SDK 修改，勿重建文件覆盖用户精修。
 
 执行 `remotion-studio-agent check --layers`。它检查脚本、图层结构、引用、运行时接入标记和复制求值。仍需实际抽帧、导入、点选、保存重开验证可视行为。
+
+
+### 0.3 层级约定
+
+`layerFrame().rows` 已排为从背景到前景的绘制顺序，按该顺序绘制与生成命中目标。图层树和 `video_layers` 按同级前景在上展示。允许改变父组，以当前 parentId 求值，勿按原始父级硬编码。验收跨组、右键置顶、移出组和多选排序，保存重开并抽帧检查遮挡。编辑器和 MCP 不需要 Pi，勿把 Pi 加入生成工程的依赖。

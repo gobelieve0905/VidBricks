@@ -1,12 +1,17 @@
 # Remotion Studio Agent
 
-输入视频需求即可生成 Remotion 工程。在 Studio 中可以选中图层、精修画面和时间、保存后导出 MP4。发行包含 Studio 插件、生成命令、制作 Skill、接口文档和起步样板。Pi 1.10.0 随 npm 依赖安装。
+桌面端直接拖入工程文件夹、package.json 或 remotion-agent-project.json。新建标准样板使用随包的 Remotion 4.0.549，无需本机安装 Node 或从 npm 下载。已有工程使用其声明的依赖；缺少依赖时需用户确认安装。首次渲染如无浏览器需下载渲染器或指定 --browser-executable。图层树最上方是前景，拖至行边缘调整顺序、组的中央成为子层；右键可置顶、置底、移出组。跨组保留局部参数并继承新父组的变换和时间范围。
+
+通过「插件与工具」检测系统 Pi、管理可选插件、打开 Pi 终端或复制外部 MCP 配置。配置顺序：明确指定的 Pi → 兼容系统 Pi → 已启用插件。未检测到 Pi 不会安装它。账号由用户在 Pi 终端使用 /login、/model、/logout 管理。配置列表不代表模型在线或有额度。外部工具无需 Pi，详见 [接入说明](CHATGPT.md)。以下 npm 说明面向命令行用户，仅 AI 生成需要 Pi。
+
+
+输入视频需求即可生成 Remotion 工程。在 Studio 中可以选中图层、精修画面和时间、保存后导出 MP4。发行包含 Studio 插件、生成命令、制作 Skill、接口文档和起步样板。Pi 是可选插件。编辑器、图层、MCP 和渲染可独立使用。
 
 ## 桌面版与中文界面
 
 Mac（Apple 芯片）用户解压桌面版后，双击「Remotion Studio Agent」，点「打开工程」选择含 `package.json` 的文件夹，或点「新建工程」。确认工程来源可信后，应用会在系统默认浏览器中启动 Studio。首次安装依赖可能需要联网。桌面版使用本机临时签名，尚未经过 Apple 公证。
 
-0.2.0 起，接入 [图层接口 v1](LAYERS-V1.md) 的工程默认使用「图层与时间轴」：点画布定位实例，按名称搜索，双击组进入预合成。隐藏影响导出，Solo 仅影响当前预览；锁定不影响渲染。支持同一合成内复制/粘贴、独立副本、编组、排序、移动、裁剪和关键帧。曲线支持保持、线性、缓入缓出和自定义贝塞尔。选「Remotion 原生」返回原生时间轴。编辑区内 `⌘/Ctrl+C/V/D/G/Z/S` 对应复制、粘贴、副本、编组、撤销、保存。程序化动画关联与开放属性由工程声明。
+0.3.0 起，接入 [图层接口 v1](LAYERS-V1.md) 的工程默认使用「图层与时间轴」：点画布定位实例，按名称搜索，双击组进入预合成。隐藏影响导出，Solo 仅影响当前预览；锁定不影响渲染。支持同一合成内复制/粘贴、独立副本、编组、排序、移动、裁剪和关键帧。曲线支持保持、线性、缓入缓出和自定义贝塞尔。选「Remotion 原生」返回原生时间轴。编辑区内 `⌘/Ctrl+C/V/D/G/Z/S` 对应复制、粘贴、副本、编组、撤销、保存。程序化动画关联与开放属性由工程声明。
 
 0.1.15 起，从 Agent 启动的 Studio 默认显示简体中文。已适配 Remotion 4.0.549 的主菜单、侧栏、播放和时间轴操作、设置与渲染窗口。翻译在 Studio 打包时仅应用于 `@remotion/studio` 的界面文字，不改写原工程、视频内容、文件名、属性键或导出结果。技术标识、外部错误和其他版本新增文案可能仍显示英文。旧版已启动的页面不会自动更新；保存草稿、退出旧应用，使用新版重新打开工程即可。
 
@@ -15,7 +20,7 @@ Mac（Apple 芯片）用户解压桌面版后，双击「Remotion Studio Agent�
 需要 Node.js 22.19 或更高版本、npm 和一个可用的 Pi 模型账号或 API Key。首次安装依赖需要 npm 仓库可访问。运行 `setup` 后，按供应商要求登录，并用 `/model` 选择模型。已有 Pi 配置可直接使用，CC Switch 也是可选的配置入口。
 
 ```sh
-npm install -g /path/to/remotion-studio-agent-0.2.0.tgz
+npm install -g /path/to/remotion-studio-agent-0.3.0.tgz
 remotion-studio-agent setup
 remotion-studio-agent generate ./my-video --prompt "做一条 5 秒的咖啡店开业动态海报，背景、吧台、咖啡杯和文字分层。"
 cd my-video
@@ -34,7 +39,7 @@ npm run render
 
 - `remotion-studio-agent setup` 可在 Pi 中加载随包的[制作 Skill](skills/remotion-studio-refinement/SKILL.md)。如要在已独立安装的 Pi 会话中使用，可通过 `pi install` 指向全局 npm 安装目录中的 `remotion-studio-agent` 包。用 `npm root -g` 查该目录。随后可用 `/skill:remotion-studio-refinement` 显式加载。
 - `remotion-studio-agent init ./my-video` 可从起步样板新建工程，之后执行 `npm install`。生成命令与样板都会将插件发行包随项目放入 `vendor/`。
-- 已有 Remotion 工程可执行 `npm install -D /path/to/remotion-studio-agent-0.2.0.tgz`，再使用 `npx remotion-studio-agent studio src/index.ts`（替换为实际入口）。已有的 `--public-dir`、`--props` 和 `--config` 等参数可继续传入。`--pi /path/to/pi` 或 `REMOTION_AGENT_PI` 可指定已有 Pi。使用 `--no-open` 时，请打开终端打印的完整 `Remotion Agent Studio` 链接完成绑定。
+- 已有 Remotion 工程可执行 `npm install -D /path/to/remotion-studio-agent-0.3.0.tgz`，再使用 `npx remotion-studio-agent studio src/index.ts`（替换为实际入口）。已有的 `--public-dir`、`--props` 和 `--config` 等参数可继续传入。`--pi /path/to/pi` 或 `REMOTION_AGENT_PI` 可指定已有 Pi。使用 `--no-open` 时，请打开终端打印的完整 `Remotion Agent Studio` 链接完成绑定。
 - 项目特有的时间规则可通过时间接口 v1 声明。旧项目的保存数据仍能由通用接口读取。
 
 ## ChatGPT 接入
@@ -79,3 +84,5 @@ Studio 内置 AI 可使用 Pi 已授权的 OpenAI 或 Codex 模型。另附 `rem
 npm test   # 用本机 Pi 和临时本地模型服务验证，不使用个人供应商
 npm pack
 ```
+
+Windows x64：在 Windows 上使用 Node 22.19+、npm 和 PowerShell 运行 `windows/build.ps1`，解压生成的 ZIP 后打开 `Studio.cmd`。PowerShell 脚本需符合本机执行策略。使用 `studio-agent.cmd` 调用 CLI。发布前在 Windows 复测中文路径、拖入、终端、安装和导出。

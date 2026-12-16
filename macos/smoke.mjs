@@ -10,7 +10,7 @@ const r=path.resolve(process.argv[2],'Contents/Resources');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-library-'));
 const root=path.join(temp,'测试 工程');
 const server=net.createServer().listen(0,'127.0.0.1');await once(server,'listening');
-const env={HOME:temp,npm_config_cache:path.join(temp,'empty-cache'),PATH:'/usr/bin:/bin',REMOTION_AGENT_HOME:path.join(temp,'state'),REMOTION_AGENT_PORT:String(server.address().port),npm_config_offline:'true'};
+const env={HOME:temp,REMOTION_AGENT_SYSTEM_PI:'off',npm_config_cache:path.join(temp,'empty-cache'),PATH:'/usr/bin:/bin',REMOTION_AGENT_HOME:path.join(temp,'state'),REMOTION_AGENT_PORT:String(server.address().port),npm_config_offline:'true'};
 await new Promise(done=>server.close(done));
 const node=path.join(r,'runtime/node');
 const inspect=folder=>JSON.parse(execFileSync(node,['workspace.mjs','inspect',folder],{cwd:r,env,encoding:'utf8'}));
@@ -29,6 +29,9 @@ async function open(mode){
    const token=new URLSearchParams(u.hash.slice(1)).get('remotion-agent');
    const binding=await fetch('http://127.0.0.1:'+env.REMOTION_AGENT_PORT+'/refine/read',{method:'POST',body:'{}',headers:{'content-type':'application/json',origin:u.origin,authorization:'Bearer '+token}});
    assert.equal(binding.status,200);const catalog=(await binding.json()).catalog[0];assert.equal(catalog.layerVersion,1);assert.equal(catalog.objects.length,10);
+   const responseModels=await fetch('http://127.0.0.1:'+env.REMOTION_AGENT_PORT+'/models',{method:'POST',body:'{}',headers:{'content-type':'application/json',origin:u.origin,authorization:'Bearer '+token}});
+   assert.equal(responseModels.status,200);assert.deepEqual((await responseModels.json()).models,[]);
+   assert(!fs.existsSync(path.join(root,'node_modules/@earendil-works/pi-coding-agent')));
    ready=true;break;
   }
  }finally{child.stdin.end();await closed;clearTimeout(timer);}

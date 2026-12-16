@@ -13,7 +13,7 @@ const windows = process.platform==='win32';
 export function discoverPi(explicit=process.env.REMOTION_AGENT_PI) {
   const paths = (process.env.PATH||'').split(path.delimiter).filter(d=>path.isAbsolute(d)&&!d.includes('node_modules'));
   if(windows && process.env.APPDATA) paths.push(path.join(process.env.APPDATA,'npm'));
-  if(!windows) paths.push('/usr/local/bin','/opt/homebrew/bin',path.join(os.homedir(),'.local/bin'));
+  if(!windows && process.env.REMOTION_AGENT_SYSTEM_PI!=='off') paths.push('/usr/local/bin','/opt/homebrew/bin',path.join(os.homedir(),'.local/bin'));
   const installed=exists(cli(plugin));
   const candidates=[];
   if(explicit && explicit!=='pi')candidates.push([explicit,'指定 Pi']);

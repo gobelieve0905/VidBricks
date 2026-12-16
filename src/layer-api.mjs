@@ -1,0 +1,45 @@
+import {arrangeLayers,layerGraph,layerFrame,groupLayers,editLayers} from './layers.mjs';
+import {applyRefineOperations} from './refine-operations.mjs';
+import {validateRefinement,saveRefinement} from './refine-store.mjs';
+import {readWorkspace} from './project-workspace.mjs';
+import {hash} from './files.mjs';
+
+const file='remotion-agent-refine.json';
+export function layerRequest(root,request={},workspace){
+  const read=name=>workspace?workspace.read(name):readWorkspace(root,name);
+  const before=read(file),manifest=read('remotion-agent-project.json');
+  const spec=JSON.parse(manifest),scene=spec?.compositions?.find(c=>!request.composition||request.composition===c.id);
+  if(!before||scene?.layerVersion!==1)throw Error('请选择已接入图层的合成');
+  const revision=hash(manifest+'\n'+before);
+  const frame=request.frame??0;
+  if(!Number.isSafeInteger(frame)||frame<0||frame>=(scene.duration??scene.timing?.duration))throw Error('合成帧越界');
+  let values=validateRefinement(JSON.parse(before));
+  const {ids=[],action,target,operations}=request;
+  if(action||operations){
+    if(request.revision!==revision)throw Error('工程已变化，请先重新读取图层');
+    if(action&&operations)throw Error('每次仅可提交一类操作');
+    if(operations)values=applyRefineOperations(values,operations,{scene,objects:layerGraph(scene,values).all,events:scene.timing?.events??[],frame,positionVersion:spec.positionVersion}).values;
+    else {
+      if(!Array.isArray(ids)||!ids.length||!ids.every(id=>typeof id==='string'))throw Error('缺少图层 ID');
+      const graph=layerGraph(scene,values);
+      if(ids.some(id=>!graph.nodes.has(id)||graph.nodes.get(id).disabled||graph.nodes.get(id).removed))throw Error('图层不存在或已锁定');
+      if(action==='group')values=groupLayers(scene,values,ids).values;
+      else if(action==='delete')values=editLayers(scene,values,Object.fromEntries(graph.roots(ids).map(n=>[n.id,{deleted:true}])));
+      else values=arrangeLayers(scene,values,ids,action,target);
+    }
+    values=validateRefinement(values);layerGraph(scene,values);
+    const text=JSON.stringify(values,null,2)+'\n';
+    if(Buffer.byteLength(text)>4_000_000)throw Error('精修数据过大');
+    if(workspace)return workspace.stage(file,text);
+    if(request.apply===true)return saveRefinement(root,{revision:hash(before),values});
+  }
+  const graph=layerGraph(scene,values),{nodes}=layerFrame(graph,values,frame);
+  const rows=[];
+  function visit(parent){for(const n of [...(graph.children.get(parent)??[])].reverse()){
+    if(n.removed)continue;
+    const {id,name,component,group,parentId,source,disabled,hidden,cutIn,cutOut,visible,tr,props,keys}=nodes.get(n.id);
+    rows.push({id,name,component,group,parentId,source,disabled,hidden,cutIn,cutOut,visible,pivot:tr.pivot,props,keys});visit(id);
+  }}
+  visit(undefined);
+  return {revision,composition:scene.id,frame,preview:!!(action||operations),rows};
+}

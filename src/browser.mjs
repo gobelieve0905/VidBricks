@@ -232,6 +232,7 @@ export function mount(endpoint) {
       if (id) sessionStorage.setItem(activeSessionKey, id);
       else sessionStorage.removeItem(activeSessionKey);
       model.value = '';
+      updateAI();
       screen = 'chat';
       expanded = undefined;
       repaint(true);

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {layerRequest} from './layer-api.mjs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -19,6 +20,9 @@ const writable = {readOnlyHint:false,destructiveHint:true,idempotentHint:false,o
 export function makeMcpServer(root, workspace = createWorkspace(root)) {
   const server = new McpServer({name:'remotion-studio-agent',version:metadata.version},{instructions:
     'Create and refine editable Remotion video projects in the user-selected directory. Read video_guide before authoring. There is no video duration or genre restriction. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or render process is exposed by these tools.'});
+  const scope={composition:z.string().optional(),frame:z.number().int().optional()};
+  server.registerTool('video_layers',{description:'Read staged layers in front-to-back tree order and their revision.',inputSchema:scope,annotations:readable},async args=>result(layerRequest(root,args,workspace)));
+  server.registerTool('video_edit_layers',{description:'Stage a layer change for review. Use revision from video_layers. Use video_proposal before video_apply.',inputSchema:{...scope,revision:z.string(),ids:z.array(z.string()).optional(),target:z.string().optional(),action:z.enum(['up','down','front','back','above','below','inside','out','group','delete']).optional(),operations:z.array(z.object({id:z.string(),op:z.string(),value:z.unknown()})).optional()},annotations:{...writable,destructiveHint:false}},async args=>result(layerRequest(root,args,workspace)));
   server.registerTool('video_guide',{description:'Read the bundled video production skill and versioned editing contracts. Use before creating video sources.',inputSchema:{document:z.enum(['skill','position','transform','timing','content','layers','readme']).default('skill')},annotations:readable},async({document})=>{
     const names={skill:'skills/remotion-studio-refinement/SKILL.md',position:'POSITION-V1.md',transform:'TRANSFORM-V2.md',timing:'TIMING-V1.md',layers:'LAYERS-V1.md',content:'CONTENT-V1.md',readme:'README.md'};
     return result(fs.readFileSync(path.join(packageRoot,names[document]),'utf8'));

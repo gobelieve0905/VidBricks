@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import {layerRequest} from './src/layer-api.mjs';
 import path from 'node:path';
 import net from 'node:net';
 import {spawn} from 'node:child_process';
@@ -269,7 +270,16 @@ async function generateProject(args) {
 
 const [command, ...args] = process.argv.slice(2);
 try {
-  if (command === 'studio') await studio(args);
+  if(command==='layers'){
+    const request=args[0]&&args[0]!=='list'?JSON.parse(args[0]==='-'?fs.readFileSync(0,'utf8'):args[0]):{};
+    console.log(JSON.stringify(layerRequest(process.cwd(),{...request,apply:args.includes('--apply')})));
+  }else if(command==='preview'||command==='render'){
+    const root=process.cwd(),spec=readJson(path.join(root,'remotion-agent-project.json'));
+    const manifest=createRequire(path.join(root,'package.json')).resolve('@remotion/cli/package.json');
+    const cli=path.resolve(path.dirname(manifest),readJson(manifest).bin.remotion);
+    const scene=take(args,'--composition')??spec.compositions[0].id;
+    await run(process.execPath,[cli,command==='preview'?'still':'render',spec.entry,scene,...args,...(spec.publicDir?['--public-dir='+spec.publicDir]:[])],root);
+  }else if (command === 'studio') await studio(args);
   else if (command === 'init') await initProject(args);
   else if (command === 'generate') await generateProject(args);
   else if (command === 'setup') {
