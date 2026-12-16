@@ -198,7 +198,10 @@ internal sealed partial class Library : Form
 
     void SizeRows()
     {
-        foreach(Control row in list.Controls) row.Width=list.ClientSize.Width;
+        // Reserve the scrollbar before WinForms computes the scrollable bounds.
+        int width=list.Width;
+        if(list.AutoScrollMinSize.Height>list.Height) width-=SystemInformation.VerticalScrollBarWidth;
+        foreach(Control row in list.Controls) row.Width=Math.Max(0,width);
         list.Invalidate(true);
     }
 
@@ -213,7 +216,8 @@ internal sealed partial class Library : Form
         int y=0;
         foreach(string dir in settings.recent) {
             bool live=sessions.ContainsKey(dir);
-            var card=new Panel { Bounds=Theme.Box(0,y,672,66), AccessibleName=dir };
+            var card=new Panel { Bounds=Theme.Box(0,y,672,66), AccessibleName=dir,
+                Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right };
             var name=Path.GetFileName(dir);
             card.Paint+=(s,e)=>{
                 Theme.Prepare(e.Graphics);
@@ -235,8 +239,8 @@ internal sealed partial class Library : Form
             y+=74;
         }
         list.AutoScrollMinSize=new Size(0,Theme.Px(y));
-        list.ResumeLayout(true);
         SizeRows();
+        list.ResumeLayout(true);
     }
 
     void Choose()
