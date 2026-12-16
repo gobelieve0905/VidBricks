@@ -25,7 +25,7 @@ Remotion Studio Agent 是一个跨平台桌面编辑器和视频工程工具链�
 
 ## 独立使用
 
-macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、保存和导出都无需 Pi、Codex、Claude 或模型账号。打开工程后点「精修」即可编辑。仅在需要 Pi 时点击「检测 Pi」或面板的 ↻。外部客户端配置仅在主动添加或导出时生成。
+macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、保存和导出都无需 Pi、Codex、Claude 或模型账号。打开工程后点「精修」即可编辑。「对话」和「AI 精修要求」可直接输入，发送或生成提议前再点面板的「检测 Pi」。Studio 不会代用户安装 Codex 插件或改写客户端配置。
 
 标准工程自带运行依赖。预览和导出需要兼容浏览器；首次渲染可能需要下载浏览器。Windows 若提示脚本被阻止，请核对下载校验和及系统策略；受管理设备请联系管理员。
 
@@ -64,7 +64,7 @@ macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、�
 1. 下载并安装对应平台的 Studio 包。
 2. 选择“打开工程”或“新建工程”。
 3. 在 Studio 中编辑时间轴和图层；保存后使用工程导出命令生成视频。
-4. 如果要接入 AI，在“插件与工具”中添加客户端插件或配置可选 Pi。
+4. 如果要接入 AI，可按下方说明在 Codex 安装插件，或在“插件与工具”中配置可选 Pi。
 
 ### 从需求生成视频工程
 
@@ -102,9 +102,14 @@ npx remotion-studio-agent studio src/index.ts
 
 图层协议要求合成声明 `layerVersion: 1`、实际 `layerEntry`、稳定图层 ID，并让预览和渲染读取相同的 `layerFrame` 结果。迁移约束和完整示例见[图层接口](LAYERS-V1.md)及[制作 Skill](skills/remotion-studio-refinement/SKILL.md)。
 
-## AI 客户端接入
+## Codex 插件
 
-在 Studio 的“插件与工具”中选择 ChatGPT/Codex 本地插件、导出 Claude Desktop 扩展，或复制应用级 MCP 配置。一次配置即可连接整个应用，不需要为每个工程配置，也不依赖 Pi。
+安装 Studio 桌面应用，并确保 Codex 可以运行 Node.js 22.19+ 的 `node`。插件自带编辑 Skill 和本地 MCP 配置，适用于所有已打开的工程，无需 Pi。以下两种安装方式任选一种。
+
+1. **GitHub 插件市场**。在 Codex 中添加市场来源 `gobelieve0905/remotion-studio-agent`，再安装 Remotion Studio Agent。Studio 的「复制 GitHub 市场地址」可复制仓库链接。
+2. **插件 ZIP**。从 [GitHub Releases](https://github.com/gobelieve0905/remotion-studio-agent/releases) 下载 `remotion-studio-agent-codex.zip`，或在「插件与工具」中导出。将 ZIP 解压到固定目录，保留隐藏文件，在 Codex 添加这个本地市场并安装插件。
+
+详见[两种方式的安装命令及验证方法](plugins/remotion-studio-agent/README.md)。如果只需 MCP，可在 Studio 复制 Codex MCP 配置，使用应用内置的 Node，无需另装插件。
 
 标准工作流：
 

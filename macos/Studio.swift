@@ -11,6 +11,7 @@ private struct Message: Decodable {
     var ready: String?
     var message: String?
     var directory: String?
+    var clipboard: String?
     var source: String?
     var version: String?
     var installed: Bool?
@@ -151,7 +152,11 @@ private final class Library: ObservableObject {
             guard let self else{return}
             guard let msg else{self.managing=false;self.manager=nil;return}
             self.clientStatus=msg.error ?? msg.message ?? "插件准备失败"
-            if let path=msg.directory,action != "register"{NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:path)])}
+            if let text=msg.clipboard {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text,forType:.string)
+            }
+            if let path=msg.directory{NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:path)])}
         }}catch{managing=false;manager=nil;clientStatus="无法准备插件"}
     }
     func manage(_ action:String){
@@ -333,17 +338,17 @@ private struct Home: View {
                     Button("检测 Pi"){library.manage("status")}
                     if library.managing {ProgressView().controlSize(.small)}
                 }.disabled(library.managing)
-                Text("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。配置后在 Studio 的精修面板点 ↻ 检测模型。无需 AI 也可以编辑和导出。")
+                Text("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。可先输入要求，发送前在 Studio 面板点「检测 Pi」。无需 AI 也可以编辑和导出。")
                 Divider()
-                Text("外部 AI 客户端插件").font(.headline)
-                Text("一次接入全部已打开工程。插件可读取图层及选区，修改进入可撤销的草稿。无需配置 Pi。")
+                Text("Codex 插件").font(.headline)
+                Text("在 Codex 添加 GitHub 市场或解压后的 ZIP 目录，再安装插件。插件通过 MCP 读取图层和选区，修改进入可撤销草稿。")
                 HStack{
-                    Button("添加到 ChatGPT / Codex"){library.clients("register")}
-                    Button("导出 Claude Desktop 扩展"){library.clients("claude")}
-                    Button("导出插件目录"){library.clients("export")}
+                    Button("复制 GitHub 市场地址"){library.clients("marketplace")}
+                    Button("导出 Codex 插件 ZIP"){library.clients("codex")}
+                    Button("复制 Codex MCP 配置"){library.clients("mcp")}
                 }.disabled(library.managing)
                 if !library.clientStatus.isEmpty {Text(library.clientStatus).font(.callout).textSelection(.enabled)}
-                Text("ChatGPT 需支持本地插件的桌面端 Codex 工作区。添加后重启客户端，在插件目录中安装。普通云端对话无法直接连接本机。 ").font(.caption).foregroundStyle(.secondary)
+                Text("插件需要 Codex 能运行 node。也可单独使用 MCP 配置，直接调用应用内置运行环境。两种接入方式任选其一。").font(.caption).foregroundStyle(.secondary)
                 Divider()
                 Text("应用更新").font(.headline)
                 Toggle("自动检查并安装 GitHub 最新稳定版",isOn:$updates.automatic)
@@ -360,6 +365,7 @@ private struct Home: View {
                         let config:[String:Any]=["mcpServers":["studio":["command":resources.appendingPathComponent("runtime/node").path,"args":[resources.appendingPathComponent("agent/bin.mjs").path,"mcp","--app","--stdio"]]]]
                         if let data=try? JSONSerialization.data(withJSONObject:config,options:.prettyPrinted),let text=String(data:data,encoding:.utf8){NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string)}
                     }
+                    Button("导出 Claude Desktop 扩展"){library.clients("claude")}.disabled(library.managing)
                     Button("复制 Pi 扩展路径"){
                         NSPasteboard.general.clearContents();NSPasteboard.general.setString(resources.appendingPathComponent("agent/src/studio-extension.mjs").path,forType:.string)
                     }

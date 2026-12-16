@@ -9,6 +9,8 @@
   "files": [
     "bin.mjs",
     "src",
+    ".agents/plugins/marketplace.json",
+    "plugins/remotion-studio-agent",
     "README.md",
     "POSITION-V1.md",
     "TRANSFORM-V2.md",
@@ -30,7 +32,8 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "package:codex": "node scripts/package-codex.mjs"
   },
   "exports": {
     "./position": "./src/position.mjs",

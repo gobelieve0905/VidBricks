@@ -1,0 +1,20 @@
+{
+  "name": "remotion-studio",
+  "interface": {
+    "displayName": "Remotion Studio Agent"
+  },
+  "plugins": [
+    {
+      "name": "remotion-studio-agent",
+      "source": {
+        "source": "local",
+        "path": "./plugins/remotion-studio-agent"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

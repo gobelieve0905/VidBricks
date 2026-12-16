@@ -30,6 +30,8 @@ jobs:
           codesign -dv "$target/Remotion Studio Agent.app" 2>&1 | grep -q 'Signature=adhoc'
           node macos/smoke.mjs "$target/Remotion Studio Agent.app"
           node scripts/package-skill.mjs
+          npm run package:codex
+          unzip -t releases/remotion-studio-agent-codex.zip
           unzip -tq releases/*skill*.zip
       - name: 构建 Windows 安装包与便携包并验收解压版
         if: runner.os == 'Windows'
@@ -131,7 +133,8 @@ jobs:
           title=$(head -1 "$notes" | sed 's/^# //')
           tail -n +2 "$notes" > notes.md
           cp windows-assets/* release-assets/
-          test "$(ls -1 release-assets | wc -l)" -eq 7
+          test -f release-assets/remotion-studio-agent-codex.zip
+          test "$(ls -1 release-assets | wc -l)" -eq 8
           (cd release-assets && sha256sum * > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
           gh release create "$TAG" --verify-tag --draft --title "$title" --notes-file notes.md
           gh release upload "$TAG" release-assets/*

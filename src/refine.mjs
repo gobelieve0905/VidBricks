@@ -10,7 +10,7 @@ import {scaleMin, scaleMax, scalePercent, transformMeta} from './transform.mjs';
 const binding = '[data-remotion-agent-refine]';
 const integer = (v,min,max) => Math.max(min, Math.min(max, Math.round(v)));
 
-export function createRefinement({studio, request, panel, node, button, selectedModel, aiReady}) {
+export function createRefinement({studio, request, panel, node, button, selectedModel, aiReady, aiHint}) {
   let saved, revision, draft, busy = false;
   let catalog, proposal, previewing = false, instruction = '';
   const textBuffers = new Map();
@@ -215,6 +215,14 @@ export function createRefinement({studio, request, panel, node, button, selected
     }
     return section;
   }
+  // Model detection can finish mid-composition. Keep the active textarea and its selection intact.
+  function updateAI(section = panel.querySelector('.refine-ai')) {
+    if (!section) return;
+    const hint = section.querySelector('[role="status"]');
+    hint.hidden = aiReady();
+    hint.textContent = aiHint();
+    section.querySelector('button').disabled = !aiReady() || editingLocked() || !instruction.trim();
+  }
   function renderAI(composition, selected) {
     const section = node('section', '', 'refine-section refine-ai');
     section.append(node('strong', 'AI 精修提议'));
@@ -223,8 +231,9 @@ export function createRefinement({studio, request, panel, node, button, selected
     input.setAttribute('aria-label', 'AI 精修要求');
     input.maxLength = 4000;
     input.value = instruction;
-    input.disabled = editingLocked() || !aiReady();
-    if(!aiReady())section.append(node('p','请先在 Pi 终端配置模型，再刷新。手动编辑仍可使用。','muted'));
+    input.disabled = editingLocked();
+    const hint = node('div', '', 'muted');
+    hint.setAttribute('role', 'status');
     const submit = button('生成精修提议', () => void work(async () => {
       proposal = undefined;
       const route = location.pathname;
@@ -235,9 +244,9 @@ export function createRefinement({studio, request, panel, node, button, selected
       if (route !== location.pathname || draft !== base) throw Error('合成或草稿已变化，请重新生成');
       proposal = {...result, base, route};
     }), 'quiet');
-    submit.disabled = !aiReady() || editingLocked() || !instruction.trim();
-    input.oninput = () => { instruction = input.value; submit.disabled = !aiReady() || !instruction.trim(); };
-    section.append(input, submit);
+    input.oninput = () => { instruction = input.value; submit.disabled = !aiReady() || editingLocked() || !instruction.trim(); };
+    section.append(hint, input, submit);
+    updateAI(section);
     if (!proposal) return section;
     const changes = node('ul', '', 'refine-changes');
     for (const {label, before, after} of proposal.changes) {
@@ -458,6 +467,6 @@ export function createRefinement({studio, request, panel, node, button, selected
     window.addEventListener('pointercancel',end,true);
     window.addEventListener('blur',end,true);
   }
-  return {paint, open: () => { if (!draft) void work(load); else paint(true); }, init: () => void work(load), startDrag, undo, redo, clearStalePreview,
+  return {paint, updateAI, open: () => { if (!draft) void work(load); else paint(true); }, init: () => void work(load), startDrag, undo, redo, clearStalePreview,
     dirty: () => !!draft && !equal(saved,draft)};
 }

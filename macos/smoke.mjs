@@ -93,6 +93,14 @@ try{
   assert.equal(fs.readFileSync(path.join(root,'sample.mp4')).toString('ascii',4,8),'ftyp');
   for(const file of ['.pi','.agents','.claude','.codex','state/plugins','state/client-plugins','测试 工程/node_modules/@earendil-works/pi-coding-agent'])assert.ok(!fs.existsSync(path.join(temp,file)),file);
   console.log('PASS independent editing, PNG and MP4 without AI');
+  const client = action => JSON.parse(execFileSync(node,['workspace.mjs','clients',action],{cwd:r,env,encoding:'utf8'}));
+  assert.match(client('marketplace').clipboard,/github\.com\/gobelieve0905\/remotion-studio-agent/);
+  assert.match(client('mcp').clipboard,/^\[mcp_servers\.studio\]/);
+  const {directory} = client('codex');
+  const files = execFileSync(win?'tar.exe':'/usr/bin/unzip',win?['-tf',directory]:['-Z1',directory],{encoding:'utf8'}).trim().split(/\r?\n/);
+  for(const name of ['.agents/plugins/marketplace.json','.codex-plugin/plugin.json','.mcp.json','start.mjs','skills/studio-editor/SKILL.md'])assert.ok(files.includes(name),name);
+  for(const file of ['.agents','.codex'])assert.ok(!fs.existsSync(path.join(temp,file)),file);
+  console.log('PASS Codex plugin ZIP and manual setup without client changes');
 }finally{
   try{execFileSync(node,[agent,'stop'],{cwd:r,env,stdio:'ignore',timeout:10000});}
   finally{

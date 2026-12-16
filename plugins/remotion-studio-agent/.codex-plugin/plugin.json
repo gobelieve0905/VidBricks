@@ -1,0 +1,18 @@
+{
+  "name": "remotion-studio-agent",
+  "version": "0.4.0",
+  "description": "Inspect and edit live video layers in a selected Remotion Studio Agent window. Changes enter the undoable draft.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Remotion Studio Agent",
+    "shortDescription": "读取并精修 Studio 中的实时图层",
+    "longDescription": "Inspect and edit live video layers in a selected Remotion Studio Agent window. Changes enter the undoable draft.",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "列出已打开的 Studio 工程",
+      "查看当前选中图层，先预览修改"
+    ]
+  },
+  "repository": "https://github.com/gobelieve0905/remotion-studio-agent"
+}

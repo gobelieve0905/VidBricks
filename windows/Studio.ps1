@@ -162,11 +162,13 @@ function ClientPlugin($action){
   $msg = & $node $workspace clients $action | ConvertFrom-Json
   if($msg.error){$status.Text=$msg.error;return}
   $status.Text=$msg.message
-  if($action -ne 'register'){Start-Process explorer.exe -ArgumentList ('/select,"'+$msg.directory+'"')}
+  if($msg.clipboard){Set-Clipboard -Value $msg.clipboard}
+  if($msg.directory){Start-Process explorer.exe -ArgumentList ('/select,"'+$msg.directory+'"')}
 }
-Button 'ChatGPT / Codex' {ClientPlugin 'register'}
+Button '复制 GitHub 市场地址' {ClientPlugin 'marketplace'}
+Button '导出 Codex 插件 ZIP' {ClientPlugin 'codex'}
+Button '复制 Codex MCP 配置' {ClientPlugin 'mcp'}
 Button '导出 Claude 扩展' {ClientPlugin 'claude'}
-Button '导出插件目录' {ClientPlugin 'export'}
 Button '复制应用 MCP 配置' {
   Set-Clipboard -Value (@{mcpServers=@{studio=@{command=$node;args=@("$PSScriptRoot\agent\bin.mjs",'mcp','--app','--stdio')}}}|ConvertTo-Json -Depth 5)
 }

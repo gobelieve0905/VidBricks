@@ -75,7 +75,7 @@ export function mount(endpoint) {
     const head = node('header');
     const headings = node('div', '', 'identity');
     headings.append(title, projectLabel);
-    const reload = button('↻', loadModels, 'icon quiet');
+    const reload = button('检测 Pi', loadModels, 'quiet');
     const collapse = button('−', () => { toggle.click(); toggle.focus(); }, 'icon quiet');
     for (const [control, name] of [[reload, '检测 Pi 与刷新模型'], [collapse, '收起面板']]) {
       control.title = name;
@@ -91,7 +91,8 @@ export function mount(endpoint) {
     const refinePanel = node('div', '', 'content refine-panel');
     refinePanel.hidden = true;
     refine = createRefinement({studio, request, panel: refinePanel, node, button,
-      aiReady: () => !!(model.value||defaultModel),
+      aiReady: () => !!(model.value || defaultModel),
+      aiHint: () => hint.textContent,
       selectedModel: () => {
         const item = models.find(item => modelKey(item) === model.value);
         return item ? `${item.provider}/${item.id}` : undefined;
@@ -136,11 +137,13 @@ export function mount(endpoint) {
     text.placeholder = '描述要改的画面或节奏…';
     text.setAttribute('aria-label', '修改要求');
     text.maxLength = 8000;
-    const hint=node('div','AI 为可选功能。需要 Pi 时，配置完成后点 ↻ 检测模型。','muted');
+    const hint = node('div', '可先输入要求，发送前请点击上方「检测 Pi」。', 'muted');
+    hint.setAttribute('role', 'status');
     const send = node('button', '发送给 Pi', 'primary');
     send.type = 'submit';
     details.append(model, scope, send);
-    send.disabled=true;text.disabled=true;composer.append(target,hint,text,details);
+    send.disabled = true;
+    composer.append(target, hint, text, details);
     shell.append(head, navigation, status, sessionBar, content, refinePanel, composer);
     shadow.append(node('style', styles), shell, toggle);
     document.body.append(host);
@@ -193,24 +196,34 @@ export function mount(endpoint) {
     }
     function updateAI(){
       const ready=!!(model.value||defaultModel);
-      send.disabled=pending||!ready;text.disabled=!ready;
-      hint.hidden=ready;
-      refinePanel.querySelectorAll('.refine-ai textarea,.refine-ai > button').forEach(el=>{if(!ready)el.disabled=true});
-      refine.paint(true);
+      send.disabled = pending || !ready;
+      hint.hidden = ready;
+      refine.updateAI();
     }
     async function loadModels() {
       await action(async () => {
-        const priorSelection=model.value;model.value='';models=[];defaultModel=undefined;model.replaceChildren(new Option('', ''));
-        hint.textContent='请检查 Pi 安装及配置，再点击 ↻。';
-        const result = await request('/models');
-        const prior = priorSelection;
-        models = result.models;
-        defaultModel = result.selected;
-        model.replaceChildren(new Option('', ''));
-        for (const item of models) model.add(new Option(formatModel(item), modelKey(item)));
-        if ([...model.options].some(option => option.value === prior)) model.value = prior;
-        repaint(true);
-        hint.textContent=models.length?'请先选择响应模型。':`${result.source||'Pi'} · 在插件管理打开 Pi 终端，输入 /login、/model，配置后点击 ↻。`;
+        const prior = model.value;
+        models = [];
+        defaultModel = undefined;
+        model.replaceChildren(new Option('检测中…', ''));
+        reload.disabled = true;
+        hint.textContent = '正在检测 Pi…';
+        updateAI();
+        try {
+          const result = await request('/models');
+          models = result.models;
+          defaultModel = result.selected;
+          for (const item of models) model.add(new Option(formatModel(item), modelKey(item)));
+          if (models.some(item => modelKey(item) === prior)) model.value = prior;
+          hint.textContent = models.length ? '请在「对话」中选择响应模型。'
+            : `${result.source || 'Pi'} · 请在「插件与工具」中检查 Pi 安装，在 Pi 终端用 /login、/model 配置后重新检测。`;
+        } catch (error) {
+          hint.textContent = '检测失败，请检查 Pi 安装及配置后重新检测。';
+          throw error;
+        } finally {
+          reload.disabled = false;
+          updateModelDisplay(currentSession());
+        }
       });
     }
     async function refresh(immediate = false) {
@@ -412,10 +425,11 @@ export function mount(endpoint) {
       event.preventDefault();
       if (send.disabled||!text.value.trim()) return;
       void action(async () => {
-        const selected = await studio.context();
+        const instruction = text.value;
         const desired = model.value;
-        const result = await request('/submit', {sessionId, instruction: text.value, context: {...selected, scope: scope.value}, model: models.find(item => modelKey(item) === desired)});
-        text.value = '';
+        const selected = await studio.context();
+        const result = await request('/submit', {sessionId, instruction, context: {...selected, scope: scope.value}, model: models.find(item => modelKey(item) === desired)});
+        if (text.value === instruction) text.value = '';
         chooseSession(result.sessionId);
       });
     };

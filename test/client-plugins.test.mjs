@@ -3,23 +3,71 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {exportClients,registerPersonal,claudeBundle} from '../src/client-plugins.mjs';
+import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
-const read=f=>JSON.parse(fs.readFileSync(f,'utf8'));
-test('personal marketplace preserves unrelated entries and resolves the app bridge across reinstalls',t=>{
- const home=fs.mkdtempSync(path.join(os.tmpdir(),'studio client '));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
- const index=path.join(home,'.agents/plugins/marketplace.json');fs.mkdirSync(path.dirname(index),{recursive:true});
- const other={name:'unrelated',source:{source:'local',path:'./example'}};
- fs.writeFileSync(index,JSON.stringify({name:'mine',plugins:[other]}));
- const dir=exportClients(path.join(home,'.remotion-studio-agent/client-plugins'));
- registerPersonal(dir,home);registerPersonal(dir,home);
- const catalog=read(index);assert.equal(catalog.plugins.length,2);assert.deepEqual(catalog.plugins[0],other);
- const root=path.join(home,catalog.plugins[1].source.path);
- const server=read(path.join(root,'.mcp.json')).mcpServers.studio;
- assert.deepEqual(server.args.slice(1),['mcp','--app','--stdio']);
- assert(fs.existsSync(path.join(root,'skills/studio-editor/SKILL.md')));
- if(process.platform==='darwin'){
-  const file=claudeBundle(dir);const manifest=JSON.parse(execFileSync('/usr/bin/unzip',['-p',file,'manifest.json']));assert.equal(manifest.server.entry_point,'server.cjs');
- }
- fs.writeFileSync(index,'invalid');assert.throws(()=>registerPersonal(dir,home));assert.equal(fs.readFileSync(index,'utf8'),'invalid');
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+import {codexBundle, prepareClients, claudeBundle} from '../src/client-plugins.mjs';
+
+const root = fileURLToPath(new URL('../',import.meta.url));
+const read = file => JSON.parse(fs.readFileSync(file,'utf8'));
+function tempDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'studio 插件 '));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  return dir;
+}
+function pluginRoot(dir) {
+  const catalog = read(path.join(dir,'.agents/plugins/marketplace.json'));
+  assert.equal(catalog.name,'remotion-studio');
+  const entry = catalog.plugins.find(p => p.name === 'remotion-studio-agent');
+  assert.equal(entry.source.source,'local');
+  return path.resolve(dir,entry.source.path);
+}
+
+test('GitHub marketplace and standalone ZIP expose the same portable Codex plugin', async t => {
+  const temp = tempDir(t);
+  const source = pluginRoot(root);
+  const zip = codexBundle(temp);
+  const dir = path.join(temp,'extracted');
+  fs.mkdirSync(dir);
+  if (process.platform === 'win32') execFileSync('tar.exe',['-xf',zip,'-C',dir]);
+  else execFileSync('unzip',['-q',zip,'-d',dir]);
+  assert.equal(pluginRoot(dir),dir);
+  const manifest = read(path.join(dir,'.codex-plugin/plugin.json'));
+  assert.equal(manifest.name,'remotion-studio-agent');
+  assert.equal(manifest.version,read(path.join(root,'package.json')).version);
+  for (const file of ['.codex-plugin/plugin.json',manifest.mcpServers,manifest.skills+'studio-editor/SKILL.md','start.mjs','README.md']) {
+    assert.deepEqual(fs.readFileSync(path.join(source,file)),fs.readFileSync(path.join(dir,file)));
+  }
+  const server = read(path.join(dir,manifest.mcpServers)).mcpServers.studio;
+  assert.deepEqual(server,{command:'node',args:['./start.mjs'],cwd:'.'});
+  // Emulate a portable installation in a non-default directory with spaces.
+  const app = path.join(temp,'Studio App');
+  fs.mkdirSync(path.join(app,'runtime'),{recursive:true});
+  fs.symlinkSync(root,path.join(app,'agent'),'junction');
+  fs.copyFileSync(process.execPath,path.join(app,'runtime',process.platform === 'win32' ? 'node.exe' : 'node'));
+  const client = new Client({name:'codex-zip-test',version:'1.0.0'});
+  t.after(() => client.close());
+  await client.connect(new StdioClientTransport({...server, cwd:dir,
+    env:{PATH:process.env.PATH,REMOTION_STUDIO_AGENT_DIR:app,REMOTION_AGENT_HOME:temp}}));
+  assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name).sort(),
+    ['studio_apply','studio_guide','studio_layers','studio_preview','studio_projects']);
+  const guide = await client.callTool({name:'studio_guide',arguments:{}});
+  assert.match(guide.content[0].text,/Studio 精细化编辑协议/);
+});
+
+test('Codex setup copies a GitHub source or app-scoped TOML and never auto-registers', () => {
+  assert.equal(prepareClients('marketplace').clipboard,'https://github.com/gobelieve0905/remotion-studio-agent.git');
+  const {clipboard} = prepareClients('mcp');
+  const [table, command, args] = clipboard.trim().split('\n');
+  assert.equal(table,'[mcp_servers.studio]');
+  assert.equal(JSON.parse(command.slice('command = '.length)),process.execPath);
+  assert.deepEqual(JSON.parse(args.slice('args = '.length)),[path.join(root,'bin.mjs'),'mcp','--app','--stdio']);
+  assert.throws(()=>prepareClients('register'),/导出/);
+});
+
+test('existing desktop extension export remains separate', {skip:process.platform!=='darwin'}, t => {
+  const file = claudeBundle(tempDir(t));
+  const manifest = JSON.parse(execFileSync('/usr/bin/unzip',['-p',file,'manifest.json']));
+  assert.equal(manifest.server.entry_point,'server.cjs');
 });
