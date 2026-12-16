@@ -40,13 +40,60 @@ jobs:
           $zip = (Get-Item releases/Studio-*-win-x64-Portable.zip).FullName
           [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $target)
           node macos/smoke.mjs $target
+      - name: 安装 Windows EXE 并验证快捷方式和主窗口
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
           $setup = (Get-Item releases/Studio-*-win-x64-Setup.exe).FullName
           $installed = Join-Path $env:LOCALAPPDATA 'Programs\Remotion Studio Agent'
           $proc = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Windows installer failed: $($proc.ExitCode)" }
           if (!(Test-Path "$installed\Studio.vbs") -or !(Test-Path "$installed\runtime\node.exe")) { throw 'Installed app files are missing' }
           $inspect = & "$installed\runtime\node.exe" "$installed\workspace.mjs" inspect "$installed\standard"
-          if (($inspect | ConvertFrom-Json).install) { throw 'Installed standard project is incomplete' }
+          if ($LASTEXITCODE -ne 0 -or !$inspect -or ($inspect | ConvertFrom-Json).install) { throw 'Installed standard project is incomplete' }
+          Write-Host "Installed and verified standard project at $installed"
+          $shell = New-Object -ComObject WScript.Shell
+          foreach ($folder in 'DesktopDirectory','Programs') {
+            $link = Join-Path ([Environment]::GetFolderPath($folder)) 'Remotion Studio Agent.lnk'
+            if (!(Test-Path -LiteralPath $link) -or $shell.CreateShortcut($link).TargetPath -ne "$installed\Studio.vbs") {
+              throw "Missing or incorrect shortcut: $link"
+            }
+            Write-Host "Verified shortcut: $link"
+            if ($folder -eq 'Programs') { $startMenuLink = $link }
+          }
+          # Silent setup skips postinstall. Check script errors and the actual shortcut separately.
+          foreach ($entry in 'Studio.vbs','Start menu') {
+            $started = Get-Date
+            if ($entry -eq 'Studio.vbs') {
+              cscript.exe //NoLogo "$installed\Studio.vbs"
+              if ($LASTEXITCODE -ne 0) { throw "Studio.vbs failed: $LASTEXITCODE" }
+            } else {
+              Start-Process -FilePath $startMenuLink
+            }
+            do {
+              Start-Sleep -Milliseconds 500
+              $studio = Get-Process -Name powershell -ErrorAction SilentlyContinue |
+                Where-Object { $_.StartTime -ge $started -and $_.MainWindowTitle -eq 'Remotion Studio Agent' } |
+                Select-Object -First 1
+            } until ($studio -or (Get-Date) -gt $started.AddSeconds(30))
+            if (!$studio) { throw "$entry did not open the Studio window" }
+            # Keep a process handle so the exit code remains available after closing.
+            $null = $studio.Handle
+            Start-Sleep -Seconds 2
+            $studio.Refresh()
+            if ($studio.HasExited -or !$studio.Responding) { throw "$entry did not stay responsive" }
+            Write-Host "$entry opened responsive window '$($studio.MainWindowTitle)' (PID $($studio.Id))"
+            if (!$studio.CloseMainWindow() -or !$studio.WaitForExit(10000) -or $studio.ExitCode -ne 0) { throw 'Studio did not close cleanly' }
+          }
+          Get-FileHash -Algorithm SHA256 $setup | Format-List
+      - name: 保存验收通过的 Windows 安装包
+        if: github.ref == 'refs/heads/ci/desktop-check' && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-setup
+          compression-level: 0
+          if-no-files-found: error
+          path: releases/Studio-*-win-x64-Setup.exe
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/')
         with:

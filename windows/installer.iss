@@ -39,4 +39,4 @@ Name: "{autoprograms}\Remotion Studio Agent"; Filename: "{app}\Studio.vbs"; Work
 Name: "{autodesktop}\Remotion Studio Agent"; Filename: "{app}\Studio.vbs"; WorkingDir: "{app}"; IconFilename: "{app}\Studio.ico"
 
 [Run]
-Filename: "{app}\Studio.vbs"; Description: "启动 Remotion Studio Agent"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\Studio.vbs"; Description: "启动 Remotion Studio Agent"; Flags: postinstall shellexec skipifsilent
