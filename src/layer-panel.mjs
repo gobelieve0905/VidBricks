@@ -103,8 +103,9 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     return next;
   }
   const orderActions=[['上移','up'],['下移','down'],['置顶','front'],['置底','back'],['移出组','out']];
+  let inheritTime=false;
   function arrange(action,target,selection=ids){
-    const next=arrangeLayers(scene,values,selection,action,target);
+    const next=arrangeLayers(scene,values,selection,action,target,{frame,inheritTime});
     if(next===values)return;
     const moved=layerGraph(scene,next).roots(selection);
     revealCreated({values:next,ids:moved.map(n=>n.id)});
@@ -227,6 +228,7 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     if(n.disabled){add(el('small','已锁定，请先解锁父组或当前层'));return}
     const patchOne=v=>patch([n],v),p=sampleLayer(n,values,frame),edit=layerData(scene,values);
     add(...orderActions.map(([name,action])=>button(name,()=>arrange(action))));
+    add(button(inheritTime?'跨组：继承父组时间':'跨组：保持源帧',()=>{inheritTime=!inheritTime;inspect()}));
     add(field('名称',n.name,v=>patchOne({name:v}),'text'));
     add(field('入',n.start,v=>patchOne({in:v-n.offset})),field('出',n.end,v=>patchOne({out:v-n.offset})),field('移时',n.shift??0,v=>patchOne({shift:v})));
     const labels=n.audio?{opacity:'音量 %'}:{x:'X',y:'Y',scale:'缩放 %',opacity:'透明 %'};
@@ -323,6 +325,6 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     e.stopImmediatePropagation();e.preventDefault();safe(actions[key]);
   },true);
   setInterval(()=>{if(!document.hidden&&!dragging&&!locked())safe(()=>refresh())},120);
-  return {readTarget:id=>primary()?.id===id,
+  return {context:()=>({selection:[...ids],frame,dragging}),readTarget:id=>primary()?.id===id,
     pick(e,id,scale){if(!scene||!graph?.nodes.has(id))return false;refresh();if(graph.nodes.get(id).disabled)return false;if(!scale&&(e.shiftKey||!ids.includes(id)))select(id,e.shiftKey,true);else{focusRow=id;mode='layers';draw()}return true},move,refresh};
 }

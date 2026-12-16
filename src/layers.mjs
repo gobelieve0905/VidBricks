@@ -226,7 +226,7 @@ export function duplicateLayers(scene,values,ids,{full=false,detached=false,sour
 }
 
 // Store back-to-front paint indices. Only the tree reverses this order.
-export function arrangeLayers(scene, values, ids, action, targetId) {
+export function arrangeLayers(scene, values, ids, action, targetId, {frame: at=0,inheritTime=false,pivot}={}) {
   const graph = layerGraph(scene, values);
   const roots = graph.roots(ids);
   const moving = new Set(roots.map(n => n.id));
@@ -266,7 +266,53 @@ export function arrangeLayers(scene, values, ids, action, targetId) {
     if (moving.has(n.id) && parent !== dest) changes[n.id]={...changes[n.id],parentId:dest??null};
   });
   if (!Object.keys(changes).length) return values;
-  const next=editLayers(scene,values,changes);
+  let next=editLayers(scene,values,changes);
+  let after=layerGraph(scene,next);
+  if(parent===dest)return next;
+  // Preserve source time independently of parent trimming and linked events.
+  if(!inheritTime){
+    const shifts={};
+    for(const n of roots){
+      const delta=n.offset-after.nodes.get(n.id).offset;
+      if(delta)shifts[n.id]={shift:(n.shift??0)+delta};
+    }
+    next=editLayers(scene,next,shifts);
+    after=layerGraph(scene,next);
+  }
+  const old=layerFrame(graph,values,at,[],pivot).nodes;
+  const current=layerFrame(after,next,at,[],pivot).nodes;
+  for(const n of roots){
+    if(n.audio)continue;
+    const src=old.get(n.id),dst=current.get(n.id);
+    const pose=sampleLayer(n,values,at);
+    const ratio=src.tr.parentScale/dst.tr.parentScale;
+    const dx=(src.tr.pivot[0]-dst.tr.pivot[0])/dst.tr.parentScale;
+    const dy=(src.tr.pivot[1]-dst.tr.pivot[1])/dst.tr.parentScale;
+    const convert=k=>{
+      const v={...k,x:pose.x+dx+(k.x-pose.x)*ratio,y:pose.y+dy+(k.y-pose.y)*ratio,scale:k.scale*ratio};
+      for(const key of ['x','y','scale']){
+        if(Math.abs(v[key]-Math.round(v[key]))<1e-8)v[key]=Math.round(v[key]);
+        check(number(v[key],...limits[key]),'保持画面位置需要超出变换范围，请先调整父组缩放');
+      }
+      return v;
+    };
+    const local=at-dst.offset;
+    if(n.keys?.length){
+      const keys=n.keys.map(convert);
+      if(inheritTime&&dst.offset!==n.offset){
+        const i=keys.findIndex(k=>k.f===local);
+        const anchor={...convert(pose),f:local,ease:keys[i]?.ease??'linear'};
+        if(i>=0)keys[i]=anchor;else keys.push(anchor);
+        keys.sort((a,b)=>a.f-b.f);
+      }
+      next=editLayers(scene,next,{[n.id]:{keys}});
+    }else{
+      const p=convert(pose);
+      // Legacy base positions are integral. A constant pose can preserve subpixel precision.
+      if([p.x,p.y,p.scale].every(Number.isInteger))next=changePose(next,scene,dst,at,p);
+      else next=editLayers(scene,next,{[n.id]:{keys:[{...p,f:local,ease:'linear'}]}});
+    }
+  }
   layerGraph(scene,next);
   return next;
 }

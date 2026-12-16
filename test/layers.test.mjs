@@ -116,3 +116,18 @@ test('stack order is stable across multi-selection, nesting, ungroup and saved g
  assert.throws(()=>arrangeLayers(scene,editLayers(scene,v,{group:{locked:true}}),['fx'],'inside','group'));
  assert.equal(layerGraph(scene,v).nodes.get('ball').parentId,'group');
 });
+
+test('reparent preserves composed scale, position, key timing and local source frame',()=>{
+ const s={...scene,objects:[...scene.objects,obj('target','Group',{group:true,pivot:[280,90]})]};
+ const v=editLayers(s,{...empty(),positions:{group:[34,-9],target:[-12,31],other:[11,25]},scales:{group:175,target:130}},{group:{shift:7},target:{shift:13},ball:{keys:[{f:0,x:7,y:20,scale:87,opacity:55,ease:'smooth'},{f:30,x:-17,y:35,scale:112,opacity:90,ease:'linear'}]}});
+ const state=(data,id,t)=>layerFrame(layerGraph(s,JSON.parse(JSON.stringify(data))),data,t).nodes.get(id);
+ for(const id of ['ball','other']){
+  const moved=arrangeLayers(s,v,[id],'inside','target',{frame:24});
+  for(const f of [14,24,35]){
+   const a=state(v,id,f),b=state(moved,id,f);
+   assert.equal(a.time,b.time);assert.equal(b.parentId,'target');
+   assert.ok(Math.abs(a.tr.scale-b.tr.scale)<1e-8);
+   for(let k=0;k<2;k++)assert.ok(Math.abs(a.tr.pivot[k]-b.tr.pivot[k])<1e-8);
+  }
+ }
+});
