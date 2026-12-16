@@ -92,10 +92,10 @@ internal static class Theme
         Fill(g,Blue,36,37,31,24,5);
         Play(g,47,42,Paper);
         Text(g,"VidBricks",23,Ink,82,21,width-404,31,true);
-        Text(g,"拖入工程文件夹或工程清单",13,Muted,83,51,width-405,21);
+        Text(g,Language.T("拖入工程文件夹或工程清单", "Drop a folder or manifest"),13,Muted,83,51,width-530,21);
         using (var pen = new Pen(Line)) g.DrawLine(pen,0,95,width,95);
-        Text(g,"最近使用",14,Ink,23,108,128,24,true);
-        Text(g,"工程保存在原位置",11,Muted,width-195,108,172,24,false,StringAlignment.Far);
+        Text(g,Language.T("最近使用", "Recent projects"),14,Ink,23,108,128,24,true);
+        Text(g,Language.T("工程保存在原位置", "Files stay in place"),11,Muted,width-195,108,172,24,false,StringAlignment.Far);
     }
 
     internal static void Empty(Graphics g, int w, int h)
@@ -106,8 +106,8 @@ internal static class Theme
             g.DrawLine(pen,w/2-5,y-23,w/2+5,y-23);
             g.DrawLine(pen,w/2,y-28,w/2,y-18);
         }
-        Text(g,"打开第一个 Remotion 工程",15,Ink,0,y,w,26,true,StringAlignment.Center);
-        Text(g,"选择包含 package.json 的工程文件夹，或新建一个分层样板。",13,Muted,0,y+30,w,24,false,StringAlignment.Center);
+        Text(g,Language.T("打开第一个 Remotion 工程", "Open your first Remotion project"),15,Ink,0,y,w,26,true,StringAlignment.Center);
+        Text(g,Language.T("选择包含 package.json 的工程文件夹，或新建一个分层样板。", "Choose a folder containing package.json or create a layered project."),13,Muted,0,y+30,w,24,false,StringAlignment.Center);
     }
 
     internal static void Card(Graphics g, int width, string name, string path, bool live)
@@ -263,7 +263,7 @@ internal sealed class UpdateSwitch : CheckBox
 {
     internal UpdateSwitch()
     {
-        AccessibleName="自动检查并安装 GitHub 最新稳定版";
+        AccessibleName=Language.T("自动检查并安装 GitHub 最新稳定版", "Automatically install stable updates from GitHub");
         Cursor=Cursors.Hand;
         AutoSize=false;
         UseVisualStyleBackColor=false;

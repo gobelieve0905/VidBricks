@@ -1,6 +1,6 @@
-name: Other · 其他反馈
+name: 其他反馈
 description: 咨询使用方法、指出文档问题或提供其他反馈
-title: "other: "
+title: "【其他反馈】"
 body:
   - type: textarea
     id: details

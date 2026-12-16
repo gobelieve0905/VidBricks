@@ -40,6 +40,19 @@ internal sealed partial class Library
 
     internal static void TestLibrary(string output)
     {
+        if(Environment.GetEnvironmentVariable("VIDBRICKS_PREVIEW")=="1") {
+            using(var english=new Library(new Preferences {language="en",recent=new List<string>(),entries=new Dictionary<string,string>()})) {
+                english.Show();
+                Application.DoEvents();
+                Require(english.Text=="Project library" && english.header.Controls.OfType<ComboBox>().Single().Text=="English","English preference missing");
+                Require(english.header.Controls.OfType<Button>().Select(b=>b.Text).SequenceEqual(new[]{"Tools","New","Open"}),"English actions missing");
+                using(var image=new Bitmap(english.Width,english.Height)) {
+                    english.DrawToBitmap(image,new Rectangle(Point.Empty,english.Size));
+                    image.Save(Path.Combine(output,"windows-library-en.png"),System.Drawing.Imaging.ImageFormat.Png);
+                }
+                english.Close();
+            }
+        }
         var preferences=new Preferences {recent=new List<string>(),entries=new Dictionary<string,string>()};
         using(var window=new Library(preferences)) {
             window.Show();

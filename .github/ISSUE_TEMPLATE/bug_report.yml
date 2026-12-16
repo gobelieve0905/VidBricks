@@ -1,6 +1,6 @@
-name: Bug · 报告问题
+name: 报告问题
 description: 反馈使用 VidBricks 时遇到的错误或异常
-title: "bug: "
+title: "【报告问题】"
 labels: ["bug"]
 body:
   - type: markdown

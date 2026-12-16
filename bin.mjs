@@ -105,7 +105,8 @@ async function studio(input) {
     studioToken = new URLSearchParams(new URL(binding.url).hash.slice(1)).get('remotion-agent');
     const entry = path.join(scratch, 'browser.mjs');
     const generated = path.join(scratch, 'config.js');
-    fs.writeFileSync(entry, `import { mount } from ${JSON.stringify(locate('./src/browser.mjs'))};\nmount(${JSON.stringify(endpoint)});\n`);
+    const language = process.env.VIDBRICKS_LANGUAGE === 'en' ? 'en' : 'zh';
+    fs.writeFileSync(entry, `import { mount } from ${JSON.stringify(locate('./src/browser.mjs'))};\nmount(${JSON.stringify(endpoint)}, ${JSON.stringify(language)}, ${JSON.stringify(path.basename(scratch))});\n`);
     const languageRule = {loader: locate('./src/studio-zh-loader.cjs'), enforce: 'pre'};
     fs.writeFileSync(generated, `${config ? `import ${JSON.stringify(config)};\n` : ''}import {Config} from '@remotion/cli/config';\nconst entry = ${JSON.stringify(entry)};\nconst addAgent = config => {\n  const rule = {...${JSON.stringify(languageRule)}, test: ${/[\\/]@remotion[\\/]studio[\\/]dist[\\/].*\.m?js$/}};\n  if (Array.isArray(config.entry)) return {...config, entry: [entry, ...config.entry], module: {...config.module, rules:[rule, ...(config.module?.rules ?? [])]}};\n  console.warn('VidBricks: unsupported Studio bundler entry. Studio will start without the panel.');\n  return config;\n};\nif (Config.overrideBundlerConfig) Config.overrideBundlerConfig(addAgent);\nelse Config.overrideWebpackConfig(addAgent);\n`);
     // Avoid reusing a stock Studio that has no injected panel.

@@ -109,6 +109,20 @@ try {
   await panel.locator('.toggle').click();
   await expect(panel.locator('.identity strong')).toHaveText('VidBricks');
   await expect(panel.locator('.shell')).toHaveAttribute('aria-label', 'VidBricks');
+  if (process.env.VIDBRICKS_PREVIEW === '1') {
+    const picker = panel.locator('select.language');
+    for (const lang of ['zh', 'en']) {
+      await expect(picker).toHaveValue(lang);
+      await expect(panel.getByLabel(lang === 'zh' ? 'AI 精修要求' : 'AI edit instructions')).toBeVisible();
+      await expect(page.locator('#agent-layers')).toBeVisible();
+      await expect(page.getByText(lang === 'zh' ? '文件' : 'File', {exact:true}).first()).toBeVisible();
+      await page.screenshot({path:path.join(process.env.RUNNER_TEMP, 'studio-preview-' + lang + '.png'), animations:'disabled'});
+      page.once('dialog', dialog => dialog.accept());
+      await Promise.all([page.waitForEvent('load', {timeout:15000}), picker.selectOption(lang === 'zh' ? 'en' : 'zh')]);
+      await panel.locator('.toggle').click();
+    }
+    await expect(picker).toHaveValue('zh');
+  }
   const refine = panel.getByLabel('AI 精修要求');
   const chat = panel.getByLabel('修改要求', {exact:true});
   const check = panel.getByRole('button', {name:'检测 Pi 与刷新模型'});

@@ -2,6 +2,14 @@ import SwiftUI
 import AppKit
 import CryptoKit
 
+private let languageKey = "vidbricks.language"
+private var interfaceLanguage: String {
+    UserDefaults.standard.string(forKey: languageKey) == "en" ? "en" : "zh"
+}
+private func ui(_ chinese: String, _ english: String) -> String {
+    interfaceLanguage == "en" ? english : chinese
+}
+
 private let fm = FileManager.default
 private let documents = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
 private let resources = Bundle.main.resourceURL!
@@ -33,6 +41,7 @@ private final class Worker {
         process.executableURL = resources.appendingPathComponent("runtime/node")
         process.arguments = [resources.appendingPathComponent("workspace.mjs").path] + args
         process.currentDirectoryURL = resources
+        process.environment = ProcessInfo.processInfo.environment.merging(["VIDBRICKS_LANGUAGE": interfaceLanguage]) { _, new in new }
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -152,9 +161,9 @@ private final class UpdateManager: ObservableObject {
         guard !checking, !background || automatic else { return }
         checking = true
         available = false
-        status = "正在检查更新…"
+        status = ui("正在检查更新…", "Checking for updates…")
         Task { @MainActor in
-            var stage = "检查更新"
+            var stage = ui("检查更新", "Updates")
             defer { transfer = nil; percent = nil; checking = false }
             do {
                 let url = URL(string:"https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest")!
@@ -166,20 +175,20 @@ private final class UpdateManager: ObservableObject {
                 let tag = release.tag_name
                 let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
                 guard tag.trimmingCharacters(in:CharacterSet(charactersIn:"v")).compare(current, options:.numeric) == .orderedDescending else {
-                    status = "当前已是最新版 v\(current)"
+                    status = ui("当前已是最新版 v\(current)", "Up to date · v\(current)")
                     return
                 }
                 guard install || (background && automatic) else {
-                    available = true; status = "发现新版本 \(tag)"; return
+                    available = true; status = ui("发现新版本 \(tag)", "Update available · \(tag)"); return
                 }
-                guard idle else { available = true; status = "请先完成当前任务并停止工程。"; return }
+                guard idle else { available = true; status = ui("请先完成当前任务并停止工程。", "Finish current tasks and stop all projects first."); return }
                 guard let asset = release.assets.first(where:{$0.name.hasSuffix("mac-arm64.dmg")}),
                       let digest = asset.digest, digest.hasPrefix("sha256:") else {
-                    status = "缺少 macOS 安装包或 SHA-256。"; return
+                    status = ui("缺少 macOS 安装包或 SHA-256。", "Missing macOS installer or SHA-256 checksum."); return
                 }
                 let expected = String(digest.dropFirst(7)).lowercased()
-                stage = "下载更新"
-                status = "正在下载 \(tag)…"
+                stage = ui("下载更新", "Download update")
+                status = ui("正在下载 \(tag)…", "Downloading \(tag)…")
                 let id = UUID()
                 transfer = id
                 let target = fm.temporaryDirectory.appendingPathComponent("Studio-\(id).dmg")
@@ -191,8 +200,8 @@ private final class UpdateManager: ObservableObject {
                 }
                 try await meter.download(from:asset.browser_download_url)
                 transfer = nil; percent = nil
-                stage = "校验更新"
-                status = "正在校验安装包…"
+                stage = ui("校验更新", "Verify update")
+                status = ui("正在校验安装包…", "Verifying package…")
                 let actual = try await Task.detached {
                     let handle = try FileHandle(forReadingFrom:target)
                     defer { try? handle.close() }
@@ -200,10 +209,10 @@ private final class UpdateManager: ObservableObject {
                     while let block = try handle.read(upToCount:1024*1024), !block.isEmpty { hash.update(data:block) }
                     return hash.finalize().map { String(format:"%02x",$0) }.joined()
                 }.value
-                guard actual == expected else { status = "安装包 SHA-256 校验失败。"; return }
-                guard idle, install || automatic else { available = true; status = "发现新版本 \(tag)"; return }
-                stage = "启动安装程序"
-                status = "正在启动安装程序…"
+                guard actual == expected else { status = ui("安装包 SHA-256 校验失败。", "Package checksum mismatch."); return }
+                guard idle, install || automatic else { available = true; status = ui("发现新版本 \(tag)", "Update available · \(tag)"); return }
+                stage = ui("启动安装程序", "Start installer")
+                status = ui("正在启动安装程序…", "Starting installer…")
                 let helper = resources.appendingPathComponent("update-macos.sh")
                 let appPath = Bundle.main.bundleURL.path
                 let process = Process()
@@ -217,7 +226,7 @@ private final class UpdateManager: ObservableObject {
                 try process.run()
                 handedOff = true
                 NSApp.terminate(nil)
-            } catch { status = "\(stage)失败：\(error.localizedDescription)" }
+            } catch { status = ui("\(stage)失败：\(error.localizedDescription)", "\(stage) failed: \(error.localizedDescription)") }
         }
     }
 }
@@ -229,7 +238,7 @@ private final class Library: ObservableObject {
     @Published var running = Set<String>()
     @Published var busy: String? { didSet { percent = nil } }
     @Published var percent: Int?
-    @Published var status = "选择工程文件夹，Studio 将在默认浏览器中打开。"
+    @Published var status = ui("选择工程文件夹，Studio 将在默认浏览器中打开。", "Choose a project folder to open Studio in your default browser.")
     @Published var failed = false
     private var sessions = [String:Worker]()
     private var current: Worker?
@@ -252,18 +261,18 @@ private final class Library: ObservableObject {
     @Published var clientStatus=""
     func clients(_ action:String){
         guard !managing else{return}
-        managing=true;clientStatus="正在准备客户端插件…"
+        managing=true;clientStatus=ui("正在准备客户端插件…", "Preparing client plugin…")
         let w=Worker();manager=w
         do{try w.start(["clients",action]){[weak self] msg in
             guard let self else{return}
             guard let msg else{self.managing=false;self.manager=nil;return}
-            self.clientStatus=msg.error ?? msg.message ?? "插件准备失败"
+            self.clientStatus=msg.error ?? msg.message ?? ui("插件准备失败", "Plugin setup failed")
             if let text=msg.clipboard {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text,forType:.string)
             }
             if let path=msg.directory{NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:path)])}
-        }}catch{managing=false;manager=nil;clientStatus="无法准备插件"}
+        }}catch{managing=false;manager=nil;clientStatus=ui("无法准备插件", "Cannot prepare plugin")}
     }
     func manage(_ action:String){
         guard !managing else{return}
@@ -272,78 +281,78 @@ private final class Library: ObservableObject {
         do {try w.start(["plugin",action]) { [weak self] msg in
             guard let self else{return}
             if let msg {self.plugin=msg} else {self.managing=false;self.manager=nil}
-        }}catch{managing=false;manager=nil;plugin.error="插件管理不可用"}
+        }}catch{managing=false;manager=nil;plugin.error=ui("插件管理不可用", "Plugin manager unavailable")}
     }
     func drop(_ url:URL){
         guard busy==nil,url.isFileURL else{return}
         var dir:ObjCBool=false
-        guard fm.fileExists(atPath:url.path,isDirectory:&dir) else{issue("文件不可访问");return}
+        guard fm.fileExists(atPath:url.path,isDirectory:&dir) else{issue(ui("文件不可访问", "File unavailable"));return}
         if dir.boolValue {inspect(url)}
         else if ["package.json","remotion-agent-project.json"].contains(url.lastPathComponent){inspect(url.deletingLastPathComponent())}
-        else {issue("请拖入工程文件夹、package.json 或 remotion-agent-project.json。")}
+        else {issue(ui("请拖入工程文件夹、package.json 或 remotion-agent-project.json。", "Drop a project folder, package.json or remotion-agent-project.json."))}
     }
     func choose() {
         guard busy == nil else {return}
         let p = NSOpenPanel(); p.canChooseFiles = false; p.canChooseDirectories = true
-        p.allowsMultipleSelection = false; p.prompt = "选择工程"; p.directoryURL = documents
-        p.message = "选择包含 package.json 的文件夹，无需复制或迁移工程。"
+        p.allowsMultipleSelection = false; p.prompt = ui("选择工程", "Select project"); p.directoryURL = documents
+        p.message = ui("选择包含 package.json 的文件夹，无需复制或迁移工程。", "Select the folder containing package.json. Files stay in place.")
         if p.runModal() == .OK, let u = p.url { inspect(u) }
     }
     func create() {
         guard busy == nil else {return}
-        let p = NSSavePanel(); p.prompt = "新建"; p.nameFieldStringValue = "我的视频工程"; p.directoryURL = documents
-        p.message = "选择保存位置。将从分层样板创建新文件夹并准备依赖，不会生成视频。"
+        let p = NSSavePanel(); p.prompt = ui("新建", "New"); p.nameFieldStringValue = ui("我的视频工程", "My video"); p.directoryURL = documents
+        p.message = ui("选择保存位置。将从分层样板创建新文件夹并准备依赖，不会生成视频。", "Choose where to create a layered project and install dependencies. This step does not render a video.")
         if p.runModal() == .OK, let u = p.url {
-            guard !fm.fileExists(atPath:u.path) else { issue("该名称已存在，请换个名称。原文件未改动。"); return }
+            guard !fm.fileExists(atPath:u.path) else { issue(ui("该名称已存在，请换个名称。原文件未改动。", "Name already in use. Choose another name. Existing files are unchanged.")); return }
             launch(u.path,mode:"new",entry:"")
         }
     }
     private func issue(_ text:String){status = text; failed = true; busy = nil; current = nil}
     private func show(_ u:URL) {
-        if NSWorkspace.shared.open(u) {status = "Studio 已在默认浏览器打开。可随时从这里切换工程。"; failed = false}
-        else {issue("无法打开系统浏览器。请设置默认浏览器后重试。")}
+        if NSWorkspace.shared.open(u) {status = ui("Studio 已在默认浏览器打开。可随时从这里切换工程。", "Studio opened in your browser. Switch projects here."); failed = false}
+        else {issue(ui("无法打开系统浏览器。请设置默认浏览器后重试。", "Cannot open the browser. Set a default browser and try again."))}
     }
     func inspect(_ folder:URL, entry:String? = nil){
         guard busy == nil else {return}
         let path = folder.standardizedFileURL.resolvingSymlinksInPath().path
         if let worker = sessions[path], worker.process.isRunning, let u = worker.studio {show(u);return}
-        failed = false; status = "正在检查工程…"; busy = path
+        failed = false; status = ui("正在检查工程…", "Checking project…"); busy = path
         let selected = entry ?? entries[path] ?? ""
         let w = Worker(); current = w
         do {
             try w.start(["inspect",path,selected]) { [weak self,weak w] msg in
                 guard let self, let w, self.current === w else {return}
                 self.current = nil; self.busy = nil
-                guard let msg else {self.issue("工程检查未完成，请确认文件夹可访问。");return}
+                guard let msg else {self.issue(ui("工程检查未完成，请确认文件夹可访问。", "Cannot inspect the project. Check folder permissions."));return}
                 if let err = msg.error {self.issue(err);return}
                 if msg.pick == true {
-                    let p = NSOpenPanel();p.directoryURL = URL(fileURLWithPath:path);p.prompt = "选择入口"
-                    p.message = "未识别入口。请选择工程内调用 registerRoot 的文件，例如 src/index.tsx。"
-                    self.status = "请选择工程入口。"
+                    let p = NSOpenPanel();p.directoryURL = URL(fileURLWithPath:path);p.prompt = ui("选择入口", "Choose entry point")
+                    p.message = ui("未识别入口。请选择工程内调用 registerRoot 的文件，例如 src/index.tsx。", "Choose the project file that calls registerRoot, such as src/index.tsx.")
+                    self.status = ui("请选择工程入口。", "Select the project entry point.")
                     guard p.runModal() == .OK, let url = p.url else {return}
                     let chosen = url.resolvingSymlinksInPath().path
-                    guard chosen.hasPrefix(path+"/"), ["tsx","jsx","ts","js","mjs","mts","cjs","cts"].contains(url.pathExtension) else {self.issue("请选择工程文件夹中的 JavaScript 或 TypeScript 入口文件。");return}
+                    guard chosen.hasPrefix(path+"/"), ["tsx","jsx","ts","js","mjs","mts","cjs","cts"].contains(url.pathExtension) else {self.issue(ui("请选择工程文件夹中的 JavaScript 或 TypeScript 入口文件。", "Select a JavaScript or TypeScript entry inside the project folder."));return}
                     self.inspect(folder,entry:String(chosen.dropFirst(path.count+1)));return
                 }
                 let install = msg.install == true
-                let a = NSAlert();a.messageText = "打开“\(folder.lastPathComponent)”？"
-                a.informativeText = path+"\n\n"+(install ? "需要下载并安装工程依赖，可能更新依赖锁文件。\n" : "")+(msg.editable == true ? "" : "此工程未声明精修对象，部分精修功能不可用。\n")+"Studio 会运行工程代码，请只打开来源可信的工程。"
-                a.addButton(withTitle:install ? "安装依赖并打开" : "信任并打开");a.addButton(withTitle:"取消")
-                guard a.runModal() == .alertFirstButtonReturn else {self.status = "已取消，未打开工程。";return}
+                let a = NSAlert();a.messageText = ui("打开“\(folder.lastPathComponent)”？", "Open “\(folder.lastPathComponent)”?")
+                a.informativeText = path+"\n\n"+(install ? ui("需要下载并安装工程依赖，可能更新依赖锁文件。\n", "Installing dependencies may update the lockfile.\n") : "")+(msg.editable == true ? "" : ui("此工程未声明精修对象，部分精修功能不可用。\n", "This project has limited editing support.\n"))+ui("Studio 会运行工程代码，请只打开来源可信的工程。", "Studio executes project code. Only open trusted projects.")
+                a.addButton(withTitle:install ? ui("安装依赖并打开", "Install and open") : ui("信任并打开", "Trust and open"));a.addButton(withTitle:ui("取消", "Cancel"))
+                guard a.runModal() == .alertFirstButtonReturn else {self.status = ui("已取消，未打开工程。", "Cancelled. Project was not opened.");return}
                 self.launch(path,mode:install ? "install":"open",entry:selected)
             }
-        } catch {issue("无法启动内置运行环境，请重新安装应用。")}
+        } catch {issue(ui("无法启动内置运行环境，请重新安装应用。", "Cannot start bundled runtime. Reinstall the app."))}
     }
     private func launch(_ path:String,mode:String,entry:String) {
-        failed = false; status = mode == "new" ? "正在创建分层样板…" : "正在准备工程…"; busy = path
+        failed = false; status = mode == "new" ? ui("正在创建分层样板…", "Creating layered project…") : ui("正在准备工程…", "Preparing project…"); busy = path
         let w = Worker();current = w
         do {
             try w.start([mode,path,entry]) { [weak self,weak w] msg in
                 guard let self, let w, self.current === w || self.sessions[path] === w else {return}
                 if msg == nil || msg?.error != nil {
                     self.running.remove(path);self.sessions[path] = nil
-                    if self.current === w { self.issue(msg?.error ?? "打开失败，请检查工程是否完整。") }
-                    else if self.busy == nil {self.issue(msg?.error ?? "工程已关闭。")}
+                    if self.current === w { self.issue(msg?.error ?? ui("打开失败，请检查工程是否完整。", "Cannot open project. Check the project files.")) }
+                    else if self.busy == nil {self.issue(msg?.error ?? ui("工程已关闭。", "Project closed."))}
                     return
                 }
                 if let progress = msg?.progress, self.current === w {self.status = progress; self.percent = msg?.percent}
@@ -352,15 +361,15 @@ private final class Library: ObservableObject {
                 self.recent.removeAll{$0 == path}; self.recent.insert(path,at:0)
                 self.entries[path] = entry.isEmpty ? nil : entry; self.persist(); self.show(u)
             }
-        } catch {issue("无法启动内置运行环境，请重新安装应用。")}
+        } catch {issue(ui("无法启动内置运行环境，请重新安装应用。", "Cannot start bundled runtime. Reinstall the app."))}
     }
     func cancel() {
-        current?.stop();current = nil; busy = nil; status = "操作已取消。已创建的文件会保留，可重新打开。"
+        current?.stop();current = nil; busy = nil; status = ui("操作已取消。已创建的文件会保留，可重新打开。", "Cancelled. Created files are available to reopen.")
     }
     func close(_ path:String){
-        let a = NSAlert();a.messageText = "停止此工程的 Studio？";a.informativeText = "请先在浏览器中保存改动。未保存的草稿可能丢失。"
-        a.addButton(withTitle:"停止");a.addButton(withTitle:"取消")
-        if a.runModal() == .alertFirstButtonReturn {sessions.removeValue(forKey:path)?.stop();running.remove(path);status = "工程已停止。";failed = false}
+        let a = NSAlert();a.messageText = ui("停止此工程的 Studio？", "Stop Studio for this project?");a.informativeText = ui("请先在浏览器中保存改动。未保存的草稿可能丢失。", "Save changes in your browser first. Unsaved drafts may be lost.")
+        a.addButton(withTitle:ui("停止", "Stop"));a.addButton(withTitle:ui("取消", "Cancel"))
+        if a.runModal() == .alertFirstButtonReturn {sessions.removeValue(forKey:path)?.stop();running.remove(path);status = ui("工程已停止。", "Project stopped.");failed = false}
     }
     func stopAll(){ current?.stop();sessions.values.forEach{$0.stop()} }
 }
@@ -395,6 +404,7 @@ private struct UpdateStatus: View {
 private struct Home: View {
     @ObservedObject var library = Library.shared
     @ObservedObject var updates = Library.shared.updates
+    @AppStorage(languageKey) private var language = "zh"
     @State private var targeted=false
     @State private var plugins=false
     var body: some View {
@@ -403,17 +413,29 @@ private struct Home: View {
                 Image(systemName:"play.rectangle.on.rectangle.fill").font(.system(size:32)).foregroundStyle(accent)
                 VStack(alignment:.leading,spacing:4){
                     Text("VidBricks").font(.system(size:23,weight:.bold)).lineLimit(1).minimumScaleFactor(0.85)
-                    Text("拖入工程文件夹或工程清单").foregroundStyle(.secondary)
+                    Text(ui("拖入工程文件夹或工程清单", "Drop a project folder or manifest")).lineLimit(2).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("插件与工具"){plugins=true}
-                Button {library.create()} label:{Label("新建工程",systemImage:"plus")}.keyboardShortcut("n").controlSize(.large)
-                Button {library.choose()} label:{Label("打开工程",systemImage:"folder")}.keyboardShortcut("o").controlSize(.large).buttonStyle(.borderedProminent).tint(accent)
+                Picker("Language / 语言", selection: Binding(
+                    get: { language },
+                    set: { value in
+                        language = value
+                        if !library.failed {
+                            library.status = ui("新开的 Studio 窗口将使用简体中文。", "New Studio windows will open in English.")
+                        }
+                    }
+                )) {
+                    Text("简体中文").tag("zh")
+                    Text("English").tag("en")
+                }.labelsHidden().frame(width:100)
+                Button(ui("插件与工具", "Tools")){plugins=true}
+                Button {library.create()} label:{Label(ui("新建工程", "New"),systemImage:"plus")}.keyboardShortcut("n").controlSize(.large)
+                Button {library.choose()} label:{Label(ui("打开工程", "Open"),systemImage:"folder")}.keyboardShortcut("o").controlSize(.large).buttonStyle(.borderedProminent).tint(accent)
             }.padding(24).disabled(library.busy != nil)
             Divider()
-            HStack{Text("最近使用").font(.headline);Spacer();Text("工程保存在原位置").foregroundStyle(.secondary).font(.caption)}.padding(.horizontal,24).padding(.vertical,16)
+            HStack{Text(ui("最近使用", "Recent projects")).font(.headline);Spacer();Text(ui("工程保存在原位置", "Files stay in place")).foregroundStyle(.secondary).font(.caption)}.padding(.horizontal,24).padding(.vertical,16)
             if library.recent.isEmpty {
-                VStack(spacing:14){Image(systemName:"folder.badge.plus").font(.largeTitle).foregroundStyle(accent);Text("打开第一个 Remotion 工程").font(.headline);Text("选择包含 package.json 的工程文件夹，或新建一个分层样板。").foregroundStyle(.secondary)}.frame(maxWidth:.infinity,maxHeight:.infinity)
+                VStack(spacing:14){Image(systemName:"folder.badge.plus").font(.largeTitle).foregroundStyle(accent);Text(ui("打开第一个 Remotion 工程", "Open your first Remotion project")).font(.headline);Text(ui("选择包含 package.json 的工程文件夹，或新建一个分层样板。", "Choose a folder containing package.json or create a layered project.")).foregroundStyle(.secondary)}.frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing:8){
@@ -424,11 +446,11 @@ private struct Home: View {
                                 Image(systemName:live ? "play.circle.fill":"folder.fill").font(.system(size:22)).foregroundStyle(live ? Color.green:accent)
                                 VStack(alignment:.leading,spacing:5){Text(folder.lastPathComponent).font(.headline).lineLimit(1);Text((path as NSString).abbreviatingWithTildeInPath).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)}
                                 Spacer()
-                                Button(live ? "回到 Studio":"打开"){library.inspect(folder)}
+                                Button(live ? ui("回到 Studio", "Studio"):ui("打开", "Open")){library.inspect(folder)}
                                 Menu {
-                                    Button("在访达中显示"){NSWorkspace.shared.activateFileViewerSelecting([folder])}
-                                    if live {Button("停止工程"){library.close(path)}}
-                                    else {Button("从列表移除"){library.forget(path)}}
+                                    Button(ui("在访达中显示", "Show in Finder")){NSWorkspace.shared.activateFileViewerSelecting([folder])}
+                                    if live {Button(ui("停止工程", "Stop project")){library.close(path)}}
+                                    else {Button(ui("从列表移除", "Remove from list")){library.forget(path)}}
                                 } label: {Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).frame(width:30)
                             }.padding(16).background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:12))
                         }
@@ -439,16 +461,16 @@ private struct Home: View {
             HStack(spacing:10){
                 if library.busy != nil {
                     TaskProgress(title:library.status,percent:library.percent).font(.callout).frame(minWidth:175,maxWidth:320)
-                    Button("取消"){library.cancel()}
+                    Button(ui("取消", "Cancel")){library.cancel()}
                 } else {
                     Image(systemName:library.failed ? "exclamationmark.triangle.fill":"info.circle").foregroundStyle(library.failed ? Color.orange:accent)
                     Text(library.status).font(.callout).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 }
                 Spacer(minLength:0)
                 UpdateStatus(updates:updates).font(.caption).frame(maxWidth:updates.status.isEmpty ? 0 : 185, alignment:.trailing)
-                if updates.available { Button("立即下载并安装"){updates.check(install:true)} }
-                Toggle("自动检查并安装 GitHub 最新稳定版",isOn:$updates.automatic).toggleStyle(.switch).labelsHidden().help("自动检查并安装 GitHub 最新稳定版")
-                Button("检查更新"){updates.check()}.disabled(updates.checking)
+                if updates.available { Button(ui("立即下载并安装", "Install update")){updates.check(install:true)} }
+                Toggle(ui("自动检查并安装 GitHub 最新稳定版", "Automatically install stable updates from GitHub"),isOn:$updates.automatic).toggleStyle(.switch).labelsHidden().help(ui("自动检查并安装 GitHub 最新稳定版", "Automatically install stable updates from GitHub"))
+                Button(ui("检查更新", "Updates")){updates.check()}.disabled(updates.checking)
             }.padding(.horizontal,24).padding(.vertical,16)
         }.frame(minWidth:710,idealWidth:780,minHeight:390,idealHeight:480)
         .overlay(RoundedRectangle(cornerRadius:10).stroke(targeted ? accent : Color.clear,lineWidth:3).allowsHitTesting(false))
@@ -462,58 +484,58 @@ private struct Home: View {
         .sheet(isPresented:$plugins){
             VStack(alignment:.leading,spacing:16){
                 HStack{
-                    Text("插件与外部工具").font(.title2)
+                    Text(ui("插件与外部工具", "Plugins and tools")).font(.title2)
                     Spacer()
-                    if library.managing {TaskProgress(title:"正在处理插件…",percent:nil).font(.caption).frame(width:180)}
-                    Button("完成"){plugins=false}.disabled(library.managing)
+                    if library.managing {TaskProgress(title:ui("正在处理插件…", "Working on plugin…"),percent:nil).font(.caption).frame(width:180)}
+                    Button(ui("完成", "Done")){plugins=false}.disabled(library.managing)
                 }.interactiveDismissDisabled(library.managing)
-                Text("Pi Agent · "+(library.plugin.source ?? "可选，尚未检测")+" "+(library.plugin.version ?? "")).font(.headline)
+                Text("Pi Agent · "+(library.plugin.source ?? ui("可选，尚未检测", "Optional, not checked"))+" "+(library.plugin.version ?? "")).font(.headline)
                 if let error=library.plugin.error {Text(error).foregroundColor(.orange)}
                 HStack{
                     if library.plugin.installed==true {
-                        Button(library.plugin.disabled==true ? "启用插件":"禁用插件"){library.manage(library.plugin.disabled==true ? "enable":"disable")}
-                        Button("更新插件"){library.manage("update")}
-                        Button("卸载插件"){library.manage("uninstall")}
-                    }else if library.plugin.source != nil && library.plugin.version==nil {Button("安装 Pi 插件"){library.manage("install")}}
-                    if library.plugin.version != nil {Button("打开 Pi 终端"){NSWorkspace.shared.open(resources.appendingPathComponent("Pi.command"))}}
-                    Button("检测 Pi"){library.manage("status")}
+                        Button(library.plugin.disabled==true ? ui("启用插件", "Enable"):ui("禁用插件", "Disable")){library.manage(library.plugin.disabled==true ? "enable":"disable")}
+                        Button(ui("更新插件", "Update")){library.manage("update")}
+                        Button(ui("卸载插件", "Uninstall")){library.manage("uninstall")}
+                    }else if library.plugin.source != nil && library.plugin.version==nil {Button(ui("安装 Pi 插件", "Install Pi plugin")){library.manage("install")}}
+                    if library.plugin.version != nil {Button(ui("打开 Pi 终端", "Pi terminal")){NSWorkspace.shared.open(resources.appendingPathComponent("Pi.command"))}}
+                    Button(ui("检测 Pi", "Check Pi")){library.manage("status")}
                 }.disabled(library.managing)
-                Text("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。可先输入要求，发送前在 Studio 面板点「检测 Pi」。无需 AI 也可以编辑和导出。")
+                Text(ui("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。可先输入要求，发送前在 Studio 面板点「检测 Pi」。无需 AI 也可以编辑和导出。", "Use /login, /model and /logout in the Pi terminal. Select Check Pi before sending. Editing and export work without AI."))
                 Divider()
-                Text("Codex 插件").font(.headline)
-                Text("在 Codex 添加 GitHub 市场或解压后的 ZIP 目录，再安装插件。插件通过 MCP 读取图层和选区，修改进入可撤销草稿。")
+                Text(ui("Codex 插件", "Codex plugin")).font(.headline)
+                Text(ui("在 Codex 添加 GitHub 市场或解压后的 ZIP 目录，再安装插件。插件通过 MCP 读取图层和选区，修改进入可撤销草稿。", "Add the GitHub marketplace or extracted ZIP folder in Codex, then install the plugin. MCP reads layers and selections. Edits go into an undoable draft."))
                 HStack{
-                    Button("复制 GitHub 市场地址"){library.clients("marketplace")}
-                    Button("导出 Codex 插件 ZIP"){library.clients("codex")}
-                    Button("复制 Codex MCP 配置"){library.clients("mcp")}
+                    Button(ui("复制 GitHub 市场地址", "Copy marketplace URL")){library.clients("marketplace")}
+                    Button(ui("导出 Codex 插件 ZIP", "Export Codex ZIP")){library.clients("codex")}
+                    Button(ui("复制 Codex MCP 配置", "Copy Codex MCP")){library.clients("mcp")}
                 }.disabled(library.managing)
                 if !library.clientStatus.isEmpty {Text(library.clientStatus).font(.callout).textSelection(.enabled)}
-                Text("插件需要 Codex 能运行 node。也可单独使用 MCP 配置，直接调用应用内置运行环境。两种接入方式任选其一。").font(.caption).foregroundStyle(.secondary)
+                Text(ui("插件需要 Codex 能运行 node。也可单独使用 MCP 配置，直接调用应用内置运行环境。两种接入方式任选其一。", "Codex needs Node.js for the plugin. Alternatively, use the MCP configuration with the bundled runtime.")).font(.caption).foregroundStyle(.secondary)
                 Divider()
-                Text("应用更新").font(.headline)
-                Toggle("自动检查并安装 GitHub 最新稳定版",isOn:$updates.automatic)
+                Text(ui("应用更新", "App updates")).font(.headline)
+                Toggle(ui("自动检查并安装 GitHub 最新稳定版", "Automatically install stable updates from GitHub"),isOn:$updates.automatic)
                 HStack {
-                    Button("检查更新"){updates.check()}.disabled(updates.checking || library.managing)
-                    Button("下载并安装"){updates.check(install:true)}.disabled(updates.checking || library.managing)
+                    Button(ui("检查更新", "Updates")){updates.check()}.disabled(updates.checking || library.managing)
+                    Button(ui("下载并安装", "Install update")){updates.check(install:true)}.disabled(updates.checking || library.managing)
                     UpdateStatus(updates:updates).font(.callout)
                 }
-                Text("自动更新会下载最新版并替换此应用。工程文件和本地设置会保留。首次安装的 macOS 安全提示取决于 Apple 开发者签名与公证。")
+                Text(ui("自动更新会下载最新版并替换此应用。工程文件和本地设置会保留。首次安装的 macOS 安全提示取决于 Apple 开发者签名与公证。", "Updates replace the app and preserve projects and settings. First-launch warnings depend on Apple signing and notarization."))
                     .font(.caption).foregroundStyle(.secondary)
                 Divider()
                 HStack{
-                    Button("复制应用 MCP 配置"){
+                    Button(ui("复制应用 MCP 配置", "Copy app MCP")){
                         let config:[String:Any]=["mcpServers":["studio":["command":resources.appendingPathComponent("runtime/node").path,"args":[resources.appendingPathComponent("agent/bin.mjs").path,"mcp","--app","--stdio"]]]]
                         if let data=try? JSONSerialization.data(withJSONObject:config,options:.prettyPrinted),let text=String(data:data,encoding:.utf8){NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string)}
                     }
-                    Button("导出 Claude Desktop 扩展"){library.clients("claude")}.disabled(library.managing)
-                    Button("复制 Pi 扩展路径"){
+                    Button(ui("导出 Claude Desktop 扩展", "Export Claude extension")){library.clients("claude")}.disabled(library.managing)
+                    Button(ui("复制 Pi 扩展路径", "Copy Pi path")){
                         NSPasteboard.general.clearContents();NSPasteboard.general.setString(resources.appendingPathComponent("agent/src/studio-extension.mjs").path,forType:.string)
                     }
                 }
                 HStack{
-                    Button("查看 Skill"){NSWorkspace.shared.activateFileViewerSelecting([resources.appendingPathComponent("agent/skills/remotion-studio-refinement/SKILL.md")])}
-                    Button("接入教程"){NSWorkspace.shared.open(resources.appendingPathComponent("agent/CHATGPT.md"))}
-                    Button("复制 CLI 路径"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(resources.appendingPathComponent("studio-agent").path,forType:.string)}
+                    Button(ui("查看 Skill", "View Skill")){NSWorkspace.shared.activateFileViewerSelecting([resources.appendingPathComponent("agent/skills/remotion-studio-refinement/SKILL.md")])}
+                    Button(ui("接入教程", "Setup guide")){NSWorkspace.shared.open(resources.appendingPathComponent("agent/CHATGPT.md"))}
+                    Button(ui("复制 CLI 路径", "Copy CLI path")){NSPasteboard.general.clearContents();NSPasteboard.general.setString(resources.appendingPathComponent("studio-agent").path,forType:.string)}
                 }
             }.frame(width:610).padding(24)
         }
@@ -523,7 +545,7 @@ private class Delegate:NSObject,NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {NSApp.activate(ignoringOtherApps:true)}
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
         if Library.shared.busy != nil || !Library.shared.running.isEmpty {
-            let a = NSAlert();a.messageText = "退出并停止应用正在管理的工程？";a.informativeText = "请先保存 Studio 中的草稿。只关闭窗口不会停止工程。";a.addButton(withTitle:"退出");a.addButton(withTitle:"取消")
+            let a = NSAlert();a.messageText = ui("退出并停止应用正在管理的工程？", "Quit and stop managed projects?");a.informativeText = ui("请先保存 Studio 中的草稿。只关闭窗口不会停止工程。", "Save Studio drafts first. Closing the window alone keeps projects running.");a.addButton(withTitle:ui("退出", "Quit"));a.addButton(withTitle:ui("取消", "Cancel"))
             if a.runModal() != .alertFirstButtonReturn {return .terminateCancel}
         }
         Library.shared.stopAll();return .terminateNow
@@ -531,6 +553,7 @@ private class Delegate:NSObject,NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {if !flag {sender.windows.first(where:{$0.canBecomeMain})?.makeKeyAndOrderFront(nil)};return true}
 }
 @main struct StudioApp: App {
+    @AppStorage(languageKey) private var language = "zh"
     @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
-    var body: some Scene {Window("工程库",id:"library"){Home()}.defaultSize(width:720,height:480)}
+    var body: some Scene {Window(language == "en" ? "Project library" : "工程库",id:"library"){Home()}.defaultSize(width:720,height:480)}
 }

@@ -1,17 +1,19 @@
 <p align="center">
-  <img src="assets/remotion-studio-agent-icon.svg" alt="VidBricks app icon" width="160" height="160">
+  <img src="assets/remotion-studio-agent-icon.svg" alt="VidBricks 应用图标" width="160" height="160">
 </p>
 
 <h1 align="center">VidBricks</h1>
 
-<p align="center"><strong>面向广告设计师的 AI 组件化视频设计工具。通过自然语言生成代码视频工程，支持逐组件精修、多版本制作与批量交付。</strong></p>
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
-<p align="center">VidBricks 构建于 <a href="https://www.remotion.dev/">Remotion</a> 之上。</p>
+<p align="center"><strong>在画布上选中对象，在时间轴上调整动画，保存后导出视频。</strong></p>
+
+<p align="center">VidBricks 是基于 <a href="https://www.remotion.dev/">Remotion</a> 的代码视频编辑器，支持手动编辑和 AI 辅助创作。</p>
 
 <p align="center">
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/gobelieve0905/remotion-studio-agent?display_name=tag&label=release"></a>
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/gobelieve0905/remotion-studio-agent?display_name=tag&label=release"></a>
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/gobelieve0905/remotion-studio-agent?style=flat"></a>
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/actions/workflows/release.yml"><img alt="Windows package build" src="https://img.shields.io/github/actions/workflow/status/gobelieve0905/remotion-studio-agent/release.yml?label=Release%20build"></a>
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/actions/workflows/release.yml"><img alt="发行包构建" src="https://img.shields.io/github/actions/workflow/status/gobelieve0905/remotion-studio-agent/release.yml?label=Release%20build"></a>
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="macOS Apple silicon" src="https://img.shields.io/badge/macOS-Apple%20silicon-111827"></a>
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4"></a>
 </p>
@@ -23,48 +25,30 @@
   <a href="CHATGPT.md">AI 接入</a>
 </p>
 
-用自然语言描述广告，AI 会编写 React 组件，生成可继续编辑的 Remotion 视频工程。Remotion 负责预览和渲染，VidBricks 让你在画布、图层树和时间轴上选中要改的内容。
+## 在 Studio 里编辑视频
 
-## 让 AI 改整片，或只改你选中的部分
+新建工程或打开已有工程，点击「精修与对话」进入编辑区。手动编辑、预览、保存和导出都不需要 AI 账号。
 
-**你决定 AI 改哪里、改多大范围。** 初稿阶段，可以让 AI 重写整片、重排多个镜头。定稿前，可以选定组件、某个实例或动画关键帧，让 AI 针对目标精修，减少反复描述位置和误改其他内容的情况。
+| 操作 | 可以做什么 |
+|---|---|
+| 编辑画面 | 在画布或图层树中选中对象，修改文案、颜色和素材，调整位置与缩放。 |
+| 管理图层 | 调整前后顺序、跨组移动、隐藏或锁定图层，也可以单独显示某一层。 |
+| 复用组件 | 同一个组件可以在多个镜头中出现。修改共享默认值，或只覆盖某一次出现时的属性。 |
+| 调整动画 | 拖动时间条改变入点和出点，修改位置、透明度关键帧和缓动曲线。 |
+| 同步音效 | 将音效绑定到动作，调整动作时间时同步移动音效，背景音乐保持原位。 |
+| 保存与导出 | 草稿支持撤销和重做。保存后，预览和导出使用同一份精修数据。 |
 
-以一条咖啡广告为例，同一个价格标签组件可以在多个镜头中出现，每一次出现都是一个可单独修改的实例。
+可编辑的对象和属性由工程声明。新建工程可以直接使用样板，已有 Remotion 工程可按[图层接口](LAYERS-V1.md)接入。
 
-| 你想改什么 | 可以这样告诉 AI | 操作方式 |
-|---|---|---|
-| 全片或多个镜头 | 把整条广告从新品介绍改成限时促销，重排三个镜头，保留商品和品牌 Logo。 | 在「对话」中发起工程源码修改，检查改动后再应用。 |
-| 共享组件 | 把当前合成里所有价格标签的默认底色改成橙色。 | 在「精修」中明确要求修改共享属性，预览受影响的实例。 |
-| 选中的实例 | 只改第二个镜头里选中的价格标签，把 29.9 改成 19.9，其他标签保持不变。 | 选中该实例，修改它的文案，保留共享默认值。 |
-| 指定帧的动画 | 在第 48 帧，把选中的按钮向右移 12 像素，保留其他关键帧。 | 选中已有位置关键帧的按钮，把播放头移到第 48 帧，预览调整前后的运动。 |
+## 用 AI 创建工程或精修选区
 
-**局部改稿时，先选对象，再定位到目标帧。** 在「AI 精修要求」里说明要改什么、哪些内容要保留。AI 根据当前选区、帧和草稿提出修改。核对目标和效果后，再接受到可撤销的草稿。精修只覆盖工程已开放的属性。需要改写绘制逻辑时，可单独发起源码修改。详见[精细编辑协议](STUDIO-EDITING-V1.md)。
+通过[制作 Skill](#独立安装视频制作-skill) 或 [CLI](#从需求生成视频工程) 描述画面、时长和需要单独编辑的对象，生成可以在 Studio 中继续修改的 React 组件和 Remotion 工程。
 
-## 多版本制作与批量交付
+已有工程可以在「插件与工具」中配置 Pi。在「对话」里描述跨镜头的改动，或选中图层、移动播放头，在「AI 精修要求」里说明具体调整。例如，三个章节都复用了同一个标题组件，可以这样修改第二章。
 
-复用同一套组件，为不同商品、文案或画幅建立多个 Remotion 合成。当前可用脚本批量导出，桌面端暂未提供一键批量导出面板。
+> 只把当前选中的标题改成“月球背面”。在第 48 帧把它向右移 12 像素，保留其他关键帧和另外两章的标题。
 
-例如，工程里有两个合成 `CoffeeA` 和 `CoffeeB`。保存精修后，在已安装 CLI 的工程根目录执行以下命令，分别导出两版广告。请将示例 ID 换成工程中的实际合成 ID。
-
-```sh
-for id in CoffeeA CoffeeB; do
-  npx --no-install remotion-studio-agent render --composition "$id" "$id.mp4" || break
-done
-```
-
-## 独立使用
-
-macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、保存和导出都无需 Pi、Codex、Claude 或模型账号。打开工程后点「精修与对话」即可编辑。「对话」和「AI 精修要求」可直接输入，发送或生成提议前再点面板的「检测 Pi」。Studio 不会代用户安装 Codex 插件或改写客户端配置。
-
-标准工程自带运行依赖。预览和导出需要兼容浏览器；首次渲染可能需要下载浏览器。Windows 安装版和便携版均可直接启动 `Studio.exe`，无需运行 PowerShell 脚本。
-
-### 调整 Agent 面板位置
-
-面板默认停靠在右侧。点击标题栏里的「右侧栏」可以切换到「左侧栏」或「浮窗」，也可以选择「恢复默认」。切换位置或收起面板时会保留当前对话和未发送的内容。
-
-- 拖动侧栏与编辑区之间的分隔条调整宽度，双击恢复默认宽度。
-- 拖动标题栏可以直接把面板移到画布旁边。拖动中按 Esc 取消。用 Tab 聚焦分隔条或浮窗标题后，也可以用方向键微调。
-- 窗口较窄时，侧栏会暂时变成浮窗，窗口加宽后自动恢复。浏览器会记住同一 Studio 地址下的布局，重新启动后若端口变化，需要重新设置。
+预览提议并核对影响范围，接受后改动进入草稿。可以继续手动调整，满意后再保存。详见[精细编辑协议](STUDIO-EDITING-V1.md)。
 
 ## 下载与安装
 
@@ -85,33 +69,17 @@ VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼
 
 安装后应用首页有“自动更新”开关，默认关闭。开启后会定期检查 GitHub 最新正式版本、验证下载包 SHA-256，并在没有运行中的工程时自动安装。手动下载新版后，Windows 安装程序使用原安装位置覆盖升级；macOS 在 Applications 文件夹拖入新版 App 并选择“替换”。两端都会保留用户设置和工程目录。
 
-### Windows 0.4.0 安装版启动报错 800A01B6
-
-如果 Windows Script Host 提示 `Studio.vbs` 第 2 行不支持 `files`，无需重装。
-
-1. 按 Win + R，输入 `%LOCALAPPDATA%\Programs\Remotion Studio Agent` 并回车。如果安装时更改了路径，请打开实际安装目录。
-2. 要立即使用，双击 `Studio.cmd`。
-3. 要恢复桌面和开始菜单快捷方式，用记事本打开同目录的 `Studio.vbs`，将第 2 行改为 `Set files = CreateObject("Scripting.FileSystemObject")`，保存后再从快捷方式启动。
-
-## 为什么用 VidBricks
-
-- **逐实例编辑：** 图层 ID 稳定；支持前后排序、组与子层、预合成、隐藏、锁定、Solo、复制和跨组移动。
-- **精细调时：** 修改入点、出点、时间偏移、动画关键帧、透明度和缓动曲线。
-- **共享组件与副本：** 组件默认属性可共享；实例覆盖、视觉副本、完整动画副本和独立组件副本分开管理。
-- **预览与导出共用数据：** Studio 草稿支持撤销和重做；保存后预览与 Remotion 导出读取同一份精修数据。
-- **AI 按需接入：** 内置 Pi、应用级 MCP、CLI、Node 插件、Pi 扩展和外部 AI 客户端插件可各自使用。
-- **未配置 AI 也可编辑：** 手动改图层、保存、预览与导出不依赖模型、AI 账号或外部服务。
-
-外部 AI 必须明确选择工程和编辑窗口。修改先经过 revision 检查与预览，再进入 Studio 可撤销草稿，由用户在 Studio 保存。详细操作见[精细编辑协议](STUDIO-EDITING-V1.md)。
-
 ## 快速开始
 
 ### 桌面版
 
-1. 下载并安装对应平台的 VidBricks 安装包。
-2. 选择“打开工程”或“新建工程”。
-3. 在 Studio 中编辑时间轴和图层；保存后使用工程导出命令生成视频。
-4. 如果要接入 AI，可按下方说明在 Codex 安装插件，或在“插件与工具”中配置可选 Pi。
+在工程库顶部选择「简体中文」或「English」。应用会记住选择，新开的 Studio 会跟随桌面语言。要单独切换当前标签页，请打开「精修与对话」并使用导航栏右侧的语言菜单。先保存草稿并处理未发送的输入，再确认重新加载。
+
+1. 安装后选择「新建工程」或「打开工程」，进入 Studio。
+2. 点击「精修与对话」，在画布上选中标题，修改文案并拖动时间条调整显示时长。
+3. 播放预览，确认效果后保存。使用工程的导出命令生成视频，标准样板可在工程根目录运行 `npm run render`。
+
+预览和导出需要兼容浏览器，首次渲染可能需要下载浏览器。编辑面板默认在右侧，点击标题栏的「右侧栏」可切换到左侧或浮窗。
 
 ### 从需求生成视频工程
 
@@ -158,6 +126,14 @@ npx remotion-studio-agent studio src/index.ts
 ```
 
 图层协议要求合成声明 `layerVersion: 1`、实际 `layerEntry`、稳定图层 ID，并让预览和渲染读取相同的 `layerFrame` 结果。迁移约束和完整示例见[图层接口](LAYERS-V1.md)及[制作 Skill](skills/remotion-studio-refinement/SKILL.md)。
+
+### 导出指定合成
+
+在已安装 CLI 的工程根目录运行以下命令，将 `Intro` 换成工程中的合成 ID。每次调用导出一个视频。
+
+```sh
+remotion-studio-agent render --composition Intro Intro.mp4
+```
 
 ## Codex 插件
 
@@ -249,10 +225,10 @@ Windows CI 会检查工程库布局、工程操作、浏览器输入、安装包
 ## 贡献与支持
 
 - [参与贡献](CONTRIBUTING.md)
-- [报告 Bug](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=bug_report.yml)
+- [报告问题](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=bug_report.yml)
 - [提出功能建议](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=feature_request.yml)
 - [提交其他反馈](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=other.yml)
-- [私下报告安全问题](https://github.com/gobelieve0905/remotion-studio-agent/security/advisories/new)
+- [安全政策](.github/SECURITY.md) · [私下报告安全问题](https://github.com/gobelieve0905/remotion-studio-agent/security/advisories/new)
 
 ## 隐私
 

@@ -15,8 +15,9 @@ func recognizedText(_ image: CGImage) throws -> String {
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
 }
 
-guard CommandLine.arguments.count == 3 else {
-    fatalError("usage: macos-first-launch-smoke <app bundle> <screenshot path>")
+let english = CommandLine.arguments.last == "en"
+guard CommandLine.arguments.count == (english ? 4 : 3) else {
+    fatalError("usage: macos-first-launch-smoke <app bundle> <screenshot path> [en]")
 }
 let appURL = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
 let screenshotURL = URL(fileURLWithPath: CommandLine.arguments[2])
@@ -26,6 +27,8 @@ defer { try? FileManager.default.removeItem(at: temp) }
 
 let configuration = NSWorkspace.OpenConfiguration()
 configuration.activates = true
+// Override AppStorage for this launch only. Do not change persistent defaults.
+configuration.arguments = ["-vidbricks.language", english ? "en" : "zh"]
 configuration.environment = [
     "HOME": temp.path,
     "USERPROFILE": temp.path,
@@ -50,7 +53,7 @@ var window: SCWindow?
 while Date() < deadline {
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
     window = content.windows.first(where: {
-        $0.owningApplication?.processID == app.processIdentifier && $0.title == "工程库"
+        $0.owningApplication?.processID == app.processIdentifier && $0.title == (english ? "Project library" : "工程库")
     })
     if window != nil { break }
     try await Task.sleep(for: .milliseconds(300))
@@ -71,10 +74,11 @@ let image: CGImage = try await withCheckedThrowingContinuation { continuation in
         }
     }
 }
-let text = try recognizedText(image)
-for phrase in ["VidBricks", "新建工程", "打开工程", "最近使用", "打开第一个 Remotion 工程"] {
-    try require(text.contains(phrase), "First-launch window is missing visible text: \(phrase)\n\(text)")
-}
 try FileManager.default.createDirectory(at: screenshotURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: screenshotURL)
+let text = try recognizedText(image)
+let phrases = english ? ["VidBricks", "Recent projects", "Open your first Remotion project"] : ["VidBricks", "新建工程", "打开工程", "最近使用", "打开第一个 Remotion 工程"]
+for phrase in phrases {
+    try require(text.contains(phrase), "First-launch window is missing visible text: \(phrase)\n\(text)")
+}
 print("PASS fresh macOS app launch, first-project screen, primary actions, screenshot: \(screenshotURL.path)")

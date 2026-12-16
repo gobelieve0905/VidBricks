@@ -37,3 +37,10 @@ test('unrecognized Studio syntax falls back to the original source with a warnin
   assert.equal(loader.call({addDependency(){},emitWarning(){warnings++;}},original),original);
   assert.equal(warnings,1);
 });
+
+test('English Studio keeps original labels, template expressions and action identifiers',()=>{
+  const source = 'const shortcut=(name,id)=>({name,id}); const colorSpaceOptions=["default"].map(option=>({label:option,value:option}));\n'+
+    '({title:`Render ${name} ${readOnly ? "via CLI" : "on the server"}`,children:`Render ${renderMode}`,label:"File",colorSpaceOptions,hotkey:shortcut("Reset zoom","resetZoom")})';
+  const values={__vidbricksLanguage:'en', name:'中文工程', renderMode:'sequence', readOnly:false};
+  assert.equal(JSON.stringify(render(source,values)),JSON.stringify(vm.runInNewContext(source,{...values})));
+});

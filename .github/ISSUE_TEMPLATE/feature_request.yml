@@ -1,6 +1,6 @@
-name: Feature · 功能需求
+name: 功能建议
 description: 提出新功能或改进现有功能的建议
-title: "feature: "
+title: "【功能建议】"
 labels: ["enhancement"]
 body:
   - type: textarea

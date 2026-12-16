@@ -1,33 +1,60 @@
-# Contributing
+# 参与贡献
 
-Thanks for helping improve VidBricks. Please open an issue first for a large behavior change so the editing contract and cross-platform implications are clear.
+感谢你帮助改进 VidBricks。若改动会影响工程格式、编辑行为或多个平台，请先[发起讨论](https://github.com/gobelieve0905/remotion-studio-agent/issues/new/choose)，说明使用场景和兼容性要求。
 
-## Before opening an issue or pull request
+## 提交反馈
 
-- **Bug** reports require a description of the problem and your computer environment. Include your OS and version. Screenshots and steps to reproduce are helpful but optional.
-- **Feature** requests only require a description of the change you want.
-- **Other** issues only require a description of your question or feedback.
-- Redact private project names, personal paths, account data, tokens and media. Never attach a real user's refinement file or credentials.
-- Keep changes to the public source, protocols, fixtures and reproducible build scripts. Local `qa/`, `releases/`, app bundles, project folders and generated media are intentionally ignored.
+- [报告问题](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=bug_report.yml)时，请描述实际现象，注明操作系统及版本。复现步骤、截图和应用版本有助于定位问题。
+- [提出功能建议](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=feature_request.yml)时，说明你希望实现的效果即可。
+- 使用疑问和文档纠错请选[其他反馈](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=other.yml)。
+- 安全问题请按[安全政策](.github/SECURITY.md)私下报告。
 
-## Local development
+公开反馈前，请遮挡私人项目名称、本地路径、账号、令牌和私人素材。请勿上传真实用户的精修文件或凭据。
 
-Requirements: Node.js 22.19+ and npm. macOS desktop builds additionally need Xcode Command Line Tools. Windows packages must be built and checked on Windows x64.
+## 本地开发
+
+安装 Node.js 22.19 或更高版本及 npm，在仓库根目录运行以下命令。
 
 ```sh
 npm ci
 npm test
 ```
 
-Build a macOS app with `npm pack --pack-destination releases` followed by `bash macos/build.sh /path/to/Remotion Studio Agent.app`. On macOS, regenerate platform icons with `node scripts/build-icons.mjs`. To package a standalone Skill, run `node scripts/package-skill.mjs`. On Windows, run `windows/build.ps1` from PowerShell.
+### 构建 macOS 应用
 
-## Pull requests
+需要 Xcode 命令行工具。构建脚本从 `releases/` 读取 npm 包，应用输出路径应指向尚不存在的位置。
 
-- Keep stable layer IDs, revision checks, saved refinement data and preview/render behavior compatible.
-- Document any protocol or package format change and update its fixtures.
-- Do not add project credentials, AI keys, local user data or generated release binaries.
-- State which platforms and checks were exercised; distinguish CI builds from real-device validation.
+```sh
+mkdir -p releases
+npm pack --pack-destination releases
+bash macos/build.sh
+```
 
-## Releases
+图标源文件为 [SVG](assets/remotion-studio-agent-icon.svg)。在 macOS 上运行 `node scripts/build-icons.mjs` 可同时生成 macOS 和 Windows 图标。
 
-Release maintainers tag `vX.Y.Z`. GitHub Actions builds macOS arm64 DMG/ZIP and Windows x64 ZIP, uploads the standalone Skill, and produces a SHA-256 manifest. Windows runtime behavior still requires a Windows real-device check before claiming platform acceptance.
+### 构建 Windows 应用和独立 Skill
+
+- 在 Windows x64 上使用 PowerShell 运行 `.\windows\build.ps1`，并在 Windows 上验证安装和运行效果。
+- 在仓库根目录运行 `node scripts/package-skill.mjs` 可单独打包视频制作 Skill。
+
+## 提交拉取请求
+
+- 说明修改原因、用户可见的变化和验证步骤，列出已测平台，区分自动化检查与实机验证。
+- 保持图层 ID 稳定，保留修订版本检查，确保已有精修数据可用，预览与渲染结果一致。
+- 修改协议或包格式时，同步更新文档和测试样例，注明迁移步骤及兼容性限制。
+- 仅包含相关源码、协议、测试样例和可复现的构建脚本。请勿提交凭据、模型密钥、私人工程、本地 `qa/` 和 `releases/` 内容、应用包或生成的媒体文件。
+
+## 在 GitHub Actions 预览中英文界面
+
+打开[独立编辑验收与发布](https://github.com/gobelieve0905/remotion-studio-agent/actions/workflows/release.yml)，点击 **Run workflow**，选择包含改动的分支并运行。手动运行只做验收和打包，不会发布 Release。
+
+在运行摘要中按平台下载文件，保留期为 7 天。
+
+- `preview-*-screens` 包含工程库和 Studio 的简体中文、英文截图。若任务失败，可能只保留部分截图。
+- `preview-*-packages` 包含该平台验收通过的安装包和便携版。解压后可自行切换语言，检查布局与偏好保存。
+
+## 版本发布
+
+发布标签采用 `vX.Y.Z` 格式。GitHub Actions 构建 macOS arm64 和 Windows x64 安装包及便携版，打包独立 Skill，并生成 SHA-256 校验清单。确认 Windows 运行效果前仍需实机验证。
+
+[返回项目首页](README.md)

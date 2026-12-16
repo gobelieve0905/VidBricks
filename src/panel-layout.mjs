@@ -1,3 +1,4 @@
+import {ui} from './language.mjs';
 const storageKey = 'remotion-studio-agent:panel-layout:v1';
 const defaultWidth = 380;
 const minWidth = 320;
@@ -42,18 +43,18 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle}) 
   const divider = document.createElement('div');
   divider.className = 'divider';
   divider.tabIndex = 0;
-  divider.title = '拖动或用左右方向键调整宽度，双击恢复默认宽度';
+  divider.title = ui('拖动或用左右方向键调整宽度，双击恢复默认宽度', 'Drag or use arrow keys to resize. Double-click to reset.');
   divider.setAttribute('role', 'separator');
-  divider.setAttribute('aria-label', '调整侧栏宽度');
+  divider.setAttribute('aria-label', ui('调整侧栏宽度', 'Resize sidebar'));
   divider.setAttribute('aria-orientation', 'vertical');
   divider.setAttribute('aria-controls', shell.id);
   divider.setAttribute('aria-valuemin', minWidth);
   host.shadowRoot.append(divider);
-  picker.setAttribute('aria-label', '面板位置');
-  const left = new Option('左侧栏', 'left');
-  const right = new Option('右侧栏', 'right');
-  picker.append(left, right, new Option('浮窗', 'float'), new Option('恢复默认', 'reset'));
-  headings.title = '拖动移动面板，浮窗模式下也可使用方向键';
+  picker.setAttribute('aria-label', ui('面板位置', 'Panel position'));
+  const left = new Option(ui('左侧栏', 'Left'), 'left');
+  const right = new Option(ui('右侧栏', 'Right'), 'right');
+  picker.append(left, right, new Option(ui('浮窗', 'Float'), 'float'), new Option(ui('恢复默认', 'Reset'), 'reset'));
+  headings.title = ui('拖动移动面板，浮窗模式下也可使用方向键', 'Drag to move. Use arrow keys in floating mode.');
 
   function render(next = preferences) {
     bounds = panelBounds(next, innerWidth, innerHeight);
@@ -64,7 +65,7 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle}) 
     divider.hidden = !docked;
     left.disabled = right.disabled = !dockable;
     picker.value = mode;
-    picker.title = dockable ? '面板位置' : '窗口较窄，暂时使用浮窗。加宽窗口后可停靠。';
+    picker.title = dockable ? ui('面板位置', 'Panel position') : ui('窗口较窄，暂时使用浮窗。加宽窗口后可停靠。', 'Window too narrow to dock. Widen it to restore docking.');
     headings.tabIndex = mode === 'float' ? 0 : -1;
     Object.assign(host.style, {
       left: x + 'px', top: y + 'px',

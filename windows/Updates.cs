@@ -69,19 +69,19 @@ internal sealed partial class Library
             await output.WriteAsync(buffer,0,count,token).ConfigureAwait(false);
             received+=count;
             if(size<=0) continue;
-            if(received>size) throw new InvalidDataException("安装包大小不符。");
+            if(received>size) throw new InvalidDataException(Language.T("安装包大小不符。", "Incorrect package size."));
             int percent=(int)(100.0*received/size);
             if(percent!=last) { report(percent); last=percent; }
         }
-        if(received==0 || (size>0 && received!=size)) throw new InvalidDataException("安装包下载不完整。");
+        if(received==0 || (size>0 && received!=size)) throw new InvalidDataException(Language.T("安装包下载不完整。", "Incomplete download."));
     }
 
     async void CheckUpdate(bool download,bool explicitInstall=false)
     {
         if(checking || managing) return;
         checking=true;
-        UpdateStatus("正在检查更新…");
-        string target=null,stage="检查更新";
+        UpdateStatus(Language.T("正在检查更新…", "Checking for updates…"));
+        string target=null,stage=Language.T("检查更新", "Updates");
         try {
             ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
             using(var http=new HttpClient())
@@ -95,16 +95,16 @@ internal sealed partial class Library
                 var release=Workspace.Json.Deserialize<Release>(data);
                 var currentVersion=Workspace.Json.Deserialize<Reply>(File.ReadAllText(Path.Combine(Workspace.Root,@"agent\package.json"))).version;
                 if(new Version(release.tag_name.TrimStart('v'))<=new Version(currentVersion)) {
-                    UpdateStatus("当前已是最新版 v"+currentVersion); return;
+                    UpdateStatus(Language.T("当前已是最新版 v", "Up to date · v")+currentVersion); return;
                 }
-                string available="发现新版本 "+release.tag_name;
+                string available=Language.T("发现新版本 ", "Update available · ")+release.tag_name;
                 if(!download || (!explicitInstall && !automatic.Checked)) { UpdateStatus(available,true); return; }
-                if(current!=null || sessions.Count!=0 || managing) { UpdateStatus("请先完成当前任务并停止工程。",true); return; }
+                if(current!=null || sessions.Count!=0 || managing) { UpdateStatus(Language.T("请先完成当前任务并停止工程。", "Finish current tasks and stop all projects first."),true); return; }
                 var asset=release.assets.FirstOrDefault(a=>a.name.EndsWith("-win-x64-Setup.exe",StringComparison.OrdinalIgnoreCase));
                 if(asset==null || asset.digest==null || !asset.digest.StartsWith("sha256:"))
-                    throw new InvalidDataException("缺少 Windows 安装包或 SHA-256。");
-                stage="下载更新";
-                string label="正在下载 "+release.tag_name;
+                    throw new InvalidDataException(Language.T("缺少 Windows 安装包或 SHA-256。", "Missing Windows installer or SHA-256 checksum."));
+                stage=Language.T("下载更新", "Download update");
+                string label=Language.T("正在下载 ", "Downloading ")+release.tag_name;
                 UpdateStatus(label+"…");
                 timeout.CancelAfter(TimeSpan.FromMinutes(5));
                 target=Path.Combine(Path.GetTempPath(),"Studio-"+Guid.NewGuid().ToString("N")+".exe");
@@ -114,31 +114,31 @@ internal sealed partial class Library
                 using(var output=new FileStream(target,FileMode.CreateNew,FileAccess.Write,FileShare.None,81920,true)) {
                     long total=response.Content.Headers.ContentLength??asset.size;
                     IProgress<int> progress=new Progress<int>(value=>{
-                        if(stage=="下载更新" && checking && !IsDisposed) UpdateStatus(label+"  "+value+"%",false,value);
+                        if(stage==Language.T("下载更新", "Download update") && checking && !IsDisposed) UpdateStatus(label+"  "+value+"%",false,value);
                     });
                     await CopyDownload(input,output,total,progress.Report,timeout.Token);
                 }
-                stage="校验更新";
-                UpdateStatus("正在校验安装包…");
+                stage=Language.T("校验更新", "Verify update");
+                UpdateStatus(Language.T("正在校验安装包…", "Verifying package…"));
                 string hash=await Task.Run(()=>{
                     using(var sha=SHA256.Create())
                     using(var file=File.OpenRead(target)) return BitConverter.ToString(sha.ComputeHash(file)).Replace("-","");
                 });
                 if(!String.Equals(asset.digest,"sha256:"+hash,StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("安装包 SHA-256 校验失败。");
+                    throw new InvalidDataException(Language.T("安装包 SHA-256 校验失败。", "Package checksum mismatch."));
                 if(IsDisposed || updateCancellation.IsCancellationRequested) return;
                 if(current!=null || sessions.Count!=0 || managing || (!explicitInstall && !automatic.Checked)) {
                     UpdateStatus(available,true); return;
                 }
-                stage="安装更新";
-                UpdateStatus("正在启动安装程序…");
+                stage=Language.T("安装更新", "Install update");
+                UpdateStatus(Language.T("正在启动安装程序…", "Starting installer…"));
                 Process.Start(target,"/SILENT /SUPPRESSMSGBOXES /NORESTART");
                 target=null;
                 quitting=true;
                 Close();
             }
-        } catch(OperationCanceledException) { UpdateStatus(stage+"超时，请重试。"); }
-        catch(Exception ex) { UpdateStatus(stage+"失败："+ex.Message); }
+        } catch(OperationCanceledException) { UpdateStatus(stage+Language.T("超时，请重试。", " timed out. Try again.")); }
+        catch(Exception ex) { UpdateStatus(stage+Language.T("失败：", " failed: ")+ex.Message); }
         finally {
             checking=false;
             if(!IsDisposed) {

@@ -1,3 +1,4 @@
+import {ui} from './language.mjs';
 import {eventFrame, timingVersion, validateTiming} from './timing.mjs';
 import {positionContractVersion, positionId, positionOffset} from './position.mjs';
 import {contentValue, maxTextLength, setContentValue} from './content.mjs';
@@ -101,7 +102,7 @@ export function createRefinement({studio, request, panel, node, button, progress
   },next=>{setDraft(next);layers.refresh(true);paint(true)});
   async function toggleLoop(event, frame, duration) {
     if (loop) { const stop = loop; loop = undefined; clearTimeout(stop.timer); await studio.pause(); return; }
-    if (!await studio.playback()) throw Error('Studio 播放控制尚未就绪');
+    if (!await studio.playback()) throw Error(ui('Studio 播放控制尚未就绪', 'Studio playback controls are not ready'));
     const [start,last] = event.range ?? [Math.max(0, frame-8), Math.min(duration-1,frame+8)];
     const range = {start, end:last+1, timer:null, route:location.pathname};
     await studio.pause();
@@ -151,8 +152,8 @@ export function createRefinement({studio, request, panel, node, button, progress
   function renderContent(object) {
     const fields = object.content;
     const section = node('section', '', 'refine-section refine-content');
-    section.append(node('strong', '文案、颜色与素材'));
-    for (const [field, title] of [['text', '文案'], ['color', '颜色'], ['asset', '替换素材']]) {
+    section.append(node('strong', ui('文案、颜色与素材', 'Text, colors and assets')));
+    for (const [field, title] of [['text', ui('文案', 'Text')], ['color', ui('颜色', 'Color')], ['asset', ui('替换素材', 'Replace asset')]]) {
       if (!Object.hasOwn(fields, field)) continue;
       const label = node('label', title, 'refine-field');
       const control = node(field === 'text' ? 'textarea' : field === 'asset' ? 'select' : 'input');
@@ -175,13 +176,13 @@ export function createRefinement({studio, request, panel, node, button, progress
       const row = node('div', '', 'refine-content-field');
       row.append(label);
       if (field === 'text') {
-        const preview = button('预览文案', apply, 'quiet');
+        const preview = button(ui('预览文案', 'Preview text'), apply, 'quiet');
         preview.disabled = editingLocked();
         row.append(preview);
       }
       else control.onchange = apply;
       if (field === 'asset' && fields.asset.options.length > 1) {
-        const next = button('下一份素材', () => {
+        const next = button(ui('下一份素材', 'Next asset'), () => {
           if (editingLocked()) return;
           control.selectedIndex = (control.selectedIndex + 1) % control.options.length;
           apply();
@@ -192,7 +193,7 @@ export function createRefinement({studio, request, panel, node, button, progress
       if (field === 'color') {
         const hex = node('input');
         hex.type = 'text'; hex.maxLength = 7; hex.value = control.value;
-        hex.setAttribute('aria-label','十六进制色值');
+        hex.setAttribute('aria-label',ui('十六进制色值', 'Hex color'));
         hex.disabled = editingLocked();
         hex.onchange = () => {
           if (!/^#[0-9a-f]{6}$/i.test(hex.value)) { hex.value = control.value; return; }
@@ -202,13 +203,13 @@ export function createRefinement({studio, request, panel, node, button, progress
         row.append(hex);
       }
       if (Object.hasOwn(draft.content?.[object.id] ?? {}, field)) {
-        const reset = button('恢复默认', () => {
+        const reset = button(ui('恢复默认', 'Reset'), () => {
           if (editingLocked()) return;
           if (field === 'text') textBuffers.delete(object.id);
           setDraft(setContentValue(draft, object, field, null));
         }, 'quiet');
         reset.disabled = editingLocked();
-        reset.setAttribute('aria-label', `恢复${title}默认值`);
+        reset.setAttribute('aria-label', ui(`恢复${title}默认值`, `Reset ${title}`));
         row.append(reset);
       }
       section.append(row);
@@ -225,23 +226,23 @@ export function createRefinement({studio, request, panel, node, button, progress
   }
   function renderAI(composition, selected) {
     const section = node('section', '', 'refine-section refine-ai');
-    section.append(node('strong', 'AI 精修提议'));
+    section.append(node('strong', ui('AI 精修提议', 'AI edit proposal')));
     const input = node('textarea');
-    input.placeholder = '例如把标题改为「今日开幕」，再向右移 20 像素';
-    input.setAttribute('aria-label', 'AI 精修要求');
+    input.placeholder = ui('例如把标题改为「今日开幕」，再向右移 20 像素', 'Change the title to “Open today” and move it 20 px right');
+    input.setAttribute('aria-label', ui('AI 精修要求', 'AI edit instructions'));
     input.maxLength = 4000;
     input.value = instruction;
     input.disabled = editingLocked();
     const hint = node('div', '', 'muted');
     hint.setAttribute('role', 'status');
-    const submit = button('生成精修提议', () => void work(async () => {
+    const submit = button(ui('生成精修提议', 'Suggest edits'), () => void work(async () => {
       proposal = undefined;
       const route = location.pathname;
       const base = draft;
       const context = await studio.context();
       const result = await request('/refine/suggest', {instruction: instruction.trim(), composition, target: selected,
         frame: context.frame, revision, values: base, model: selectedModel?.()});
-      if (route !== location.pathname || draft !== base) throw Error('合成或草稿已变化，请重新生成');
+      if (route !== location.pathname || draft !== base) throw Error(ui('合成或草稿已变化，请重新生成', 'Composition or draft changed. Try again.'));
       proposal = {...result, base, route};
     }), 'quiet');
     input.oninput = () => { instruction = input.value; submit.disabled = !aiReady() || editingLocked() || !instruction.trim(); };
@@ -250,19 +251,19 @@ export function createRefinement({studio, request, panel, node, button, progress
     if (!proposal) return section;
     const changes = node('ul', '', 'refine-changes');
     for (const {label, before, after} of proposal.changes) {
-      const value = item => Array.isArray(item) ? item.join(', ') : String(item).slice(0, 240) || '（空）';
+      const value = item => Array.isArray(item) ? item.join(', ') : String(item).slice(0, 240) || ui('（空）', '(empty)');
       changes.append(node('li', `${label} · ${value(before)} → ${value(after)}`));
     }
     section.append(changes);
     const actions = node('div', '', 'row');
     const fresh = () => proposal?.base === draft && proposal.route === location.pathname;
-    const toggle = button(previewing ? '查看原草稿' : '预览提议', () => {
+    const toggle = button(previewing ? ui('查看原草稿', 'Original draft') : ui('预览提议', 'Preview'), () => {
       if (busy || drag || !fresh()) return;
       previewing = !previewing;
       publish(previewing ? proposal.values : draft);
       paint(true);
     }, 'quiet');
-    const apply = button('接受到草稿', () => {
+    const apply = button(ui('接受到草稿', 'Accept into draft'), () => {
       if (busy || drag || !fresh()) return;
       const next = proposal.values;
       for (const id of textBuffers.keys()) {
@@ -274,7 +275,7 @@ export function createRefinement({studio, request, panel, node, button, progress
       paint(true);
     }, 'primary');
     toggle.disabled = apply.disabled = busy || !!drag || !fresh();
-    const discard = button('丢弃提议', () => {
+    const discard = button(ui('丢弃提议', 'Discard proposal'), () => {
       if (busy || drag) return;
       proposal = undefined;
       if (previewing) publish();
@@ -284,7 +285,7 @@ export function createRefinement({studio, request, panel, node, button, progress
     discard.disabled = busy || !!drag;
     actions.append(toggle, apply, discard);
     section.append(actions);
-    if (!fresh()) section.append(node('p', '草稿已变化，请重新生成提议。', 'muted'));
+    if (!fresh()) section.append(node('p', ui('草稿已变化，请重新生成提议。', 'Draft changed. Generate a new proposal.'), 'muted'));
     return section;
   }
   function clearStalePreview() {
@@ -320,21 +321,21 @@ export function createRefinement({studio, request, panel, node, button, progress
     if (!force && (state === snapshot || editingField)) return;
     snapshot = state;
     panel.replaceChildren();
-    if (busy) panel.append(progress(draft ? '正在处理精修' : '正在读取精修参数'));
+    if (busy) panel.append(progress(draft ? ui('正在处理精修', 'Processing edits') : ui('正在读取精修参数', 'Loading edits')));
     if (!draft) {
-      panel.append(node('p', busy ? '正在读取精修参数…' : error || '当前项目未接入精修', 'muted'));
-      if (!busy) panel.append(button('重新载入', () => void work(load), 'quiet'));
+      panel.append(node('p', busy ? ui('正在读取精修参数…', 'Loading edits…') : error || ui('当前项目未接入精修', 'Editing is unavailable for this project'), 'muted'));
+      if (!busy) panel.append(button(ui('重新载入', 'Reload'), () => void work(load), 'quiet'));
       return;
     }
     const position = node('section', '', 'refine-section');
-    position.append(node('strong', '位置与缩放'));
+    position.append(node('strong', ui('位置与缩放', 'Position and scale')));
     if (hierarchy.length) {
       const picker = node('select');
-      picker.setAttribute('aria-label', '选择组或子项');
-      picker.add(new Option('选择组或子项', ''));
+      picker.setAttribute('aria-label', ui('选择组或子项', 'Select group or child'));
+      picker.add(new Option(ui('选择组或子项', 'Select group or child'), ''));
       for (const {key: id, name, element} of hierarchy) {
         const descriptor = transformMeta(element);
-        picker.add(new Option(`${descriptor.group ? '组 · ' : descriptor.parentId ? '  ↳ ' : ''}${name || id}`, id));
+        picker.add(new Option(`${descriptor.group ? ui('组 · ', 'Group · ') : descriptor.parentId ? '  ↳ ' : ''}${name || id}`, id));
       }
       picker.value = key ?? '';
       picker.disabled = editingLocked();
@@ -345,7 +346,7 @@ export function createRefinement({studio, request, panel, node, button, progress
       };
       position.append(picker);
       const parent = hierarchy.find(item => item.key === meta?.parentId);
-      if (parent) position.append(button('选中父组', () => {
+      if (parent) position.append(button(ui('选中父组', 'Select parent'), () => {
         if (!editingLocked() && parent.element.isConnected) studio.select(parent.element);
         paint(true);
       }, 'quiet'));
@@ -355,62 +356,62 @@ export function createRefinement({studio, request, panel, node, button, progress
       const shown = previewing ? proposal.values : draft;
       const xy = positionOffset(shown.positions, key);
       const fields = node('div', '', 'refine-fields');
-      for (const [i, axis] of ['X 偏移 (px)','Y 偏移 (px)'].entries()) {
+      for (const [i, axis] of [ui('X 偏移 (px)', 'X offset (px)'),ui('Y 偏移 (px)', 'Y offset (px)')].entries()) {
         fields.append(field(axis, xy[i], -4096, 4096, value => {
           const offset = [...positionOffset(draft.positions, key)]; offset[i] = value;
           setDraft(changePosition(key, offset));
         }));
       }
-      if (meta?.scalable) fields.append(field('等比缩放 (%)',scalePercent(shown,key),scaleMin,scaleMax,value => setDraft(changeScale(key,value))));
+      if (meta?.scalable) fields.append(field(ui('等比缩放 (%)', 'Scale (%)'),scalePercent(shown,key),scaleMin,scaleMax,value => setDraft(changeScale(key,value))));
       position.append(fields);
-    } else position.append(node('p', el ? '此对象未开放位置编辑' : '未选中可移动实例', 'muted'));
+    } else position.append(node('p', el ? ui('此对象未开放位置编辑', 'Position is read-only') : ui('未选中可移动实例', 'No movable instance selected'), 'muted'));
     panel.append(position);
     if (contentObject?.content) panel.append(renderContent(contentObject));
     if (event) {
       const timing = node('section', '', 'refine-section');
-      timing.append(node('strong', '时间与节奏'));
+      timing.append(node('strong', ui('时间与节奏', 'Timing')));
       const picker = node('select');
-      picker.setAttribute('aria-label','时间事件'); picker.disabled = editingLocked();
+      picker.setAttribute('aria-label',ui('时间事件', 'Event')); picker.disabled = editingLocked();
       for (const item of events) picker.add(new Option(item.name,item.id));
       picker.value = event.id;
       picker.onchange = () => { eventId = picker.value; paint(true); };
       const shown = previewing ? proposal.values : draft;
       const value = eventFrame(shown,event,event.legacyKey ? shown.landings[event.legacyKey] : undefined);
-      timing.append(picker, node('div', [`默认 ${event.base} 帧`,event.context].filter(Boolean).join(' · '), 'muted'));
+      timing.append(picker, node('div', [ui(`默认 ${event.base} 帧`, `Default frame ${event.base}`),event.context].filter(Boolean).join(' · '), 'muted'));
       function changeFrame(next) {
         if (!editingLocked()) setDraft(setEventFrame(draft, event, next));
       }
       const controls = node('div', '', 'refine-fields');
-      controls.append(field('事件帧',value,event.min,event.max,changeFrame));
+      controls.append(field(ui('事件帧', 'Event frame'),value,event.min,event.max,changeFrame));
       const playback = node('div', '', 'row');
-      for (const [label,delta] of [['提前 1 帧',-1],['延后 1 帧',1]]) {
+      for (const [label,delta] of [[ui('提前 1 帧', '1 frame earlier'),-1],[ui('延后 1 帧', '1 frame later'),1]]) {
         const stepButton=button(label,()=>changeFrame(value+delta),'quiet');
         stepButton.disabled=editingLocked() || value+delta<event.min || value+delta>event.max;
         playback.append(stepButton);
       }
-      playback.append(button('定位事件', () => void work(async () => {
+      playback.append(button(ui('定位事件', 'Go to event'), () => void work(async () => {
         if (loop) { clearTimeout(loop.timer); loop = undefined; }
         await studio.pause(); await studio.seek(value);
-      }), 'quiet'), button(loop ? '停止循环' : '循环预览', () => void work(() => toggleLoop(event,value,time.duration)), 'quiet'));
+      }), 'quiet'), button(loop ? ui('停止循环', 'Stop loop') : ui('循环预览', 'Loop'), () => void work(() => toggleLoop(event,value,time.duration)), 'quiet'));
       timing.append(controls, playback);
       panel.append(timing);
     }
     const toolbar = node('div', '', 'row refine-toolbar');
     const undoButton = button('↶', undo, 'quiet icon');
-    undoButton.title = '撤销草稿操作（Ctrl+Z / ⌘Z）';
-    undoButton.setAttribute('aria-label', '撤销草稿操作');
+    undoButton.title = ui('撤销草稿操作（Ctrl+Z / ⌘Z）', 'Undo (Ctrl+Z / ⌘Z)');
+    undoButton.setAttribute('aria-label', ui('撤销草稿操作', 'Undo'));
     undoButton.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
     undoButton.disabled = editingLocked() || !past.length;
     const redoButton = button('↷', redo, 'quiet icon');
-    redoButton.title = '重做草稿操作（Ctrl+Shift+Z / ⌘⇧Z / Ctrl+Y）';
-    redoButton.setAttribute('aria-label', '重做草稿操作');
+    redoButton.title = ui('重做草稿操作（Ctrl+Shift+Z / ⌘⇧Z / Ctrl+Y）', 'Redo (Ctrl+Shift+Z / ⌘⇧Z / Ctrl+Y)');
+    redoButton.setAttribute('aria-label', ui('重做草稿操作', 'Redo'));
     redoButton.setAttribute('aria-keyshortcuts', 'Control+Shift+Z Meta+Shift+Z Control+Y');
     redoButton.disabled = editingLocked() || !future.length;
-    const discard = button('放弃草稿', () => void work(load), 'quiet');
-    const save = button('保存精修', saveDraft, 'primary');
+    const discard = button(ui('放弃草稿', 'Discard draft'), () => void work(load), 'quiet');
+    const save = button(ui('保存精修', 'Save edits'), saveDraft, 'primary');
     discard.disabled = save.disabled = editingLocked() || !dirty;
     toolbar.append(undoButton,redoButton,discard,save);
-    const status = node('div', error || (busy ? '正在处理…' : previewing ? '正在预览 AI 提议' : dirty ? '未保存草稿' : '无未保存改动'), error ? 'error' : 'muted');
+    const status = node('div', error || (busy ? ui('正在处理…', 'Working…') : previewing ? ui('正在预览 AI 提议', 'Previewing AI proposal') : dirty ? ui('未保存草稿', 'Unsaved draft') : ui('无未保存改动', 'All changes saved')), error ? 'error' : 'muted');
     status.setAttribute('role', 'status');
     if (composition) panel.append(renderAI(composition.id, key));
     panel.append(toolbar, status);
@@ -469,5 +470,6 @@ export function createRefinement({studio, request, panel, node, button, progress
     window.addEventListener('blur',end,true);
   }
   return {paint, updateAI, open: () => { if (!draft) void work(load); else paint(true); }, init: () => void work(load), startDrag, undo, redo, clearStalePreview,
+    reloadBlocked: () => editingLocked() || !!proposal || !!instruction || textBuffers.size > 0,
     dirty: () => !!draft && !equal(saved,draft)};
 }

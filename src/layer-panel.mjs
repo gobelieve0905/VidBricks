@@ -1,7 +1,14 @@
+import {ui} from './language.mjs';
 import {timeModes,syncModes,effects,sourceTime,sourceToFrame} from './animation.mjs';
 import {arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,duplicateLayers,groupLayers,interpolateCurve} from './layers.mjs';
 import {transformTarget} from './transform.mjs';
 import {setContentValue,contentValue} from './content.mjs';
+
+const englishOptions = {
+  adaptive:'Adaptive hold', stretch:'Stretch', loop:'Loop', hold:'Hold last frame', source:'Trim source', custom:'Custom',
+  action:'Action frame', start:'In point', exit:'Exit start', end:'Align end', none:'None',
+  fadeIn:'Fade in', scaleIn:'Scale in', fadeOut:'Fade out', scaleOut:'Scale out'
+};
 
 export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
   const host=document.createElement('aside');host.id='agent-layers';host.hidden=true;
@@ -27,7 +34,7 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
   const primary=()=>graph?.nodes.get(ids.at(-1));
   const safe=fn=>{try{error='';fn()}catch(e){error=e.message;paintStatus()}};
   const button=(title,fn,cls,tip=title)=>{const b=el('button',title,cls);b.title=tip;b.onclick=e=>safe(()=>fn(e));return b};
-  const show=button('图层与时间轴',()=>{mode='layers';draw()},'open');
+  const show=button(ui('图层与时间轴', 'Layers & timeline'),()=>{mode='layers';draw()},'open');
   root.append(dock,show);dock.append(grip,nav,head,main,status);main.append(tree,info);
   const getSurface=()=>document.querySelector('.remotion-studio-composition-container [data-remotion-agent-refine]');
   const proxy=el('div');proxy.dataset.layerProxy='';proxy.style.cssText='position:absolute;pointer-events:none;background:transparent';
@@ -55,12 +62,12 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
   }
   function isolate(){window.__agentIsolation=solo;window.dispatchEvent(new Event('remotion-agent:isolate'))}
   function apply(next,selection=ids){
-    if(locked())throw Error('请先结束预览或当前操作');
+    if(locked())throw Error(ui('请先结束预览或当前操作', 'Finish the preview or current action first'));
     layerGraph(scene,next);ids=selection;commit(next);refresh(true);
   }
   function update(changes,components){apply(editLayers(scene,values,changes,components))}
   function patch(rows,fields){
-    if(rows.some(n=>n.disabled&&(!Object.hasOwn(fields,'locked')||graph.ancestors(n).some(p=>p.locked))))throw Error('请先解锁图层或其父级');
+    if(rows.some(n=>n.disabled&&(!Object.hasOwn(fields,'locked')||graph.ancestors(n).some(p=>p.locked))))throw Error(ui('请先解锁图层或其父级', 'Unlock the layer or its parent first'));
     update(Object.fromEntries(rows.map(n=>[n.id,fields])));
   }
   function enter(n){scope=n?.id;filter='';ids=[];if(n)expanded.add(n.id);draw()}
@@ -103,7 +110,7 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     }
     return next;
   }
-  const orderActions=[['上移','up'],['下移','down'],['置顶','front'],['置底','back'],['移出组','out']];
+  const orderActions=[[ui('上移', 'Move up'),'up'],[ui('下移', 'Move down'),'down'],[ui('置顶', 'To front'),'front'],[ui('置底', 'To back'),'back'],[ui('移出组', 'Move out'),'out']];
   let inheritTime=false;
   function arrange(action,target,selection=ids){
     const next=arrangeLayers(scene,values,selection,action,target,{frame,inheritTime});
@@ -116,7 +123,7 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
   window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){menu.hidden=true;e.stopImmediatePropagation()}},true);
   function context(e,n){
     e.preventDefault();e.stopPropagation();if(!ids.includes(n.id))select(n.id);
-    const entries=[...orderActions.map(([name,action])=>[name,()=>arrange(action)]),['编组',group],['复制',copy],['粘贴',fromClip],['删除',remove]];
+    const entries=[...orderActions.map(([name,action])=>[name,()=>arrange(action)]),[ui('编组', 'Group'),group],[ui('复制', 'Copy'),copy],[ui('粘贴', 'Paste'),fromClip],[ui('删除', 'Delete'),remove]];
     menu.replaceChildren(...entries.map(([name,fn])=>button(name,()=>{menu.hidden=true;fn()})));
     menu.hidden=false;
     const bounds=host.getBoundingClientRect();
@@ -174,7 +181,7 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
         const preview=d?layerGraph(live,editLayers(scene,values,{[n.id]:fields(d)})):graph;
         for(const item of bars)placeBar(item,preview.nodes.get(item.closest('.row').dataset.id));
         const row=preview.nodes.get(n.id);
-        status.textContent=`${n.name}　${row.cutIn} – ${row.cutOut} 帧`;
+        status.textContent=ui(`${n.name}　${row.cutIn} – ${row.cutOut} 帧`, `${n.name}　${row.cutIn} – ${row.cutOut} frames`);
       }));
     };
     bar.onpointercancel=bar.onlostpointercapture=cancel;
@@ -205,15 +212,15 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     track.onpointerdown=safeScrub;
     function safeScrub(e){track.setPointerCapture(e.pointerId);point(e)}
     track.onpointermove=e=>{if(track.hasPointerCapture(e.pointerId))point(e)};
-    track.title=base?'组的源帧（拖动定位）':'合成帧（拖动定位）';
+    track.title=base?ui('组的源帧（拖动定位）', 'Group source frame (drag to seek)'):ui('合成帧（拖动定位）', 'Composition frame (drag to seek)');
     for(let i=0;i<=5;i++)track.append(el('span',Math.round(start+(end-start)*i/5-offset)));
-    ruler.append(el('div',`　显示　锁　独显　图层　·　${matches.size}`,'info'),track);frag.append(ruler);
+    ruler.append(el('div',ui(`　显示　锁　独显　图层　·　${matches.size}`, `　Show　Lock　Solo　Layer · ${matches.size}`),'info'),track);frag.append(ruler);
     function row(n,depth){
       if(!matches.has(n.id))return;
       const item=el('div',null,`row${ids.includes(n.id)?' selected':''}${n.invisible?' dim':''}`);item.dataset.id=n.id;
       const label=el('div',null,'info'),opened=expanded.has(n.id)||!!query;
-      label.append(button(n.hidden?'○':'◉',()=>patch([n],{hidden:!n.hidden}),'','显示 / 隐藏，影响导出'),button(n.disabled?'🔒':'·',()=>patch([n],{locked:!n.locked}),'','锁定 / 解锁'),button(solo.includes(n.id)?'◆':'◇',()=>{solo=solo.includes(n.id)?solo.filter(x=>x!==n.id):[...solo,n.id];isolate();draw()},'','Solo 临时隔离'));
-      const toggle=button(n.group?opened?'▾':'▸':'',()=>{if(opened)expanded.delete(n.id);else expanded.add(n.id);renderTree()},'','展开 / 折叠');toggle.style.marginLeft=`${depth*11}px`;
+      label.append(button(n.hidden?'○':'◉',()=>patch([n],{hidden:!n.hidden}),'',ui('显示 / 隐藏，影响导出', 'Show / hide in export')),button(n.disabled?'🔒':'·',()=>patch([n],{locked:!n.locked}),'',ui('锁定 / 解锁', 'Lock / unlock')),button(solo.includes(n.id)?'◆':'◇',()=>{solo=solo.includes(n.id)?solo.filter(x=>x!==n.id):[...solo,n.id];isolate();draw()},'',ui('Solo 临时隔离', 'Solo temporarily')));
+      const toggle=button(n.group?opened?'▾':'▸':'',()=>{if(opened)expanded.delete(n.id);else expanded.add(n.id);renderTree()},'',ui('展开 / 折叠', 'Expand / collapse'));toggle.style.marginLeft=`${depth*11}px`;
       const title=button(n.name,e=>{
         const now=performance.now(),twice=n.group&&lastClick?.id===n.id&&now-lastClick.time<400;
         lastClick={id:n.id,time:now};
@@ -232,7 +239,7 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
       label.append(toggle,title);
       const line=el('div',null,'track');line.onclick=point;
       if(n.cutIn<n.cutOut){
-        const bar=el('div',null,`bar ${n.group?'group':n.audio?'audio':''}`);bar.title=`${n.start} – ${n.end} 帧 · 拖动移时，拖两端裁剪`;
+        const bar=el('div',null,`bar ${n.group?'group':n.audio?'audio':''}`);bar.title=ui(`${n.start} – ${n.end} 帧 · 拖动移时，拖两端裁剪`, `Frames ${n.start} – ${n.end} · Drag to move, edges to trim`);
 
         for(const edge of ['start','end']){const handle=el('i');handle.dataset.edge=edge;bar.append(handle)}
         bar.onpointerdown=e=>timeDrag(e,n,bar);bar.onclick=e=>e.stopPropagation();line.append(bar);
@@ -262,22 +269,25 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
   }
   function inspect(){
     const n=primary();info.replaceChildren();
-    if(!n){info.append(el('strong','图层属性'),el('p','点选实例或 Shift 多选。双击组进入预合成，拖动名称排序。拖动时间条或两端移动和裁剪。'));return}
+    if(!n){info.append(el('strong',ui('图层属性', 'Layer properties')),el('p',ui('点选实例或 Shift 多选。双击组进入预合成，拖动名称排序。拖动时间条或两端移动和裁剪。', 'Click to select, Shift-click for multiple layers. Double-click a group to enter it. Drag names to reorder, clips to move, and edges to trim.')));return}
     const scroll=info.scrollTop;
     queueMicrotask(()=>{info.scrollTop=scroll});
     const add=(...items)=>{const d=el('div');d.append(...items);info.append(d)};
-    add(el('strong',ids.length>1?`已选 ${ids.length} 层`:n.component),button('定位',()=>seek(n.cutIn)),...(n.group?[button('进入',()=>enter(n))]:[]));
-    if(n.disabled){add(el('small','已锁定，请先解锁父组或当前层'));return}
+    add(el('strong',ids.length>1?ui(`已选 ${ids.length} 层`, `${ids.length} selected`):n.component),button(ui('定位', 'Locate'),()=>seek(n.cutIn)),...(n.group?[button(ui('进入', 'Enter'),()=>enter(n))]:[]));
+    if(n.disabled){add(el('small',ui('已锁定，请先解锁父组或当前层', 'Unlock the layer or its parent first')));return}
     const patchOne=v=>patch([n],v),p=sampleLayer(n,values,frame),edit=layerData(scene,values);
     add(...orderActions.map(([name,action])=>button(name,()=>arrange(action))));
-    add(button(inheritTime?'跨组：继承父组时间':'跨组：保持源帧',()=>{inheritTime=!inheritTime;inspect()}));
-    add(field('名称',n.name,v=>patchOne({name:v}),'text'));
-    add(field('入',n.start,v=>patchOne({in:v-n.offset})),field('出',n.end,v=>patchOne({out:v-n.offset})),field('移时',n.shift??0,v=>patchOne({shift:v})));
+    add(button(inheritTime?ui('跨组：继承父组时间', 'Inherit group timing'):ui('跨组：保持源帧', 'Keep source frame'),()=>{inheritTime=!inheritTime;inspect()}));
+    add(field(ui('名称', 'Name'),n.name,v=>patchOne({name:v}),'text'));
+    add(field(ui('入', 'In'),n.start,v=>patchOne({in:v-n.offset})),field(ui('出', 'Out'),n.end,v=>patchOne({out:v-n.offset})),field(ui('移时', 'Offset'),n.shift??0,v=>patchOne({shift:v})));
     if(scene.animationVersion===1){
-      const choice=(label,options,value,fn)=>field(label,options[value],v=>fn(Object.keys(options).find(k=>options[k]===v)),'text',Object.values(options));
+      const choice=(label,choices,value,fn)=>{
+        const options=ui(choices,Object.fromEntries(Object.keys(choices).map(id=>[id,englishOptions[id]??id])));
+        return field(label,options[value],v=>fn(Object.keys(options).find(k=>options[k]===v)),'text',Object.values(options));
+      };
       if(n.clock){
-        add(choice('时间模式',timeModes,n.clock.mode,timeMode=>patchOne({timeMode})));
-        for(const [side,label] of [['enter','入场'],['exit','退场']]){
+        add(choice(ui('时间模式', 'Time mode'),timeModes,n.clock.mode,timeMode=>patchOne({timeMode})));
+        for(const [side,label] of [['enter',ui('入场', 'Entrance')],['exit',ui('退场', 'Exit')]]){
           const effect=n.animation?.[side];
           const set=(type,duration)=>{
             const animation={...n.animation};
@@ -285,34 +295,34 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
             else animation[side]={type,duration};
             patchOne({animation});
           };
-          add(choice(label,{none:'无',...effects[side]},effect?.type??'none',type=>set(type,effect?.duration??10)),
-            ...(effect?[field(label+'帧数',effect.duration,d=>set(effect.type,d))]:[]));
+          add(choice(label,{none:ui('无', 'None'),...effects[side]},effect?.type??'none',type=>set(type,effect?.duration??10)),
+            ...(effect?[field(label+ui('帧数', ' frames'),effect.duration,d=>set(effect.type,d))]:[]));
         }
-        if(n.animation?.exit)add(el('small',`第 ${n.clock.exitStart} 帧开始退场`));
+        if(n.animation?.exit)add(el('small',ui(`第 ${n.clock.exitStart} 帧开始退场`, `Exit at frame ${n.clock.exitStart}`)));
       }else if(n.anchorId&&Number.isInteger(n.from)&&Number.isInteger(n.to)){
-        add(choice('音效同步',syncModes,n.sync??'action',sync=>patchOne({sync})));
-        if(n.period)add(el('small',`每 ${n.period} 帧重复`));
+        add(choice(ui('音效同步', 'Sound sync'),syncModes,n.sync??'action',sync=>patchOne({sync})));
+        if(n.period)add(el('small',ui(`每 ${n.period} 帧重复`, `Repeat every ${n.period} frames`)));
       }
     }
-    const labels=n.audio?{opacity:'音量 %'}:{x:'X',y:'Y',scale:'缩放 %',opacity:'透明 %'};
+    const labels=n.audio?{opacity:ui('音量 %', 'Volume %')}:{x:'X',y:'Y',scale:ui('缩放 %', 'Scale %'),opacity:ui('透明 %', 'Opacity %')};
     add(...Object.entries(labels).map(([k,label])=>field(label,Math.round(p[k]),v=>bulk({[k]:v}))));
     const local=sourceTime(n,frame),k=n.keys?.find(x=>x.f===local);
     const key= ease=>apply(poseChange(values,n,{ease}));
-    add(button(k?'◆ 删除关键帧':'◇ 添加关键帧',()=>k?patchOne({keys:n.keys.filter(i=>i!==k)}):key('linear')),
+    add(button(k?ui('◆ 删除关键帧', '◆ Remove key'):ui('◇ 添加关键帧', '◇ Add key'),()=>k?patchOne({keys:n.keys.filter(i=>i!==k)}):key('linear')),
       button('‹',()=>seek(sourceToFrame(n,n.keys?.filter(i=>i.f<local).at(-1)?.f??local))),button('›',()=>seek(sourceToFrame(n,n.keys?.find(i=>i.f>local)?.f??local))));
     if(k){
-      const curves={'线性':'linear','保持':'hold','缓动':'smooth','缓入':'in','缓出':'out','贝塞尔':[.3,0,.7,1]};
-      add(field('出段曲线',Object.keys(curves).find(a=>curves[a]===k.ease)??'贝塞尔',v=>key(curves[v]),'text',Object.keys(curves)));
+      const curves={[ui('线性', 'Linear')]:'linear',[ui('保持', 'Hold')]:'hold',[ui('缓动', 'Smooth')]:'smooth',[ui('缓入', 'Ease in')]:'in',[ui('缓出', 'Ease out')]:'out',[ui('贝塞尔', 'Bézier')]:[.3,0,.7,1]};
+      add(field(ui('出段曲线', 'Outgoing curve'),Object.keys(curves).find(a=>curves[a]===k.ease)??ui('贝塞尔', 'Bézier'),v=>key(curves[v]),'text',Object.keys(curves)));
       const plot=el('canvas');plot.width=180;plot.height=54;const c=plot.getContext('2d');c.strokeStyle='#89c9ff';c.beginPath();for(let i=0;i<=176;i++)c.lineTo(i+2,52-50*interpolateCurve(i/176,k.ease));c.stroke();add(plot);
       if(Array.isArray(k.ease))add(...k.ease.map((v,i)=>field(['X1','Y1','X2','Y2'][i],v,x=>key(k.ease.map((a,j)=>i===j?Math.max(0,Math.min(1,x)):a)))));
     }
     if(n.link||edit.edits[n.id]?.link===null){
       const source=scene.objects.find(o=>o.id===n.source);
-      if(source?.link)add(button(n.link?'解除动画关联':'恢复动画关联',()=>patchOne({link:n.link?null:source.link,visual:!!n.link})));
+      if(source?.link)add(button(n.link?ui('解除动画关联', 'Unlink animation'):ui('恢复动画关联', 'Relink animation'),()=>patchOne({link:n.link?null:source.link,visual:!!n.link})));
     }
     const fields=Object.keys(n.props);
     if(fields.length){
-      add(button('实例',()=>{component=false;inspect()},component?'':'on'),button('组件默认',()=>{component=true;inspect()},component?'on':''),button('重置',()=>component?update({},{...edit.components,[n.family]:{}}):patchOne({props:{}})));
+      add(button(ui('实例', 'Instance'),()=>{component=false;inspect()},component?'':'on'),button(ui('组件默认', 'Defaults'),()=>{component=true;inspect()},component?'on':''),button(ui('重置', 'Reset'),()=>component?update({},{...edit.components,[n.family]:{}}):patchOne({props:{}})));
       for(const k of fields){
         const def=scene.objects.find(o=>o.id===n.source)?.props[k];
         const value=component?edit.components[n.family]?.[k]??def:readLayerProp(n,k);
@@ -322,19 +332,19 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
           else patchOne({props:{...edit.edits[n.id]?.props,[k]:v}});
         };
         if(typeof value==='boolean')add(button(`${k} ${value?'✓':'×'}`,()=>set(!value)));
-        else add(field(({text:'文字',color:'色彩',bob:'浮动',size:'大小',letterSize:'字母大小',arc:'弧度'})[k]??k,value,set,typeof value==='number'?'number':k==='color'?'color':'text',n.options?.[k]));
+        else add(field(({text:ui('文字', 'Text'),color:ui('色彩', 'Color'),bob:ui('浮动', 'Bob'),size:ui('大小', 'Size'),letterSize:ui('字母大小', 'Letter size'),arc:ui('弧度', 'Arc')})[k]??k,value,set,typeof value==='number'?'number':k==='color'?'color':'text',n.options?.[k]));
       }
     }
     for(const k of Object.keys(n.content??{}))add(field(k,contentValue(values,n,k),v=>apply(setContentValue(values,n,k,v)),k==='color'?'color':'text',k==='asset'?n.content.asset.options.map(a=>a.path):null));
-    add(button('复制完整动画',()=>paste({full:true})),button('复制并独立',()=>paste({detached:true})),button('删除',remove));
+    add(button(ui('复制完整动画', 'Copy animation'),()=>paste({full:true})),button(ui('复制并独立', 'Independent copy'),()=>paste({detached:true})),button(ui('删除', 'Delete'),remove));
   }
   const taskProgress=el('progress');
-  taskProgress.setAttribute('aria-label','正在处理图层');
+  taskProgress.setAttribute('aria-label',ui('正在处理图层', 'Processing layers'));
   taskProgress.style.cssText='width:96px;height:6px;accent-color:#a9caff';
   function paintStatus(){
     const s=state();
     taskProgress.hidden=!s.busy;
-    status.replaceChildren(taskProgress,el('span',error||s.error||(s.busy?'处理中…':s.dirty?'● 未保存':'已同步'),error||s.error?'error':''),el('small',`　${frame} / ${graph?.duration} 帧　${ids.length} 个选中　${solo.length?'临时隔离中　':''}${clip?'已复制 '+clip.ids.length+' 层':''}`));
+    status.replaceChildren(taskProgress,el('span',error||s.error||(s.busy?ui('处理中…', 'Working…'):s.dirty?ui('● 未保存', '● Unsaved'):ui('已同步', 'Synced')),error||s.error?'error':''),el('small',`　${frame} / ${graph?.duration}${ui(' 帧',' frames')}　${ids.length} ${ui('个选中','selected')}　${solo.length?ui('临时隔离中　', 'Solo　'):''}${clip?ui('已复制 ', 'Copied ')+clip.ids.length+ui(' 层', ' layers'):''}`));
   }
   let nativeBox,nativeFlex;
   function layout(){
@@ -353,9 +363,9 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
   function draw(){
     menu.hidden=true;if(!graph)return;show.hidden=mode!=='native';dock.hidden=!show.hidden;layout();
     if(dock.hidden)return;
-    nav.replaceChildren(button('图层与时间轴',()=>{mode='layers';draw()},mode==='layers'?'on':''),button('音频',()=>{mode='audio';scope=undefined;draw()},mode==='audio'?'on':''),button('Remotion 原生',()=>{mode='native';draw()}),button('↶ 撤销',undo),button('↷ 重做',redo),button('保存',save,'on'),button('放弃草稿',reload),button('编组',group),button('复制',copy),button('粘贴',fromClip),button('创建副本',()=>paste()),button('隐藏',()=>patch(graph.roots(ids),{hidden:!primary()?.hidden})),button('锁定',()=>patch(graph.roots(ids),{locked:!primary()?.locked})),button('取消隔离',()=>{solo=[];isolate();draw()}));
-    const search=el('input');search.type='search';search.placeholder='查找图层或组件';search.value=filter;search.oninput=()=>{filter=search.value;renderTree()};
-    head.replaceChildren(search,button('全部收起',()=>{expanded.clear();renderTree()}),button(scene.id,()=>enter()));
+    nav.replaceChildren(button(ui('图层与时间轴', 'Layers & timeline'),()=>{mode='layers';draw()},mode==='layers'?'on':''),button(ui('音频', 'Audio'),()=>{mode='audio';scope=undefined;draw()},mode==='audio'?'on':''),button(ui('Remotion 原生', 'Remotion'),()=>{mode='native';draw()}),button(ui('↶ 撤销', '↶ Undo'),undo),button(ui('↷ 重做', '↷ Redo'),redo),button(ui('保存', 'Save'),save,'on'),button(ui('放弃草稿', 'Discard draft'),reload),button(ui('编组', 'Group'),group),button(ui('复制', 'Copy'),copy),button(ui('粘贴', 'Paste'),fromClip),button(ui('创建副本', 'Duplicate'),()=>paste()),button(ui('隐藏', 'Hide'),()=>patch(graph.roots(ids),{hidden:!primary()?.hidden})),button(ui('锁定', 'Lock'),()=>patch(graph.roots(ids),{locked:!primary()?.locked})),button(ui('取消隔离', 'Clear solo'),()=>{solo=[];isolate();draw()}));
+    const search=el('input');search.type='search';search.placeholder=ui('查找图层或组件', 'Find layer or component');search.value=filter;search.oninput=()=>{filter=search.value;renderTree()};
+    head.replaceChildren(search,button(ui('全部收起', 'Collapse all'),()=>{expanded.clear();renderTree()}),button(scene.id,()=>enter()));
     const base=graph.nodes.get(scope);if(base)for(const p of [...graph.ancestors(base).reverse(),base])head.append(button('› '+p.name,()=>enter(p)));
     renderTree();inspect();paintStatus();
   }

@@ -23,7 +23,15 @@ function translate(value){
 function localize(source){
   const tree=parse(source,{ecmaVersion:'latest',sourceType:'module',allowReturnOutsideFunction:true});
   const edits=[];
-  const change=(node,text)=>edits.push([node.start,node.end,text]);
+  // Retain the original English expression, including dynamic values. A template
+  // quasi needs an interpolation because its range excludes the backticks.
+  const change=(node,text)=>{
+    const quasi=node.type==='TemplateElement';
+    const original=quasi?JSON.stringify(node.value.cooked):raw(node);
+    const translated=quasi?JSON.stringify(text):text;
+    const choice=`(globalThis.__vidbricksLanguage==="en"?${original}:${translated})`;
+    edits.push([node.start,node.end,quasi?'${'+choice+'}':choice]);
+  };
   const raw=node=>source.slice(node.start,node.end);
   function template(n){
     const [head,...tail]=n.quasis.map(q=>q.value.cooked);

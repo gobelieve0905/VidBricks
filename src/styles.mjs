@@ -30,8 +30,9 @@ header strong{font-size:15px}
 .identity,.session-heading{min-width:0}
 .project,.subject,.session-model,.selection,.turn-meta .muted{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .icon{font-size:17px;line-height:1;width:30px;padding:0}
-nav{display:flex;flex:none;gap:12px;padding:0 12px;border-bottom:1px solid var(--border)}
-nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:5px 8px}
+nav .language{margin-left:auto;align-self:center;min-height:26px;padding:2px 4px;font-size:12px;cursor:pointer}
+nav{display:flex;flex:none;flex-wrap:wrap;gap:4px;padding:0 12px;border-bottom:1px solid var(--border)}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:5px 5px}
 nav button[aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}
 .session-bar{flex:none;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border)}
 .subject{font-weight:650}

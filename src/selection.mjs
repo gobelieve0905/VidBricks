@@ -1,3 +1,4 @@
+import {ui} from './language.mjs';
 import {transformMeta} from './transform.mjs';
 
 const allowed = new Set(['get_selection', 'get_composition', 'get_sequences', 'seek_to_frame', 'get_playback_state', 'play', 'pause']);
@@ -48,9 +49,9 @@ export function createStudioAdapter(onCanvasPick, onScale) {
   });
   const handle = document.createElement('button');
   handle.type = 'button';
-  handle.setAttribute('aria-label', '等比缩放（数值调整见精修面板）');
+  handle.setAttribute('aria-label', ui('等比缩放（数值调整见精修面板）', 'Scale proportionally (adjust values in Edit)'));
   handle.setAttribute('data-remotion-agent-scale-handle', '');
-  handle.title = '拖动等比缩放';
+  handle.title = ui('拖动等比缩放', 'Drag to scale');
   handle.hidden = true;
   handle.tabIndex = -1;
   Object.assign(handle.style,{position:'absolute',width:'14px',height:'14px',padding:'0',border:'2px solid #201912',
@@ -61,7 +62,7 @@ export function createStudioAdapter(onCanvasPick, onScale) {
     onScale?.(event, markedElement);
   };
   const moveHandle=document.createElement('button');
-  moveHandle.type='button';moveHandle.textContent='✥';moveHandle.title='拖动移动选中图层';moveHandle.setAttribute('aria-label','移动选中图层');moveHandle.setAttribute('data-remotion-agent-move-handle','');
+  moveHandle.type='button';moveHandle.textContent='✥';moveHandle.title=ui('拖动移动选中图层', 'Drag to move selected layer');moveHandle.setAttribute('aria-label',ui('移动选中图层', 'Move selected layer'));moveHandle.setAttribute('data-remotion-agent-move-handle','');
   Object.assign(moveHandle.style,{position:'absolute',width:'24px',height:'24px',padding:0,border:'1px solid #ffc757',borderRadius:'4px',background:'#242b33',color:'#ffc757',pointerEvents:'auto',touchAction:'none',cursor:'move'});
   moveHandle.onpointerdown=event=>{if(event.button!==0)return;event.preventDefault();event.stopImmediatePropagation();onCanvasPick?.(event,markedElement)};
   overlay.append(highlight, label, handle,moveHandle);

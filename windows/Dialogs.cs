@@ -38,7 +38,7 @@ internal sealed partial class Library
                 Text=description,ScrollBars=ScrollBars.Vertical,Bounds=Theme.Box(22,21,426,136) };
             message.Select(0,0);
             box.Controls.Add(message);
-            var no=AddButton(box,"取消",()=>box.DialogResult=DialogResult.Cancel,242,169,74,31);
+            var no=AddButton(box,Language.T("取消", "Cancel"),()=>box.DialogResult=DialogResult.Cancel,242,169,74,31);
             var yes=AddButton(box,accept,()=>box.DialogResult=DialogResult.OK,326,169,122,31,"primary");
             box.CancelButton=no;
             box.AcceptButton=yes;
@@ -55,52 +55,52 @@ internal sealed partial class Library
 
     void Tools()
     {
-        using(var box=Sheet("插件与外部工具",624,604)) {
+        using(var box=Sheet(Language.T("插件与外部工具", "Plugins and tools"),624,604)) {
             var view=new Panel { Dock=DockStyle.Fill,AutoScroll=true,AutoScrollMinSize=Theme.Box(0,0,0,598).Size };
             box.Controls.Add(view);
             box.ClientSize=new Size(box.ClientSize.Width,Math.Min(box.ClientSize.Height,Screen.FromControl(this).WorkingArea.Height-Theme.Px(70)));
             view.Width=box.ClientSize.Width;
-            var done=AddButton(view,"完成",box.Close,525,14,62,28);
+            var done=AddButton(view,Language.T("完成", "Done"),box.Close,525,14,62,28);
             box.CancelButton=done;
-            var pi=Caption(view,"Pi Agent · 可选，尚未检测",17,24,true);
+            var pi=Caption(view,Language.T("Pi Agent · 可选，尚未检测", "Pi Agent · Optional, not checked"),17,24,true);
             pi.Width=Theme.Px(480);
             var piActions=new Panel {Bounds=Theme.Box(22,50,566,34)};
             view.Controls.Add(piActions);
-            Caption(view,"在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。发送前在 Studio 面板点「检测 Pi」。无需 AI 也可以编辑和导出。",88,44);
-            Caption(view,"Codex 插件",140,25,true);
-            Caption(view,"在 Codex 添加 GitHub 市场或解压后的 ZIP 目录，再安装插件。插件通过 MCP 读取图层和选区，修改进入可撤销草稿。",168,43);
-            Caption(view,"插件需要 Codex 能运行 node。也可单独使用 MCP 配置，直接调用应用内置运行环境。",254,39);
-            Caption(view,"应用更新",299,26,true);
+            Caption(view,Language.T("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。发送前在 Studio 面板点「检测 Pi」。无需 AI 也可以编辑和导出。", "Use /login, /model and /logout in the Pi terminal. Select Check Pi before sending. Editing and export work without AI."),88,44);
+            Caption(view,Language.T("Codex 插件", "Codex plugin"),140,25,true);
+            Caption(view,Language.T("在 Codex 添加 GitHub 市场或解压后的 ZIP 目录，再安装插件。插件通过 MCP 读取图层和选区，修改进入可撤销草稿。", "Add the GitHub marketplace or extracted ZIP folder in Codex, then install the plugin. MCP reads layers and selections. Edits go into an undoable draft."),168,43);
+            Caption(view,Language.T("插件需要 Codex 能运行 node。也可单独使用 MCP 配置，直接调用应用内置运行环境。", "The plugin needs Node.js. Alternatively, use MCP with the bundled runtime."),254,39);
+            Caption(view,Language.T("应用更新", "App updates"),299,26,true);
             var toggle=new CheckBox { Text=automatic.AccessibleName,Checked=automatic.Checked,Bounds=Theme.Box(22,327,550,25) };
             toggle.CheckedChanged+=(s,e)=>automatic.Checked=toggle.Checked;
             view.Controls.Add(toggle);
-            dialogCheck=AddButton(view,"检查更新",()=>CheckUpdate(false),22,359,84,28);
-            dialogInstall=AddButton(view,"下载并安装",()=>CheckUpdate(true,true),116,359,100,28);
+            dialogCheck=AddButton(view,Language.T("检查更新", "Updates"),()=>CheckUpdate(false),22,359,84,28);
+            dialogInstall=AddButton(view,Language.T("下载并安装", "Install update"),()=>CheckUpdate(true,true),116,359,100,28);
             updateLabel=Caption(view,updateText.Text,352,27);
             updateLabel.Left=Theme.Px(225);
             updateLabel.Width=Theme.Px(360);
-            dialogDownload=new ProgressStrip("应用更新进度") { Bounds=Theme.Box(227,381,354,6) };
+            dialogDownload=new ProgressStrip(Language.T("应用更新进度", "Update progress")) { Bounds=Theme.Box(227,381,354,6) };
             view.Controls.Add(dialogDownload);
             SyncDialogUpdate();
-            Caption(view,"自动更新会下载最新版并替换此应用。工程文件和本地设置会保留。",393,30);
+            Caption(view,Language.T("自动更新会下载最新版并替换此应用。工程文件和本地设置会保留。", "Updates replace the app and preserve projects and settings."),393,30);
             var result=new TextBox { ReadOnly=true,Multiline=true,BackColor=Theme.Paper,BorderStyle=BorderStyle.None,
                 Bounds=Theme.Box(22,525,560,60),ForeColor=Theme.Muted };
             result.Text=clientStatus;
             view.Controls.Add(result);
             var agent=Path.Combine(Workspace.Root,"agent");
-            Action<string> copy=text=>{ Clipboard.SetText(text); result.Text="已复制到剪贴板。"; };
+            Action<string> copy=text=>{ Clipboard.SetText(text); result.Text=Language.T("已复制到剪贴板。", "Copied."); };
             Action<Action> safe=action=>{ try { action(); } catch(Exception ex) { result.Text=ex.Message; } };
             Action terminal=()=>safe(()=>Process.Start(new ProcessStartInfo(Path.Combine(Workspace.Root,"studio-agent.cmd"),"setup") {
                 WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),UseShellExecute=true
             }));
             Action<Reply> showPi=null;
-            var taskBar=new ProgressStrip("插件操作进度") { Bounds=Theme.Box(22,514,560,6) };
+            var taskBar=new ProgressStrip(Language.T("插件操作进度", "Plugin progress")) { Bounds=Theme.Box(22,514,560,6) };
             view.Controls.Add(taskBar);
             Action<string,string> run=async (command,action)=>{
                 if(managing) return;
                 managing=true;
                 taskBar.ShowProgress(true);
-                result.Text=command=="clients"?"正在准备客户端插件…":"正在处理 Pi 插件…";
+                result.Text=command=="clients"?Language.T("正在准备客户端插件…", "Preparing client plugin…"):Language.T("正在处理 Pi 插件…", "Working on Pi plugin…");
                 foreach(Control control in view.Controls) if(control is Button || control==piActions) control.Enabled=false;
                 try {
                     using(var worker=new Workspace()) {
@@ -130,25 +130,25 @@ internal sealed partial class Library
                     x+=104;
                 };
                 if(msg!=null && msg.installed) {
-                    if(msg.disabled) add("启用插件","enable"); else add("禁用插件","disable");
-                    add("更新插件","update");
-                    add("卸载插件","uninstall");
-                } else if(msg!=null && msg.version==null) add("安装 Pi 插件","install");
-                if(msg!=null && msg.version!=null) { AddButton(piActions,"打开 Pi 终端",terminal,x,1,106,28); x+=114; }
-                add("检测 Pi","status");
+                    if(msg.disabled) add(Language.T("启用插件", "Enable"),"enable"); else add(Language.T("禁用插件", "Disable"),"disable");
+                    add(Language.T("更新插件", "Update"),"update");
+                    add(Language.T("卸载插件", "Uninstall"),"uninstall");
+                } else if(msg!=null && msg.version==null) add(Language.T("安装 Pi 插件", "Install Pi plugin"),"install");
+                if(msg!=null && msg.version!=null) { AddButton(piActions,Language.T("打开 Pi 终端", "Pi terminal"),terminal,x,1,106,28); x+=114; }
+                add(Language.T("检测 Pi", "Check Pi"),"status");
             };
             showPi(lastPi);
-            AddButton(view,"复制 GitHub 市场地址",()=>run("clients","marketplace"),22,217,166,28);
-            AddButton(view,"导出 Codex 插件 ZIP",()=>run("clients","codex"),198,217,158,28);
-            AddButton(view,"复制 Codex MCP 配置",()=>run("clients","mcp"),366,217,166,28);
-            AddButton(view,"复制应用 MCP 配置",()=>safe(()=>copy(Workspace.Json.Serialize(new {
+            AddButton(view,Language.T("复制 GitHub 市场地址", "Copy marketplace URL"),()=>run("clients","marketplace"),22,217,166,28);
+            AddButton(view,Language.T("导出 Codex 插件 ZIP", "Export Codex ZIP"),()=>run("clients","codex"),198,217,158,28);
+            AddButton(view,Language.T("复制 Codex MCP 配置", "Copy Codex MCP"),()=>run("clients","mcp"),366,217,166,28);
+            AddButton(view,Language.T("复制应用 MCP 配置", "Copy app MCP"),()=>safe(()=>copy(Workspace.Json.Serialize(new {
                 mcpServers=new {studio=new {command=Workspace.Node,args=new[]{Path.Combine(agent,"bin.mjs"),"mcp","--app","--stdio"}}}
             }))),22,438,152,28);
-            AddButton(view,"导出 Claude Desktop 扩展",()=>run("clients","claude"),184,438,192,28);
-            AddButton(view,"复制 Pi 扩展路径",()=>safe(()=>copy(Path.Combine(agent,@"src\studio-extension.mjs"))),386,438,146,28);
-            AddButton(view,"查看 Skill",()=>Reveal(Path.Combine(agent,@"skills\remotion-studio-refinement\SKILL.md")),22,478,91,28);
-            AddButton(view,"接入教程",()=>safe(()=>Process.Start("notepad.exe",Workspace.Quote(Path.Combine(agent,"CHATGPT.md")))),123,478,92,28);
-            AddButton(view,"复制 CLI 路径",()=>safe(()=>copy(Path.Combine(Workspace.Root,"studio-agent.cmd"))),225,478,125,28);
+            AddButton(view,Language.T("导出 Claude Desktop 扩展", "Export Claude extension"),()=>run("clients","claude"),184,438,192,28);
+            AddButton(view,Language.T("复制 Pi 扩展路径", "Copy Pi path"),()=>safe(()=>copy(Path.Combine(agent,@"src\studio-extension.mjs"))),386,438,146,28);
+            AddButton(view,Language.T("查看 Skill", "View Skill"),()=>Reveal(Path.Combine(agent,@"skills\remotion-studio-refinement\SKILL.md")),22,478,91,28);
+            AddButton(view,Language.T("接入教程", "Setup guide"),()=>safe(()=>Process.Start("notepad.exe",Workspace.Quote(Path.Combine(agent,"CHATGPT.md")))),123,478,92,28);
+            AddButton(view,Language.T("复制 CLI 路径", "Copy CLI path"),()=>safe(()=>copy(Path.Combine(Workspace.Root,"studio-agent.cmd"))),225,478,125,28);
             box.ShowDialog(this);
             updateLabel=null;
             dialogCheck=dialogInstall=null;

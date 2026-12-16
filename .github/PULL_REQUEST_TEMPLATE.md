@@ -1,14 +1,16 @@
-## What changed
+## 改动说明
 
-<!-- Describe the user-visible behavior and why it is needed. -->
+<!-- 说明要解决的问题、改动原因，以及用户能看到的变化。 -->
 
-## Verification
+## 验证结果
 
-- [ ] Syntax, package or focused checks run
-- [ ] Platform checked: macOS / Windows / both / not applicable
-- [ ] Documentation updated
-- [ ] No private projects, credentials, tokens, app bundles or generated releases included
+<!-- 列出运行过的命令、验证步骤及结果，区分自动化检查与实机验证。 -->
 
-## Limits
+- [ ] 已完成相关语法检查、测试或打包验证
+- [ ] 已注明验证平台（macOS、Windows、两者或不适用）
+- [ ] 已按需更新文档和测试样例
+- [ ] 未包含私人项目、凭据、访问令牌、应用包或发行产物
 
-<!-- State device/OS checks not performed and known migration or compatibility limits. -->
+## 兼容性与限制
+
+<!-- 说明尚未验证的设备或系统、已知限制，以及需要用户执行的迁移步骤。 -->

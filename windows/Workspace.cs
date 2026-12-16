@@ -6,9 +6,16 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
+internal static class Language
+{
+    internal static bool English;
+    internal static string T(string chinese,string english) { return English ? english : chinese; }
+}
+
 internal sealed class Preferences
 {
     internal bool firstRun;
+    public string language { get; set; }
     public bool autoUpdate { get; set; }
     public List<string> recent { get; set; }
     public Dictionary<string,string> entries { get; set; }
@@ -65,7 +72,7 @@ internal sealed class Workspace : IDisposable
     // Windows paths cannot contain double quotes. Escape final backslashes (drive roots).
     internal static string Quote(string path)
     {
-        if(path.Contains("\"")) throw new ArgumentException("路径无效。");
+        if(path.Contains("\"")) throw new ArgumentException(Language.T("路径无效。","Invalid path."));
         return "\""+path+new string('\\',path.Length-path.TrimEnd('\\').Length)+"\"";
     }
 
@@ -76,6 +83,7 @@ internal sealed class Workspace : IDisposable
         info.WorkingDirectory=Root;
         info.Arguments="workspace.mjs "+command+" "+Quote(input)+" "+Quote(entry);
         info.UseShellExecute=false;
+        info.EnvironmentVariables["VIDBRICKS_LANGUAGE"]=Language.English?"en":"zh";
         info.CreateNoWindow=true;
         info.RedirectStandardInput=info.RedirectStandardOutput=true;
         info.StandardOutputEncoding=Encoding.UTF8;
@@ -86,11 +94,11 @@ internal sealed class Workspace : IDisposable
         while((line=await process.StandardOutput.ReadLineAsync())!=null) {
             if(Stopped) continue;
             last=Json.Deserialize<Reply>(line);
-            if(last==null) throw new InvalidDataException("无法读取工程状态。");
+            if(last==null) throw new InvalidDataException(Language.T("无法读取工程状态。", "Cannot read project status."));
             if(last.error!=null) throw new InvalidOperationException(last.error);
             if(receive!=null) receive(last);
         }
-        if(!Stopped && last==null) throw new InvalidOperationException("操作未完成，请确认工程和应用文件完整。");
+        if(!Stopped && last==null) throw new InvalidOperationException(Language.T("操作未完成，请确认工程和应用文件完整。", "Check the project and app files and try again."));
         return last;
     }
 
