@@ -21,7 +21,20 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
   root.append(el('style',`
     :host{position:fixed;z-index:2147481998;bottom:0;left:0;right:0;color:#dee6ef;color-scheme:dark;font:12px/1.4 system-ui;--line:#343b44;--label:clamp(212px,27cqw,380px);--play:0%}
     *{box-sizing:border-box} [hidden]{display:none!important} section{container-type:inline-size;background:#171b20;border-top:1px solid #3c4652;display:flex;flex-direction:column;height:100%;box-shadow:0 -4px 16px #0003}
-    nav,header,footer,.row,.info{display:flex;align-items:center;gap:4px;white-space:nowrap} nav,header,footer{padding:4px 8px;overflow:auto;flex:none;scrollbar-width:thin} nav{background:#20262d;padding-right:108px}
+    nav,header,footer,.row,.info{display:flex;align-items:center;gap:4px;white-space:nowrap} nav,header,footer{padding:4px 8px;overflow:auto;flex:none;scrollbar-width:thin} nav{background:#20262d;padding-right:12px;border-bottom:1px solid var(--line)}
+    nav button{flex:none;border-color:transparent;background:transparent;font-weight:500;padding:4px 7px}
+    nav .separator{height:16px;flex:0 0 1px;background:#414954;margin-inline:4px}
+    nav button.save{background:#b9d1ff;color:#14223b;font-weight:650}
+    header input[type=search]{flex:none;width:clamp(178px,24cqw,280px);background:#15191e;padding-inline:8px}
+    input::placeholder{color:#a3afbd}
+    .ruler .info{color:#b9c4d0;font-weight:550}
+    .ruler .info span,.info>button:nth-child(-n+3){flex:0 0 24px;text-align:center;padding:0}
+    .ruler .info strong{margin-left:24px;color:inherit;overflow:hidden;text-overflow:ellipsis}
+    .row.selected:hover{background:#294c6e}
+    .ruler .track{font-variant-numeric:tabular-nums;color:#b9c4d0}
+    .row:not(.ruler){border-bottom-color:#292f37}
+    aside>p{color:#b7c1cd;white-space:normal;line-height:1.6;margin:6px 0}
+
     button,select,input{background:#252c34;border:1px solid var(--line);color:inherit;padding:3px 6px;border-radius:4px;font:inherit;min-height:23px}button{cursor:pointer}button:hover,button.on{background:#294769;color:#badeff;border-color:#4977a8}input{width:118px}input[type=number]{width:62px}input[type=color]{width:40px;padding:0}button:disabled{opacity:.5}strong{color:#90c4ff}small{color:#a4b2c2}.error{color:#ffae84}
     .layerMenu{position:fixed;z-index:3;background:#202831;border:1px solid #526779;box-shadow:0 4px 15px #0008;border-radius:7px;display:grid;min-width:116px;padding:5px}.layerMenu button{text-align:left;border:none}
     [data-place=above]{box-shadow:inset 0 2px #79c6ff}[data-place=below]{box-shadow:inset 0 -2px #79c6ff}[data-place=inside]{background:#245f89;outline:1px solid #79c6ff;outline-offset:-1px}
@@ -214,7 +227,15 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
     track.onpointermove=e=>{if(track.hasPointerCapture(e.pointerId))point(e)};
     track.title=base?ui('组的源帧（拖动定位）', 'Group source frame (drag to seek)'):ui('合成帧（拖动定位）', 'Composition frame (drag to seek)');
     for(let i=0;i<=5;i++)track.append(el('span',Math.round(start+(end-start)*i/5-offset)));
-    ruler.append(el('div',ui(`　显示　锁　独显　图层　·　${matches.size}`, `　Show　Lock　Solo　Layer · ${matches.size}`),'info'),track);frag.append(ruler);
+    const columns=el('div',null,'info');
+    for(const [symbol,title] of [['◉',ui('显示','Visibility')],['▣',ui('锁定','Lock')],['◇',ui('独显','Solo')]]){
+      const icon=el('span',symbol);
+      icon.title=title;
+      icon.setAttribute('aria-label',title);
+      columns.append(icon);
+    }
+    columns.append(el('strong',ui('图层','Layers')+' · '+matches.size));
+    ruler.append(columns,track);frag.append(ruler);
     function row(n,depth){
       if(!matches.has(n.id))return;
       const item=el('div',null,`row${ids.includes(n.id)?' selected':''}${n.invisible?' dim':''}`);item.dataset.id=n.id;
@@ -363,8 +384,9 @@ export function mountLayers({studio,read,commit,save,reload,undo,redo,locked}){
   function draw(){
     menu.hidden=true;if(!graph)return;show.hidden=mode!=='native';dock.hidden=!show.hidden;layout();
     if(dock.hidden)return;
-    nav.replaceChildren(button(ui('图层与时间轴', 'Layers & timeline'),()=>{mode='layers';draw()},mode==='layers'?'on':''),button(ui('音频', 'Audio'),()=>{mode='audio';scope=undefined;draw()},mode==='audio'?'on':''),button(ui('Remotion 原生', 'Remotion'),()=>{mode='native';draw()}),button(ui('↶ 撤销', '↶ Undo'),undo),button(ui('↷ 重做', '↷ Redo'),redo),button(ui('保存', 'Save'),save,'on'),button(ui('放弃草稿', 'Discard draft'),reload),button(ui('编组', 'Group'),group),button(ui('复制', 'Copy'),copy),button(ui('粘贴', 'Paste'),fromClip),button(ui('创建副本', 'Duplicate'),()=>paste()),button(ui('隐藏', 'Hide'),()=>patch(graph.roots(ids),{hidden:!primary()?.hidden})),button(ui('锁定', 'Lock'),()=>patch(graph.roots(ids),{locked:!primary()?.locked})),button(ui('取消隔离', 'Clear solo'),()=>{solo=[];isolate();draw()}));
-    const search=el('input');search.type='search';search.placeholder=ui('查找图层或组件', 'Find layer or component');search.value=filter;search.oninput=()=>{filter=search.value;renderTree()};
+    const separator=()=>el('span',null,'separator');
+    nav.replaceChildren(button(ui('图层与时间轴', 'Layers & timeline'),()=>{mode='layers';draw()},mode==='layers'?'on':''),button(ui('音频', 'Audio'),()=>{mode='audio';scope=undefined;draw()},mode==='audio'?'on':''),button(ui('Remotion 原生', 'Remotion'),()=>{mode='native';draw()}),separator(),button(ui('↶ 撤销', '↶ Undo'),undo),button(ui('↷ 重做', '↷ Redo'),redo),button(ui('保存', 'Save'),save,'save'),button(ui('放弃草稿', 'Discard draft'),reload),separator(),button(ui('编组', 'Group'),group),button(ui('复制', 'Copy'),copy),button(ui('粘贴', 'Paste'),fromClip),button(ui('创建副本', 'Duplicate'),()=>paste()),button(ui('隐藏', 'Hide'),()=>patch(graph.roots(ids),{hidden:!primary()?.hidden})),button(ui('锁定', 'Lock'),()=>patch(graph.roots(ids),{locked:!primary()?.locked})),button(ui('取消隔离', 'Clear solo'),()=>{solo=[];isolate();draw()}));
+    const search=el('input');search.type='search';search.placeholder=ui('查找图层或组件', 'Find layer or component');search.setAttribute('aria-label',search.placeholder);search.value=filter;search.oninput=()=>{filter=search.value;renderTree()};
     head.replaceChildren(search,button(ui('全部收起', 'Collapse all'),()=>{expanded.clear();renderTree()}),button(scene.id,()=>enter()));
     const base=graph.nodes.get(scope);if(base)for(const p of [...graph.ancestors(base).reverse(),base])head.append(button('› '+p.name,()=>enter(p)));
     renderTree();inspect();paintStatus();

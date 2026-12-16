@@ -148,4 +148,7 @@ try{
   assert.deepEqual(await verifyFrames(cwd,{layer:'challenge',browserExecutable}),{frames:4,failures:[]});
   await drag();await exported();
   console.log('PASS 62 → 177, shift +10, preview/undo/reopen, PNG, WAV and transparent frame detection');
-}finally{fs.rmSync(temp,{recursive:true,force:true})}
+}finally{
+  // A Windows renderer can briefly retain a handle after the last frame.
+  await fs.promises.rm(temp,{recursive:true,force:true,maxRetries:10,retryDelay:200});
+}

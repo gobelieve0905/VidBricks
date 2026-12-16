@@ -6,12 +6,12 @@ using System.Windows.Forms;
 // All dimensions are logical pixels at 96 DPI. Only the project list scrolls.
 internal static class Theme
 {
-    internal static readonly Color Paper = Color.FromArgb(242, 241, 240);
-    internal static readonly Color Row = Color.FromArgb(232,231,230);
-    internal static readonly Color Ink = Color.FromArgb(38, 38, 38);
-    internal static readonly Color Muted = Color.FromArgb(108, 108, 108);
+    internal static readonly Color Paper = Color.FromArgb(246, 248, 251);
+    internal static readonly Color Row = Color.FromArgb(255,255,255);
+    internal static readonly Color Ink = Color.FromArgb(30, 38, 51);
+    internal static readonly Color Muted = Color.FromArgb(88, 100, 119);
     internal static readonly Color Blue = Color.FromArgb(55, 95, 226);
-    internal static readonly Color Line = Color.FromArgb(214, 213, 212);
+    internal static readonly Color Line = Color.FromArgb(218, 224, 232);
     internal static float Scale = 1;
     internal static int Px(int value) { return (int)Math.Round(value * Scale); }
     internal static Rectangle Box(int x, int y, int w, int h)
@@ -85,12 +85,9 @@ internal static class Theme
         g.Restore(state);
     }
 
-    internal static void Header(Graphics g, int width)
+    internal static void Header(Graphics g, int width, Icon icon)
     {
-        Fill(g,Blue,28,30,31,24,5);
-        Fill(g,Paper,34,35,35,28,7);
-        Fill(g,Blue,36,37,31,24,5);
-        Play(g,47,42,Paper);
+        if(icon!=null) g.DrawIcon(icon,new Rectangle(24,23,48,48));
         Text(g,"VidBricks",23,Ink,82,21,width-404,31,true);
         Text(g,Language.T("拖入工程文件夹或工程清单", "Drop a folder or manifest"),13,Muted,83,51,width-530,21);
         using (var pen = new Pen(Line)) g.DrawLine(pen,0,95,width,95);
@@ -113,6 +110,8 @@ internal static class Theme
     internal static void Card(Graphics g, int width, string name, string path, bool live)
     {
         Fill(g,Row,0,0,width,66,12);
+        using(var outline=Round(0.5f,0.5f,width-1,65,12))
+        using(var edge=new Pen(Line)) g.DrawPath(edge,outline);
         if (live) {
             using (var b = new SolidBrush(Color.FromArgb(29,158,79))) g.FillEllipse(b,18,21,24,24);
             Play(g,26,26.5f,Color.White);
@@ -168,8 +167,7 @@ internal static class Theme
         using (var p=new Pen(hover?Blue:Color.FromArgb(205,205,205),0.8f)) {
             Fill(g,Color.FromArgb(28,0,0,0),1,2,w-2,h-2,6);
             if (primary && enabled) {
-                using (var b=new LinearGradientBrush(new Rectangle(0,0,w,h),hover?Blue:Color.FromArgb(62,80,212),
-                    pressed?Color.DarkBlue:Color.FromArgb(20,46,190),90f)) g.FillPath(b,outline);
+                using (var b=new SolidBrush(pressed?Color.FromArgb(30,62,166):hover?Color.FromArgb(43,79,206):Blue)) g.FillPath(b,outline);
             } else {
                 g.FillPath(pressed ? Brushes.Gainsboro : hover ? Brushes.AliceBlue : Brushes.White,outline);
                 g.DrawPath(p,outline);
@@ -275,6 +273,9 @@ internal sealed class UpdateSwitch : CheckBox
     {
         e.Graphics.Clear(BackColor);
         Theme.Prepare(e.Graphics);
+        int labelWidth=(int)Math.Round(Width/Theme.Scale)-40;
+        Theme.Text(e.Graphics,Language.T("自动更新","Auto-update"),12,Theme.Muted,0,0,labelWidth,28);
+        e.Graphics.TranslateTransform(labelWidth,0);
         Theme.Switch(e.Graphics,Checked);
         e.Graphics.ResetTransform();
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics,ClientRectangle);

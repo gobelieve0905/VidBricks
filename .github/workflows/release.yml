@@ -50,8 +50,10 @@ jobs:
         run: |
           tools="$RUNNER_TEMP/test-tools"
           NODE_PATH="$tools/node_modules" "$tools/node_modules/.bin/playwright" install chromium --only-shell
-          NODE_PATH="$tools/node_modules" node scripts/studio-input-smoke.mjs "$RUNNER_TEMP/解压 测试/standard"
-          NODE_PATH="$tools/node_modules" node scripts/animation-smoke.mjs "$RUNNER_TEMP/解压 测试/standard"
+          standard="$RUNNER_TEMP/解压 测试/Remotion Studio Agent.app/Contents/Resources/standard"
+          test -f "$standard/src/index.jsx"
+          NODE_PATH="$tools/node_modules" node scripts/studio-input-smoke.mjs "$standard"
+          NODE_PATH="$tools/node_modules" node scripts/animation-smoke.mjs "$standard"
       - name: First launch from downloaded macOS packages
         if: runner.os == 'macOS'
         run: |

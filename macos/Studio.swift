@@ -409,11 +409,12 @@ private struct Home: View {
     @State private var plugins=false
     var body: some View {
         VStack(alignment:.leading,spacing:0){
-            HStack(spacing:14){
-                Image(systemName:"play.rectangle.on.rectangle.fill").font(.system(size:32)).foregroundStyle(accent)
+            HStack(spacing:10){
+                Image(nsImage:NSApplication.shared.applicationIconImage)
+                    .resizable().scaledToFit().frame(width:48,height:48).accessibilityHidden(true)
                 VStack(alignment:.leading,spacing:4){
                     Text("VidBricks").font(.system(size:23,weight:.bold)).lineLimit(1).minimumScaleFactor(0.85)
-                    Text(ui("拖入工程文件夹或工程清单", "Drop a project folder or manifest")).lineLimit(2).foregroundStyle(.secondary)
+                    Text(ui("拖入工程文件夹或工程清单", "Drop a folder or manifest")).font(.callout).lineLimit(2).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Picker("Language / 语言", selection: Binding(
@@ -427,8 +428,8 @@ private struct Home: View {
                 )) {
                     Text("简体中文").tag("zh")
                     Text("English").tag("en")
-                }.labelsHidden().frame(width:100)
-                Button(ui("插件与工具", "Tools")){plugins=true}
+                }.labelsHidden().controlSize(.large).frame(width:104)
+                Button(ui("插件与工具", "Tools")){plugins=true}.controlSize(.large)
                 Button {library.create()} label:{Label(ui("新建工程", "New"),systemImage:"plus")}.keyboardShortcut("n").controlSize(.large)
                 Button {library.choose()} label:{Label(ui("打开工程", "Open"),systemImage:"folder")}.keyboardShortcut("o").controlSize(.large).buttonStyle(.borderedProminent).tint(accent)
             }.padding(24).disabled(library.busy != nil)
@@ -446,7 +447,7 @@ private struct Home: View {
                                 Image(systemName:live ? "play.circle.fill":"folder.fill").font(.system(size:22)).foregroundStyle(live ? Color.green:accent)
                                 VStack(alignment:.leading,spacing:5){Text(folder.lastPathComponent).font(.headline).lineLimit(1);Text((path as NSString).abbreviatingWithTildeInPath).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)}
                                 Spacer()
-                                Button(live ? ui("回到 Studio", "Studio"):ui("打开", "Open")){library.inspect(folder)}
+                                Button(live ? ui("回到 Studio", "Return to Studio"):ui("打开", "Open")){library.inspect(folder)}
                                 Menu {
                                     Button(ui("在访达中显示", "Show in Finder")){NSWorkspace.shared.activateFileViewerSelecting([folder])}
                                     if live {Button(ui("停止工程", "Stop project")){library.close(path)}}
@@ -469,7 +470,7 @@ private struct Home: View {
                 Spacer(minLength:0)
                 UpdateStatus(updates:updates).font(.caption).frame(maxWidth:updates.status.isEmpty ? 0 : 185, alignment:.trailing)
                 if updates.available { Button(ui("立即下载并安装", "Install update")){updates.check(install:true)} }
-                Toggle(ui("自动检查并安装 GitHub 最新稳定版", "Automatically install stable updates from GitHub"),isOn:$updates.automatic).toggleStyle(.switch).labelsHidden().help(ui("自动检查并安装 GitHub 最新稳定版", "Automatically install stable updates from GitHub"))
+                Toggle(ui("自动更新", "Auto-update"),isOn:$updates.automatic).toggleStyle(.switch).font(.callout).fixedSize().help(ui("自动检查并安装 GitHub 最新稳定版", "Automatically install stable updates from GitHub"))
                 Button(ui("检查更新", "Updates")){updates.check()}.disabled(updates.checking)
             }.padding(.horizontal,24).padding(.vertical,16)
         }.frame(minWidth:710,idealWidth:780,minHeight:390,idealHeight:480)

@@ -414,7 +414,9 @@ export function createRefinement({studio, request, panel, node, button, progress
     const status = node('div', error || (busy ? ui('正在处理…', 'Working…') : previewing ? ui('正在预览 AI 提议', 'Previewing AI proposal') : dirty ? ui('未保存草稿', 'Unsaved draft') : ui('无未保存改动', 'All changes saved')), error ? 'error' : 'muted');
     status.setAttribute('role', 'status');
     if (composition) panel.append(renderAI(composition.id, key));
-    panel.append(toolbar, status);
+    const footer = node('div', '', 'refine-footer');
+    footer.append(toolbar, status);
+    panel.append(footer);
   }
   function startDrag(event, hit, scaling = false) {
     if (!hit) return;

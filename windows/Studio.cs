@@ -63,9 +63,9 @@ internal sealed partial class Library : Form
         DoubleBuffered=true;
         header.Bounds=Theme.Box(0,0,720,144);
         header.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-        header.Paint+=(s,e)=>{Theme.Prepare(e.Graphics); Theme.Header(e.Graphics,LogicalWidth);};
+        header.Paint+=(s,e)=>{Theme.Prepare(e.Graphics); Theme.Header(e.Graphics,LogicalWidth,Icon);};
         header.Resize+=(s,e)=>header.Invalidate();
-        var toolsButton=AddButton(header,"",Tools,403,35,84,25);
+        var toolsButton=AddButton(header,"",Tools,403,32,84,31);
         var newButton=AddButton(header,"",Create,497,32,93,31,"new");
         var openButton=AddButton(header,"",Choose,601,32,95,31,"open");
         list.AutoScroll=true;
@@ -149,6 +149,8 @@ internal sealed partial class Library : Form
             tray.ContextMenuStrip.Items[0].Text=Language.T("显示工程库","Show library");
             tray.ContextMenuStrip.Items[1].Text=Language.T("退出","Quit");
             header.Invalidate();
+            automatic.Invalidate();
+            LayoutFooter();
             list.Invalidate();
         };
         refreshLanguage();
@@ -198,10 +200,11 @@ internal sealed partial class Library : Form
         bool busy=current!=null;
         cancel.Visible=busy;
         check.Left=Theme.Px(right-71);
-        automatic.Bounds=Theme.Box(right-121,14,40,28);
-        right-=133;
+        int switchWidth=Language.English?124:102;
+        automatic.Bounds=Theme.Box(right-81-switchWidth,14,switchWidth,28);
+        right-=93+switchWidth;
         if(install.Visible) { install.Left=Theme.Px(right-113); right-=121; }
-        int updateWidth=String.IsNullOrEmpty(updateText.Text)?0:Math.Min(184,right-260);
+        int updateWidth=String.IsNullOrEmpty(updateText.Text)?0:Math.Max(0,Math.Min(184,right-260));
         updateText.Bounds=Theme.Box(right-updateWidth,checking?7:10,updateWidth,checking?24:35);
         downloadBar.Bounds=Theme.Box(right-updateWidth,35,updateWidth,6);
         right-=updateWidth+12;
