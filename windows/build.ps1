@@ -14,8 +14,22 @@ Copy-Item package-lock.json "$out\agent"
 Copy-Item (Get-Command node.exe).Source "$out\runtime\node.exe"
 Copy-Item (Join-Path (Split-Path (Get-Command npm.cmd).Source -Parent) 'node_modules\npm') "$out\npm" -Recurse
 Copy-Item macos\workspace.mjs,windows\studio-agent.cmd,windows\Studio.ico,windows\Studio.vbs,assets\remotion-studio-agent-icon.svg $out
-Get-Content windows\Studio.ps1 -Raw -Encoding UTF8 | Set-Content "$out\Studio.ps1" -Encoding utf8BOM
-Copy-Item windows\Studio.cmd $out
+Copy-Item windows\Studio.cmd,windows\Studio.ps1 $out
+$csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+function Build-Library([string]$target, [string[]]$options) {
+  & $csc /nologo /codepage:65001 /langversion:5 /optimize+ /platform:x64 "/out:$target" `
+    /win32icon:windows\Studio.ico /win32manifest:windows\Studio.manifest `
+    /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Net.Http.dll `
+    windows\Studio.cs windows\Theme.cs windows\Workspace.cs windows\Dialogs.cs windows\Updates.cs @options
+  Check
+}
+Build-Library "$out\Studio.exe" @('/target:winexe')
+if ($env:GITHUB_ACTIONS -eq 'true') {
+  $smoke=Join-Path $env:RUNNER_TEMP 'LibrarySmoke.exe'
+  Build-Library $smoke @('/target:exe','/main:LibrarySmoke','test\windows-library.cs')
+  & $smoke $env:RUNNER_TEMP
+  Check
+}
 npm.cmd ci --prefix "$out\agent" --ignore-scripts --omit=dev --no-audit --no-fund
 Check
 node "$out\agent\bin.mjs" init "$out\standard" --package "$out\agent.tgz"

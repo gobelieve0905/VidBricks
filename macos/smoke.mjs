@@ -19,6 +19,7 @@ const env={HOME:temp,USERPROFILE:temp,TEMP:temp,TMP:temp,TMPDIR:temp,
   REMOTION_AGENT_HOME:path.join(temp,'state'),REMOTION_AGENT_PORT:String(server.address().port),npm_config_offline:'true'};
 if(win){
   for(const key of ['SystemRoot','WINDIR','ComSpec','PATHEXT','ProgramFiles','ProgramFiles(x86)','ProgramData','PROCESSOR_ARCHITECTURE'])if(process.env[key])env[key]=process.env[key];
+  env.UV_THREADPOOL_SIZE='12';
   env.APPDATA=path.join(temp,'Roaming');env.LOCALAPPDATA=path.join(temp,'Local');
   for(const p of [env.APPDATA,env.LOCALAPPDATA])fs.mkdirSync(p);
 }
@@ -27,6 +28,8 @@ const node=path.join(r,win?'runtime/node.exe':'runtime/node');
 const agent=path.join(r,'agent/bin.mjs');
 const inspect=folder=>JSON.parse(execFileSync(node,['workspace.mjs','inspect',folder],{cwd:r,env,encoding:'utf8',timeout:15000}));
 async function open(mode){
+  const start=performance.now();
+  let prepared=false;
   const child=spawn(node,['workspace.mjs',mode,root],{cwd:r,env,stdio:['pipe','pipe','inherit']});
   const closed=once(child,'exit');
   const timer=setTimeout(()=>child.kill(),150000);
@@ -35,8 +38,13 @@ async function open(mode){
     for await(const line of createInterface({input:child.stdout})){
       const msg=JSON.parse(line);
       if(msg.error)throw Error(msg.error);
-      if(msg.progress)console.log(msg.progress);
+      if(msg.progress){
+        if(msg.progress.endsWith('100%'))prepared=true;
+        console.log(mode,Math.round(performance.now()-start)+'ms',msg.progress);
+      }
       if(!msg.ready)continue;
+      if(win)assert.equal(prepared,mode==='new','Windows should prepare the bundled runtime only once');
+      console.log(mode,'ready',Math.round(performance.now()-start)+'ms');
       const u=new URL(msg.ready);
       assert.equal(u.pathname,'/LayeredScene');
       const response=await fetch(u.origin+u.pathname,{signal:AbortSignal.timeout(45000)});

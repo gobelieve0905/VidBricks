@@ -30,7 +30,7 @@ test('MCP HTTP initializes, lists tools, stages nested source, applies, undoes a
   assert.equal(fs.existsSync(path.join(root,'scenes/three-dimensional.jsx')),false);
   assert.match(text(await call('video_read',{path:'scenes/three-dimensional.jsx'})),/60 \* 60/);
   assert.equal((await call('video_stage',{path:'../escape.jsx',content:'unsafe'})).isError,true);
-  fs.symlinkSync(os.tmpdir(),path.join(root,'symlink'));
+  fs.symlinkSync(os.tmpdir(),path.join(root,'symlink'),'junction');
   assert.equal((await call('video_stage',{path:'symlink/escape.jsx',content:'unsafe'})).isError,true);
   assert.equal((await call('video_stage',{path:'.env',content:'KEY=unsafe'})).isError,true);
   const proposal=JSON.parse(text(await call('video_proposal')));

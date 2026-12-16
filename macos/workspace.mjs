@@ -60,6 +60,48 @@ export function inspect(folder,override){
   return {entry:`./${selected.split(path.sep).join('/')}`,publicDir,install:!!missing.length,editable:!!spec,composition:typeof id==='string'&&/^[\w-]+$/.test(id)?id:undefined};
 }
 const base=path.join(resources,'standard');
+// Windows has no APFS clone. Copy independent files concurrently, never link a
+// writable project to the app or to another project's node_modules.
+export async function copyWindowsRuntime(source,destination,progress,signal){
+  const files=[];
+  let pending=[''], failure;
+  async function batch(items,operation){
+    const iterator=items.values();
+    async function worker(){
+      for(const item of iterator){
+        if(failure||signal.aborted)break;
+        try{await operation(item)}catch(error){failure=error;break}
+      }
+    }
+    // Drain in-flight writes before the caller removes the staging directory.
+    await Promise.all(Array.from({length:Math.min(items.length,12)},worker));
+    if(failure)throw failure;
+    signal.throwIfAborted();
+  }
+  while(pending.length){
+    const level=pending;
+    pending=[];
+    await batch(level,async dir=>{
+      await fs.promises.mkdir(path.join(destination,dir));
+      for(const entry of await fs.promises.readdir(path.join(source,dir),{withFileTypes:true})){
+        const name=path.join(dir,entry.name);
+        if(entry.isDirectory())pending.push(name);
+        else if(entry.isFile())files.push(name);
+        else fail('内置依赖包含意外的链接或特殊文件，请重新安装应用。');
+      }
+    });
+  }
+  let copied=0, last=0;
+  await batch(files,async name=>{
+    await fs.promises.copyFile(path.join(source,name),path.join(destination,name),fs.constants.COPYFILE_EXCL);
+    copied++;
+    if(copied===files.length||Date.now()-last>=250){
+      last=Date.now();
+      progress(Math.floor(100*copied/files.length));
+    }
+  });
+}
+const cancellation=new AbortController();
 async function createFromTemplate(folder){
   let created=false;
   try {
@@ -84,7 +126,7 @@ function stopActive(){
   else active.kill();
 }
 function run(root,args,output){
-  active=spawn(process.execPath,args,{cwd:root,stdio:output?['ignore','pipe','inherit','ipc']:['ignore','ignore','inherit'],env:{...process.env,PATH:[path.dirname(process.execPath),process.env.PATH].filter(Boolean).join(path.delimiter)}});
+  active=spawn(process.execPath,args,{cwd:root,windowsHide:true,stdio:output?['ignore','pipe','inherit','ipc']:['ignore','ignore','inherit'],env:{...process.env,PATH:[path.dirname(process.execPath),process.env.PATH].filter(Boolean).join(path.delimiter)}});
   if(output)createInterface({input:active.stdout}).on('line',output);
   return once(active,'exit').then(([code])=>{active=null;return code;});
 }
@@ -101,6 +143,7 @@ async function main(){
   if(mode==='inspect')return send(inspect(folder,override));
   if(!['new','open','install'].includes(mode))fail('无法识别的操作。');
   if(mode==='new')await createFromTemplate(folder);
+  cancellation.signal.throwIfAborted();
   let plan=inspect(folder,override);
   if(plan.pick)fail('入口已更改，请重新选择工程。');
   if(plan.install){
@@ -114,7 +157,13 @@ async function main(){
       send({progress:'正在使用内置 Remotion 初始化工程…'});
       const stage=fs.mkdtempSync(path.join(folder,'.remotion-runtime-'));
       try{
-        await fs.promises.cp(path.join(base,'node_modules'),path.join(stage,'node_modules'),{recursive:true,verbatimSymlinks:true,mode:fs.constants.COPYFILE_FICLONE});
+        const source=path.join(base,'node_modules'),dest=path.join(stage,'node_modules');
+        if(process.platform==='win32'){
+          await copyWindowsRuntime(source,dest,percent=>send({progress:`正在准备内置依赖… ${percent}%`}),cancellation.signal);
+        }else{
+          await fs.promises.cp(source,dest,{recursive:true,verbatimSymlinks:true,mode:fs.constants.COPYFILE_FICLONE});
+        }
+        cancellation.signal.throwIfAborted();
         fs.renameSync(path.join(stage,'node_modules'),path.join(folder,'node_modules'));
       }finally{fs.rmSync(stage,{recursive:true,force:true})}
     }else{
@@ -127,6 +176,7 @@ async function main(){
     plan=inspect(folder,override);
     if(plan.install||plan.pick)fail('依赖仍不完整，请检查工程是否包含全部本地素材包和依赖。');
   }
+  cancellation.signal.throwIfAborted();
   send({progress:'正在启动 Studio…'});
   const args=[agent,'studio',plan.entry,'--no-open'];
   if(plan.publicDir)args.push(`--public-dir=${plan.publicDir}`);
@@ -144,7 +194,7 @@ async function main(){
   if(!ready||code!==0)fail(`${reason}（退出码：${code ?? '已停止'}）`);
 }
 if(process.argv[1] && path.relative(process.argv[1],fileURLToPath(import.meta.url))===''){
-  const stop=()=>{if(active)stopActive();else process.exit(0);};
+  const stop=()=>{cancellation.abort();stopActive();};
   process.once('SIGTERM',stop);
   const monitor=['new','open','install'].includes(process.argv[2]);
   if(monitor)process.stdin.on('end',stop).resume();

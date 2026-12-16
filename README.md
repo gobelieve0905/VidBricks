@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><strong>下载 Studio</strong></a> ·
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.0.zip"><strong>单独下载视频制作 Skill</strong></a> ·
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.zip"><strong>单独下载视频制作 Skill</strong></a> ·
   <a href="STUDIO-EDITING-V1.md">精细编辑协议</a> ·
   <a href="CHATGPT.md">AI 接入</a>
 </p>
@@ -27,7 +27,7 @@ Remotion Studio Agent 是一个跨平台桌面编辑器和视频工程工具链�
 
 macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、保存和导出都无需 Pi、Codex、Claude 或模型账号。打开工程后点「精修」即可编辑。「对话」和「AI 精修要求」可直接输入，发送或生成提议前再点面板的「检测 Pi」。Studio 不会代用户安装 Codex 插件或改写客户端配置。
 
-标准工程自带运行依赖。预览和导出需要兼容浏览器；首次渲染可能需要下载浏览器。Windows 若提示脚本被阻止，请核对下载校验和及系统策略；受管理设备请联系管理员。
+标准工程自带运行依赖。预览和导出需要兼容浏览器；首次渲染可能需要下载浏览器。Windows 安装版和便携版均可直接启动 `Studio.exe`，无需运行 PowerShell 脚本。
 
 ## 下载与安装
 
@@ -35,14 +35,14 @@ macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、�
 
 | 下载项 | 适用平台 | 安装方式 |
 |---|---|---|
-| [macOS 一键安装 DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.0-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications 后双击。免费 ad-hoc 签名不能消除 Gatekeeper 提示；首次启动请到“系统设置 → 隐私与安全性”选择“仍要打开”，或在 Finder 中按住 Control 点 App 并选择“打开”。 |
-| [macOS 便携 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.0-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `Remotion Studio Agent.app`。 |
-| [Windows 安装版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.0-win-x64-Setup.exe) | Windows 10/11 x64 | 双击安装程序，自动创建开始菜单和桌面快捷方式。再次运行新版安装包可覆盖升级，卸载入口位于系统应用列表。 |
-| [Windows 便携版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.0-win-x64-Portable.zip) | Windows 10/11 x64 | 完整解压后双击 `Studio.cmd`。 |
-| [Remotion 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.0.zip) | 支持 Agent Skills 的 AI 客户端 | 下载后导入 `skills/remotion-studio-refinement/SKILL.md`。 |
-| [单文件 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.0.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。 |
+| [macOS 一键安装 DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.1-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications 后双击。免费 ad-hoc 签名不能消除 Gatekeeper 提示；首次启动请到“系统设置 → 隐私与安全性”选择“仍要打开”，或在 Finder 中按住 Control 点 App 并选择“打开”。 |
+| [macOS 便携 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.1-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `Remotion Studio Agent.app`。 |
+| [Windows 安装版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.1-win-x64-Setup.exe) | Windows 10/11 x64 | 双击安装程序，自动创建开始菜单和桌面快捷方式。再次运行新版安装包可覆盖升级，卸载入口位于系统应用列表。 |
+| [Windows 便携版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.1-win-x64-Portable.zip) | Windows 10/11 x64 | 完整解压后双击 `Studio.exe`，也可从 `Studio.cmd` 启动。 |
+| [Remotion 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.zip) | 支持 Agent Skills 的 AI 客户端 | 下载后导入 `skills/remotion-studio-refinement/SKILL.md`。 |
+| [单文件 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。 |
 | [SHA-256 校验和](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | 所有下载包 | 下载后按文件名核对 SHA-256。 |
-| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.0.tgz) | Node.js 22.19+ | 下载后用 npm 全局安装，或添加到已有 Remotion 项目。 |
+| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.1.tgz) | Node.js 22.19+ | 下载后用 npm 全局安装，或添加到已有 Remotion 项目。 |
 
 安装后应用首页有“自动更新”开关，默认关闭。开启后会定期检查 GitHub 最新正式版本、验证下载包 SHA-256，并在没有运行中的工程时自动安装。手动下载新版后，Windows 安装程序使用原安装位置覆盖升级；macOS 在 Applications 文件夹拖入新版 App 并选择“替换”。两端都会保留用户设置和工程目录。
 
@@ -71,7 +71,7 @@ macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、�
 AI 生成命令需要 Node.js 22.19+、npm、可用 Pi 和已配置的模型。手动编辑不需要这些前置条件。
 
 ```sh
-npm install -g ./remotion-studio-agent-0.4.0.tgz
+npm install -g ./remotion-studio-agent-0.4.1.tgz
 remotion-studio-agent setup
 remotion-studio-agent generate ./my-video \
   --prompt "制作一条 5 秒的咖啡店开业短片，标题、背景和道具都要能单独编辑。"
@@ -96,7 +96,7 @@ npm run studio
 在工程根目录安装 CLI 包，并将入口替换成你的实际入口：
 
 ```sh
-npm install -D /path/to/remotion-studio-agent-0.4.0.tgz
+npm install -D /path/to/remotion-studio-agent-0.4.1.tgz
 npx remotion-studio-agent studio src/index.ts
 ```
 
@@ -124,8 +124,8 @@ CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突
 
 Skill ZIP 可脱离桌面应用单独下载并安装到支持 Agent Skills 的客户端。它指导 AI 构建 Studio Agent 可导入、可分层精修的 Remotion 视频工程；ZIP 同时带上 Skill 使用的图层、变换、时间、内容协议与运行样板。
 
-- [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.0.zip)
-- [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.0.md)
+- [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.zip)
+- [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.md)
 
 Skill 源码在 [`skills/remotion-studio-refinement/`](skills/remotion-studio-refinement/)，可通过 [`node scripts/package-skill.mjs`](scripts/package-skill.mjs) 单独重新打包。
 
@@ -155,7 +155,7 @@ npm pack
 
 macOS 桌面包在 macOS 上通过 `macos/package-release.sh` 生成 DMG 和便携 ZIP；图标源文件为 [`assets/remotion-studio-agent-icon.svg`](assets/remotion-studio-agent-icon.svg)。Windows x64 包由 `windows/build.ps1` 构建。推送 `v*` tag 后，GitHub Actions 并行构建 macOS/Windows 安装包，并在两者完成后生成 SHA-256 清单。
 
-Windows x64 包由 Windows CI 构建；Windows 真机验收仍需单独完成。macOS 包为本机签名，尚未公证。当前公开仓库没有声明 OSI 开源许可证；公开可见不代表获得再分发授权。
+Windows CI 会检查工程库布局、工程操作、浏览器输入、安装包和快捷方式。不同屏幕缩放下的显示效果与系统拖放仍需在对应设备上验证。macOS 包为本机签名，尚未公证。当前公开仓库没有声明 OSI 开源许可证；公开可见不代表获得再分发授权。
 
 ## 贡献与支持
 

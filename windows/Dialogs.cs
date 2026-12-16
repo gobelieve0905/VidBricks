@@ -1,0 +1,148 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Windows.Forms;
+
+internal sealed partial class Library
+{
+    Reply lastPi;
+    string clientStatus="";
+
+    Form Sheet(string title,int w,int h)
+    {
+        return new Form {
+            Text=title,Font=Font,ForeColor=Theme.Ink,BackColor=Theme.Paper,AutoScaleMode=AutoScaleMode.None,
+            ClientSize=Theme.Box(0,0,w,h).Size,FormBorderStyle=FormBorderStyle.FixedDialog,
+            ShowInTaskbar=false,ShowIcon=false,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent
+        };
+    }
+
+    static Label Caption(Control parent,string text,int y,int height,bool heading=false)
+    {
+        var label=new Label {
+            Text=text,UseMnemonic=false,AutoEllipsis=true,ForeColor=heading?Theme.Ink:Theme.Muted,
+            Bounds=Theme.Box(22,y,(int)(parent.ClientSize.Width/Theme.Scale)-44,height),
+            TextAlign=ContentAlignment.MiddleLeft
+        };
+        if(heading) label.Font=new Font(parent.Font,FontStyle.Bold);
+        parent.Controls.Add(label);
+        return label;
+    }
+
+    bool Confirm(string title,string description,string accept)
+    {
+        using(var box=Sheet(title,470,221)) {
+            var message=new TextBox { ReadOnly=true,Multiline=true,BorderStyle=BorderStyle.None,BackColor=Theme.Paper,
+                Text=description,ScrollBars=ScrollBars.Vertical,Bounds=Theme.Box(22,21,426,136) };
+            message.Select(0,0);
+            box.Controls.Add(message);
+            var no=AddButton(box,"取消",()=>box.DialogResult=DialogResult.Cancel,242,169,74,31);
+            var yes=AddButton(box,accept,()=>box.DialogResult=DialogResult.OK,326,169,122,31,"primary");
+            box.CancelButton=no;
+            box.AcceptButton=yes;
+            box.ActiveControl=no;
+            return box.ShowDialog(this)==DialogResult.OK;
+        }
+    }
+
+    void Reveal(string path)
+    {
+        try { Process.Start("explorer.exe","/select,"+Workspace.Quote(path)); }
+        catch(Exception ex) { Status(ex.Message,true); }
+    }
+
+    void Tools()
+    {
+        using(var box=Sheet("插件与外部工具",624,604)) {
+            var view=new Panel { Dock=DockStyle.Fill,AutoScroll=true,AutoScrollMinSize=Theme.Box(0,0,0,598).Size };
+            box.Controls.Add(view);
+            box.ClientSize=new Size(box.ClientSize.Width,Math.Min(box.ClientSize.Height,Screen.FromControl(this).WorkingArea.Height-Theme.Px(70)));
+            view.Width=box.ClientSize.Width;
+            var done=AddButton(view,"完成",box.Close,525,14,62,28);
+            box.CancelButton=done;
+            var pi=Caption(view,"Pi Agent · 可选，尚未检测",17,24,true);
+            pi.Width=Theme.Px(480);
+            var piActions=new Panel {Bounds=Theme.Box(22,50,566,34)};
+            view.Controls.Add(piActions);
+            Caption(view,"在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。发送前在 Studio 面板点「检测 Pi」。无需 AI 也可以编辑和导出。",88,44);
+            Caption(view,"Codex 插件",140,25,true);
+            Caption(view,"在 Codex 添加 GitHub 市场或解压后的 ZIP 目录，再安装插件。插件通过 MCP 读取图层和选区，修改进入可撤销草稿。",168,43);
+            Caption(view,"插件需要 Codex 能运行 node。也可单独使用 MCP 配置，直接调用应用内置运行环境。",254,39);
+            Caption(view,"应用更新",299,26,true);
+            var toggle=new CheckBox { Text=automatic.AccessibleName,Checked=automatic.Checked,Bounds=Theme.Box(22,327,550,25) };
+            toggle.CheckedChanged+=(s,e)=>automatic.Checked=toggle.Checked;
+            view.Controls.Add(toggle);
+            AddButton(view,"检查更新",()=>CheckUpdate(false),22,359,84,28);
+            AddButton(view,"下载并安装",()=>CheckUpdate(true,true),116,359,100,28);
+            updateLabel=Caption(view,update,358,32);
+            updateLabel.Left=Theme.Px(225);
+            updateLabel.Width=Theme.Px(360);
+            Caption(view,"自动更新会下载最新版并替换此应用。工程文件和本地设置会保留。",393,30);
+            var result=new TextBox { ReadOnly=true,Multiline=true,BackColor=Theme.Paper,BorderStyle=BorderStyle.None,
+                Bounds=Theme.Box(22,525,560,60),ForeColor=Theme.Muted };
+            result.Text=clientStatus;
+            view.Controls.Add(result);
+            var agent=Path.Combine(Workspace.Root,"agent");
+            Action<string> copy=text=>{ Clipboard.SetText(text); result.Text="已复制到剪贴板。"; };
+            Action<Action> safe=action=>{ try { action(); } catch(Exception ex) { result.Text=ex.Message; } };
+            Action terminal=()=>safe(()=>Process.Start(new ProcessStartInfo(Path.Combine(Workspace.Root,"studio-agent.cmd"),"setup") {
+                WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),UseShellExecute=true
+            }));
+            Action<Reply> showPi=null;
+            bool managing=false;
+            Action<string,string> run=async (command,action)=>{
+                if(managing) return;
+                managing=true;
+                result.Text=command=="clients"?"正在准备客户端插件…":"正在处理 Pi 插件…";
+                foreach(Control control in view.Controls) if(control is Button || control==piActions) control.Enabled=false;
+                try {
+                    using(var worker=new Workspace()) {
+                        var msg=await worker.Run(command,action);
+                        if(command=="plugin") { lastPi=msg; showPi(msg); result.Text=pi.Text; }
+                        else {
+                            if(msg.clipboard!=null) copy(msg.clipboard);
+                            if(msg.directory!=null) Reveal(msg.directory);
+                            clientStatus=result.Text=msg.message;
+                        }
+                    }
+                } catch(Exception ex) { result.Text=ex.Message; }
+                finally {
+                    managing=false;
+                    foreach(Control control in view.Controls) if(control is Button || control==piActions) control.Enabled=true;
+                }
+            };
+            box.FormClosing+=(s,e)=>{ if(managing && e.CloseReason==CloseReason.UserClosing) e.Cancel=true; };
+            showPi=msg=>{
+                while(piActions.Controls.Count>0) piActions.Controls[0].Dispose();
+                if(msg!=null) pi.Text="Pi Agent · "+msg.source+" "+msg.version;
+                int x=0;
+                Action<string,string> add=(label,action)=>{
+                    AddButton(piActions,label,()=>run("plugin",action),x,1,96,28);
+                    x+=104;
+                };
+                if(msg!=null && msg.installed) {
+                    if(msg.disabled) add("启用插件","enable"); else add("禁用插件","disable");
+                    add("更新插件","update");
+                    add("卸载插件","uninstall");
+                } else if(msg!=null && msg.version==null) add("安装 Pi 插件","install");
+                if(msg!=null && msg.version!=null) { AddButton(piActions,"打开 Pi 终端",terminal,x,1,106,28); x+=114; }
+                add("检测 Pi","status");
+            };
+            showPi(lastPi);
+            AddButton(view,"复制 GitHub 市场地址",()=>run("clients","marketplace"),22,217,166,28);
+            AddButton(view,"导出 Codex 插件 ZIP",()=>run("clients","codex"),198,217,158,28);
+            AddButton(view,"复制 Codex MCP 配置",()=>run("clients","mcp"),366,217,166,28);
+            AddButton(view,"复制应用 MCP 配置",()=>safe(()=>copy(Workspace.Json.Serialize(new {
+                mcpServers=new {studio=new {command=Workspace.Node,args=new[]{Path.Combine(agent,"bin.mjs"),"mcp","--app","--stdio"}}}
+            }))),22,438,152,28);
+            AddButton(view,"导出 Claude Desktop 扩展",()=>run("clients","claude"),184,438,192,28);
+            AddButton(view,"复制 Pi 扩展路径",()=>safe(()=>copy(Path.Combine(agent,@"src\studio-extension.mjs"))),386,438,146,28);
+            AddButton(view,"查看 Skill",()=>Reveal(Path.Combine(agent,@"skills\remotion-studio-refinement\SKILL.md")),22,478,91,28);
+            AddButton(view,"接入教程",()=>safe(()=>Process.Start("notepad.exe",Workspace.Quote(Path.Combine(agent,"CHATGPT.md")))),123,478,92,28);
+            AddButton(view,"复制 CLI 路径",()=>safe(()=>copy(Path.Combine(Workspace.Root,"studio-agent.cmd"))),225,478,125,28);
+            box.ShowDialog(this);
+            updateLabel=null;
+        }
+    }
+}

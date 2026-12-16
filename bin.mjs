@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import {layerRequest} from './src/layer-api.mjs';
 import path from 'node:path';
 import net from 'node:net';
 import {spawn} from 'node:child_process';
@@ -11,10 +10,6 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {daemonFile, endpoint, protocol, stateDir} from './src/state.mjs';
 import {readJson} from './src/files.mjs';
-import {checkPositionProject} from './src/position-check.mjs';
-import {requestPiText, resolvePi} from './src/pi.mjs';
-import {studioRequest} from './src/app-plugin.mjs';
-import {serveAppMcp,serveMcp} from './src/mcp.mjs';
 
 const locate = name => fileURLToPath(new URL(name, import.meta.url));
 const stage = async (token, action, body = {}) => {
@@ -226,6 +221,8 @@ async function initProject(args) {
 }
 
 async function generateProject(args) {
+  const {requestPiText} = await import('./src/pi.mjs');
+  const {checkPositionProject} = await import('./src/position-check.mjs');
   const prompt = take(args, '--prompt');
   const brief = take(args, '--brief');
   const model = take(args, '--model');
@@ -276,12 +273,15 @@ async function generateProject(args) {
 const [command, ...args] = process.argv.slice(2);
 try {
   if(command==='app'){
+    const {studioRequest} = await import('./src/app-plugin.mjs');
     const [method='projects',input]=args;
     console.log(JSON.stringify(await studioRequest(method,input?JSON.parse(input==='-'?fs.readFileSync(0,'utf8'):input):{})));
   }else if(command==='mcp'&&args.includes('--app')){
+    const {serveAppMcp} = await import('./src/mcp.mjs');
     if(args.some(a=>!['--app','--stdio'].includes(a)))throw Error('应用模式不接受工程目录');
     await serveAppMcp();
   }else if(command==='layers'){
+    const {layerRequest} = await import('./src/layer-api.mjs');
     const request=args[0]&&args[0]!=='list'?JSON.parse(args[0]==='-'?fs.readFileSync(0,'utf8'):args[0]):{};
     console.log(JSON.stringify(layerRequest(process.cwd(),{...request,apply:args.includes('--apply')})));
   }else if(command==='preview'||command==='render'){
@@ -294,6 +294,7 @@ try {
   else if (command === 'init') await initProject(args);
   else if (command === 'generate') await generateProject(args);
   else if (command === 'setup') {
+    const {resolvePi} = await import('./src/pi-runtime.mjs');
     const provider = take(args, '--provider');
     const apiKey = args.includes('--api-key');
     if (apiKey) args.splice(args.indexOf('--api-key'),1);
@@ -306,6 +307,7 @@ try {
     }
   }
   else if (command === 'mcp') {
+    const {serveMcp} = await import('./src/mcp.mjs');
     const stdio = args.includes('--stdio');
     if (stdio) args.splice(args.indexOf('--stdio'),1);
     const port = take(args,'--port');
@@ -314,6 +316,7 @@ try {
     await serveMcp({root:path.resolve(args[0]??'.'),stdio,port:port===undefined?43924:Number(port),tokenFile});
   }
   else if (command === 'check') {
+    const {checkPositionProject} = await import('./src/position-check.mjs');
     const result = checkPositionProject(process.cwd(),{requireLayers:process.argv.includes('--layers')});
     console.log(`位置接口 v${result.version}：${result.count} 个位置对象，${result.events} 个时间事件${result.content === undefined ? '' : `，${result.content} 个内容对象`}，${result.entry}`);
   } else if (command === 'stop') {

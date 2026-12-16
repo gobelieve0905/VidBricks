@@ -41,7 +41,7 @@ test('custom asset directories are checked without following symlinks',t=>{
  directory('../public');assert.throws(()=>checkPositionProject(root),/相对路径/);
  fs.renameSync(path.join(root,'public'),path.join(root,'media'));
  directory('media');assert.equal(checkPositionProject(root).content,2);
- fs.symlinkSync('media',path.join(root,'linked'),'dir');
+ fs.symlinkSync(path.join(root,'media'),path.join(root,'linked'),'junction');
  directory('linked');assert.throws(()=>checkPositionProject(root),/符号链接/);
 });
 

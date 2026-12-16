@@ -33,6 +33,18 @@ jobs:
           npm run package:codex
           unzip -t releases/remotion-studio-agent-codex.zip
           unzip -tq releases/*skill*.zip
+      - name: Windows 单元测试与集成测试
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm.cmd ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tools = Join-Path $env:RUNNER_TEMP 'test-tools'
+          npm.cmd install --prefix $tools --ignore-scripts --no-audit --no-fund --no-save '@earendil-works/pi-coding-agent@1.10.0' '@playwright/test@1.65.1'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:REMOTION_AGENT_PI = Join-Path $tools 'node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js'
+          npm.cmd test
       - name: 构建 Windows 安装包与便携包并验收解压版
         if: runner.os == 'Windows'
         shell: pwsh
@@ -42,6 +54,21 @@ jobs:
           $zip = (Get-Item releases/Studio-*-win-x64-Portable.zip).FullName
           [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $target)
           node macos/smoke.mjs $target
+      - name: Windows 浏览器输入、焦点和草稿保留
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'test-tools\node_modules'
+          & "$env:NODE_PATH\.bin\playwright.cmd" install chromium --only-shell
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/studio-input-smoke.mjs (Join-Path $env:RUNNER_TEMP '解压 测试\standard')
+      - name: 保存 Windows 工程库界面供对照
+        if: runner.os == 'Windows' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-library-preview
+          path: ${{ runner.temp }}/windows-library.png
+          if-no-files-found: warn
       - name: 安装 Windows EXE 并验证快捷方式和主窗口
         if: runner.os == 'Windows'
         shell: pwsh
@@ -50,35 +77,31 @@ jobs:
           $installed = Join-Path $env:LOCALAPPDATA 'Programs\Remotion Studio Agent'
           $proc = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Windows installer failed: $($proc.ExitCode)" }
-          if (!(Test-Path "$installed\Studio.vbs") -or !(Test-Path "$installed\runtime\node.exe")) { throw 'Installed app files are missing' }
+          if (!(Test-Path "$installed\Studio.exe") -or !(Test-Path "$installed\runtime\node.exe")) { throw 'Installed app files are missing' }
           $inspect = & "$installed\runtime\node.exe" "$installed\workspace.mjs" inspect "$installed\standard"
           if ($LASTEXITCODE -ne 0 -or !$inspect -or ($inspect | ConvertFrom-Json).install) { throw 'Installed standard project is incomplete' }
           Write-Host "Installed and verified standard project at $installed"
           $shell = New-Object -ComObject WScript.Shell
           foreach ($folder in 'DesktopDirectory','Programs') {
             $link = Join-Path ([Environment]::GetFolderPath($folder)) 'Remotion Studio Agent.lnk'
-            if (!(Test-Path -LiteralPath $link) -or $shell.CreateShortcut($link).TargetPath -ne "$installed\Studio.vbs") {
+            if (!(Test-Path -LiteralPath $link) -or $shell.CreateShortcut($link).TargetPath -ne "$installed\Studio.exe") {
               throw "Missing or incorrect shortcut: $link"
             }
             Write-Host "Verified shortcut: $link"
             if ($folder -eq 'Programs') { $startMenuLink = $link }
           }
-          # Silent setup skips postinstall. Check script errors and the actual shortcut separately.
-          foreach ($entry in 'Studio.vbs','Start menu') {
+          # Exercise the installed binary, legacy ZIP entry point and real shortcut.
+          foreach ($entry in "$installed\Studio.exe","$installed\Studio.cmd",$startMenuLink) {
             $started = Get-Date
-            if ($entry -eq 'Studio.vbs') {
-              cscript.exe //NoLogo "$installed\Studio.vbs"
-              if ($LASTEXITCODE -ne 0) { throw "Studio.vbs failed: $LASTEXITCODE" }
-            } else {
-              Start-Process -FilePath $startMenuLink
-            }
+            Start-Process -FilePath $entry
             do {
               Start-Sleep -Milliseconds 500
-              $studio = Get-Process -Name powershell -ErrorAction SilentlyContinue |
-                Where-Object { $_.StartTime -ge $started -and $_.MainWindowTitle -eq 'Remotion Studio Agent' } |
+              $studio = Get-Process -Name Studio -ErrorAction SilentlyContinue |
+                Where-Object { $_.StartTime -ge $started -and $_.Path -eq "$installed\Studio.exe" -and $_.MainWindowTitle -eq '工程库' } |
                 Select-Object -First 1
             } until ($studio -or (Get-Date) -gt $started.AddSeconds(30))
             if (!$studio) { throw "$entry did not open the Studio window" }
+            Write-Host "Window visible after $([int]((Get-Date) - $started).TotalMilliseconds) ms"
             # Keep a process handle so the exit code remains available after closing.
             $null = $studio.Handle
             Start-Sleep -Seconds 2

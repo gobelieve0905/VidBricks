@@ -35,8 +35,8 @@ Uninstallable=yes
 Source: "{#SOURCE}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Remotion Studio Agent"; Filename: "{app}\Studio.vbs"; WorkingDir: "{app}"; IconFilename: "{app}\Studio.ico"
-Name: "{autodesktop}\Remotion Studio Agent"; Filename: "{app}\Studio.vbs"; WorkingDir: "{app}"; IconFilename: "{app}\Studio.ico"
+Name: "{autoprograms}\Remotion Studio Agent"; Filename: "{app}\Studio.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Studio.ico"
+Name: "{autodesktop}\Remotion Studio Agent"; Filename: "{app}\Studio.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Studio.ico"
 
 [Run]
-Filename: "{app}\Studio.vbs"; Description: "启动 Remotion Studio Agent"; Flags: postinstall shellexec skipifsilent
+Filename: "{app}\Studio.exe"; Description: "启动 Remotion Studio Agent"; Flags: postinstall nowait skipifsilent

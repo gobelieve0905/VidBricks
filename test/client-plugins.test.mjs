@@ -66,8 +66,10 @@ test('Codex setup copies a GitHub source or app-scoped TOML and never auto-regis
   assert.throws(()=>prepareClients('register'),/导出/);
 });
 
-test('existing desktop extension export remains separate', {skip:process.platform!=='darwin'}, t => {
+test('existing desktop extension export remains separate', t => {
   const file = claudeBundle(tempDir(t));
-  const manifest = JSON.parse(execFileSync('/usr/bin/unzip',['-p',file,'manifest.json']));
+  const manifest = JSON.parse(process.platform === 'win32'
+    ? execFileSync('tar.exe',['-xOf',file,'manifest.json'])
+    : execFileSync('/usr/bin/unzip',['-p',file,'manifest.json']));
   assert.equal(manifest.server.entry_point,'server.cjs');
 });
