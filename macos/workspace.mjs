@@ -60,15 +60,16 @@ export function inspect(folder,override){
   return {entry:`./${selected.split(path.sep).join('/')}`,publicDir,install:!!missing.length,editable:!!spec,composition:typeof id==='string'&&/^[\w-]+$/.test(id)?id:undefined};
 }
 const base=path.join(resources,'standard');
-function createFromTemplate(folder){
+async function createFromTemplate(folder){
   let created=false;
   try {
+    send({progress:'正在创建标准工程…'});
     fs.mkdirSync(folder);
     created=true;
     // Copy only the packaged project. Dependencies go through the same checks as imports.
     for (const name of ['package.json','package-lock.json','remotion-agent-project.json',
       'remotion-agent-refine.json','src','public','vendor','README.md']) {
-      fs.cpSync(path.join(base,name),path.join(folder,name),{recursive:true,errorOnExist:true,force:false});
+      await fs.promises.cp(path.join(base,name),path.join(folder,name),{recursive:true,errorOnExist:true,force:false});
     }
   } catch (error) {
     if (!created && error.code==='EEXIST') fail('这个名称已被使用，请换个名字。不会覆盖原文件。');
@@ -99,7 +100,7 @@ async function main(){
   }
   if(mode==='inspect')return send(inspect(folder,override));
   if(!['new','open','install'].includes(mode))fail('无法识别的操作。');
-  if(mode==='new')createFromTemplate(folder);
+  if(mode==='new')await createFromTemplate(folder);
   let plan=inspect(folder,override);
   if(plan.pick)fail('入口已更改，请重新选择工程。');
   if(plan.install){
@@ -113,7 +114,7 @@ async function main(){
       send({progress:'正在使用内置 Remotion 初始化工程…'});
       const stage=fs.mkdtempSync(path.join(folder,'.remotion-runtime-'));
       try{
-        fs.cpSync(path.join(base,'node_modules'),path.join(stage,'node_modules'),{recursive:true,verbatimSymlinks:true,mode:fs.constants.COPYFILE_FICLONE});
+        await fs.promises.cp(path.join(base,'node_modules'),path.join(stage,'node_modules'),{recursive:true,verbatimSymlinks:true,mode:fs.constants.COPYFILE_FICLONE});
         fs.renameSync(path.join(stage,'node_modules'),path.join(folder,'node_modules'));
       }finally{fs.rmSync(stage,{recursive:true,force:true})}
     }else{

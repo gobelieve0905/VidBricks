@@ -62,7 +62,9 @@ async function open(mode){
       break;
     }
   }finally{child.stdin.end();await closed;clearTimeout(timer);}
-  assert.ok(ready);
+  const [code,signal]=await closed;
+  assert.ok(ready,`${mode} exited before ready: code=${code}, signal=${signal}`);
+  assert.equal(code,0,`${mode} shutdown: code=${code}, signal=${signal}`);
   console.log(mode,'Studio + edit persistence OK');
 }
 try{
