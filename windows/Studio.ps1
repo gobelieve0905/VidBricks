@@ -6,7 +6,7 @@ $workspace = Join-Path $PSScriptRoot 'workspace.mjs'
 $script:workers = @{}
 $form = New-Object Windows.Forms.Form
 $form.Text = 'Remotion Studio Agent'
-$form.ClientSize = New-Object Drawing.Size(670,350)
+$form.ClientSize = New-Object Drawing.Size(670,470)
 $form.AllowDrop = $true
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object Drawing.Font('Microsoft YaHei UI',10)
@@ -80,6 +80,15 @@ Button '启用 Pi 插件' {Plugin 'enable'}
 Button '禁用 Pi 插件' {Plugin 'disable'}
 Button '更新 Pi 插件' {Plugin 'update'}
 Button '卸载 Pi 插件' {Plugin 'uninstall'}
+function ClientPlugin($action){
+  $msg = & $node $workspace clients $action | ConvertFrom-Json
+  if($msg.error){$status.Text=$msg.error;return}
+  $status.Text=$msg.message
+  if($action -ne 'register'){Start-Process explorer.exe -ArgumentList ('/select,"'+$msg.directory+'"')}
+}
+Button 'ChatGPT / Codex' {ClientPlugin 'register'}
+Button 'Claude Desktop' {ClientPlugin 'claude'}
+Button '导出插件目录' {ClientPlugin 'export'}
 Button '复制应用 MCP 配置' {
   Set-Clipboard -Value (@{mcpServers=@{studio=@{command=$node;args=@("$PSScriptRoot\agent\bin.mjs",'mcp','--app','--stdio')}}}|ConvertTo-Json -Depth 5)
 }

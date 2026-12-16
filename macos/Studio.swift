@@ -9,6 +9,8 @@ private struct Message: Decodable {
     var error: String?
     var progress: String?
     var ready: String?
+    var message: String?
+    var directory: String?
     var source: String?
     var version: String?
     var installed: Bool?
@@ -78,6 +80,18 @@ private final class Library: ObservableObject {
     @Published var plugin = Message()
     @Published var managing = false
     private var manager: Worker?
+    @Published var clientStatus=""
+    func clients(_ action:String){
+        guard !managing else{return}
+        managing=true;clientStatus="正在准备客户端插件…"
+        let w=Worker();manager=w
+        do{try w.start(["clients",action]){[weak self] msg in
+            guard let self else{return}
+            guard let msg else{self.managing=false;self.manager=nil;return}
+            self.clientStatus=msg.error ?? msg.message ?? "插件准备失败"
+            if let path=msg.directory,action != "register"{NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:path)])}
+        }}catch{managing=false;manager=nil;clientStatus="无法准备插件"}
+    }
     func manage(_ action:String){
         guard !managing else{return}
         managing=true
@@ -253,7 +267,16 @@ private struct Home: View {
                 }.disabled(library.managing)
                 Text("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。配置后在 Studio 的 Pi 面板点刷新。无需 AI 也可以编辑和导出。")
                 Divider()
-                Text("连接一次即可选择多个已打开的工程。外部修改进入指定窗口的草稿，确认后在 Studio 保存。")
+                Text("外部 AI 客户端插件").font(.headline)
+                Text("一次接入全部已打开工程。插件可读取图层及选区，修改进入可撤销的草稿。无需配置 Pi。")
+                HStack{
+                    Button("添加到 ChatGPT / Codex"){library.clients("register")}
+                    Button("导出 Claude Desktop 扩展"){library.clients("claude")}
+                    Button("导出插件目录"){library.clients("export")}
+                }.disabled(library.managing)
+                if !library.clientStatus.isEmpty {Text(library.clientStatus).font(.callout).textSelection(.enabled)}
+                Text("ChatGPT 需支持本地插件的桌面端 Codex 工作区。添加后重启客户端，在插件目录中安装。普通云端对话无法直接连接本机。 ").font(.caption).foregroundStyle(.secondary)
+                Divider()
                 HStack{
                     Button("复制应用 MCP 配置"){
                         let config:[String:Any]=["mcpServers":["studio":["command":resources.appendingPathComponent("runtime/node").path,"args":[resources.appendingPathComponent("agent/bin.mjs").path,"mcp","--app","--stdio"]]]]
@@ -268,7 +291,7 @@ private struct Home: View {
                     Button("接入教程"){NSWorkspace.shared.open(resources.appendingPathComponent("agent/CHATGPT.md"))}
                     Button("复制 CLI 路径"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(resources.appendingPathComponent("studio-agent").path,forType:.string)}
                 }
-            }.frame(width:530).padding(24)
+            }.frame(width:610).padding(24)
         }
     }
 }

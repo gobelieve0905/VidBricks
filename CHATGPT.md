@@ -1,5 +1,16 @@
 # 在 ChatGPT 和 Studio 内使用
 
+## 0.3.2 从 AI 客户端安装 Studio 插件
+
+打开 Studio「插件与工具」。这些插件在本机启动应用内置的 stdio 连接，配置不含工程路径，无需 Pi 或中转服务器。外部客户端可读取当前在线编辑窗口的图层、名称和内容，并写入草稿。模型处理工具结果仍遵循该客户端设置。
+
+- ChatGPT 桌面端的 Codex 工作区或 Codex：选择「添加到 ChatGPT / Codex」，重启客户端，在支持本地市场的插件目录找到 Remotion Studio Agent 并安装。此操作合并个人目录，不更改账号、模型或其他插件。普通 ChatGPT 云端会话不支持本地 stdio；这里没有发布到公共商店或启用隧道。参见 https://developers.openai.com/codex/plugins/build/ 。
+- Claude Desktop：选择「导出 Claude Desktop 扩展」，双击本机生成的 .mcpb，在 Claude 确认安装。
+- Claude Code：选择「导出插件目录」，在客户端执行 `/plugin marketplace add <生成目录>`，然后 `/plugin install remotion-studio-agent@studio-local`。Codex CLI 可用 `codex plugin marketplace add <生成目录>` 及 `codex plugin add remotion-studio-agent@studio-local`。同一客户端只选一种方式即可。
+
+先打开工程和 Studio 编辑页面，再让 AI「列出当前工程，读取指定工程中选中的图层，先预览不写入」。大工程可用 query、selectedOnly、offset、limit 筛选图层。切换工程不必重新安装。插件含本机应用路径，移动应用后请重新生成；不要把导出目录提交到仓库。
+
+
 ## 0.3.1 应用级连接（推荐）
 
 1. 桌面端「插件与工具 → 复制应用 MCP 配置」，粘贴到支持 stdio 的客户端并重载。命令为 `mcp --app --stdio`，没有工程路径。旧版固定目录配置须替换一次。支持本地 Pi 的客户端也可以在扩展列表添加「复制 Pi 扩展路径」得到的文件；应用的 Pi 终端启动时自动加载扩展。扩展直接调用本机应用，无须 MCP 服务或项目目录。Node 插件可 `import {studio} from 'remotion-studio-agent/plugin'`。

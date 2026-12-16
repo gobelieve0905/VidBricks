@@ -67,6 +67,10 @@ function run(root,args,output){
 }
 async function main(){
   const [mode,folder,override]=process.argv.slice(2);
+  if(mode==='clients'){
+    const {prepareClients}=await import('./agent/src/client-plugins.mjs');
+    return send(prepareClients(folder));
+  }
   if(mode==='plugin'){
     const {managePi}=await import('./agent/src/pi-runtime.mjs');
     return send(managePi(folder,npm));

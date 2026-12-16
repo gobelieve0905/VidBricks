@@ -42,8 +42,16 @@ export async function serveAppMcp(){
   const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'Call studio_projects, then studio_layers for the explicitly requested project. Preview before applying. Save in Studio.'});
   const scope={project:z.string(),windowId:z.string().optional(),composition:z.string().optional(),frame:z.number().int().optional()};
   const change={...scope,revision:z.string(),action:z.enum(['up','down','front','back','inside','out','above','below','group','delete']).optional(),ids:z.array(z.string()).optional(),target:z.string().optional(),inheritTime:z.boolean().optional(),operations:z.array(z.object({op:z.string(),id:z.string(),value:z.unknown()})).optional()};
-  for(const [method,inputSchema,description] of [['projects',{},'List open projects and editing windows'],['layers',scope,'Read live layers, draft revision, selection and frame'],['preview',change,'Review changes without modifying the draft'],['apply',change,'Apply confirmed changes as one undoable edit; save in Studio']]){
-    server.registerTool('studio_'+method,{description,inputSchema,annotations:method==='apply'?writable:readable},async args=>result(await studioRequest(method,args)));
+  for(const [method,inputSchema,description] of [['projects',{},'List open projects and editing windows'],['layers',{...scope,query:z.string().max(200).optional(),selectedOnly:z.boolean().optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(100).optional()},'Read live draft and selection. Filter by name/id, selectedOnly or page via offset and limit.'],['preview',change,'Review changes without modifying the draft'],['apply',change,'Apply confirmed changes as one undoable edit; save in Studio']]){
+    server.registerTool('studio_'+method,{description,inputSchema,annotations:method==='apply'?writable:readable},async args=>{
+      const data=await studioRequest(method,args);
+      if(method==='layers'&&(args.query||args.selectedOnly||args.offset!==undefined||args.limit!==undefined)){
+        const query=args.query?.toLowerCase()??'',offset=args.offset??0;
+        const rows=data.rows.filter(row=>(!args.selectedOnly||data.selection.includes(row.id))&&[row.name,row.id,row.component].some(v=>v.toLowerCase().includes(query)));
+        return result({...data,total:rows.length,offset,rows:rows.slice(offset,offset+(args.limit??50))});
+      }
+      return result(data);
+    });
   }
   await server.connect(new StdioServerTransport());
   return server;
