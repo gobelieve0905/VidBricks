@@ -20,7 +20,7 @@ function Build-Library([string]$target, [string[]]$options) {
   & $csc /nologo /codepage:65001 /langversion:5 /optimize+ /platform:x64 "/out:$target" `
     /win32icon:windows\Studio.ico /win32manifest:windows\Studio.manifest `
     /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Net.Http.dll `
-    windows\Studio.cs windows\Theme.cs windows\Workspace.cs windows\Dialogs.cs windows\Updates.cs @options
+    @options windows\Studio.cs windows\Theme.cs windows\Workspace.cs windows\Dialogs.cs windows\Updates.cs
   Check
 }
 Build-Library "$out\Studio.exe" @('/target:winexe')
