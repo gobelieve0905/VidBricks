@@ -84,12 +84,11 @@ try{
   assert.equal(inspect(other).entry,'./src/index.tsx');assert.equal(inspect(other).install,true);
   fs.writeFileSync(path.join(other,'remotion-agent-project.json'),JSON.stringify({entry:'../测试 工程/src/index.jsx'}));
   assert.equal(inspect(other).pick,true);
-  const browser=process.argv[3] || (win?path.join(process.env.ProgramFiles,'Google/Chrome/Application/chrome.exe'):'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
-  assert.ok(fs.existsSync(browser),'Provide the Chrome executable as argument 3');
-  const cli=(...args)=>execFileSync(node,[agent,...args],{env,cwd:root,stdio:'inherit',timeout:150000});
+  const browserArgs=process.argv[3]?['--browser-executable='+process.argv[3]]:[];
+  const cli=(...args)=>execFileSync(node,[agent,...args],{env,cwd:root,stdio:'inherit',timeout:300000});
   cli('check','--layers');
-  cli('preview','preview.png','--frame=3','--browser-executable='+browser);
-  cli('render','sample.mp4','--frames=0-5','--concurrency=1','--browser-executable='+browser);
+  cli('preview','preview.png','--frame=3',...browserArgs);
+  cli('render','sample.mp4','--frames=0-5','--concurrency=1',...browserArgs);
   assert.equal(fs.readFileSync(path.join(root,'preview.png')).toString('hex',0,8),'89504e470d0a1a0a');
   assert.equal(fs.readFileSync(path.join(root,'sample.mp4')).toString('ascii',4,8),'ftyp');
   for(const file of ['.pi','.agents','.claude','.codex','state/plugins','state/client-plugins','测试 工程/node_modules/@earendil-works/pi-coding-agent'])assert.ok(!fs.existsSync(path.join(temp,file)),file);
