@@ -10,7 +10,7 @@ const r=path.resolve(process.argv[2],'Contents/Resources');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-library-'));
 const root=path.join(temp,'测试 工程');
 const server=net.createServer().listen(0,'127.0.0.1');await once(server,'listening');
-const env={HOME:os.homedir(),PATH:'/usr/bin:/bin',REMOTION_AGENT_HOME:path.join(temp,'state'),REMOTION_AGENT_PORT:String(server.address().port),npm_config_offline:'true'};
+const env={HOME:temp,npm_config_cache:path.join(temp,'empty-cache'),PATH:'/usr/bin:/bin',REMOTION_AGENT_HOME:path.join(temp,'state'),REMOTION_AGENT_PORT:String(server.address().port),npm_config_offline:'true'};
 await new Promise(done=>server.close(done));
 const node=path.join(r,'runtime/node');
 const inspect=folder=>JSON.parse(execFileSync(node,['workspace.mjs','inspect',folder],{cwd:r,env,encoding:'utf8'}));

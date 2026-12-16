@@ -22,6 +22,11 @@ ln -s ../npm/bin/npx-cli.js "$r/runtime/npx"
 tar -xzf "$archive" --strip-components=1 -C "$r/agent"
 cp package-lock.json "$r/agent/"
 (cd "$r/agent" && npm ci --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund)
+cp macos/Pi.command macos/studio-agent "$r/"
+chmod +x "$r/Pi.command" "$r/studio-agent"
+"$r/runtime/node" "$r/agent/bin.mjs" init "$r/standard" --package "$r/agent.tgz"
+(cd "$r/standard" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund)
+test ! -d "$r/standard/node_modules/@earendil-works/pi-coding-agent"
 plutil -lint "$base/Info.plist"
 codesign --force --sign - "$stage/Remotion Studio Agent.app"
 codesign --verify --strict "$stage/Remotion Studio Agent.app"

@@ -91,6 +91,7 @@ export function mount(endpoint) {
     const refinePanel = node('div', '', 'content refine-panel');
     refinePanel.hidden = true;
     refine = createRefinement({studio, request, panel: refinePanel, node, button,
+      aiReady: () => !!(model.value||defaultModel),
       selectedModel: () => {
         const item = models.find(item => modelKey(item) === model.value);
         return item ? `${item.provider}/${item.id}` : undefined;
@@ -135,10 +136,11 @@ export function mount(endpoint) {
     text.placeholder = '描述要改的画面或节奏…';
     text.setAttribute('aria-label', '修改要求');
     text.maxLength = 8000;
+    const hint=node('div','正在检测 Pi…','muted');
     const send = node('button', '发送给 Pi', 'primary');
     send.type = 'submit';
     details.append(model, scope, send);
-    composer.append(target, text, details);
+    send.disabled=true;text.disabled=true;composer.append(target,hint,text,details);
     shell.append(head, navigation, status, sessionBar, content, refinePanel, composer);
     shadow.append(node('style', styles), shell, toggle);
     document.body.append(host);
@@ -187,19 +189,28 @@ export function mount(endpoint) {
       report();
       try { await run(); }
       catch (error) { report(error); }
-      finally { pending = false; send.disabled = false; }
+      finally { pending = false; updateAI(); }
+    }
+    function updateAI(){
+      const ready=!!(model.value||defaultModel);
+      send.disabled=pending||!ready;text.disabled=!ready;
+      hint.hidden=ready;
+      refinePanel.querySelectorAll('.refine-ai textarea,.refine-ai > button').forEach(el=>{if(!ready)el.disabled=true});
+      refine.paint(true);
     }
     async function loadModels() {
       await action(async () => {
+        const priorSelection=model.value;model.value='';models=[];defaultModel=undefined;model.replaceChildren(new Option('', ''));
+        hint.textContent='请检查 Pi 安装及配置，再点击 ↻。';
         const result = await request('/models');
-        const prior = model.value;
+        const prior = priorSelection;
         models = result.models;
         defaultModel = result.selected;
         model.replaceChildren(new Option('', ''));
         for (const item of models) model.add(new Option(formatModel(item), modelKey(item)));
         if ([...model.options].some(option => option.value === prior)) model.value = prior;
         repaint(true);
-        if (!result.selected) report('Pi 已连接。请在 Pi 中登录或配置默认模型。');
+        hint.textContent=models.length?'请先选择响应模型。':`${result.source||'Pi'} · 在插件管理打开 Pi 终端，输入 /login、/model，配置后点击 ↻。`;
       });
     }
     async function refresh(immediate = false) {
@@ -271,6 +282,7 @@ export function mount(endpoint) {
       model.title = model.selectedOptions[0]?.text ?? '';
     }
     model.onchange = () => {
+      updateAI();
       if (screen === 'chat') updateModelDisplay(currentSession());
     }
     function renderHistory() {
@@ -397,7 +409,7 @@ export function mount(endpoint) {
     }
     composer.onsubmit = event => {
       event.preventDefault();
-      if (!text.value.trim()) return;
+      if (send.disabled||!text.value.trim()) return;
       void action(async () => {
         const selected = await studio.context();
         const desired = model.value;
@@ -419,7 +431,7 @@ export function mount(endpoint) {
     }, 350);
     setInterval(() => { if (!shell.hidden && !document.hidden) void refresh(); }, 900);
     if (sessionId) toggle.click();
-    if (token) { void loadModels(); refine.init(); }
+    if (token) { refine.init(); void loadModels(); }
     repaint(true);
   }
 }

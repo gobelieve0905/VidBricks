@@ -1,5 +1,4 @@
 import {Type} from 'typebox';
-import {truncateHead,withFileMutationQueue} from '@earendil-works/pi-coding-agent';
 import {workspacePath} from './project-workspace.mjs';
 import {createWorkspace} from './project-workspace.mjs';
 import {checkPositionProject} from './position-check.mjs';
@@ -7,7 +6,9 @@ import {checkPositionProject} from './position-check.mjs';
 export default function register(pi) {
   const workspace = createWorkspace(process.cwd());
   const result = value => {
-    const output=truncateHead(typeof value==='string'?value:JSON.stringify(value));
+    const text=typeof value==='string'?value:JSON.stringify(value);
+    const content=Buffer.from(text).subarray(0,51200).toString().split('\n',2000).join('\n');
+    const output={content,truncated:content!==text};
     return {content:[{type:'text',text:output.content+(output.truncated?'\nOutput truncated at 50 KiB / 2000 lines. Read a smaller source file.':'')}],details:{}};
   };
   pi.registerTool({name:'video_list',label:'List video project',description:'List the project directory. Paths are project-relative.',parameters:Type.Object({directory:Type.Optional(Type.String())}),
@@ -15,7 +16,7 @@ export default function register(pi) {
   pi.registerTool({name:'video_read',label:'Read video source',description:'Read a project text source. Output is limited to 50 KiB or 2000 lines; split large scenes into smaller source files.',parameters:Type.Object({path:Type.String()}),
     execute:async(_,args)=>result(workspace.read(args.path)??'File does not exist.')});
   pi.registerTool({name:'video_write',label:'Write video source',description:'Create or update one file in this new video project. Creates parent directories. Write the complete UTF-8 content. No commands are executed.',parameters:Type.Object({path:Type.String(),content:Type.String()}),
-    execute:async(_,args)=>withFileMutationQueue(workspacePath(process.cwd(),args.path),async()=>{workspace.stage(args.path,args.content);return result({written:workspace.apply()});})});
+    execute:async(_,args)=>{workspacePath(process.cwd(),args.path);workspace.stage(args.path,args.content);return result({written:workspace.apply()});}});
   pi.registerTool({name:'video_check',label:'Check video contracts',description:'Check declared editable objects and timing events against saved refinement values. Does not render.',parameters:Type.Object({}),
     execute:async()=>result(checkPositionProject(process.cwd(),{requireLayers:true}))});
 }

@@ -61,12 +61,16 @@ export function inspect(folder,override){
 }
 let active;
 function run(root,args,output){
-  active=spawn(process.execPath,args,{cwd:root,stdio:['ignore',output?'pipe':'ignore','ignore'],env:{...process.env,PATH:`${path.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin`}});
+  active=spawn(process.execPath,args,{cwd:root,stdio:['ignore',output?'pipe':'ignore','ignore'],env:{...process.env,PATH:[path.dirname(process.execPath),process.env.PATH].filter(Boolean).join(path.delimiter)}});
   if(output)createInterface({input:active.stdout}).on('line',output);
   return once(active,'exit').then(([code])=>{active=null;return code;});
 }
 async function main(){
   const [mode,folder,override]=process.argv.slice(2);
+  if(mode==='plugin'){
+    const {managePi}=await import('./agent/src/pi-runtime.mjs');
+    return send(managePi(folder,npm));
+  }
   if(mode==='inspect')return send(inspect(folder,override));
   if(!['new','open','install'].includes(mode))fail('无法识别的操作。');
   if(mode==='new'){
@@ -77,10 +81,25 @@ async function main(){
   if(plan.pick)fail('入口已更改，请重新选择工程。');
   if(plan.install){
     if(mode==='open')fail('依赖发生变化，请重新打开工程确认安装。');
+    const base=path.join(resources,'standard');
+    const lock=path.join(folder,'package-lock.json');
+    const standard=path.join(base,'package-lock.json');
+    const archivePath=path.join(folder,'vendor',`remotion-studio-agent-${read(path.join(resources,'agent'),'package.json').version}.tgz`);
+    if(!fs.existsSync(path.join(folder,'node_modules'))&&file(lock)&&file(standard)&&file(archivePath)&&
+       fs.readFileSync(lock).equals(fs.readFileSync(standard))&&fs.readFileSync(archivePath).equals(fs.readFileSync(archive))&&
+       JSON.stringify(read(folder,'package.json').dependencies)===JSON.stringify(read(base,'package.json').dependencies)){
+      send({progress:'正在使用内置 Remotion 初始化工程…'});
+      const stage=fs.mkdtempSync(path.join(folder,'.remotion-runtime-'));
+      try{
+        fs.cpSync(path.join(base,'node_modules'),path.join(stage,'node_modules'),{recursive:true,verbatimSymlinks:true,mode:fs.constants.COPYFILE_FICLONE});
+        fs.renameSync(path.join(stage,'node_modules'),path.join(folder,'node_modules'));
+      }finally{fs.rmSync(stage,{recursive:true,force:true})}
+    }else{
     send({progress:'正在准备依赖，首次安装可能需要几分钟…'});
     const fresh=!fs.existsSync(path.join(folder,'node_modules')) && file(path.join(folder,'package-lock.json'));
     const flags=[fresh?'ci':'install','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=1'];
     if(await run(folder,[npm,...flags])!==0)fail('依赖安装失败。请检查网络、磁盘空间，以及工程里的 vendor 文件夹是否完整，再重新打开。');
+    }
     plan=inspect(folder,override);
     if(plan.install||plan.pick)fail('依赖仍不完整，请检查工程是否包含全部本地素材包和依赖。');
   }

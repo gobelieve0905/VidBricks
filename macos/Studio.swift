@@ -9,6 +9,10 @@ private struct Message: Decodable {
     var error: String?
     var progress: String?
     var ready: String?
+    var source: String?
+    var version: String?
+    var installed: Bool?
+    var disabled: Bool?
     var pick: Bool?
     var install: Bool?
     var editable: Bool?
@@ -70,6 +74,26 @@ private final class Library: ObservableObject {
     private func persist() {
         UserDefaults.standard.set(recent,forKey:"recent")
         UserDefaults.standard.set(entries,forKey:"entries")
+    }
+    @Published var plugin = Message()
+    @Published var managing = false
+    private var manager: Worker?
+    func manage(_ action:String){
+        guard !managing else{return}
+        managing=true
+        let w=Worker();manager=w
+        do {try w.start(["plugin",action]) { [weak self] msg in
+            guard let self else{return}
+            if let msg {self.plugin=msg} else {self.managing=false;self.manager=nil}
+        }}catch{managing=false;manager=nil;plugin.error="插件管理不可用"}
+    }
+    func drop(_ url:URL){
+        guard busy==nil,url.isFileURL else{return}
+        var dir:ObjCBool=false
+        guard fm.fileExists(atPath:url.path,isDirectory:&dir) else{issue("文件不可访问");return}
+        if dir.boolValue {inspect(url)}
+        else if ["package.json","remotion-agent-project.json"].contains(url.lastPathComponent){inspect(url.deletingLastPathComponent())}
+        else {issue("请拖入工程文件夹、package.json 或 remotion-agent-project.json。")}
     }
     func choose() {
         guard busy == nil else {return}
@@ -156,15 +180,18 @@ private final class Library: ObservableObject {
 
 private struct Home: View {
     @ObservedObject var library = Library.shared
+    @State private var targeted=false
+    @State private var plugins=false
     var body: some View {
         VStack(alignment:.leading,spacing:0){
             HStack(spacing:14){
                 Image(systemName:"play.rectangle.on.rectangle.fill").font(.system(size:32)).foregroundStyle(accent)
                 VStack(alignment:.leading,spacing:4){
                     Text("Remotion Studio Agent").font(.system(size:23,weight:.bold))
-                    Text("视频工程库").foregroundStyle(.secondary)
+                    Text("拖入工程文件夹或工程清单").foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button("插件与工具"){plugins=true;library.manage("status")}
                 Button {library.create()} label:{Label("新建工程",systemImage:"plus")}.keyboardShortcut("n").controlSize(.large)
                 Button {library.choose()} label:{Label("打开工程",systemImage:"folder")}.keyboardShortcut("o").controlSize(.large).buttonStyle(.borderedProminent).tint(accent)
             }.padding(24).disabled(library.busy != nil)
@@ -200,7 +227,47 @@ private struct Home: View {
                 Text(library.status).font(.callout).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 Spacer();if library.busy != nil {Button("取消"){library.cancel()}}
             }.padding(.horizontal,24).padding(.vertical,16)
-        }.frame(minWidth:630,idealWidth:720,minHeight:390,idealHeight:480)
+        }.frame(minWidth:710,idealWidth:780,minHeight:390,idealHeight:480)
+        .overlay(RoundedRectangle(cornerRadius:10).stroke(targeted ? accent : Color.clear,lineWidth:3).allowsHitTesting(false))
+        .onDrop(of:["public.file-url"],isTargeted:$targeted){ providers in
+            guard providers.count==1,let p=providers.first,library.busy==nil else{return false}
+            p.loadItem(forTypeIdentifier:"public.file-url",options:nil){item,_ in
+                guard let data=item as? Data,let u=URL(dataRepresentation:data,relativeTo:nil) else{return}
+                DispatchQueue.main.async {library.drop(u)}
+            };return true
+        }
+        .sheet(isPresented:$plugins){
+            VStack(alignment:.leading,spacing:16){
+                HStack{Text("插件与外部工具").font(.title2);Spacer();Button("完成"){plugins=false}}
+                Text("Pi Agent · "+(library.plugin.source ?? "检测中…")+" "+(library.plugin.version ?? "")).font(.headline)
+                if let error=library.plugin.error {Text(error).foregroundColor(.orange)}
+                HStack{
+                    if library.plugin.installed==true {
+                        Button(library.plugin.disabled==true ? "启用插件":"禁用插件"){library.manage(library.plugin.disabled==true ? "enable":"disable")}
+                        Button("更新插件"){library.manage("update")}
+                        Button("卸载插件"){library.manage("uninstall")}
+                    }else if library.plugin.version==nil {Button("安装 Pi 插件"){library.manage("install")}}
+                    if library.plugin.version != nil {Button("打开 Pi 终端"){NSWorkspace.shared.open(resources.appendingPathComponent("Pi.command"))}}
+                    Button("重新检测"){library.manage("status")}
+                    if library.managing {ProgressView().controlSize(.small)}
+                }.disabled(library.managing)
+                Text("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。配置后在 Studio 的 Pi 面板点刷新。无需 AI 也可以编辑和导出。")
+                Divider()
+                Text("外部工具可以单独使用，也可与 Pi 同时工作。选择工程后复制本地 MCP 配置。")
+                HStack{
+                    Button("复制 MCP 配置"){
+                        let p=NSOpenPanel();p.canChooseDirectories=true;p.canChooseFiles=false;p.allowsMultipleSelection=false
+                        if p.runModal() == .OK,let folder=p.url {
+                            let config:[String:Any]=["mcpServers":["studio":["command":resources.appendingPathComponent("runtime/node").path,"args":[resources.appendingPathComponent("agent/bin.mjs").path,"mcp",folder.path,"--stdio"]]]]
+                            if let data=try? JSONSerialization.data(withJSONObject:config,options:.prettyPrinted),let text=String(data:data,encoding:.utf8){NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string)}
+                        }
+                    }
+                    Button("查看 Skill"){NSWorkspace.shared.activateFileViewerSelecting([resources.appendingPathComponent("agent/skills/remotion-studio-refinement/SKILL.md")])}
+                    Button("接入教程"){NSWorkspace.shared.open(resources.appendingPathComponent("agent/CHATGPT.md"))}
+                    Button("复制 CLI 路径"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(resources.appendingPathComponent("studio-agent").path,forType:.string)}
+                }
+            }.frame(width:530).padding(24)
+        }
     }
 }
 private class Delegate:NSObject,NSApplicationDelegate {

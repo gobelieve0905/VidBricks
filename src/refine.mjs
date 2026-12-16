@@ -9,7 +9,7 @@ import {scaleMin, scaleMax, scalePercent, transformMeta} from './transform.mjs';
 const binding = '[data-remotion-agent-refine]';
 const integer = (v,min,max) => Math.max(min, Math.min(max, Math.round(v)));
 
-export function createRefinement({studio, request, panel, node, button, selectedModel}) {
+export function createRefinement({studio, request, panel, node, button, selectedModel, aiReady}) {
   let saved, revision, draft, busy = false;
   let catalog, proposal, previewing = false, instruction = '';
   const textBuffers = new Map();
@@ -216,7 +216,8 @@ export function createRefinement({studio, request, panel, node, button, selected
     input.setAttribute('aria-label', 'AI 精修要求');
     input.maxLength = 4000;
     input.value = instruction;
-    input.disabled = editingLocked();
+    input.disabled = editingLocked() || !aiReady();
+    if(!aiReady())section.append(node('p','请先在 Pi 终端配置模型，再刷新。手动编辑仍可使用。','muted'));
     const submit = button('生成精修提议', () => void work(async () => {
       proposal = undefined;
       const route = location.pathname;
@@ -227,8 +228,8 @@ export function createRefinement({studio, request, panel, node, button, selected
       if (route !== location.pathname || draft !== base) throw Error('合成或草稿已变化，请重新生成');
       proposal = {...result, base, route};
     }), 'quiet');
-    submit.disabled = editingLocked() || !instruction.trim();
-    input.oninput = () => { instruction = input.value; submit.disabled = !instruction.trim(); };
+    submit.disabled = !aiReady() || editingLocked() || !instruction.trim();
+    input.oninput = () => { instruction = input.value; submit.disabled = !aiReady() || !instruction.trim(); };
     section.append(input, submit);
     if (!proposal) return section;
     const changes = node('ul', '', 'refine-changes');

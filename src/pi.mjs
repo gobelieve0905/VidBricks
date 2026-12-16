@@ -8,10 +8,14 @@ const generationTools = fileURLToPath(new URL('./generation-tools.mjs', import.m
 const flags = ['--mode', 'rpc', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files', '--no-prompt-templates', '--offline', '--no-approve'];
 const publicModel = model => model && ({provider: model.provider, id: model.id, name: model.name});
 
-export function resolvePi(executable) {
-  if (executable) return {command: executable, prefix: []};
-  const rpc = import.meta.resolve('@earendil-works/pi-coding-agent/rpc-entry');
-  return {command: process.execPath, prefix: [fileURLToPath(new URL('./cli.js', rpc))]};
+import {resolvePi,discoverPi} from './pi-runtime.mjs';
+export {resolvePi};
+
+async function requireModel(pi) {
+  const state=await pi.call('get_state');
+  const {models}=await pi.call('get_available_models');
+  if(!models.some(m=>m.id===state.model?.id&&m.provider===state.model?.provider))throw Error('请在 Pi 终端使用 /login 登录、/model 选择已配置模型。');
+  return state;
 }
 
 export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) {
@@ -91,7 +95,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, gen
   const cancel = () => { void pi.close(); };
   signal.addEventListener('abort', cancel, {once: true});
   try {
-    const state = await pi.call('get_state');
+    const state = await requireModel(pi);
     if (!state.model) throw Error('Pi 未配置模型。请先运行 remotion-studio-agent setup。');
     const started = await pi.call('prompt', {message: prompt});
     if (started?.disposition !== 'started') throw Error('Pi 未启动生成请求');
@@ -111,10 +115,13 @@ export async function requestPiText({executable, cwd, model, prompt, signal, gen
 }
 
 export async function inspectPi(executable, cwd) {
+  const runtime=discoverPi(executable==='pi'?undefined:executable);
+  if(!runtime.command)return {models:[],source:runtime.source};
   const pi = connectPi(executable, cwd, ['--no-session', '--no-tools']);
   try {
     const [state, available] = await Promise.all([pi.call('get_state'), pi.call('get_available_models')]);
-    return {selected: publicModel(state.model), models: available.models.map(publicModel)};
+    const models=available.models.map(publicModel);
+    return {source:runtime.source,selected:models.find(m=>m.id===state.model?.id&&m.provider===state.model?.provider),models};
   } finally { await pi.close(); }
 }
 
@@ -149,7 +156,7 @@ export async function runPi({executable, cwd, session, sessionDir, candidate, in
   signal.addEventListener('abort', cancel, {once: true});
   try {
     if (model) await pi.call('set_model', {provider: model.provider, modelId: model.id});
-    const state = await pi.call('get_state');
+    const state = await requireModel(pi);
     if (!state.model) throw Error('Pi 没有可用模型，请在 CC Switch 和 Pi 中配置后重试');
     onProgress({model: publicModel(state.model)});
     signal.throwIfAborted();
