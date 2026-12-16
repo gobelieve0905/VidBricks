@@ -41,8 +41,8 @@ jobs:
           [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $target)
           node macos/smoke.mjs $target
           $setup = (Get-Item releases/Studio-*-win-x64-Setup.exe).FullName
-          $installed = Join-Path $env:RUNNER_TEMP 'Installed Studio'
-          $proc = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$installed" -Wait -PassThru
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Remotion Studio Agent'
+          $proc = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Windows installer failed: $($proc.ExitCode)" }
           if (!(Test-Path "$installed\Studio.vbs") -or !(Test-Path "$installed\runtime\node.exe")) { throw 'Installed app files are missing' }
           $inspect = & "$installed\runtime\node.exe" "$installed\workspace.mjs" inspect "$installed\standard"

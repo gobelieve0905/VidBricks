@@ -143,7 +143,7 @@ foreach($dir in @($script:settings.recent)){
 }
 Heading '更新'
 $autoUpdate=New-Object Windows.Forms.CheckBox;$autoUpdate.Text='自动检查并安装 GitHub 上的稳定版更新';$autoUpdate.AutoSize=$true;$autoUpdate.Checked=!!$script:settings.autoUpdate
-$autoUpdate.Add_CheckedChanged({$script:settings.autoUpdate=$autoUpdate.Checked;Save-Settings})
+$autoUpdate.Add_CheckedChanged({$script:settings.autoUpdate=$autoUpdate.Checked;Save-Settings;if($autoUpdate.Checked){Check-Update $true}})
 $panel.Controls.Add($autoUpdate)
 Button '检查更新' {Check-Update $false}
 $updateTimer=New-Object Windows.Forms.Timer;$updateTimer.Interval=86400000;$updateTimer.Add_Tick({if($autoUpdate.Checked){Check-Update $true}});$updateTimer.Start()

@@ -44,7 +44,7 @@ macOS 和 Windows 默认直接进入手动编辑。新建、打开、精修、�
 | [SHA-256 校验和](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | 所有下载包 | 下载后按文件名核对 SHA-256。 |
 | [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.0.tgz) | Node.js 22.19+ | 下载后用 npm 全局安装，或添加到已有 Remotion 项目。 |
 
-打开应用后，可以选“打开工程”或“新建工程”，也可以把工程目录、`package.json` 或 `remotion-agent-project.json` 拖入窗口。新建样板不要求预装 Node、Remotion 或 Pi。已有工程按自身依赖运行；需要安装依赖时应用会先提示。
+安装后应用首页有“自动更新”开关，默认关闭。开启后会定期检查 GitHub 最新正式版本、验证下载包 SHA-256，并在没有运行中的工程时自动安装。手动下载新版后，Windows 安装程序使用原安装位置覆盖升级；macOS 在 Applications 文件夹拖入新版 App 并选择“替换”。两端都会保留用户设置和工程目录。
 
 ## 为什么用 Studio Agent
 

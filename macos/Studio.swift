@@ -58,7 +58,10 @@ private final class Worker {
 private final class UpdateManager: ObservableObject {
     @Published var status = ""
     @Published var automatic: Bool {
-        didSet { UserDefaults.standard.set(automatic, forKey:"automaticUpdates") }
+        didSet {
+            UserDefaults.standard.set(automatic, forKey:"automaticUpdates")
+            if automatic { check(automatic:true) }
+        }
     }
     private var timer: Timer?
     init() {
