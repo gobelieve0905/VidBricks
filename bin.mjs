@@ -13,7 +13,8 @@ import {daemonFile, endpoint, protocol, stateDir} from './src/state.mjs';
 import {readJson} from './src/files.mjs';
 import {checkPositionProject} from './src/position-check.mjs';
 import {requestPiText, resolvePi} from './src/pi.mjs';
-import {serveMcp} from './src/mcp.mjs';
+import {studioRequest} from './src/app-plugin.mjs';
+import {serveAppMcp,serveMcp} from './src/mcp.mjs';
 
 const locate = name => fileURLToPath(new URL(name, import.meta.url));
 const stage = async (token, action, body = {}) => {
@@ -270,7 +271,13 @@ async function generateProject(args) {
 
 const [command, ...args] = process.argv.slice(2);
 try {
-  if(command==='layers'){
+  if(command==='app'){
+    const [method='projects',input]=args;
+    console.log(JSON.stringify(await studioRequest(method,input?JSON.parse(input==='-'?fs.readFileSync(0,'utf8'):input):{})));
+  }else if(command==='mcp'&&args.includes('--app')){
+    if(args.some(a=>!['--app','--stdio'].includes(a)))throw Error('应用模式不接受工程目录');
+    await serveAppMcp();
+  }else if(command==='layers'){
     const request=args[0]&&args[0]!=='list'?JSON.parse(args[0]==='-'?fs.readFileSync(0,'utf8'):args[0]):{};
     console.log(JSON.stringify(layerRequest(process.cwd(),{...request,apply:args.includes('--apply')})));
   }else if(command==='preview'||command==='render'){
@@ -291,7 +298,7 @@ try {
     if (provider) await run(pi,[...prefix,'auth','login',provider,...(apiKey?['--api-key']:[])],process.cwd());
     else {
       console.log('ChatGPT 订阅可从 /login 选择 OpenAI Codex；OpenAI API Key 可选 OpenAI。用 /model 选择模型并按 Ctrl+S 保存默认。');
-      await run(pi, [...prefix, '--skill', locate('./skills/remotion-studio-refinement/SKILL.md')], process.cwd());
+      await run(pi, [...prefix, '--extension', locate('./src/studio-extension.mjs'), '--skill', locate('./skills/remotion-studio-refinement/SKILL.md')], process.cwd());
     }
   }
   else if (command === 'mcp') {

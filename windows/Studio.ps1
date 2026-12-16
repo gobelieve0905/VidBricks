@@ -80,10 +80,10 @@ Button '启用 Pi 插件' {Plugin 'enable'}
 Button '禁用 Pi 插件' {Plugin 'disable'}
 Button '更新 Pi 插件' {Plugin 'update'}
 Button '卸载 Pi 插件' {Plugin 'uninstall'}
-Button '复制 MCP 配置' {
-  $dir = Folder
-  if($dir){Set-Clipboard -Value (@{mcpServers=@{studio=@{command=$node;args=@("$PSScriptRoot\agent\bin.mjs",'mcp',$dir,'--stdio')}}}|ConvertTo-Json -Depth 5)}
+Button '复制应用 MCP 配置' {
+  Set-Clipboard -Value (@{mcpServers=@{studio=@{command=$node;args=@("$PSScriptRoot\agent\bin.mjs",'mcp','--app','--stdio')}}}|ConvertTo-Json -Depth 5)
 }
+Button '复制 Pi 扩展路径' {Set-Clipboard -Value "$PSScriptRoot\agent\src\studio-extension.mjs"}
 Button '打开 Skill 目录' {Invoke-Item "$PSScriptRoot\agent\skills"}
 $status = Label '无需配置 AI 即可手动编辑。' 82
 foreach($control in @($form,$panel,$intro,$status)){

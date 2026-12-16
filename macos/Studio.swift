@@ -253,15 +253,17 @@ private struct Home: View {
                 }.disabled(library.managing)
                 Text("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。配置后在 Studio 的 Pi 面板点刷新。无需 AI 也可以编辑和导出。")
                 Divider()
-                Text("外部工具可以单独使用，也可与 Pi 同时工作。选择工程后复制本地 MCP 配置。")
+                Text("连接一次即可选择多个已打开的工程。外部修改进入指定窗口的草稿，确认后在 Studio 保存。")
                 HStack{
-                    Button("复制 MCP 配置"){
-                        let p=NSOpenPanel();p.canChooseDirectories=true;p.canChooseFiles=false;p.allowsMultipleSelection=false
-                        if p.runModal() == .OK,let folder=p.url {
-                            let config:[String:Any]=["mcpServers":["studio":["command":resources.appendingPathComponent("runtime/node").path,"args":[resources.appendingPathComponent("agent/bin.mjs").path,"mcp",folder.path,"--stdio"]]]]
-                            if let data=try? JSONSerialization.data(withJSONObject:config,options:.prettyPrinted),let text=String(data:data,encoding:.utf8){NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string)}
-                        }
+                    Button("复制应用 MCP 配置"){
+                        let config:[String:Any]=["mcpServers":["studio":["command":resources.appendingPathComponent("runtime/node").path,"args":[resources.appendingPathComponent("agent/bin.mjs").path,"mcp","--app","--stdio"]]]]
+                        if let data=try? JSONSerialization.data(withJSONObject:config,options:.prettyPrinted),let text=String(data:data,encoding:.utf8){NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string)}
                     }
+                    Button("复制 Pi 扩展路径"){
+                        NSPasteboard.general.clearContents();NSPasteboard.general.setString(resources.appendingPathComponent("agent/src/studio-extension.mjs").path,forType:.string)
+                    }
+                }
+                HStack{
                     Button("查看 Skill"){NSWorkspace.shared.activateFileViewerSelecting([resources.appendingPathComponent("agent/skills/remotion-studio-refinement/SKILL.md")])}
                     Button("接入教程"){NSWorkspace.shared.open(resources.appendingPathComponent("agent/CHATGPT.md"))}
                     Button("复制 CLI 路径"){NSPasteboard.general.clearContents();NSPasteboard.general.setString(resources.appendingPathComponent("studio-agent").path,forType:.string)}

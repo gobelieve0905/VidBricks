@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {studioRequest} from './app-plugin.mjs';
 import {layerRequest} from './layer-api.mjs';
 import path from 'node:path';
 import http from 'node:http';
@@ -37,6 +38,16 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
   return server;
 }
 
+export async function serveAppMcp(){
+  const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'Call studio_projects, then studio_layers for the explicitly requested project. Preview before applying. Save in Studio.'});
+  const scope={project:z.string(),windowId:z.string().optional(),composition:z.string().optional(),frame:z.number().int().optional()};
+  const change={...scope,revision:z.string(),action:z.enum(['up','down','front','back','inside','out','above','below','group','delete']).optional(),ids:z.array(z.string()).optional(),target:z.string().optional(),inheritTime:z.boolean().optional(),operations:z.array(z.object({op:z.string(),id:z.string(),value:z.unknown()})).optional()};
+  for(const [method,inputSchema,description] of [['projects',{},'List open projects and editing windows'],['layers',scope,'Read live layers, draft revision, selection and frame'],['preview',change,'Review changes without modifying the draft'],['apply',change,'Apply confirmed changes as one undoable edit; save in Studio']]){
+    server.registerTool('studio_'+method,{description,inputSchema,annotations:method==='apply'?writable:readable},async args=>result(await studioRequest(method,args)));
+  }
+  await server.connect(new StdioServerTransport());
+  return server;
+}
 export async function serveMcp({root,stdio=false,port=43924,tokenFile}) {
   root=fs.realpathSync(root);
   const workspace=createWorkspace(root);

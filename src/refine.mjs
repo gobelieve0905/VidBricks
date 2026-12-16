@@ -1,6 +1,7 @@
 import {eventFrame, timingVersion, validateTiming} from './timing.mjs';
 import {positionContractVersion, positionId, positionOffset} from './position.mjs';
 import {contentValue, maxTextLength, setContentValue} from './content.mjs';
+import {connectEditor} from './live-editor.mjs';
 import {mountLayers} from './layer-panel.mjs';
 import {setEventFrame} from './refine-operations.mjs';
 
@@ -92,6 +93,12 @@ export function createRefinement({studio, request, panel, node, button, selected
   }
   const layers=mountLayers({studio,commit:setDraft,save:saveDraft,undo,redo,locked:editingLocked,reload:()=>{if(!editingLocked())void work(load)},
     read:()=>({draft,catalog,error,busy,dirty:!!draft&&!equal(saved,draft)})});
+  connectEditor(request,()=>{
+    const composition=location.pathname.slice(1),ctx=layers.context();
+    const focused=document.activeElement?.shadowRoot?.activeElement;
+    return {...ctx,composition,base:revision,values:catalog?.some(s=>s.id===composition&&s.layerVersion===1)?draft:null,
+      dirty:!!draft&&!equal(draft,saved),locked:editingLocked()||ctx.dragging||!!focused?.matches('input:focus,textarea:focus,select:focus')};
+  },next=>{setDraft(next);layers.refresh(true);paint(true)});
   async function toggleLoop(event, frame, duration) {
     if (loop) { const stop = loop; loop = undefined; clearTimeout(stop.timer); await studio.pause(); return; }
     if (!await studio.playback()) throw Error('Studio 播放控制尚未就绪');

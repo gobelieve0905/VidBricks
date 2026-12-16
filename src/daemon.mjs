@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {createHub} from './app-hub.mjs';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
 import {randomBytes, timingSafeEqual} from 'node:crypto';
@@ -13,6 +14,7 @@ import {checkProjectContent, readProjectManifest} from './content-project.mjs';
 
 const adminToken = randomBytes(32).toString('hex');
 const studios = new Map();
+const hub=createHub(studios);
 const starting = new Map();
 const jobs = makeJobs();
 const browserOrigins = studioPort => [`http://localhost:${studioPort}`, `http://127.0.0.1:${studioPort}`];
@@ -57,7 +59,7 @@ async function openProject(project, composition, session) {
 async function readBody(req) {
   if (req.headers['content-type'] !== 'application/json') throw Error('需要 application/json');
   const chunks = [];
-  const limit = ['/refine/save', '/refine/suggest'].includes(req.url) ? 4_200_000 : 64_000;
+  const limit = ['/refine/save','/refine/sync','/admin/app','/refine/suggest'].includes(req.url) ? 4_200_000 : 64_000;
   let length = 0;
   for await (const chunk of req) {
     length += chunk.length;
@@ -86,6 +88,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (!origin && matches(token, adminToken)) {
       const body = await readBody(req);
+      if(req.url==='/admin/app')return send(200,await hub.dispatch(body));
       if (req.url === '/admin/ping') return send(200, {protocol, pid: process.pid});
       if (req.url === '/admin/register') {
         if (!Number.isInteger(body.port) || body.port < 1024 || body.port > 65535 || !Array.isArray(body.args) || !body.args.every(arg => typeof arg === 'string')) throw Error('Studio 注册参数无效');
@@ -118,6 +121,7 @@ const server = http.createServer(async (req, res) => {
     const index = projects();
     const destination = body.project ? checkedProject(index, body.project) : project;
     switch (req.url) {
+      case '/refine/sync':return send(200,hub.poll(binding,body));
       case '/state': return send(200, {
         current: project.id,
         projects: Object.values(index).map(({id, name, root}) => ({id, name, root})),

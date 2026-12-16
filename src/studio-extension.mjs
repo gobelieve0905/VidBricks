@@ -1,0 +1,9 @@
+import {Type} from 'typebox';
+import {studioRequest} from './app-plugin.mjs';
+export default function setup(pi){
+  const selector={project:Type.String(),windowId:Type.Optional(Type.String()),composition:Type.Optional(Type.String()),frame:Type.Optional(Type.Integer())};
+  for(const method of ['projects','layers','preview','apply']){
+    const fields=method==='projects'?{}:method==='layers'?selector:{...selector,revision:Type.String(),action:Type.Optional(Type.String()),ids:Type.Optional(Type.Array(Type.String())),target:Type.Optional(Type.String()),inheritTime:Type.Optional(Type.Boolean()),operations:Type.Optional(Type.Array(Type.Object({op:Type.String(),id:Type.String(),value:Type.Unknown()})))};
+    pi.registerTool({name:'studio_'+method,label:'Studio · '+method,parameters:Type.Object(fields),description:{projects:'List open Studio projects and windows.',layers:'Read live draft layers, revision and selection of one project.',preview:'Preview layer operations or front/back/up/down/inside/out/above/below/group/delete without writing.',apply:'After user confirmation, apply the reviewed operations to that Studio draft. Does not save files.'}[method],execute:async(_,args)=>({content:[{type:'text',text:JSON.stringify(await studioRequest(method,args))}],details:{}})});
+  }
+}

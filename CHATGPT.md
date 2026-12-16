@@ -1,5 +1,13 @@
 # 在 ChatGPT 和 Studio 内使用
 
+## 0.3.1 应用级连接（推荐）
+
+1. 桌面端「插件与工具 → 复制应用 MCP 配置」，粘贴到支持 stdio 的客户端并重载。命令为 `mcp --app --stdio`，没有工程路径。旧版固定目录配置须替换一次。支持本地 Pi 的客户端也可以在扩展列表添加「复制 Pi 扩展路径」得到的文件；应用的 Pi 终端启动时自动加载扩展。扩展直接调用本机应用，无须 MCP 服务或项目目录。Node 插件可 `import {studio} from 'remotion-studio-agent/plugin'`。
+2. `studio_projects` 列出运行中的工程与在线窗口，`studio_layers` 传 `project`（工程 ID）和 `windowId` 读取实时图层、当前帧、选区、草稿及 `revision`。同一工程开了多个窗口必须明确选择。只有已打开、接入图层协议的编辑窗口能接收修改，关闭后重新打开即可复用同一配置。
+3. `studio_preview` 和 `studio_apply` 使用相同参数，例如 `{"project":"工程ID","windowId":"窗口ID","revision":"读取到的版本","frame":12,"action":"inside","ids":["cards:a:disc"],"target":"cards:b"}`。也可将 action、ids、target 换成 `"operations":[{"op":"move","id":"scene:title","value":[20,0]}]`。预览返回计算结果，确认后应用到草稿；浏览器可撤销、保存。已过期的版本请重新读取。播放时请指定预览时的帧。
+4. Node 插件接口为 `studio.projects()`、`studio.layers(query)`、`studio.preview(query)`、`studio.apply(query)`。CLI 为 `studio-agent app projects` 或 `studio-agent app layers -`、`app preview -`、`app apply -`，从标准输入读取 JSON。旧 `layers` 和指定目录的 MCP 是离线源码工具，不读取实时草稿。
+
+
 ## 外部 AI 与可选 Pi 可以同时使用
 
 桌面端可复制 MCP stdio 配置到支持本地工具的 Claude Desktop、Claude Code、Cursor、Codex 等客户端。配置中的工程目录由你选择。仅有 ChatGPT 官方客户端时，若不支持直接本机接入且要求无额外中转，请用工程文件或修改提议手动交换，不启用远程 MCP。Pi 的 Codex 授权不等同于官方 ChatGPT App 会话。Studio 不读取其他应用的登录状态。

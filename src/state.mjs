@@ -6,7 +6,7 @@ import {hash, readJson, saveJson} from './files.mjs';
 
 export const stateDir = path.resolve(process.env.REMOTION_AGENT_HOME || path.join(os.homedir(), '.remotion-studio-agent'));
 export const port = Number(process.env.REMOTION_AGENT_PORT || 43823);
-export const protocol = 8;
+export const protocol = 9;
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('REMOTION_AGENT_PORT 无效');
 export const endpoint = `http://127.0.0.1:${port}`;
 export const daemonFile = path.join(stateDir, 'daemon.json');
