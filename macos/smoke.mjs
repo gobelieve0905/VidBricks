@@ -105,7 +105,7 @@ try{
   assert.match(client('marketplace').clipboard,/github\.com\/gobelieve0905\/remotion-studio-agent/);
   assert.match(client('mcp').clipboard,/^\[mcp_servers\.studio\]/);
   const {directory} = client('codex');
-  const files = execFileSync(win?'tar.exe':'/usr/bin/unzip',win?['-tf',directory]:['-Z1',directory],{encoding:'utf8'}).trim().split(/\r?\n/);
+  const files = execFileSync(win?'tar.exe':'/usr/bin/unzip',win?['-tf',path.basename(directory)]:['-Z1',directory],{cwd:path.dirname(directory),encoding:'utf8'}).trim().split(/\r?\n/);
   for(const name of ['.agents/plugins/marketplace.json','.codex-plugin/plugin.json','.mcp.json','start.mjs','skills/studio-editor/SKILL.md'])assert.ok(files.includes(name),name);
   for(const file of ['.agents','.codex'])assert.ok(!fs.existsSync(path.join(temp,file)),file);
   console.log('PASS Codex plugin ZIP and manual setup without client changes');

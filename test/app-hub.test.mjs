@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createHub} from '../src/app-hub.mjs';
@@ -7,7 +8,7 @@ import {setImmediate as tick} from 'node:timers/promises';
 
 test('draft edits address one window, reject old revision and leave disk and second project unchanged',async()=>{
  const stores=new Map(),hub=createHub(stores);
- const root=new URL('../starter/',import.meta.url).pathname,base=readRefinement(root);
+ const root=fileURLToPath(new URL('../starter/',import.meta.url)),base=readRefinement(root);
  function editor(id){
   const b={project:{root,id,name:id},ready:true,token:randomUUID()};stores.set(b.token,b);
   const windowId=randomUUID(),composition='LayeredScene';let generation=1;

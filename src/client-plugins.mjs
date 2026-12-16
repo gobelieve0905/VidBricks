@@ -34,7 +34,8 @@ export function codexBundle(dir) {
     const entries = ['.agents/plugins/marketplace.json', ...files];
     const zip = path.join(stage, 'plugin.zip');
     if (process.platform === 'win32') {
-      execFileSync('tar.exe', ['-a','-cf',zip,...entries], {cwd:stage, windowsHide:true});
+      // Windows tar may replace non-ASCII characters in argv. Keep the parent in cwd.
+      execFileSync('tar.exe', ['-a','-cf','plugin.zip',...entries], {cwd:stage, windowsHide:true});
     } else {
       execFileSync('/usr/bin/zip', ['-qX',zip,...entries], {cwd:stage});
     }
@@ -53,7 +54,8 @@ export function claudeBundle(dir){
     write(path.join(stage,'manifest.json'),{manifest_version:'0.3',name,version,display_name:'Remotion Studio Agent',description,author:{name:'Studio Agent'},server:{type:'node',entry_point:'server.cjs',mcp_config:{command:'node',args:['${__dirname}/server.cjs']}}});
     fs.writeFileSync(path.join(stage,'server.cjs'),`const {spawn}=require('node:child_process');\nconst child=spawn(${JSON.stringify(server.command)},${JSON.stringify(server.args)},{stdio:'inherit',windowsHide:true});\nchild.on('error',()=>{console.error('Open Studio Agent and re-export the extension.');process.exitCode=1});\nchild.on('exit',code=>{process.exitCode=code??1});\nprocess.on('SIGTERM',()=>child.kill());\n`);
     if(process.platform==='win32'){
-      execFileSync('tar.exe',['-a','-cf',output+'.zip','manifest.json','server.cjs'],{cwd:stage,windowsHide:true});fs.renameSync(output+'.zip',output);
+      execFileSync('tar.exe',['-a','-cf','extension.zip','manifest.json','server.cjs'],{cwd:stage,windowsHide:true});
+      fs.renameSync(path.join(stage,'extension.zip'),output);
     }else execFileSync('/usr/bin/zip',['-q',output,'manifest.json','server.cjs'],{cwd:stage});
     return output;
   }finally{fs.rmSync(stage,{recursive:true,force:true})}

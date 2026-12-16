@@ -30,7 +30,7 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
   const zip = codexBundle(temp);
   const dir = path.join(temp,'extracted');
   fs.mkdirSync(dir);
-  if (process.platform === 'win32') execFileSync('tar.exe',['-xf',zip,'-C',dir]);
+  if (process.platform === 'win32') execFileSync('tar.exe',['-xf',path.basename(zip),'-C','extracted'],{cwd:temp});
   else execFileSync('unzip',['-q',zip,'-d',dir]);
   assert.equal(pluginRoot(dir),dir);
   const manifest = read(path.join(dir,'.codex-plugin/plugin.json'));
@@ -69,7 +69,7 @@ test('Codex setup copies a GitHub source or app-scoped TOML and never auto-regis
 test('existing desktop extension export remains separate', t => {
   const file = claudeBundle(tempDir(t));
   const manifest = JSON.parse(process.platform === 'win32'
-    ? execFileSync('tar.exe',['-xOf',file,'manifest.json'])
+    ? execFileSync('tar.exe',['-xOf',path.basename(file),'manifest.json'],{cwd:path.dirname(file)})
     : execFileSync('/usr/bin/unzip',['-p',file,'manifest.json']));
   assert.equal(manifest.server.entry_point,'server.cjs');
 });
