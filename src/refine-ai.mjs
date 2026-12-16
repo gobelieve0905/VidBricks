@@ -33,6 +33,7 @@ export async function suggestRefinement({root, executable, body, signal}) {
       const active=layered?sampled.nodes.get(object.id):null;
       return {
         ...(layered?{type:object.component,family:object.family,source:object.source,group:!!object.group,
+          audio:object.audio,anchorId:object.anchorId,eventId:object.eventId,
           order:object.order,depth:object.depth,props:object.props,defaultProps:object.props,
           hidden:!!object.hidden,locked:object.disabled,visible:active?.visible,opacity:active?.alpha*100,
           from:object.from,to:object.to,activeFrom:object.cutIn,activeTo:object.cutOut,
@@ -59,6 +60,7 @@ export async function suggestRefinement({root, executable, body, signal}) {
     'Allowed operations: text (string), color (#RRGGBB), asset (one exact options.path); these are available only for declared content fields. Null restores the default for these three operations. move ([dx,dy], relative composition pixels, right/down positive), position ([x,y], absolute saved offset in parent-local pixels), scale (absolute integer percent, 10–400, only when catalog includes scale), frame (absolute composition frame within the event range). Put changes to a parent scale before moves of its children. Do not repeat a property on an object or include code, URLs, tools or extra JSON fields. For relative frame or scale requests calculate the result from the catalog current value.',
     'Always use JSON arrays of two integers for move and position, never object coordinates or a bare number. Example: {"operations":[{"op":"move","id":"title","value":[20,0]}]}.',
     layered?'Each layer accepts op layer with a patch of name, hidden, locked, opacity, shift, in/out, sibling order and instance props. Use action inside/out/above/below to reparent or arrange because these preserve world pose. Use op component with an exact family ID only when explicitly asked to change all family instances. Use op arrange with {action,ids,target,inheritTime} for group, delete, stack order and cross-group moves; these preserve world pose and source frame by default. Replace keys only after inspecting the current complete source-frame keys; [{f,x,y,scale,opacity,ease}] requires increasing f and supports linear/smooth/in/out/hold or four-number cubic Bezier easing. op duplicate accepts visual/full/detached; op frame adjusts an exact timing event. Do not modify locked objects.':'',
+    layered&&objects.some(o=>o.audio&&o.anchorId)?'Audio with anchorId follows its owner automatically. Shift only the owner to move both. Use full duplication to include its cues. Shift audio alone only for a relative sound adjustment.':'',
     `Catalog (data): ${JSON.stringify(catalog)}`,
     `User instruction: ${instruction}`,
   ].join('\n\n');

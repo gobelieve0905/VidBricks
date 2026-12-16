@@ -131,3 +131,84 @@ test('reparent preserves composed scale, position, key timing and local source f
   }
  }
 });
+
+const clickScene={
+ id:'Clicks',layerVersion:1,width:640,height:360,
+ timing:{duration:120,events:[{id:'press',name:'点击',base:20,min:10,max:40}]},
+ objects:[
+  obj('sound','AgentSfx',{audio:true,related:true,link:'tap',anchor:'button',from:20,to:32,
+    content:{asset:{kind:'audio',default:'tap.wav',options:[{name:'点击',path:'tap.wav'}]}}}),
+  obj('panel','Group',{group:true}),
+  obj('button','Button',{link:'tap',parentId:'panel',eventId:'press'}),
+  obj('second','Button',{link:'tap'}),
+  obj('second-sound','Audio',{audio:true,related:true,link:'tap',anchor:'second',from:50,to:60}),
+  obj('music','Music',{audio:true})
+ ]
+};
+
+test('a UI cue follows its button, event and parent exactly once, retaining local trim and volume',()=>{
+ const v=editLayers(clickScene,{...empty(),timing:{press:4}},{
+  panel:{shift:5},button:{shift:3,in:27,out:32},sound:{parentId:'panel',shift:1,opacity:50}
+ });
+ const g=layerGraph(clickScene,v),cue=g.nodes.get('sound');
+ assert.equal(cue.anchorId,'button');
+ assert.deepEqual([cue.start,cue.end,cue.cutIn,cue.cutOut],[33,45,35,40]);
+ const at=(f,solo)=>layerFrame(g,v,f,solo).nodes;
+ assert.equal(at(34).get('sound').visible,false);
+ assert.equal(at(35).get('sound').time,22);
+ assert.equal(at(35).get('sound').alpha,0.5);
+ assert.equal(at(40).get('sound').visible,false);
+ assert.equal(at(35,['button']).get('sound').visible,true);
+ assert.equal(at(35,['button']).get('music').visible,false);
+ assert.equal(at(35,['second']).get('sound').visible,false);
+ assert.equal(g.nodes.get('music').start,0);
+ assert.equal(g.nodes.get('second-sound').start,50);
+});
+
+test('hidden and deleted buttons mute their cues without retargeting another button sharing their link',()=>{
+ for(const patch of [{button:{hidden:true}},{button:{deleted:true}},{panel:{deleted:true}}]){
+  const v=editLayers(clickScene,empty(),patch),g=layerGraph(clickScene,v);
+  const nodes=layerFrame(g,v,20).nodes;
+  assert.equal(nodes.get('sound').visible,false);
+  assert.equal(nodes.get('music').visible,true);
+  assert.equal(g.nodes.get('second-sound').anchorId,'second');
+ }
+ const v=editLayers(clickScene,empty(),{sound:{link:null},button:{shift:20}});
+ const sound=layerGraph(clickScene,v).nodes.get('sound');
+ assert.equal(sound.anchorId,undefined);
+ assert.equal(sound.start,20);
+});
+
+test('duplicating a cue alone leaves a playable independent copy at its effective start',()=>{
+ const v=editLayers(clickScene,{...empty(),timing:{press:2}},{button:{shift:10}});
+ for(const full of [true,false]){
+  const copy=duplicateLayers(clickScene,v,['sound'],{full});
+  const cue=layerGraph(clickScene,copy.values).nodes.get(copy.ids[0]);
+  assert.equal(cue.removed,false);
+  assert.equal(cue.start,32);
+  assert.equal(cue.link,null);
+ }
+});
+
+test('full copies bind each sound to the right instance even when copying originals and copies together',()=>{
+ const first=duplicateLayers(clickScene,empty(),['button'],{full:true});
+ const a=first.ids[0], v=editLayers(clickScene,first.values,{[a]:{shift:12}});
+ const both=duplicateLayers(clickScene,v,['button',a],{full:true});
+ const g=layerGraph(clickScene,both.values);
+ const sounds=g.all.filter(n=>n.source==='sound');
+ assert.equal(sounds.length,4);
+ assert.deepEqual(sounds.map(n=>n.start),[20,32,20,32]);
+ assert.deepEqual(sounds.map(n=>n.anchorId),['button',a,...both.ids]);
+ assert.equal(g.all.filter(n=>n.audio&&n.source!=='sound').length,2);
+ const deleted=editLayers(clickScene,both.values,{[a]:{deleted:true}});
+ assert.deepEqual(layerGraph(clickScene,deleted).all.filter(n=>n.source==='sound'&&!n.removed).map(n=>n.anchorId),['button',...both.ids]);
+ const visual=duplicateLayers(clickScene,empty(),['button']);
+ assert.equal(layerGraph(clickScene,visual.values).all.filter(n=>n.source==='sound').length,1);
+});
+
+test('built-in cues require a matching visual anchor, time range and audio asset',()=>{
+ for(const change of [{anchor:'missing'},{anchor:'music'},{link:'other'},{related:false},{to:20},{content:undefined}]){
+  const objects=clickScene.objects.map(n=>n.id==='sound'?{...n,...change}:n);
+  assert.throws(()=>layerGraph({...clickScene,objects},empty()),/音效 sound/);
+ }
+});

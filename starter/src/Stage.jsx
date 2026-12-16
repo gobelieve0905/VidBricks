@@ -1,5 +1,5 @@
 import React, {useLayoutEffect, useMemo, useState} from 'react';
-import {AbsoluteFill, Composition, useCurrentFrame, useRemotionEnvironment} from 'remotion';
+import {AbsoluteFill, Composition, Html5Audio, Sequence, staticFile, useCurrentFrame, useRemotionEnvironment} from 'remotion';
 import {positionPreview, subscribeToPositionDraft} from 'remotion-studio-agent/position';
 import {transformTarget} from 'remotion-studio-agent/transform';
 import {layerGraph, layerFrame, subscribeIsolation} from 'remotion-studio-agent/layers';
@@ -7,6 +7,15 @@ import {timingPreview, timingTarget} from 'remotion-studio-agent/timing';
 import {contentValue} from 'remotion-studio-agent/content';
 import plan from '../remotion-agent-project.json' with {type:'json'};
 import saved from '../remotion-agent-refine.json' with {type:'json'};
+
+// Keep the source playhead when a parent, the owner or the clip trims the attack.
+function AgentSfx({row, asset}) {
+  const start = Math.max(row.cutIn, row.from + row.offset);
+  if (start >= row.cutOut) return null;
+  return <Sequence layout="none" from={start} durationInFrames={row.cutOut - start}>
+    <Html5Audio src={staticFile(asset)} trimBefore={start - row.offset - row.from} volume={row.alpha}/>
+  </Sequence>;
+}
 
 // Keep the edit surface and export on the same frame, geometry and paint order.
 function Stage({scene, parts, pivot, background}) {
@@ -26,7 +35,8 @@ function Stage({scene, parts, pivot, background}) {
   const art = [], targets = [];
   for (const row of rows) {
     if (!row.visible) continue;
-    const Part = Object.hasOwn(parts, row.component) && parts[row.component];
+    const Part = Object.hasOwn(parts, row.component) ? parts[row.component] :
+      row.component === 'AgentSfx' ? AgentSfx : undefined;
     // Groups created in Studio have no artwork of their own.
     if (row.group && (!Part || !row.size)) continue;
     if (!Part) throw Error(`缺少绘制组件 ${row.component}（${row.id}）`);

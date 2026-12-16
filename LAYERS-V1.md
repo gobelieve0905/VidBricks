@@ -4,13 +4,32 @@
 
 ## 复用 Stage
 
-设置 `layerEntry: "src/Stage.jsx"`，用 `export default {Title, Hero}` 导出与 component 同名的 React 组件。组件在以 pivot 为中心的 size 框内绘制，省略 size 默认画幅宽高。纯组织组不用 size 和绘制组件。视觉元素直接使用 `text/color/asset`、源帧 `time`、已合并的 `props` 及 `width/height`。还可读取 `scene/row/nodes/values`。用 `export const options = {pivot:(row,time)=>…}` 设置动态中心，返回 undefined 时沿用原坐标。事件目标可设置 eventId，动画通过 eventFrame 读取。音轨组件自行处理音量和裁剪。自建入口时遵循下文协议。
+设置 `layerEntry: "src/Stage.jsx"`，用 `export default {Title, Hero}` 导出与 component 同名的 React 组件。组件在以 pivot 为中心的 size 框内绘制，省略 size 默认画幅宽高。纯组织组不用 size 和绘制组件。视觉元素直接使用 `text/color/asset`、源帧 `time`、已合并的 `props` 及 `width/height`。还可读取 `scene/row/nodes/values`。用 `export const options = {pivot:(row,time)=>…}` 设置动态中心，返回 undefined 时沿用原坐标。事件目标可设置 eventId，动画通过 eventFrame 读取。内置 AgentSfx 已处理音量与裁剪，自定义音轨需自行处理。自建入口时遵循下文协议。
 
 ## 工程
 
 根目录必须包含 package.json、可安装的 vendor 包、remotion-agent-project.json、remotion-agent-refine.json（初始为 `{"positions":{},"landings":{}}`）。声明 `positionVersion:2`、项目内的 `entry` 和 `publicDir`。每个合成声明 `layerVersion:1`、`id,width,height`、整数帧 `duration` 或 `timing.duration`、`objects` 和实际连接图层运行时的源码相对路径 `layerEntry`（缺省同入口）。
 
-每个实例一条记录。ID 用英数开头，最多 80 个英数、冒号、横线或下划线，整个工程唯一，改名和排序后不变。每行声明 id、name、component、pivot（全画幅像素）、scalable:true。`group:true` 可含子层，`parentId` 引用本合成组。按数组顺序从后向前绘制，组内顺序独立。`from,to` 为半开帧区间。音轨用 `audio:true`，音量乘 alpha，裁剪入点同时调整素材 trim。属性 `props` 只放渲染实际读取的数字、字符串或布尔值，`options` 提供合法选项数组。默认以 component 作为共享 family。关联动画和音效用相同 `link`，随主实例复制的附属层标记 `related:true`，渲染用 `batch` 查找同一批副本，再回退到原锚点。`visual` 副本不触发关联事件。命中和素材引用均使用实际实例 ID。
+每个实例一条记录。ID 用英数开头，最多 80 个英数、冒号、横线或下划线，整个工程唯一，改名和排序后不变。每行声明 id、name、component、pivot（全画幅像素）、scalable:true。`group:true` 可含子层，`parentId` 引用本合成组。按数组顺序从后向前绘制，组内顺序独立。`from,to` 为半开帧区间。音轨用 `audio:true`，音量乘 alpha，裁剪入点同时调整素材 trim。属性 `props` 只放渲染实际读取的数字、字符串或布尔值，`options` 提供合法选项数组。默认以 component 作为共享 family。关联动画和音效用相同 `link`，随主实例复制的附属层标记 `related:true`，渲染用 `batch` 查找同一批副本，明确绑定的音效不会改绑到其他实例。`visual` 副本不触发关联事件。命中和素材引用均使用实际实例 ID。
+
+## 操作与 UI 音效
+
+配乐和旁白保持独立。每个点击、弹窗、转场等触发点使用一个有稳定 ID 的音效实例，同一素材可反复引用。绑定真正控制该动作的图层或组。需要单独移动一次点击时，给这次操作独立图层或时间事件。即使是 L0，也要保留这些操作的时间控制。
+
+例如在 `public/sfx/tap.wav` 已存在、`contentVersion:1` 的新样板中，给 `objects` 添加以下两项，并在 art.jsx 中提供 Button 组件。Stage 自带 AgentSfx。
+
+```json
+[
+  {"id":"confirm","name":"确认按钮","component":"Button","pivot":[320,180],"size":[160,60],"scalable":true,"from":10,"to":55,"link":"confirm-press"},
+  {"id":"confirm-tap","name":"确认按钮 · 点击","component":"AgentSfx","pivot":[0,0],"audio":true,"related":true,"anchor":"confirm","link":"confirm-press","from":24,"to":30,
+   "content":{"asset":{"kind":"audio","default":"sfx/tap.wav","options":[{"name":"轻触","path":"sfx/tap.wav"}]}}}
+]
+```
+
+- `anchor` 指向操作层 ID，`link` 与操作层一致。两层宜放在同一父组。帧区间使用合成的原始帧。按钮后移 6 帧，点击声从第 24 帧移到第 30 帧。只改按钮的移时，单独移动音效可微调相对延迟。
+- 按钮动画由 `eventFrame` 驱动时，在按钮上声明 `eventId`。AgentSfx 自动叠加该事件相对 base 的偏移，也可在音效上指定其他 eventId。不要再次叠加同一偏移。声音受主层和父组有效区间裁剪，保留足够的尾音空间。
+- 隐藏、删除、隔离主层时音效跟随。“复制完整动画”会带上对应的音效，纯视觉复制保持静音。可在音频面板单独调音量和延迟。
+- 旧工程按触发点拆出 Music 中的音效调用，去掉原混音里的重复播放。保留原有配乐、旁白和精修。旧 Stage 或程序合成音效可沿用自定义组件，按相同的 audio、related、anchor 和 link 声明。用 `row.cutIn` 与 `row.cutOut` 定位有效片段，从 `row.cutIn - row.offset - row.from` 计算素材裁剪量，音量乘 `row.alpha`。只有混音文件时需另取分轨素材。
 
 ## 运行时
 

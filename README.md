@@ -153,6 +153,8 @@ CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突
 
 镜头、组、对象都可以局部升降级，越具体的设置越优先。没有单独指定的内容继承上级设置。改稿保留已有图层 ID 和精修值，降级不会自动合并原有图层。
 
+各档都将操作音效与配乐分开。比如拖动确认按钮的时间条，点击声会一起移动，配乐保持原位。用“复制完整动画”带上音效，或在音频面板单独调整音量与延迟。详见[音效绑定示例](LAYERS-V1.md#操作与-ui-音效)。
+
 生成命令按需读取图层、变换、时间和内容协议。新样板的 `src/Stage.jsx` 处理 Studio 选择、图层变换、草稿和导出，常规制作只需改工程清单和 `src/art.jsx`。
 
 - [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.zip)

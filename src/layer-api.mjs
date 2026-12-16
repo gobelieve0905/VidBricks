@@ -38,8 +38,8 @@ export function layerRequest(root,request={},workspace,live){
   const rows=[];
   function visit(parent){for(const n of [...(graph.children.get(parent)??[])].reverse()){
     if(n.removed)continue;
-    const {id,name,component,group,parentId,source,disabled,hidden,cutIn,cutOut,visible,tr,props,keys,alpha,content}=nodes.get(n.id);
-    rows.push({id,name,component,group,parentId,source,disabled,hidden,cutIn,cutOut,visible,pivot:tr.pivot,scale:tr.scale,alpha,content:content&&{...content,...values.content?.[id]},props,keys});visit(id);
+    const {id,name,component,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,visible,tr,props,keys,alpha,content}=nodes.get(n.id);
+    rows.push({id,name,component,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,visible,pivot:tr.pivot,scale:tr.scale,alpha,content:content&&{...content,...values.content?.[id]},props,keys});visit(id);
   }}
   visit(undefined);
   return {revision,composition:scene.id,frame,preview:!!(action||operations),rows};

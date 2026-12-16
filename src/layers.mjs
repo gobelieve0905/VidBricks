@@ -1,5 +1,6 @@
 import {isPositionId,positionOffset} from './position.mjs';
 import {resolveTransforms,scalePercent} from './transform.mjs';
+import {eventFrame} from './timing.mjs';
 
 // The manifest owns immutable source definitions. Only edits, added nodes and
 // component overrides go in the draft. No functions or preview flags on disk.
@@ -67,6 +68,13 @@ export function layerGraph(scene,values){
     const e=edits[id]??{};
     check(!base.has(id)||e.source===undefined||e.source===id,`不能替换原始图层来源 ${id}`);
     check(validId(id)&&src&&!nodes.has(id),`找不到图层来源 ${id}`);
+    if(src.component==='AgentSfx'){
+      const owner=base.get(src.anchor);
+      check(src.audio===true&&src.related===true&&validId(src.link)&&owner&&!owner.audio&&owner.link===src.link,
+        `音效 ${src.id} 需要关联同一 link 的操作或画面层`);
+      check(frame(src.from)&&frame(src.to)&&src.to>src.from&&src.content?.asset?.kind==='audio',
+        `音效 ${src.id} 需要有效的帧区间和音频素材`);
+    }
     const family=e.family??src.family??src.component;
     const props={...src.props,...components[family],...e.props};
     for(const [key,range] of Object.entries(src.ranges??{}))check(number(props[key],...range),`属性超出范围 ${id} / ${key}`);
@@ -110,21 +118,39 @@ export function layerGraph(scene,values){
     if(!linkAnchors.has(key)||n.anchorRole==='primary')linkAnchors.set(key,n);
   }
   const sourceIndex=new Map();
-  for(const n of all)if(!n.removed)sourceIndex.set(`${n.batch??''}/${n.source}`,n);
+  for(const n of all)sourceIndex.set(`${n.batch??''}/${n.source}`,n);
+  const events=new Map(scene.timing?.events?.map(e=>[e.id,e]));
   const visited=new Set(),visiting=new Set();
   function timing(n){
     if(visited.has(n.id))return;
     check(!visiting.has(n.id),'图层时间关联存在循环');visiting.add(n.id);
     const parent=nodes.get(n.parentId);
     if(parent)timing(parent);
-    const anchor=n.link&&n.related?(sourceIndex.get(`${n.batch??''}/${n.anchor}`)??linkAnchors.get(`${n.batch??''}/${n.link}`)):undefined;
+    // An explicitly bound cue must never jump to a sibling when its owner disappears.
+    const bound=!!(n.audio&&n.link&&n.related&&n.anchor);
+    let anchor;
+    if(n.link&&n.related){
+      anchor=sourceIndex.get(`${n.batch??''}/${n.anchor}`);
+      if(!bound&&(!anchor||anchor.removed))anchor=linkAnchors.get(`${n.batch??''}/${n.link}`);
+    }
     if(anchor)timing(anchor);
     const parentOffset=parent?.offset??0,linkOffset=anchor?.offset??0;
     const lineage=ancestors(n),shared=anchor&&ancestors(anchor).find(p=>lineage.some(a=>a.id===p.id));
     n.offset=parentOffset+(n.shift??0)+(anchor&&!lineage.some(p=>p.id===anchor.id)?linkOffset-(shared?.offset??0):0);
+    if(bound&&anchor&&n.component==='AgentSfx'){
+      const event=events.get(n.eventId??anchor.eventId);
+      if(event)n.offset+=eventFrame(values,event,event.legacyKey?values.landings?.[event.legacyKey]:0)-event.base;
+    }
     n.start=(n.in??n.from??0)+n.offset;
     n.end=(n.out??(n.visual?n.visualTo:undefined)??n.to??duration)+n.offset;
     n.cutIn=Math.max(parent?.cutIn??0,n.start);n.cutOut=Math.min(parent?.cutOut??duration,n.end);
+    if(bound){
+      n.removed=!!(n.removed||!anchor||anchor.removed);
+      if(anchor){
+        n.cutIn=Math.max(n.cutIn,anchor.cutIn);
+        n.cutOut=Math.min(n.cutOut,anchor.cutOut);
+      }
+    }
     n.invisible=!!(n.hidden||parent?.invisible||n.removed||anchor?.invisible);
     n.anchorId=anchor?.id;
     visited.add(n.id);visiting.delete(n.id);
@@ -163,7 +189,9 @@ export function layerFrame(graph,values,f,solo=[],pivot){
     const parent=nodes.get(n.parentId);
     n.tr=transforms.get(n.id);
     n.alpha*=parent?.alpha??1;
-    n.isolated=!active.size||active.has(n.id)||!!parent?.isolated;
+    const owner=n.audio&&graph.nodes.get(n.anchorId);
+    n.isolated=!active.size||active.has(n.id)||!!parent?.isolated||
+      !!(owner&&(active.has(owner.id)||graph.ancestors(owner).some(p=>active.has(p.id))));
     n.visible=n.isolated&&!n.invisible&&f>=n.cutIn&&f<n.cutOut&&n.alpha>0;
     nodes.set(n.id,n);
   }
@@ -198,23 +226,34 @@ export function duplicateLayers(scene,values,ids,{full=false,detached=false,sour
   const graph=layerGraph(scene,source),root=graph.roots(ids);
   check(root.length&&root.every(n=>!n.removed&&!n.disabled),'请选择未锁定的图层');
   const selected=new Set(root.map(n=>n.id));
+  const owners=new Set();
   if(full){
     const originals=graph.all.filter(n=>selected.has(n.id)||graph.ancestors(n).some(p=>selected.has(p.id)));
     const links=new Set(originals.filter(n=>n.link).map(n=>`${n.batch??''}/${n.link}`));
-    for(const n of graph.all)if(!n.removed&&links.has(`${n.batch??''}/${n.link}`)&&n.related)selected.add(n.id);
+    for(const n of originals)owners.add(n.id);
+    for(const n of graph.all)if(!n.removed&&n.related&&links.has(`${n.batch??''}/${n.link}`)&&
+      (!n.audio||!n.anchor||owners.has(n.anchorId)))selected.add(n.id);
   }
-  const mapping=new Map(),families=new Map(),batch=uid(),changes={};
+  const mapping=new Map(),families=new Map(),batches=new Map(),changes={};
   const next={...values,positions:{...values.positions},scales:{...values.scales},content:{...values.content}};
   const data=layerData(scene,source),components={...layerData(scene,values).components};
   for(const n of graph.all){
     if(n.removed||(!selected.has(n.id)&&!mapping.has(n.parentId))||(!full&&n.related&&n.audio&&!selected.has(n.id)&&!root.some(p=>p.audio)))continue;
     const id=uid(),parent=mapping.get(n.parentId),e=data.edits[n.id]??{};
     mapping.set(n.id,id);
+    // A selection can contain both the original and a prior full copy.
+    if(!batches.has(n.batch))batches.set(n.batch,uid());
+    const batch=batches.get(n.batch);
     const family=detached?(families.get(n.family)??uid()):n.family;
     if(detached){families.set(n.family,family);components[family]={...data.components[n.family]}}
     changes[id]={...e,...(n.component==='Group'&&e.group&&!e.source?{group:true,pivot:n.pivot}:{source:n.source}),family,
       name:parent?n.name:`${n.name} 副本`,parentId:parent??n.parentId??null,order:n.order+(parent?0:0.001),batch,
       visual:full?false:!!(n.visual||n.link),link:full?n.link??null:null,locked:false};
+    // Copying a cue on its own keeps its current playhead without a missing owner.
+    if(n.audio&&n.anchorId&&!owners.has(n.anchorId)){
+      changes[id].link=null;
+      changes[id].shift=n.offset-(graph.nodes.get(n.parentId)?.offset??0);
+    }
     const offset=parent||n.audio||full&&n.related?0:24;
     next.positions[id]=positionOffset(source.positions,n.id).map(v=>Math.min(4096,v+offset));
     if(e.keys&&offset)changes[id].keys=e.keys.map(k=>({...k,x:Math.min(4096,k.x+offset),y:Math.min(4096,k.y+offset)}));
