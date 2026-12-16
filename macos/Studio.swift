@@ -99,8 +99,15 @@ private final class UpdateManager: ObservableObject {
                     let target=FileManager.default.temporaryDirectory.appendingPathComponent("Remotion-Studio-Agent-update.dmg")
                     try? FileManager.default.removeItem(at:target);try FileManager.default.moveItem(at:file,to:target)
                     let helper=resources.appendingPathComponent("update-macos.sh")
-                    let process=Process();process.executableURL=URL(fileURLWithPath:"/bin/bash")
-                    process.arguments=[helper.path,target.path,Bundle.main.bundleURL.path,expected]
+                    let appPath=Bundle.main.bundleURL.path
+                    let process=Process()
+                    if FileManager.default.isWritableFile(atPath:URL(fileURLWithPath:appPath).deletingLastPathComponent().path) {
+                        process.executableURL=URL(fileURLWithPath:"/bin/bash")
+                        process.arguments=[helper.path,target.path,appPath,expected]
+                    } else {
+                        process.executableURL=URL(fileURLWithPath:"/usr/bin/osascript")
+                        process.arguments=["-e","on run argv","-e","do shell script (quoted form of item 1 of argv) & \" \" & (quoted form of item 2 of argv) & \" \" & (quoted form of item 3 of argv) & \" \" & (quoted form of item 4 of argv) with administrator privileges","-e","end run",helper.path,target.path,appPath,expected]
+                    }
                     try process.run()
                     DispatchQueue.main.async { self.status="已下载更新，正在替换应用…";NSApp.terminate(nil) }
                 } catch { DispatchQueue.main.async { self.status="无法启动更新程序：\(error.localizedDescription)" } }
