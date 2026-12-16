@@ -12,7 +12,7 @@ Remotion Studio Agent 是 macOS 与 Windows 桌面编辑器，也提供命令行
 |---|---|---|
 | macOS Apple 芯片 | [Studio 0.3.4 macOS arm64](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.3.4-mac-arm64.zip) | macOS 13 或更新版本。应用使用本机临时签名，尚未经过 Apple 公证。首次打开若被系统拦截，请在 Finder 中右键应用并选择“打开”。 |
 | Windows x64 | [Studio 0.3.4 Windows x64](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.3.4-win-x64.zip) | 解压后运行 `Studio.cmd`。随包包含 Node 和 Remotion 样板依赖。首次打开可信工程时，可按提示安装工程依赖。 |
-| 独立视频工程 Skill | [Skill 与所需接口、样板 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.4.zip) · [仅 Skill 文件](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-SKILL-v0.3.4.md) | ZIP 保留目录结构并包含 Skill 引用的接口文档及样板。可下载后单独安装到支持 Agent Skills 的 AI 客户端。 |
+| 独立视频工程 Skill | [Skill 与所需接口、样板 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.4.zip) · [仅 Skill 文件](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.4.md) | ZIP 保留目录结构并包含 Skill 引用的接口文档及样板。可下载后单独安装到支持 Agent Skills 的 AI 客户端。 |
 | 命令行发行包 | [npm tarball](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.3.4.tgz) | 需 Node.js 22.19+ 和 npm。 |
 
 所有版本的校验和列在 GitHub Release 页面。公开仓库表示源码可见，不代表授予重新分发许可；请在分发前确认权利归属。
@@ -74,7 +74,7 @@ Studio「插件与工具」页面可添加 ChatGPT 桌面端 Codex 插件、导�
 
 [直接下载 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.4.zip)。它包含 `skills/remotion-studio-refinement/SKILL.md` 及所需图层、内容、变换、时间协议和样板文件，可脱离完整桌面应用安装或导入 AI 客户端。
 
-[单独下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-SKILL-v0.3.4.md) 适合已具备协议上下文的客户端。建议一般用户下载 ZIP，避免 Skill 的相对链接和接口约束缺失。
+[单独下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.3.4.md) 适合已具备协议上下文的客户端。建议一般用户下载 ZIP，避免 Skill 的相对链接和接口约束缺失。
 
 ## 文档
 
