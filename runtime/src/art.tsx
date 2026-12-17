@@ -20,6 +20,11 @@ const shape = (name:string, color:string) => visual(name,1,
   {props:{tint:{...tint,default:color}},content:{}},({props})=>
     <div style={{position:'absolute',inset:0,borderRadius:name==='Disc'?'50%':10,background:props.tint}}/>);
 
+const Shape = visual('Shape',1,{props:{
+  tint:{...tint,default:'#F47D46'},radius:{type:'number',label:'圆角（%）',default:5,range:[0,50],editable:true}
+},content:{}},({props})=>
+  <div style={{position:'absolute',inset:0,borderRadius:props.radius+'%',background:props.tint}}/>);
+
 export const options = {background:'#111e30'};
-export default register([Tile, Title, Artwork, AgentSfx, Music, Video, Backdrop,
+export default register([Shape, Tile, Title, Artwork, AgentSfx, Music, Video, Backdrop,
   shape('Platform','#47688a'), shape('Group','#713e46'), shape('Disc','#fc876e')]);

@@ -10,6 +10,7 @@ import {mixAudio} from './audio.mjs';
 import {deliver} from './delivery.mjs';
 import {wave} from '../scripts/render/pcm.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
+import {importMedia,listMedia,readMedia} from './media-library.mjs';
 import {saveProject} from './src/project.mjs';
 import {respond} from '../scripts/render/serve.mjs';
 
@@ -69,16 +70,23 @@ export async function startEditor({directory=root,port=0,executable,language,end
     if (req.headers.host!==host || (req.headers.origin && req.headers.origin!=='http://'+host))
       return res.writeHead(403).end();
     const json = value=>respond(req,res,['application/json',JSON.stringify(value)]);
+    if (req.method==='POST'&&req.url==='/import') {
+      if (!req.headers.origin||req.headers['content-type']!=='application/octet-stream') return res.writeHead(403).end();
+      const state=await refresh();
+      if(req.headers['x-vidbricks-version']!==state.version)throw Error('工程已变化，请先重新载入');
+      const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req);
+      return json(file);
+    }
     if (req.method==='POST' && ['/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
       let bytes=0;
       for await (const chunk of req) {
         bytes+=chunk.length;
-        if (bytes>4_010_000) throw Error('精修文件超过 4 MB');
+        if (bytes>8_100_000) throw Error('工程数据过大');
         chunks.push(chunk);
       }
-      const {version,revision,values,id,solo,frame,token}=JSON.parse(Buffer.concat(chunks));
+      const {version,revision,values,manifest,id,solo,frame,token}=JSON.parse(Buffer.concat(chunks));
       if (req.url==='/cancel') {
         if (!active || token!==active.token) return res.writeHead(409).end('当前任务已结束');
         active.controller.abort();
@@ -93,9 +101,17 @@ export async function startEditor({directory=root,port=0,executable,language,end
         const controller=new AbortController(),{signal}=controller;
         res.once('close',()=>controller.abort());
         if (req.url==='/mix') {
-          const job={...snapshot.job,values:validateRefinement(values)};
+          const job={...snapshot.job,manifest:manifest??snapshot.job.manifest,values:validateRefinement(values)};
+          const assets=new Map(snapshot.assets);
+          for (const n of job.manifest.compositions.find(s=>s.id===id).objects) {
+            if(!n.audio&&n.component!=='Video')continue;
+            for(const item of n.content.asset.options) {
+              const url='/assets/'+item.path.split('/').map(encodeURIComponent).join('/');
+              if(!assets.has(url))assets.set(url,readMedia(directory,state.job.manifest,url));
+            }
+          }
           if (!Array.isArray(solo)||!solo.every(item=>typeof item==='string')) throw Error('独显参数无效');
-          const pcm=await mixAudio({...snapshot,job},{signal,solo});
+          const pcm=await mixAudio({...snapshot,assets,job},{signal,solo});
           return respond(req,res,['audio/wav',wave(pcm,2)]);
         }
         if (active) return res.writeHead(409).end('已有导出任务，请稍后重试');
@@ -115,7 +131,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
         } finally {active=undefined;res.end();}
         return;
       }
-      const saved=saveProject(directory,state.registry,{revision,values});
+      const saved=saveProject(directory,state.registry,{revision,values,manifest,expected:state.job.manifest});
       const updated=await refresh();
       return json({...saved,version:updated.version});
     }
@@ -126,10 +142,11 @@ export async function startEditor({directory=root,port=0,executable,language,end
       case '/icon.svg': return respond(req,res,['image/svg+xml',state.icon]);
       case '/editor.js': return respond(req,res,['text/javascript',state.script]);
       case '/editor.css': return respond(req,res,['text/css',state.css]);
-      case '/job': return json({...state.job,version:state.version,language,endpoint});
+      case '/job': return json({...state.job,version:state.version,language,endpoint,media:listMedia(directory,state.job.manifest)});
+      case '/library': return json(listMedia(directory,state.job.manifest));
       case '/version': return json({version:state.version,revision:state.job.revision});
       default: {
-        const data=state.assets.get(req.url);
+        const data=state.assets.get(req.url)??readMedia(directory,state.job.manifest,req.url);
         if (!data) return res.writeHead(404).end();
         return respond(req,res,data);
       }
@@ -138,6 +155,8 @@ export async function startEditor({directory=root,port=0,executable,language,end
   const server=http.createServer((req,res)=>{
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Frame-Options','DENY');
+    res.setHeader('X-Content-Type-Options','nosniff');
+    if(req.url.startsWith('/assets/')) res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; sandbox");
     handle(req,res).catch(error=>{
       if (!res.headersSent) res.writeHead(422,{'content-type':'text/plain;charset=utf-8'});
       res.end(error.message);

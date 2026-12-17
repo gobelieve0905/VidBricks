@@ -74,7 +74,7 @@ export function createUI(job,scene,language) {
     </dialog>
     <dialog id="shortcuts"><header>${icon('keys',20)}${shortcut}<form method="dialog"><button aria-label="${ui('关闭','Close')}">${icon('close')}</button></form></header><dl>${rows}</dl></dialog>
     <dialog id="preview"><header>${icon('image',18)}<span id="filename"></span><form method="dialog"><button aria-label="${ui('关闭','Close')}">${icon('close')}</button></form></header>
-      <div id="media"></div><div id="replace">${ui('替换图层','Replace in')}<select id="targets"></select><button id="apply">${ui('应用素材','Apply asset')}</button></div>
+      <div id="media"></div><button id="addAsset">${ui('添加到播放头','Add at playhead')}</button><div id="replace">${ui('替换图层','Replace in')}<select id="targets"></select><button id="apply">${ui('应用素材','Apply asset')}</button></div>
     </dialog>`);
   workspace.innerHTML=`
     <div id="bench">
@@ -88,6 +88,7 @@ export function createUI(job,scene,language) {
       <aside id="library">
         <header><strong id="libraryTitle"></strong>${tool('displayMode','list',ui('列表视图','List view'))}${tool('fold','left',ui('收起素材库','Hide library'))}</header>
         <label id="search">${icon('search')}<input type="search" id="find" placeholder="${ui('搜索项目资源','Search library')}" aria-label="${ui('搜索素材、组件和文字','Search media, components and text')}"><kbd>/</kbd></label>
+        <div id="insertTools"></div><div id="importStatus" role="status" hidden></div>
         <div id="resources">
           ${categories.filter(item=>item.section).map(({id,section,title})=>
             `<section id="${section}"><h3>${title}<small></small></h3><div id="${id}"></div></section>`).join('')}

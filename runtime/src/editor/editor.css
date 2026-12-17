@@ -381,3 +381,14 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #render{background:var(--accent);color:#2a1509;font-weight:600;border:none}
 @media(max-width:1130px){#tools #export{padding:0 6px}#export span{display:none}}
 @media(max-width:520px){#tools #launcher{display:none}}
+#insertTools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:10px 13px 1px}
+#insertTools button{flex-direction:column;height:48px;gap:3px;font-size:11px;background:var(--well);padding:0 2px}
+#insertTools button:hover{background:#38383f;color:#fff}
+#insertTools #importMedia,#addAsset{color:var(--accent);background:var(--wash)}
+#importStatus{font-size:11px;color:var(--muted);margin:6px 15px 0;overflow-wrap:anywhere}
+#addAsset{margin:10px auto 3px;padding:0 14px}
+#assets button[draggable]{cursor:grab}
+#assets img{pointer-events:none}
+.drop-target{outline:2px dashed var(--accent);outline-offset:-3px}
+#library.drop-target:after{content:'松开以导入素材';position:absolute;inset:6px;display:grid;place-items:center;color:var(--accent);background:#231c19ed;pointer-events:none;z-index:4;border-radius:7px}
+:lang(en) #library.drop-target:after{content:'Drop to import'}

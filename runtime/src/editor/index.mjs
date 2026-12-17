@@ -1,3 +1,4 @@
+import {insertTools} from './insert.mjs';
 import {connectEditor} from '../../../src/live-editor.mjs';
 import {mountLayers} from '../../../src/layer-panel.mjs';
 import {initializeLanguage,ui} from '../../../src/language.mjs';
@@ -25,19 +26,20 @@ async function request(route,data) {
 }
 
 const job=await request('/job');
-const {manifest}=job;
+let saved={manifest:job.manifest,values:job.values},master=saved;
+let current=master,manifest=current.manifest,draft=current.values;
 const registry=extendCatalog(builtins,manifest,drawings);
 const {key,language}=initializeLanguage(job.language??'zh','editor');
 const resumeKey='vidbricks.session';
 const resume=JSON.parse(sessionStorage.getItem(resumeKey)??'null');
-const scene=selectScene(manifest,manifest.compositions.find(s=>s.id===resume?.scene)?.id??new URL(location.href).searchParams.get('composition')??job.scene.id);
+const scene=structuredClone(selectScene(manifest,manifest.compositions.find(s=>s.id===resume?.scene)?.id??new URL(location.href).searchParams.get('composition')??job.scene.id));
 const {get,part,fit,identify,empty,shadow,surface,section,revealText,openCurves}=createUI(job,scene,language);
 document.title=scene.id+' · VidBricks';
 let {version,revision}=job;
-let saved=job.values,draft=saved,past=[],future=[],dirty=false,busy=false,conflict=false,reloading=false;
+let past=[],future=[],dirty=false,busy=false,conflict=false,reloading=false;
 let frame=0,solo=[],layers,playing=false,tick,serial=0;
 const bind=values=>validateProject(registry,manifest,values).get(scene.id);
-let bound=bind(saved);
+let bound=bind(draft);
 const duration=bound.graph.duration;
 const stage=createStage(get('art'),{...scene,mode:'preview',live:()=>playing,background:manifest.background??options.background,timeoutMs:job.timeoutMs});
 const snapSwitch=get('viewMenu').querySelector('[data-guide="3"]');
@@ -49,7 +51,7 @@ shadow.addEventListener('change',e=>{
   if(e.target.dataset.guide===snapSwitch.dataset.guide)controls.updateSnap();
 });
 const audio=soundtrack();
-const audible=scene.objects.some(n=>n.audio||n.component==='Video');
+const audible=()=>scene.objects.some(n=>n.audio||n.component==='Video');
 let looping=false,playId=0;
 get('loop').setAttribute('aria-pressed',false);
 get('loop').onclick=()=>{
@@ -57,7 +59,8 @@ get('loop').onclick=()=>{
   get('loop').setAttribute('aria-pressed',looping);
 };
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const read=()=>({catalog:manifest.compositions,composition:scene.id,frame,draft,busy,dirty});
+const read=()=>({catalog:manifest.compositions.map(s=>s.id===scene.id?scene:s),composition:scene.id,frame,draft,busy,dirty,
+  master,current,version,revision,bound});
 const locked=()=>busy || plane.dragging() || curves.dragging();
 const occupied=()=>locked() || layers?.context().dragging;
 function error(err) {
@@ -111,10 +114,10 @@ async function play(range) {
   get('play').setAttribute('aria-label',get('play').title=ui('暂停','Pause'));
   const id=++playId,first=frame;
   let elapsedTime;
-  if (audible) {
+  if (audible()) {
     get('play').setAttribute('aria-busy','true');
     try {
-      elapsedTime=await audio.start({id:scene.id,version,revision,values:draft,solo},first/scene.fps,()=>!range&&looping);
+      elapsedTime=await audio.start({id:scene.id,version,revision,manifest,values:draft,solo},first/scene.fps,()=>!range&&looping);
     } catch (err) {
       if (id===playId) {pause();error(err);}
       return;
@@ -138,26 +141,32 @@ async function play(range) {
   }
   tick=requestAnimationFrame(step);
 }
-function setDraft(next,history=true) {
+function setDocument(next,history=true) {
   if (locked()) return;
   pause();
-  const checked=bind(next);
-  if (history && !equal(next,draft)) {
-    past.push(draft);
-    if (past.length>60) past.shift();
+  const view=next;
+  const checked=validateProject(registry,view.manifest,view.values).get(scene.id);
+  const part=selectScene(view.manifest,scene.id);
+  if (history&&!equal(next,master)) {
+    past.push(master);
+    if (past.length>60)past.shift();
     future=[];
   }
-  draft=next;bound=checked;dirty=!equal(draft,saved);
+  master=next;current=view;manifest=view.manifest;draft=view.values;
+  for(const key of Object.keys(scene))if(!Object.hasOwn(part,key))delete scene[key];
+  Object.assign(scene,part);
+  bound=checked;dirty=!equal(master,saved);
   if (!conflict) error(null);
-  status();
-  void paint();
+  status();void paint();
 }
+function change(next) {setDocument(next);layers.refresh(true);}
+function setDraft(values) {setDocument({...current,values});}
 function commit(next) { setDraft(next);layers.refresh(true); }
 function stepHistory(from,to) {
   if (occupied()||!from.length) return;
   try {
-    const before=draft;
-    setDraft(from.at(-1),false);
+    const before=master;
+    setDocument(from.at(-1),false);
     from.pop();to.push(before);status();layers.refresh(true);
   } catch (err) {error(err);}
 }
@@ -166,9 +175,9 @@ async function save() {
   if (occupied()||conflict||!dirty) return;
   pause();busy=true;status();
   try {
-    const result=await request('/save',{version,revision,values:draft});
+    const result=await request('/save',{version,revision,...master});
     revision=result.revision;version=result.version;
-    saved=draft=result.values;bound=bind(draft);dirty=false;
+    saved={...master,values:result.values};busy=false;setDocument(saved,false);
     error(null);
   } catch (err) {error(err);}
   finally {busy=false;status();layers.refresh(true);}
@@ -197,13 +206,14 @@ function select(ids,at){
   pause();layers.reveal(ids);
   if(at!==undefined)seek(at);
 }
-const updateLibrary=library({get,scene,pause,select,revealText,apply(id,value){
+const updateLibrary=library({get,scene,pause,select,revealText,media:job.media,apply(id,value){
   if(occupied())return;
   try {
     commit(editProject(registry,manifest,draft,scene.id,frame,[{op:'asset',id,value}]).values);
     select([id]);
   } catch(err){error(err);}
 }});
+insertTools({get,scene,controls,read,occupied,pause,select,change,error,updateLibrary});
 get('viewport').addEventListener('pointerdown',e=>{
   if(e.target===get('viewport')&&!e.target.classList.contains('pan'))select([]);
 });
@@ -227,7 +237,7 @@ layers=mountLayers({studio,read,commit:setDraft,save,reload:discard,undo,redo,lo
     });
     section.append(row);
   },actionIcon:(control,id)=>decorate(control,id==='down'?'lower':id),
-  fields:(...args)=>editFields({registry,job,scene,read,bound,section},...args)
+  fields:(...args)=>editFields({registry,job:{...job,manifest},scene,read,bound,section},...args)
 }});
 mountCommands(get,()=>[
   ...document.querySelectorAll('#tools [data-command],#help,#transport [data-command],.controls button,#viewOptions'),
@@ -300,7 +310,7 @@ function reload(sceneId=scene.id) {
   const same=sceneId===scene.id;
   const context=layers.context();
   const state={scene:sceneId,frame:same?frame:0,zoom:get('zoom').value,selection:same?context.selection:[],
-    solo:same?solo:[],revision,draft,past,future,dirty};
+    solo:same?solo:[],revision,baseManifest:saved.manifest,master,past,future,dirty};
   try {
     sessionStorage.setItem(resumeKey,JSON.stringify(state));
     reloading=true;location.reload();
@@ -328,8 +338,18 @@ async function watch() {
 if (resume) {
   if (resume.revision===revision) {
     try {
-      bound=bind(resume.draft);draft=resume.draft;past=resume.past;future=resume.future;
-      dirty=!equal(draft,saved);
+      // Reload source-only changes into every unmodified history entry.
+      // Never silently rebase a structural draft over another editor's changes.
+      const changed=!equal(resume.baseManifest,saved.manifest);
+      const rebase=doc=>changed&&equal(doc.manifest,resume.baseManifest)?{...doc,manifest:saved.manifest}:doc;
+      const next=rebase(resume.master);
+      if(changed&&next.manifest!==saved.manifest) {
+        setDocument(next,false);
+        throw Error(ui('两处都修改了工程结构，已保留本窗口草稿','Structure changed in both windows. Your draft is preserved.'));
+      }
+      setDocument(next,false);
+      const compatible=doc=>!changed||equal(doc.manifest,resume.baseManifest);
+      past=resume.past.filter(compatible).map(rebase);future=resume.future.filter(compatible).map(rebase);
       sessionStorage.removeItem(resumeKey);
     } catch (err) {conflict=true;error(err);}
   } else if (resume.dirty) {

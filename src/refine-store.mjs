@@ -33,11 +33,21 @@ export function readRefinement(root) {
   return text === null ? null : {revision: hash(text), values: validateRefinement(JSON.parse(text))};
 }
 
-export function saveRefinement(root, {revision, values}) {
+export function saveRefinement(root, {revision, values},projectChange) {
   const before = sourceText(root, name);
   if (before === null || hash(before) !== revision) throw Error('项目精修参数已被其他窗口修改。请保留或放弃草稿后重新载入。');
   const valid = validateRefinement(values);
-  const manifest=readProjectManifest(root);
+  const manifest=projectChange?.manifest??readProjectManifest(root);
+  const changes=[];
+  if (projectChange) {
+    const plan='remotion-agent-project.json';
+    const previous=sourceText(root,plan);
+    if (!previous||JSON.stringify(JSON.parse(previous))!==JSON.stringify(projectChange.expected))
+      throw Error('工程清单已被其他窗口修改，请重新载入');
+    const next=JSON.stringify(manifest,null,2)+'\n';
+    if(Buffer.byteLength(next)>4_000_000)throw Error('工程清单超过 4 MB');
+    if(JSON.stringify(manifest)!==JSON.stringify(projectChange.expected)) changes.push({name:plan,before:previous,after:next});
+  }
   if(manifest){
     const defs=checkProjectContent(root,manifest),ids=new Set(),scalable=new Set(),events=new Set();
     for(const id of Object.keys(valid.layers??{}))if(!manifest.compositions.some(s=>s.id===id&&s.layerVersion===1))throw Error(`未登记图层合成 ${id}`);
@@ -53,6 +63,6 @@ export function saveRefinement(root, {revision, values}) {
   }else if(valid.layers||Object.keys(valid.content??{}).length)throw Error('精修需要工程清单');
   const after = JSON.stringify(valid, null, 2) + '\n';
   if (Buffer.byteLength(after) > 4_000_000) throw Error('精修文件超过 4 MB，请精简内容后保存');
-  applyChanges(root, [{name, before, after}]);
+  applyChanges(root, [...changes,{name, before, after}]);
   return {revision: hash(after), values: valid};
 }

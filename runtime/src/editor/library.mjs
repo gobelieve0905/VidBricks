@@ -1,13 +1,15 @@
+import {draggableAsset} from './insert.mjs';
 import {assetUrl} from '../scene.mjs';
 import {ui} from '../../../src/language.mjs';
 import {icon,kind} from './icons.mjs';
 
-export function library({get,scene,pause,select,apply,revealText}){
+export function library({get,scene,pause,select,apply,revealText,media=[]}){
   const files=new Map();
   for(const source of scene.objects){
     const asset=source.content?.asset;
     for(const item of asset?.options??[])files.set(item.path,{...item,kind:asset.kind});
   }
+  for(const file of media)if(!files.has(file.path))files.set(file.path,file);
   const dialog=get('preview');
   const search=get('find');
   let bound,selection,filter='all';
@@ -68,6 +70,7 @@ export function library({get,scene,pause,select,apply,revealText}){
     if(file.kind!=='image')media.controls=true;
     media.src=assetUrl(file.path);
     get('media').replaceChildren(media);
+    get('addAsset').dataset.path=file.path;
     get('filename').textContent=file.name||file.path;
     const targets=get('targets');
     targets.replaceChildren();
@@ -96,6 +99,7 @@ export function library({get,scene,pause,select,apply,revealText}){
       const name=document.createElement('span');
       name.textContent=file.name||file.path.split('/').at(-1);
       card.dataset.path=file.path;
+      draggableAsset(card,file);
       card.title=ui('预览与替换','Preview and replace')+' · '+file.path;
       card.append(name);card.onclick=()=>preview(file);assets.append(card);
     }
@@ -140,9 +144,16 @@ export function library({get,scene,pause,select,apply,revealText}){
       entry.classList.toggle('active',current.includes(entry.querySelector('span').textContent));
   }
   search.oninput=()=>{render();get('resources').scrollTop=0;};
-  return (sample,ids)=>{
+  const update=(sample,ids)=>{
     selection=ids;
     if(bound!==sample){bound=sample;render();}
     else highlight();
   };
+  update.file=path=>files.get(path);
+  update.files=()=>[...files.values()];
+  update.add=items=>{
+    for(const file of items) files.set(file.path,file);
+    filter='assets';search.value='';render();get('resources').scrollTop=0;
+  };
+  return update;
 }

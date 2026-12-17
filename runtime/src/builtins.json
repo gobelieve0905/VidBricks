@@ -1,5 +1,28 @@
 [
   {
+    "name": "Shape",
+    "version": 1,
+    "props": {
+      "tint": {
+        "type": "color",
+        "label": "填充色",
+        "default": "#F47D46",
+        "editable": true
+      },
+      "radius": {
+        "type": "number",
+        "label": "圆角（%）",
+        "default": 5,
+        "range": [
+          0,
+          50
+        ],
+        "editable": true
+      }
+    },
+    "content": {}
+  },
+  {
     "name": "Tile",
     "version": 1,
     "props": {

@@ -261,7 +261,12 @@ export function timelineUI(scene,transport,{snapping,toggleSnap,keyControl}){
     track.onpointerleave=track.onpointercancel=()=>{preview.hidden=true;};
     divisions.observe(track);
   }
-  return {frame,tick,run,trackEdit,updateSnap,resize,toolbar,decorateRow,columns,ruler,styles};
+  function frameAt(clientX) {
+    const box=rulerTrack.getBoundingClientRect();
+    const f=from-origin+Math.round((clientX-box.left)*(to-from)/box.width);
+    return Math.max(0,Math.min((scene.duration??scene.timing.duration)-1,f));
+  }
+  return {frameAt,frame,tick,run,trackEdit,updateSnap,resize,toolbar,decorateRow,columns,ruler,styles};
 }
 
 const styles=`

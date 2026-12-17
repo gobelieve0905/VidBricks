@@ -14,12 +14,7 @@ import {assetFile} from '../src/content-project.mjs';
 
 export {still};
 
-const mime = {
-  svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',
-  avif:'image/avif',webp:'image/webp',mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime',
-  wav:'audio/wav',aac:'audio/aac',flac:'audio/flac',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',
-  opus:'audio/ogg',woff:'font/woff',woff2:'font/woff2',ttf:'font/ttf',otf:'font/otf'
-};
+import {mediaType} from './media-library.mjs';
 
 // Take the bytes now. No requests from the browser read the working project.
 export async function prepare({directory=root,id,mode='preview',draft,only,timeoutMs=10000}={}) {
@@ -43,7 +38,7 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
       const url = assetUrl(file);
       if (assets.has(url)) return;
       const location = assetFile(directory,(manifest.publicDir??'public')+'/'+file);
-      const type = mime[path.extname(file).slice(1).toLowerCase()];
+      const type = mediaType(file);
       if (!type) throw Error('未知素材类型 '+file);
       assets.set(url,[type,fs.readFileSync(location)]);
     }
