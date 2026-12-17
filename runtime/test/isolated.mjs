@@ -45,8 +45,9 @@ try {
     fs.renameSync(src,src+'.missing');
     try {
       assert.throws(()=>run(dir,'node',['host.mjs','build']),err=>{
-        failures[file]=err.stderr.split('\n').find(line=>line.includes('ENOENT'));
-        return failures[file]?.includes(file);
+        const message='缺少版权、LICENSE 或 NOTICE node_modules/'+file;
+        failures[file]=err.stderr?.split(/\r?\n/).find(line=>line.endsWith(message));
+        return err.status===1&&Boolean(failures[file]);
       });
       assert(!fs.existsSync(path.join(dir,'dist')));
     } finally { fs.renameSync(src+'.missing',src); }
