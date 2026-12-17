@@ -41,4 +41,10 @@ for (const [platform, source] of [
   assert.ok(positions[0] < positions[1] && positions[1] < positions[2], `${platform} first-launch actions changed order`);
 }
 
+const dialogs=fs.readFileSync(new URL('windows/Dialogs.cs', root), 'utf8');
+for(const phrase of ['将旧工程转换为可编辑副本？','另存副本…','信任并打开','准备离线渲染']) {
+  assert(mac.includes(phrase)&&(windows+dialogs).includes(phrase),phrase);
+}
+assert(dialogs.includes('导入离线包'));
+assert(!windows.includes('registerRoot'));
 console.log('PASS macOS and Windows first-launch content and primary actions match');

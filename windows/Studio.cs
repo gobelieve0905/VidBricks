@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -53,17 +52,22 @@ internal sealed partial class Library : Form
         Language.English=settings.language=="en";
         AutoScaleMode=AutoScaleMode.None;
         using(var g=Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale=g.DpiX/96f;
-        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        Font=new Font("Microsoft YaHei UI",9.5f);
+        var iconFile=Path.Combine(Workspace.Root,"Studio.ico");
+        try { Icon=new Icon(iconFile,128,128); }
+        catch(Exception) { Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
+        Font=new Font(Theme.BodyFamily,9.5f);
         BackColor=Theme.Paper;
         ForeColor=Theme.Ink;
         StartPosition=FormStartPosition.CenterScreen;
         ClientSize=Theme.Box(0,0,720,452).Size;
         MinimumSize=SizeFromClientSize(Theme.Box(0,0,710,390).Size);
         DoubleBuffered=true;
+        var logoPath=Path.Combine(Workspace.Root,"Studio.png");
+        var logo=File.Exists(logoPath)?Image.FromFile(logoPath):Icon.ToBitmap();
+        header.Disposed+=(s,e)=>logo.Dispose();
         header.Bounds=Theme.Box(0,0,720,144);
         header.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-        header.Paint+=(s,e)=>{Theme.Prepare(e.Graphics); Theme.Header(e.Graphics,LogicalWidth,Icon);};
+        header.Paint+=(s,e)=>{Theme.Prepare(e.Graphics); Theme.Header(e.Graphics,LogicalWidth,logo);};
         header.Resize+=(s,e)=>header.Invalidate();
         var toolsButton=AddButton(header,"",Tools,403,32,84,31);
         var newButton=AddButton(header,"",Create,497,32,93,31,"new");
@@ -297,7 +301,7 @@ internal sealed partial class Library : Form
     void Choose()
     {
         if(current!=null) return;
-        using(var dialog=new FolderBrowserDialog { Description=Language.T("选择包含 package.json 的工程文件夹，无需复制或迁移工程。", "Select a folder containing package.json. Files stay in place."),
+        using(var dialog=new FolderBrowserDialog { Description=Language.T("选择包含工程清单的文件夹。旧工程将另存为可编辑副本。", "Choose a project folder with a manifest. Legacy projects are converted to separate copies."),
             SelectedPath=Documents,ShowNewFolderButton=false })
             if(dialog.ShowDialog(this)==DialogResult.OK) Open(dialog.SelectedPath);
     }
@@ -305,7 +309,7 @@ internal sealed partial class Library : Form
     void Create()
     {
         if(current!=null) return;
-        using(var dialog=new SaveFileDialog { Title=Language.T("新建工程 · 选择分层样板保存位置", "New project · Choose a destination"),InitialDirectory=Documents,
+        using(var dialog=new SaveFileDialog { Title=Language.T("新建分层样板 · 也可以从提示词开始制作", "New project · Start with a template or prompt"),InitialDirectory=Documents,
             FileName=Language.T("我的视频工程", "My video"),AddExtension=false,OverwritePrompt=false,RestoreDirectory=true })
             if(dialog.ShowDialog(this)==DialogResult.OK) Launch(dialog.FileName,"new","");
     }
@@ -331,32 +335,26 @@ internal sealed partial class Library : Form
             if(worker.Stopped) return;
             Workspace live;
             if(sessions.TryGetValue(dir,out live)) { ShowStudio(live.Url); return; }
-            string entry;
-            settings.entries.TryGetValue(dir,out entry);
-            Reply plan;
-            while(true) {
-                plan=await worker.Run("inspect",dir,entry??"");
-                if(worker.Stopped) return;
-                if(!plan.pick) break;
-                Status(Language.T("请选择工程入口。", "Select the project entry point."));
-                using(var picker=new OpenFileDialog { InitialDirectory=dir,Title=Language.T("选择调用 registerRoot 的工程入口", "Select the entry file that calls registerRoot"),
-                    Filter="JavaScript / TypeScript|*.tsx;*.jsx;*.ts;*.js;*.mts;*.mjs;*.cts;*.cjs",RestoreDirectory=true }) {
-                    if(picker.ShowDialog(this)!=DialogResult.OK) { Status(Language.T("已取消，未打开工程。", "Cancelled. Project was not opened.")); return; }
-                    string prefix=dir.TrimEnd('\\')+"\\";
-                    if(!picker.FileName.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException(Language.T("请选择工程文件夹中的 JavaScript 或 TypeScript 入口文件。", "Select a JavaScript or TypeScript entry inside the project folder."));
-                    entry=picker.FileName.Substring(prefix.Length);
-                    worker.Dispose();
-                    worker=new Workspace();
-                    Busy(worker);
+            var plan=await worker.Run("inspect",dir);
+            if(worker.Stopped) return;
+            string title=plan.migrate ? Language.T("将旧工程转换为可编辑副本？","Convert this legacy project to a copy?")
+                : Language.T("打开“", "Open “")+Path.GetFileName(dir)+Language.T("”？","”?");
+            string message=dir+"\r\n\r\n"+plan.layers+Language.T(" 个图层。"," layers. ")+
+                (plan.migrate ? Language.T("原件保留在原位置，副本包含素材和转换报告。","The original stays in place. The copy includes assets and a conversion report.")
+                              : Language.T("画面组件将在浏览器中运行。请只打开来源可信的工程。","Drawing components run in your browser. Open only trusted projects."));
+            string accept=plan.migrate ? Language.T("另存副本…","Save a copy…") : Language.T("信任并打开","Trust and open");
+            if(!Confirm(title,message,accept)) { Status(Language.T("已取消，未打开工程。","Cancelled. Project was not opened.")); return; }
+            if(!plan.migrate) { Launch(dir,"open",""); return; }
+            using(var dialog=new SaveFileDialog {
+                Title=Language.T("转换并打开 · 请在原工程外选择新目录","Convert and open · Choose a new folder outside the original"),
+                InitialDirectory=Path.GetDirectoryName(dir)??Documents, FileName=Path.GetFileName(dir)+" - VidBricks",
+                AddExtension=false,OverwritePrompt=false,RestoreDirectory=true
+            }) {
+                if(dialog.ShowDialog(this)!=DialogResult.OK) {
+                    Status(Language.T("已取消转换，原件未改动。","Conversion cancelled. Original unchanged.")); return;
                 }
+                Launch(dialog.FileName,"migrate",dir);
             }
-            string details=dir+"\r\n\r\n"+(plan.install?Language.T("需要下载并安装工程依赖，可能更新依赖锁文件。\r\n", "Installing dependencies may update the lockfile.\r\n"):"")+
-                (plan.editable?"":Language.T("此工程未声明精修对象，部分精修功能不可用。\r\n", "This project has limited editing support.\r\n"))+Language.T("Studio 会运行工程代码，请只打开来源可信的工程。", "Studio executes project code. Only open trusted projects.");
-            if(!Confirm(Language.T("打开“", "Open “")+Path.GetFileName(dir)+Language.T("”？","”?"),details,plan.install?Language.T("安装依赖并打开", "Install and open"):Language.T("信任并打开", "Trust and open"))) {
-                Status(Language.T("已取消，未打开工程。", "Cancelled. Project was not opened.")); return;
-            }
-            Launch(dir,plan.install?"install":"open",entry??"");
         } catch(Exception ex) { if(current==worker) Status(ex.Message,true); }
         finally {
             if(current==worker) Busy(null);
@@ -373,14 +371,14 @@ internal sealed partial class Library : Form
                 await worker.Run(mode,dir,entry,msg=>{
                     if(msg.progress!=null && current==worker) ProjectProgress(msg);
                     if(msg.ready==null || worker.Url!=null) return;
-                    if(!Regex.IsMatch(msg.ready,@"\Ahttp://localhost:[0-9]+/[\w-]*#remotion-agent=[a-f0-9]{64}\z"))
+                    if(!Workspace.StudioUrl(msg.ready))
                         throw new InvalidDataException(Language.T("Studio 地址无效。", "Invalid Studio URL."));
                     worker.Url=msg.ready;
                     sessions[dir]=worker;
                     Busy(null);
                     settings.recent.RemoveAll(p=>String.Equals(p,dir,StringComparison.OrdinalIgnoreCase));
                     settings.recent.Insert(0,dir);
-                    if(entry.Length==0) settings.entries.Remove(dir); else settings.entries[dir]=entry;
+                    settings.entries.Remove(dir);
                     RefreshRows();
                     ShowStudio(msg.ready);
                     Persist();

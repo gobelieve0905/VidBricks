@@ -2,4 +2,5 @@
 set -eu
 base=$(cd "$(dirname "$0")" && pwd)
 export PATH="$base/runtime:$PATH"
+export npm_execpath="$base/npm/bin/npm-cli.js"
 exec "$base/runtime/node" "$base/agent/bin.mjs" "$@"

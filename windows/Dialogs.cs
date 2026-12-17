@@ -55,12 +55,14 @@ internal sealed partial class Library
 
     void Tools()
     {
-        using(var box=Sheet(Language.T("插件与外部工具", "Plugins and tools"),624,604)) {
-            var view=new Panel { Dock=DockStyle.Fill,AutoScroll=true,AutoScrollMinSize=Theme.Box(0,0,0,598).Size };
+        using(var box=Sheet(Language.T("插件与外部工具", "Plugins and tools"),624,648)) {
+            var view=new Panel { Dock=DockStyle.Fill,AutoScroll=true,AutoScrollMinSize=Theme.Box(0,0,0,520).Size };
+            var render=new Panel { Dock=DockStyle.Top,Height=Theme.Px(116) };
             box.Controls.Add(view);
+            box.Controls.Add(render);
             box.ClientSize=new Size(box.ClientSize.Width,Math.Min(box.ClientSize.Height,Screen.FromControl(this).WorkingArea.Height-Theme.Px(70)));
             view.Width=box.ClientSize.Width;
-            var done=AddButton(view,Language.T("完成", "Done"),box.Close,525,14,62,28);
+            var done=AddButton(render,Language.T("完成", "Done"),box.Close,525,14,62,28);
             box.CancelButton=done;
             var pi=Caption(view,Language.T("Pi Agent · 可选，尚未检测", "Pi Agent · Optional, not checked"),17,24,true);
             pi.Width=Theme.Px(480);
@@ -84,9 +86,11 @@ internal sealed partial class Library
             SyncDialogUpdate();
             Caption(view,Language.T("自动更新会下载最新版并替换此应用。工程文件和本地设置会保留。", "Updates replace the app and preserve projects and settings."),393,30);
             var result=new TextBox { ReadOnly=true,Multiline=true,BackColor=Theme.Paper,BorderStyle=BorderStyle.None,
-                Bounds=Theme.Box(22,525,560,60),ForeColor=Theme.Muted };
-            result.Text=clientStatus;
-            view.Controls.Add(result);
+                Bounds=Theme.Box(22,53,564,43),ForeColor=Theme.Muted,ScrollBars=ScrollBars.Vertical };
+            result.Text=String.IsNullOrEmpty(clientStatus)
+                ? Language.T("首次准备约 249 MB，下载独立浏览器和 FFmpeg 9.1。也可导入两个原始 ZIP，后续抽帧和导出均可离线进行。","First setup downloads a standalone browser and FFmpeg 9.1 (249 MB). Import both ZIPs for offline setup. Stills and video then work offline.")
+                : clientStatus;
+            render.Controls.Add(result);
             var agent=Path.Combine(Workspace.Root,"agent");
             Action<string> copy=text=>{ Clipboard.SetText(text); result.Text=Language.T("已复制到剪贴板。", "Copied."); };
             Action<Action> safe=action=>{ try { action(); } catch(Exception ex) { result.Text=ex.Message; } };
@@ -94,18 +98,34 @@ internal sealed partial class Library
                 WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),UseShellExecute=true
             }));
             Action<Reply> showPi=null;
-            var taskBar=new ProgressStrip(Language.T("插件操作进度", "Plugin progress")) { Bounds=Theme.Box(22,514,560,6) };
-            view.Controls.Add(taskBar);
-            Action<string,string> run=async (command,action)=>{
+            var taskBar=new ProgressStrip(Language.T("工具准备进度", "Tool progress")) { Bounds=Theme.Box(22,101,564,6) };
+            render.Controls.Add(taskBar);
+            Workspace loading=null;
+            var stop=AddButton(render,Language.T("取消", "Cancel"),()=>{
+                if(loading!=null) loading.Stop();
+            },425,14,88,28);
+            stop.Visible=false;
+            Action<string,string,string> run=async (command,action,extra)=>{
                 if(managing) return;
                 managing=true;
+                bool renderer=command=="renderer";
                 taskBar.ShowProgress(true);
-                result.Text=command=="clients"?Language.T("正在准备客户端插件…", "Preparing client plugin…"):Language.T("正在处理 Pi 插件…", "Working on Pi plugin…");
-                foreach(Control control in view.Controls) if(control is Button || control==piActions) control.Enabled=false;
+                result.Text=renderer?Language.T("正在检查离线渲染工具…","Checking renderer…"):
+                    command=="clients"?Language.T("正在准备客户端插件…", "Preparing client plugin…"):Language.T("正在处理 Pi 插件…", "Working on Pi plugin…");
+                view.Enabled=false;
+                foreach(Control control in render.Controls) if(control is Button) control.Enabled=control==stop;
+                stop.Visible=renderer;
+                if(renderer) box.CancelButton=stop;
                 try {
                     using(var worker=new Workspace()) {
-                        var msg=await worker.Run(command,action);
-                        if(command=="plugin") { lastPi=msg; showPi(msg); result.Text=pi.Text; }
+                        if(renderer) loading=worker;
+                        var msg=await worker.Run(command,action,extra,update=>{
+                            if(update.progress==null) return;
+                            taskBar.ShowProgress(true,update.percent);
+                            result.Text=update.progress+(update.percent.HasValue?"  "+update.percent+"%":"");
+                        });
+                        if(worker.Stopped) result.Text=Language.T("已取消准备，可随时重试。","Setup cancelled. You can retry at any time.");
+                        else if(command=="plugin") { lastPi=msg; showPi(msg); result.Text=pi.Text; }
                         else {
                             if(msg.clipboard!=null) copy(msg.clipboard);
                             if(msg.directory!=null) Reveal(msg.directory);
@@ -115,18 +135,34 @@ internal sealed partial class Library
                 } catch(Exception ex) { result.Text=ex.Message; }
                 finally {
                     managing=false;
+                    loading=null;
+                    stop.Visible=false;
+                    box.CancelButton=done;
                     taskBar.ShowProgress(false);
-                    foreach(Control control in view.Controls) if(control is Button || control==piActions) control.Enabled=true;
+                    view.Enabled=true;
+                    foreach(Control control in render.Controls) if(control is Button) control.Enabled=true;
                     SyncDialogUpdate();
                 }
             };
+            AddButton(render,Language.T("准备离线渲染","Prepare offline rendering"),()=>run("renderer","",""),22,14,195,28,"primary");
+            AddButton(render,Language.T("导入离线包","Import ZIPs"),()=>{
+                using(var dialog=new OpenFileDialog { RestoreDirectory=true,Filter="ZIP|*.zip",CheckFileExists=true }) {
+                    dialog.Title=Language.T("第 1 步 · 选择 chrome-headless-shell-win64.zip","Step 1 · Select chrome-headless-shell-win64.zip");
+                    if(dialog.ShowDialog(box)!=DialogResult.OK) return;
+                    var browser=dialog.FileName;
+                    dialog.FileName="";
+                    dialog.InitialDirectory=Path.GetDirectoryName(browser);
+                    dialog.Title=Language.T("第 2 步 · 选择 ffmpeg-9.1-essentials_build.zip","Step 2 · Select ffmpeg-9.1-essentials_build.zip");
+                    if(dialog.ShowDialog(box)==DialogResult.OK) run("renderer",browser,dialog.FileName);
+                }
+            },229,14,118,28);
             box.FormClosing+=(s,e)=>{ if(managing && e.CloseReason==CloseReason.UserClosing) e.Cancel=true; };
             showPi=msg=>{
                 while(piActions.Controls.Count>0) piActions.Controls[0].Dispose();
                 if(msg!=null) pi.Text="Pi Agent · "+msg.source+" "+msg.version;
                 int x=0;
                 Action<string,string> add=(label,action)=>{
-                    AddButton(piActions,label,()=>run("plugin",action),x,1,96,28);
+                    AddButton(piActions,label,()=>run("plugin",action,""),x,1,96,28);
                     x+=104;
                 };
                 if(msg!=null && msg.installed) {
@@ -138,13 +174,13 @@ internal sealed partial class Library
                 add(Language.T("检测 Pi", "Check Pi"),"status");
             };
             showPi(lastPi);
-            AddButton(view,Language.T("复制 GitHub 市场地址", "Copy marketplace URL"),()=>run("clients","marketplace"),22,217,166,28);
-            AddButton(view,Language.T("导出 Codex 插件 ZIP", "Export Codex ZIP"),()=>run("clients","codex"),198,217,158,28);
-            AddButton(view,Language.T("复制 Codex MCP 配置", "Copy Codex MCP"),()=>run("clients","mcp"),366,217,166,28);
+            AddButton(view,Language.T("复制 GitHub 市场地址", "Copy marketplace URL"),()=>run("clients","marketplace",""),22,217,166,28);
+            AddButton(view,Language.T("导出 Codex 插件 ZIP", "Export Codex ZIP"),()=>run("clients","codex",""),198,217,158,28);
+            AddButton(view,Language.T("复制 Codex MCP 配置", "Copy Codex MCP"),()=>run("clients","mcp",""),366,217,166,28);
             AddButton(view,Language.T("复制应用 MCP 配置", "Copy app MCP"),()=>safe(()=>copy(Workspace.Json.Serialize(new {
                 mcpServers=new {studio=new {command=Workspace.Node,args=new[]{Path.Combine(agent,"bin.mjs"),"mcp","--app","--stdio"}}}
             }))),22,438,152,28);
-            AddButton(view,Language.T("导出 Claude Desktop 扩展", "Export Claude extension"),()=>run("clients","claude"),184,438,192,28);
+            AddButton(view,Language.T("导出 Claude Desktop 扩展", "Export Claude extension"),()=>run("clients","claude",""),184,438,192,28);
             AddButton(view,Language.T("复制 Pi 扩展路径", "Copy Pi path"),()=>safe(()=>copy(Path.Combine(agent,@"src\studio-extension.mjs"))),386,438,146,28);
             AddButton(view,Language.T("查看 Skill", "View Skill"),()=>Reveal(Path.Combine(agent,@"skills\remotion-studio-refinement\SKILL.md")),22,478,91,28);
             AddButton(view,Language.T("接入教程", "Setup guide"),()=>safe(()=>Process.Start("notepad.exe",Workspace.Quote(Path.Combine(agent,"CHATGPT.md")))),123,478,92,28);

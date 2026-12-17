@@ -306,6 +306,7 @@ window.addEventListener('keydown',e=>{
       e.preventDefault();curves.all();return;
     }
     if (e.key.toLowerCase()==='z') {e.preventDefault();e.shiftKey?redo():undo();}
+    if (e.ctrlKey&&!e.altKey&&!e.shiftKey&&e.code==='KeyY') {e.preventDefault();redo();}
     return;
   }
   if(occupied())return;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
@@ -55,9 +56,8 @@ internal sealed class Reply
     public string directory { get; set; }
     public bool installed { get; set; }
     public bool disabled { get; set; }
-    public bool pick { get; set; }
-    public bool install { get; set; }
-    public bool editable { get; set; }
+    public bool migrate { get; set; }
+    public int layers { get; set; }
 }
 
 internal sealed class Workspace : IDisposable
@@ -68,6 +68,16 @@ internal sealed class Workspace : IDisposable
     readonly Process process=new Process();
     internal string Url;
     internal bool Stopped { get; private set; }
+
+    // Only the endpoint produced by this installation's workspace may be
+    // passed to the shell. Keep the session token in the URL fragment.
+    internal static bool StudioUrl(string url)
+    {
+        if(String.IsNullOrEmpty(url)) return false;
+        var match=Regex.Match(url,@"\Ahttp://127\.0\.0\.1:([1-9][0-9]{0,4})/\?composition=[A-Za-z0-9_-]+#remotion-agent=[a-f0-9]{64}\z");
+        int port;
+        return match.Success && Int32.TryParse(match.Groups[1].Value,out port) && port>=1024 && port<=65535;
+    }
 
     // Windows paths cannot contain double quotes. Escape final backslashes (drive roots).
     internal static string Quote(string path)
@@ -82,12 +92,13 @@ internal sealed class Workspace : IDisposable
         info.FileName=Node;
         info.WorkingDirectory=Root;
         info.Arguments="workspace.mjs "+command+" "+Quote(input)+" "+Quote(entry);
+        if(command=="renderer") info.Arguments+=" --monitor";
         info.UseShellExecute=false;
         info.EnvironmentVariables["VIDBRICKS_LANGUAGE"]=Language.English?"en":"zh";
         info.CreateNoWindow=true;
         info.RedirectStandardInput=info.RedirectStandardOutput=true;
         info.StandardOutputEncoding=Encoding.UTF8;
-        if(command=="new" || command=="install") info.EnvironmentVariables["UV_THREADPOOL_SIZE"]="12";
+        if(command=="new" || command=="migrate") info.EnvironmentVariables["UV_THREADPOOL_SIZE"]="12";
         process.Start();
         Reply last=null;
         string line;
@@ -98,7 +109,8 @@ internal sealed class Workspace : IDisposable
             if(last.error!=null) throw new InvalidOperationException(last.error);
             if(receive!=null) receive(last);
         }
-        if(!Stopped && last==null) throw new InvalidOperationException(Language.T("操作未完成，请确认工程和应用文件完整。", "Check the project and app files and try again."));
+        if(!Stopped) await Task.Run(()=>process.WaitForExit());
+        if(!Stopped && (last==null || process.ExitCode!=0)) throw new InvalidOperationException(Language.T("操作未完成，请确认工程和应用文件完整。", "Check the project and app files and try again."));
         return last;
     }
 

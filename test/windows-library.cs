@@ -13,6 +13,19 @@ internal sealed partial class Library
         if(!valid) throw new Exception(message);
     }
 
+    internal static void TestWorkspace()
+    {
+        var url="http://127.0.0.1:42123/?composition=scene_1-B#remotion-agent="+new string('a',64);
+        Require(Workspace.StudioUrl(url),"Current editor address rejected");
+        foreach(var bad in new[]{url+"!",url.Replace("42123","65536"),url.Replace("42123","80"),
+            url.Replace("127.0.0.1","example.com"),url.Replace("scene_1-B","A&B"),url.Replace("#","?")})
+            Require(!Workspace.StudioUrl(bad),"Unexpected editor address accepted");
+        Require(Workspace.Quote(@"C:\")=="\"C:\\\\\"","Drive root quoting");
+        Require(Workspace.Quote(@"C:\中文 路径\A&B")=="\"C:\\中文 路径\\A&B\"","Project path quoting");
+        var plan=Workspace.Json.Deserialize<Reply>("{\"migrate\":true,\"layers\":8}");
+        Require(plan.migrate && plan.layers==8,"Migration reply was lost");
+    }
+
     internal static void TestDownload()
     {
         var bytes=new byte[204800];
@@ -120,8 +133,16 @@ internal sealed partial class Library
             bool toolsChecked=false;
             window.BeginInvoke(new Action(()=>{
                 var dialog=Application.OpenForms.Cast<Form>().Single(form=>form.Text=="插件与外部工具");
-                var buttons=dialog.Controls[0].Controls.OfType<Button>().Select(b=>b.Text).ToList();
-                toolsChecked=buttons.Contains("复制 CLI 路径") && buttons.Contains("导出 Codex 插件 ZIP") && buttons.Contains("下载并安装");
+                var panels=dialog.Controls.OfType<Panel>().ToArray();
+                var buttons=panels.SelectMany(p=>p.Controls.OfType<Button>()).Select(b=>b.Text).ToList();
+                var renderer=panels.Single(p=>p.Dock==DockStyle.Top);
+                toolsChecked=buttons.Contains("复制 CLI 路径") && buttons.Contains("导出 Codex 插件 ZIP") && buttons.Contains("下载并安装") &&
+                    buttons.Contains("准备离线渲染") && buttons.Contains("导入离线包") &&
+                    renderer.Controls.OfType<Button>().All(b=>renderer.ClientRectangle.Contains(b.Bounds));
+                using(var image=new Bitmap(dialog.Width,dialog.Height)) {
+                    dialog.DrawToBitmap(image,new Rectangle(Point.Empty,dialog.Size));
+                    image.Save(Path.Combine(output,"windows-library-tools.png"),System.Drawing.Imaging.ImageFormat.Png);
+                }
                 dialog.Close();
             }));
             actions[0].PerformClick();
@@ -139,6 +160,7 @@ internal static class LibrarySmoke
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        Library.TestWorkspace();
         Library.TestDownload();
         Library.TestLibrary(args[0]);
         Console.WriteLine("Windows library layout and interactions OK");

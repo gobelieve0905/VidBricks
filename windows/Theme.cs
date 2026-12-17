@@ -12,6 +12,20 @@ internal static class Theme
     internal static readonly Color Muted = Color.FromArgb(88, 100, 119);
     internal static readonly Color Blue = Color.FromArgb(55, 95, 226);
     internal static readonly Color Line = Color.FromArgb(218, 224, 232);
+    // A Windows installation without the Simplified Chinese language pack
+    // may silently substitute a font that cannot display project names.
+    internal static readonly string BodyFamily=ChooseBodyFamily();
+    static string ChooseBodyFamily()
+    {
+        foreach(string name in new[]{"Microsoft YaHei UI","Microsoft YaHei","DengXian","Noto Sans CJK SC","Noto Sans SC","SimSun","PingFang SC","Arial Unicode MS"}) {
+            try {
+                using(var family=new FontFamily(name)) {
+                    if(family.IsStyleAvailable(FontStyle.Regular)) return family.Name;
+                }
+            } catch(ArgumentException) { }
+        }
+        return SystemFonts.MessageBoxFont.Name;
+    }
     internal static float Scale = 1;
     internal static int Px(int value) { return (int)Math.Round(value * Scale); }
     internal static Rectangle Box(int x, int y, int w, int h)
@@ -48,7 +62,7 @@ internal static class Theme
         int w, int h, bool bold=false, StringAlignment align=StringAlignment.Near, bool path=false)
     {
         if (String.IsNullOrEmpty(value) || w < 1) return;
-        var family = size >= 20 ? "Segoe UI" : "Microsoft YaHei UI";
+        var family = size >= 20 ? "Segoe UI" : BodyFamily;
         if(Environment.OSVersion.Platform!=PlatformID.Win32NT) family=size>=20?"Arial":"Arial Unicode MS";
         using (var font = new Font(family, size,
             bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel))
@@ -85,13 +99,13 @@ internal static class Theme
         g.Restore(state);
     }
 
-    internal static void Header(Graphics g, int width, Icon icon)
+    internal static void Header(Graphics g, int width, Image logo)
     {
-        if(icon!=null) g.DrawIcon(icon,new Rectangle(24,23,48,48));
+        if(logo!=null) g.DrawImage(logo,new Rectangle(24,23,48,48));
         Text(g,"VidBricks",23,Ink,82,21,width-404,31,true);
         Text(g,Language.T("拖入工程文件夹或工程清单", "Drop a folder or manifest"),13,Muted,83,51,width-530,21);
         using (var pen = new Pen(Line)) g.DrawLine(pen,0,95,width,95);
-        Text(g,Language.T("最近使用", "Recent projects"),14,Ink,23,108,128,24,true);
+        Text(g,Language.T("最近使用", "Recent projects"),14,Ink,23,108,220,24,true);
         Text(g,Language.T("工程保存在原位置", "Files stay in place"),11,Muted,width-195,108,172,24,false,StringAlignment.Far);
     }
 

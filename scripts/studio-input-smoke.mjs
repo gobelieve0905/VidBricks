@@ -52,6 +52,11 @@ await desktop(process.argv[2],async({open,directory})=>{
       await page.waitForFunction(lang=>document.documentElement.lang.startsWith(lang)&&document.querySelector('#locale')?.value===lang,{},lang);
       await ready();
       assert.equal(await page.$eval('#save',n=>n.textContent.trim()),lang==='zh'?'保存':'Save');
+      if(process.platform==='win32'){
+        const keys=await page.$$eval('#shortcuts kbd',els=>els.map(el=>el.textContent));
+        assert(keys.includes('Ctrl+S')&&keys.includes('Ctrl+Shift+Z')&&keys.includes('Ctrl'));
+        assert(!keys.some(k=>k.includes('⌘')||k.includes('+ +')||k.endsWith('+')));
+      }
       await shot(lang);
     }
     await page.evaluate(()=>window.vidbricks.seek(26));await ready();
@@ -81,7 +86,16 @@ await desktop(process.argv[2],async({open,directory})=>{
     assert.deepEqual(fs.readFileSync(file),original);
     await page.click('#undo');await ready();assert.notEqual(await title(),'设计师手改 29');
     await page.click('#redo');await ready();assert.equal(await title(),'设计师手改 29');
-    await page.click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+    if(process.platform==='win32'){
+      await page.evaluate(()=>document.activeElement.blur());
+      await page.keyboard.down('Control');
+      try {
+        await page.keyboard.press('z');await ready();assert.notEqual(await title(),'设计师手改 29');
+        await page.keyboard.press('y');await ready();assert.equal(await title(),'设计师手改 29');
+        await page.keyboard.press('s');
+      } finally {await page.keyboard.up('Control');}
+    } else await page.click('#save');
+    await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
     assert(!fs.readFileSync(file).equals(original));
     await show();assert.equal(await title(),'设计师手改 29');
     console.log('PASS installed editor, floating/docked geometry, language, focus, failure recovery, undo and reopen');

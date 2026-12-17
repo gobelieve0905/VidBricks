@@ -1,5 +1,5 @@
 const mac=/Mac|iPhone|iPad/.test(navigator.platform);
-export const shortcutText=key=>mac?key:key.replaceAll('⇧','Shift+').replaceAll('⌘','Ctrl+');
+export const shortcutText=key=>mac?key:key.replaceAll('⇧⌘','Ctrl+Shift+').replace(/⌘(?=[A-Z0-9])/g,'Ctrl+').replaceAll('⌘','Ctrl');
 
 // Read live controls when opening. Layer actions are rebuilt on selection changes,
 // so the palette always uses the same availability and handlers as the toolbar.
