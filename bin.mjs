@@ -111,6 +111,9 @@ async function run(command, args, cwd, env = process.env) {
 }
 
 function npm(args, cwd, env = process.env) {
+  // Even an offline local pack can trigger npm's separate version check.
+  // Limit the setting to this subprocess, never the user's npm config.
+  env={...env,npm_config_update_notifier:'false'};
   if (process.env.npm_execpath && fs.existsSync(process.env.npm_execpath)) {
     return run(process.execPath, [process.env.npm_execpath, ...args], cwd, env);
   }

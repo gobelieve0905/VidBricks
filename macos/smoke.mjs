@@ -134,14 +134,23 @@ try{
     const result=execFileSync(env.ComSpec,['/d','/s','/c','""'+path.join(r,'Studio.cmd')+'" -InspectProject "'+root+'""'],
       {cwd:path.dirname(temp),env,windowsVerbatimArguments:true,encoding:'utf8',stdio:['ignore','pipe','inherit'],timeout:45000});
     assert.equal(JSON.parse(result.trim().replace(/^\uFEFF/, '')).composition,'LayeredScene');
-    const options={cwd:root,env,stdio:'inherit',timeout:60000};
-    execFileSync(env.ComSpec,['/d','/s','/c','""'+path.join(r,'studio-agent.cmd')+'" check --layers"'],
-      {...options,windowsVerbatimArguments:true});
-    execFileSync(node,[path.join(r,'npm/bin/npm-cli.js'),'run','check'],
-      {...options,env:{...env,PATH:path.dirname(node)+';'+env.PATH}});
-    stats.windowsLaunchers=['Studio.cmd','studio-agent.cmd','npm run check'];
-    console.log('Portable launcher and project CLI scripts OK');
+    stats.windowsLaunchers=['Studio.cmd','studio-agent.cmd'];
   }
+  const options={cwd:root,env,stdio:'inherit',timeout:60000};
+  const launcher=path.join(r,win?'studio-agent.cmd':'studio-agent');
+  const fresh=path.join(temp,'本地 CLI 样板');
+  const launch=(...args)=>win?
+    execFileSync(env.ComSpec,['/d','/s','/c','""'+launcher+'" '+args.map(a=>'"'+a+'"').join(' ')+'"'],
+      {...options,windowsVerbatimArguments:true}):
+    execFileSync(launcher,args,options);
+  launch('check','--layers');
+  launch('init',fresh);
+  assert.equal(inspect(fresh).migrate,false);
+  assert.equal(fs.readdirSync(path.join(fresh,'vendor')).filter(name=>name.endsWith('.tgz')).length,1);
+  execFileSync(node,[path.join(r,'npm/bin/npm-cli.js'),'--offline','--no-update-notifier','run','check'],
+    {...options,env:{...env,PATH:path.dirname(node)+path.delimiter+env.PATH}});
+  stats.localPack=true;
+  console.log('Portable launcher, local pack and project CLI scripts OK');
   await open('open');
   const other=path.join(temp,'无工程清单');
   fs.mkdirSync(other);
