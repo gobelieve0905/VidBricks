@@ -41,7 +41,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     }finally{fs.rmSync(tmp,{recursive:true,force:true})}
   }
   const mixedAt=performance.now();
-  onProgress('mix',0,count);
+  await onProgress('mix',0,count);
   const samples=await makeAudio();
   signal?.throwIfAborted();
   assert.equal(samples.length,Math.round(rate*count/fps)*channels);
@@ -90,8 +90,14 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     }catch(error){return {error}}
     finally{waiting.delete(i)}
   }
-  let child,closed,stderr='';
+  let child,closed,deadline,stderr='';
   const stop=()=>{child?.stdin.destroy();child?.kill();};
+  // Count stalled capture/encoding time, excluding user-initiated pauses.
+  const arm=()=>{
+    clearTimeout(deadline);
+    deadline=setTimeout(()=>{stderr+='Encoder timed out';stop();},360000);
+    deadline.unref();
+  };
   signal?.addEventListener('abort',stop,{once:true});
   try{
     await withPage({job,assets,script,receive},async({page,info})=>{
@@ -100,7 +106,8 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
       const pages=[page,...await Promise.all(Array.from({length:workers-1},newPage))];
       record.retried=[];
       child=spawn(encoder,[raw,temp,width,height,count,fps,'--rgba'].map(String),
-        {stdio:['pipe','ignore','pipe'],timeout:Math.max(360000,count*2000)});
+        {stdio:['pipe','ignore','pipe']});
+      arm();
       child.stderr.on('data',b=>{stderr+=b});
       let failed;
       child.stdin.on('error',err=>{failed=err});
@@ -147,12 +154,16 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
         if(failed)throw failed;
         const writing=performance.now();
         await new Promise((ok,bad)=>child.stdin.write(frame.bytes,e=>e?bad(e):ok()));
-        onProgress('frames',i+1,count);
         timings.writeMs+=performance.now()-writing;
+        clearTimeout(deadline);
+        await onProgress('frames',i+1,count);
+        arm();
         if(i%fps===0||i===count-1)timings.rss.push(sampleTree());
       }
       signal?.throwIfAborted();
-      onProgress('encode',count,count);
+      clearTimeout(deadline);
+      await onProgress('encode',count,count);
+      arm();
       child.stdin.end();
       timings.loopMs=performance.now()-t;
       const exitCode=await closed;
@@ -185,6 +196,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     fs.renameSync(temp,out);
     return record;
   }finally{
+    clearTimeout(deadline);
     signal?.removeEventListener('abort',stop);
     child?.stdin.destroy();
     if(closed)await closed;

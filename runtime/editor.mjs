@@ -58,7 +58,7 @@ async function compile(directory) {
 }
 
 export async function startEditor({directory=root,port=0,executable,language,endpoint}={}) {
-  let current=await compile(directory),pending,active;
+  let current=await compile(directory),pending,active,batch;
   async function refresh() {
     if (pending) return pending;
     if (current.stamp()===current.initial) return current;
@@ -77,7 +77,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req);
       return json(file);
     }
-    if (req.method==='POST' && ['/ai','/save','/mix','/export','/cancel'].includes(req.url)) {
+    if (req.method==='POST' && ['/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
       let bytes=0;
@@ -88,6 +88,17 @@ export async function startEditor({directory=root,port=0,executable,language,end
       }
       const body=JSON.parse(Buffer.concat(chunks));
       const {version,revision,values,manifest,id,solo,frame,token}=body;
+      if(req.url==='/batch') {
+        const {BatchQueue}=await import('./batch.mjs');
+        batch??=new BatchQueue(directory);
+        if(body.action==='status')return json(batch.status());
+        if(['pause','resume','cancel'].includes(body.action))return json(batch.command(body.action,token));
+        if(!['start','retry'].includes(body.action))throw Error('未知队列操作');
+        if(active)throw Error('请等待单次导出结束');
+        const state=await refresh();
+        if(state.version!==version||state.job.revision!==revision)throw Error('工程已变化，请重新读取');
+        return json(body.action==='start'?batch.start(state,body):batch.command('retry',token,state,body.keys));
+      }
       if (req.url==='/cancel') {
         if (!active || token!==active.token) return res.writeHead(409).end('当前任务已结束');
         active.controller.abort();
@@ -127,7 +138,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
           return respond(req,res,['audio/wav',wave(pcm,2)]);
         }
         snapshot=editionSnapshot(directory,snapshot,body.choice);
-        if (active) return res.writeHead(409).end('已有导出任务，请稍后重试');
+        if (active||batch?.busy) return res.writeHead(409).end('已有导出任务，请稍后重试');
         if (values!==undefined || solo!==undefined) throw Error('导出不接受草稿和独显');
         const file=id.replace(/[^a-zA-Z0-9_-]/g,'_')+'-'+Date.now()+(frame===undefined?'.mp4':'-f'+frame+'.png');
         const destination=path.resolve(directory,'exports',file);
@@ -176,7 +187,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
     });
   });
   await new Promise((ok,fail)=>server.once('error',fail).listen(port,'127.0.0.1',ok));
-  return {url:'http://127.0.0.1:'+server.address().port,close(){server.close();server.closeAllConnections();}};
+  return {url:'http://127.0.0.1:'+server.address().port,async close(){server.close();server.closeAllConnections();await batch?.close();}};
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {

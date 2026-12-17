@@ -1,3 +1,4 @@
+import {batchTools,queueClient} from './batch-tools.mjs';
 import {localeTools} from './locale-tools.mjs';
 import {sizeTools} from './size-tools.mjs';
 import {ui} from '../../../src/language.mjs';
@@ -9,7 +10,7 @@ import {assertFresh} from '../guard.mjs';
 import {selectScene} from '../scene.mjs';
 import {lengthOf,shotAt} from '../insert.mjs';
 
-const tabs=()=>[['variant',ui('创意版本','Creatives')],['variables',ui('变量','Variables')],['size',ui('多画幅','Sizes')],['locale',ui('多语言','Languages')]];
+const tabs=()=>[['variant',ui('创意版本','Creatives')],['variables',ui('变量','Variables')],['size',ui('多画幅','Sizes')],['locale',ui('多语言','Languages')],['batch',ui('批量交付','Batch export')]];
 const label=k=>({variant:ui('创意','Creative'),size:ui('画幅','Size'),locale:ui('语言','Language'),
   mix:ui('当前组合','Combination'),master:ui('母版','Master')})[k];
 const short=v=>v===undefined?'—':typeof v==='string'?v:JSON.stringify(v);
@@ -33,7 +34,7 @@ function summary(path,bound) {
 
 export function mountProduction(ctx) {
   const {read,get,choose,scene,pause,occupied}=ctx;
-  const id=scene.id,api=aiService(read);
+  const id=scene.id,api=aiService(read),queue=queueClient(ctx),prefs={};
   let last='variant';
   get('production').onclick=()=>{
     if(occupied())return;
@@ -82,6 +83,7 @@ export function mountProduction(ctx) {
       const base=selectScene(master.manifest,id);
       const shared={...ctx,...shell,body,api,id,data,master,choice,view,frame,bound,base,page,draw,save,run};
       if(page==='variables')return variables(shared);
+      if(page==='batch')return batchTools(shared,queue,prefs);
       const side=el('aside','editionList'),work=el('div','editionWork');
       body.append(side,work);
       const items=data[page+'s'];

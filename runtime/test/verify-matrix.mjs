@@ -1,0 +1,78 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {exercise,root} from './design-fixture.mjs';
+import {prepare} from '../host.mjs';
+import {startEditor} from '../editor.mjs';
+import {saveProject} from '../src/project.mjs';
+import {production,changeEdition,setVariable,projectView} from '../src/editions.mjs';
+
+await exercise('matrix',process.argv[2],async({page,out,directory,report,ready,set,seek,shot,save})=>{
+  const base=await prepare({directory}),id=base.job.scene.id;
+  const master={manifest:base.job.manifest,values:base.job.values};
+  const data=production(master,id);
+  const problem={variant:data.variants[0].id,size:data.sizes[1].id,locale:data.locales[0].id};
+  const subject=master.manifest.compositions[0].objects.find(o=>o.role==='product');
+  const view=projectView(master,id,problem);
+  const bad=setVariable(view,id,{field:'asset',ids:[subject.id]},'Media/缺图.svg');
+  const broken=changeEdition(master,id,problem,view,bad);
+  saveProject(directory,base.registry,{...broken,revision:base.job.revision,expected:master.manifest});
+  await page.reload();await ready();await seek(42);
+  const close=()=>page.click('#editEdition');
+  const open=async()=>{await page.click('#production');await page.click('[data-page=batch]');};
+  await page.click('#production');await page.click('[data-page=locale]');
+  await set('#languageNames','Deutsch, Français, 한국어, Español, Italiano, ไทย, Português');await page.click('#addLocales');
+  await close();await save();await open();
+  const counts=()=>page.$eval('#combinationCount',n=>({...n.dataset}));
+  const idle=()=>page.waitForFunction(()=>!document.querySelector('#productionSheet .dialogBody').inert,{timeout:60000});
+  report.full=await counts();
+  assert.equal(report.full.total,'200');
+  await set('#filePattern','{variant}-{size}-{locale}-第{seq}版');
+  await set('#filterBatch','Português');report.filtered=await counts();
+  assert.equal(report.filtered.visible,'20');
+  await page.click('#excludeButton');report.excluded=await counts();
+  assert.equal(report.excluded.included,'180');
+  await shot('filter');
+  await page.click('#includeAll');await set('#filterBatch','');
+  for(const [axis,count] of Object.entries({variant:2,size:3,locale:2})) {
+    await page.$$eval('[data-axis='+axis+']',(nodes,count)=>nodes.filter(n=>n.value).slice(count).forEach(n=>{if(n.checked)n.click();}),count);
+  }
+  report.selected=await counts();assert.equal(report.selected.total,'12');
+  await page.click('#inspectBatch');await idle();
+  await page.waitForSelector('.comboThumbnail img',{timeout:30000});
+  await page.waitForSelector('[data-issue=missing]');
+  await page.$eval('[data-issue=missing]',n=>n.scrollIntoView({block:'center'}));await shot('preflight');
+  assert.equal(await page.$$eval('[data-issue=missing]',nodes=>nodes.length),1);
+  await page.click('[data-issue=missing]');await page.waitForFunction(()=>!document.querySelector('#productionSheet'));
+  assert((await page.evaluate(()=>window.vidbricks.selection())).includes(subject.id));
+  report.located=subject.id;
+  await open();
+  await page.select('.combination:has([data-issue=missing]) select',subject.content.asset.default);
+  await page.click('[data-fix]');await close();await save();
+  await open();await page.click('#inspectBatch');await idle();
+  report.fixed=await page.$$eval('[data-issue]',nodes=>nodes.map(n=>n.textContent));
+  assert.equal(report.fixed.length,0);
+  page.on('dialog',d=>d.accept());
+  await page.click('#startBatch');await page.waitForSelector('#pauseBatch');
+  await page.waitForFunction(()=>document.querySelector('.queueTask[data-state=running] progress')?.value>0,{timeout:45000});
+  await page.click('#pauseBatch');await page.waitForSelector('#resumeBatch');await shot('pause');
+  await page.click('#resumeBatch');await page.waitForSelector('#pauseBatch');await close();
+  const second=path.join(out,'另一个工程');
+  fs.cpSync(path.join(root,'starter'),second,{recursive:true});
+  const server=await startEditor({directory:second});
+  try {
+    const tab=await page.browser().newPage();
+    await tab.goto(server.url);await tab.waitForFunction(()=>window.vidbricks);
+    await tab.click('#insertText');await tab.click('#save');await tab.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+    report.otherProject=(await prepare({directory:second})).job.manifest.compositions[0].objects.at(-1).content.text;
+    assert.equal(report.otherProject,'新文字');
+    await tab.close();
+  } finally {await server.close();}
+  await page.bringToFront();await open();
+  await page.click('#cancelBatch');
+  await page.waitForSelector('#retryBatch',{timeout:20000});await shot('cancelled');
+  report.cancelled=await page.$$eval('.queueTask[data-state=cancelled]',nodes=>nodes.length);
+  assert(report.cancelled>0);
+  await close();await page.reload();await ready();await open();
+  await page.waitForSelector('#retryBatch');report.reopened=true;
+});

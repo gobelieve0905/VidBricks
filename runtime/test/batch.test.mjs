@@ -1,0 +1,37 @@
+import {test} from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {BatchQueue} from '../batch.mjs';
+import {readProjectManifest} from '../../src/content-project.mjs';
+import {root} from '../build.mjs';
+
+test('重开中断记录，忽略失效窗口请求，重试不覆盖文件或继承旧错误',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'批量 '));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const manifest=readProjectManifest(root),id=manifest.compositions[0].id;
+  const state={version:'one',snapshots:new Map([[id,{job:{manifest,scene:{id}},assets:new Map()}]])};
+  const queue=new BatchQueue(directory,async()=>{throw Error('意外中断');});
+  const first=queue.start(state,{id,choices:[{}],template:'广告'});
+  await queue.worker;
+  assert.equal(queue.status().failed,1);
+  const unfinished={...first,status:'paused',error:'过期的错误'};
+  fs.writeFileSync(first.manifest,JSON.stringify(unfinished));
+  fs.writeFileSync(first.jobs[0].destination,'已交付');
+  const next=new BatchQueue(directory,async(_,dest)=>fs.writeFileSync(dest,'新成片'));
+  assert.equal(next.status().status,'interrupted');
+  assert.throws(()=>next.command('retry','old',state));
+  assert.throws(()=>next.command('retry',first.token,{snapshots:new Map()}));
+  assert.equal(next.status().failed,1);
+  next.command('retry',first.token,state);
+  await next.worker;
+  const last=next.status();
+  assert.equal(last.error,undefined);
+  assert.equal(last.done,1);
+  assert.equal(last.jobs[0].attempts,2);
+  assert.equal(fs.readFileSync(first.jobs[0].destination,'utf8'),'已交付');
+  assert.equal(fs.readFileSync(last.jobs[0].destination,'utf8'),'新成片');
+  fs.writeFileSync(next.index,'{');
+  assert.equal(new BatchQueue(directory).status(),null);
+});

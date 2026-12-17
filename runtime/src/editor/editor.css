@@ -534,3 +534,33 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .studioDialog .copyState{color:#ffb684}
 .studioDialog .copyState:empty{display:none}
 @media(max-width:760px){.copyTable{min-width:460px}.editionFields>.buttonRow .formField{flex-basis:145px}}
+#production[data-queue]:after{content:attr(data-queue);color:#ffb07e;font-size:11px;font-variant-numeric:tabular-nums}
+#production[data-queue] span{display:none}
+.batchView .buttonRow{align-items:center}
+.matrixAxes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.matrixChoice{background:#25252b;border-radius:7px;padding:11px 14px;min-width:0}
+.matrixChoice summary,.queue summary{color:#ffd3ae;font-weight:600;cursor:pointer}
+.matrixChoice .buttonRow{margin:8px 0}
+.axisItems{max-height:110px;overflow:auto}
+.axisItems span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+#combinationCount{margin-right:auto}
+.combinationList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.combination{background:#242429;border:1px solid var(--line);border-radius:7px;display:flex;align-items:start;gap:11px;padding:10px}
+.comboData{display:flex;flex-direction:column;min-width:0;flex:1;gap:3px}
+.comboData span,.comboData small{overflow-wrap:anywhere}
+.comboData .passed{color:#9dd3aa}
+.studioDialog .comboData .issue{white-space:normal;color:#ffb982;font-size:12px;text-align:left;height:auto;min-height:28px;overflow-wrap:anywhere;padding-block:6px}
+.studioDialog .comboThumbnail{width:72px;height:83px;background:#121216;font-size:12px;padding:0;overflow:hidden;flex:none}
+.comboThumbnail img{width:100%;height:100%;object-fit:contain}
+.previewCombo{max-width:92vw;max-height:90vh;text-align:center;padding:20px}
+.previewCombo img{max-width:82vw;max-height:65vh;display:block;margin:auto}
+.queue{display:grid;gap:10px;padding:16px;background:#25252a;border-radius:9px}
+.queue progress{accent-color:var(--accent);width:100%;height:6px}
+.queueSummary{display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:15px}
+.taskList{max-height:230px;overflow:auto;margin-top:10px;user-select:text}
+.queueTask{display:grid;align-items:center;grid-template-columns:2fr minmax(40px,1fr) 105px 58px;gap:8px;font-size:12px;min-height:34px}
+.queueTask>div{overflow-wrap:anywhere}
+.queueTask strong{display:block;font-weight:450}
+.manifestPath{user-select:text;overflow-wrap:anywhere}
+@media(max-width:860px){.combinationList{grid-template-columns:1fr}}
+@media(max-width:660px){.matrixAxes{grid-template-columns:1fr}.queueSummary,.queueTask{display:flex;flex-wrap:wrap}.queueTask{margin-bottom:9px}}
