@@ -80,6 +80,8 @@ export function mountAssistant(ctx) {
     const selected=studio.selection();
     const mode=dropdown([['refine',ui('精修草稿','Refine draft')],['rebuild',ui('重构画面','Rebuild')],['generate',ui('从提示词生成','Generate from a brief')],['restore',ui('恢复快照','Restore snapshot')]],pending?.action);
     mode.id='aiMode';
+    if(Object.keys(read().choice).length)for(const option of mode.options)
+      if(['generate','restore'].includes(option.value)){option.disabled=true;option.textContent+=ui('（切回母版）',' (master only)');}
     const model=modelPicker(api,warn);
     const scope=dropdown([['selection',ui('选中图层','Selection')],['shot',ui('当前镜头','Current shot')],
       ['range',ui('时间区间','Frame range')],['all',ui('整个合成','Whole composition')]],selected.length?'selection':'all');

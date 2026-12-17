@@ -42,6 +42,10 @@ export async function assistant(ctx,body) {
   if(action==='models')return inspectPi(executable,directory);
   if(action==='history')return {turns:history(directory),snapshots:snapshots(directory)};
   const scene=checkDocument(directory,state,doc,id);
+  if(action==='previews') {
+    const {previews}=await import('./variants.mjs');
+    return previews(ctx,body);
+  }
   if(['plan','resumeCreation','createShot'].includes(action)) {
     const {creation}=await import('./creation.mjs');
     return creation({...ctx,ask,remember},body);
@@ -59,6 +63,10 @@ export async function assistant(ctx,body) {
   const at=Math.max(scope.from,Math.min(scope.to-1,frame));
   const payload={instruction:prompt,conversation:history(directory).slice(-6),frame:at,composition:id,scope,
     width:scene.width,height:scene.height,fps:scene.fps,objects:describeScope(scene,doc.values,scope,at)};
+  if(action==='variants') {
+    const {variants}=await import('./variants.mjs');
+    return variants({...context,ask,remember},body,payload,operations);
+  }
   if(action==='rebuild') {
     const {reconstruct}=await import('./reconstruction.mjs');
     return reconstruct({...context,ask,remember},body,payload,operations);

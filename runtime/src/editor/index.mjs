@@ -1,3 +1,5 @@
+import {projectView,changeEdition,editionTitle,sanitizeChoice,editionKey,isMaster} from '../editions.mjs';
+import {mountProduction} from './production.mjs';
 import {mountAssistant} from './assistant.mjs';
 import {insertTools} from './insert.mjs';
 import {connectEditor} from '../../../src/live-editor.mjs';
@@ -36,6 +38,8 @@ const resume=JSON.parse(sessionStorage.getItem(resumeKey)??'null');
 const scene=structuredClone(selectScene(manifest,manifest.compositions.find(s=>s.id===resume?.scene)?.id??new URL(location.href).searchParams.get('composition')??job.scene.id));
 const {get,part,fit,identify,empty,shadow,surface,section,revealText,openCurves}=createUI(job,scene,language);
 document.title=scene.id+' · VidBricks';
+const editionSession='vidbricks.edition.'+scene.id;
+let choice=resume?.choice??JSON.parse(sessionStorage.getItem(editionSession)??'{}');
 let {version,revision}=job;
 let past=[],future=[],dirty=false,busy=false,conflict=false,reloading=false;
 let generation=0,frame=0,solo=[],layers,playing=false,tick,serial=0;
@@ -62,7 +66,7 @@ get('loop').onclick=()=>{
 };
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const read=()=>({catalog:manifest.compositions.map(s=>s.id===scene.id?scene:s),composition:scene.id,frame,draft,busy,dirty,
-  master,current,version,revision,bound,generation});
+  master,current,choice,version,revision,bound,generation});
 const locked=()=>busy || plane.dragging() || curves.dragging();
 const occupied=()=>locked() || layers?.context().dragging;
 function error(err) {
@@ -72,7 +76,14 @@ function error(err) {
 function status() {
   get('undo').disabled=busy||!past.length;
   get('redo').disabled=busy||!future.length;
-  get('export').disabled=busy||conflict;
+  const savedVersion=editionKey(sanitizeChoice(saved,scene.id,choice))===editionKey(choice);
+  get('export').disabled=busy||conflict||!savedVersion;
+  get('export').title=savedVersion?ui('导出已保存版本','Export saved version'):ui('先保存新版本','Save the new version first');
+  const production=get('production'),title=editionTitle(master,scene.id,choice,ui('母版','Master'));
+  production.querySelector('span').textContent=title;
+  production.classList.toggle('edition',!isMaster(choice));
+  production.title=ui('版本与批量生产 · ','Versions and production · ')+title;
+  production.setAttribute('aria-label',production.title);
   get('save').disabled=busy||!dirty||conflict;
   get('discard').disabled=busy||(!dirty&&!conflict);
   get('status').classList.toggle('dirty',dirty);
@@ -143,10 +154,11 @@ async function play(range) {
   }
   tick=requestAnimationFrame(step);
 }
-function setDocument(next,history=true) {
+function setDocument(next,history=true,requested=choice) {
   if (locked()) return;
   pause();
-  const view=next;
+  const active=sanitizeChoice(next,scene.id,requested);
+  const view=projectView(next,scene.id,active);
   const checked=validateProject(registry,view.manifest,view.values).get(scene.id);
   const part=selectScene(view.manifest,scene.id);
   if (history&&!equal(next,master)) {
@@ -154,7 +166,9 @@ function setDocument(next,history=true) {
     if (past.length>60)past.shift();
     future=[];
   }
-  if (!equal(next,master))generation++;
+  if (!equal(next,master)||!equal(active,choice))generation++;
+  choice=active;
+  sessionStorage.setItem(editionSession,JSON.stringify(choice));
   master=next;current=view;manifest=view.manifest;draft=view.values;
   for(const key of Object.keys(scene))if(!Object.hasOwn(part,key))delete scene[key];
   Object.assign(scene,part);
@@ -167,8 +181,9 @@ function setDocument(next,history=true) {
   if (!conflict) error(null);
   status();void paint();
 }
-function change(next) {setDocument(next);layers.refresh(true);}
-function setDraft(values) {setDocument({...current,values});}
+function choose(next,requested) {setDocument(next,true,requested);layers.refresh(true);}
+function change(next) {choose(changeEdition(master,scene.id,choice,current,next),choice);}
+function setDraft(values) {setDocument(changeEdition(master,scene.id,choice,current,{...current,values}));}
 function commit(next) { setDraft(next);layers.refresh(true); }
 function stepHistory(from,to) {
   if (occupied()||!from.length) return;
@@ -247,7 +262,9 @@ layers=mountLayers({studio,read,commit:setDraft,save,reload:discard,undo,redo,lo
   },actionIcon:(control,id)=>decorate(control,id==='down'?'lower':id),
   fields:(...args)=>editFields({registry,job:{...job,manifest},scene,read,bound,section},...args)
 }});
-mountAssistant({upload,get,read,scene,studio,commit,change,occupied,pause,updateLibrary});
+const context={upload,get,read,scene,studio,commit,change,choose,occupied,pause,updateLibrary,registry,select};
+mountAssistant(context);
+mountProduction(context);
 mountCommands(get,()=>[
   ...document.querySelectorAll('#tools [data-command],#help,#transport [data-command],.controls button,#viewOptions'),
   ...document.querySelectorAll('#workspace:not(.focus) #filters button'),
@@ -255,9 +272,9 @@ mountCommands(get,()=>[
   ...get('agent-layers').shadowRoot.querySelectorAll('[data-command]')
 ],occupied);
 exportPanel({get,pause,request,read:()=>{
-  const sceneSaved=selectScene(saved.manifest,scene.id);
+  const sceneSaved=selectScene(projectView(saved,scene.id,choice).manifest,scene.id);
   const duration=sceneSaved.duration??sceneSaved.timing.duration;
-  return {version,revision,dirty,frame:Math.min(frame,duration-1),scene:sceneSaved,duration};
+  return {version,revision,choice,title:editionTitle(saved,scene.id,choice,ui('母版','Master')),dirty,frame:Math.min(frame,duration-1),scene:sceneSaved,duration};
 }});
 get('undo').onclick=undo;
 get('redo').onclick=redo;
@@ -322,7 +339,7 @@ function reload(sceneId=scene.id) {
   if (occupied() || reloading) return;
   const same=sceneId===scene.id;
   const context=layers.context();
-  const state={scene:sceneId,frame:same?frame:0,zoom:get('zoom').value,selection:same?context.selection:[],
+  const state={scene:sceneId,choice:same?choice:undefined,frame:same?frame:0,zoom:get('zoom').value,selection:same?context.selection:[],
     solo:same?solo:[],revision,baseManifest:saved.manifest,master,past,future,dirty};
   try {
     sessionStorage.setItem(resumeKey,JSON.stringify(state));
@@ -371,6 +388,8 @@ if (resume) {
   } else sessionStorage.removeItem(resumeKey);
   get('zoom').value=resume.zoom;
 }
+try{setDocument(master,false);}
+catch(err){setDocument(master,false,{});error(err);}
 fit();pause();status();layers.refresh(true);
 layers.restore(resume?.selection??[],resume?.solo??[]);
 await seek(resume?.frame??0);

@@ -58,6 +58,7 @@ export function createUI(job,scene,language) {
         ${tool('select','select',ui('选择','Select'),'V')}${tool('hand','hand',ui('抓手','Pan'),'H')}
       </div>
       <button id="assistant" data-command="${ui('AI 创作与改稿','AI studio')}" title="${ui('AI 创作与改稿','AI studio')}">${icon('spark',17)}AI<span>${ui('创作','Studio')}</span></button>
+      <button id="production" data-command="${ui('版本与批量生产','Versions and production')}" title="${ui('版本与批量生产','Versions and production')}">${icon('layers',16)}<span></span></button>
       <div class="fill"></div>
       <button id="launcher" aria-label="${commands}" title="${commands}  ${shortcutText('⌘K')}">${icon('search')}<span>${commands}</span><kbd>${shortcutText('⌘K')}</kbd></button>
       ${tool('help','keys',shortcut)}

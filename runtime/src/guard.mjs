@@ -1,3 +1,4 @@
+import {linkedOperations} from './editions.mjs';
 import {layerFrame,layerGraph,editLayers} from '../../src/layers.mjs';
 import {contentValue} from '../../src/content.mjs';
 import {differences,patch,same} from '../../src/changes.mjs';
@@ -111,6 +112,7 @@ export function proposal(registry,doc,id,at,options,operations) {
   const scene=selectScene(manifest,id);
   const scope=scopeFor(scene,values,options,at);
   const frame=Math.max(scope.from,Math.min(scope.to-1,at));
+  operations=linkedOperations(scene,operations);
   const result=inspectChanges(scene,values,scope,operations);
   if(result.conflicts.length||result.outside.length)return {scope,...result,operations};
   const partial=['range','shot'].includes(scope.kind)&&(scope.from>0||scope.to<(scene.duration??scene.timing.duration));

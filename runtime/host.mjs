@@ -1,3 +1,4 @@
+import {projectView,isMaster} from './src/editions.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -56,6 +57,36 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
       width:scene.width,height:scene.height,fps:scene.fps,duration:selected.graph.duration}};
     return {script,inputs,assets,job,registry};
   } catch (error) { throw Error(project+' / '+(id??'默认合成')+' / '+error.message,{cause:error}); }
+}
+
+// Materialize only the requested saved version. Keep selected assets in the
+// same immutable snapshot as the script even when another window keeps editing.
+export function editionSnapshot(directory,snapshot,choice) {
+  if(isMaster(choice))return snapshot;
+  const {job,registry}=snapshot,{id}=job.scene;
+  const {manifest,values}=projectView({manifest:job.manifest,values:job.values},id,choice);
+  const scene=selectScene(manifest,id);
+  const bound=validateProject(registry,manifest,values).get(id);
+  const assets=new Map();
+  function add(file) {
+    const url=assetUrl(file);
+    if(assets.has(url))return;
+    let data=snapshot.assets.get(url);
+    if(!data) {
+      const type=mediaType(file);
+      if(!type)throw Error('未知素材类型 '+file);
+      data=[type,fs.readFileSync(assetFile(directory,(manifest.publicDir??'public')+'/'+file))];
+    }
+    assets.set(url,data);
+  }
+  for(const n of scene.objects) {
+    try {
+      for(const file of n.content?.asset?.options??[])add(file.path);
+      if(n.font)add(n.font);
+    } catch(err){throw Error(id+' / '+n.id+' / '+err.message,{cause:err});}
+  }
+  return {...snapshot,assets,job:{...job,manifest,values,
+    scene:{id,width:scene.width,height:scene.height,fps:scene.fps,duration:bound.graph.duration}}};
 }
 
 export async function renderExport({directory,id,...options}) {

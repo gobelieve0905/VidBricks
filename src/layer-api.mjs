@@ -1,3 +1,4 @@
+import {linkedOperations} from '../runtime/src/editions.mjs';
 import {inspectChanges,scopeFor} from '../runtime/src/guard.mjs';
 import {schema} from '../runtime/src/schema.mjs';
 import {editProject} from '../runtime/src/edit.mjs';
@@ -18,7 +19,8 @@ export function layerRequest(root,request={},workspace,live){
   const frame=request.frame??0;
   if(!Number.isSafeInteger(frame)||frame<0||frame>=(scene.duration??scene.timing?.duration))throw Error('合成帧越界');
   let values=validateRefinement(JSON.parse(before));
-  const {ids=[],action,target,operations}=request;
+  const {ids=[],action,target}=request;
+  const operations=spec.runtimeVersion===1?linkedOperations(scene,request.operations):request.operations;
   if(action||operations){
     if(request.revision!==revision)throw Error('工程已变化，请先重新读取图层');
     if(spec.runtimeVersion===1){

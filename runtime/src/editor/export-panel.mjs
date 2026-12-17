@@ -41,8 +41,8 @@ export function exportPanel({get,pause,request,read}) {
   format.onchange=clear;
   get('export').onclick=()=>{
     pause();clear();
-    const {scene,duration,dirty,frame}=read();
-    find('strong').textContent=scene.id;
+    const {scene,duration,title,dirty,frame}=read();
+    find('strong').textContent=scene.id+' · '+title;
     find('.spec').textContent=[scene.width+' × '+scene.height,scene.fps+' fps',(duration/scene.fps).toFixed(2)+' s'].join('   ·   ');
     format.options[1].textContent='PNG · '+ui('当前帧 ','Frame ')+frame;
     find('p').classList.toggle('warning',dirty);
@@ -61,10 +61,10 @@ export function exportPanel({get,pause,request,read}) {
     progress.hidden=false;
     progress.removeAttribute('value');
     message.textContent=ui('正在准备…','Preparing…');
-    const {scene,version,revision,frame}=read();
+    const {scene,choice,version,revision,frame}=read();
     try {
       const response=await fetch('/export',{method:'POST',headers:{'content-type':'application/json'},
-        body:JSON.stringify({id:scene.id,version,revision,frame:format.value==='png'?frame:undefined})});
+        body:JSON.stringify({id:scene.id,choice,version,revision,frame:format.value==='png'?frame:undefined})});
       if (!response.ok) throw Error(await response.text());
       let pending='';
       const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();

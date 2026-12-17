@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {bundle,root} from './build.mjs';
 import {projectArt} from './project-art.mjs';
-import {prepare} from './host.mjs';
+import {prepare,editionSnapshot} from './host.mjs';
 import {mixAudio} from './audio.mjs';
 import {deliver} from './delivery.mjs';
 import {wave} from '../scripts/render/pcm.mjs';
@@ -105,12 +105,15 @@ export async function startEditor({directory=root,port=0,executable,language,end
         return json(result);
       }
       if (req.url!=='/save') {
-        const snapshot=state.snapshots.get(id);
+        let snapshot=state.snapshots.get(id);
         if (!snapshot) throw Error('找不到合成');
         const controller=new AbortController(),{signal}=controller;
         res.once('close',()=>controller.abort());
         if (req.url==='/mix') {
-          const job={...snapshot.job,manifest:manifest??snapshot.job.manifest,values:validateRefinement(values)};
+          const currentManifest=manifest??snapshot.job.manifest;
+          const scene=currentManifest.compositions.find(s=>s.id===id);
+          const job={...snapshot.job,manifest:currentManifest,values:validateRefinement(values),
+            scene:{id,width:scene.width,height:scene.height,fps:scene.fps,duration:scene.duration??scene.timing.duration}};
           const assets=new Map(snapshot.assets);
           for (const n of job.manifest.compositions.find(s=>s.id===id).objects) {
             if(!n.audio&&n.component!=='Video')continue;
@@ -123,6 +126,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
           const pcm=await mixAudio({...snapshot,assets,job},{signal,solo});
           return respond(req,res,['audio/wav',wave(pcm,2)]);
         }
+        snapshot=editionSnapshot(directory,snapshot,body.choice);
         if (active) return res.writeHead(409).end('已有导出任务，请稍后重试');
         if (values!==undefined || solo!==undefined) throw Error('导出不接受草稿和独显');
         const file=id.replace(/[^a-zA-Z0-9_-]/g,'_')+'-'+Date.now()+(frame===undefined?'.mp4':'-f'+frame+'.png');
