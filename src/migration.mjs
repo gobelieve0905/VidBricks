@@ -20,7 +20,10 @@ const known={
   art:'dc68293ab06b677763c282cbf885af19aecaac983383730770d507e11c2d5739'
 };
 const normalized=text=>hash(text.replaceAll('\r\n','\n'));
-const into=(source,dest)=>dest===source||dest.startsWith(source+path.sep);
+function into(source,dest) {
+  const rel=path.relative(source,dest);
+  return !path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);
+}
 const legacyPackage=name=>/^(@remotion\/|remotion(?:\/|$))/.test(name);
 const field=(type,label)=>({type,label,editable:true});
 
@@ -125,7 +128,7 @@ function inspect(source) {
       .map(([name,version])=>({name,version,legacy:legacyPackage(name)}));
     if(!original.compositions?.length) throw Error('没有可编辑合成');
     publicDir=original.publicDir??'public';
-    if(!isAssetPath(publicDir)||['src','node_modules','vendor','exports'].includes(publicDir.split('/')[0]))
+    if(!isAssetPath(publicDir)||/^(src|node_modules|vendor|exports)$/i.test(publicDir.split('/')[0]))
       throw Error('素材目录必须位于独立的工程子目录');
     for (const scene of original.compositions) {
       report.compositions.push({id:scene.id,entry:scene.layerEntry,duration:scene.duration??scene.timing?.duration,
@@ -146,7 +149,7 @@ function inspect(source) {
       inspectModules(root,original.art,read,report,issues,false);
       checkPositionProject(root,{requireLayers:true});
       if(!issues.length)report.status='current';
-      return {report};
+      return {root,report,manifest:original,publicDir};
     }
     report.kind='legacy';
     const entry=read(original.entry);
@@ -189,9 +192,38 @@ function inspect(source) {
 export function scanProject(source) {return inspect(source).report;}
 
 export async function migrateProject(source,destination,options) {
-  const {root,report,manifest,modules,publicDir}=inspect(source);
+  const input=inspect(source),{report}=input;
   if(report.status==='current')return report;
   if(report.status!=='convertible')throw Error('旧工程未转换\n'+report.issues.map(e=>[e.file,e.line,e.scene,e.object,e.message].filter(Boolean).join(' · ')).join('\n'));
+  return writeCopy(input,destination,options);
+}
+
+// A clock upgrade keeps the project's drawing sources. It never inherits the
+// old package manifest, dependency tree, npm settings, or lifecycle scripts.
+export async function upgradeCopy(source,destination,options,upgrade) {
+  const input=inspect(source);
+  if(input.report.status!=='current')throw Error('请先完成工程迁移。'+input.report.issues.map(e=>e.message).join(' · '));
+  upgrade(input.manifest);
+  return writeCopy(input,destination,options);
+}
+
+function copyFolder(root,stage,name) {
+  let from=root;
+  for(const part of name.split('/')){
+    from=path.join(from,part);
+    const stat=fs.lstatSync(from,{throwIfNoEntry:false});
+    if(!stat)return;
+    if(!stat.isDirectory())throw Error('目录含符号链接或类型错误 '+name);
+  }
+  fs.cpSync(from,path.join(stage,name),{recursive:true,filter:file=>{
+    const stat=fs.lstatSync(file);
+    if(!stat.isDirectory()&&!stat.isFile())throw Error('工程含符号链接或特殊文件 '+file);
+    const base=path.basename(file);
+    return !base.startsWith('.')&&base.toLowerCase()!=='node_modules';
+  }});
+}
+
+async function writeCopy({root,report,manifest,modules,publicDir},destination,options) {
   const parent=fs.realpathSync(path.dirname(destination));
   const target=path.join(parent,path.basename(destination));
   if(into(root,target)||fs.lstatSync(target,{throwIfNoEntry:false}))throw Error('请选择原工程外尚不存在的独立目录');
@@ -200,13 +232,9 @@ export async function migrateProject(source,destination,options) {
   try {
     await createProject(stage,options);
     for(const name of ['public','src'])fs.rmSync(path.join(stage,name),{recursive:true,force:true});
-    const original=path.join(root,publicDir);
-    if(fs.existsSync(original))fs.cpSync(original,path.join(stage,publicDir),{recursive:true,filter:file=>{
-      const stat=fs.lstatSync(file);
-      if(!stat.isDirectory()&&!stat.isFile())throw Error('素材含符号链接或特殊文件 '+file);
-      return !path.basename(file).startsWith('.');
-    }});
-    for(const [name,text] of modules) {
+    copyFolder(root,stage,publicDir);
+    if(!modules)copyFolder(root,stage,'src');
+    for(const [name,text] of modules??[]) {
       const file=path.join(stage,name);
       fs.mkdirSync(path.dirname(file),{recursive:true});
       fs.writeFileSync(file,text,{flag:'wx'});
@@ -216,7 +244,7 @@ export async function migrateProject(source,destination,options) {
     const result=checkPositionProject(stage,{requireLayers:true,edits:true});
     await checkDrawings(stage);
     const after=scanProject(root);
-    if(after.status!=='convertible'||JSON.stringify(after.files)!==JSON.stringify(report.files))throw Error('转换期间原件变化，已停止');
+    if(after.status!==report.status||JSON.stringify(after.files)!==JSON.stringify(report.files))throw Error('转换期间原件变化，已停止');
     if(scanProject(stage).status!=='current')throw Error('迁移副本未通过重复扫描');
     const record={...report,status:'converted',checked:result,originalUnchanged:true,
       idsPreserved:true,refinement:hash(fs.readFileSync(path.join(stage,refine)))};

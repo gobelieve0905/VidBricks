@@ -133,6 +133,8 @@ npm run studio
 
 转换保留原件，在副本内生成 `migration-report.json`。无法识别的自绘入口、运行时依赖或缺失素材按报告处理。普通 Remotion 工程需先核对可转换范围。使用其他平台生成的单个 MP4 时，直接导入素材库即可。详见[图层接口](LAYERS-V1.md)。
 
+已迁移的工程如需启用动画时钟，可运行 `vidbricks migrate-animation ../timed-copy --stretch cards:a`，将 `cards:a` 换成要等比变速的图层 ID，或省略 `--stretch` 保留原速。副本保留绘制源码、素材库和精修数据，使用当前版本的安装包和锁文件。进入副本后按上例安装和检查。
+
 ### 导出指定合成
 
 在已安装 CLI 的工程根目录运行以下命令，将 `Intro` 换成工程中的合成 ID。每次调用导出一个视频。

@@ -189,8 +189,8 @@ async function generateProject(args) {
     process.off('SIGINT', cancel);
     process.off('SIGTERM', cancel);
   }
-  try { await npm(['install','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=1'],root); }
-  catch { throw Error(`工程源码已保留在 ${root}，依赖安装未完成，可在该目录重试 npm install --ignore-scripts。`); }
+  try { await npm(['ci','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=1'],root); }
+  catch { throw Error(`工程源码已保留在 ${root}，依赖安装未完成，可在该目录重试 npm ci --ignore-scripts。`); }
   const failures=await inspectFrames(root);
   if(failures.length){
     console.log('正在修正抽帧异常并重新验收…');
@@ -271,10 +271,11 @@ try {
   }
   else if(command==='migrate-animation'){
     const {migrateAnimation}=await import('./src/animation-migrate.mjs');
+    const release=take(args,'--package');
     const stretch=[];
     for(let id;(id=take(args,'--stretch'))!==undefined;)stretch.push(id);
-    if(args.length!==1)throw Error('用法：migrate-animation <副本目录> [--stretch 图层ID]…');
-    const result=await migrateAnimation(process.cwd(),path.resolve(args[0]),{npm,agentRoot:locate('./'),stretch});
+    if(args.length!==1)throw Error('用法：migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]');
+    const result=await migrateAnimation(process.cwd(),path.resolve(args[0]),{npm,release,stretch});
     diagnostics(result);
     console.log('动画迁移副本 '+result.target);
   }
@@ -293,7 +294,7 @@ try {
     const token = await probe(true);
     if (token) await stage(token, 'stop');
     console.log('VidBricks 本地后台已停止');
-  } else console.log('VidBricks · AI 组件化视频设计工具\n\nremotion-studio-agent studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成]\nremotion-studio-agent setup\n' + generateUsage + '\nremotion-studio-agent init <新目录> [--package <发行包.tgz>]\nremotion-studio-agent mcp [工程目录] [--stdio|--port 43924]\nremotion-studio-agent check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nremotion-studio-agent migrate-animation <副本目录> [--stretch 图层ID]…\nremotion-studio-agent stop');
+  } else console.log('VidBricks · AI 组件化视频设计工具\n\nremotion-studio-agent studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成]\nremotion-studio-agent setup\n' + generateUsage + '\nremotion-studio-agent init <新目录> [--package <发行包.tgz>]\nremotion-studio-agent mcp [工程目录] [--stdio|--port 43924]\nremotion-studio-agent check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nremotion-studio-agent migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nremotion-studio-agent stop');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

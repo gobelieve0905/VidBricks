@@ -131,6 +131,8 @@ npm run studio
 
 The original stays untouched. See `migration-report.json` in the copy. Conversion supports a subset of layered projects. Review diagnostics for custom drawing code, runtime dependencies, and missing assets. To use a finished video, import the MP4 into the media library. See the [layer contract](LAYERS-V1.md).
 
+To enable the animation clock in a converted project, run `vidbricks migrate-animation ../timed-copy --stretch cards:a`. Substitute your layer ID or omit `--stretch` to keep the original speed. The new folder keeps your drawing sources, media library and saved edits. It uses the current CLI package and lockfile. Install and check the copy as shown above.
+
 ### Export a composition
 
 With the CLI installed, replace `Intro` with a composition ID from your project. Each invocation exports one video.

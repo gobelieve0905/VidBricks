@@ -72,3 +72,18 @@ test('changes to a standard entry, version or Stage never get silently overwritt
   fs.writeFileSync(file,JSON.stringify({...p,runtimeVersion:83}));
   assert.match(scanProject(root).issues[0].message,/版本/);
 });
+
+test('migration rejects links in subfolders and never publishes a changing source',async t=>{
+  const {root,copy,options}=fixture(t);
+  const link=path.join(root,'public','linked');
+  fs.symlinkSync(path.join(root,'src'),link,process.platform==='win32'?'junction':'dir');
+  await assert.rejects(migrateProject(root,copy,options),/符号链接/);
+  assert(!fs.existsSync(copy));
+  fs.unlinkSync(link);
+  await assert.rejects(migrateProject(root,copy,{npm:async(args,cwd,env)=>{
+    const pkg=JSON.parse(fs.readFileSync(path.join(cwd,'package.json')));
+    fs.writeFileSync(path.join(env.npm_config_pack_destination,pkg.name+'-'+pkg.version+'.tgz'),'package');
+    fs.appendFileSync(path.join(root,'remotion-agent-refine.json'),'\n');
+  }}),/原件变化/);
+  assert(!fs.existsSync(copy));
+});

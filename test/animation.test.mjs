@@ -146,21 +146,33 @@ test('layer API round trips mode and transition changes through the saved refine
   assert.equal(r.timeMode,'hold');assert.equal(r.alpha,.5);
   assert.deepEqual(readRefinement(dir).values.layers.LayeredScene.edits['scene:title'].animation,animation);
 });
-test('migration only writes a new project and preserves custom source, dependencies and refinement bytes',async t=>{
+test('animation upgrade keeps drawings and refinement bytes but replaces old scripts, lock and packages',async t=>{
   const dir=temp(t),original=path.join(dir,'original'),copy=path.join(dir,'copy');
   fs.cpSync(new URL('../starter/',import.meta.url),original,{recursive:true});
   const name='remotion-agent-project.json',spec=JSON.parse(fs.readFileSync(path.join(original,name)));
   delete spec.compositions[0].animationVersion;
   for(const item of spec.compositions[0].objects)delete item.animation;
   fs.writeFileSync(path.join(original,name),JSON.stringify(spec));
-  fs.writeFileSync(path.join(original,'package.json'),JSON.stringify({scripts:{studio:'a',check:'b',render:'c'},dependencies:{'remotion-studio-agent':'old'}}));
+  fs.writeFileSync(path.join(original,'package.json'),JSON.stringify({scripts:{preinstall:'exit 1'},dependencies:{'remotion-studio-agent':'old','@remotion/studio':'4'}}));
   fs.appendFileSync(path.join(original,'src/components/Ribbon.tsx'),'// custom');
-  const opts={agentRoot:dir,stretch:['cards:a'],npm:async(args,cwd,env)=>{
+  for(const file of ['.npmrc','package-lock.json'])fs.writeFileSync(path.join(original,file),'old');
+  fs.mkdirSync(path.join(original,'src/node_modules'));
+  fs.writeFileSync(path.join(original,'public/保留 素材.png'),'user media');
+  const opts={stretch:['cards:a'],npm:async(args,cwd,env)=>{
+    assert.equal(args[0],'pack');assert.notEqual(cwd,original);
     assert.ok(args.includes('--ignore-scripts'));
-    if(args[0]==='pack')fs.writeFileSync(path.join(env.npm_config_pack_destination,'agent.tgz'),'package');
+    const {name,version}=JSON.parse(fs.readFileSync(path.join(cwd,'package.json')));
+    fs.writeFileSync(path.join(env.npm_config_pack_destination,name+'-'+version+'.tgz'),'package');
   }};
   await migrateAnimation(original,copy,opts);
   const out=JSON.parse(fs.readFileSync(path.join(copy,name))).compositions[0];
+  const pkg=JSON.parse(fs.readFileSync(path.join(copy,'package.json')));
+  assert.deepEqual(Object.keys(pkg.dependencies),['remotion-studio-agent']);
+  assert.equal(pkg.scripts.preinstall,undefined);
+  const lock=JSON.parse(fs.readFileSync(path.join(copy,'package-lock.json')));
+  assert(!Object.keys(lock.packages).some(k=>/node_modules\/(remotion$|@remotion\/)/.test(k)));
+  for(const file of ['.npmrc','node_modules','src/node_modules'])assert(!fs.existsSync(path.join(copy,file)));
+  assert.equal(fs.readFileSync(path.join(copy,'public/保留 素材.png'),'utf8'),'user media');
   assert.equal(out.defaultTimeMode,'source');
   assert.equal(out.objects.find(n=>n.id==='cards:a').timeMode,'stretch');
   assert.equal(fs.readFileSync(path.join(original,name),'utf8'),JSON.stringify(spec));
