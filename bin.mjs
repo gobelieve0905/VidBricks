@@ -123,9 +123,15 @@ function diagnostics(result) {
   for (const {file,line,message} of result.warnings??[]) console.warn([file,line,message].filter(Boolean).join(' · '));
   if (result.simulated!==undefined) console.log(`时间轴模拟编辑 ${result.simulated} 项`);
 }
-async function inspectFrames(root,layer,required) {
+async function inspectFrames(root,layer,required=[],generated=false) {
+  const {checkTitles}=await import('./src/title-check.mjs');
+  const text=await checkTitles(root,{layer,generated});
+  for(const issue of required)if(issue.action==='文字排版'&&!text.checked.includes(issue.layer))
+    throw Error('修正后缺少原文字图层 '+issue.layer);
+  if(text.checked.length)console.log(`检查文字框 ${text.checked.length} 个，新生成标题适配 ${text.fitted.length} 个`);
   const {verifyFrames}=await import('./src/animation-render.mjs');
-  const result=await verifyFrames(root,{layer,required});
+  const result=await verifyFrames(root,{layer,required:required.filter(f=>f.action!=='文字排版')});
+  result.failures.push(...text.failures);
   console.log(`实际抽帧 ${result.frames} 张，异常 ${result.failures.length} 张`);
   for(const issue of result.failures)console.error(JSON.stringify(issue));
   return result.failures;
@@ -170,14 +176,14 @@ async function generateProject(args) {
     if(scenes.some(s=>s.animationVersion!==1))throw Error('新工程需要 animationVersion:1 以启用可编辑动画');
   }
   await createProject(root,{release,npm});
+  const {checkDrawings:checkGeneratedDrawings}=await import('./src/check-drawings.mjs');
   try {
     console.log('正在制作 VidBricks 工程…');
     const answer = await requestPiText({executable, cwd:root, model, prompt:message, signal:controller.signal, generation:true, onProgress:tool=>{
       console.log(`制作进度 · ${tool}`);
     }});
     // Tool start events include failed writes and documentation-only changes.
-    const {checkDrawings}=await import('./src/check-drawings.mjs');
-    const build=await checkDrawings(root);
+    const build=await checkGeneratedDrawings(root);
     const unchanged=['remotion-agent-project.json',...build.inputs.filter(p=>p.startsWith('drawing:')).map(p=>p.slice(8))]
       .every(name=>fs.existsSync(locate('./starter/'+name))&&fs.readFileSync(path.join(root,name)).equals(fs.readFileSync(locate('./starter/'+name))));
     if (unchanged) throw Error('AI 未修改示例画面或工程清单，请继续制作所需视频');
@@ -191,14 +197,16 @@ async function generateProject(args) {
   }
   try { await npm(['ci','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=1'],root); }
   catch { throw Error(`工程源码已保留在 ${root}，依赖安装未完成，可在该目录重试 npm ci --ignore-scripts。`); }
-  const failures=await inspectFrames(root);
+  const failures=await inspectFrames(root,undefined,[],true);
+  if(failures.some(f=>f.protected))throw Error('受保护的图层文字溢出，已保留工程和原样式 '+root);
   if(failures.length){
     console.log('正在修正抽帧异常并重新验收…');
     const correction=await requestPiText({executable,cwd:root,model,signal:controller.signal,generation:true,
-      prompt:message+'\n修复已有工程。仅修正下列图层的动画逻辑，保留原配置与验收标记，勿重建工程。\n'+JSON.stringify(failures.slice(0,30))});
+      prompt:message+'\n修复已有工程。仅修正下列图层的动画或文字溢出，保留其他图层与验收标记，勿重建工程。\n'+JSON.stringify(failures.slice(0,30))});
     fs.appendFileSync(path.join(root,'GENERATION.md'),'\n'+correction+'\n');
     validateGenerated();
-    if((await inspectFrames(root,undefined,failures)).length)throw Error('动画抽帧仍有异常，已保留工程 '+root);
+    await checkGeneratedDrawings(root);
+    if((await inspectFrames(root,undefined,failures,true)).length)throw Error('画面检查仍有异常，已保留工程 '+root);
   }
   console.log(`可精修工程已生成到 ${root}。进入工程运行 npm run studio 或 npm run render。依赖安装未执行 lifecycle scripts。`);
 }

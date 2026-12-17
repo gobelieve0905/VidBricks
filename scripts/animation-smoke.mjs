@@ -31,7 +31,31 @@ await desktop(process.argv[2],async({open,loaded,directory,out})=>{
     for(let i=0;i<9600;i++)wav.writeInt16LE(Math.round(12000*Math.sin(2*Math.PI*i*880/48000)),44+i*2);
     fs.writeFileSync(file('public/tap.wav'),wav);
   }
-  fs.writeFileSync(file('remotion-agent-project.json'),JSON.stringify(manifest));
+  const {checkTitles}=await loaded('src/title-check.mjs');
+  const plan=file('remotion-agent-project.json');
+  const tiny={name:'Label',component:'Title',pivot:[160,90],size:[200,22],
+    content:{text:'Mountain',color:'#ffffff'},scalable:true};
+  const captions={...manifest,art:undefined,components:undefined,componentVersions:{Title:1},compositions:[{...scene,objects:[
+    {...tiny,id:'auto'},
+    {...tiny,id:'manual',typography:{basis:'Mountain',style:{fontSize:36},runs:[]}},
+    {...tiny,id:'locked',locked:true},
+    {...tiny,id:'protected',protect:['style']},
+    {...tiny,id:'fits',size:[300,70]}
+  ]}]};
+  const previous=JSON.stringify(captions);
+  fs.writeFileSync(plan,previous);
+  const flagged=await checkTitles(directory);
+  assert.deepEqual(flagged.failures.map(f=>f.layer),['auto','manual','locked','protected']);
+  assert.equal(fs.readFileSync(plan,'utf8'),previous);
+  const fixed=await checkTitles(directory,{generated:true});
+  assert.deepEqual(fixed.fitted.map(f=>f.layer),['auto']);
+  assert.deepEqual(fixed.failures.map(f=>f.layer),['manual','locked','protected']);
+  assert.deepEqual(fixed.failures.filter(f=>f.protected).map(f=>f.layer),['locked','protected']);
+  const [resized,...unchanged]=JSON.parse(fs.readFileSync(plan)).compositions[0].objects;
+  assert(resized.typography.style.fontSize>=12&&resized.typography.style.fontSize<28);
+  assert.deepEqual(unchanged,captions.compositions[0].objects.slice(1));
+  fs.writeFileSync(path.join(out,'captions.json'),JSON.stringify({flagged,fixed},null,2));
+  fs.writeFileSync(plan,JSON.stringify(manifest));
   tone();draw(true);
   const bad=await verifyFrames(directory,{layer:'challenge'});
   assert.deepEqual(bad.failures.map(x=>[x.layer,x.action,x.frame]),[['challenge','延长',87]]);
