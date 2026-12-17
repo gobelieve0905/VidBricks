@@ -1,0 +1,112 @@
+import {assetUrl} from './scene.mjs';
+
+function event(media:HTMLMediaElement,name:string,signal:AbortSignal) {
+  return new Promise<void>((resolve,reject)=>{
+    const cleanup = ()=>{
+      media.removeEventListener(name,ok);
+      media.removeEventListener('error',fail);
+      signal.removeEventListener('abort',fail);
+    };
+    const ok = ()=>{ cleanup(); resolve(); };
+    const fail = ()=>{ cleanup(); reject(signal.reason??Error(media.error?.message||'媒体读取失败')); };
+    media.addEventListener(name,ok);
+    media.addEventListener('error',fail);
+    signal.addEventListener('abort',fail);
+    if (media.error || signal.aborted) fail();
+  });
+}
+
+async function mediaReady(media:HTMLMediaElement,seconds:number,signal:AbortSignal) {
+  media.pause();
+  if (media.readyState<2) await event(media,'loadeddata',signal);
+  signal.throwIfAborted();
+  if (!Number.isFinite(seconds) || seconds<0 || seconds>=media.duration) throw Error('媒体时间越界 '+seconds);
+  if (media.seeking || Math.abs(media.currentTime-seconds)>1e-6) {
+    const seeked = event(media,'seeked',signal);
+    media.currentTime = seconds;
+    await seeked;
+  }
+  if (media.readyState<2 || Math.abs(media.currentTime-seconds)>0.001) throw Error('媒体定位未完成 '+media.currentTime+' / '+seconds+' readyState='+media.readyState);
+}
+
+const audio = new Map<string,HTMLAudioElement>();
+export function soundReady(id:string,url:string,seconds:number,signal:AbortSignal) {
+  const key = id+'|'+url;
+  let clip = audio.get(key);
+  if (!clip) {
+    clip = new Audio(url);
+    clip.preload = 'auto';
+    audio.set(key,clip);
+  }
+  return mediaReady(clip,seconds,signal);
+}
+
+const fonts = new Map<string,FontFace>();
+const checked = new Set<string>();
+// Compare rendered glyph masks with the browser's missing-glyph box. Checking
+// FontFaceSet alone can't detect silent fallback to that box.
+function checkText(font:string,text:string) {
+  if (!text || checked.has(font+'\0'+text)) return;
+  const canvas = document.createElement('canvas');
+  canvas.width=canvas.height=64;
+  const ctx = canvas.getContext('2d',{willReadFrequently:true})!;
+  ctx.font = font;
+  function mask(char:string) {
+    ctx.clearRect(0,0,64,64);
+    ctx.fillText(char,2,48);
+    return ctx.getImageData(0,0,64,64).data;
+  }
+  const missing = mask('\u{10ffff}');
+  for (const char of new Set(text)) {
+    if (/\s/u.test(char)) continue;
+    const data = mask(char);
+    if (data.every((v,i)=>v===missing[i])) throw Error('缺少字形 U+'+char.codePointAt(0)!.toString(16).toUpperCase());
+  }
+  checked.add(font+'\0'+text);
+}
+
+export async function textReady(element:HTMLElement,file?:string,family?:string) {
+  if (file && family) {
+    let face = fonts.get(file);
+    if (!face) {
+      face = new FontFace(family,'url("'+assetUrl(file)+'")');
+      fonts.set(file,face);
+      document.fonts.add(face);
+    }
+    await face.load();
+  }
+  const css = getComputedStyle(element);
+  const font = css.fontWeight+' 32px '+css.fontFamily;
+  const text = element.textContent??'';
+  await document.fonts.load(font,text);
+  checkText(font,text);
+}
+
+// The host awaits all tasks from the synchronous commit before publishing a
+// frame number. Canceled seeks can neither publish nor unblock a later frame.
+export function barriers(signal:AbortSignal,ms:number) {
+  const tasks:Promise<void>[] = [];
+  function wait(id:string,resource:string,task:Promise<unknown>) {
+    tasks.push(new Promise<void>((resolve,reject)=>{
+      const timer = setTimeout(()=>fail(Error('就绪超时 '+ms+'ms')),ms);
+      const cleanup = ()=>{ clearTimeout(timer); signal.removeEventListener('abort',abort); };
+      const abort = ()=>{ cleanup(); reject(signal.reason); };
+      function fail(error:unknown) {
+        cleanup();
+        reject(Error(id+' / '+resource+' / '+String(error)));
+      }
+      signal.addEventListener('abort',abort,{once:true});
+      task.then(()=>{cleanup();resolve();},fail);
+    }));
+  }
+  return {wait,async finish(){ await Promise.all(tasks); }};
+}
+
+export function inspect(element:HTMLElement,time:number,fps:number,signal:AbortSignal,
+    wait:(name:string,task:Promise<unknown>)=>void) {
+  for (const img of element.querySelectorAll('img')) wait(img.getAttribute('src')??'图片',img.decode());
+  for (const clip of element.querySelectorAll<HTMLMediaElement>('video,audio')) {
+    // Sample just inside the frame to avoid rounding to the preceding timestamp.
+    wait(clip.getAttribute('src')??'媒体',mediaReady(clip,(time+0.25)/fps,signal));
+  }
+}

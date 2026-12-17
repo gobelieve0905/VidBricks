@@ -19,13 +19,19 @@ type Input<D extends Data> = Readonly<{
   anchor?:Readonly<{id:string,time:number}>
 } & { [K in keyof D['content']]:string }>;
 
+type Presentation = Readonly<{
+  frame:number, fps:number, mode:'preview'|'export'|'check',
+  assetUrl?:string, fontFamily?:string,
+  waitUntil:(name:string, task:Promise<unknown>)=>void,
+}>;
+
 export type Cue = Readonly<{asset:string, start:number, end:number, trimBefore:number, volume:number}>;
 type AudioClock = Readonly<{from:number, offset:number, cutIn:number, cutOut:number, alpha:number}>;
 
 // Infer each implementation's inputs from its runtime declaration. A sound describes
 // a half-open playback interval, leaving playback and mixing to the host.
 export function visual<const D extends Data>(name:string, version:number, data:D,
-    render:(input:Input<D>)=>ReactNode) {
+    render:(input:Input<D> & Presentation)=>ReactNode) {
   return {name,version,...data,render};
 }
 

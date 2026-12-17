@@ -8,6 +8,19 @@ export function readProjectManifest(root) {
   return text ? JSON.parse(text) : null;
 }
 
+export function assetFile(root,relative) {
+  if (!isAssetPath(relative)) throw Error('素材必须是工程内的相对路径');
+  let current = root;
+  const parts = relative.split('/');
+  for (const [index,part] of parts.entries()) {
+    current = path.join(current,part);
+    const stat = fs.lstatSync(current,{throwIfNoEntry:false});
+    if (stat?.isSymbolicLink() || !(index===parts.length-1 ? stat?.isFile() : stat?.isDirectory()))
+      throw Error(`找不到工程素材或经过符号链接：${relative}`);
+  }
+  return current;
+}
+
 export function checkProjectContent(root, manifest) {
   const definitions = new Map();
   if (manifest.contentVersion !== undefined && manifest.contentVersion !== contentVersion) throw Error('不支持的内容接口版本');
@@ -28,15 +41,8 @@ export function checkProjectContent(root, manifest) {
       validateContentDefinition(object.content);
       definitions.set(object.id, object);
       for (const option of object.content.asset?.options ?? []) {
-        let current = publicRoot;
-        const parts = option.path.split('/');
-        for (const [index, part] of parts.entries()) {
-          current = path.join(current, part);
-          const stat = fs.lstatSync(current, {throwIfNoEntry: false});
-          if (stat?.isSymbolicLink() || !(index === parts.length - 1 ? stat?.isFile() : stat?.isDirectory())) {
-            throw Error(`找不到工程素材或经过符号链接：${option.path}`);
-          }
-        }
+        try { assetFile(publicRoot,option.path); }
+        catch (error) { throw Error(`${error.message}（${composition.id} / ${object.id}）`,{cause:error}); }
       }
     }
   }

@@ -1,0 +1,84 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {prepare,publishPreview} from '../host.mjs';
+import {root,bundle} from '../build.mjs';
+import {audit} from '../rights.mjs';
+import {assetUrl,selectScene} from '../src/scene.mjs';
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'独立预览 '));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  for (const f of ['public','remotion-agent-project.json','remotion-agent-refine.json'])
+    fs.cpSync(path.join(root,f),path.join(dir,f),{recursive:true});
+  return dir;
+}
+
+test('scene selection, duration, independent entry, resource URLs and invalid mode combinations',async()=>{
+  const {job,inputs,script} = await prepare();
+  assert.deepEqual(job.scene,{id:'LayeredScene',width:640,height:360,fps:30,duration:90});
+  assert(inputs.includes('src/Stage.tsx') && inputs.includes('src/index.tsx'));
+  assert(!inputs.some(file=>/starter|legacy|node_modules\/(?:remotion|@remotion)\//.test(file)));
+  assert(script.includes('Copyright (c) Meta Platforms, Inc. and affiliates.'));
+  for (const pkg of ['react@19.3.1','react-dom@19.3.1','scheduler@0.28.0']) assert(script.includes(pkg));
+  assert.equal(assetUrl('图 片/1.svg'),'/assets/%E5%9B%BE%20%E7%89%87/1.svg');
+  assert.throws(()=>assetUrl('../image.png'));
+  const plan = job.manifest;
+  assert.throws(()=>selectScene({...plan,runtimeVersion:2},job.scene.id),/版本/);
+  assert.throws(()=>selectScene({...plan,entry:'src/index.jsx'},job.scene.id),/入口/);
+  assert.throws(()=>selectScene(plan,'unknown'),/找不到合成/);
+  for (const opts of [{mode:'export',draft:{}},{mode:'export',only:'scene:title'},
+    {mode:'preview',only:'scene:title'},{mode:'check',only:'missing'},{timeoutMs:-1}])
+    await assert.rejects(prepare(opts));
+  for (const key of ['width','height','fps','duration']) {
+    const copy=structuredClone(plan);
+    copy.compositions[0][key]=0;
+    assert.throws(()=>selectScene(copy,job.scene.id),/尺寸/);
+  }
+});
+
+test('preview draft and frozen export read different revisions, resources never read lazily from disk',async t=>{
+  const directory = fixture(t);
+  const draft = {positions:{},landings:{},content:{'scene:title':{text:'草稿'}}};
+  const preview = await prepare({directory,draft});
+  const saved = await prepare({directory,mode:'export'});
+  draft.content['scene:title'].text='后来';
+  assert.equal(preview.job.values.content['scene:title'].text,'草稿');
+  assert.equal(saved.job.values.content,undefined);
+  fs.writeFileSync(path.join(directory,'remotion-agent-refine.json'),JSON.stringify(draft));
+  fs.unlinkSync(path.join(directory,'public/artwork/night.svg'));
+  const out = path.join(directory,'预览');
+  publishPreview(saved,out);
+  assert.throws(()=>publishPreview(saved,out),/EEXIST/);
+  assert.match(fs.readFileSync(path.join(out,'assets/artwork/night.svg'),'utf8'),/<svg/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out,'input.json'))).values,saved.job.values);
+  await assert.rejects(prepare({directory}),/night.svg.*LayeredScene.*scene:artwork/);
+});
+
+test('a new dependency or an unreviewed license blocks the build without touching installed packages',async t=>{
+  const dir = fixture(t);
+  const copy = path.join(dir,'runtime');
+  fs.mkdirSync(copy);
+  for (const file of ['package.json','package-lock.json','licenses'])
+    fs.cpSync(path.join(root,file),path.join(copy,file),{recursive:true});
+  const reviewed = JSON.parse(fs.readFileSync(path.join(copy,'licenses/reviewed.json')));
+  for (const key of Object.keys(reviewed.runtime.declarations)) {
+    fs.mkdirSync(path.dirname(path.join(copy,key)),{recursive:true});
+    fs.copyFileSync(path.join(root,key),path.join(copy,key));
+  }
+  const notice=path.join(copy,'node_modules/typescript/ThirdPartyNoticeText.txt');
+  const license=path.join(copy,'node_modules/react/LICENSE');
+  fs.unlinkSync(notice);
+  assert.throws(()=>audit('runtime',dir),/ThirdPartyNoticeText/);
+  fs.writeFileSync(license,'MIT');
+  assert.throws(()=>audit('runtime',dir),/LICENSE/);
+  fs.unlinkSync(license);
+  assert.throws(()=>audit('runtime',dir),/react\/LICENSE/);
+  fs.appendFileSync(path.join(copy,'package-lock.json'),' ');
+  assert.throws(()=>audit('runtime',dir),/锁文件/);
+  const file = path.join(dir,'bad.js');
+  fs.writeFileSync(file,"import '@remotion/unavailable';");
+  await assert.rejects(bundle(file),/不支持的运行时依赖/);
+});

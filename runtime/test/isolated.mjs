@@ -1,0 +1,57 @@
+// Install the runtime and capture tools offline in a new tree with no starter,
+// root dependencies, legacy adapter or access to the prototype.
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {execFileSync} from 'node:child_process';
+import assert from 'node:assert/strict';
+
+const repo = path.resolve(import.meta.dirname,'../..');
+const qa = path.join(repo,'qa/vidbricks-runtime');
+fs.mkdirSync(qa,{recursive:true});
+const output = fs.mkdtempSync(path.join(qa,'run-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks 独立运行时 '));
+console.log(output);
+const env = {...process.env,NODE_PATH:'',NODE_OPTIONS:'',npm_config_offline:'true'};
+const run = (cwd,command,args)=>execFileSync(command,args,{cwd,env,stdio:'pipe',encoding:'utf8',timeout:240000});
+const save = (name,content)=>fs.writeFileSync(path.join(output,name),content);
+try {
+  for (const file of ['runtime/src','runtime/licenses','runtime/public','runtime/test/verify-stage.mjs',
+    'runtime/test/runtime.test.mjs','runtime/test/types.tsx','runtime/tsconfig.json',
+    'runtime/build.mjs','runtime/rights.mjs','runtime/host.mjs','runtime/package.json','runtime/package-lock.json',
+    'runtime/remotion-agent-project.json','runtime/remotion-agent-refine.json','scripts/render',
+    ...['animation','content','content-project','files','layers','position','refine-operations','refine-store',
+      'timing','transform'].map(name=>'src/'+name+'.mjs')]) {
+    fs.cpSync(path.join(repo,file),path.join(tmp,file),{recursive:true,
+      filter:source=>!['.cache','node_modules'].includes(path.basename(source))});
+  }
+  const dir = path.join(tmp,'runtime');
+  for (const scope of ['runtime','scripts/render']) {
+    const cwd = path.join(tmp,scope);
+    run(cwd,'npm',['ci','--offline','--ignore-scripts','--no-audit','--no-fund']);
+    const tree = run(cwd,'npm',['ls','--all','--json']);
+    assert(!/"(?:remotion|@remotion\/[^"]+)":/.test(tree));
+    save(path.basename(cwd)+'-tree.json',tree);
+  }
+  save('tests.log',run(dir,'npm',['test']));
+  save('rights.log',run(dir,'npm',['run','rights']));
+  // Only mutate disposable installs. Exercise the actual build for missing notices.
+  const failures = {};
+  for (const file of ['react/LICENSE','typescript/ThirdPartyNoticeText.txt']) {
+    const src = path.join(dir,'node_modules',file);
+    fs.renameSync(src,src+'.missing');
+    try {
+      assert.throws(()=>run(dir,'node',['host.mjs','build']),err=>{
+        failures[file]=err.stderr.split('\n').find(line=>line.includes('ENOENT'));
+        return failures[file]?.includes(file);
+      });
+      assert(!fs.existsSync(path.join(dir,'dist')));
+    } finally { fs.renameSync(src+'.missing',src); }
+  }
+  save('blocked.json',JSON.stringify(failures,null,2));
+  run(dir,'node',['host.mjs','build',path.join(output,'preview')]);
+  execFileSync(process.execPath,['test/verify-stage.mjs',output],{cwd:dir,env,stdio:'inherit',timeout:240000});
+  save('baseline.txt',run(repo,'git',['rev-parse','HEAD']));
+} finally {
+  fs.rmSync(tmp,{recursive:true,force:true});
+}

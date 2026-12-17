@@ -5,7 +5,11 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && node --test test/*.test.mjs",
-    "verify": "node test/verify.mjs"
+    "verify": "node test/verify.mjs",
+    "build": "node host.mjs build",
+    "still": "node host.mjs still",
+    "rights": "node rights.mjs",
+    "verify:runtime": "node test/isolated.mjs"
   },
   "dependencies": {
     "react": "19.3.1",
@@ -14,7 +18,7 @@
   "devDependencies": {
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "typescript": "5.9.3",
-    "esbuild": "0.28.1"
+    "esbuild": "0.28.1",
+    "typescript": "5.9.3"
   }
 }

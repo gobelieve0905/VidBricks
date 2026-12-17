@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {build} from 'esbuild';
+import {bundle} from '../build.mjs';
 
 export const root = path.resolve(import.meta.dirname,'..');
 export const starter = path.resolve(root,'../starter');
@@ -27,27 +27,10 @@ const adapter = {name:'starter-only',setup(b) {
 }};
 
 export async function compile(entry,legacy=false) {
-  const result = await build({absWorkingDir:root,entryPoints:[entry],bundle:true,format:'esm',
-    write:false,metafile:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},
-    plugins:legacy?[adapter]:[],alias:{'remotion-studio-agent/timing':path.resolve(root,'../src/timing.mjs')}});
-  const allowed = new Map([['react','19.3.1'],['react-dom','19.3.1'],['scheduler','0.28.0']]);
-  const names = new Set();
-  for (const input of Object.keys(result.metafile.inputs)) {
-    const parts = input.replaceAll('\\','/').split('/');
-    if (!parts.includes('node_modules')) continue;
-    assert.equal(parts.lastIndexOf('node_modules'),0,input);
-    assert(allowed.has(parts[1]),input);
-    names.add(parts[1]);
-  }
-  const notices = [...names].sort().map(name=>{
-    const dir = path.join(root,'node_modules',name);
-    const pkg = read(path.join(dir,'package.json'));
-    assert.equal(pkg.version,allowed.get(name));
-    const license = fs.readFileSync(path.join(dir,'LICENSE'),'utf8');
-    assert.equal(sha(license),'da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93');
-    return '/*! '+name+'@'+pkg.version+'\n'+license+'*/';
-  });
-  return result.outputFiles[0].text+'\n'+notices.join('\n');
+  const {script} = await bundle(entry,legacy?{
+    plugins:[adapter],alias:{'remotion-studio-agent/timing':path.resolve(root,'../src/timing.mjs')}
+  }:{});
+  return script;
 }
 
 export async function loadArt() {

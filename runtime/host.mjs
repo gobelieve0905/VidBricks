@@ -1,0 +1,107 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {bundle,root} from './build.mjs';
+import {audit} from './rights.mjs';
+import {assetUrl,selectScene} from './src/scene.mjs';
+import {openProject} from './src/project.mjs';
+import {validateProject} from './src/contract.mjs';
+import {validateRefinement} from '../src/refine-store.mjs';
+import {assetFile} from '../src/content-project.mjs';
+
+const mime = {
+  svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',
+  avif:'image/avif',webp:'image/webp',mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime',
+  wav:'audio/wav',aac:'audio/aac',flac:'audio/flac',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',
+  opus:'audio/ogg',woff:'font/woff',woff2:'font/woff2',ttf:'font/ttf',otf:'font/otf'
+};
+
+// Take the bytes now. No requests from the browser read the working project.
+export async function prepare({directory=root,id,mode='preview',draft,only,timeoutMs=10000}={}) {
+  if (!['preview','export','check'].includes(mode) || (mode==='export' && draft!==undefined) ||
+      (only!==undefined && (mode!=='check' || typeof only!=='string' || !only)))
+    throw Error('模式、草稿或单层检查参数无效');
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs<1 || timeoutMs>120000) throw Error('就绪超时参数无效');
+  const project = path.basename(directory);
+  try {
+    const art = await bundle('src/art.tsx');
+    const {default:registry} = await import('data:text/javascript;base64,'+Buffer.from(art.script).toString('base64'));
+    const saved = openProject(directory,registry);
+    const {manifest,revision} = saved;
+    const scene = selectScene(manifest,id??manifest.compositions[0]?.id);
+    const values = draft===undefined?saved.values:validateRefinement(structuredClone(draft));
+    const selected = (draft===undefined?saved.scenes:validateProject(registry,manifest,values)).get(scene.id);
+    if (only && !selected.graph.nodes.has(only)) throw Error('找不到检查图层 '+only);
+    const assets = new Map();
+    function add(file) {
+      const url = assetUrl(file);
+      if (assets.has(url)) return;
+      const location = assetFile(directory,(manifest.publicDir??'public')+'/'+file);
+      const type = mime[path.extname(file).slice(1).toLowerCase()];
+      if (!type) throw Error('未知素材类型 '+file);
+      assets.set(url,[type,fs.readFileSync(location)]);
+    }
+    for (const obj of scene.objects) {
+      try {
+        for (const item of obj.content?.asset?.options??[]) add(item.path);
+        if (obj.font!==undefined) {
+          if (typeof obj.font!=='string' || !/\.(woff2?|ttf|otf)$/i.test(obj.font)) throw Error('无效字体 '+obj.font);
+          add(obj.font);
+        }
+      } catch (error) { throw Error(scene.id+' / '+obj.id+' / '+error.message,{cause:error}); }
+    }
+    const {script,inputs} = await bundle(manifest.entry);
+    const job = {project,revision,manifest,values,mode,only,timeoutMs,scene:{id:scene.id,
+      width:scene.width,height:scene.height,fps:scene.fps,duration:selected.graph.duration}};
+    return {script,inputs,assets,job};
+  } catch (error) { throw Error(project+' / '+(id??'默认合成')+' / '+error.message,{cause:error}); }
+}
+
+// Audio is supplied by the caller. Never silently substitute an empty track.
+export async function renderExport({directory,id,raw,makeAudio,channels=2}) {
+  audit('scripts/render');
+  const snapshot = await prepare({directory,id,mode:'export'});
+  const {renderStream} = await import('../scripts/render/frame-pipeline.mjs');
+  return renderStream({...snapshot,raw,channels,count:snapshot.job.scene.duration,
+    makeAudio:()=>makeAudio(snapshot.job,snapshot.assets)});
+}
+
+export async function still(snapshot,frame) {
+  audit('scripts/render');
+  const {withPage} = await import('../scripts/render/browser.mjs');
+  let image;
+  await withPage(snapshot,async({page})=>{
+    await page.evaluate(f=>window.seekFrame(f),frame);
+    image = Buffer.from(await page.screenshot({omitBackground:snapshot.job.mode==='check'}));
+  });
+  return image;
+}
+
+// Serve the resulting folder as an HTTP root. Only whitelisted project files
+// and the compiled entry are included, with no runtime npm resolution.
+export function publishPreview({script,assets,job},folder) {
+  fs.mkdirSync(folder);
+  for (const [url,[,data]] of assets) {
+    const dest = path.join(folder,decodeURIComponent(url));
+    fs.mkdirSync(path.dirname(dest),{recursive:true});
+    fs.writeFileSync(dest,data);
+  }
+  fs.writeFileSync(path.join(folder,'app.js'),script);
+  fs.writeFileSync(path.join(folder,'input.json'),JSON.stringify(job));
+  fs.writeFileSync(path.join(folder,'index.html'),'<!doctype html><meta charset="utf-8"><style>body{margin:0}</style>'+
+    '<div id="stage"></div><script type="module">import "./app.js";await window.seekFrame(0)</script>');
+}
+
+if (process.argv[1]===fileURLToPath(import.meta.url)) {
+  const [command,dest,id,frame,only] = process.argv.slice(2);
+  if (command==='build') {
+    const preview = await prepare({id});
+    if (!dest) fs.mkdirSync(path.join(root,'dist'),{recursive:true});
+    const dir = dest??path.join(root,'dist','preview-'+Date.now());
+    publishPreview(preview,dir);
+    console.log(dir);
+  } else if (command==='still' && dest && frame!==undefined) {
+    const snapshot = await prepare({mode:'check',id,only});
+    fs.writeFileSync(dest,await still(snapshot,Number(frame)),{flag:'wx'});
+  } else throw Error('build [directory] [scene] / still output.png scene frame [layer]');
+}

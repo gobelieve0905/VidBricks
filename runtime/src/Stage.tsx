@@ -1,0 +1,76 @@
+import {createRoot} from 'react-dom/client';
+import {flushSync} from 'react-dom';
+import type {ComponentType} from 'react';
+import {barriers,inspect,soundReady,textReady} from './ready';
+import {assetUrl} from './scene.mjs';
+import type {Cue} from './component';
+
+type Layer = {
+  row:{id:string,time:number,alpha:number,animation?:object,font?:string,tr:{pivot:number[],scale:number}},
+  input:{width:number,height:number,asset?:string,text?:string},
+  render:ComponentType<Record<string,unknown>>
+};
+type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
+type Config = {width:number,height:number,fps:number,mode:'preview'|'export'|'check',
+  background?:string,timeoutMs:number};
+
+export function createStage(container:HTMLElement,config:Config) {
+  let renderError:unknown;
+  const root = createRoot(container,{onUncaughtError:error=>{renderError=error;}});
+  const {width,height,fps,mode,background,timeoutMs} = config;
+  const families = new Map<string,string>();
+  let current:AbortController|undefined;
+
+  return async (frame:number,evaluate:()=>Frame)=>{
+    current?.abort(Error('定位已被替代'));
+    const request = current = new AbortController();
+    const {signal} = request;
+    delete document.body.dataset.frame;
+    container.style.visibility='hidden';
+    const {wait,finish} = barriers(signal,timeoutMs);
+    try {
+      const {visuals,cues} = evaluate();
+      const layers = visuals.map(({row,render:Part,input})=>{
+        const [x,y] = row.tr.pivot;
+        const {width:w,height:h} = input;
+        if (row.font && !families.has(row.font)) families.set(row.font,'VidBricksFont'+families.size);
+        const props = {...input,frame,fps,mode,fontFamily:row.font?families.get(row.font):undefined,
+          assetUrl:input.asset?assetUrl(input.asset):undefined,
+          waitUntil:(name:string,task:Promise<unknown>)=>wait(row.id,name,task)};
+        return <div key={row.id} data-layer={row.id} style={{position:'absolute',width:w,height:h,
+          left:x-w/2,top:y-h/2,transform:'scale('+row.tr.scale+')',opacity:row.alpha,
+          willChange:row.animation?'opacity':undefined}}><Part {...props}/></div>;
+      });
+      renderError=undefined;
+      flushSync(()=>root.render(<div style={{position:'relative',width,height,overflow:'hidden',
+        background:mode==='check'?'transparent':background}}>{layers}</div>));
+      if (renderError) throw renderError;
+      const elements = container.querySelectorAll<HTMLElement>(':scope > div > [data-layer]');
+      if (elements.length!==visuals.length) throw Error('画面提交失败');
+      elements.forEach((element,index)=>{
+        const {row,input} = visuals[index];
+        inspect(element,row.time,fps,signal,(name,task)=>wait(row.id,name,task));
+        if (input.text!==undefined || row.font) {
+          wait(row.id,row.font??'系统字体',textReady((element.firstElementChild??element) as HTMLElement,
+            row.font,row.font?families.get(row.font):undefined));
+        }
+      });
+      for (const cue of cues) {
+        const seconds = (frame-cue.start+cue.trimBefore)/fps;
+        wait(cue.id,cue.asset,soundReady(cue.id,assetUrl(cue.asset),seconds,signal));
+      }
+      await finish();
+      signal.throwIfAborted();
+      wait('Stage','字体',document.fonts.ready);
+      await finish();
+      signal.throwIfAborted();
+      container.style.visibility='visible';
+      document.body.dataset.frame=String(frame);
+      return {frame,cues,layers:visuals.map(v=>v.row.id)};
+    } catch (error) {
+      request.abort(error);
+      await finish().catch(()=>{});
+      throw error;
+    }
+  };
+}
