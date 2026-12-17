@@ -6,12 +6,12 @@ import type {ComponentType} from 'react';
 import {barriers,inspect,soundReady,textReady} from './ready';
 import {assetUrl} from './scene.mjs';
 import type {Cue} from './component';
+import {planes,paintLayers,type CanvasPrepare} from './canvas-layers';
 
 type Layer = {
   row:{id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,font?:string,tr:{pivot:number[],scale:number}},
   input:{width:number,height:number,asset?:string,text?:string,color?:string,mediaFrame?:number,crop?:{zoom:number}},
-  render:ComponentType<Record<string,unknown>>
-};
+} & ({canvas:true,render:CanvasPrepare}|{canvas?:false,render:ComponentType<Record<string,unknown>>});
 type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
 type Config = {width:number,height:number,fps:number,mode:'preview'|'export'|'check',
   background?:string,timeoutMs:number,live?:()=>boolean};
@@ -35,7 +35,10 @@ export function createStage(container:HTMLElement,config:Config) {
     const {wait,finish} = barriers(signal,timeoutMs);
     try {
       const {visuals,cues} = evaluate();
-      const layers = visuals.map(({row,render:Part,input})=>{
+      const groups=planes(visuals);
+      const layers = groups.map(([{row,render:Part,input,canvas}])=>{
+        if(canvas)return <canvas key={'canvas/'+row.id} data-layer={row.id} data-frame-surface=""
+          width={width} height={height} style={{position:'absolute',inset:0,display:'block'}}/>;
         const [x,y] = row.tr.pivot;
         const {width:w,height:h} = input;
         if (row.font && !families.has(row.font)) families.set(row.font,'VidBricksFont'+families.size);
@@ -59,9 +62,15 @@ export function createStage(container:HTMLElement,config:Config) {
         background:mode==='check'?'transparent':background}}>{layers}</div>));
       if (renderError) throw renderError;
       const elements = container.querySelectorAll<HTMLElement>(':scope > div > [data-layer]');
-      if (elements.length!==visuals.length) throw Error('画面提交失败');
+      if (elements.length!==groups.length) throw Error('画面提交失败');
       elements.forEach((element,index)=>{
-        const {row,input} = visuals[index];
+        const group=groups[index];
+        const {row,input,render,canvas}=group[0];
+        if(canvas){
+          if(!(element instanceof HTMLCanvasElement))throw Error('缺少 Canvas 绘制面');
+          wait(row.id,'Canvas',paintLayers(element,render,group,frame,fps,signal));
+          return;
+        }
         inspect(element,input.mediaFrame??row.time,fps,signal,(name,task)=>wait(row.id,name,task));
         if (input.text!==undefined || row.font) {
           wait(row.id,row.font??'系统字体',textReady((element.firstElementChild??element) as HTMLElement,

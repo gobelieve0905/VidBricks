@@ -128,7 +128,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
           const assets=new Map(snapshot.assets);
           for (const n of job.manifest.compositions.find(s=>s.id===id).objects) {
             if(!n.audio&&n.component!=='Video')continue;
-            for(const item of n.content.asset.options) {
+            for(const item of n.content?.asset?.options??[]) {
               const url='/assets/'+item.path.split('/').map(encodeURIComponent).join('/');
               if(!assets.has(url))assets.set(url,readMedia(directory,state.job.manifest,url));
             }

@@ -26,6 +26,7 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
     if(delta)translate(axis==='x'?delta:0,axis==='y'?delta:0);
   }
   function box(row) {
+    if(row.hitBox)return row.hitBox;
     const [w,h]=row.size??[scene.width,scene.height];
     const [x,y]=row.tr.pivot;
     const width=w*row.tr.scale,height=h*row.tr.scale;

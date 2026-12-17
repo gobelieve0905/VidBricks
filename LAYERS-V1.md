@@ -76,3 +76,33 @@
 绑定音效用 sync 选择触发点。action 默认跟随源动作帧与 eventId 偏移。start 从有效入点播放。exit 跟随退场起点，没有退场时按末尾对齐。end 将音效末尾贴到主层出点。独立 shift 微调延迟，in/out 裁剪源素材。声音保持原速且不会越过主层有效区间。循环声音到下一次触发时截断上一段。不要给配乐绑定操作层。
 
 `check --layers` 和 `video_check` 返回 JSX/TSX 文件及可疑行号，固定插值和全局帧诊断只作提示。`check --edits` 在内存中对可编辑图层模拟延长、缩短、移时与完整复制，受父级空间限制。`check --frames` 再用标准 Stage 单独渲染持续显示的图层，检测抽样帧是否全透明。默认抽查自适应且有退场的图层，可用 verifyVisible 显式选择或排除，也可用 `--layer ID` 单独指定。任意自绘、遮挡和混音仍需人工复核。正常预览和导出不会读取验收参数。
+
+## 自绘画面
+
+标准图层沿用 React 组件。自绘图层在 components 声明中填写 `"renderer":"canvas"`，在 art 模块的默认导出中按组件名提供准备函数。连续使用同一函数的图层共用一张画布。中间穿插普通组件或其他绘制函数会分成不同画布，逐层保留堆叠顺序。仅导入可信的工程代码。
+
+```js
+async function disk({layers, signal}) {
+  signal.throwIfAborted();
+  return {
+    draw(canvas) {
+      const ctx = canvas.getContext('2d');
+      for (const {row, props} of layers) {
+        const [x, y] = row.tr.pivot;
+        ctx.globalAlpha = row.alpha;
+        ctx.fillStyle = props.tint;
+        ctx.beginPath();
+        ctx.arc(x, y, 20 * row.tr.scale, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+    }
+  };
+}
+export default {Disk: disk};
+```
+
+- 准备函数接收 `frame, fps, width, height, layers, assetUrl, signal`。使用 `assetUrl(path)` 加载已声明素材，并在返回前等候解码。切帧会中止旧请求。`draw` 必须同步绘制，使用画布的实际像素坐标，自己应用每层的变换和透明度。
+- `layers` 只含当帧需绘制的实例。每项除组件参数外还可读 `row, scene, values, nodes`。可用 `nodes.get(id)` 查询已离场锚点。请勿修改这些数据。
+- 自定义命中区域可在准备结果内增加 `bounds`，以对象 ID 映射到画布坐标 `{left,top,width,height}`。值为 `null` 时跳过该对象。动态中心通过函数属性 `disk.pivot = (row, time, scene, values) => [x, y]` 同步提供。未提供时使用图层设定。
+- 合成可显式设置 `"capture":"opaque-canvas"`。仅当画布独占整个画面且完全不透明时直接读取像素。叠层、透明或滤镜会逐帧切回完整合成。
+- 无尺寸、无内容和属性的 `Group` 可设 `group: true, audio: true`，用于整理音轨。它本身不播放素材。

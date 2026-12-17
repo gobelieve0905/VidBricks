@@ -23,8 +23,9 @@ export function projectArt(directory,manifest) {
     build.onResolve({filter:/.*/,namespace:'drawing'},async args=>{
       if (args.path==='vidbricks/legacy-drawing')return {path:path.join(import.meta.dirname,'src/legacy-drawing.tsx')};
       if (args.path.startsWith('.')) return resolve(path.posix.join(path.posix.dirname(args.importer),args.path));
-      if (['react','react/jsx-runtime','remotion-studio-agent/timing'].includes(args.path)) {
-        if (args.path.endsWith('/timing')) return {path:path.resolve(import.meta.dirname,'../src/timing.mjs')};
+      const helper=/^remotion-studio-agent\/(timing|transform|position)$/.exec(args.path);
+      if(helper)return {path:path.resolve(import.meta.dirname,'../src/'+helper[1]+'.mjs')};
+      if (['react','react/jsx-runtime'].includes(args.path)) {
         return build.resolve(args.path,{kind:args.kind,resolveDir:import.meta.dirname});
       }
       throw Error('组件未支持依赖 '+args.path+' · '+args.importer);

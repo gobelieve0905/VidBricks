@@ -20,7 +20,8 @@ export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,c
   if (job.mode!=='export' || job.only) throw Error('需要已保存的导出快照');
   if (!makeAudio && channels!==2) throw Error('工程混音需要双声道');
   const {renderStream}=await import('../scripts/render/frame-pipeline.mjs');
-  return renderStream({...snapshot,raw,signal,onProgress,channels,count:job.scene.duration,
+  const canvas=job.manifest.compositions.find(s=>s.id===job.scene.id)?.capture==='opaque-canvas';
+  return renderStream({...snapshot,raw,signal,onProgress,channels,count:job.scene.duration,mode:canvas?'opaque-canvas':'screen',
     makeAudio:()=>makeAudio?makeAudio(job,assets):mixAudio(snapshot,{signal})});
 }
 

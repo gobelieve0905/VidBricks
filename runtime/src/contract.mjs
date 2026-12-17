@@ -61,6 +61,7 @@ export function register(entries) {
     for (const [key,field] of Object.entries(content)) {
       check(has(slots,key) && slots[key].includes(field?.type) && validLabel(field),name+' / '+key,'内容槽位无效');
     }
+    check(entry.renderer===undefined||entry.renderer==='canvas'&&visual,name,'未知的画面绘制方式');
     if (cue) check(content.asset?.type==='audio',name,'缺少音效槽位');
     registry.set(name,entry);
   }
@@ -155,7 +156,9 @@ export function bindScene(registry,scene,values) {
     const entry = registry.get(source.component);
     const where = scene.id+' / '+source.id;
     check(entry,where,'缺少组件 '+source.component);
-    check(!!entry.cue===!!source.audio,where,'组件与音轨类型冲突');
+    const audioFolder=(entry.name==='Group'||entry.legacy)&&!entry.cue&&source.group&&source.audio&&
+      !source.size&&!source.content&&!source.props;
+    check(audioFolder||!!entry.cue===!!source.audio,where,'组件与音轨类型冲突');
     definitions.set(source.id,fieldsFor(entry,source,where));
   }
   const data = layerData(scene,values);
@@ -240,11 +243,15 @@ export function bindScene(registry,scene,values) {
       if(local!==values)intervals.push({from,to,bound:bindScene(registry,{...scene,regions:undefined},local)});
     }
   }
+  const dynamic=new Map();
+  for(const item of registry.values())if(item.renderer==='canvas'&&typeof item.render.pivot==='function')
+    dynamic.set(item.name,item.render.pivot);
   function frame(at,options={},only=[]) {
     check(Number.isSafeInteger(at) && at>=0 && at<graph.duration,scene.id,'帧越界');
     const interval=intervals.find(slice=>at>=slice.from&&at<slice.to);
     if(interval)return interval.bound.frame(at,options,only);
-    const {rows,nodes} = layerFrame(graph,values,at,only,options.pivot);
+    const pivot=dynamic.size?(row,time)=>dynamic.get(row.component)?.(row,time,scene,values)??options.pivot?.(row,time):options.pivot;
+    const {rows,nodes} = layerFrame(graph,values,at,only,pivot);
     const visuals = [], cues = [];
     for (const row of rows) {
       if (!row.visible || (row.group && !row.size)) continue;
@@ -259,7 +266,7 @@ export function bindScene(registry,scene,values) {
         // Existing manifests without an explicit source offset use absolute source frames.
         input.mediaFrame=has(row.props,'trimBefore')?row.time-(row.from??0)+props.trimBefore:row.time;
       }
-      if (entry.legacy) Object.assign(input,{row,nodes,scene,values});
+      if (entry.legacy||entry.renderer==='canvas') Object.assign(input,{row,nodes,scene,values});
       const event = events.get(row.eventId);
       if (event) input.event = {id:event.id,frame:eventFrame(values,event,event.legacyKey?values.landings?.[event.legacyKey]:0)};
       const anchor = nodes.get(row.anchorId);
@@ -268,7 +275,7 @@ export function bindScene(registry,scene,values) {
         const {from,offset,cutIn,cutOut,alpha} = row;
         const cue = entry.cue({...input,clock:{from,offset,cutIn,cutOut,alpha}});
         if (cue && at>=cue.start && at<cue.end) cues.push({id:row.id,...cue});
-      } else visuals.push({row,render:entry.render,input});
+      } else visuals.push({row,render:entry.render,input,...(entry.renderer==='canvas'?{canvas:true}:{})});
     }
     return {rows,visuals,cues};
   }

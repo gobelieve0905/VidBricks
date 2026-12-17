@@ -92,7 +92,8 @@ function inspectModules(root,entry,read,report,issues,legacy) {
         for (const s of n.specifiers) if(!['AbsoluteFill','Img','staticFile'].includes(s.imported?.name))
           issue(n,'无法自动替换 API '+(s.imported?.name??s.local?.name));
         replacements.push([n.source.start,n.source.end,"'vidbricks/legacy-drawing'"]);
-      } else if(!['react','react/jsx-runtime','remotion-studio-agent/timing','vidbricks/legacy-drawing'].includes(dep)) {
+      } else if(!['react','react/jsx-runtime','remotion-studio-agent/timing','remotion-studio-agent/transform',
+        'remotion-studio-agent/position','vidbricks/legacy-drawing'].includes(dep)) {
         issue(n,'需要适配依赖 '+dep);
       }
     });

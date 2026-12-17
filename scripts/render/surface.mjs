@@ -5,7 +5,7 @@ export async function seekAndCapture({f,width,height,mode}){
   await Promise.all([...document.images].map(image=>image.decode()));
   if(document.body.dataset.frame!==String(f))throw Error('wrong frame '+f);
   if(mode!=='opaque-canvas')return 'screen';
-  const canvas=document.querySelector('#stage > canvas[data-frame-surface]');
+  const canvas=document.querySelector('#stage > canvas[data-frame-surface],#stage > div > canvas[data-frame-surface]');
   if(!canvas||canvas.width!==width||canvas.height!==height||devicePixelRatio!==1)return 'screen';
   const rect=canvas.getBoundingClientRect();
   if(rect.x!==0||rect.y!==0||rect.width!==width||rect.height!==height)return 'screen';

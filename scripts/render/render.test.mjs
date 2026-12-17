@@ -53,12 +53,15 @@ test('switch capture on overlay and transparency without changing the final pixe
         canvas.width=320;canvas.height=180;
         canvas.dataset.frameSurface='';
         canvas.style.display='block';
-        stage.append(canvas);
+        const plane=document.createElement('div');
+        stage.append(plane);plane.append(canvas);
         const ctx=canvas.getContext('2d');
         const overlay=document.createElement('span');
         overlay.style.cssText='position:absolute;inset:10px;background:#fff8';
         window.seekFrame=async f=>{
           overlay.remove();
+          plane.style.filter=f===4?'brightness(0.8)':'none';
+          if(f===5){plane.remove();stage.append(canvas);}
           ctx.fillStyle='rgb('+f*30+',40,60)';
           ctx.fillRect(0,0,320,180);
           if(f===1)stage.append(overlay);
@@ -68,7 +71,7 @@ test('switch capture on overlay and transparency without changing the final pixe
     };
     const raw=path.join(base,'auto');
     const auto=await renderStream({...options,raw,mode:'opaque-canvas'});
-    assert.deepEqual(auto.routesByFrame,['canvas','screen','canvas','screen','canvas','canvas']);
+    assert.deepEqual(auto.routesByFrame,['canvas','screen','canvas','screen','screen','canvas']);
     assert.equal(auto.checkedFrames,0);
     assert.equal(fs.existsSync(path.join(raw,'output.mp4')),true);
     assert.equal(fs.readdirSync(raw).some(n=>n.endsWith('.png')),false);

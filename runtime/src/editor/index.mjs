@@ -100,7 +100,7 @@ async function paint(values=draft) {
     const sample=values===draft?bound:bind(values);
     const result=sample.frame(frame,options,solo);
     await stage(frame,()=>result);
-    if (seq===serial) plane.update(result.visuals,sample.graph);
+    if (seq===serial) plane.update(result.visuals.filter(({row})=>row.hitBox!==null),sample.graph);
   } catch (err) {
     if (seq===serial) { pause();plane.update([],bound.graph);error(err); }
   }

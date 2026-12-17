@@ -171,6 +171,51 @@ await withPage(media,async({page})=>{
   assert.equal(new Set(seen.values()).size,seen.size);
 });
 report.videoFrames=[...seen.keys()];
+// Split a painter around a DOM layer and verify both preview pixels and
+// the direct capture path against full composition, including transparent frames.
+manifest.art='src/planes.jsx';
+manifest.components=[{name:'Plane',renderer:'canvas',version:1,props:{},content:{}}];
+manifest.componentVersions.Plane=1;
+manifest.compositions.push({id:'Planes',width:320,height:180,fps:30,duration:5,layerEntry:'src/Stage.tsx',
+  layerVersion:1,animationVersion:1,capture:'opaque-canvas',objects:[
+    {id:'fill',name:'背景',component:'Plane',pivot:[160,90]},
+    {id:'middle',name:'方块',component:'Platform',pivot:[160,90],size:[140,100],from:1,to:3,props:{tint:'#11ee22'}},
+    {id:'front',name:'前景',component:'Plane',pivot:[160,90],from:2,to:4}
+  ]});
+fs.mkdirSync(path.join(directory,'src'));
+fs.writeFileSync(path.join(directory,'src/planes.jsx'),`export default {
+  async Plane({frame,layers,signal}) {
+    await Promise.resolve();signal.throwIfAborted();
+    return {draw(canvas) {
+      const c=canvas.getContext('2d');
+      for(const {row} of layers) {
+        const bg=row.id==='fill';
+        c.fillStyle=bg?'#010203':'#eedd33';
+        if(bg)c.fillRect(0,0,320,180);
+        else c.fillRect(150,80,20,20);
+        if(frame===4)c.clearRect(0,0,10,10);
+      }
+    }};
+  }
+};`);
+fs.writeFileSync(plan,JSON.stringify(manifest));
+const mixed=await prepare({directory,id:'Planes'});
+const expected=[];
+await withPage(mixed,async({page})=>{
+  for (let f=0;f<5;f++) {
+    const {image,digest}=await grab(page,f);
+    const middle=(320*90+160)*4;
+    assert.equal(image.data.subarray(middle,middle+3).toString('hex'),
+      ['010203','11ee22','eedd33','eedd33','010203'][f]);
+    assert.equal(await page.$$eval('#stage canvas',els=>els.length),f===2?2:1);
+    expected.push(digest);
+  }
+});
+const planeOutput=path.join(output,'planes');
+const result=await renderExport({directory,id:'Planes',raw:planeOutput});
+assert.deepEqual(result.routesByFrame,['canvas','screen','screen','canvas','screen']);
+assert.deepEqual(JSON.parse(fs.readFileSync(path.join(planeOutput,'rgba-hashes.json'))),expected);
+report.planes=result.routesByFrame;
 const badSound = {...media,assets:new Map(media.assets)};
 badSound.assets.set('/assets/tone.wav',['audio/wav',Buffer.from('invalid')]);
 await withPage(badSound,async({page})=>{
