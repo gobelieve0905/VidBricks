@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {audit} from '../../runtime/rights.mjs';
-import {sha,version,platforms} from './distribution.mjs';
+import {sha,version,platforms,inno,check} from './distribution.mjs';
 
 const root=path.resolve(import.meta.dirname,'../..');
 const read=file=>fs.readFileSync(file,'utf8');
@@ -108,11 +108,18 @@ export function inventory(resources,platform) {
   // Group identical license texts once and give every component a stable index.
   const positions=new Map([...copies.keys()].map((digest,i)=>[digest,i+1]));
   const express=item=>item.notices.map(n=>'['+positions.get(n.hash)+']').join(' ');
+  const windows=[];
+  if(platform==='win-x64') {
+    const license=path.join(credit,inno[0]);
+    check(license,inno[2]);
+    windows.push('The Windows installer is built with Inno Setup (https://jrsoftware.org/isinfo.php). See licenses/'+inno[0]+'.',
+      'The optional Windows renderer obtains FFmpeg 9.1 essentials separately from https://github.com/GyanD/codexffmpeg/releases/tag/9.1. Its original LICENSE and README.txt are retained in the tool cache.');
+  }
   const notices=[
     'VidBricks · Third-party software','Node.js '+version+' · '+original.url,
     'The following components are included as supplied. Native executables in the macOS app may carry an ad-hoc signature. No third-party source changes.',
     'The independent rendering browser is obtained separately. Its ABOUT and LICENSE.headless_shell files remain beside the executable.',
-    'Node.js and bundled components',node,
+    ...windows,'Node.js and bundled components',node,
     ...entries.map(e=>[e.path+' · '+e.id+' · '+e.license+' '+express(e),e.attribution].filter(Boolean).join('\n')),
     ...[...copies].map(([digest,body])=>'['+positions.get(digest)+']\n'+body)
   ].join('\n\n')+'\n';

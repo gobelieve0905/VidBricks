@@ -71,6 +71,8 @@ This guide describes the source tree. The [latest release](https://github.com/go
 
 Automatic updates are off by default. Enable automatic updates on the home screen to check for stable releases, verify package checksums, and install updates when no project is running. To update manually, replace the app in Applications on macOS or run the Windows installer. Both preserve settings and project folders.
 
+On Windows, close the project library before updating. When upgrading an installation that contains the legacy engine, the installer moves its application files to a sibling folder ending in `.legacy-date-time`. If a file is busy, it attempts to restore the previous version and stops the upgrade. Use a dedicated installation folder and extract portable builds to fresh directories. Run the application's `studio-agent.cmd check --layers` from a project folder to use the bundled Node.js runtime.
+
 ## Quick start
 
 ### Desktop
@@ -216,9 +218,12 @@ npm test
 npm pack
 ```
 
-On macOS, `macos/package-release.sh` builds the DMG and portable ZIP. Both platforms use the same [icon source](assets/remotion-studio-agent-icon.svg). On Windows x64, run `windows/build.ps1`. GitHub Actions builds both platforms for release tags and generates SHA-256 checksums.
+Desktop builds use Node.js 24.22.1 and share an [icon source](assets/remotion-studio-agent-icon.svg). Set `VIDBRICKS_OUTPUT` to a fresh output directory or use the default `releases`.
 
-Windows CI covers the project library, project operations, browser input, packages, and shortcuts. Display scaling and system drag and drop require device testing. macOS packages are ad hoc signed and unnotarized. This repository declares no OSI-approved license. Public access does not grant redistribution rights.
+- On Apple silicon, run `macos/package-release.sh` to create a DMG and portable ZIP.
+- Windows x64 builds require the system `tar.exe`, the .NET Framework 4.8 compiler and [Inno Setup 6.7.4](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_4). Set `VIDBRICKS_ISCC` to the full path of that version's `ISCC.exe` or put its folder on PATH. Run `.\windows\build.ps1` in PowerShell. It verifies the installer compiler, Node.js distribution, dependencies and notices before building the installer, portable ZIP and CLI archive.
+
+The release workflow builds both platforms for release tags and generates SHA-256 checksums. Windows checks cover the project library, migration to a copy, browser input, installed and portable file parity, plugins and shortcuts. System drag and drop and display scaling depend on the device. macOS packages are ad hoc signed and unnotarized. The Windows installer is unsigned. This repository declares no OSI-approved license. Public access does not grant redistribution rights.
 
 ## Contributing and support
 

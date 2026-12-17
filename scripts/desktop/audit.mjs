@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
-import {sha} from './distribution.mjs';
+import {sha,platforms} from './distribution.mjs';
 
 const repo=path.resolve(import.meta.dirname,'../..');
 const json=file=>JSON.parse(fs.readFileSync(file,'utf8'));
@@ -115,6 +115,16 @@ if(import.meta.main) {
       report.sourceLocks[name]=checkManifest(path.join(repo,name));
     const desktop=check(resources,'desktop');
     assert.equal(desktop.embedded.length,2);
+    if(fs.existsSync(path.join(resources,'Studio.exe'))) {
+      assert.equal(desktop.links,0,'Windows archives should not depend on symlink privileges');
+      const binaries=new Map(desktop.native.filter(f=>/\.(?:exe|dll|node|so|dylib)$/i.test(f.name)).map(f=>[f.name,f.sha256]));
+      const tools=['agent','standard'].map(name=>name+'/node_modules/@esbuild/win32-x64/esbuild.exe');
+      assert.deepEqual([...binaries.keys()].sort(),['Studio.exe','runtime/node.exe',...tools].sort());
+      assert.equal(binaries.get('runtime/node.exe'),platforms['win-x64'].node);
+      for(const name of tools)assert.equal(binaries.get(name),'ec02ee9b14ab332416fedd10614dfb80eed5304d94f67745067c011934a8c3c3');
+      for(const file of ['vidbricks.cmd',own.name+'.cmd'])
+        assert(fs.statSync(path.join(resources,'standard/node_modules/.bin',file)).isFile());
+    }
     const cli=extract(archive,'CLI');
     const extracted=path.join(cli.dir,'package');
     // Compare each file to both installed CLI copies, including all assets.

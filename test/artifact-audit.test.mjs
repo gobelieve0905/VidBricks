@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
+import {installerFiles} from '../scripts/desktop/windows-files.mjs';
+import {verifyInstalled} from '../scripts/desktop/installed-windows.mjs';
 import {checkManifest,examine} from '../scripts/desktop/audit.mjs';
 
 test('delivery audit distinguishes the historical CLI name from an engine dependency or npm alias',t=>{
@@ -44,4 +46,36 @@ test('published runtime, scaffold and lockfiles start with the independent edito
   for(const name of ['src','runtime/src','starter','plugins']){
     assert(examine(path.join(root,name),name).checkedText>0);
   }
+});
+
+test('Windows installer preserves hidden plugins, CLI launchers and empty folders',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'install-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:3}));
+  const app=path.join(root,'解压 测试'),dest=path.join(root,'安装 测试'),file=path.join(root,'windows-files.iss');
+  for(const name of ['agent/.agents/plugins/marketplace.json','agent/.mcp.json','standard/node_modules/.bin/vidbricks.cmd','Studio.exe']) {
+    const target=path.join(app,name);
+    fs.mkdirSync(path.dirname(target),{recursive:true});
+    fs.writeFileSync(target,'test');
+  }
+  fs.mkdirSync(path.join(app,'empty'));
+  installerFiles(app,file);
+  const plan=fs.readFileSync(file,'utf8');
+  assert(plan.startsWith('\uFEFF'));
+  assert.equal(plan.slice(1).match(/^Source:/gm)?.length,4);
+  for(const name of ['agent\\.agents\\plugins\\marketplace.json','agent\\.mcp.json','standard\\node_modules\\.bin\\vidbricks.cmd'])
+    assert(plan.includes('Source: "{#SOURCE}\\'+name+'"'),name);
+  assert(plan.includes('Name: "{app}\\empty"'));
+  assert.throws(()=>installerFiles(app,file),/EEXIST/);
+  fs.cpSync(app,dest,{recursive:true});
+  fs.writeFileSync(path.join(dest,'unins000.exe'),'setup');
+  assert.equal(verifyInstalled(app,dest).files,4);
+  fs.rmdirSync(path.join(dest,'empty'));
+  assert.throws(()=>verifyInstalled(app,dest),/Installed folder differs/);
+  fs.mkdirSync(path.join(dest,'empty'));
+  fs.writeFileSync(path.join(dest,'agent/.mcp.json'),'bad!');
+  assert.throws(()=>verifyInstalled(app,dest),/\.mcp\.json/);
+  fs.unlinkSync(path.join(dest,'agent/.mcp.json'));
+  assert.throws(()=>verifyInstalled(app,dest),/Installed folder differs/);
+  fs.writeFileSync(path.join(app,'{app}.txt'),'');
+  assert.throws(()=>installerFiles(app,file),/安装文件名/);
 });

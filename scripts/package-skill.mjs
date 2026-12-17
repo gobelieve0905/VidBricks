@@ -23,7 +23,12 @@ try {
   for(const [name,file] of Object.entries(guides)){
     if(name!=='skill') fs.copyFileSync(path.join(root,file),path.join(skill,'references',name+'.md'));
   }
-  execFileSync(process.execPath,[path.join(root,'bin.mjs'),'init',path.join(skill,'assets','project')],{cwd:root});
+  const options=process.argv.slice(2);
+  if(options.length) {
+    if(options.length!==2||options[0]!=='--package')throw Error('Usage: node scripts/package-skill.mjs [--package file.tgz]');
+    options[1]=path.resolve(options[1]);
+  }
+  execFileSync(process.execPath,[path.join(root,'bin.mjs'),'init',path.join(skill,'assets','project'),...options],{cwd:root});
   const zip=path.join(out,`${basename}.zip`);
   // Build a fresh archive so deleted files cannot survive an earlier package.
   const archive=path.join(temp,basename+'.zip');

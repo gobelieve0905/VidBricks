@@ -71,7 +71,9 @@ VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼
 | [SHA-256 校验和](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | 所有下载包 | 下载后按文件名核对 SHA-256。 |
 | [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.2.tgz) | Node.js 22.19+ | 下载后用 npm 安装。 |
 
-安装后应用首页有“自动更新”开关，默认关闭。开启后会定期检查 GitHub 最新正式版本、验证下载包 SHA-256，并在没有运行中的工程时自动安装。手动下载新版后，Windows 安装程序使用原安装位置覆盖升级；macOS 在 Applications 文件夹拖入新版 App 并选择“替换”。两端都会保留用户设置和工程目录。
+应用首页的「自动更新」默认关闭。启用后会定期检查 GitHub 正式版本，核对下载包 SHA-256，在没有运行中的工程时安装。手动更新时，macOS 在 Applications 中替换 App，Windows 退出工程库后运行新版安装包。两端都保留设置和工程目录。
+
+Windows 从含旧引擎的安装版升级时，会把旧应用文件移到安装目录旁的 `.legacy-日期-时间` 备份目录。文件被其他程序占用时会尝试还原并停止升级。请使用独立安装目录，便携版每次解压到新文件夹。需要使用命令行时，在工程目录运行应用目录内的 `studio-agent.cmd check --layers` 即可使用随包的 Node.js。
 
 ## 快速开始
 
@@ -223,9 +225,12 @@ npm test
 npm pack
 ```
 
-macOS 桌面包在 macOS 上通过 `macos/package-release.sh` 生成 DMG 和便携 ZIP；图标源文件为 [`assets/remotion-studio-agent-icon.svg`](assets/remotion-studio-agent-icon.svg)。Windows x64 包由 `windows/build.ps1` 构建。推送 `v*` tag 后，GitHub Actions 并行构建 macOS/Windows 安装包，并在两者完成后生成 SHA-256 清单。
+桌面构建使用 Node.js 24.22.1，两个系统共用[图标源文件](assets/remotion-studio-agent-icon.svg)。构建前可将 `VIDBRICKS_OUTPUT` 指向空目录，默认输出到 `releases`。
 
-Windows CI 会检查工程库布局、工程操作、浏览器输入、安装包和快捷方式。不同屏幕缩放下的显示效果与系统拖放仍需在对应设备上验证。macOS 包为本机签名，尚未公证。当前公开仓库没有声明 OSI 开源许可证；公开可见不代表获得再分发授权。
+- 在 Apple 芯片 Mac 上运行 `macos/package-release.sh` 生成 DMG 和便携 ZIP。
+- 在 Windows x64 上使用系统 `tar.exe`、.NET Framework 4.8 编译器与 [Inno Setup 6.7.4](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_4)。将 `VIDBRICKS_ISCC` 设为该版本的 `ISCC.exe` 完整路径，或将其目录加入 PATH，再在 PowerShell 中运行 `.\windows\build.ps1`。脚本核对编译器、Node.js 发行包、依赖和声明后生成安装程序、便携 ZIP 和 CLI 包。
+
+发布工作流按版本标签构建两端并生成 SHA-256 清单。Windows 检查覆盖工程库、迁移副本、浏览器输入、安装与便携文件逐项比对、插件和快捷方式。系统拖放和显示缩放的最终效果取决于设备。macOS 包为本机签名，尚未公证。Windows 安装包未使用 Authenticode 签名。当前公开仓库没有声明 OSI 开源许可证，公开可见不代表获得再分发授权。
 
 ## 贡献与支持
 

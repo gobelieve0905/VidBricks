@@ -21,6 +21,7 @@ const extra=[
   ['CC0-1.0.txt','spdx/license-list-data/main/text/CC0-1.0.txt','a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499'],
   ['ISC.txt','spdx/license-list-data/main/text/ISC.txt','521c6f0ed8e64736684f89843d16a4df6b4b7449acbcfc6ca6630a3037ca8c53']
 ];
+export const inno=['Inno-Setup-LICENSE.txt','jrsoftware/issrc/is-6_7_4/license.txt','2e5346868c2a18434489824e11d65c3031620f792fefc415d05f19cd441abf5c'];
 export const sha=data=>createHash('sha256').update(data).digest('hex');
 export function check(file,digest) {
   if(!fs.lstatSync(file).isFile()||sha(fs.readFileSync(file))!==digest)throw Error('SHA-256 校验失败 '+file);
@@ -61,7 +62,7 @@ export async function distribute(resources,platform) {
     fs.cpSync(path.join(base,win?'node_modules/npm':'lib/node_modules/npm'),path.join(resources,'npm'),
       {recursive:true,verbatimSymlinks:true,force:false,errorOnExist:true});
     const inputs=[{name,url,sha256:build.archive}];
-    for(const [name,id,sha256] of extra) {
+    for(const [name,id,sha256] of win?[...extra,inno]:extra) {
       const url='https://raw.githubusercontent.com/'+id;
       const copy=await get(name,url,sha256);
       fs.copyFileSync(copy,path.join(licenses,name));

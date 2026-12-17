@@ -13,7 +13,7 @@ jobs:
       matrix:
         os: [macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       VIDBRICKS_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
     steps:
@@ -36,6 +36,8 @@ jobs:
           npm --prefix scripts/render ci --ignore-scripts --no-audit --no-fund
           npm --prefix runtime test
           npm --prefix scripts/render test
+          node runtime/test/verify-fit.mjs
+          node runtime/test/verify-recovery.mjs "$RUNNER_TEMP"
           node scripts/template-lock.mjs --check
           node scripts/catalog.mjs --check
       - name: 构建 macOS 安装包并验收解压版
@@ -48,7 +50,7 @@ jobs:
           codesign --verify --deep --strict "$target/Remotion Studio Agent.app"
           codesign -dv "$target/Remotion Studio Agent.app" 2>&1 | grep -q 'Signature=adhoc'
           VIDBRICKS_REPORT="$RUNNER_TEMP/desktop" node macos/smoke.mjs "$target/Remotion Studio Agent.app"
-          node scripts/package-skill.mjs
+          node scripts/package-skill.mjs --package releases/remotion-studio-agent-*.tgz
           npm run package:codex
           unzip -t releases/remotion-studio-agent-codex.zip
           unzip -tq releases/*skill*.zip
@@ -111,6 +113,10 @@ jobs:
             npm.cmd --prefix $scope test
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+          node runtime/test/verify-fit.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node runtime/test/verify-recovery.mjs $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/template-lock.mjs --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/catalog.mjs --check
@@ -125,6 +131,22 @@ jobs:
           [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $target)
           $env:VIDBRICKS_REPORT = Join-Path $env:RUNNER_TEMP 'desktop'
           node macos/smoke.mjs $target
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: 校验 Windows 内置程序、独立 CLI 与插件归档
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Join-Path $env:RUNNER_TEMP '解压 测试'
+          $env:VIDBRICKS_OUTPUT = Join-Path $env:RUNNER_TEMP 'Windows-audit'
+          New-Item -ItemType Directory -Path $env:VIDBRICKS_OUTPUT | Out-Null
+          $cli = (Get-Item releases/remotion-studio-agent-*.tgz).FullName
+          Copy-Item -LiteralPath $cli -Destination $env:VIDBRICKS_OUTPUT
+          node scripts/package-skill.mjs --package $cli
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/package-codex.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$app\runtime\node.exe" scripts/desktop/audit.mjs $app $env:VIDBRICKS_OUTPUT "$env:RUNNER_TEMP\windows-contents.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Windows 浏览器输入、焦点和草稿保留
         if: runner.os == 'Windows'
         shell: pwsh
@@ -159,6 +181,9 @@ jobs:
           $proc = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Windows installer failed: $($proc.ExitCode)" }
           if (!(Test-Path "$installed\Studio.exe") -or !(Test-Path "$installed\runtime\node.exe")) { throw 'Installed app files are missing' }
+          $portable = Join-Path $env:RUNNER_TEMP '解压 测试'
+          node scripts/desktop/installed-windows.mjs $portable $installed
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $inspect = & "$installed\runtime\node.exe" "$installed\workspace.mjs" inspect "$installed\standard"
           if ($LASTEXITCODE -ne 0 -or !$inspect -or ($inspect | ConvertFrom-Json).install) { throw 'Installed standard project is incomplete' }
           $shell = New-Object -ComObject WScript.Shell
@@ -171,7 +196,6 @@ jobs:
             if ($folder -eq 'Programs') { $startMenuLink = $link }
           }
           $firstRun = Join-Path $env:RUNNER_TEMP 'first-launch-user'
-          $portable = Join-Path $env:RUNNER_TEMP '解压 测试'
           $launches = @(
             @{ Entry = "$installed\Studio.exe"; Expected = "$installed\Studio.exe" },
             @{ Entry = (Join-Path $portable 'Studio.exe'); Expected = (Join-Path $portable 'Studio.exe') },
