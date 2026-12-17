@@ -18,7 +18,7 @@ test('parallel Windows bootstrap preserves independent project files, shims and 
   fs.writeFileSync(path.join(source,'.bin','studio.cmd'),'run');
   fs.mkdirSync(path.join(source,'empty'));
   for(let i=0;i<40;i++){
-    const dir=path.join(source,'@remotion','pkg'+i);
+    const dir=path.join(source,'@sample','pkg'+i);
     fs.mkdirSync(dir,{recursive:true});
     fs.writeFileSync(path.join(dir,'package.json'),String(i));
   }
@@ -27,7 +27,7 @@ test('parallel Windows bootstrap preserves independent project files, shims and 
   assert.equal(progress.at(-1),100);
   assert.deepEqual(progress,[...progress].sort((a,b)=>a-b));
   assert.ok(fs.statSync(path.join(target,'empty')).isDirectory());
-  for(let i=0;i<40;i++) assert.equal(fs.readFileSync(path.join(target,'@remotion','pkg'+i,'package.json'),'utf8'),String(i));
+  for(let i=0;i<40;i++) assert.equal(fs.readFileSync(path.join(target,'@sample','pkg'+i,'package.json'),'utf8'),String(i));
   fs.writeFileSync(path.join(target,'.bin','studio.cmd'),'edited');
   assert.equal(fs.readFileSync(path.join(source,'.bin','studio.cmd'),'utf8'),'run');
   await assert.rejects(copyWindowsRuntime(source,target,()=>{},new AbortController().signal),{code:'EEXIST'});
@@ -44,20 +44,24 @@ test('cancel during dependency copying drains writers before staging cleanup',as
   assert.ok(!fs.existsSync(path.join(root,'node_modules')));
 });
 
-test('desktop entry selection accepts only local scripts and rechecks dependencies',t=>{
+test('desktop inspection ignores npm scripts, accepts current projects and only offers a copy for legacy projects',t=>{
   const root=fixture(t);
-  const deps={remotion:'4','@remotion/cli':'4',react:'19','react-dom':'19'};
-  fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({dependencies:deps}));
-  fs.writeFileSync(path.join(root,'入口 文件.tsx'),'');
-  assert.equal(inspect(root).pick,true);
-  assert.equal(inspect(root,'../entry.tsx').pick,true);
-  assert.equal(inspect(root,'入口 文件.tsx').install,true);
-  for(const dep of Object.keys(deps)){
-    const dir=path.join(root,'node_modules',dep);
-    fs.mkdirSync(dir,{recursive:true});
-    fs.writeFileSync(path.join(dir,'package.json'),'{}');
-  }
-  assert.equal(inspect(root,'入口 文件.tsx').install,false);
+  fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{studio:'exit 1'}}));
+  assert.throws(()=>inspect(root),/清单/);
+  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+  const current=inspect(root);
+  assert.equal(current.composition,'LayeredScene');
+  assert.equal(current.migrate,false);assert.equal(current.install,false);
+  assert(!fs.existsSync(path.join(root,'node_modules')));
+  const old=path.join(root,'旧版');
+  fs.cpSync(new URL('../runtime/test/fixtures/legacy/',import.meta.url),old,{recursive:true});
+  assert.equal(inspect(old).migrate,true);
+  fs.appendFileSync(path.join(old,'src/index.jsx'),'// custom');
+  assert.throws(()=>inspect(old),/入口/);
+  const spec=JSON.parse(fs.readFileSync(path.join(root,'remotion-agent-project.json'),'utf8'));
+  spec.art='../entry.tsx';
+  fs.writeFileSync(path.join(root,'remotion-agent-project.json'),JSON.stringify(spec));
+  assert.throws(()=>inspect(root),/清单/);
 });
 
 test('Studio startup needs no AI or MCP modules before inspecting the project',t=>{

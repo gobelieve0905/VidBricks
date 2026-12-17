@@ -4,17 +4,24 @@ import {createInterface} from 'node:readline';
 import {once} from 'node:events';
 import fs from 'node:fs';
 import net from 'node:net';
+import {createHash} from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 const win=process.platform==='win32';
 const r=path.resolve(process.argv[2],win?'.':'Contents/Resources');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-library-'));
+const out=process.env.VIDBRICKS_REPORT?path.resolve(process.env.VIDBRICKS_REPORT):path.join(temp,'reports');
+const audit=path.join(out,'loads');
+fs.mkdirSync(audit,{recursive:true});
+const stats={platform:process.platform,arch:process.arch,sessions:[],version:process.version};
 const root=path.join(temp,'测试 工程');
 const server=net.createServer().listen(0,'127.0.0.1');
 await once(server,'listening');
 const env={HOME:temp,USERPROFILE:temp,TEMP:temp,TMP:temp,TMPDIR:temp,
   PATH:win?path.join(process.env.SystemRoot,'System32'):'/usr/bin:/bin',
+  VIDBRICKS_TOOL_CACHE:path.join(temp,'离线 渲染'),PLAYWRIGHT_BROWSERS_PATH:path.join(temp,'no-browsers'),
+  NODE_OPTIONS:'--import='+new URL('../scripts/desktop/offline.mjs',import.meta.url).href,VIDBRICKS_AUDIT:audit,
   REMOTION_AGENT_SYSTEM_PI:'off',npm_config_cache:path.join(temp,'empty-cache'),
   REMOTION_AGENT_HOME:path.join(temp,'state'),REMOTION_AGENT_PORT:String(server.address().port),npm_config_offline:'true'};
 if(win){
@@ -27,10 +34,12 @@ await new Promise(done=>server.close(done));
 const node=path.join(r,win?'runtime/node.exe':'runtime/node');
 const agent=path.join(r,'agent/bin.mjs');
 const inspect=folder=>JSON.parse(execFileSync(node,['workspace.mjs','inspect',folder],{cwd:r,env,encoding:'utf8',timeout:15000}));
-async function open(mode){
+const original=path.join(temp,'历史 原件'),copy=path.join(temp,'迁移 副本');
+async function open(mode,folder=root,source=''){
   const start=performance.now();
   let prepared=false;
-  const child=spawn(node,['workspace.mjs',mode,root],{cwd:r,env,stdio:['pipe','pipe','inherit']});
+  const language=mode==='open'?'en':'zh';
+  const child=spawn(node,['workspace.mjs',mode,folder,source],{cwd:r,env:{...env,VIDBRICKS_LANGUAGE:language},stdio:['pipe','pipe','inherit']});
   const closed=once(child,'exit');
   const timer=setTimeout(()=>child.kill(),150000);
   let ready=false;
@@ -46,13 +55,17 @@ async function open(mode){
         console.log(mode,Math.round(performance.now()-start)+'ms',msg.progress,msg.percent??'');
       }
       if(!msg.ready)continue;
-      if(win)assert.equal(prepared,mode==='new','Windows should prepare the bundled runtime only once');
+      if(win)assert.equal(prepared,mode!=='open','Windows should prepare the bundled CLI only for new copies');
       console.log(mode,'ready',Math.round(performance.now()-start)+'ms');
       const u=new URL(msg.ready);
-      assert.equal(u.pathname,'/LayeredScene');
-      const response=await fetch(u.origin+u.pathname,{signal:AbortSignal.timeout(45000)});
+      assert.equal(u.hostname,'127.0.0.1');
+      assert.equal(u.searchParams.get('composition'),'LayeredScene');
+      const response=await fetch(u,{signal:AbortSignal.timeout(45000)});
       assert.equal(response.status,200);
-      await response.text();
+      assert.match(await response.text(),/id="workspace"/);
+      const job=await (await fetch(u.origin+'/job')).json();
+      assert.equal(job.language,language);assert.equal(job.manifest.runtimeVersion,1);
+      const launch={mode,folder:path.basename(folder),language,ms:Math.round(performance.now()-start),layers:job.manifest.compositions[0].objects.length};
       const token=new URLSearchParams(u.hash.slice(1)).get('remotion-agent');
       async function post(route,body={}){
         const res=await fetch('http://127.0.0.1:'+env.REMOTION_AGENT_PORT+'/refine/'+route,{
@@ -68,7 +81,22 @@ async function open(mode){
       if(mode==='new'){
         values.positions['scene:title']=[37,9];
         assert.notEqual((await post('save',{revision,values})).revision,revision);
-      }else assert.deepEqual(values.positions['scene:title'],[37,9]);
+      }else if(folder===root) assert.deepEqual(values.positions['scene:title'],[37,9]);
+      if(mode==='open'&&folder===root) {
+        const {version,scene}=job;
+        const event=async body=>{
+          const reply=await fetch(u.origin+'/export',{method:'POST',headers:{origin:u.origin,'content-type':'application/json'},
+            body:JSON.stringify({version,revision:job.revision,id:scene.id,...body}),signal:AbortSignal.timeout(180000)});
+          const lines=await reply.text();
+          assert(reply.ok,lines);
+          const messages=lines.trim().split('\n').map(s=>JSON.parse(s));
+          assert.equal(messages.at(-1).stage,'done',lines.slice(-500));
+          return messages.at(-1).destination;
+        };
+        fs.copyFileSync(await event({frame:26}),path.join(out,'desktop.png'));
+        fs.copyFileSync(await event({}),path.join(out,'desktop.mp4'));
+      }
+      stats.sessions.push(launch);
       ready=true;
       break;
     }
@@ -79,6 +107,17 @@ async function open(mode){
   console.log(mode,'Studio + edit persistence OK');
 }
 try{
+  const setup=(archive=[])=>JSON.parse(execFileSync(node,[agent,'prepare',...archive],{cwd:r,env,encoding:'utf8',timeout:300000}));
+  const zip=process.argv[3]||process.env.VIDBRICKS_RENDER_ZIP;
+  if(!zip)delete env.NODE_OPTIONS;
+  const prepared=execFileSync(node,['workspace.mjs','renderer',zip?path.resolve(zip):''],{cwd:r,env,encoding:'utf8',timeout:300000})
+    .trim().split('\n').map(line=>JSON.parse(line));
+  const first=prepared.at(-1);
+  assert.equal(prepared.at(-2).percent,100);
+  env.NODE_OPTIONS='--import='+new URL('../scripts/desktop/offline.mjs',import.meta.url).href;
+  assert.equal(first.cached,false);
+  assert.equal(setup().cached,true);
+  stats.renderer={version:first.version,source:first.url,checksum:first.sha256,cached:true};
   await open('new');
   assert.equal(inspect(root).install,false);
   if(win){
@@ -89,19 +128,38 @@ try{
     console.log('Portable launcher OK');
   }
   await open('open');
-  const other=path.join(temp,'ordinary');
-  fs.mkdirSync(other);fs.mkdirSync(path.join(other,'src'));fs.writeFileSync(path.join(other,'src/index.tsx'),'');
-  fs.writeFileSync(path.join(other,'package.json'),JSON.stringify({dependencies:{remotion:'4','@remotion/cli':'4',react:'19','react-dom':'19'}}));
-  assert.equal(inspect(other).entry,'./src/index.tsx');assert.equal(inspect(other).install,true);
-  fs.writeFileSync(path.join(other,'remotion-agent-project.json'),JSON.stringify({entry:'../测试 工程/src/index.jsx'}));
-  assert.equal(inspect(other).pick,true);
-  const browserArgs=process.argv[3]?['--browser-executable='+process.argv[3]]:[];
-  const cli=(...args)=>execFileSync(node,[agent,...args],{env,cwd:root,stdio:'inherit',timeout:300000});
-  cli('check','--layers');
-  cli('preview','preview.png','--frame=3',...browserArgs);
-  cli('render','sample.mp4','--frames=0-5','--concurrency=1',...browserArgs);
-  assert.equal(fs.readFileSync(path.join(root,'preview.png')).toString('hex',0,8),'89504e470d0a1a0a');
-  assert.equal(fs.readFileSync(path.join(root,'sample.mp4')).toString('ascii',4,8),'ftyp');
+  const other=path.join(temp,'无工程清单');
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other,'package.json'),JSON.stringify({scripts:{preinstall:'exit 1'}}));
+  assert.throws(()=>inspect(other));
+  fs.cpSync(new URL('../runtime/test/fixtures/legacy/',import.meta.url),original,{recursive:true});
+  const fingerprint=folder=>fs.globSync('**/*',{cwd:folder}).sort().filter(f=>fs.statSync(path.join(folder,f)).isFile())
+    .map(f=>[f,createHash('sha256').update(fs.readFileSync(path.join(folder,f))).digest('hex')]);
+  const before=fingerprint(original);
+  assert.equal(inspect(original).migrate,true);
+  await open('migrate',copy,original);
+  assert.deepEqual(fingerprint(original),before);
+  assert.equal(inspect(copy).migrate,false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(copy,'migration-report.json'))).originalUnchanged,true);
+  await open('open',copy);
+  stats.originalFiles=before.length;
+  const cli=(folder,...args)=>execFileSync(node,[agent,...args],{env,cwd:folder,stdio:'inherit',timeout:300000});
+  cli(root,'check','--layers');
+  cli(root,'preview','preview.png','--composition','LayeredScene','--frame=26');
+  cli(root,'render','sample.mp4','--composition','LayeredScene');
+  for(const [name,desk] of [['preview.png','desktop.png'],['sample.mp4','desktop.mp4']]){
+    const file=path.join(root,name),data=fs.readFileSync(file);
+    if(name.endsWith('.png')) {
+      assert.equal(data.toString('hex',0,8),'89504e470d0a1a0a');
+      assert(data.equals(fs.readFileSync(path.join(out,desk))));
+    } else assert.equal(data.toString('ascii',4,8),'ftyp');
+    fs.copyFileSync(file,path.join(out,name));
+  }
+  cli(copy,'preview','reopened.png','--frame=18');
+  fs.copyFileSync(path.join(copy,'reopened.png'),path.join(out,'migrated.png'));
+  const local=path.join(root,'node_modules','remotion-studio-agent','bin.mjs');
+  execFileSync(node,[local,'check','--layers'],{env,cwd:root,timeout:60000});
+  stats.localCLI=true;
   for(const file of ['.pi','.agents','.claude','.codex','state/plugins','state/client-plugins','测试 工程/node_modules/@earendil-works/pi-coding-agent'])assert.ok(!fs.existsSync(path.join(temp,file)),file);
   console.log('PASS independent editing, PNG and MP4 without AI');
   const client = action => JSON.parse(execFileSync(node,['workspace.mjs','clients',action],{cwd:r,env,encoding:'utf8'}));
@@ -111,7 +169,18 @@ try{
   const files = execFileSync(win?'tar.exe':'/usr/bin/unzip',win?['-tf',path.basename(directory)]:['-Z1',directory],{cwd:path.dirname(directory),encoding:'utf8'}).trim().split(/\r?\n/);
   for(const name of ['.agents/plugins/marketplace.json','.codex-plugin/plugin.json','.mcp.json','start.mjs','skills/studio-editor/SKILL.md'])assert.ok(files.includes(name),name);
   for(const file of ['.agents','.codex'])assert.ok(!fs.existsSync(path.join(temp,file)),file);
-  console.log('PASS Codex plugin ZIP and manual setup without client changes');
+  assert.ok(fs.statSync(client('claude').directory).size>0);
+  const status=JSON.parse(execFileSync(node,['workspace.mjs','plugin','status'],{cwd:r,env,encoding:'utf8'}));
+  assert.equal(status.installed,false);assert(!status.version);
+  const records=fs.readdirSync(audit).flatMap(f=>fs.readFileSync(path.join(audit,f),'utf8').trim().split('\n').map(line=>JSON.parse(line)));
+  const sources=[...new Set(records.map(e=>e.source).filter(Boolean))];
+  assert(sources.some(s=>s.endsWith('editor.mjs')));
+  assert(!sources.some(s=>/[/\\]node_modules[/\\](?:remotion|@remotion)[/\\]/.test(s)));
+  assert(!records.some(e=>e.blocked));
+  stats.plugins=['Codex ZIP','Claude MCPB','MCP','Pi status'];
+  stats.loaded=sources.length;stats.legacy=0;stats.externalConnections=0;
+  fs.writeFileSync(path.join(out,'desktop.json'),JSON.stringify(stats,null,2));
+  console.log('PASS Codex ZIP, Claude MCPB and manual setup without client changes',stats);
 }finally{
   try{execFileSync(node,[agent,'stop'],{cwd:r,env,stdio:'ignore',timeout:10000});}
   finally{

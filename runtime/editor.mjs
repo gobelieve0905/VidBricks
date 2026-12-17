@@ -161,7 +161,8 @@ export async function startEditor({directory=root,port=0,executable,language,end
     }
     if (req.method!=='GET') return res.writeHead(405).end();
     const state=await refresh();
-    switch (req.url) {
+    // Composition and layout options live in the editor URL, not in asset paths.
+    switch (req.url.startsWith('/?')?'/':req.url) {
       case '/': return respond(req,res,['text/html',html]);
       case '/icon.svg': return respond(req,res,['image/svg+xml',state.icon]);
       case '/editor.js': return respond(req,res,['text/javascript',state.script]);

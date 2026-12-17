@@ -8,7 +8,7 @@ const plugin = path.join(stateDir,'plugins','pi');
 const disabled = plugin+'.disabled';
 const pkg = '@earendil-works/pi-coding-agent';
 const cli = dir => path.join(dir,'node_modules',pkg,'dist/bundle/cli.js');
-const exists = p => fs.statSync(p,{throwIfNoEntry:false})?.isFile();
+const exists = p => fs.statSync(p,{throwIfNoEntry:false})?.isFile()===true;
 const windows = process.platform==='win32';
 export function discoverPi(explicit=process.env.REMOTION_AGENT_PI) {
   const paths = (process.env.PATH||'').split(path.delimiter).filter(d=>path.isAbsolute(d)&&!d.includes('node_modules'));

@@ -26,9 +26,8 @@ private struct Message: Decodable {
     var version: String?
     var installed: Bool?
     var disabled: Bool?
-    var pick: Bool?
-    var install: Bool?
-    var editable: Bool?
+    var migrate: Bool?
+    var layers: Int?
 }
 
 // A dedicated pipe carries the binding URL to Launch Services, never to a log or preferences.
@@ -242,23 +241,35 @@ private final class Library: ObservableObject {
     @Published var failed = false
     private var sessions = [String:Worker]()
     private var current: Worker?
-    private var entries = UserDefaults.standard.dictionary(forKey:"entries") as? [String:String] ?? [:]
     private init() {
         let demo = documents.appendingPathComponent("studio-demo")
         let seed = fm.fileExists(atPath:demo.appendingPathComponent("remotion-agent-project.json").path) ? [demo.path] : []
         recent = UserDefaults.standard.stringArray(forKey:"recent") ?? seed
     }
     func forget(_ path:String) {
-        recent.removeAll{$0 == path}; entries[path] = nil; persist()
+        recent.removeAll{$0 == path}; persist()
     }
     private func persist() {
         UserDefaults.standard.set(recent,forKey:"recent")
-        UserDefaults.standard.set(entries,forKey:"entries")
     }
     @Published var plugin = Message()
     @Published var managing = false
     private var manager: Worker?
     @Published var clientStatus=""
+    @Published var rendererMessage=""
+    @Published var rendererProgress:Int?
+    func prepareRenderer(){
+        guard !managing else{return}
+        managing=true
+        rendererMessage=ui("正在连接下载源…","Connecting…")
+        let w=Worker();manager=w
+        do {try w.start(["renderer"]) { [weak self] msg in
+            guard let self else{return}
+            guard let msg else{self.managing=false;self.manager=nil;self.rendererProgress=nil;return}
+            self.rendererProgress=msg.percent
+            self.rendererMessage=msg.error ?? msg.progress ?? msg.message ?? ui("准备失败","Setup failed")
+        }} catch {managing=false;manager=nil;rendererMessage=ui("渲染工具不可用","Renderer unavailable")}
+    }
     func clients(_ action:String){
         guard !managing else{return}
         managing=true;clientStatus=ui("正在准备客户端插件…", "Preparing client plugin…")
@@ -295,13 +306,13 @@ private final class Library: ObservableObject {
         guard busy == nil else {return}
         let p = NSOpenPanel(); p.canChooseFiles = false; p.canChooseDirectories = true
         p.allowsMultipleSelection = false; p.prompt = ui("选择工程", "Select project"); p.directoryURL = documents
-        p.message = ui("选择包含 package.json 的文件夹，无需复制或迁移工程。", "Select the folder containing package.json. Files stay in place.")
+        p.message = ui("选择含工程清单的文件夹。旧版工程将先检查，再另存副本。", "Select a folder with a project manifest. Legacy projects are checked and converted to a copy.")
         if p.runModal() == .OK, let u = p.url { inspect(u) }
     }
     func create() {
         guard busy == nil else {return}
         let p = NSSavePanel(); p.prompt = ui("新建", "New"); p.nameFieldStringValue = ui("我的视频工程", "My video"); p.directoryURL = documents
-        p.message = ui("选择保存位置。将从分层样板创建新文件夹并准备依赖，不会生成视频。", "Choose where to create a layered project and install dependencies. This step does not render a video.")
+        p.message = ui("选择新文件夹。将创建可编辑的分层样板，也可以从提示词开始制作。", "Choose a new folder for an editable starter project. You can also begin with a prompt.")
         if p.runModal() == .OK, let u = p.url {
             guard !fm.fileExists(atPath:u.path) else { issue(ui("该名称已存在，请换个名称。原文件未改动。", "Name already in use. Choose another name. Existing files are unchanged.")); return }
             launch(u.path,mode:"new",entry:"")
@@ -312,34 +323,38 @@ private final class Library: ObservableObject {
         if NSWorkspace.shared.open(u) {status = ui("Studio 已在默认浏览器打开。可随时从这里切换工程。", "Studio opened in your browser. Switch projects here."); failed = false}
         else {issue(ui("无法打开系统浏览器。请设置默认浏览器后重试。", "Cannot open the browser. Set a default browser and try again."))}
     }
-    func inspect(_ folder:URL, entry:String? = nil){
+    func inspect(_ folder:URL){
         guard busy == nil else {return}
         let path = folder.standardizedFileURL.resolvingSymlinksInPath().path
         if let worker = sessions[path], worker.process.isRunning, let u = worker.studio {show(u);return}
         failed = false; status = ui("正在检查工程…", "Checking project…"); busy = path
-        let selected = entry ?? entries[path] ?? ""
         let w = Worker(); current = w
         do {
-            try w.start(["inspect",path,selected]) { [weak self,weak w] msg in
+            try w.start(["inspect",path]) { [weak self,weak w] msg in
                 guard let self, let w, self.current === w else {return}
                 self.current = nil; self.busy = nil
                 guard let msg else {self.issue(ui("工程检查未完成，请确认文件夹可访问。", "Cannot inspect the project. Check folder permissions."));return}
                 if let err = msg.error {self.issue(err);return}
-                if msg.pick == true {
-                    let p = NSOpenPanel();p.directoryURL = URL(fileURLWithPath:path);p.prompt = ui("选择入口", "Choose entry point")
-                    p.message = ui("未识别入口。请选择工程内调用 registerRoot 的文件，例如 src/index.tsx。", "Choose the project file that calls registerRoot, such as src/index.tsx.")
-                    self.status = ui("请选择工程入口。", "Select the project entry point.")
-                    guard p.runModal() == .OK, let url = p.url else {return}
-                    let chosen = url.resolvingSymlinksInPath().path
-                    guard chosen.hasPrefix(path+"/"), ["tsx","jsx","ts","js","mjs","mts","cjs","cts"].contains(url.pathExtension) else {self.issue(ui("请选择工程文件夹中的 JavaScript 或 TypeScript 入口文件。", "Select a JavaScript or TypeScript entry inside the project folder."));return}
-                    self.inspect(folder,entry:String(chosen.dropFirst(path.count+1)));return
+                let migrate = msg.migrate == true
+                let a = NSAlert()
+                a.messageText = migrate ? ui("将旧工程转换为可编辑副本？", "Convert this legacy project to a copy?") : ui("打开“\(folder.lastPathComponent)”？", "Open “\(folder.lastPathComponent)”?")
+                let detail = migrate ? ui("原件保留在原位置，副本包含素材和转换报告。", "The original stays in place. The copy includes assets and a conversion report.") : ui("画面组件将在浏览器中运行。请只打开来源可信的工程。", "Drawing components run in your browser. Open only trusted projects.")
+                a.informativeText = path+"\n\n"+String(msg.layers ?? 0)+ui(" 个图层。"," layers. ")+detail
+                a.addButton(withTitle:migrate ? ui("另存副本…", "Save a copy…") : ui("信任并打开", "Trust and open"))
+                a.addButton(withTitle:ui("取消", "Cancel"))
+                self.status = ui("已取消，未打开工程。", "Cancelled. Project was not opened.")
+                guard a.runModal() == .alertFirstButtonReturn else {return}
+                if migrate {
+                    let panel = NSSavePanel()
+                    panel.directoryURL = folder.deletingLastPathComponent()
+                    panel.prompt = ui("转换并打开", "Convert and open")
+                    panel.nameFieldStringValue = folder.lastPathComponent+" - VidBricks"
+                    panel.message = ui("请在原工程外选择一个新目录。", "Choose a new folder outside the original.")
+                    guard panel.runModal() == .OK, let target=panel.url else {return}
+                    self.launch(target.path,mode:"migrate",entry:path)
+                } else {
+                    self.launch(path,mode:"open",entry:"")
                 }
-                let install = msg.install == true
-                let a = NSAlert();a.messageText = ui("打开“\(folder.lastPathComponent)”？", "Open “\(folder.lastPathComponent)”?")
-                a.informativeText = path+"\n\n"+(install ? ui("需要下载并安装工程依赖，可能更新依赖锁文件。\n", "Installing dependencies may update the lockfile.\n") : "")+(msg.editable == true ? "" : ui("此工程未声明精修对象，部分精修功能不可用。\n", "This project has limited editing support.\n"))+ui("Studio 会运行工程代码，请只打开来源可信的工程。", "Studio executes project code. Only open trusted projects.")
-                a.addButton(withTitle:install ? ui("安装依赖并打开", "Install and open") : ui("信任并打开", "Trust and open"));a.addButton(withTitle:ui("取消", "Cancel"))
-                guard a.runModal() == .alertFirstButtonReturn else {self.status = ui("已取消，未打开工程。", "Cancelled. Project was not opened.");return}
-                self.launch(path,mode:install ? "install":"open",entry:selected)
             }
         } catch {issue(ui("无法启动内置运行环境，请重新安装应用。", "Cannot start bundled runtime. Reinstall the app."))}
     }
@@ -356,10 +371,10 @@ private final class Library: ObservableObject {
                     return
                 }
                 if let progress = msg?.progress, self.current === w {self.status = progress; self.percent = msg?.percent}
-                guard let ready = msg?.ready, let u = URL(string:ready), u.scheme=="http",u.host=="localhost",u.port != nil,u.fragment?.hasPrefix("remotion-agent=") == true else {return}
+                guard let ready = msg?.ready, let u = URL(string:ready), u.scheme=="http",u.host=="127.0.0.1",u.port != nil,u.fragment?.hasPrefix("remotion-agent=") == true else {return}
                 w.studio = u; self.sessions[path] = w; self.running.insert(path); self.busy = nil; self.current = nil
                 self.recent.removeAll{$0 == path}; self.recent.insert(path,at:0)
-                self.entries[path] = entry.isEmpty ? nil : entry; self.persist(); self.show(u)
+                self.persist(); self.show(u)
             }
         } catch {issue(ui("无法启动内置运行环境，请重新安装应用。", "Cannot start bundled runtime. Reinstall the app."))}
     }
@@ -436,7 +451,7 @@ private struct Home: View {
             Divider()
             HStack{Text(ui("最近使用", "Recent projects")).font(.headline);Spacer();Text(ui("工程保存在原位置", "Files stay in place")).foregroundStyle(.secondary).font(.caption)}.padding(.horizontal,24).padding(.vertical,16)
             if library.recent.isEmpty {
-                VStack(spacing:14){Image(systemName:"folder.badge.plus").font(.largeTitle).foregroundStyle(accent);Text(ui("打开第一个 Remotion 工程", "Open your first Remotion project")).font(.headline);Text(ui("选择包含 package.json 的工程文件夹，或新建一个分层样板。", "Choose a folder containing package.json or create a layered project.")).foregroundStyle(.secondary)}.frame(maxWidth:.infinity,maxHeight:.infinity)
+                VStack(spacing:14){Image(systemName:"folder.badge.plus").font(.largeTitle).foregroundStyle(accent);Text(ui("打开第一个视频工程", "Open your first video project")).font(.headline);Text(ui("选择含工程清单的文件夹，或新建一个分层样板。", "Choose a folder with a project manifest or create a layered project.")).foregroundStyle(.secondary)}.frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing:8){
@@ -483,13 +498,19 @@ private struct Home: View {
             };return true
         }
         .sheet(isPresented:$plugins){
-            VStack(alignment:.leading,spacing:16){
+            VStack(alignment:.leading,spacing:12){
                 HStack{
                     Text(ui("插件与外部工具", "Plugins and tools")).font(.title2)
                     Spacer()
-                    if library.managing {TaskProgress(title:ui("正在处理插件…", "Working on plugin…"),percent:nil).font(.caption).frame(width:180)}
+                    if library.managing {TaskProgress(title:ui("正在处理…", "Working…"),percent:library.rendererProgress).font(.caption).frame(width:180)}
                     Button(ui("完成", "Done")){plugins=false}.disabled(library.managing)
                 }.interactiveDismissDisabled(library.managing)
+                HStack {
+                    Button(ui("准备离线渲染", "Prepare offline rendering")){library.prepareRenderer()}.disabled(library.managing)
+                    Text(library.rendererMessage.isEmpty ? ui("首次下载独立渲染工具约 106 MB，后续可离线使用。", "The first download is about 106 MB. Works offline afterwards.") : library.rendererMessage)
+                        .font(.callout).textSelection(.enabled)
+                }
+                Divider()
                 Text("Pi Agent · "+(library.plugin.source ?? ui("可选，尚未检测", "Optional, not checked"))+" "+(library.plugin.version ?? "")).font(.headline)
                 if let error=library.plugin.error {Text(error).foregroundColor(.orange)}
                 HStack{

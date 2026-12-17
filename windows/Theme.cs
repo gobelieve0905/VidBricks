@@ -103,8 +103,8 @@ internal static class Theme
             g.DrawLine(pen,w/2-5,y-23,w/2+5,y-23);
             g.DrawLine(pen,w/2,y-28,w/2,y-18);
         }
-        Text(g,Language.T("打开第一个 Remotion 工程", "Open your first Remotion project"),15,Ink,0,y,w,26,true,StringAlignment.Center);
-        Text(g,Language.T("选择包含 package.json 的工程文件夹，或新建一个分层样板。", "Choose a folder containing package.json or create a layered project."),13,Muted,0,y+30,w,24,false,StringAlignment.Center);
+        Text(g,Language.T("打开第一个视频工程", "Open your first video project"),15,Ink,0,y,w,26,true,StringAlignment.Center);
+        Text(g,Language.T("选择含工程清单的文件夹，或新建一个分层样板。", "Choose a folder with a project manifest or create a layered project."),13,Muted,0,y+30,w,24,false,StringAlignment.Center);
     }
 
     internal static void Card(Graphics g, int width, string name, string path, bool live)

@@ -6,10 +6,13 @@ import {fork,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
-import {withPage} from './render/browser.mjs';
+import {pathToFileURL} from 'node:url';
 
-const repo=path.resolve(import.meta.dirname,'..');
-const parent=process.argv[2]??path.join(repo,'qa');
+const here=path.resolve(import.meta.dirname,'..');
+const repo=path.resolve(process.env.VIDBRICKS_AGENT||here);
+const load=file=>import(pathToFileURL(path.join(repo,file)).href);
+const {withPage}=await load('scripts/render/browser.mjs');
+const parent=process.argv[2]??path.join(here,'qa');
 const out=fs.mkdtempSync(path.resolve(parent,'live-'));
 const env=process.env;
 env.REMOTION_AGENT_HOME=path.join(out,'test-state');
@@ -17,7 +20,7 @@ const temp=net.createServer().listen(0,'127.0.0.1');
 await once(temp,'listening');
 env.REMOTION_AGENT_PORT=String(temp.address().port);
 temp.close();
-const {studio}=await import('../src/app-plugin.mjs');
+const {studio}=await load('src/app-plugin.mjs');
 const cli=path.join(repo,'bin.mjs');
 const projects=[],windows=[],errors=[];
 async function launch(name) {

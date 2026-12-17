@@ -10,7 +10,7 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
 func recognizedText(_ image: CGImage) throws -> String {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
-    request.customWords = ["VidBricks", "Remotion"]
+    request.customWords = ["VidBricks"]
     request.recognitionLanguages = ["zh-Hans", "en-US"]
     try VNImageRequestHandler(cgImage: image).perform([request])
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
@@ -69,7 +69,7 @@ try FileManager.default.createDirectory(at: screenshotURL.deletingLastPathCompon
 try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: screenshotURL)
 let text = try recognizedText(image)
 let compact = text.filter { !$0.isWhitespace }
-let phrases = english ? ["VidBricks", "Recent projects", "Open your first Remotion project"] : ["VidBricks", "新建工程", "打开工程", "最近使用", "打开第一个 Remotion 工程"]
+let phrases = english ? ["VidBricks", "Recent projects", "Open your first video project"] : ["VidBricks", "新建工程", "打开工程", "最近使用", "打开第一个视频工程"]
 for phrase in phrases {
     try require(compact.contains(phrase.filter { !$0.isWhitespace }), "First-launch window is missing visible text: \(phrase)\n\(text)")
 }
