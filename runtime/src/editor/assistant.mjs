@@ -78,12 +78,15 @@ export function mountAssistant(ctx) {
     const left=el('div','aiForm'),right=el('div','aiResult');
     main.append(left,right);
     const selected=studio.selection();
-    const mode=dropdown([['refine',ui('精修草稿','Refine draft')],['generate',ui('从提示词生成','Generate from a brief')]],pending?.action);
+    const mode=dropdown([['refine',ui('精修草稿','Refine draft')],['rebuild',ui('重构画面','Rebuild')],['generate',ui('从提示词生成','Generate from a brief')],['restore',ui('恢复快照','Restore snapshot')]],pending?.action);
     mode.id='aiMode';
     const model=modelPicker(api,warn);
     const scope=dropdown([['selection',ui('选中图层','Selection')],['shot',ui('当前镜头','Current shot')],
       ['range',ui('时间区间','Frame range')],['all',ui('整个合成','Whole composition')]],selected.length?'selection':'all');
     const controls=el('div','scopeControls');
+    const keep=input(true,'checkbox'),keepRow=el('label','keepIdentity');
+    keep.id='keepIdentity';keepRow.append(keep,ui('保留商品、价格和品牌','Keep products, prices and brands'));
+    const snapshots=dropdown([]);snapshots.id='snapshots';
     const span=el('div','twoFields'),summary=el('small','scopeSummary');
     const duration=lengthOf(scene),from=input(read().frame,'number',0,duration-1),to=input(Math.min(read().frame+3*scene.fps,duration),'number',1,duration);
     span.append(field('from',ui('入点（帧）','In frame'),from),field('to',ui('出点（不含）','End, exclusive'),to));
@@ -115,19 +118,26 @@ export function mountAssistant(ctx) {
       if(creation.enabled())return creation.start();
       if(controller){controller.abort();return;}
       const base=read();
-      const params={action:mode.value,prompt:prompt.value,model:model.value,scope:inputScope(),
+      const params={action:mode.value,prompt:prompt.value,model:model.value,scope:inputScope(),preserve:keep.checked,snapshot:snapshots.value,
         id:scene.id,frame:base.frame,doc:base.current};
-      if(!params.prompt.trim())throw Error(ui('请填写创作要求','Enter a brief first'));
-      scopeFor(scene,base.draft,params.scope,base.frame);
-      pending=null;render();
-      controller=new AbortController();mode.disabled=true;
+      if(mode.value==='restore') {
+        if(!params.snapshot)throw Error(ui('请先选择快照','Select a snapshot'));
+      }else{
+        if(!params.prompt.trim())throw Error(ui('请填写创作要求','Enter a brief first'));
+        scopeFor(scene,base.draft,params.scope,base.frame);
+      }
+      pending=null;
+      if(mode.value==='restore'){accept.hidden=discard.hidden=true;right.replaceChildren();}
+      else render();
+      const active=[mode,model,prompt,snapshots,...controls.querySelectorAll('input,select')].filter(c=>!c.disabled);
+      for(const c of active)c.disabled=true;
+      controller=new AbortController();
       run.textContent=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading the draft and rendering a sample…'));
       try {
         const result=await api(params,controller.signal);
-        pending={result,generation:base.generation,version:base.version,revision:base.revision,choice:base.choice};
-        warn('');render();
+        warn('');ready(base,result);
       } catch(error) {warn(controller.signal.aborted?ui('已停止，草稿未改动','Stopped. Draft unchanged.'):error);}
-      finally {controller=undefined;mode.disabled=false;run.textContent=ui('生成提议','Preview change');}
+      finally {controller=undefined;for(const c of active)c.disabled=false;run.textContent=actionLabel();}
     }),'primary');
     run.id='aiRequest';
     function render() {
@@ -138,7 +148,23 @@ export function mountAssistant(ctx) {
       accept.hidden=!result?.next;
       accept.disabled=false;
       if(!result) {
-        right.append(el('h3','',ui('本次改稿','This revision')),
+        if(mode.value==='restore') {
+          right.append(el('h3','',ui('恢复快照','Restore snapshot')),
+            el('p','',ui('恢复创建时的工程结构和精修数据。采用后仍需保存，当前草稿将保留副本。','Restore the project structure and edits. A copy of your draft will be kept. Save after accepting.')));
+          const list=el('div','turns');right.append(list);
+          void api({action:'history'}).then(({snapshots:items})=>{
+            snapshots.replaceChildren();
+            if(!items.length)list.append(el('small','',ui('尚无快照','No snapshots yet')));
+            for(const item of items) {
+              const label=new Date(item.date).toLocaleString(document.documentElement.lang)+' · '+item.reason;
+              snapshots.add(new Option(label,item.id));
+              const show=button(label,()=>{snapshots.value=item.id;run.click();});
+              show.title=label;list.append(show);
+            }
+          }).catch(warn);
+          return;
+        }
+        right.append(el('h3','',mode.value==='rebuild'?ui('重构前将保留快照','A snapshot will be kept'):ui('本次改稿','This revision')),
           el('p','',ui('先检查作用范围，再输入修改要求。提议在工程副本中预览，接受后进入撤销历史。','Review the scope, then describe an edit. Accepted proposals are undoable.')));
         const turns=el('div','turns');
         right.append(turns);
@@ -153,6 +179,8 @@ export function mountAssistant(ctx) {
       const {changes=[],outside=[],conflicts=[],affected=[],compare}=result;
       right.append(el('h3','',ui('修改预览','Preview')+' · '+changes.length+ui(' 项',' edits')));
       if(compare)right.append(comparison(compare));
+      if(result.snapshot)right.append(el('small','',ui('已留快照 · ','Snapshot kept · ')+new Date(result.snapshot.date).toLocaleString(document.documentElement.lang)));
+      if(result.losses?.length)right.append(el('p','warning',ui('以下手调项将被替换或无法继承 · ','Will change or cannot be inherited · ')+result.losses.join(' / ')));
       const summary=el('small','',ui('影响图层 ','Affected layers ')+affected.length+' · '+ui('范围外 ','Out of scope ')+outside.length+' · '+ui('冲突 ','Conflicts ')+conflicts.length);
       summary.title=affected.join(' / ');right.append(summary);
       for(const text of [...conflicts,...outside.map(id=>ui('范围外 · ','Out of scope · ')+id)])
@@ -168,9 +196,12 @@ export function mountAssistant(ctx) {
     const reset=()=>{pending=null;render();describe();};
     const locks=protectTools({scene,read,ids:selected,commit,changed:reset,warn});
     for(const n of [scope,from,to])n.onchange=reset;
-    controls.append(field('scope',ui('作用范围','Scope'),scope),span,summary,locks);
-    left.append(field('mode',ui('操作','Action'),mode),field('model',ui('模型','Model'),model),
-      controls,field('prompt',ui('创作要求','Brief'),prompt),run);
+    controls.append(field('scope',ui('作用范围','Scope'),scope),span,summary,locks,keepRow);
+    keep.onchange=reset;
+    snapshots.onchange=()=>{if(pending){pending=null;right.replaceChildren();accept.hidden=discard.hidden=true;}};
+    const snapshotField=field('snapshot',ui('本地工程快照','Local snapshot'),snapshots);
+    const modelField=field('model',ui('模型','Model'),model),briefField=field('prompt',ui('创作要求','Brief'),prompt);
+    left.append(field('mode',ui('操作','Action'),mode),modelField,controls,snapshotField,briefField,run);
     footer.append(run,discard,accept);
     dialog.addEventListener('close',()=>controller?.abort());
     const ready=(base,result)=>{
@@ -178,12 +209,16 @@ export function mountAssistant(ctx) {
       render();
     };
     const creation=creationTools({ctx,api,left,right,footer,prompt,model,mode,dialog,run,warn,safe,ready,clear:()=>{pending=null;render();}});
+    const actionLabel=()=>mode.value==='restore'?ui('预览快照','Preview snapshot'):ui('生成提议','Preview change');
     function setup() {
-      controls.hidden=creation.enabled();
+      const restore=mode.value==='restore',rebuild=mode.value==='rebuild';
+      controls.hidden=creation.enabled()||restore;
+      keepRow.hidden=!rebuild;modelField.hidden=briefField.hidden=restore;snapshotField.hidden=!restore;
       creation.setup.hidden=!creation.enabled();creation.proceed.hidden=true;
       prompt.placeholder=creation.enabled()?ui('例如，为三款气泡茶做一条竖屏广告，前 3 秒抓住注意力，结尾给出价格。','Describe the product, audience and timing.'):
         ui('例如，只让商品在第二镜头缓慢放大，保留价格和构图。','Describe the change. Leave protected fields untouched.');
-      run.textContent=creation.enabled()?ui('生成分镜','Plan shots'):ui('生成提议','Preview change');
+      if(rebuild)prompt.placeholder=ui('例如，把前 3 秒改成深绿海报，重排主标题并加一条短线，保留商品。','Recompose the opening as a dark green poster. Keep the product.');
+      run.textContent=creation.enabled()?ui('生成分镜','Plan shots'):actionLabel();
       describe();render();
       if(!pending)void creation.open().catch(warn);
     }

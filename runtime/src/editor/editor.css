@@ -472,3 +472,5 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .briefStrip figcaption{overflow-wrap:anywhere}
 #aiSheet footer{flex-wrap:wrap}
 #aiSheet footer output:not(:empty){min-width:140px}
+.keepIdentity{display:flex;align-items:center;gap:7px;color:#ffd0ac}
+#snapshots{max-width:100%}

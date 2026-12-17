@@ -1,7 +1,7 @@
 import path from 'node:path';
 import {requestPiText,inspectPi} from '../src/pi.mjs';
 import {saveJson} from '../src/files.mjs';
-import {localFolder,readLocal,checkDocument,sampleDocument,restore,snapshots} from './trial.mjs';
+import {localFolder,readLocal,checkDocument,sampleDocument,restore,snapshots,backUp} from './trial.mjs';
 import {scopeFor,describeScope,proposal} from './src/guard.mjs';
 
 function logFile(directory) {return path.join(localFolder(directory,'conversation'),'history.json');}
@@ -49,7 +49,8 @@ export async function assistant(ctx,body) {
   if(action==='restore') {
     const next=restore(directory,body.snapshot);
     checkDocument(directory,state,next,id);
-    return {next,changes:[{label:'恢复快照',after:body.snapshot}]};
+    const compare=await Promise.all([doc,next].map(item=>sampleDocument(directory,item,id,frame,signal)));
+    return {next,compare,snapshot:backUp(directory,doc,'恢复前 · '+id),changes:[{label:'恢复快照',after:body.snapshot}]};
   }
   if(!Number.isSafeInteger(frame)||frame<0||frame>=(scene.duration??scene.timing.duration))throw Error('预览帧越界');
   if(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000)throw Error('请填写要求，最多 8000 字');
@@ -58,6 +59,10 @@ export async function assistant(ctx,body) {
   const at=Math.max(scope.from,Math.min(scope.to-1,frame));
   const payload={instruction:prompt,conversation:history(directory).slice(-6),frame:at,composition:id,scope,
     width:scene.width,height:scene.height,fps:scene.fps,objects:describeScope(scene,doc.values,scope,at)};
+  if(action==='rebuild') {
+    const {reconstruct}=await import('./reconstruction.mjs');
+    return reconstruct({...context,ask,remember},body,payload,operations);
+  }
   if(action!=='refine')throw Error('未知的创作请求');
   const result=await ask(context,operations,payload,answer=>{
     if(answer.reason&&!answer.operations?.length)return {conflicts:[String(answer.reason)],outside:[],scope};

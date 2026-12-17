@@ -113,7 +113,15 @@ export function proposal(registry,doc,id,at,options,operations) {
   const frame=Math.max(scope.from,Math.min(scope.to-1,at));
   const result=inspectChanges(scene,values,scope,operations);
   if(result.conflicts.length||result.outside.length)return {scope,...result,operations};
-  const limited=['range','shot'].includes(scope.kind)&&(scope.from>0||scope.to<(scene.duration??scene.timing.duration));
+  const partial=['range','shot'].includes(scope.kind)&&(scope.from>0||scope.to<(scene.duration??scene.timing.duration));
+  const graph=layerGraph(scene,values);
+  // A whole clip edited in its own time span should stay directly editable.
+  // Crossing a cut or changing timing needs a scoped overlay instead.
+  const limited=partial&&(scene.regions?.length||operations.some(op=>op.op==='frame'||op.op==='layer'&&
+    ['shift','in','out','timeMode'].some(key=>Object.hasOwn(op.value,key)))||result.affected.some(id=>{
+    const row=graph.nodes.get(id);
+    return row.cutIn<scope.from||row.cutOut>scope.to;
+  }));
   const base=limited?rangeValues(scene,values,frame):values;
   const edited=editProject(registry,manifest,base,id,frame,operations);
   let next={manifest,values:edited.values};
