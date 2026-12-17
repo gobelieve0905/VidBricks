@@ -1,0 +1,131 @@
+// Standalone macOS probe. Input: opaque numbered PNGs and 48 kHz mono or stereo PCM WAV.
+import AVFoundation
+import CoreGraphics
+import ImageIO
+import Accelerate
+import Darwin
+
+// One reusable input buffer. Short reads are normal on a pipe.
+func readRGBA(_ source: inout [UInt8], into pixel: CVPixelBuffer, width: Int, height: Int, frame: Int) throws {
+    try source.withUnsafeMutableBytes { bytes in
+        var offset = 0
+        while offset < bytes.count {
+            let n = Darwin.read(STDIN_FILENO, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+            if n < 0 && errno == EINTR { continue }
+            guard n > 0 else { throw Failure("Truncated RGBA frame \(frame) at \(offset)") }
+            offset += n
+        }
+        var input = vImage_Buffer(data: bytes.baseAddress, height: vImagePixelCount(height),
+                                  width: vImagePixelCount(width), rowBytes: width * 4)
+        var output = vImage_Buffer(data: CVPixelBufferGetBaseAddress(pixel), height: input.height,
+                                   width: input.width, rowBytes: CVPixelBufferGetBytesPerRow(pixel))
+        let result = vImagePermuteChannels_ARGB8888(&input, &output, [2,1,0,3], vImage_Flags(kvImageNoFlags))
+        guard result == kvImageNoError else { throw Failure("RGBA conversion \(result)") }
+    }
+}
+
+struct Failure: Error, CustomStringConvertible {
+    let description: String
+    init(_ message: String) { description = message }
+}
+func encode(_ dir: URL, _ output: URL, _ width: Int, _ height: Int, _ count: Int, _ fps: Int32, stream: Bool) async throws {
+    var rgba = [UInt8](repeating: 0, count: stream ? width * height * 4 : 0)
+    let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
+    let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+        AVVideoColorPropertiesKey: [
+            AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+            AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+            AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
+        ],
+        AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: max(width * height * 6, 1500000),
+                                          AVVideoAllowFrameReorderingKey: false]
+    ])
+    let adapter = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video,
+        sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String:width, kCVPixelBufferHeightKey as String:height])
+    let audioURL = dir.appendingPathComponent("audio.wav")
+    let format = try AVAudioFile(forReading: audioURL).fileFormat
+    let channels = Int(format.channelCount)
+    guard (1...2).contains(channels), format.sampleRate == 48000 else { throw Failure("Unsupported PCM") }
+    let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+        AVFormatIDKey:kAudioFormatMPEG4AAC, AVSampleRateKey:48000,
+        AVNumberOfChannelsKey:channels, AVEncoderBitRateKey:channels == 2 ? 192000 : 128000
+    ])
+    let asset = AVURLAsset(url: audioURL)
+    guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw Failure("No PCM audio") }
+    let reader = try AVAssetReader(asset: asset)
+    let pcm = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey:kAudioFormatLinearPCM])
+    guard reader.canAdd(pcm), writer.canAdd(video), writer.canAdd(audio) else { throw Failure("Unsupported tracks") }
+    reader.add(pcm)
+    writer.add(video)
+    writer.add(audio)
+    guard writer.startWriting(), reader.startReading() else { throw writer.error ?? reader.error ?? Failure("start") }
+    writer.startSession(atSourceTime: .zero)
+    guard let pool = adapter.pixelBufferPool, let space = CGColorSpace(name: CGColorSpace.sRGB) else {
+        throw Failure("No pixel buffers")
+    }
+    var i = 0, audioDone = false
+    var lastProgress = Date()
+    while i < count || !audioDone {
+        var advanced = false
+        if !audioDone && audio.isReadyForMoreMediaData {
+            if let sample = pcm.copyNextSampleBuffer() {
+                guard audio.append(sample) else { throw writer.error ?? Failure("audio") }
+            } else {
+                guard reader.status == .completed else { throw reader.error ?? Failure("read audio") }
+                audio.markAsFinished()
+                audioDone = true
+            }
+            advanced = true
+        }
+        if i < count && video.isReadyForMoreMediaData {
+            try autoreleasepool {
+                var buffer: CVPixelBuffer?
+                guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&buffer) == kCVReturnSuccess, let pixel = buffer
+                else { throw Failure("Invalid frame \(i)") }
+                guard CVPixelBufferLockBaseAddress(pixel, []) == kCVReturnSuccess else { throw Failure("Pixel lock") }
+                if stream {
+                    defer { CVPixelBufferUnlockBaseAddress(pixel, []) }
+                    try readRGBA(&rgba, into: pixel, width: width, height: height, frame: i)
+                } else {
+                    defer { CVPixelBufferUnlockBaseAddress(pixel, []) }
+                    let url = dir.appendingPathComponent(String(format:"%04d.png",i))
+                    guard let src = CGImageSourceCreateWithURL(url as CFURL,nil),
+                          let img = CGImageSourceCreateImageAtIndex(src,0,nil), img.width == width, img.height == height
+                    else { throw Failure("Invalid frame \(i)") }
+                    guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pixel), width: width, height: height,
+                        bitsPerComponent:8, bytesPerRow:CVPixelBufferGetBytesPerRow(pixel), space:space,
+                        bitmapInfo:CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+                    else { throw Failure("CGContext") }
+                    ctx.draw(img,in:CGRect(x:0,y:0,width:width,height:height))
+                }
+                guard adapter.append(pixel,withPresentationTime: CMTime(value:Int64(i),timescale:fps)) else {
+                    throw writer.error ?? Failure("video \(i)")
+                }
+            }
+            i += 1
+            if i == count { video.markAsFinished() }
+            advanced = true
+        }
+        if writer.status == .failed { throw writer.error ?? Failure("write") }
+        if advanced { lastProgress = Date() }
+        else if Date().timeIntervalSince(lastProgress) > 20 { throw Failure("Encoder stalled") }
+        else { try await Task.sleep(nanoseconds:1_000_000) }
+    }
+    writer.endSession(atSourceTime:CMTime(value:Int64(count),timescale:fps))
+    await writer.finishWriting()
+    guard writer.status == .completed else {
+        throw writer.error ?? Failure("finish")
+    }
+}
+
+let args = CommandLine.arguments
+do {
+    guard (args.count == 7 || (args.count == 8 && args[7] == "--rgba")), let w = Int(args[3]), let h = Int(args[4]), let n = Int(args[5]),
+          let fps = Int32(args[6]), min(w,h,n,Int(fps)) > 0 else { throw Failure("dir output width height count fps") }
+    try await encode(URL(fileURLWithPath:args[1]), URL(fileURLWithPath:args[2]), w,h,n,fps,stream: args.count == 8)
+} catch {
+    FileHandle.standardError.write(Data("\(error)\n".utf8))
+    exit(1)
+}
