@@ -1,0 +1,74 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {scanProject,migrateProject} from '../src/migration.mjs';
+import {prepare} from '../runtime/host.mjs';
+
+function fixture(t) {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks 迁移 '));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const root=path.join(dir,'原件'),copy=path.join(dir,'副本'),release=path.join(dir,'package.tgz');
+  fs.cpSync(new URL('../runtime/test/fixtures/legacy/',import.meta.url),root,{recursive:true});
+  fs.writeFileSync(release,'placeholder');
+  fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{preinstall:'exit 1'},dependencies:{remotion:'4'}}));
+  return {dir,root,copy,options:{release}};
+}
+test('offline scan and copy keep original bytes and never reuse legacy packages or install scripts',async t=>{
+  const {root,copy,options}=fixture(t);
+  const before=scanProject(root);
+  assert.equal(before.status,'convertible');
+  assert.equal(before.dependencies[0].legacy,true);
+  await assert.rejects(migrateProject(root,path.join(root,'child'),options),/独立目录/);
+  const result=await migrateProject(root,copy,options);
+  assert.equal(result.refinement,before.files['remotion-agent-refine.json']);
+  assert.deepEqual(scanProject(root),before);
+  assert.equal(scanProject(copy).status,'current');
+  assert.equal((await migrateProject(copy,root,options)).status,'current');
+  await assert.rejects(migrateProject(root,copy,options),/独立目录/);
+  const pkg=JSON.parse(fs.readFileSync(path.join(copy,'package.json')));
+  assert.deepEqual(Object.keys(pkg.dependencies),['remotion-studio-agent']);
+  assert(!pkg.scripts.preinstall);
+  const one=await prepare({directory:copy}),two=await prepare({directory:copy});
+  assert.deepEqual(one.job,two.job);
+  assert.equal(one.job.scene.duration,90);
+});
+test('hand-drawn JSX can use nested TSX and static asset helpers without loading the old engine',async t=>{
+  const {root,copy,options}=fixture(t);
+  const art=path.join(root,'src/art.jsx');
+  fs.writeFileSync(art,"import {Label} from './label';\n"+fs.readFileSync(art,'utf8').replace(/Title: .*\n.*\n/,'Title: Label,\n'));
+  fs.writeFileSync(path.join(root,'src/label.tsx'),'export const Label=({text}:{text:string})=><span>{text}</span>');
+  const result=await migrateProject(root,copy,options);
+  assert.equal(result.kind,'drawing');
+  assert(result.files['src/label.tsx']);
+  assert(!fs.readFileSync(path.join(copy,'src/art.jsx'),'utf8').includes("from 'remotion'"));
+  assert((await prepare({directory:copy})).inputs.includes('drawing:src/label.tsx'));
+});
+test('the scanner lists unresolved dependencies and missing media, never executes drawings',async t=>{
+  const {root,copy,options}=fixture(t);
+  fs.appendFileSync(path.join(root,'src/art.jsx'),"\nimport './effect';");
+  fs.writeFileSync(path.join(root,'src/effect.tsx'),"import {useCurrentFrame as frame} from 'remotion'; import 'unknown'; throw Error('script ran');");
+  fs.rmSync(path.join(root,'public/artwork/night.svg'));
+  const report=scanProject(root);
+  assert.equal(report.status,'blocked');
+  assert(report.issues.some(i=>i.file==='src/effect.tsx'&&i.message.includes('useCurrentFrame')));
+  assert(report.issues.some(i=>i.object==='scene:artwork'));
+  await assert.rejects(migrateProject(root,copy,options),/unknown/);
+  assert(!fs.existsSync(copy));
+  assert(!JSON.stringify(report).includes('script ran'));
+});
+test('changes to a standard entry, version or Stage never get silently overwritten',t=>{
+  const {root}=fixture(t);
+  fs.appendFileSync(path.join(root,'src/Stage.jsx'),'// edited');
+  fs.appendFileSync(path.join(root,'src/index.jsx'),'// edited');
+  const report=scanProject(root);
+  assert.equal(report.status,'blocked');
+  assert(report.issues.some(i=>i.message.includes('入口')));
+  assert(report.issues.some(i=>i.message.includes('Stage')));
+  assert(report.imports.some(i=>i.file==='src/Stage.jsx'));
+  const file=path.join(root,'remotion-agent-project.json');
+  const p=JSON.parse(fs.readFileSync(file));
+  fs.writeFileSync(file,JSON.stringify({...p,runtimeVersion:83}));
+  assert.match(scanProject(root).issues[0].message,/版本/);
+});

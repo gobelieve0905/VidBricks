@@ -39,7 +39,7 @@ let frame=0,solo=[],layers,playing=false,tick,serial=0;
 const bind=values=>validateProject(registry,manifest,values).get(scene.id);
 let bound=bind(saved);
 const duration=bound.graph.duration;
-const stage=createStage(get('art'),{...scene,mode:'preview',live:()=>playing,background:options.background,timeoutMs:job.timeoutMs});
+const stage=createStage(get('art'),{...scene,mode:'preview',live:()=>playing,background:manifest.background??options.background,timeoutMs:job.timeoutMs});
 const snapSwitch=get('viewMenu').querySelector('[data-guide="3"]');
 const snapping=()=>snapSwitch.checked;
 const controls=timelineUI(scene,get('timecode'),{snapping,toggleSnap:()=>snapSwitch.click(),

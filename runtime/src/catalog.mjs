@@ -7,7 +7,9 @@ export function extendCatalog(builtins,manifest,drawings) {
   if (!Array.isArray(custom)) throw Error('组件声明必须是数组');
   if (!custom.length) return builtins;
   if (!manifest.art) throw Error('缺少画面组件入口 art');
-  return register([...builtins.values(),...custom.map(({name,version,props,content,legacy})=>({
+  const legacy=new Set(custom.filter(c=>c.legacy===true).map(c=>c.name));
+  const base=[...builtins.values()].filter(c=>c.cue||!legacy.has(c.name));
+  return register([...base,...custom.map(({name,version,props,content,legacy})=>({
     name,version,props,content,legacy:legacy===true,
     render:drawings===undefined?()=>null:Object.hasOwn(drawings,name)?drawings[name]:undefined
   }))]);

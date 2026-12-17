@@ -255,6 +255,14 @@ try {
     if(args.length>1)throw Error('用法：remotion-studio-agent mcp [工程目录] [--stdio|--port 43924] [--token-file <文件>]');
     await serveMcp({root:path.resolve(args[0]??'.'),stdio,port:port===undefined?43924:Number(port),tokenFile});
   }
+  else if (command==='scan'||command==='migrate') {
+    const {scanProject,migrateProject}=await import('./src/migration.mjs');
+    const release=take(args,'--package');
+    if (args.length!==(command==='scan'?0:1)) throw Error('使用 vidbricks scan 或 vidbricks migrate <独立新目录>');
+    const result=command==='scan'?scanProject(process.cwd()):await migrateProject(process.cwd(),path.resolve(args[0]),{npm,release});
+    console.log(JSON.stringify(result,null,2));
+    if (result.status==='blocked') process.exitCode=1;
+  }
   else if(command==='migrate-animation'){
     const {migrateAnimation}=await import('./src/animation-migrate.mjs');
     const stretch=[];
@@ -279,7 +287,7 @@ try {
     const token = await probe(true);
     if (token) await stage(token, 'stop');
     console.log('VidBricks 本地后台已停止');
-  } else console.log('VidBricks · AI 组件化视频设计工具\n\nremotion-studio-agent studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成]\nremotion-studio-agent setup\n' + generateUsage + '\nremotion-studio-agent init <新目录> [--package <发行包.tgz>]\nremotion-studio-agent mcp [工程目录] [--stdio|--port 43924]\nremotion-studio-agent check [--layers] [--edits] [--frames] [--layer ID]\nremotion-studio-agent migrate-animation <副本目录> [--stretch 图层ID]…\nremotion-studio-agent stop');
+  } else console.log('VidBricks · AI 组件化视频设计工具\n\nremotion-studio-agent studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成]\nremotion-studio-agent setup\n' + generateUsage + '\nremotion-studio-agent init <新目录> [--package <发行包.tgz>]\nremotion-studio-agent mcp [工程目录] [--stdio|--port 43924]\nremotion-studio-agent check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nremotion-studio-agent migrate-animation <副本目录> [--stretch 图层ID]…\nremotion-studio-agent stop');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

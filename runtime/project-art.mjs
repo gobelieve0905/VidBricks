@@ -21,6 +21,7 @@ export function projectArt(directory,manifest) {
   return {plugins:[{name:'project-drawing',setup(build) {
     build.onResolve({filter:/^\.\.?\/project-art\.mjs$/,namespace:'file'},()=>resolve(entry));
     build.onResolve({filter:/.*/,namespace:'drawing'},async args=>{
+      if (args.path==='vidbricks/legacy-drawing')return {path:path.join(import.meta.dirname,'src/legacy-drawing.tsx')};
       if (args.path.startsWith('.')) return resolve(path.posix.join(path.posix.dirname(args.importer),args.path));
       if (['react','react/jsx-runtime','remotion-studio-agent/timing'].includes(args.path)) {
         if (args.path.endsWith('/timing')) return {path:path.resolve(import.meta.dirname,'../src/timing.mjs')};

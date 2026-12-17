@@ -17,7 +17,7 @@ async function initialize() {
   const registry=extendCatalog(builtins,manifest,drawings);
   const bound = validateProject(registry,manifest,values).get(id);
   if (only && (mode!=='check' || !bound.graph.nodes.has(only))) throw Error('无效的单层检查 '+only);
-  const render = createStage(document.querySelector('#stage')!,{...scene,mode,timeoutMs,background:options.background});
+  const render = createStage(document.querySelector('#stage')!,{...scene,mode,timeoutMs,background:manifest.background??options.background});
   return async (at:number)=>{
     try {
       return await render(at,()=>bound.frame(at,options,only?[only]:[]));
