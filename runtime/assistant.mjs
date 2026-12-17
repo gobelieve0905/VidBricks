@@ -59,6 +59,10 @@ export async function assistant(ctx,body) {
   if(!Number.isSafeInteger(frame)||frame<0||frame>=(scene.duration??scene.timing.duration))throw Error('预览帧越界');
   if(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000)throw Error('请填写要求，最多 8000 字');
   const context={...ctx,model};
+  if(action==='framing') {
+    const {framing}=await import('./framing.mjs');
+    return framing({...context,ask},body);
+  }
   const scope=scopeFor(scene,doc.values,options,frame);
   const at=Math.max(scope.from,Math.min(scope.to-1,frame));
   const payload={instruction:prompt,conversation:history(directory).slice(-6),frame:at,composition:id,scope,

@@ -1,3 +1,4 @@
+import {adaptSize} from './reframe.mjs';
 import {differences,patch,same,atPath} from '../../src/changes.mjs';
 import {layerData,layerGraph,editLayers} from '../../src/layers.mjs';
 import {contentValue,setContentValue,record} from '../../src/content.mjs';
@@ -135,6 +136,7 @@ export function projectView(doc,id,choice={},issues=[],skipLast=false) {
   let view=doc;
   const target=targetOf(choice);
   for(const {axis,item} of selection(data,choice)) {
+    if(axis==='size')view=adaptSize(view,id,item);
     if(!skipLast||axis!==target)view=overlay(view,id,item,issues);
   }
   const mix=data.mixes[editionKey(choice)];

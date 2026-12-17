@@ -511,3 +511,11 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 @media(max-width:680px){#tools .brand{display:none}.editionList{width:150px;padding:7px}.editionWork{padding:11px}.changeRow,.variableRow{flex-wrap:wrap}}
 @media(max-width:550px){.editionBody{flex-direction:column}.editionList{width:100%;height:120px;flex:none}.editingTarget{max-width:30%}}
 @media(max-width:380px){#tools .toolswitch{display:none}}
+.editionWork>.buttonRow{align-items:end}
+.editionWork>.buttonRow .formField{max-width:160px}
+.sizeChips label{display:flex;align-items:center;gap:6px;background:#303037;padding:5px 10px;border-radius:6px;cursor:pointer}
+.sizeChips label:has(:checked){background:var(--wash);color:#ffb785}
+.ruleGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:13px}
+.ruleGrid label{position:relative}
+.studioDialog .ruleGrid [data-rule-reset]{position:absolute;padding:0 5px;right:0;top:-1px;height:20px;color:#ffb67d}
+.editionFields .formField{flex:1}

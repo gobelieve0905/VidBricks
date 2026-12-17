@@ -254,6 +254,7 @@ export function bindScene(registry,scene,values) {
       if (!entry.legacy) for (const [key,field] of Object.entries(entry.props)) props[key] ??= field.default;
       const input = {width,height,time:row.time,motion:row.motion,props};
       for (const key of Object.keys(entry.content)) input[key] = contentValue(values,row,key);
+      if(row.crop)input.crop=row.crop;
       if (row.component==='Video' && !entry.legacy) {
         // Existing manifests without an explicit source offset use absolute source frames.
         input.mediaFrame=has(row.props,'trimBefore')?row.time-(row.from??0)+props.trimBefore:row.time;

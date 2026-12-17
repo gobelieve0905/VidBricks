@@ -176,6 +176,7 @@ function setDocument(next,history=true,requested=choice) {
   Object.assign(stageConfig,{width:scene.width,height:scene.height,fps:scene.fps,background:manifest.background??options.background});
   duration=checked.graph.duration;
   frame=Math.min(frame,duration-1);
+  get('guides').style.inset=(scene.safeArea??5)+'%';
   if(resized)fit();
   bound=checked;dirty=!equal(master,saved);
   if (!conflict) error(null);

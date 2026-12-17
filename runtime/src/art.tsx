@@ -1,4 +1,4 @@
-import {visual} from './component';
+import {visual,cropStyle} from './component';
 import {Tile,tint} from './components/Tile';
 import {Title} from './components/Title';
 import {Artwork} from './components/Artwork';
@@ -10,8 +10,8 @@ const Video = visual('Video',1,{props:{
   trimBefore:{type:'number',label:'源偏移（帧）',default:0,range:[0,1000000],editable:true}
 },content:{
   asset:{type:'video',label:'视频',editable:true},
-}},({assetUrl})=><video muted playsInline preload="auto" src={assetUrl}
-  style={{width:'100%',height:'100%',objectFit:'cover'}}/>);
+}},({assetUrl,crop})=><video muted playsInline preload="auto" src={assetUrl}
+  style={cropStyle(crop)}/>);
 
 const Backdrop = visual('Backdrop',1,{props:{},content:{}},()=>
   <div style={{position:'absolute',inset:0,background:'linear-gradient(160deg,#244066,#142139 72%)'}}/>);

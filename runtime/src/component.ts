@@ -21,7 +21,7 @@ type Input<D extends Data> = Readonly<{
 
 type Presentation = Readonly<{
   frame:number, fps:number, mode:'preview'|'export'|'check',
-  assetUrl?:string, fontFamily?:string,
+  assetUrl?:string, fontFamily?:string, crop?:Crop,
   waitUntil:(name:string, task:Promise<unknown>)=>void,
 }>;
 
@@ -38,4 +38,11 @@ export function visual<const D extends Data>(name:string, version:number, data:D
 export function sound<const D extends Data & {content:{asset:{type:'audio'}}}>(
     name:string, version:number, data:D, cue:(input:Input<D> & {clock:AudioClock})=>Cue|null) {
   return {name,version,...data,cue};
+}
+
+type Crop = {fit:'cover'|'contain',x:number,y:number,zoom:number};
+export function cropStyle(crop?:Crop) {
+  const point=(crop?.x??50)+'% '+(crop?.y??50)+'%';
+  return {width:'100%',height:'100%',objectFit:crop?.fit??'cover',objectPosition:point,
+    transform:crop?.zoom&&crop.zoom!==100?'scale('+crop.zoom/100+')':undefined,transformOrigin:point} as const;
 }
