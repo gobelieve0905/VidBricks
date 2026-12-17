@@ -1,0 +1,138 @@
+// Audit an extracted desktop build against its standalone distribution files.
+// Use only archives produced by this workspace. The npm CLI may be hoisted
+// differently in the independently installed template.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {execFileSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
+import {sha} from './distribution.mjs';
+
+const repo=path.resolve(import.meta.dirname,'../..');
+const json=file=>JSON.parse(fs.readFileSync(file,'utf8'));
+const own=json(path.join(repo,'package.json'));
+const legacy=/^(?:remotion$|@remotion(?:\/|$))/i;
+const request=/(?:^|npm:|\/)(?:remotion(?=@|\/|$)|@remotion\/)/i;
+const executable=/(?:\bfrom\s*|\b(?:import|require)(?:\.resolve)?\s*\(?\s*|\b(?:execFile|execFileSync|spawn|spawnSync)\s*\(\s*)['"\x60](?:remotion(?:['"\x60/])|@remotion\/)/;
+const unwanted=/(?:^|\/)(?:qa|scripts\/p0|docs\/vidbricks\.local|\.git|\.env|\.pi|\.remotion-agent-|credentials\.json|auth\.json|node_modules\/(?:remotion|@remotion))(?:$|\/)|(?:^|\/)remotion[-_]compositor/i;
+const normalized=name=>name.replaceAll('\\','/');
+const read=file=>fs.readFileSync(file);
+const digest=file=>sha(read(file));
+const win=process.platform==='win32';
+
+function checkPackage(file,pkg) {
+  assert(!legacy.test(pkg.name),file);
+  for(const key of ['dependencies','devDependencies','optionalDependencies','peerDependencies','overrides','resolutions']){
+    for(const [name,value] of Object.entries(pkg[key]??{})){
+      assert(!legacy.test(name)&&!request.test(String(value)),file+' '+key+' '+name);
+    }
+  }
+  for(const name of pkg.bundledDependencies||pkg.bundleDependencies||[])assert(!legacy.test(name),file);
+  if(pkg.resolved)assert(!request.test(pkg.resolved),file+' '+pkg.resolved);
+  for(const cmd of Object.values(pkg.scripts??{}))
+    assert(!/(?:^|[\s/])(?:npx\s+)?(?:remotion(?:$|\s)|@remotion\/)/.test(cmd),file+' '+cmd);
+}
+
+export function checkManifest(file) {
+  const content=json(file);
+  checkPackage(file,content);
+  for(const [name,pkg] of Object.entries(content.packages??{})){
+    assert(!legacy.test(name.split('node_modules/').at(-1)),file+' '+name);
+    checkPackage(file+' '+name,pkg);
+  }
+  return Object.keys(content.packages??{}).length;
+}
+
+export function examine(base,label,installed=[]) {
+  const record={label,files:0,checkedText:0,manifests:0,locked:0,embedded:[],native:[],links:0};
+  function visit(dir) {
+    for(const item of fs.readdirSync(dir,{withFileTypes:true})){
+      const p=path.join(dir,item.name),name=normalized(path.relative(base,p));
+      assert(!unwanted.test(name),'发行文件不应包含 '+name);
+      if(item.isDirectory()){visit(p);continue;}
+      if(item.isSymbolicLink()){
+        const relative=path.relative(fs.realpathSync(base),fs.realpathSync(p));
+        assert(!relative.startsWith('..')&&!path.isAbsolute(relative),'越界链接 '+name);
+        record.links++;continue;
+      }
+      assert(item.isFile(),name);
+      record.files++;
+      if(/(?:^|\/)(?:package\.json|\.?package-lock\.json|dependency-lock\.json|runtime\.lock|render\.lock)$/.test(name)){
+        record.locked+=checkManifest(p);record.manifests++;
+      }
+      if(/\.(?:[cm]?[tj]sx?|map|ps1|cmd|sh|swift|cs)$/.test(name)||['Pi.command','studio-agent'].includes(item.name)){
+        let code=fs.readFileSync(p,'utf8');
+        // A locally exported MCPB refers to this installation only. It is
+        // never a portable release artifact.
+        if(label==='Claude'&&name==='server.cjs')for(const location of installed) {
+          const literal=JSON.stringify(location);
+          assert(code.includes(literal),'插件未指向所选应用');
+          code=code.replaceAll(literal,'"installed"');
+        }
+        assert(!executable.test(code)&&!/(?:vidbricks\.local\/|\/Users\/[^/\s]+\/|scripts\/p0\/|qa\/vidbricks-)/.test(code),name);
+        record.checkedText++;
+      }
+      if(/\.(?:tgz|tar|tar\.gz|zip|mcpb)$/i.test(name))record.embedded.push({name,sha256:digest(p)});
+      if(/\.(?:node|dylib|exe|dll|so)$/i.test(name)||/^(node|esbuild|encode-stream|StudioAgent)$/.test(item.name))
+        record.native.push({name,sha256:digest(p)});
+    }
+  }
+  visit(base);
+  return record;
+}
+
+if(import.meta.main) {
+  const [resources,release,out,...projects]=process.argv.slice(2).map(p=>path.resolve(p));
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-audit-'));
+  const source=fs.realpathSync(path.join(resources,'agent'));
+  const deployed=path.join(resources,'standard/node_modules',own.name);
+  const archive=path.join(release,own.name+'-'+own.version+'.tgz');
+  const expected=digest(archive);
+  const report={version:own.version,sha256:expected,items:[],legacy:0};
+  function check(root,label) {
+    const entry=examine(root,label,[process.execPath,path.join(source,'bin.mjs')]);
+    for(const nested of entry.embedded)assert.equal(nested.sha256,expected,'未知的嵌套发行包 '+nested.name);
+    report.items.push(entry);
+    return entry;
+  }
+  function extract(file,label) {
+    const dir=fs.mkdtempSync(path.join(temp,'unpack-'));
+    const input='input'+path.extname(file);
+    fs.copyFileSync(file,path.join(dir,input));
+    execFileSync(win?'tar.exe':'/usr/bin/tar',['-xf',input],{cwd:dir});
+    fs.unlinkSync(path.join(dir,input));
+    return {dir,record:check(dir,label)};
+  }
+  try {
+    report.sourceLocks={};
+    for(const name of ['package-lock.json','starter/dependency-lock.json','runtime/package-lock.json','scripts/render/package-lock.json'])
+      report.sourceLocks[name]=checkManifest(path.join(repo,name));
+    const desktop=check(resources,'desktop');
+    assert.equal(desktop.embedded.length,2);
+    const cli=extract(archive,'CLI');
+    const extracted=path.join(cli.dir,'package');
+    // Compare each file to both installed CLI copies, including all assets.
+    for(const name of fs.readdirSync(extracted,{recursive:true})) {
+      const file=path.join(extracted,name);
+      if(!fs.statSync(file).isFile())continue;
+      for(const root of [source,deployed])assert.equal(digest(path.join(root,name)),digest(file),name);
+    }
+    const skill=extract(path.join(release,'remotion-studio-refinement-skill-v'+own.version+'.zip'),'Skill');
+    assert.equal(skill.record.embedded.length,1);
+    const skillRoot=path.join(skill.dir,fs.readdirSync(skill.dir)[0],'skills/remotion-studio-refinement');
+    assert.equal(digest(path.join(skillRoot,'SKILL.md')),digest(path.join(source,'skills/remotion-studio-refinement/SKILL.md')));
+    assert.equal(json(path.join(skillRoot,'assets/project/remotion-agent-project.json')).runtimeVersion,1);
+    const codex=extract(path.join(release,own.name+'-codex.zip'),'Codex');
+    for(const name of ['.mcp.json','.codex-plugin/plugin.json','start.mjs','skills/studio-editor/SKILL.md'])
+      assert.equal(digest(path.join(codex.dir,name)),digest(path.join(source,'plugins',own.name,name)),name);
+    const {claudeBundle}=await import(pathToFileURL(path.join(source,'src/client-plugins.mjs')).href);
+    const claude=extract(claudeBundle(temp),'Claude');
+    assert.equal(json(path.join(claude.dir,'manifest.json')).version,own.version);
+    for(const folder of projects)check(folder,path.basename(folder));
+    fs.mkdirSync(path.dirname(out),{recursive:true});
+    fs.writeFileSync(out,JSON.stringify(report,null,2)+'\n');
+    console.table(report.items.map(({label,files,manifests,checkedText,locked,embedded})=>
+      ({label,files,manifests,checkedText,locked,embedded:embedded.length})));
+  } finally {fs.rmSync(temp,{recursive:true,force:true,maxRetries:4});}
+}

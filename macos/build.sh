@@ -2,8 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(node -p 'require("./package.json").version')
-archive="$PWD/releases/remotion-studio-agent-$version.tgz"
-node scripts/build-icons.mjs
+archive="${2:-$PWD/releases/remotion-studio-agent-$version.tgz}"
 app="${1:-$PWD/releases/Remotion Studio Agent.app}"
 if [[ -e "$app" ]]; then echo '目标已存在，请选择新路径。' >&2; exit 1; fi
 stage=$(mktemp -d)
@@ -17,8 +16,7 @@ cp macos/AppIcon.icns "$r/AppIcon.icns"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$base/Info.plist"
 cp macos/workspace.mjs "$r/"
 cp "$archive" "$r/agent.tgz"
-cp "$(node -p 'process.execPath')" "$r/runtime/node"
-cp -R "$(npm root -g)/npm" "$r/npm"
+node scripts/desktop/distribution.mjs "$r" darwin-arm64
 ln -s ../npm/bin/npm-cli.js "$r/runtime/npm"
 ln -s ../npm/bin/npx-cli.js "$r/runtime/npx"
 tar -xzf "$archive" --strip-components=1 -C "$r/agent"
@@ -32,6 +30,7 @@ chmod +x "$r/Pi.command" "$r/studio-agent" "$r/update-macos.sh"
 (cd "$r/standard" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund)
 cp "$r/agent/scripts/render/encode-stream" "$r/standard/node_modules/remotion-studio-agent/scripts/render/"
 test ! -d "$r/standard/node_modules/@earendil-works/pi-coding-agent"
+node scripts/desktop/notices.mjs "$r" darwin-arm64
 plutil -lint "$base/Info.plist"
 # Free local ad-hoc signature. This verifies bundle integrity but does not satisfy Gatekeeper notarization.
 codesign --force --deep --sign - "$stage/Remotion Studio Agent.app"

@@ -4,8 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 previous="$1"
 image="$2"
-target="$(mktemp -d)/应用 升级"
-trap 'rm -rf "$(dirname "$target")"' EXIT
+base="$(mktemp -d)"
+target="$base/应用 升级"
+trap 'rm -rf "$base"' EXIT
 mkdir "$target"
 /usr/bin/ditto -x -k "$previous" "$target"
 app="$target/Remotion Studio Agent.app"

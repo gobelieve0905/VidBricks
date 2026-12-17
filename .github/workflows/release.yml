@@ -29,8 +29,15 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           tools="$RUNNER_TEMP/test-tools"
-          npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund --no-save '@earendil-works/pi-coding-agent@1.10.0' '@playwright/test@1.65.1'
+          npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund --no-save '@earendil-works/pi-coding-agent@1.10.0'
           REMOTION_AGENT_PI="$tools/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" npm test
+          node bin.mjs prepare
+          npm --prefix runtime ci --ignore-scripts --no-audit --no-fund
+          npm --prefix scripts/render ci --ignore-scripts --no-audit --no-fund
+          npm --prefix runtime test
+          npm --prefix scripts/render test
+          node scripts/template-lock.mjs --check
+          node scripts/catalog.mjs --check
       - name: 构建 macOS 安装包并验收解压版
         if: runner.os == 'macOS'
         run: |
@@ -40,7 +47,7 @@ jobs:
           ditto -x -k releases/*mac-arm64.zip "$target"
           codesign --verify --deep --strict "$target/Remotion Studio Agent.app"
           codesign -dv "$target/Remotion Studio Agent.app" 2>&1 | grep -q 'Signature=adhoc'
-          node macos/smoke.mjs "$target/Remotion Studio Agent.app"
+          VIDBRICKS_REPORT="$RUNNER_TEMP/desktop" node macos/smoke.mjs "$target/Remotion Studio Agent.app"
           node scripts/package-skill.mjs
           npm run package:codex
           unzip -t releases/remotion-studio-agent-codex.zip
@@ -48,12 +55,14 @@ jobs:
       - name: macOS 浏览器输入、焦点和草稿保留
         if: runner.os == 'macOS'
         run: |
-          tools="$RUNNER_TEMP/test-tools"
-          NODE_PATH="$tools/node_modules" "$tools/node_modules/.bin/playwright" install chromium --only-shell
-          standard="$RUNNER_TEMP/解压 测试/Remotion Studio Agent.app/Contents/Resources/standard"
-          test -f "$standard/src/index.jsx"
-          NODE_PATH="$tools/node_modules" node scripts/studio-input-smoke.mjs "$standard"
-          NODE_PATH="$tools/node_modules" node scripts/animation-smoke.mjs "$standard"
+          app="$RUNNER_TEMP/解压 测试/Remotion Studio Agent.app/Contents/Resources"
+          test -f "$app/standard/src/art.tsx"
+          node scripts/desktop/notices.mjs "$app" darwin-arm64 verify
+          "$app/runtime/node" scripts/desktop/audit.mjs "$app" releases "$RUNNER_TEMP/contents.json"
+          "$app/runtime/node" "$app/agent/bin.mjs" prepare
+          "$app/runtime/node" scripts/studio-input-smoke.mjs "$app/standard"
+          "$app/runtime/node" scripts/animation-smoke.mjs "$app/standard"
+          VIDBRICKS_AGENT="$app/agent" "$app/runtime/node" scripts/verify-live.mjs "$RUNNER_TEMP"
       - name: First launch from downloaded macOS packages
         if: runner.os == 'macOS'
         run: |
@@ -64,6 +73,8 @@ jobs:
           hdiutil attach releases/*.dmg -nobrowse -readonly -mountpoint "$mount"
           ditto "$mount/Remotion Studio Agent.app" "$installed"
           hdiutil detach "$mount"
+          diff -qr "$installed" "$target/Remotion Studio Agent.app"
+          codesign --verify --deep --strict "$installed"
           swiftc scripts/macos-first-launch-smoke.swift -o "$RUNNER_TEMP/mac-first-launch-smoke"
           "$RUNNER_TEMP/mac-first-launch-smoke" "$installed" "$RUNNER_TEMP/mac-library-first-launch.png"
           "$RUNNER_TEMP/mac-first-launch-smoke" "$target/Remotion Studio Agent.app" "$RUNNER_TEMP/mac-library-portable-first-launch.png"
@@ -87,13 +98,22 @@ jobs:
           npm.cmd ci --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $tools = Join-Path $env:RUNNER_TEMP 'test-tools'
-          npm.cmd install --prefix $tools --ignore-scripts --no-audit --no-fund --no-save '@earendil-works/pi-coding-agent@1.10.0' '@playwright/test@1.65.1'
+          npm.cmd install --prefix $tools --ignore-scripts --no-audit --no-fund --no-save '@earendil-works/pi-coding-agent@1.10.0'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:REMOTION_AGENT_PI = Join-Path $tools 'node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js'
           npm.cmd test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:NODE_PATH = Join-Path $tools 'node_modules'
-          & "$env:NODE_PATH\.bin\playwright.cmd" install chromium --only-shell
+          node bin.mjs prepare
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($scope in 'runtime','scripts/render') {
+            npm.cmd --prefix $scope ci --ignore-scripts --no-audit --no-fund
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            npm.cmd --prefix $scope test
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          node scripts/template-lock.mjs --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/catalog.mjs --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: 构建 Windows 安装包与便携包并验收解压版
         if: runner.os == 'Windows'
@@ -103,32 +123,25 @@ jobs:
           $target = Join-Path $env:RUNNER_TEMP '解压 测试'
           $zip = (Get-Item releases/Studio-*-win-x64-Portable.zip).FullName
           [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $target)
+          $env:VIDBRICKS_REPORT = Join-Path $env:RUNNER_TEMP 'desktop'
           node macos/smoke.mjs $target
       - name: Windows 浏览器输入、焦点和草稿保留
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'test-tools\node_modules'
-          node scripts/studio-input-smoke.mjs (Join-Path $env:RUNNER_TEMP '解压 测试\standard')
+          $app = Join-Path $env:RUNNER_TEMP '解压 测试'
+          $node = Join-Path $app 'runtime\node.exe'
+          node scripts/desktop/notices.mjs $app win-x64 verify
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $scratch = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
-          New-Item -ItemType Directory -Path $scratch | Out-Null
-          $env:VIDBRICKS_ANIMATION_TEMP = $scratch
-          try {
-            node scripts/animation-smoke.mjs (Join-Path $env:RUNNER_TEMP '解压 测试\standard')
-            if ($LASTEXITCODE) { throw "Animation tests failed ($LASTEXITCODE)" }
-          } finally {
-            # Release native DLLs before removing the disposable copy of node_modules.
-            for ($attempt = 1; $attempt -le 3; $attempt++) {
-              try {
-                Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction Stop
-                break
-              } catch {
-                if ($attempt -eq 3) { throw }
-                Start-Sleep -Seconds 2
-              }
-            }
-          }
+          & $node "$app\agent\bin.mjs" prepare
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $node scripts/studio-input-smoke.mjs "$app\standard"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $node scripts/animation-smoke.mjs "$app\standard"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:VIDBRICKS_AGENT = Join-Path $app 'agent'
+          & $node scripts/verify-live.mjs $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: 保存 Windows 工程库界面供对照
         if: runner.os == 'Windows' && github.event_name != 'workflow_dispatch' && always()

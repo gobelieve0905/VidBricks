@@ -7,7 +7,7 @@ import {guides} from '../src/video-guide.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {version}=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
-const out=path.join(root,'releases');
+const out=path.resolve(process.env.VIDBRICKS_OUTPUT||path.join(root,'releases'));
 fs.mkdirSync(out,{recursive:true});
 const basename=`remotion-studio-refinement-skill-v${version}`;
 const markdown=path.join(out,`${basename}.md`);
