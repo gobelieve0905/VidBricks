@@ -56,7 +56,7 @@ description: 根据需求或素材制作、修改和导出 VidBricks 视频，�
 
 ## 验收与交付
 
-缺依赖时用 `npm ci --ignore-scripts`。各档均用 `npm run check`（含 `check --layers`）或 `video_check`。逐条核对 warnings。能运行 CLI 时用 `npm run check -- --edits` 检查模拟编辑，标准样板用 `npm run check -- --frames` 实际抽帧。检查代表帧和转场，重点抽查指定编辑点。按局部等级逐档加测。
+缺依赖时用 `npm ci --ignore-scripts`。首次抽帧或导出前，用桌面版「插件与工具」准备离线渲染，或运行 `npx --no-install vidbricks prepare`。各档均用 `npm run check`（含 `check --layers`）或 `video_check`。逐条核对 warnings。能运行 CLI 时用 `npm run check -- --edits` 检查模拟编辑，标准样板用 `npm run check -- --frames` 实际抽帧。检查代表帧和转场，重点抽查指定编辑点。按局部等级逐档加测。
 
 - L0 查画面和时长，L1 加查主体移动与改字。
 - L2 加查调时、隔离和音画同步，L3 加查父子联动、复制与保存重开。

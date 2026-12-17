@@ -1,6 +1,6 @@
 # Studio 精细化编辑协议 v1
 
-所有编辑入口共用同一份 `remotion-agent-refine.json` 图层数据模型和 `applyRefineOperations` 校验。图层、共享组件、动画、事件时间、AI 提议和 Studio 手动编辑都提交到草稿；只有用户在 Studio 保存后才写入工程。应用级外部调用必须明确指定 project、windowId、composition、frame 和从当前图层快照取得的 revision。
+精修操作使用 `remotion-agent-refine.json` 图层差量和 `applyRefineOperations` 校验。新增图层、组件与版本信息随工程清单保存。图层、共享组件、动画、事件时间、AI 提议和 Studio 手动编辑都提交到草稿；只有用户在 Studio 保存后才写入工程。应用级外部调用必须明确指定 project、windowId、composition、frame 和从当前图层快照取得的 revision。
 
 ## 先读取，再预览，再应用
 
@@ -69,7 +69,7 @@ The internal Pi proposal format can express multiple selected IDs as `{\"op\":\"
 
 ## Pi
 
-内置 Pi 精修面板通过相同的结构化操作验证器提交提议，工具本身不直接写文件。它接收当前完整图层目录、选择、采样世界位姿、局部偏移、关键帧、共享 family 覆盖、图层父子和堆叠顺序、裁剪及属性约束。Studio 中的 AI 提议经过预览后，再接受到当前草稿；接受后仍可撤销，保存需用户操作。
+「AI 创作与改稿」的精修模式通过相同的结构化操作验证器提交提议，工具本身不直接写文件。它接收当前完整图层目录、选择、采样世界位姿、局部偏移、关键帧、共享 family 覆盖、图层父子和堆叠顺序、裁剪及属性约束。Studio 中的 AI 提议经过预览后，再接受到当前草稿；接受后仍可撤销，保存需用户操作。
 
 若用户把本地 Studio 操作授权给独立 Pi 客户端，可安装同一应用级 Studio Pi 扩展；它和应用级 MCP/外部插件使用同一 revision 检查及窗口绑定。
 

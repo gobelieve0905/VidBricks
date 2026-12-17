@@ -8,7 +8,7 @@
 
 <p align="center"><strong>在画布上选中对象，在时间轴上调整动画，保存后导出视频。</strong></p>
 
-<p align="center">VidBricks 是基于 <a href="https://www.remotion.dev/">Remotion</a> 的代码视频编辑器，支持手动编辑和 AI 辅助创作。</p>
+<p align="center">把提示词、可编辑组件和本地素材做成视频，再从同一母版交付多种创意、尺寸和语言。</p>
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/gobelieve0905/remotion-studio-agent?display_name=tag&label=release"></a>
@@ -27,34 +27,38 @@
 
 ## 在 Studio 里编辑视频
 
-新建工程或打开已有工程，点击「精修与对话」进入编辑区。手动编辑、预览、保存和导出都不需要 AI 账号。
+从「新建工程」打开分层样板，或选择「打开工程」载入外部 AI 和 [制作 Skill](#独立安装视频制作-skill) 生成的 VidBricks 工程。手动编辑、预览、保存和导出不需要 AI 账号。
 
-| 操作 | 可以做什么 |
+| 操作 | 做法 |
 |---|---|
-| 编辑画面 | 在画布或图层树中选中对象，修改文案、颜色和素材，调整位置与缩放。 |
-| 管理图层 | 调整前后顺序、跨组移动、隐藏或锁定图层，也可以单独显示某一层。 |
-| 复用组件 | 同一个组件可以在多个镜头中出现。修改共享默认值，或只覆盖某一次出现时的属性。 |
-| 调整动画 | 拖动时间条改变入点和出点，修改位置、透明度关键帧和缓动曲线。 |
-| 同步音效 | 将音效绑定到动作，调整动作时间时同步移动音效，背景音乐保持原位。 |
-| 保存与导出 | 草稿支持撤销和重做。保存后，预览和导出使用同一份精修数据。 |
-
-可编辑的对象和属性由工程声明。新建工程可以直接使用样板，已有 Remotion 工程可按[图层接口](LAYERS-V1.md)接入。
+| 导入素材 | 图片、音频和视频先进入素材库。拖到画布、拖到时间轴或添加到播放头，已有图层也可以替换素材。成片作为一段媒体使用，想单改原文字或图形需保留分层工程。 |
+| 增加内容 | 从库中添加文字或组件。在画布或图层树中选中对象。可为部分文字单独设置字号、字重或颜色。 |
+| 调整图层 | 跨组移动、排序、隐藏、锁定或单独显示。组件可沿用共享默认值，也可独立覆盖。 |
+| 调整节奏 | 拖动时间条或两端，修改位置、透明度关键帧与曲线。绑定的动作音效跟随对应图层，背景音乐独立。 |
+| 交付 | 编辑器显示可撤销的草稿。保存后点「导出」生成 PNG 或 MP4。单条和批量交付都使用已保存的数据。 |
 
 ## 用 AI 创建工程或精修选区
 
-通过[制作 Skill](#独立安装视频制作-skill) 或 [CLI](#从需求生成视频工程) 描述画面、时长和需要单独编辑的对象，生成可以在 Studio 中继续修改的 React 组件和 Remotion 工程。
+「AI 创作与改稿」使用可选的 Pi 和已经授权的模型，外部客户端也可以通过[插件](#codex-插件)操作已打开的窗口。
 
-已有工程可以在「插件与工具」中配置 Pi。在「对话」里描述跨镜头的改动，或选中图层、移动播放头，在「AI 精修要求」里说明具体调整。例如，三个章节都复用了同一个标题组件，可以这样修改第二章。
+- 「从提示词生成」可以先看分镜，或直接生成可编辑草稿。描述时长、画幅、目标受众和需要单独调整的对象。
+- 「精修草稿」适合小范围调整。例如选中第二个镜头的标题，要求“只把这行字改成月球背面，在第 48 帧向右移 12 像素，保留其他关键帧”。核对选区、内容差异和画面对比后再接受。草稿变化后需重新预览。
+- 「重构画面」适合调整整段结构。选择要保留的内容，在副本上试做，检查通过后可采用到草稿。可从快照恢复工程结构和精修数据。备份整个工程时另行保留绘制源码和素材。
 
-> 只把当前选中的标题改成“月球背面”。在第 48 帧把它向右移 12 像素，保留其他关键帧和另外两章的标题。
+## 从母版批量交付
 
-预览提议并核对影响范围，接受后改动进入草稿。可以继续手动调整，满意后再保存。详见[精细编辑协议](STUDIO-EDITING-V1.md)。
+在「版本与批量生产」中设定变量和创意版本。比如用同一价格变量制作两种开场，增加横版、方版和竖版，再添加中英两种语言。12 个组合可以分别预览和排除。
+
+1. 在「多画幅」检查安全区和裁切焦点，单改某个尺寸的布局。
+2. 在「多语言」检查译文、换行、配音和字幕。锁定品牌名，按语言替换图片或声音。
+3. 保存后在「批量交付」筛选组合，检查文件名、缺素材和画面提示。大批量或长片采用抽样预检，遮挡提示按图层边界估算，交付前查看关键镜头。
+4. 开始导出，按需暂停、继续或取消。修正失败项后可以单独重试。成片和清单保存在工程的 `exports` 下。
 
 ## 下载与安装
 
-从 [最新 Release](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest) 获取应用。每个版本都附带安装文件、更新说明及 SHA-256 校验值。
+此文档描述当前源码。已发布版本请从 [最新 Release](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest) 获取应用。每个版本都附带安装文件、更新说明及 SHA-256 校验值。
 
-VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼容现有工程和自动更新，安装路径、发行包文件名、CLI 命令和插件标识沿用原名，无需迁移工程。
+VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼容现有工程和自动更新，安装路径、发行包文件名、CLI 命令和插件标识沿用原名。旧版工程按下文转换为独立副本。
 
 | 下载项 | 适用平台 | 安装方式 |
 |---|---|---|
@@ -62,10 +66,10 @@ VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼
 | [macOS 便携 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.2-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `Remotion Studio Agent.app`。 |
 | [Windows 安装版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.2-win-x64-Setup.exe) | Windows 10/11 x64 | 双击安装程序，自动创建开始菜单和桌面快捷方式。再次运行新版安装包可覆盖升级，卸载入口位于系统应用列表。 |
 | [Windows 便携版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.2-win-x64-Portable.zip) | Windows 10/11 x64 | 完整解压后双击 `Studio.exe`，也可从 `Studio.cmd` 启动。 |
-| [Remotion 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip) | 支持 Agent Skills 的 AI 客户端 | 解压后导入整个 `skills/remotion-studio-refinement/` 目录，保留 assets 和 references。 |
+| [VidBricks 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip) | 支持 Agent Skills 的 AI 客户端 | 解压后导入整个 `skills/remotion-studio-refinement/` 目录，保留 assets 和 references。 |
 | [单文件 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。 |
 | [SHA-256 校验和](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | 所有下载包 | 下载后按文件名核对 SHA-256。 |
-| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.2.tgz) | Node.js 22.19+ | 下载后用 npm 全局安装，或添加到已有 Remotion 项目。 |
+| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.2.tgz) | Node.js 22.19+ | 下载后用 npm 安装。 |
 
 安装后应用首页有“自动更新”开关，默认关闭。开启后会定期检查 GitHub 最新正式版本、验证下载包 SHA-256，并在没有运行中的工程时自动安装。手动下载新版后，Windows 安装程序使用原安装位置覆盖升级；macOS 在 Applications 文件夹拖入新版 App 并选择“替换”。两端都会保留用户设置和工程目录。
 
@@ -73,13 +77,10 @@ VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼
 
 ### 桌面版
 
-在工程库顶部选择「简体中文」或「English」。应用会记住选择，新开的 Studio 会跟随桌面语言。要单独切换当前标签页，请打开「精修与对话」并使用导航栏右侧的语言菜单。先保存草稿并处理未发送的输入，再确认重新加载。
-
-1. 安装后选择「新建工程」或「打开工程」，进入 Studio。
-2. 点击「精修与对话」，在画布上选中标题，修改文案并拖动时间条调整显示时长。
-3. 播放预览，确认效果后保存。使用工程的导出命令生成视频，标准样板可在工程根目录运行 `npm run render`。
-
-预览和导出需要兼容浏览器，首次渲染可能需要下载浏览器。编辑面板默认在右侧，点击标题栏的「右侧栏」可切换到左侧或浮窗。
+1. 在工程库选择「简体中文」或「English」。新开的 Studio 跟随桌面语言，编辑器顶部也可单独切换。切换前先保存草稿。
+2. 选择一个可信工程，编辑器会在默认浏览器中打开。拖动标题、修改文字、播放预览。可将属性面板放在左侧、右侧或设为浮窗。
+3. 首次离线渲染前，在「插件与工具」中准备独立的渲染程序。这一步从 Chrome for Testing 下载指定版本的 chrome-headless-shell 并校验，准备好后可离线抽帧与导出。也可用 `vidbricks prepare --archive <本平台的原始ZIP>` 导入已下载的对应压缩包。
+4. 保存工程，再点「导出」。导出不会覆盖已有文件。桌面版提供内置运行环境。独立 CLI 需要安装 npm 依赖，macOS 从源码运行 MP4 导出还需要 Swift 编译器。
 
 ### 从需求生成视频工程
 
@@ -87,14 +88,15 @@ VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼
 
 ```sh
 npm install -g ./remotion-studio-agent-0.4.2.tgz
-remotion-studio-agent setup
-remotion-studio-agent generate ./my-video \
+vidbricks prepare
+vidbricks setup
+vidbricks generate ./my-video \
   --prompt "制作一条 5 秒的咖啡店开业短片，标题、背景和道具都要能单独编辑。"
 
 cd my-video
 npm run check
-npm run studio
 npm run render
+npm run studio
 ```
 
 用当前仓库的 CLI 可直接在需求里描述分层，也可以传入可选参数。下面的例子让第二镜头的背景和装饰合为一层，杯子单独细拆，其他镜头沿用 L1。
@@ -107,25 +109,29 @@ node bin.mjs generate ./coffee \
 
 `--layer-override` 可重复，路径从外到内用 `/` 隔开。同一范围只传一次。参数与 `--prompt` 或 `--brief` 均可配合使用，同范围的等级以参数为准。CLI 校验参数并把偏好交给模型，`check --layers` 检查工程结构，具体拆分效果仍需在 Studio 核对。
 
-也可以用样板新建空工程：
+也可以从样板创建工程。
 
 ```sh
 remotion-studio-agent init ./my-video
 cd my-video
-npm install
+npm ci --ignore-scripts
 npm run studio
 ```
 
-### 导入已有 Remotion 工程
+### 导入旧工程
 
-在工程根目录安装 CLI 包，并将入口替换成你的实际入口：
+在桌面版选择带 `remotion-agent-project.json` 的工程目录。扫描支持的分层旧工程后，在原目录外选择一个不存在的目录，转换并打开副本。CLI 在旧工程目录用独立安装的新版命令执行同一流程。
 
 ```sh
-npm install -D /path/to/remotion-studio-agent-0.4.2.tgz
-npx remotion-studio-agent studio src/index.ts
+vidbricks scan
+vidbricks migrate ../video-copy
+cd ../video-copy
+npm ci --ignore-scripts
+npm run check
+npm run studio
 ```
 
-图层协议要求合成声明 `layerVersion: 1`、实际 `layerEntry`、稳定图层 ID，并让预览和渲染读取相同的 `layerFrame` 结果。迁移约束和完整示例见[图层接口](LAYERS-V1.md)及[制作 Skill](skills/remotion-studio-refinement/SKILL.md)。
+转换保留原件，在副本内生成 `migration-report.json`。无法识别的自绘入口、运行时依赖或缺失素材按报告处理。普通 Remotion 工程需先核对可转换范围。使用其他平台生成的单个 MP4 时，直接导入素材库即可。详见[图层接口](LAYERS-V1.md)。
 
 ### 导出指定合成
 
@@ -144,7 +150,7 @@ remotion-studio-agent render --composition Intro Intro.mp4
 
 详见[两种方式的安装命令及验证方法](plugins/remotion-studio-agent/README.md)。如果只需 MCP，可在 Studio 复制 Codex MCP 配置，使用应用内置的 Node，无需另装插件。
 
-标准工作流：
+在已打开的工程上按以下流程操作。
 
 1. 读取 `studio_projects`，由用户指定工程和在线窗口。
 2. 用 `studio_layers` 查看当前帧、选区、草稿 revision 和图层状态。
@@ -170,7 +176,7 @@ CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突
 
 各档都将操作音效与配乐分开。比如拖动确认按钮的时间条，点击声会一起移动，配乐保持原位。用“复制完整动画”带上音效，或在音频面板单独调整音量与延迟。详见[音效绑定示例](LAYERS-V1.md#操作与-ui-音效)。
 
-生成命令按需读取图层、变换、时间和内容协议。新样板的 `src/Stage.jsx` 处理 Studio 选择、图层变换、草稿和导出，常规制作只需改工程清单和 `src/art.jsx`。
+生成命令按需读取图层、变换、时间和内容协议。内置 Stage 处理 Studio 选择、图层变换、草稿和导出。常规制作只需改工程清单和 `src/art.tsx`。
 
 - [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip)
 - [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.md)
@@ -181,18 +187,7 @@ Skill 源码在 [`skills/remotion-studio-refinement/`](skills/remotion-studio-re
 
 源码版新工程在图层属性中选择时间模式。标题、横幅适合“自适应停留”。例如出点由 62 延长到 177，11 帧的退场从第 51 帧改到第 166 帧。把音效同步设为“退场开始”，声音随退场移动。配乐保持独立。详见[动画与音效同步](LAYERS-V1.md#动画与音效同步)。
 
-未启用动画接口的旧工程保持原有播放逻辑。新后台会校验新增的动画字段。若提示后台版本不同，请先保存所有编辑，按提示停止旧版后台再打开工程。在旧工程根目录用新版 CLI 运行以下命令，目录须在原工程之外且尚不存在。
-
-```sh
-remotion-studio-agent check --layers
-remotion-studio-agent migrate-animation ../video-upgraded
-cd ../video-upgraded
-npm run check -- --edits
-```
-
-迁移会复制工程、打包当前运行时、用 npm 安装依赖并检查副本。跳过隐藏文件、依赖和常见构建目录，符号链接需先换成实际文件。副本默认用源素材裁剪。若原画面用图层源帧写死动画长度，可在迁移时追加 `--stretch 图层ID`，或在副本中切换“等比变速”。直接读取全局帧的旧组件需要改用图层时间。迁移不会重写自定义组件、混音或精修记录。
-
-用 `npm run check -- --frames` 检查可信标准样板的实际画面，会运行工程组件并调用 Remotion 无头渲染器，首次可能需要下载浏览器。自建入口可用 `--edits` 做数据检查，并独立抽帧。生成命令在安装依赖后对声明了持续显示的图层自动抽帧，发现全透明样本时最多追加一次模型修正并复验。
+旧工程先按[导入流程](#导入旧工程)扫描并另存副本。若提示后台版本不同，先保存所有工程，再按提示停止旧版后台。可信工程可运行 `npm run check -- --edits` 模拟时间轴操作，用 `npm run check -- --frames` 抽查持续可见的图层。生成命令对全透明样本最多追加一次模型修正并复验。
 
 ## 文档索引
 
@@ -204,13 +199,13 @@ npm run check -- --edits
 | [位置接口 v1](POSITION-V1.md) | 自绘对象的基础位置编辑 |
 | [变换接口 v2](TRANSFORM-V2.md) | 组、子层与等比缩放 |
 | [时间接口 v1](TIMING-V1.md) | 离散时间事件与音画联动 |
-| [起步样板](starter/README.md) | 可运行的分层 Remotion 项目 |
+| [起步样板](starter/README.md) | 可运行的分层 VidBricks 工程 |
 | [视频工程制作 Skill](skills/remotion-studio-refinement/SKILL.md) | 生成与验收视频代码工程 |
 | [客户端与 MCP 配置](CHATGPT.md) | 外部 AI、Pi、CLI 与 MCP 连接方法 |
 
 ## 开发
 
-需要 Node.js 22.19+。运行测试并打包 npm 发行包：
+需要 Node.js 22.19+。用以下命令运行测试并打包 npm 发行包。
 
 ```sh
 npm ci

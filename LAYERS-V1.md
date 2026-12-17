@@ -1,14 +1,16 @@
 # 图层接口 v1
 
-发行包 0.2.0 起，所有新合成用同一数据模型驱动 Studio 和导出。可运行样板的画面在 `starter/src/art.jsx`，图层定义在 `starter/remotion-agent-project.json`，共用运行时在 `starter/src/Stage.jsx`。
+新合成由同一份工程数据驱动预览、编辑和导出。见[起步样板](starter/README.md)、[清单](starter/remotion-agent-project.json)和[绘制入口](starter/src/art.tsx)。
 
 ## 复用 Stage
 
-设置 `layerEntry: "src/Stage.jsx"`，用 `export default {Title, Hero}` 导出与 component 同名的 React 组件。组件在以 pivot 为中心的 size 框内绘制，省略 size 默认画幅宽高。纯组织组不用 size 和绘制组件。视觉元素直接使用 `text/color/asset`、源帧 `time`、已合并的 `props` 及 `width/height`。还可读取 `scene/row/nodes/values`。用 `export const options = {pivot:(row,time)=>…}` 设置动态中心，返回 undefined 时沿用原坐标。事件目标可设置 eventId，动画通过 eventFrame 读取。内置 AgentSfx 已处理音量与裁剪，自定义音轨需自行处理。自建入口时遵循下文协议。
+工程清单保留 `runtimeVersion:1`、`entry:"src/index.tsx"`，合成保留 `layerEntry:"src/Stage.tsx"`。这两个路径由内置运行时提供，无需创建文件。内置组件在 `componentVersions` 登记版本。项目组件还要在 `components` 声明名称、版本、属性与内容槽，在 `art` 指定的 `src/art.tsx` 里默认导出同名映射，如 `export default {Ribbon}`。
+
+画面组件在以 pivot 为中心的 size 框内绘制。省略 size 时采用画幅宽高。纯组织组用 Group。按需读取 `text`、`color`、`assetUrl`、`props`、`width`、`height`、`time`、`motion` 和 `fps`。素材来自工程目录。自定义异步绘制用 `waitUntil(name, promise)` 通知当前帧就绪。只用确定的输入，避免依赖系统时间、实时网络或随机数。
 
 ## 工程
 
-根目录必须包含 package.json、可安装的 vendor 包、remotion-agent-project.json、remotion-agent-refine.json（初始为 `{"positions":{},"landings":{}}`）。声明 `positionVersion:2`、项目内的 `entry` 和 `publicDir`。每个合成声明 `layerVersion:1`、`id,width,height`、整数帧 `duration` 或 `timing.duration`、`objects` 和实际连接图层运行时的源码相对路径 `layerEntry`（缺省同入口）。
+用 `vidbricks init` 或独立 Skill 的样板保留 package.json、锁文件、vendor、工程清单和精修 JSON。清单声明 `positionVersion:2`、`contentVersion:1`。每个合成声明 `layerVersion:1`、`animationVersion:1`、`id`、`width`、`height`、`fps`、整数总帧数 `duration` 和 `objects`。
 
 每个实例一条记录。ID 用英数开头，最多 80 个英数、冒号、横线或下划线，整个工程唯一，改名和排序后不变。每行声明 id、name、component、pivot（全画幅像素）、scalable:true。`group:true` 可含子层，`parentId` 引用本合成组。按数组顺序从后向前绘制，组内顺序独立。`from,to` 为半开帧区间。音轨用 `audio:true`，音量乘 alpha，裁剪入点同时调整素材 trim。属性 `props` 只放渲染实际读取的数字、字符串或布尔值，`options` 提供合法选项数组。默认以 component 作为共享 family。关联动画和音效用相同 `link`，随主实例复制的附属层标记 `related:true`，渲染用 `batch` 查找同一批副本，明确绑定的音效不会改绑到其他实例。`visual` 副本不触发关联事件。命中和素材引用均使用实际实例 ID。
 
@@ -16,11 +18,11 @@
 
 配乐和旁白保持独立。每个点击、弹窗、转场等触发点使用一个有稳定 ID 的音效实例，同一素材可反复引用。绑定真正控制该动作的图层或组。需要单独移动一次点击时，给这次操作独立图层或时间事件。即使是 L0，也要保留这些操作的时间控制。
 
-例如在 `public/sfx/tap.wav` 已存在、`contentVersion:1` 的新样板中，给 `objects` 添加以下两项，并在 art.jsx 中提供 Button 组件。Stage 自带 AgentSfx。
+例如在 `public/sfx/tap.wav` 已存在、`contentVersion:1` 的新样板中，给 `objects` 添加以下两项，在组件版本表登记 Title 和 AgentSfx。
 
 ```json
 [
-  {"id":"confirm","name":"确认按钮","component":"Button","pivot":[320,180],"size":[160,60],"scalable":true,"from":10,"to":55,"link":"confirm-press"},
+  {"id":"confirm","name":"确认按钮","component":"Title","content":{"text":"确认","color":"#ffffff"},"pivot":[320,180],"size":[160,60],"scalable":true,"from":10,"to":55,"link":"confirm-press"},
   {"id":"confirm-tap","name":"确认按钮 · 点击","component":"AgentSfx","pivot":[0,0],"audio":true,"related":true,"anchor":"confirm","link":"confirm-press","from":24,"to":30,
    "content":{"asset":{"kind":"audio","default":"sfx/tap.wav","options":[{"name":"轻触","path":"sfx/tap.wav"}]}}}
 ]
@@ -29,36 +31,27 @@
 - `anchor` 指向操作层 ID，`link` 与操作层一致。两层宜放在同一父组。帧区间使用合成的原始帧。按钮后移 6 帧，点击声从第 24 帧移到第 30 帧。只改按钮的移时，单独移动音效可微调相对延迟。
 - 按钮动画由 `eventFrame` 驱动时，在按钮上声明 `eventId`。AgentSfx 自动叠加该事件相对 base 的偏移，也可在音效上指定其他 eventId。不要再次叠加同一偏移。声音受主层和父组有效区间裁剪，保留足够的尾音空间。
 - 隐藏、删除、隔离主层时音效跟随。“复制完整动画”会带上对应的音效，纯视觉复制保持静音。可在音频面板单独调音量和延迟。
-- 旧工程按触发点拆出 Music 中的音效调用，去掉原混音里的重复播放。保留原有配乐、旁白和精修。旧 Stage 或程序合成音效可沿用自定义组件，按相同的 audio、related、anchor 和 link 声明。用 `row.cutIn` 与 `row.cutOut` 定位有效片段，从 `row.cutIn - row.offset - row.from` 计算素材裁剪量，音量乘 `row.alpha`。只有混音文件时需另取分轨素材。
+- 旧工程先用 `vidbricks scan` 查看支持范围，确认后在副本中将音乐和操作音效拆开。只有混音文件时需另取分轨素材，避免重复播放。
 
 ## 运行时
 
-```js
-import {layerGraph,layerFrame,subscribeIsolation} from 'remotion-studio-agent/layers';
-const graph = useMemo(()=>layerGraph(scene,values),[scene,values]);
-const {rows,nodes} = layerFrame(graph,values,frame,editing ? solo : []);
-```
+编辑器将当前草稿与清单一起求值。单层检查可输出透明背景。正常导出只读取已保存版本。外部工具可从 `remotion-studio-agent/layers` 读取 `layerGraph(scene,values)` 和 `layerFrame(graph,values,frame)`。组件无需订阅编辑器、创建命中代理或重新计算变换。
 
-`editing = isStudio && !isRendering`。仅在 editing 时通过 useLayoutEffect 订阅 subscribeToPositionDraft 和 subscribeIsolation，返回清理函数。values 使用草稿或已保存 JSON。渲染仅使用已保存 JSON。每帧遍历 rows，按 `row.source` 找原始素材或绘制函数，以 `row.id` 为实例键。跳过 !visible 的层。位置使用 `tr.pivot`，或对基准画面应用 `tr.x,tr.y,tr.scale` 一次。动态图层可向 layerFrame 传第 5 个参数 `(row,localFrame)=>[px,py]`。`time` 是移时后的源帧，`cutIn/cutOut` 是含父级裁剪的范围。将 `alpha` 乘入所有绘制操作。使用 `props`（已合并共享属性与实例覆盖），用 contentValue 读取声明过的素材。程序化组没有素材，按子层边界提供选区。动画的锚点从 nodes 读取最终坐标。不可复用原始 objects 数组绘制副本。
+运行 `vidbricks check --layers` 检查脚本、图层结构、素材和声明。接着在可信工程上实际抽帧并验证点选、保存与重开。
 
-Studio 全画幅根元素带 `positionPreview({width,height,version:2})` 和 timingPreview，并声明 `data-layer-frame={frame}` 与 `data-layer-ranges={JSON.stringify(objects.filter(o=>o.from!==undefined||o.to!==undefined).map(o=>[o.id,o.from??null,o.to??null]))}`。时间轴从这些标记读取当前播放帧和合成范围，不读取 Studio 中其他时间轴。命中范围应贴合实际图形；Canvas 组用独立 `transformTarget` 代理提供可选边界。所有 visible 且未 disabled 的视觉实例有 transformTarget(row,row.tr) 和 data-studio-agent-target，值为 JSON.stringify({id:row.id,name:row.name,component:row.component,source:'项目内文件'})。透明命中层与画面同序同坐标，避免父组遮住子项。时间轴可选非当前帧实例，Solo 仅预览。精修文件 layers 按合成 ID 保存 edits、components，包含父级、来源、隐藏、锁定、移时、裁剪、关键帧和复制关系。请通过 SDK 修改，勿重建文件覆盖用户精修。
-
-执行 `remotion-studio-agent check --layers`。它检查脚本、图层结构、引用、运行时接入标记和复制求值。仍需实际抽帧、导入、点选、保存重开验证可视行为。
-
-
-### 0.3 层级约定
+### 层级约定
 
 `layerFrame().rows` 已排为从背景到前景的绘制顺序，按该顺序绘制与生成命中目标。图层树和 `video_layers` 按同级前景在上展示。允许改变父组，以当前 parentId 求值，勿按原始父级硬编码。验收跨组、右键置顶、移出组和多选排序，保存重开并抽帧检查遮挡。编辑器和 MCP 不需要 Pi，勿把 Pi 加入生成工程的依赖。
 
 ## 动画与音效同步
 
-新合成在 `layerVersion:1` 旁声明 `animationVersion:1`。未声明的旧合成保留源帧、父裁剪及旧版音效偏移规则。旧的项目依赖也需要升级，见 [迁移说明](README.md#轨道时长与动画)。
+新合成在 `layerVersion:1` 旁声明 `animationVersion:1`。旧工程的支持范围见 [迁移说明](README.md#轨道时长与动画)。
 
 以下是同一合成的两条记录，素材需在 public 目录实际存在，并在工程声明 contentVersion 1。
 
 ```json
 [
-  {"id":"label","name":"横幅","component":"Title","pivot":[320,180],"scalable":true,"from":0,"to":62,
+  {"id":"label","name":"横幅","component":"Title","content":{"text":"横幅","color":"#ffffff"},"pivot":[320,180],"scalable":true,"from":0,"to":62,
    "link":"dismiss","timeMode":"adaptive","verifyVisible":true,
    "animation":{"enter":{"type":"fadeIn","duration":8},"exit":{"type":"scaleOut","duration":11}}},
   {"id":"dismiss-sfx","name":"收起声","component":"AgentSfx","audio":true,"pivot":[0,0],

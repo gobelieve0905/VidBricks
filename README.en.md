@@ -8,7 +8,7 @@
 
 <p align="center"><strong>Select objects on the canvas, adjust animations on the timeline, and export your video.</strong></p>
 
-<p align="center">VidBricks is a video editor for <a href="https://www.remotion.dev/">Remotion</a> projects. Edit React components visually or use AI to generate and refine them.</p>
+<p align="center">Create editable videos from a brief, local media, and React components. Deliver different cuts, sizes, and languages from one master.</p>
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/gobelieve0905/remotion-studio-agent?display_name=tag&label=release"></a>
@@ -27,32 +27,36 @@
 
 ## Edit video in Studio
 
-Create or open a project and select **精修与对话** (Edit and chat). You can edit, preview, save, and export without an AI account.
+Start with the layered template or import a VidBricks project made by another AI client and the [production Skill](#standalone-video-production-skill). You can edit, play, save, and export without an AI account.
 
-| Task | What you can do |
+| Task | How it works |
 |---|---|
-| Edit the canvas | Select an object on the canvas or in the layer tree. Change text, colors, assets, position, and scale. |
-| Organize layers | Reorder layers, move them between groups, hide or lock them, or isolate one layer. |
-| Reuse components | Change a shared default across scenes or override a property on just one instance. |
-| Animate objects | Drag a clip’s edges to change its in and out points. Adjust position and opacity keyframes and easing curves. |
-| Sync sound | Bind a sound effect to an action so it follows timing changes while the music stays in place. |
-| Save and export | Undo and redo draft changes. After saving, preview and export use the same edits. |
-
-Each project defines which objects and properties are editable. New projects use the starter template. Existing projects can implement the [layer API](LAYERS-V1.md).
+| Import media | Images, video, and audio go to the library first. Drag media onto the canvas or timeline, add it at the playhead, or replace an existing asset. A finished MP4 comes in as one clip. Keep the layered project to edit individual objects. |
+| Add content | Insert text and components. Select an object on the canvas or in the layer tree. Style a text range by size, weight, and color. |
+| Organize layers | Reorder, move between groups, hide, lock, or solo a layer. Share component defaults or override a single instance. |
+| Animate | Drag a clip or its edges. Edit position, opacity, keyframes, and easing. Bound effects follow the action while the music stays independent. |
+| Export | Undo and redo draft changes. Save before exporting a PNG or MP4. Single and batch exports use the saved project. |
 
 ## Create a project or refine a selection with AI
 
-Use the [standalone Skill](#standalone-video-production-skill) or [CLI](#generate-a-project-from-a-prompt) to describe the visuals, duration, and objects you want to edit separately. The resulting Remotion project contains React components you can continue editing in Studio.
+Open **AI studio** with a configured Pi model, or use a [plugin](#codex-plugin) to work in a specific editor window.
 
-For an existing project, configure Pi under **插件与工具** (Plugins and tools). Use **对话** (Chat) for changes across scenes. For a local edit, select a layer, move the playhead, and enter a request under **AI 精修要求** (AI edit instructions). For example, if three chapters share a title component, select the second title and ask:
+- **Generate from a brief** can start with a storyboard or go straight to an editable draft. Describe the length, format, audience, and objects you want to edit separately.
+- **Refine draft** targets a selection. For instance, select the second title and ask “Change this to Far Side of the Moon, move it 12 pixels right at frame 48 and preserve the other keyframes.” Review the scope and preview before accepting. Changes to the draft require a fresh preview.
+- **Rebuild** tests structural edits in a copy. Mark what to keep, compare the result and accept it into the draft. Restore the project structure and edits from a snapshot if needed. Back up source files and assets with the project.
 
-> Change this title to “The Far Side of the Moon”. At frame 48, move it 12 pixels to the right. Keep the other keyframes and the titles in the other two chapters unchanged.
+## Export versions in batches
 
-Preview the proposal and check which instances it affects. Accept it into the draft, make any manual adjustments, and save in Studio. See the [editing protocol](STUDIO-EDITING-V1.md).
+Open **Versions and production**. Define variables and create alternate openings. Two openings, three sizes, and two languages yield 12 combinations.
+
+1. Check the safe area and crop focus under **Sizes**. Adjust individual layouts.
+2. Review translations, wrapping, voice tracks, and subtitles under **Languages**. Lock brand names and replace localized assets.
+3. Save, then filter combinations in **Batch export**. Review output names and missing media. Preflight samples large batches or long clips and estimates overlaps from layer bounds. Check important shots visually.
+4. Start the queue, pause, resume, or cancel. Retry failed items after fixing them. Outputs and the delivery manifest are under `exports`.
 
 ## Downloads and installation
 
-The [latest release](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest) includes installers, release notes, and checksums. VidBricks was previously called Remotion Studio Agent. Package names, installation paths, commands, and plugin IDs retain the original name for compatibility.
+This guide describes the source tree. The [latest release](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest) includes installers, release notes, and checksums. VidBricks was previously called Remotion Studio Agent. Package names, installation paths, commands, and plugin IDs retain the original name for compatibility.
 
 | Download | Requirements | Installation |
 |---|---|---|
@@ -63,21 +67,18 @@ The [latest release](https://github.com/gobelieve0905/remotion-studio-agent/rele
 | [Video production Skill](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip) | Agent Skills client | Import the entire `skills/remotion-studio-refinement/` directory, including assets and references. |
 | [SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.md) | Client with project context | Add the file using your client’s Skill installation process. |
 | [SHA-256 checksums](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | All packages | Match the filename and verify the checksum. |
-| [npm CLI package](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.2.tgz) | Node.js 22.19+ | Install globally or add it to a Remotion project. |
+| [npm CLI package](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.2.tgz) | Node.js 22.19+ | Install with npm. |
 
-Automatic updates are off by default. Enable **自动更新** on the home screen to check for stable releases, verify package checksums, and install updates when no project is running. To update manually, replace the app in Applications on macOS or run the Windows installer. Both preserve settings and project folders.
+Automatic updates are off by default. Enable automatic updates on the home screen to check for stable releases, verify package checksums, and install updates when no project is running. To update manually, replace the app in Applications on macOS or run the Windows installer. Both preserve settings and project folders.
 
 ## Quick start
 
 ### Desktop
 
-Select **English** or **简体中文** at the top of the project library. The app remembers your choice for new Studio windows. To switch just the current tab, open **Edit & chat** (精修与对话) and use the language menu beside the tabs. Save edits and clear unsent input before confirming the reload.
-
-1. Select **新建工程** (New project) or **打开工程** (Open project).
-2. Open **精修与对话**, select a title, edit its text, and drag the clip edges to adjust its duration.
-3. Preview and save. Run the project’s export command. In a standard starter project, run `npm run render` from the project root.
-
-Preview and export require a compatible browser. The first render may download one. Select **右侧栏** (Right sidebar) in the panel header to move the panel to the left or float it.
+1. Choose English or simplified Chinese in the project library. New windows inherit the selection. Save your edits before changing the language in an individual tab.
+2. Open a trusted project in the default browser. Move a title, edit its contents, and play the preview. The inspector can dock on either side or float.
+3. Before exporting offline, prepare the renderer under **Plugins and tools**. This downloads and verifies a pinned chrome-headless-shell from Chrome for Testing. To use an existing archive for your platform, run `vidbricks prepare --archive <zip>`.
+4. Save and export. Existing files are protected. The desktop app includes the project runtime. The standalone CLI requires npm dependencies and, for MP4 encoding from source on macOS, the Swift compiler.
 
 ### Generate a project from a prompt
 
@@ -85,14 +86,15 @@ The standalone Skill lets your current AI client work directly with the template
 
 ```sh
 npm install -g ./remotion-studio-agent-0.4.2.tgz
-remotion-studio-agent setup
-remotion-studio-agent generate ./my-video \
+vidbricks prepare
+vidbricks setup
+vidbricks generate ./my-video \
   --prompt "Create a five-second café opening video. Make the title, background, and props independently editable."
 
 cd my-video
 npm run check
-npm run studio
 npm run render
+npm run studio
 ```
 
 From a source checkout, you can specify the level of detail by scene or object. This example groups the second scene’s background and decorations while keeping individual parts of the cup editable.
@@ -105,25 +107,29 @@ node bin.mjs generate ./coffee \
 
 Repeat `--layer-override` once per scope, using `/` for nested paths. Flags take precedence over instructions for the same scope in `--prompt` or `--brief`. The CLI validates the options and passes them to the model. Use `check --layers` to validate the structure and inspect the actual layers in Studio.
 
-To start from the template without AI, run:
+You can also start from the template without AI.
 
 ```sh
 remotion-studio-agent init ./my-video
 cd my-video
-npm install
+npm ci --ignore-scripts
 npm run studio
 ```
 
-### Open an existing Remotion project
+### Import an older project
 
-From the project root, substitute the actual package path and entry point.
+Select a folder containing `remotion-agent-project.json` in the project library. After a read-only scan, choose a new directory outside the original for the converted copy. You can also use a separate installation of the current CLI from the old project directory.
 
 ```sh
-npm install -D /path/to/remotion-studio-agent-0.4.2.tgz
-npx remotion-studio-agent studio src/index.ts
+vidbricks scan
+vidbricks migrate ../video-copy
+cd ../video-copy
+npm ci --ignore-scripts
+npm run check
+npm run studio
 ```
 
-For layer editing, declare `layerVersion: 1`, a valid `layerEntry`, and stable layer IDs. Preview and render must use the same `layerFrame` result. See the [layer API](LAYERS-V1.md) and [Skill examples](skills/remotion-studio-refinement/SKILL.md).
+The original stays untouched. See `migration-report.json` in the copy. Conversion supports a subset of layered projects. Review diagnostics for custom drawing code, runtime dependencies, and missing assets. To use a finished video, import the MP4 into the media library. See the [layer contract](LAYERS-V1.md).
 
 ### Export a composition
 
@@ -166,24 +172,13 @@ The most specific setting wins. Unspecified objects inherit their parent’s lev
 
 Keep action sounds separate from music. A bound click follows its button when moved on the timeline. Copy the full animation to include its sound, or adjust volume and delay in the audio panel. See [sound bindings](LAYERS-V1.md#操作与-ui-音效).
 
-The starter’s `src/Stage.jsx` handles selection, transforms, drafts, and export. Most creative changes belong in the project manifest and `src/art.jsx`. To package the [Skill source](skills/remotion-studio-refinement/), run [`node scripts/package-skill.mjs`](scripts/package-skill.mjs).
+The built-in Stage handles selection, transforms, drafts, and export. Most creative changes belong in the project manifest and `src/art.tsx`. Run `node scripts/package-skill.mjs` to build the [Skill](skills/remotion-studio-refinement/).
 
 ## Clip duration and animation
 
-In new projects created from source, select **自适应停留** (Adaptive hold) for titles or banners. Extending the out point from frame 62 to 177 moves an 11-frame exit from frame 51 to 166. A sound bound to the start of the exit follows it. Music stays independent. See [animation and sound sync](LAYERS-V1.md#动画与音效同步).
+In new projects, select **自适应停留** (Adaptive hold) for titles or banners. Extending the out point from frame 62 to 177 moves an 11-frame exit from frame 51 to 166. A sound bound to the start of the exit follows it. Music stays independent. See [animation and sound sync](LAYERS-V1.md#动画与音效同步).
 
-Older projects retain their playback behavior. If Studio reports a backend version mismatch, save your edits and follow the prompt to stop the old backend before reopening. To migrate, run the updated CLI in the old project root. Choose a new destination outside the original project.
-
-```sh
-remotion-studio-agent check --layers
-remotion-studio-agent migrate-animation ../video-upgraded
-cd ../video-upgraded
-npm run check -- --edits
-```
-
-Migration copies the project, bundles the runtime, installs dependencies, and checks the copy. It skips hidden files, dependencies, and common build folders. Replace symlinks with real files first. The copy uses source trimming by default. For fixed-length animations, add `--stretch LAYER_ID` or select proportional speed scaling in the copy. Components that read global frames need to use layer time. Migration leaves custom components, mixes, and saved edits unchanged.
-
-For trusted starter projects, `npm run check -- --frames` runs project code and renders sample frames in a headless browser. For custom entry points, use `--edits` and sample frames separately. Generation checks layers declared continuously visible and allows one model correction and recheck if a sample is fully transparent.
+[Import older projects](#import-an-older-project) into a separate directory. If the backend reports a version mismatch, save all edits before stopping the old backend. Run `npm run check -- --edits` to simulate timeline changes. For a trusted project, `npm run check -- --frames` samples layers expected to stay visible. The generation command can request one corrective pass for unexpectedly transparent frames.
 
 ## Documentation
 
