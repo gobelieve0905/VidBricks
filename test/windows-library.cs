@@ -90,7 +90,7 @@ internal sealed partial class Library
                 Require(window.preparation.Visible && window.preparation.Percent==null,"Initial preparation not visible");
                 window.ProjectProgress(new Reply { progress="正在准备内置依赖",percent=64 });
                 window.checking=true;
-                window.UpdateStatus("正在下载 v0.4.1  38%",false,38);
+                window.UpdateStatus("正在下载 v0.4.2  38%",false,38);
                 Application.DoEvents();
                 Require(window.preparation.Percent==64 && window.downloadBar.Percent==38,"Progress bars not independent");
                 Require(window.preparation.Left==Theme.Px(24) && window.preparation.Right<window.cancel.Left &&

@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><strong>Download VidBricks</strong></a> ·
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.zip"><strong>Download the standalone Skill</strong></a> ·
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip"><strong>Download the standalone Skill</strong></a> ·
   <a href="STUDIO-EDITING-V1.md">Editing protocol</a> ·
   <a href="CHATGPT.md">AI integration</a>
 </p>
@@ -56,14 +56,14 @@ The [latest release](https://github.com/gobelieve0905/remotion-studio-agent/rele
 
 | Download | Requirements | Installation |
 |---|---|---|
-| [macOS DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.1-mac-arm64.dmg) | macOS 13+, Apple silicon | Drag the app to Applications. The app is ad hoc signed. If macOS blocks the first launch, review the prompt under System Settings → Privacy & Security. |
-| [macOS ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.1-mac-arm64.zip) | macOS 13+, Apple silicon | Extract and open `Remotion Studio Agent.app`. |
-| [Windows installer](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.1-win-x64-Setup.exe) | Windows 10/11 x64 | Run the installer to create Start menu and desktop shortcuts. Run a newer installer to update in place. |
-| [Windows portable ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.1-win-x64-Portable.zip) | Windows 10/11 x64 | Extract the entire archive and launch `Studio.exe` or `Studio.cmd`. |
-| [Video production Skill](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.zip) | Agent Skills client | Import the entire `skills/remotion-studio-refinement/` directory, including assets and references. |
-| [SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.md) | Client with project context | Add the file using your client’s Skill installation process. |
+| [macOS DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.2-mac-arm64.dmg) | macOS 13+, Apple silicon | Drag the app to Applications. The app is ad hoc signed. If macOS blocks the first launch, review the prompt under System Settings → Privacy & Security. |
+| [macOS ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.2-mac-arm64.zip) | macOS 13+, Apple silicon | Extract and open `Remotion Studio Agent.app`. |
+| [Windows installer](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.2-win-x64-Setup.exe) | Windows 10/11 x64 | Run the installer to create Start menu and desktop shortcuts. Run a newer installer to update in place. |
+| [Windows portable ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.2-win-x64-Portable.zip) | Windows 10/11 x64 | Extract the entire archive and launch `Studio.exe` or `Studio.cmd`. |
+| [Video production Skill](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip) | Agent Skills client | Import the entire `skills/remotion-studio-refinement/` directory, including assets and references. |
+| [SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.md) | Client with project context | Add the file using your client’s Skill installation process. |
 | [SHA-256 checksums](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | All packages | Match the filename and verify the checksum. |
-| [npm CLI package](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.1.tgz) | Node.js 22.19+ | Install globally or add it to a Remotion project. |
+| [npm CLI package](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.2.tgz) | Node.js 22.19+ | Install globally or add it to a Remotion project. |
 
 Automatic updates are off by default. Enable **自动更新** on the home screen to check for stable releases, verify package checksums, and install updates when no project is running. To update manually, replace the app in Applications on macOS or run the Windows installer. Both preserve settings and project folders.
 
@@ -84,7 +84,7 @@ Preview and export require a compatible browser. The first render may download o
 The standalone Skill lets your current AI client work directly with the template. The CLI generation command requires Node.js 22.19+, npm, Pi, and a configured model. Run the following from the folder containing the downloaded CLI package. Stop the Studio server before running the final command, or run it in a second terminal.
 
 ```sh
-npm install -g ./remotion-studio-agent-0.4.1.tgz
+npm install -g ./remotion-studio-agent-0.4.2.tgz
 remotion-studio-agent setup
 remotion-studio-agent generate ./my-video \
   --prompt "Create a five-second café opening video. Make the title, background, and props independently editable."
@@ -119,7 +119,7 @@ npm run studio
 From the project root, substitute the actual package path and entry point.
 
 ```sh
-npm install -D /path/to/remotion-studio-agent-0.4.1.tgz
+npm install -D /path/to/remotion-studio-agent-0.4.2.tgz
 npx remotion-studio-agent studio src/index.ts
 ```
 
@@ -151,7 +151,7 @@ The CLI, MCP server, Pi extension, Node plugin, and external clients share layer
 
 ## Standalone video production Skill
 
-Import the [full ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.zip) with its template, lockfile, and local plugin package in `assets/project/`. Rendering requires Node.js, npm, and project dependencies. The [single-file version](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.md) is intended for environments with an existing project or CLI.
+Import the [full ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip) with its template, lockfile, and local plugin package in `assets/project/`. Rendering requires Node.js, npm, and project dependencies. The [single-file version](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.md) is intended for environments with an existing project or CLI.
 
 Describe which parts should move independently or specify a layer level. Levels control editability, with the same visual quality requirements throughout.
 

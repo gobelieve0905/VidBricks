@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><strong>下载 VidBricks</strong></a> ·
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.zip"><strong>单独下载视频制作 Skill</strong></a> ·
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip"><strong>单独下载视频制作 Skill</strong></a> ·
   <a href="STUDIO-EDITING-V1.md">精细编辑协议</a> ·
   <a href="CHATGPT.md">AI 接入</a>
 </p>
@@ -58,14 +58,14 @@ VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼
 
 | 下载项 | 适用平台 | 安装方式 |
 |---|---|---|
-| [macOS 一键安装 DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.1-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications 后双击。免费 ad-hoc 签名不能消除 Gatekeeper 提示；首次启动请到“系统设置 → 隐私与安全性”选择“仍要打开”，或在 Finder 中按住 Control 点 App 并选择“打开”。 |
-| [macOS 便携 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.1-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `Remotion Studio Agent.app`。 |
-| [Windows 安装版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.1-win-x64-Setup.exe) | Windows 10/11 x64 | 双击安装程序，自动创建开始菜单和桌面快捷方式。再次运行新版安装包可覆盖升级，卸载入口位于系统应用列表。 |
-| [Windows 便携版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.1-win-x64-Portable.zip) | Windows 10/11 x64 | 完整解压后双击 `Studio.exe`，也可从 `Studio.cmd` 启动。 |
-| [Remotion 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.zip) | 支持 Agent Skills 的 AI 客户端 | 解压后导入整个 `skills/remotion-studio-refinement/` 目录，保留 assets 和 references。 |
-| [单文件 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。 |
+| [macOS 一键安装 DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.2-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications 后双击。免费 ad-hoc 签名不能消除 Gatekeeper 提示；首次启动请到“系统设置 → 隐私与安全性”选择“仍要打开”，或在 Finder 中按住 Control 点 App 并选择“打开”。 |
+| [macOS 便携 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.2-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `Remotion Studio Agent.app`。 |
+| [Windows 安装版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.2-win-x64-Setup.exe) | Windows 10/11 x64 | 双击安装程序，自动创建开始菜单和桌面快捷方式。再次运行新版安装包可覆盖升级，卸载入口位于系统应用列表。 |
+| [Windows 便携版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.2-win-x64-Portable.zip) | Windows 10/11 x64 | 完整解压后双击 `Studio.exe`，也可从 `Studio.cmd` 启动。 |
+| [Remotion 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip) | 支持 Agent Skills 的 AI 客户端 | 解压后导入整个 `skills/remotion-studio-refinement/` 目录，保留 assets 和 references。 |
+| [单文件 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。 |
 | [SHA-256 校验和](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | 所有下载包 | 下载后按文件名核对 SHA-256。 |
-| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.1.tgz) | Node.js 22.19+ | 下载后用 npm 全局安装，或添加到已有 Remotion 项目。 |
+| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.2.tgz) | Node.js 22.19+ | 下载后用 npm 全局安装，或添加到已有 Remotion 项目。 |
 
 安装后应用首页有“自动更新”开关，默认关闭。开启后会定期检查 GitHub 最新正式版本、验证下载包 SHA-256，并在没有运行中的工程时自动安装。手动下载新版后，Windows 安装程序使用原安装位置覆盖升级；macOS 在 Applications 文件夹拖入新版 App 并选择“替换”。两端都会保留用户设置和工程目录。
 
@@ -86,7 +86,7 @@ VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼
 使用制作 Skill 时，当前 AI 可以直接在样板上制作视频，无需再次调用 Pi。使用下方独立的 AI 生成命令需要 Node.js 22.19+、npm、可用 Pi 和已配置的模型。手动编辑不需要这些前置条件。
 
 ```sh
-npm install -g ./remotion-studio-agent-0.4.1.tgz
+npm install -g ./remotion-studio-agent-0.4.2.tgz
 remotion-studio-agent setup
 remotion-studio-agent generate ./my-video \
   --prompt "制作一条 5 秒的咖啡店开业短片，标题、背景和道具都要能单独编辑。"
@@ -121,7 +121,7 @@ npm run studio
 在工程根目录安装 CLI 包，并将入口替换成你的实际入口：
 
 ```sh
-npm install -D /path/to/remotion-studio-agent-0.4.1.tgz
+npm install -D /path/to/remotion-studio-agent-0.4.2.tgz
 npx remotion-studio-agent studio src/index.ts
 ```
 
@@ -172,8 +172,8 @@ CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突
 
 生成命令按需读取图层、变换、时间和内容协议。新样板的 `src/Stage.jsx` 处理 Studio 选择、图层变换、草稿和导出，常规制作只需改工程清单和 `src/art.jsx`。
 
-- [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.zip)
-- [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.1.md)
+- [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip)
+- [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.md)
 
 Skill 源码在 [`skills/remotion-studio-refinement/`](skills/remotion-studio-refinement/)，可通过 [`node scripts/package-skill.mjs`](scripts/package-skill.mjs) 单独重新打包。
 

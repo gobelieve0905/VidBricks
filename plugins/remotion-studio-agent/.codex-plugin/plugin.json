@@ -1,6 +1,6 @@
 {
   "name": "remotion-studio-agent",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Inspect and edit live video layers in a selected VidBricks window. Changes enter the undoable draft.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
