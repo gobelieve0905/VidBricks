@@ -75,7 +75,14 @@ function copyEditor(ctx,item) {
       function inspect() {
         const n=bound.graph.nodes.get(keyId);
         alerts.replaceChildren();
-        if(n)alerts.textContent=textWarnings(n,bound.values,scene,edit.value).map(a=>a.message).join(' / ');
+        if(n) {
+          // A first translation is measured before it is applied. The
+          // current bound view still contains the original in this case.
+          const first=translations[key]&&!Object.hasOwn(scene.localeFit??{},keyId)&&
+            item.type?.fit!==false&&!n.disabled&&!n.typography?.runs.some(r=>r.style.fontSize!==undefined);
+          const preview=first?{...n,fitSize:n.typography?.style?.fontSize??28}:n;
+          alerts.textContent=textWarnings(preview,bound.values,scene,edit.value).map(a=>a.message).join(' / ');
+        }
         if(needsReview(translations[key],source)) {
           const review=button(ui('原文变更 · 确认译文','Source changed · Approve translation'),()=>{update();inspect();});
           review.dataset.review=key;

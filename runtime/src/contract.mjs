@@ -1,3 +1,4 @@
+import {autoSize} from './text-fit.mjs';
 import {patch} from '../../src/changes.mjs';
 import {contentValue,record,validateContentDefinition,validateContentOverrides} from '../../src/content.mjs';
 import {layerData,layerFrame,layerGraph} from '../../src/layers.mjs';
@@ -167,6 +168,8 @@ export function bindScene(registry,scene,values) {
   catch (error) { throw Error(scene.id+' / '+error.message,{cause:error}); }
   const families = new Map();
   for (const row of graph.all) {
+    const size=autoSize(scene,row);
+    if(size)row.fitSize=size;
     const fields = definitions.get(row.source)??new Map();
     const where = scene.id+' / '+row.id;
     if (!families.has(row.family)) families.set(row.family,[]);

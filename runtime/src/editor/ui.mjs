@@ -1,4 +1,5 @@
-import {textEditor,overflows} from './typography.mjs';
+import {textEditor} from './typography.mjs';
+import {overflows} from '../text-fit.mjs';
 import {reflow} from '../../../src/typography.mjs';
 import {ui} from '../../../src/language.mjs';
 import {setupPanelLayout} from '../../../src/panel-layout.mjs';

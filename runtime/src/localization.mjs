@@ -69,10 +69,9 @@ function localizedType(row,source,text,prefs) {
   if(prefs.lineHeight)style.lineHeight=prefs.lineHeight;
   const size=(style.fontSize??28)*(prefs.scale??100)/100;
   if(!Number.isFinite(size)||size<1||size>2048||!validTextStyle(style))throw Error('语言排版参数无效');
-  const units=Math.max(1,...text.split('\n').map(line=>[...line].reduce((a,c)=>a+(/[ a-z0-9,.']/.test(c)?.57:/[A-Z]/.test(c)?.73:1),0)));
-  const fit=row.size?.[0]/(units*1.06);
-  const ratio=prefs.fit===false||!fit?1:cap(fit/size,.64,1);
-  style.fontSize=cap(Math.floor(size*ratio*10)/10,4,1024);
+  // Let the browser use the real glyphs, weights, tracking and line heights.
+  // A derived view holds the nominal size, never a device-specific result.
+  style.fontSize=cap(Math.floor(size*10)/10,4,1024);
   return {...type,style};
 }
 function localizedMedia(object,media) {
@@ -85,7 +84,7 @@ function localizedMedia(object,media) {
 
 export function applyLocale(doc,master,id,choice,item) {
   const source=selectScene(doc.manifest,id);
-  const scene={...source,objects:source.objects.map(n=>localizedMedia(n,item.media?.[n.id])),translationLocks:[]};
+  const scene={...source,objects:source.objects.map(n=>localizedMedia(n,item.media?.[n.id])),translationLocks:[],localeFit:{}};
   const {width:w,height:h}=scene;
   const reference=new Map(textRows(master,id).map(r=>[r.id,r.text]));
   let values=structuredClone(doc.values);
@@ -103,6 +102,7 @@ export function applyLocale(doc,master,id,choice,item) {
     if(entry)values=setContentValue(values,row,'text',text);
     if(entry||item.type) {
       const typography=localizedType(row,original,text,item.type??{});
+      if(item.type?.fit!==false)scene.localeFit[row.id]=typography.style.fontSize;
       data.edits[row.id]={...data.edits[row.id],typography};
     }
   }

@@ -228,7 +228,8 @@ export function batchTools(ctx,client,prefs) {
           (checked.checked<checked.total?ui('抽帧预检','Sampled'):ui('逐帧预检','Full check'))+' · '+checked.checked+' / '+checked.total+ui(' 帧',' f')));
         for(const issue of checked.issues) {
           const label=ui(...(alerts[issue.kind]??alerts.invalid));
-          const action=button([label,issue.name,issue.message].filter(Boolean).join(' · '),safe(()=>edit(item.choice,issue)),'issue');
+          const detail=issue.message?.startsWith(label+' · ')?issue.message.slice(label.length+3):issue.message;
+          const action=button([label,issue.name,detail].filter(Boolean).join(' · '),safe(()=>edit(item.choice,issue)),'issue');
           action.dataset.issue=issue.kind;data.append(action);
           if(issue.kind==='missing')data.append(fixAsset(ctx,item,issue));
         }

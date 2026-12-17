@@ -1,3 +1,4 @@
+import {fitText} from './text-fit.mjs';
 import {textParts,textBoxCSS,textSpanCSS} from '../../src/typography.mjs';
 import type {CSSProperties} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -9,7 +10,7 @@ import type {Cue} from './component';
 import {planes,paintLayers,type CanvasPrepare} from './canvas-layers';
 
 type Layer = {
-  row:{id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,font?:string,tr:{pivot:number[],scale:number}},
+  row:{id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,fitSize?:number,font?:string,tr:{pivot:number[],scale:number}},
   input:{width:number,height:number,asset?:string,text?:string,color?:string,mediaFrame?:number,crop?:{zoom:number}},
 } & ({canvas:true,render:CanvasPrepare}|{canvas?:false,render:ComponentType<Record<string,unknown>>});
 type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
@@ -52,8 +53,8 @@ export function createStage(container:HTMLElement,config:Config) {
         return <div key={row.id} data-layer={row.id} style={{position:'absolute',width:w,height:h,
           left:x-w/2,top:y-h/2,transform:'scale('+row.tr.scale+')',opacity:row.alpha,
           overflow:input.crop?'hidden':undefined,willChange:fadeOnly?'opacity':undefined}}>
-          {rich?<div data-demo-title data-rich data-review={rich.review||undefined} style={textBoxCSS(rich.base) as CSSProperties}>
-            {rich.parts.map((part,i)=><span key={i} style={textSpanCSS(part.style) as CSSProperties}>{part.text}</span>)}
+          {rich?<div data-demo-title data-rich data-review={rich.review||undefined} style={textBoxCSS(rich.base,!!row.fitSize) as CSSProperties}>
+            {rich.parts.map((part,i)=><span key={i} style={textSpanCSS(part.style,!!row.fitSize) as CSSProperties}>{part.text}</span>)}
           </div>:<Part {...props}/>}
         </div>;
       });
@@ -86,6 +87,12 @@ export function createStage(container:HTMLElement,config:Config) {
       wait('Stage','字体',document.fonts.ready);
       await finish();
       signal.throwIfAborted();
+      elements.forEach((element,index)=>{
+        const {row,input}=groups[index][0];
+        const box=element.firstElementChild;
+        if(row.fitSize&&box instanceof HTMLElement&&box.hasAttribute('data-rich'))
+          fitText(box,row.fitSize,JSON.stringify([input.width,input.height,input.text,row.font,row.typography]));
+      });
       container.style.visibility='visible';
       document.body.dataset.frame=String(frame);
       return {frame,cues,layers:visuals.map(v=>v.row.id)};

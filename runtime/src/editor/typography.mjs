@@ -1,3 +1,4 @@
+import {autoSize,overflows,fitText} from '../text-fit.mjs';
 import {ui} from '../../../src/language.mjs';
 import {contentValue,setContentValue} from '../../../src/content.mjs';
 import {editLayers} from '../../../src/layers.mjs';
@@ -15,9 +16,7 @@ const sizes={
 const colors={color:['文字颜色','Color'],strokeColor:['描边颜色','Stroke color'],shadowColor:['阴影颜色','Shadow color'],gradientEnd:['渐变终点','End color']};
 const optional={gradient:['渐变','Gradient'],wrap:['自动换行','Wrap']};
 const fonts=['system-ui','Arial','Arial Black','Georgia','Times New Roman','Impact','PingFang SC','Microsoft YaHei','Hiragino Sans','Yu Gothic','Noto Sans CJK SC','monospace'];
-export function overflows(node) {
-  return node.scrollHeight>node.clientHeight+1||node.scrollWidth>node.clientWidth+1;
-}
+
 
 export function textEditor({row,scene,read,apply,initial}) {
   const {dialog,main,footer,warn,show,safe}=modal('typography',ui('文字排版','Typography')+' · '+row.name,'text');
@@ -51,17 +50,19 @@ export function textEditor({row,scene,read,apply,initial}) {
   const range=()=>[area.selectionStart,area.selectionEnd];
   function render() {
     const info=textParts(item,area.value,color);
+    const fit=autoSize(scene,{...row,typography:item});
     const scale=Math.min(1,Math.max(1,box.clientWidth-28)/w,Math.max(1,box.clientHeight-26)/h);
-    Object.assign(preview.style,textBoxCSS(info.base),{width:w+'px',height:h+'px',
+    Object.assign(preview.style,textBoxCSS(info.base,!!fit),{width:w+'px',height:h+'px',
       transform:'translate(-50%,-50%) scale('+scale+')'});
     preview.replaceChildren();
     const issues=[];
     for(const run of info.parts) {
       const span=el('span','',run.text);
-      Object.assign(span.style,textSpanCSS(run.style));preview.append(span);
+      Object.assign(span.style,textSpanCSS(run.style,!!fit));preview.append(span);
       try {checkText(run.style.fontWeight+' 32px '+run.style.fontFamily,run.text);}
       catch(err){issues.push(err.message);}
     }
+    fitText(preview,fit);
     if(info.review)issues.push(ui('文字变化较大，请重选片段复核样式','Check range styles after this rewrite'));
     if(overflows(preview))issues.push(ui('文字超出图层，建议缩小字号或调整换行','Text overflows the layer. Reduce size or adjust wrapping.'));
     repair.hidden=!info.review;

@@ -108,13 +108,14 @@ export function textParts(item,text,color,fontFamily) {
   if(index<text.length)parts.push({text:text.slice(index),style:base});
   return {base,parts,review};
 }
-export function textBoxCSS(style) {
+const cssSize=(size,fit)=>fit?'var(--vidbricks-fit-size, '+size+'px)':size+'px';
+export function textBoxCSS(style,fit=false) {
   return {width:'100%',height:'100%',overflow:'hidden',whiteSpace:style.wrap?'pre-wrap':'pre',
-    overflowWrap:style.wrap?'anywhere':'normal',textAlign:style.textAlign,fontSize:style.fontSize+'px',
+    overflowWrap:style.wrap?'anywhere':'normal',textAlign:style.textAlign,fontSize:cssSize(style.fontSize,fit),
     fontFamily:style.fontFamily,lineHeight:String(style.lineHeight)};
 }
-export function textSpanCSS(s) {
-  return {fontFamily:s.fontFamily,fontSize:s.fontSize+'px',fontWeight:String(s.fontWeight),
+export function textSpanCSS(s,fit=false) {
+  return {fontFamily:s.fontFamily,fontSize:cssSize(s.fontSize,fit),fontWeight:String(s.fontWeight),
     color:s.gradient?'transparent':s.color,letterSpacing:s.letterSpacing+'px',lineHeight:String(s.lineHeight),
     WebkitTextStroke:s.stroke+'px '+s.strokeColor,paintOrder:'stroke fill',
     textShadow:s.shadowX||s.shadowY||s.shadowBlur?[s.shadowX+'px',s.shadowY+'px',s.shadowBlur+'px',s.shadowColor].join(' '):'none',

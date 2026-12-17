@@ -2,7 +2,7 @@ import {textBoxCSS,textSpanCSS,textParts} from '../../../src/typography.mjs';
 import {contentValue} from '../../../src/content.mjs';
 import {checkText} from '../ready.ts';
 import {ui} from '../../../src/language.mjs';
-import {overflows} from './typography.mjs';
+import {overflows,fitText} from '../text-fit.mjs';
 import {lengthOf} from '../insert.mjs';
 
 export function textWarnings(row,values,scene,text=contentValue(values,row,'text')) {
@@ -11,16 +11,17 @@ export function textWarnings(row,values,scene,text=contentValue(values,row,'text
   const box=document.createElement('div');
   const [width,height]=row.size??[scene.width,scene.height];
   const {base,parts,review}=textParts(row.typography??{basis:text,style:{},runs:[]},text,contentValue(values,row,'color'));
-  Object.assign(box.style,textBoxCSS(base),{position:'fixed',left:'-100000px',top:'0',visibility:'hidden',
+  Object.assign(box.style,textBoxCSS(base,!!row.fitSize),{position:'fixed',left:'-100000px',top:'0',visibility:'hidden',
     width:width+'px',height:height+'px',pointerEvents:'none'});
   for(const part of parts) {
     const span=document.createElement('span');
-    span.textContent=part.text;Object.assign(span.style,textSpanCSS(part.style));box.append(span);
+    span.textContent=part.text;Object.assign(span.style,textSpanCSS(part.style,!!row.fitSize));box.append(span);
     try{checkText(part.style.fontWeight+' 32px '+part.style.fontFamily,part.text);}
     catch(error){warnings.push({kind:'glyph',message:error.message});}
   }
   document.body.append(box);
   try {
+    if(row.fitSize)fitText(box,row.fitSize);
     if(overflows(box))warnings.push({kind:'overflow',message:ui('文字溢出','Text overflows')+' · '+width+' × '+height});
     if(review)warnings.push({kind:'review',message:ui('局部排版待复核','Review formatting')});
   } finally {box.remove();}
