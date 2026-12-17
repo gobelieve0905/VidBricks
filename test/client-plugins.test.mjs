@@ -80,3 +80,13 @@ test('existing desktop extension export remains separate', t => {
   assert.equal(manifest.server.entry_point,'server.cjs');
   assert.equal(manifest.display_name,'VidBricks');
 });
+
+test('repeated exports in one Unicode directory leave only the completed archives',t=>{
+  const target=tempDir(t);
+  for(let i=0;i<3;i++) {
+    const zip=codexBundle(target);
+    const extension=claudeBundle(target);
+    assert.deepEqual(fs.readdirSync(target).sort(),[path.basename(zip),path.basename(extension)].sort());
+    for(const file of [zip,extension])assert.equal(fs.readFileSync(file).toString('hex',0,4),'504b0304');
+  }
+});

@@ -12,6 +12,24 @@ const write=(file,obj)=>{
   fs.mkdirSync(path.dirname(file),{recursive:true});
   fs.writeFileSync(file,JSON.stringify(obj,null,2)+'\n',{flag:'wx'});
 };
+// Windows can keep the archive tool's working directory locked briefly
+// after it exits. Keep cwd on the parent and pass only ASCII relative names
+// to tar so Unicode output directories also work.
+function archive(stage,output,entries) {
+  const name='plugin.zip';
+  if(process.platform==='win32') {
+    const folder=path.basename(stage);
+    execFileSync('tar.exe',['-a','-cf',folder+'/'+name,'-C',folder,...entries],
+      {cwd:path.dirname(stage),windowsHide:true});
+  } else {
+    execFileSync('/usr/bin/zip',['-qX',name,...entries],{cwd:stage});
+  }
+  fs.renameSync(path.join(stage,name),output);
+  return output;
+}
+function cleanup(stage) {
+  fs.rmSync(stage,{recursive:true,force:true,maxRetries:8,retryDelay:100});
+}
 // Both the release ZIP and the desktop export use the same files as the GitHub marketplace.
 export function codexBundle(dir) {
   const source = path.join(root, 'plugins', name);
@@ -32,17 +50,9 @@ export function codexBundle(dir) {
       fs.copyFileSync(path.join(source, file), dest);
     }
     const entries = ['.agents/plugins/marketplace.json', ...files];
-    const zip = path.join(stage, 'plugin.zip');
-    if (process.platform === 'win32') {
-      // Windows tar may replace non-ASCII characters in argv. Keep the parent in cwd.
-      execFileSync('tar.exe', ['-a','-cf','plugin.zip',...entries], {cwd:stage, windowsHide:true});
-    } else {
-      execFileSync('/usr/bin/zip', ['-qX',zip,...entries], {cwd:stage});
-    }
-    fs.renameSync(zip, output);
-    return output;
+    return archive(stage,output,entries);
   } finally {
-    fs.rmSync(stage, {recursive:true, force:true});
+    cleanup(stage);
   }
 }
 
@@ -53,12 +63,10 @@ export function claudeBundle(dir){
     const server={command:process.execPath,args:[path.join(root,'bin.mjs'),'mcp','--app','--stdio']};
     write(path.join(stage,'manifest.json'),{manifest_version:'0.3',name,version,display_name:'VidBricks',description,author:{name:'VidBricks'},server:{type:'node',entry_point:'server.cjs',mcp_config:{command:'node',args:['${__dirname}/server.cjs']}}});
     fs.writeFileSync(path.join(stage,'server.cjs'),`const {spawn}=require('node:child_process');\nconst child=spawn(${JSON.stringify(server.command)},${JSON.stringify(server.args)},{stdio:'inherit',windowsHide:true});\nchild.on('error',()=>{console.error('Open VidBricks and re-export the extension.');process.exitCode=1});\nchild.on('exit',code=>{process.exitCode=code??1});\nprocess.on('SIGTERM',()=>child.kill());\n`);
-    if(process.platform==='win32'){
-      execFileSync('tar.exe',['-a','-cf','extension.zip','manifest.json','server.cjs'],{cwd:stage,windowsHide:true});
-      fs.renameSync(path.join(stage,'extension.zip'),output);
-    }else execFileSync('/usr/bin/zip',['-q',output,'manifest.json','server.cjs'],{cwd:stage});
-    return output;
-  }finally{fs.rmSync(stage,{recursive:true,force:true})}
+    return archive(stage,output,['manifest.json','server.cjs']);
+  } finally {
+    cleanup(stage);
+  }
 }
 export function prepareClients(action){
   if (action === 'marketplace') return {
