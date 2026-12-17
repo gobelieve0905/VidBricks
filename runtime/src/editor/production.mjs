@@ -1,3 +1,4 @@
+import {localeTools} from './locale-tools.mjs';
 import {sizeTools} from './size-tools.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,dropdown,el,field,input,modal} from './forms.mjs';
@@ -8,7 +9,7 @@ import {assertFresh} from '../guard.mjs';
 import {selectScene} from '../scene.mjs';
 import {lengthOf,shotAt} from '../insert.mjs';
 
-const tabs=()=>[['variant',ui('创意版本','Creatives')],['variables',ui('变量','Variables')],['size',ui('多画幅','Sizes')]];
+const tabs=()=>[['variant',ui('创意版本','Creatives')],['variables',ui('变量','Variables')],['size',ui('多画幅','Sizes')],['locale',ui('多语言','Languages')]];
 const label=k=>({variant:ui('创意','Creative'),size:ui('画幅','Size'),locale:ui('语言','Language'),
   mix:ui('当前组合','Combination'),master:ui('母版','Master')})[k];
 const short=v=>v===undefined?'—':typeof v==='string'?v:JSON.stringify(v);
@@ -93,7 +94,7 @@ export function mountProduction(ctx) {
         const entry=el('div',active?'editionEntry selected':'editionEntry');
         const pick=button(title,safe(()=>save(master,getOption(item))));
         pick.dataset.edition=item?.id??'master';pick.title=title;
-        entry.append(check,pick,el('small','',item?page==='size'?item.width+'×'+item.height:String(item.changes.length):'◆'));
+        entry.append(check,pick,el('small','',item?page==='size'?item.width+'×'+item.height:page==='locale'?String(Object.keys(item.translations??{}).length):String(item.changes.length):'◆'));
         side.append(entry);checks.push({check,choice:getOption(item)});
       }
       const compare=button(ui('同帧比较','Compare frame'),safe(async()=>{
@@ -109,6 +110,7 @@ export function mountProduction(ctx) {
       if(!isMaster(choice))editSummary(sub);
       if(page==='variant')creatives(sub);
       if(page==='size')sizeTools(sub);
+      if(page==='locale')localeTools(sub);
     }
     draw();shell.show();
   };

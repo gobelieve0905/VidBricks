@@ -5,7 +5,7 @@ import {icon} from './icons.mjs';
 
 const dragType='application/x-vidbricks-media';
 const mediaName=/\.(?:avif|gif|jpe?g|png|svg|webp|m4v|mov|mp4|webm|aac|flac|m4a|mp3|ogg|opus|wav)$/i;
-async function dimensions(file) {
+export async function dimensions(file) {
   const tag=document.createElement(file.kind==='image'?'img':file.kind);
   const event=file.kind==='image'?'load':'loadedmetadata';
   tag.preload='metadata';

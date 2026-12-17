@@ -1,3 +1,4 @@
+import {applyLocale,collectText,mergeTranslation,textRows} from './localization.mjs';
 import {adaptSize} from './reframe.mjs';
 import {differences,patch,same,atPath} from '../../src/changes.mjs';
 import {layerData,layerGraph,editLayers} from '../../src/layers.mjs';
@@ -137,6 +138,7 @@ export function projectView(doc,id,choice={},issues=[],skipLast=false) {
   const target=targetOf(choice);
   for(const {axis,item} of selection(data,choice)) {
     if(axis==='size')view=adaptSize(view,id,item);
+    if(axis==='locale')view=applyLocale(view,doc,id,choice,item);
     if(!skipLast||axis!==target)view=overlay(view,id,item,issues);
   }
   const mix=data.mixes[editionKey(choice)];
@@ -149,12 +151,24 @@ export function changeEdition(doc,id,choice,previous,next) {
   const before=selectScene(previous.manifest,id),after=selectScene(edited.manifest,id);
   for(const key of ['width','height','fps','shots','timing','duration','production'])
     if(!same(before[key],after[key]))throw Error('请在母版中修改合成结构或时长');
+  if(targetOf(choice)==='locale') {
+    const old=new Map(textRows(previous,id).map(r=>[r.id,r.text]));
+    const source=new Map(textRows(doc,id).map(r=>[r.id,r]));
+    const touched=textRows(edited,id).filter(r=>source.has(r.id)&&old.has(r.id)&&r.text!==old.get(r.id));
+    if(touched.length)doc=updateEdition(doc,id,choice,item=>{
+      const translations={...item.translations};
+      for(const row of touched)translations[row.id]=mergeTranslation(translations[row.id],source.get(row.id),row.text);
+      return {...item,translations};
+    });
+  }
   const source=parts(projectView(doc,id,choice,[],true),id);
   const saved=parts(edited,id);
   const touched=new Set(delta(parts(previous,id),saved).map(c=>pathKey(c.path)));
   return updateEdition(doc,id,choice,item=>{
     const old=new Map(item.changes.map(c=>[pathKey(c.path),c]));
-    const changes=delta(source,saved).map(c=>{
+    // Auto-fitting a new translation may change the derived type scale and
+    // run anchors. Only store explicit edits, never the previous fitted style.
+    const changes=delta(source,saved).filter(c=>touched.has(pathKey(c.path))||old.has(pathKey(c.path))).map(c=>{
       const key=pathKey(c.path),prior=old.get(key);
       if(prior&&!touched.has(key))return prior;
       const before=effective(source,c.path);
@@ -252,4 +266,9 @@ export function linkedOperations(scene,operations) {
     }
   }
   return result;
+}
+
+export function translationTable(doc,id) {
+  const {variants}=production(doc,id);
+  return collectText(doc,id,variants.map(v=>[v,projectView(doc,id,{variant:v.id})]));
 }

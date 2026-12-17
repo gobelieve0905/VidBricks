@@ -519,3 +519,18 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .ruleGrid label{position:relative}
 .studioDialog .ruleGrid [data-rule-reset]{position:absolute;padding:0 5px;right:0;top:-1px;height:20px;color:#ffb67d}
 .editionFields .formField{flex:1}
+.copyScroll{max-height:400px;overflow:auto;overscroll-behavior:contain;border-radius:7px;border:1px solid var(--line)}
+.copyTable{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12px}
+.copyTable th{position:sticky;top:0;z-index:1;text-align:left;background:#303037;color:var(--muted)}
+.copyTable th,.copyTable td{padding:7px 11px;border-bottom:1px solid var(--line);vertical-align:middle}
+.copyTable th:first-child{width:35%}
+.copyTable th:last-child,.copyTable td:last-child{width:80px;text-align:center}
+.copyTable td{overflow-wrap:anywhere;user-select:text}
+.studioDialog .copyTable td:first-child button{display:block;padding:0;height:24px;max-width:100%;text-overflow:ellipsis;overflow:hidden;background:none;color:#ffb684;font-size:12px}
+.studioDialog .copyTable td:last-child button{padding:0 6px;font-size:11px;height:22px}
+.studioDialog .copyTable textarea{min-height:50px;height:55px;display:block}
+.copyTable td:has([data-review]){background:#342720}
+.inlineCheck{display:flex;align-items:center;gap:7px}
+.studioDialog .copyState{color:#ffb684}
+.studioDialog .copyState:empty{display:none}
+@media(max-width:760px){.copyTable{min-width:460px}.editionFields>.buttonRow .formField{flex-basis:145px}}

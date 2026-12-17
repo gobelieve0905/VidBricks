@@ -57,6 +57,7 @@ export function inspectChanges(scene,values,scope,operations) {
     if(!row||row.removed)return;
     affected.add(row.id);
     if(!allowed.has(row.id))outside.add(row.id);
+    if(keys.includes('text')&&scene.translationLocks?.includes(row.id))conflicts.add(row.name+' · 译文已锁定');
     if(row.disabled)conflicts.add(row.name+' · 图层已锁定');
     for(const key of keys) if(row.protect?.includes(key))conflicts.add(row.name+' · '+properties[key]+'已保护');
   };
@@ -99,7 +100,7 @@ export function describeScope(scene,values,scope,frame) {
   return scope.ids.map(id=>{
     const n=nodes.get(id);
     return {id,name:n.name,component:n.component,parent:n.parentId,group:n.group,family:n.family,
-      locked:n.disabled,protect:n.protect,from:n.cutIn,to:n.cutOut,shift:n.shift??0,pivot:n.tr.pivot,size:n.size,
+      locked:n.disabled,protect:scene.translationLocks?.includes(id)?[...new Set([...(n.protect??[]),'text'])]:n.protect,from:n.cutIn,to:n.cutOut,shift:n.shift??0,pivot:n.tr.pivot,size:n.size,
       scale:n.scalable?active.scales?.[id]??100:undefined,offset:active.positions?.[id]??[0,0],opacity:n.opacity??100,
       animation:n.animation,keys:n.keys,props:n.props,anchor:n.anchorId,mode:n.timeMode,
       typography:n.typography,content:Object.fromEntries(Object.keys(n.content??{}).map(k=>[k,contentValue(active,n,k)])),

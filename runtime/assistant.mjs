@@ -42,6 +42,10 @@ export async function assistant(ctx,body) {
   if(action==='models')return inspectPi(executable,directory);
   if(action==='history')return {turns:history(directory),snapshots:snapshots(directory)};
   const scene=checkDocument(directory,state,doc,id);
+  if(action==='translate') {
+    const {translate}=await import('./translation.mjs');
+    return translate({...ctx,model,ask},body);
+  }
   if(action==='previews') {
     const {previews}=await import('./variants.mjs');
     return previews(ctx,body);

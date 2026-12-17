@@ -5,9 +5,9 @@ import {withPage} from '../../scripts/render/browser.mjs';
 import assert from 'node:assert/strict';
 
 export const root=path.resolve(import.meta.dirname,'../..');
-export function products(out) {
+export function products(out,language='zh') {
   return [['柚子','#fecc4e','#d65714','#fff2c1'],['青提','#b8d989','#285e50','#e7f5d2'],['蜜桃','#ffb697','#942940','#ffe4c6']].map(([name,a,b,c],i)=>{
-    const file=path.join(out,name+'.svg');
+    const file=path.join(out,(language==='ja'?'ja-':'')+name+'.svg');
     fs.writeFileSync(file,`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" width="640" height="640">
     <defs>
       <linearGradient id="a" x2=".9" y2="1"><stop stop-color="${c}"/><stop offset="1" stop-color="${a}"/></linearGradient>
@@ -28,7 +28,7 @@ export function products(out) {
       <text font-size="24" x="320" y="167" letter-spacing="5">NAMI</text>
       <text font-size="70" x="320" y="243">SODA</text>
       <text font-size="26" x="320" y="287" letter-spacing="3">0${i+1} / 330 ML</text>
-      <text font-size="34" x="320" y="491" fill="${c}">${name}气泡</text>
+      <text font-size="34" x="320" y="491" fill="${c}">${language==='ja'?['ゆず','マスカット','もも'][i]+'ソーダ':name+'气泡'}</text>
     </g>
     <g transform="translate(320,377)"><circle r="54" fill="${a}" stroke="${c}" stroke-width="5"/>
     ${Array.from({length:8},(_,n)=>'<path d="M0 12V44" stroke="'+c+'" stroke-width="4" transform="rotate('+n*45+')"/>').join('')}</g>
