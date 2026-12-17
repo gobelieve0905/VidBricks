@@ -24,7 +24,7 @@ try {
     'runtime/build.mjs','runtime/project-art.mjs','runtime/media-library.mjs','runtime/rights.mjs','runtime/host.mjs','runtime/audio.mjs','runtime/delivery.mjs','runtime/package.json','runtime/package-lock.json',
     'runtime/remotion-agent-project.json','runtime/remotion-agent-refine.json','scripts/render',
     ...['animation','content','content-project','files','layers','position','refine-operations','refine-store',
-      'typography','live-editor','timing','transform','panel-layout','layer-panel','language'].map(name=>'src/'+name+'.mjs')]) {
+      'models','changes','typography','live-editor','timing','transform','panel-layout','layer-panel','language'].map(name=>'src/'+name+'.mjs')]) {
     fs.cpSync(path.join(repo,file),path.join(tmp,file),{recursive:true,
       filter:source=>!['.cache','node_modules'].includes(path.basename(source))});
   }

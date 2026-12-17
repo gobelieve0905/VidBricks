@@ -1,3 +1,4 @@
+import {patch} from '../../src/changes.mjs';
 import {contentValue,record,validateContentDefinition,validateContentOverrides} from '../../src/content.mjs';
 import {layerData,layerFrame,layerGraph} from '../../src/layers.mjs';
 import {isPositionId} from '../../src/position.mjs';
@@ -218,8 +219,31 @@ export function bindScene(registry,scene,values) {
   }
 
   const events = new Map(scene.timing?.events?.map(e=>[e.id,e]));
+  // Each interval gets a separately validated graph. Select it by absolute
+  // frame for seeking, preview, audio and delivery, with no changes outside it.
+  const intervals=[];
+  if(scene.regions!==undefined) {
+    check(Array.isArray(scene.regions)&&scene.regions.length<=120,scene.id,'区间数量无效');
+    const edges=new Set();
+    for(const item of scene.regions) {
+      const {from,to,changes}=item;
+      check(Number.isSafeInteger(from)&&Number.isSafeInteger(to)&&from>=0&&from<to&&to<=graph.duration&&
+        Array.isArray(changes)&&changes.every(c=>['positions','scales','layers','timing','content','landings'].includes(c.path?.[0])&&
+          (c.path[0]!=='layers'||c.path[1]===scene.id)),scene.id,'区间修改无效');
+      edges.add(from);edges.add(to);
+    }
+    const sorted=[...edges].sort((a,b)=>a-b);
+    for(let i=1;i<sorted.length;i++) {
+      const from=sorted[i-1],to=sorted[i];
+      let local=values;
+      for(const item of scene.regions)if(from>=item.from&&from<item.to)local=patch(local,item.changes);
+      if(local!==values)intervals.push({from,to,bound:bindScene(registry,{...scene,regions:undefined},local)});
+    }
+  }
   function frame(at,options={},only=[]) {
     check(Number.isSafeInteger(at) && at>=0 && at<graph.duration,scene.id,'帧越界');
+    const interval=intervals.find(slice=>at>=slice.from&&at<slice.to);
+    if(interval)return interval.bound.frame(at,options,only);
     const {rows,nodes} = layerFrame(graph,values,at,only,options.pivot);
     const visuals = [], cues = [];
     for (const row of rows) {

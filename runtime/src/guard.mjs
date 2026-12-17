@@ -1,0 +1,134 @@
+import {layerFrame,layerGraph,editLayers} from '../../src/layers.mjs';
+import {contentValue} from '../../src/content.mjs';
+import {differences,patch,same} from '../../src/changes.mjs';
+import {selectScene} from './scene.mjs';
+import {shotAt} from './insert.mjs';
+import {editProject} from './edit.mjs';
+import {validateProject} from './contract.mjs';
+
+export const properties={
+  position:'位置',scale:'大小',style:'样式',text:'文字',asset:'素材',timing:'时序',animation:'动画',structure:'结构'
+};
+const all=Object.keys(properties);
+const classes={
+  move:['position'],position:['position'],scale:['scale'],color:['style'],text:['text'],asset:['asset'],
+  component:['style'],frame:['timing'],duplicate:['structure'],arrange:['structure','position','timing'],
+  hidden:['style','structure'],locked:['structure'],opacity:['style'],animation:['animation'],
+  keys:['animation','position','scale','style'],props:['style'],typography:['style'],
+  shift:['timing'],in:['timing'],out:['timing'],timeMode:['timing','animation'],sync:['timing'],order:['structure'],name:['structure']
+};
+export function protection(scene,values,ids,fields,enabled) {
+  const graph=layerGraph(scene,values);
+  if(!ids.length||fields.some(k=>!Object.hasOwn(properties,k)))throw Error('请先选择图层和保护属性');
+  const edits={};
+  for(const id of ids) {
+    const row=graph.nodes.get(id);
+    if(!row||row.removed||row.disabled)throw Error('图层不可编辑 '+id);
+    const locks=new Set(row.protect);
+    for(const key of fields)if(enabled)locks.add(key);else locks.delete(key);
+    edits[id]={protect:[...locks]};
+  }
+  return editLayers(scene,values,edits);
+}
+export function scopeFor(scene,values,options={},frame=0) {
+  const graph=layerGraph(scene,values);
+  const kind=options.kind??'all';
+  const {duration}=graph;
+  let from=0,to=duration;
+  if(kind==='shot')({from,to}=shotAt(scene,values,frame));
+  else if(kind==='range')({from,to}=options);
+  else if(!['selection','all'].includes(kind))throw Error('未知操作范围');
+  if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from||to>duration)throw Error('区间须在合成内，出点应晚于入点');
+  const selected=new Set(options.ids);
+  if(kind==='selection'&&(!selected.size||[...selected].some(id=>!graph.nodes.has(id)||graph.nodes.get(id).removed)))
+    throw Error('请选择当前合成中的有效图层');
+  const ids=graph.all.filter(n=>!n.removed&&(
+    kind==='selection'?selected.has(n.id)||graph.ancestors(n).some(p=>selected.has(p.id)):
+      kind==='all'||n.cutIn<to&&n.cutOut>from)).map(n=>n.id);
+  return {kind,ids,from,to};
+}
+
+export function inspectChanges(scene,values,scope,operations) {
+  if (!Array.isArray(operations)||!operations.length||operations.length>30)throw Error('请提供 1–30 项修改');
+  const graph=layerGraph(scene,values),allowed=new Set(scope.ids);
+  const affected=new Set(),conflicts=new Set(),outside=new Set();
+  const visit=(row,keys)=>{
+    if(!row||row.removed)return;
+    affected.add(row.id);
+    if(!allowed.has(row.id))outside.add(row.id);
+    if(row.disabled)conflicts.add(row.name+' · 图层已锁定');
+    for(const key of keys) if(row.protect?.includes(key))conflicts.add(row.name+' · '+properties[key]+'已保护');
+  };
+  for (const {op,id,value} of operations) {
+    const keys=op==='layer'?[...new Set(Object.keys(value??{}).flatMap(k=>classes[k]??all))]:classes[op]??all;
+    let targets=[graph.nodes.get(id)];
+    if(op==='component')targets=graph.all.filter(n=>n.family===id);
+    if(op==='arrange')targets=(value?.ids??[]).map(id=>graph.nodes.get(id));
+    if(op==='frame') {
+      targets=graph.all.filter(n=>n.eventId===id||n.link===id);
+      if(!targets.length&&scope.kind!=='all')outside.add(id);
+    }
+    if(op==='layer'&&Object.hasOwn(value??{},'locked'))conflicts.add('AI 不能更改图层锁');
+    for(const n of targets) {
+      if(!n)continue;
+      visit(n,keys);
+      const inherited=keys.filter(key=>!['text','asset'].includes(key));
+      if(inherited.length&&n.group)for(const child of graph.all)
+        if(graph.ancestors(child).some(parent=>parent.id===n.id))visit(child,inherited);
+      if(keys.some(k=>['timing','structure','animation'].includes(k)))
+        for(const cue of graph.all)if(cue.anchorId===n.id)visit(cue,['timing']);
+    }
+    if(op==='arrange'&&value?.target)visit(graph.nodes.get(value.target),['structure']);
+    if(['duplicate','arrange'].includes(op)&&['range','shot'].includes(scope.kind))
+      conflicts.add('区间内的结构性改动请使用重构');
+  }
+  return {affected:[...affected],conflicts:[...conflicts],outside:[...outside]};
+}
+
+export function rangeValues(scene,values,frame) {
+  for(const window of scene.regions??[]) {
+    if(frame>=window.from&&frame<window.to)values=patch(values,window.changes);
+  }
+  return values;
+}
+
+export function describeScope(scene,values,scope,frame) {
+  const active=rangeValues(scene,values,frame);
+  const graph=layerGraph(scene,active),{nodes}=layerFrame(graph,active,frame);
+  return scope.ids.map(id=>{
+    const n=nodes.get(id);
+    return {id,name:n.name,component:n.component,parent:n.parentId,group:n.group,family:n.family,
+      locked:n.disabled,protect:n.protect,from:n.cutIn,to:n.cutOut,shift:n.shift??0,pivot:n.tr.pivot,size:n.size,
+      scale:n.scalable?active.scales?.[id]??100:undefined,offset:active.positions?.[id]??[0,0],opacity:n.opacity??100,
+      animation:n.animation,keys:n.keys,props:n.props,anchor:n.anchorId,mode:n.timeMode,
+      typography:n.typography,content:Object.fromEntries(Object.keys(n.content??{}).map(k=>[k,contentValue(active,n,k)])),
+      assets:n.content?.asset?.options?.map(option=>option.path)};
+  });
+}
+
+export function proposal(registry,doc,id,at,options,operations) {
+  const {manifest,values}=doc;
+  const scene=selectScene(manifest,id);
+  const scope=scopeFor(scene,values,options,at);
+  const frame=Math.max(scope.from,Math.min(scope.to-1,at));
+  const result=inspectChanges(scene,values,scope,operations);
+  if(result.conflicts.length||result.outside.length)return {scope,...result,operations};
+  const limited=['range','shot'].includes(scope.kind)&&(scope.from>0||scope.to<(scene.duration??scene.timing.duration));
+  const base=limited?rangeValues(scene,values,frame):values;
+  const edited=editProject(registry,manifest,base,id,frame,operations);
+  let next={manifest,values:edited.values};
+  if(limited) {
+    const changes=differences(base,edited.values);
+    const local={from:scope.from,to:scope.to,changes};
+    const part={...scene,regions:[...(scene.regions??[]),local]};
+    next={manifest:{...manifest,compositions:manifest.compositions.map(s=>s===scene?part:s)},values};
+  }
+  validateProject(registry,next.manifest,next.values);
+  return {scope,...result,operations,changes:edited.changes,next};
+}
+
+export function assertFresh(proposal,now) {
+  if(!proposal||proposal.generation!==now.generation||proposal.version!==now.version||
+     proposal.revision!==now.revision||!same(proposal.choice,now.choice))
+    throw Error('草稿已变化，请读取最新草稿并重新预览');
+}

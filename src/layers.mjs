@@ -20,6 +20,7 @@ const fields = {
   hidden:v=>typeof v==='boolean',locked:v=>typeof v==='boolean',deleted:v=>v===true,
   visual:v=>typeof v==='boolean',link:v=>v===null||validId(v),batch:validId,
   props:validProps,keys:validKeys,typography:validTypography,
+  protect:keys=>Array.isArray(keys)&&keys.length<=8&&keys.every(k=>['position','scale','style','text','asset','timing','animation','structure'].includes(k)),
   animation:validAnimation,timeMode:v=>isMode(timeModes,v),sync:v=>isMode(syncModes,v),
 };
 function validProps(p){return record(p)&&Object.entries(p).every(([k,v])=>validId(k)&&(text(v)||typeof v==='boolean'||Number.isFinite(v)))}

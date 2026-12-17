@@ -77,7 +77,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req);
       return json(file);
     }
-    if (req.method==='POST' && ['/save','/mix','/export','/cancel'].includes(req.url)) {
+    if (req.method==='POST' && ['/ai','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
       let bytes=0;
@@ -86,7 +86,8 @@ export async function startEditor({directory=root,port=0,executable,language,end
         if (bytes>8_100_000) throw Error('工程数据过大');
         chunks.push(chunk);
       }
-      const {version,revision,values,manifest,id,solo,frame,token}=JSON.parse(Buffer.concat(chunks));
+      const body=JSON.parse(Buffer.concat(chunks));
+      const {version,revision,values,manifest,id,solo,frame,token}=body;
       if (req.url==='/cancel') {
         if (!active || token!==active.token) return res.writeHead(409).end('当前任务已结束');
         active.controller.abort();
@@ -95,6 +96,14 @@ export async function startEditor({directory=root,port=0,executable,language,end
       const state=await refresh();
       if (state.version!==version || state.job.revision!==revision)
         return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
+      if (req.url==='/ai') {
+        const {assistant}=await import('./assistant.mjs');
+        const controller=new AbortController();
+        res.once('close',()=>controller.abort());
+        const result=await assistant({directory,executable,state,signal:controller.signal},body);
+        if((await refresh()).version!==version)throw Error('工程已变化，请重新预览');
+        return json(result);
+      }
       if (req.url!=='/save') {
         const snapshot=state.snapshots.get(id);
         if (!snapshot) throw Error('找不到合成');

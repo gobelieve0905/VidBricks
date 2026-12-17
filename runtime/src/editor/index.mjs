@@ -1,3 +1,4 @@
+import {mountAssistant} from './assistant.mjs';
 import {insertTools} from './insert.mjs';
 import {connectEditor} from '../../../src/live-editor.mjs';
 import {mountLayers} from '../../../src/layer-panel.mjs';
@@ -37,7 +38,7 @@ const {get,part,fit,identify,empty,shadow,surface,section,revealText,openCurves}
 document.title=scene.id+' · VidBricks';
 let {version,revision}=job;
 let past=[],future=[],dirty=false,busy=false,conflict=false,reloading=false;
-let frame=0,solo=[],layers,playing=false,tick,serial=0;
+let generation=0,frame=0,solo=[],layers,playing=false,tick,serial=0;
 const bind=values=>validateProject(registry,manifest,values).get(scene.id);
 let bound=bind(draft);
 const duration=bound.graph.duration;
@@ -60,7 +61,7 @@ get('loop').onclick=()=>{
 };
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const read=()=>({catalog:manifest.compositions.map(s=>s.id===scene.id?scene:s),composition:scene.id,frame,draft,busy,dirty,
-  master,current,version,revision,bound});
+  master,current,version,revision,bound,generation});
 const locked=()=>busy || plane.dragging() || curves.dragging();
 const occupied=()=>locked() || layers?.context().dragging;
 function error(err) {
@@ -152,6 +153,7 @@ function setDocument(next,history=true) {
     if (past.length>60)past.shift();
     future=[];
   }
+  if (!equal(next,master))generation++;
   master=next;current=view;manifest=view.manifest;draft=view.values;
   for(const key of Object.keys(scene))if(!Object.hasOwn(part,key))delete scene[key];
   Object.assign(scene,part);
@@ -239,6 +241,7 @@ layers=mountLayers({studio,read,commit:setDraft,save,reload:discard,undo,redo,lo
   },actionIcon:(control,id)=>decorate(control,id==='down'?'lower':id),
   fields:(...args)=>editFields({registry,job:{...job,manifest},scene,read,bound,section},...args)
 }});
+mountAssistant({get,read,scene,studio,commit,change,occupied,pause,updateLibrary});
 mountCommands(get,()=>[
   ...document.querySelectorAll('#tools [data-command],#help,#transport [data-command],.controls button,#viewOptions'),
   ...document.querySelectorAll('#workspace:not(.focus) #filters button'),

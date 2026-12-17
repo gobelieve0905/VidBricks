@@ -58,6 +58,7 @@ export function createUI(job,scene,language) {
       <div class="cluster toolswitch" role="group" aria-label="${ui('画布工具','Canvas tools')}">
         ${tool('select','select',ui('选择','Select'),'V')}${tool('hand','hand',ui('抓手','Pan'),'H')}
       </div>
+      <button id="assistant" data-command="${ui('AI 创作与改稿','AI studio')}" title="${ui('AI 创作与改稿','AI studio')}">${icon('spark',17)}AI<span>${ui('创作','Studio')}</span></button>
       <div class="fill"></div>
       <button id="launcher" aria-label="${commands}" title="${commands}  ${shortcutText('⌘K')}">${icon('search')}<span>${commands}</span><kbd>${shortcutText('⌘K')}</kbd></button>
       ${tool('help','keys',shortcut)}

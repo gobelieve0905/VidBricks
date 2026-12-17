@@ -1,3 +1,4 @@
+import {inspectChanges,scopeFor} from '../runtime/src/guard.mjs';
 import {schema} from '../runtime/src/schema.mjs';
 import {editProject} from '../runtime/src/edit.mjs';
 import {validateProject} from '../runtime/src/contract.mjs';
@@ -20,6 +21,11 @@ export function layerRequest(root,request={},workspace,live){
   const {ids=[],action,target,operations}=request;
   if(action||operations){
     if(request.revision!==revision)throw Error('工程已变化，请先重新读取图层');
+    if(spec.runtimeVersion===1){
+      const scope=scopeFor(scene,values,request.scope,frame);
+      const check=inspectChanges(scene,values,scope,operations??[{op:'arrange',value:{ids,action,target}}]);
+      if(check.conflicts.length||check.outside.length)throw Error([...check.conflicts,...check.outside.map(id=>'范围外 '+id)].join('、'));
+    }
     if(action&&operations)throw Error('每次仅可提交一类操作');
     if(operations&&spec.runtimeVersion===1)values=editProject(schema(spec),spec,values,scene.id,frame,operations).values;
     else if(operations)values=applyRefineOperations(values,operations,{scene,objects:layerGraph(scene,values).all,events:scene.timing?.events??[],frame,positionVersion:spec.positionVersion}).values;
@@ -43,12 +49,12 @@ export function layerRequest(root,request={},workspace,live){
   const rows=[];
   function visit(parent){for(const n of [...(graph.children.get(parent)??[])].reverse()){
     if(n.removed)continue;
-    const {id,name,component,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,visible,tr,props,keys,alpha,content}=nodes.get(n.id);
+    const {id,name,component,protect,typography,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,visible,tr,props,keys,alpha,content}=nodes.get(n.id);
     const timing=scene.animationVersion===1?{
       timeMode:n.clock?.mode,animation:n.animation,sync:n.sync,motion:nodes.get(n.id).motion,
       period:n.period,sourceFrame:nodes.get(n.id).time,shift:n.shift??0,in:n.in,out:n.out
     }:{};
-    rows.push({id,name,component,...timing,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,
+    rows.push({id,name,component,protect,typography,...timing,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,
       visible,pivot:tr.pivot,scale:tr.scale,alpha,content:content&&{...content,...values.content?.[id]},props,keys});
     visit(id);
   }}

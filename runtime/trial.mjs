@@ -1,0 +1,104 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {saveJson,hash} from '../src/files.mjs';
+import {assetFile,checkProjectContent} from '../src/content-project.mjs';
+import {validateRefinement} from '../src/refine-store.mjs';
+import {validateProject} from './src/contract.mjs';
+import {selectScene} from './src/scene.mjs';
+import {projectArt} from './project-art.mjs';
+import {bundle} from './build.mjs';
+import {prepare,still} from './host.mjs';
+
+const plan='remotion-agent-project.json',refine='remotion-agent-refine.json';
+export function localFolder(root,name) {
+  const dir=path.join(root,'.vidbricks');
+  for (const location of [dir,path.join(dir,name)]) {
+    if(!fs.existsSync(location))fs.mkdirSync(location,{mode:0o700});
+    if(!fs.lstatSync(location).isDirectory())throw Error('本地记录目录不可用');
+  }
+  return path.join(dir,name);
+}
+export function readLocal(file,fallback) {
+  const stat=fs.lstatSync(file,{throwIfNoEntry:false});
+  if(!stat)return fallback;
+  if(!stat.isFile()||stat.size>16_000_000)throw Error('本地记录无效');
+  return JSON.parse(fs.readFileSync(file,'utf8'));
+}
+export function checkDocument(directory,state,doc,id) {
+  const {manifest,values}=doc;
+  const scene=selectScene(manifest,id);
+  for (const key of ['art','components','entry','runtimeVersion','publicDir'])
+    if(JSON.stringify(state.job.manifest[key])!==JSON.stringify(manifest[key]))throw Error('草稿组件版本与工程不符 '+key);
+  validateRefinement(values);
+  validateProject(state.registry,manifest,values);
+  checkProjectContent(directory,manifest);
+  return scene;
+}
+
+export function backUp(directory,doc,reason) {
+  const id=randomUUID();
+  const file=path.join(localFolder(directory,'snapshots'),id+'.json');
+  const info={id,date:new Date().toISOString(),reason:reason.slice(0,180),digest:hash(JSON.stringify(doc))};
+  saveJson(file,{info,doc});
+  return info;
+}
+export function snapshots(directory) {
+  const dir=localFolder(directory,'snapshots');
+  return fs.readdirSync(dir).filter(n=>/^[a-f0-9-]{36}\.json$/.test(n))
+    .map(name=>readLocal(path.join(dir,name)).info).sort((a,b)=>b.date.localeCompare(a.date));
+}
+export function restore(directory,id) {
+  if(!/^[a-f0-9-]{36}$/.test(id))throw Error('无效的快照编号');
+  const record=readLocal(path.join(localFolder(directory,'snapshots'),id+'.json'));
+  if(!record||record.info.digest!==hash(JSON.stringify(record.doc)))throw Error('找不到快照或快照已损坏');
+  return record.doc;
+}
+
+export async function inCopy(directory,doc,run) {
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks trial '));
+  try {
+    const {manifest,values}=doc;
+    saveJson(path.join(folder,plan),manifest);
+    saveJson(path.join(folder,refine),values);
+    if(manifest.art) {
+      const art=projectArt(directory,manifest);
+      await bundle(manifest.entry,art);
+      for(const [name,text] of art.sources) {
+        const file=path.join(folder,name);
+        fs.mkdirSync(path.dirname(file),{recursive:true});
+        fs.writeFileSync(file,text,{flag:'wx'});
+      }
+    }
+    const copied=new Set();
+    for (const scene of manifest.compositions) for (const row of scene.objects) {
+      const paths=(row.content?.asset?.options??[]).map(o=>o.path);
+      if(row.font)paths.push(row.font);
+      for (const rel of paths) {
+        const name=(manifest.publicDir??'public')+'/'+rel;
+        if(copied.has(name))continue;
+        const src=assetFile(directory,name);
+        const dst=path.join(folder,name);
+        fs.mkdirSync(path.dirname(dst),{recursive:true});
+        fs.copyFileSync(src,dst,fs.constants.COPYFILE_EXCL|fs.constants.COPYFILE_FICLONE);
+        copied.add(name);
+      }
+    }
+    return await run(folder);
+  } finally {fs.rmSync(folder,{recursive:true,force:true});}
+}
+export async function sampleDocument(directory,doc,id,at,signal,{check=false}={}) {
+  signal?.throwIfAborted();
+  return inCopy(directory,doc,async folder=>{
+    if(check) {
+      const {checkDrawings}=await import('../src/check-drawings.mjs');
+      await checkDrawings(folder);
+    }
+    const snapshot=await prepare({directory:folder,id});
+    signal?.throwIfAborted();
+    const frame=Math.min(snapshot.job.scene.duration-1,at);
+    const image=await still(snapshot,frame);
+    return {frame,src:'data:image/png;base64,'+image.toString('base64')};
+  });
+}
