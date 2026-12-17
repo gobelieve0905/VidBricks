@@ -16,8 +16,16 @@ export function setEventFrame(values, event, frame) {
   return {...values, timing, landings};
 }
 
+function mergeProps(previous, patch, allowReset) {
+  const next = {...previous,...patch};
+  if (allowReset) for (const [key,value] of Object.entries(patch)) {
+    if (value===null) delete next[key];
+  }
+  return next;
+}
+
 // Each batch is atomic. The caller publishes only the final, validated draft.
-export function applyRefineOperations(draft, operations, {objects, events, positionVersion, scene, frame=0}) {
+export function applyRefineOperations(draft, operations, {objects, events, positionVersion, scene, frame=0, allowPropReset=false, validateOperation}) {
   if (!Array.isArray(operations) || !operations.length || operations.length > 30) throw Error('AI 提议需要包含 1–30 项编辑');
   const byId = new Map(objects.map(object => [object.id, object]));
   const eventById = new Map(events.map(event => [event.id, event]));
@@ -31,6 +39,7 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
     const key = `${op === 'move' ? 'position' : op}/${keyId}`;
     if (seen.has(key)) throw Error(`AI 提议重复编辑同一属性：${id}`);
     seen.add(key);
+    validateOperation?.(operation,values);
     const object = scene?layerGraph(scene,values).nodes.get(id):byId.get(id);
     let before, after, label;
     if (scene && op==='arrange') {
@@ -49,7 +58,7 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
       if(!record(value)||Object.keys(value).length===0)throw Error('组件属性补丁无效');
       const graph=layerGraph(scene,values),members=graph.all.filter(n=>n.family===id&&!n.disabled&&!n.removed);
       if(!members.length)throw Error(`找不到可编辑的共享组件 ${id}`);
-      const data=layerData(scene,values),components={...data.components,[id]:{...data.components[id],...value}};
+      const data=layerData(scene,values),components={...data.components,[id]:mergeProps(data.components[id],value,allowPropReset)};
       const next=editLayers(scene,values,{},components);layerGraph(scene,next);
       before=JSON.stringify(data.components[id]??{});after=JSON.stringify(components[id]);
       label=`${id} · 共享组件属性`;values=next;
@@ -70,7 +79,7 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
       } else if(scene&&op==='layer'){
         if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','props','keys','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
         const old=layerData(scene,values).edits[id]??{};
-        const patch=value.props?{...value,props:{...old.props,...value.props}}:value;
+        const patch=value.props?{...value,props:mergeProps(old.props,value.props,allowPropReset)}:value;
         values=editLayers(scene,values,{[id]:patch});validateLayers(values.layers);
         layerGraph(scene,values);
         label=`${object.name} · 图层`;before=JSON.stringify(old);after=JSON.stringify({...old,...patch});
