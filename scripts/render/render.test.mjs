@@ -14,7 +14,32 @@ test('interleaved 48 kHz PCM clamps at the signed 16-bit limits',()=>{
   assert.deepEqual([0,1,2,3].map(i=>data.readInt16LE(44+i*2)),[-32768,32767,-1,1]);
 });
 
-// Isolated headless shell, Swift toolchain and ffprobe are required for the macOS integration tests.
+test('offline decoder preserves stereo samples and pans mono at equal power',async()=>{
+  const {readPcm}=await import('./read-audio.mjs');
+  const mono=readPcm(wave([-32768,0,32767]));
+  assert.equal(mono.length,6);
+  assert(Math.abs(mono[0]+Math.SQRT1_2)<1e-6);assert.equal(mono[0],mono[1]);
+  assert.deepEqual(Array.from(readPcm(wave([0,8192,16384,-32768],2))),[0,.25,.5,-1]);
+  assert.equal(readPcm(Buffer.from('not audio')),undefined);
+});
+
+test('damaged offline renderer archives never get installed', {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+  const {prepareShell}=await import('./prepare.mjs');
+  const base=fs.mkdtempSync(path.join(os.tmpdir(),'render-setup-'));
+  const before=process.env.VIDBRICKS_TOOL_CACHE;
+  const target=path.join(base,'安装 位置');
+  process.env.VIDBRICKS_TOOL_CACHE=target;
+  t.after(()=>{
+    if(before===undefined)delete process.env.VIDBRICKS_TOOL_CACHE;else process.env.VIDBRICKS_TOOL_CACHE=before;
+    fs.rmSync(base,{recursive:true,force:true});
+  });
+  const archive=path.join(base,'official.zip');
+  fs.writeFileSync(archive,'truncated');
+  await assert.rejects(prepareShell({archive}),/SHA-256/);
+  assert.deepEqual(fs.readdirSync(target),[]);
+});
+
+// Isolated headless shell and native encoder are required for the macOS integration tests.
 test('switch capture on overlay and transparency without changing the final pixels',
   {skip:process.platform!=='darwin'},async t=>{
     const base=fs.mkdtempSync(path.join(os.tmpdir(),'render-test-'));

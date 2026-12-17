@@ -120,8 +120,44 @@ func encode(_ dir: URL, _ output: URL, _ width: Int, _ height: Int, _ count: Int
     }
 }
 
+// Verify both tracks in the finished file, including the number of compressed
+// video samples. This path also works in an app with no developer tools.
+func inspect(_ url: URL) async throws {
+    let asset = AVURLAsset(url:url)
+    guard let video = try await asset.loadTracks(withMediaType:.video).first,
+          let sound = try await asset.loadTracks(withMediaType:.audio).first,
+          let vf = try await video.load(.formatDescriptions).first,
+          let af = try await sound.load(.formatDescriptions).first,
+          let audio = CMAudioFormatDescriptionGetStreamBasicDescription(af)?.pointee,
+          CMFormatDescriptionGetMediaSubType(vf) == kCMVideoCodecType_H264,
+          audio.mFormatID == kAudioFormatMPEG4AAC else { throw Failure("Invalid H.264 or AAC output") }
+    let dimensions = CMVideoFormatDescriptionGetDimensions(vf)
+    let matrix = CMFormatDescriptionGetExtension(vf, extensionKey:kCMFormatDescriptionExtension_YCbCrMatrix) as? String
+    guard matrix == kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2 as String else {throw Failure("Expected BT.709")}
+    let reader = try AVAssetReader(asset:asset)
+    let samples = AVAssetReaderTrackOutput(track:video,outputSettings:nil)
+    samples.alwaysCopiesSampleData = false
+    guard reader.canAdd(samples) else {throw Failure("Cannot read encoded samples")}
+    reader.add(samples)
+    guard reader.startReading() else {throw reader.error ?? Failure("Could not open video track")}
+    var frames = 0
+    while let sample = samples.copyNextSampleBuffer() { frames += CMSampleBufferGetNumSamples(sample) }
+    guard reader.status == .completed else {throw reader.error ?? Failure("Video track was truncated")}
+    let (fps, videoTime) = try await video.load(.nominalFrameRate,.timeRange)
+    let audioTime = try await sound.load(.timeRange)
+    let picture: [String:Any] = ["codec_name":"h264","codec_type":"video","width":dimensions.width,"height":dimensions.height,
+        "nb_frames":frames,"avg_frame_rate":"\(Int(fps.rounded()))/1","color_space":"bt709","duration":videoTime.duration.seconds]
+    let track: [String:Any] = ["codec_name":"aac","codec_type":"audio","channels":audio.mChannelsPerFrame,
+        "sample_rate":audio.mSampleRate,"duration":audioTime.duration.seconds]
+    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject:["streams":[picture,track]]))
+}
+
 let args = CommandLine.arguments
 do {
+    if args.count == 3 && args[1] == "--inspect" {
+        try await inspect(URL(fileURLWithPath:args[2]))
+        exit(0)
+    }
     guard (args.count == 7 || (args.count == 8 && args[7] == "--rgba")), let w = Int(args[3]), let h = Int(args[4]), let n = Int(args[5]),
           let fps = Int32(args[6]), min(w,h,n,Int(fps)) > 0 else { throw Failure("dir output width height count fps") }
     try await encode(URL(fileURLWithPath:args[1]), URL(fileURLWithPath:args[2]), w,h,n,fps,stream: args.count == 8)

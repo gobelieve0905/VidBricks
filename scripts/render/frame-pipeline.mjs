@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {PNG} from 'pngjs';
 import {openPage,withPage,sampleTree} from './browser.mjs';
 import {wave,rate} from './pcm.mjs';
+import {macEncoder} from './encoder.mjs';
 import {seekAndCapture} from './surface.mjs';
 
 const save=(file,value)=>fs.writeFileSync(file,JSON.stringify(value,null,2)+'\n');
@@ -28,18 +29,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
   fs.mkdirSync(raw,{recursive:true});
   assert.equal(fs.readdirSync(raw).length,0,'Expected an empty render directory');
   const bytes=width*height*4,routes=[];
-  const here=import.meta.dirname;
-  const cache=path.join(here,'.cache');
-  fs.mkdirSync(cache,{recursive:true});
-  const encoder=path.join(cache,'encode-stream'),swift=path.join(here,'encode.swift');
-  if(!fs.existsSync(encoder)||fs.statSync(encoder).mtimeMs<fs.statSync(swift).mtimeMs){
-    const tmp=fs.mkdtempSync(path.join(cache,'compile-'));
-    try{
-      const binary=path.join(tmp,'encode');
-      execFileSync('swiftc',['-O',swift,'-o',binary]);
-      fs.renameSync(binary,encoder);
-    }finally{fs.rmSync(tmp,{recursive:true,force:true})}
-  }
+  const encoder=macEncoder();
   const mixedAt=performance.now();
   await onProgress('mix',0,count);
   const samples=await makeAudio();
@@ -175,7 +165,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
       record.renderMs=end-mixedAt;
       record.elapsedMs=end-start;
     });
-    const {streams}=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',temp]));
+    const {streams}=JSON.parse(execFileSync(encoder,['--inspect',temp],{timeout:60000}));
     const v=streams.find(x=>x.codec_type==='video'),a=streams.find(x=>x.codec_type==='audio');
     assert.deepEqual([v.codec_name,v.width,v.height,+v.nb_frames,v.avg_frame_rate,v.color_space],
       ['h264',width,height,count,fps+'/1','bt709']);

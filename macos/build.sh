@@ -24,11 +24,13 @@ ln -s ../npm/bin/npx-cli.js "$r/runtime/npx"
 tar -xzf "$archive" --strip-components=1 -C "$r/agent"
 cp package-lock.json "$r/agent/"
 (cd "$r/agent" && npm ci --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund)
+swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 scripts/render/encode.swift -o "$r/agent/scripts/render/encode-stream"
 cp macos/Pi.command macos/studio-agent "$r/"
 cp macos/update.sh "$r/update-macos.sh"
 chmod +x "$r/Pi.command" "$r/studio-agent" "$r/update-macos.sh"
 "$r/runtime/node" "$r/agent/bin.mjs" init "$r/standard" --package "$r/agent.tgz"
 (cd "$r/standard" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund)
+cp "$r/agent/scripts/render/encode-stream" "$r/standard/node_modules/remotion-studio-agent/scripts/render/"
 test ! -d "$r/standard/node_modules/@earendil-works/pi-coding-agent"
 plutil -lint "$base/Info.plist"
 # Free local ad-hoc signature. This verifies bundle integrity but does not satisfy Gatekeeper notarization.

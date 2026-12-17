@@ -14,7 +14,11 @@ const limit=256*1024*1024;
 
 // Use seekable snapshot bytes (including MP4 with a trailing moov atom).
 // Only local demuxers are allowed. A missing stream is valid only on a video.
-async function decode(data,signal) {
+async function decode(data,signal,type) {
+  if(process.env.VIDBRICKS_AUDIO!=='ffmpeg') {
+    const {readPcm,browserAudio}=await import('../scripts/render/read-audio.mjs');
+    return readPcm(data)??browserAudio(data,signal,type);
+  }
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vidbricks-audio-'));
   try {
     const file=path.join(dir,'media');
@@ -85,7 +89,7 @@ export async function mixAudio({job,registry,assets},{signal,solo=[],decoder=dec
       try {
         const url=assetUrl(track.asset);
         if (!decoded.has(url)) {
-          const pcm=await decoder(assets.get(url)[1],signal);
+          const pcm=await decoder(assets.get(url)[1],signal,assets.get(url)[0]);
           bytes+=pcm?.byteLength??0;
           if (bytes>limit) throw Error('解码素材合计超过 256 MiB');
           decoded.set(url,pcm);

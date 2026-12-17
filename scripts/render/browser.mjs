@@ -1,16 +1,10 @@
 import {respond} from './serve.mjs';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
+import {shellPath} from './prepare.mjs';
 import path from 'node:path';
 import http from 'node:http';
 import puppeteer from 'puppeteer-core';
-
-const cache=process.env.PLAYWRIGHT_BROWSERS_PATH||path.join(
-  process.env.LOCALAPPDATA||os.homedir(),process.platform==='darwin'?'Library/Caches/ms-playwright':
-    process.platform==='win32'?'ms-playwright':'.cache/ms-playwright');
-const shell=process.env.P0_SHELL||fs.globSync('chromium_headless_shell-*/**/chrome-headless-shell{,.exe}',
-  {cwd:cache}).map(n=>path.join(cache,n)).sort().at(-1);
 
 // Serve only the explicit in-memory input and assets.
 async function serve(script,job,assets,receive) {
@@ -42,8 +36,9 @@ export async function openPage(browser,url){
 }
 
 export async function withPage({script,job,assets=new Map(),receive},run){
-  if(!shell||!/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell))||!fs.statSync(shell).isFile())
-    throw Error('Set P0_SHELL to a dedicated Chromium headless shell');
+  const shell=shellPath();
+  if(!shell||!/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell))||!fs.statSync(shell,{throwIfNoEntry:false})?.isFile())
+    throw Error('请在工程库的「插件与工具」里准备离线渲染，或运行 vidbricks prepare');
   const {width,height}=job.scene;
   const server=await serve(script,job,assets,receive);
   let browser;

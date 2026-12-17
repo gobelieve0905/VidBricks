@@ -205,7 +205,13 @@ async function generateProject(args) {
 
 const [command, ...args] = process.argv.slice(2);
 try {
-  if(command==='app'){
+  if(command==='prepare'){
+    const {prepareShell}=await import('./scripts/render/prepare.mjs');
+    const archive=take(args,'--archive');
+    if(args.length)throw Error('用法：vidbricks prepare [--archive <独立渲染工具.zip>]');
+    const info=await prepareShell({archive,progress:value=>{if(value%10===0)console.error(value+'%');}});
+    console.log(JSON.stringify(info,null,2));
+  }else if(command==='app'){
     const {studioRequest} = await import('./src/app-plugin.mjs');
     const [method='projects',input]=args;
     console.log(JSON.stringify(await studioRequest(method,input?JSON.parse(input==='-'?fs.readFileSync(0,'utf8'):input):{})));
