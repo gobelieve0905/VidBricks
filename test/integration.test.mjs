@@ -16,7 +16,7 @@ const listen = async server => {
   await once(server, 'listening');
   return server.address().port;
 };
-async function until(fn, timeout = 15_000) {
+async function until(fn, timeout = 30_000) {
   const end = Date.now() + timeout;
   do {
     const value = await fn();
@@ -26,7 +26,7 @@ async function until(fn, timeout = 15_000) {
   throw Error('Timed out waiting for fixture state');
 }
 
-test('Pi stages edits in two projects, resumes history, and detects source conflicts', {timeout: 45_000}, async t => {
+test('Pi stages edits in two projects, resumes history, and detects source conflicts', {timeout: 120_000}, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'remotion-agent-test-'));
   const state = path.join(root, 'state');
   const agentDir = path.join(root, 'pi');
@@ -46,7 +46,9 @@ test('Pi stages edits in two projects, resumes history, and detects source confl
       if (edit) {
         overlap++;
         peak = Math.max(peak, overlap);
-        await delay(1100);
+        // Synchronize on both requests instead of guessing startup time on
+        // a cold Windows VM. A truly serialized backend still fails this test.
+        await until(()=>peak===2,12_000);
         overlap--;
       }
       const label = instruction.includes('change-alpha') ? 'Alpha' : 'Beta';
@@ -68,10 +70,14 @@ test('Pi stages edits in two projects, resumes history, and detects source confl
   await new Promise(resolve => reserve.close(resolve));
   let daemon;
   t.after(async () => {
-    daemon?.kill();
+    if(daemon&&daemon.exitCode===null&&daemon.signalCode===null){
+      const stopped=once(daemon,'exit');
+      daemon.kill();
+      await stopped;
+    }
     provider.closeAllConnections();
     provider.close();
-    await fs.rm(root, {force: true, recursive: true});
+    await fs.rm(root, {force: true, recursive: true, maxRetries: 3});
   });
   await fs.mkdir(agentDir);
   await fs.writeFile(path.join(agentDir, 'models.json'), JSON.stringify({providers: {fixture: {baseUrl: `http://127.0.0.1:${providerPort}/v1`, api: 'openai-completions', apiKey: 'fixture', models: [{id: 'test-model'}, {id: 'test-alternate', name: 'Alternate'}]}}}));

@@ -10,6 +10,9 @@ const pkg = '@earendil-works/pi-coding-agent';
 const cli = dir => path.join(dir,'node_modules',pkg,'dist/bundle/cli.js');
 const exists = p => fs.statSync(p,{throwIfNoEntry:false})?.isFile()===true;
 const windows = process.platform==='win32';
+// Starting a fresh CLI for each --version can serialize simultaneous projects.
+// Only reuse a successful probe of the same unchanged file, for a short time.
+let verified;
 export function discoverPi(explicit=process.env.REMOTION_AGENT_PI) {
   const paths = (process.env.PATH||'').split(path.delimiter).filter(d=>path.isAbsolute(d)&&!d.includes('node_modules'));
   if(windows && process.env.APPDATA) paths.push(path.join(process.env.APPDATA,'npm'));
@@ -22,22 +25,30 @@ export function discoverPi(explicit=process.env.REMOTION_AGENT_PI) {
     candidates.push([path.join(dir,windows?'pi.exe':'pi'),'系统 Pi']);
   }
   if(installed&&!exists(disabled))candidates.push([cli(plugin),'Pi 插件']);
-  let incompatible=false;
+  let incompatible=false,timedOut=false;
   for(let [file,source] of candidates){
     if(!path.isAbsolute(file)||!exists(file))continue;
     file=fs.realpathSync(file);
-    if(windows&&file.endsWith('.cmd'))file=cli(path.dirname(file));
+    if(windows&&/\.cmd$/i.test(file))file=cli(path.dirname(file));
+    const stat=fs.statSync(file,{throwIfNoEntry:false});
+    if(!stat?.isFile())continue;
     const js=/\.[cm]?js$/i.test(file);
     const command=js?process.execPath:file,prefix=js?[file]:[];
-    const check=spawnSync(command,[...prefix,'--version'],{encoding:'utf8',timeout:3500,windowsHide:true,cwd:os.homedir()});
-    const version=check.stdout?.trim().match(/^(?:pi\s+)?v?(1\.(\d+)\.\d+)$/i);
-    if(check.status!==0||!version||Number(version[2])<10){incompatible=true;continue}
-    return {command,prefix,source,version:version[1],installed,disabled:exists(disabled),incompatible};
+    const key=JSON.stringify([file,stat.ino,stat.size,stat.mtimeMs,stat.ctimeMs]);
+    if(verified?.key!==key||performance.now()>=verified.until){
+      const check=spawnSync(command,[...prefix,'--version'],{encoding:'utf8',timeout:windows?12000:3500,windowsHide:true,cwd:os.homedir()});
+      if(check.error?.code==='ETIMEDOUT'){timedOut=true;continue;}
+      const version=check.stdout?.trim().match(/^(?:pi\s+)?v?(1\.(\d+)\.\d+)$/i);
+      if(check.status!==0||!version||Number(version[2])<10){incompatible=true;continue}
+      verified={key,version:version[1],until:performance.now()+60_000};
+    }
+    return {command,prefix,source,version:verified.version,installed,disabled:exists(disabled),incompatible};
   }
-  return {installed,disabled:exists(disabled),incompatible,source:incompatible?'Pi 版本不兼容':'未启用 Pi'};
+  return {installed,disabled:exists(disabled),incompatible,timedOut,source:timedOut?'Pi 检测超时，请稍后重试':incompatible?'Pi 版本不兼容':'未启用 Pi'};
 }
 export function resolvePi(executable){
   const p=discoverPi(executable==='pi'?undefined:executable);
+  if(!p.command&&p.timedOut)throw Error(p.source);
   if(!p.command)throw Error(`${p.source}，请在插件管理安装或启用 Pi 1.10+。`);
   return p;
 }
@@ -48,7 +59,11 @@ export function managePi(action,npmCli) {
   else if(action==='enable')fs.rmSync(disabled,{force:true});
   else if(action==='uninstall')fs.rmSync(plugin,{recursive:true,force:true});
   else if(action==='install'||action==='update'){
-    if(action==='install'&&discoverPi().command)throw Error('已有兼容 Pi，无需重复安装。');
+    if(action==='install'){
+      const candidate=discoverPi();
+      if(candidate.timedOut)throw Error(candidate.source);
+      if(candidate.command)throw Error('已有兼容 Pi，无需重复安装。');
+    }
     const temp=fs.mkdtempSync(path.join(parent,'install-'));
     try{
       fs.writeFileSync(path.join(temp,'package.json'),JSON.stringify({private:true,dependencies:{[pkg]:'1.10.0'}}));

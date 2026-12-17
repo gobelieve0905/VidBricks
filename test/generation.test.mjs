@@ -82,6 +82,9 @@ test('generation rejects invalid levels, empty paths and duplicate local choices
 });
 
 test('two writes produce a checked single-layer composition without replacing the Studio runtime',async t=>{
+  // esbuild remembers its cwd when first imported. Keep its service outside
+  // the disposable project so Windows can remove the project after the test.
+  await import('../runtime/build.mjs');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'video-stage-'));
   fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
   fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'vidbricks render',check:'agent check --layers'},dependencies:{'remotion-studio-agent':'file:vendor/agent.tgz'}}));
