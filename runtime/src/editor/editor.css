@@ -363,3 +363,21 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #graph{cursor:crosshair;touch-action:none}
 #graph #curveTime{top:0;bottom:0;width:1px;transform:none;border-radius:0;background:#ffffff52;pointer-events:none}
 #graph svg,#graph i{pointer-events:none}
+
+#tools #export{background:#39393f;color:var(--ink);padding-inline:12px;height:33px}
+#tools #export:hover{background:#4b4b52}
+#play[aria-busy=true]{opacity:.55;cursor:progress}
+.deliveryBody{padding:20px;font-size:13px}
+.deliveryBody strong{font-size:16px;overflow-wrap:anywhere}
+.deliveryBody .spec,.deliveryBody p{color:var(--muted);margin:5px 0 16px}
+.deliveryBody label{display:flex;align-items:center;justify-content:space-between;margin:18px 0 12px}
+.deliveryBody select{padding:7px 10px;background:var(--well);border:1px solid #414147}
+.deliveryBody p.warning{color:#ffc097}
+.deliveryBody progress{width:100%;height:9px;accent-color:var(--accent)}
+.deliveryBody output{display:block;overflow-wrap:anywhere;user-select:text;max-height:9em;overflow:auto}
+.deliveryBody output.failure{color:#ffa19a}
+.deliveryBody .cluster{justify-content:flex-end;margin-top:18px}
+.deliveryBody button{padding:0 14px;border:1px solid #494950}
+#render{background:var(--accent);color:#2a1509;font-weight:600;border:none}
+@media(max-width:1130px){#tools #export{padding:0 6px}#export span{display:none}}
+@media(max-width:520px){#tools #launcher{display:none}}

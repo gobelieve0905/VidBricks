@@ -1,5 +1,6 @@
 // 24-unit line icons used by the workspace and both shadow roots.
 const paths={
+  export:'M12 16V3M7 8l5-5 5 5M4 14v6h16v-6',
   curve:'M3 19C15 19 9 5 21 5M3 15v4h4M17 5h4v4',
   magnet:'M4 4h5v10a3 3 0 0 0 6 0V4h5v10a8 8 0 0 1-16 0ZM4 9h5m6 0h5',
   alignLeft:'M4 3v18M8 6h12v4H8zM8 14h8v4H8z',
@@ -57,7 +58,7 @@ export function icon(name,size=16){
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${solid?'currentColor':'none'}" stroke="currentColor" stroke-width="${name==='more'?3.3:1.7}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
 }
 export function kind(n){
-  return n.group?'group':n.audio?'music':n.content?.asset?'image':n.content?.text!==undefined?'text':
+  return n.group?'group':n.audio?'music':n.content?.asset?.kind==='video'?'play':n.content?.asset?'image':n.content?.text!==undefined?'text':
     n.component==='Disc'?'circle':n.component==='Backdrop'?'layers':'shape';
 }
 export function decorate(button,name){

@@ -1,0 +1,80 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {addFrame,mixAudio,videoInterval} from '../audio.mjs';
+import {editLayers,layerFrame,layerGraph} from '../../src/layers.mjs';
+import {prepare} from '../host.mjs';
+import {audioScene} from './fixtures.mjs';
+
+const {registry}=await prepare();
+const base={positions:{},landings:{}};
+const asset=(kind,file)=>({asset:{kind,default:file,options:[{name:file,path:file}]}});
+const clip={id:'clip',component:'Video',name:'clip',pivot:[0,0],from:0,to:6,
+  props:{trimBefore:0,volume:50},content:asset('video','a.webm')};
+const music={id:'music',component:'Music',name:'music',pivot:[0,0],from:0,to:12,audio:true,
+  props:{loop:true,trimBefore:1},content:asset('audio','b.wav')};
+const scene={...audioScene,duration:12,objects:[clip,music]};
+function snapshot(scene,values=base) {
+  const assets=new Map(scene.objects.filter(n=>n.content).map(n=>['/assets/'+n.content.asset.default,['',n.id]]));
+  return {job:{scene,manifest:{compositions:[scene]},values},registry,assets};
+}
+const ramp=frames=>Float32Array.from({length:frames*3200},(_,i)=>(1+Math.floor(i/3200))*(i%2?-1:1)/32768);
+const first=pcm=>Array.from({length:pcm.length/3200},(_,i)=>pcm[i*3200]);
+
+test('source trim, independent loop, gain and solo are applied before summing stereo',async()=>{
+  const calls=[];
+  const decoder=async id=>{calls.push(id);return ramp(id==='music'?4:10);};
+  const snap=snapshot(scene,editLayers(scene,base,{clip:{timeMode:'stretch',out:12},music:{opacity:50}}));
+  const pcm=await mixAudio(snap,{decoder});
+  assert.deepEqual(calls,['music','clip']);
+  assert.deepEqual(first(pcm),[1.5,2,3,1.5,2.5,3,4,2.5,3.5,4,5,3.5]);
+  assert.equal(pcm[1],-pcm[0]);
+  assert.deepEqual(first(await mixAudio(snap,{decoder,solo:['music']})),[1,1.5,2,.5,1,1.5,2,.5,1,1.5,2,.5]);
+  assert.deepEqual(first(await mixAudio(snap,{decoder:async()=>null,solo:['clip']})),Array(12).fill(0));
+  await assert.rejects(mixAudio(snap,{decoder:async()=>null}),/Sound.*music.*b.wav.*缺少音轨/);
+});
+
+test('continuous retiming follows the discrete video frame for all modes, holds have no audio tail',async()=>{
+  for(const timeMode of ['stretch','loop','adaptive','hold','custom','source']) {
+    const values=editLayers(scene,base,{clip:{timeMode,out:12}});
+    const graph=layerGraph(scene,values);
+    for(let at=0;at<12;at++) {
+      const row=layerFrame(graph,values,at).nodes.get('clip');
+      const [fraction,speed]=videoInterval(row,at);
+      assert.equal(row.time+fraction,timeMode==='stretch'?at/2:timeMode==='loop'?at%6:
+        ['hold','adaptive'].includes(timeMode)?Math.min(at,5):at);
+      assert.equal(speed,timeMode==='stretch'?.5:['hold','adaptive'].includes(timeMode)&&at>=6?0:1);
+    }
+  }
+  const snap=snapshot(scene,editLayers(scene,base,{clip:{timeMode:'source',in:2,out:5,props:{trimBefore:1}}}));
+  assert.deepEqual(first(await mixAudio(snap,{decoder:async()=>ramp(6),solo:['clip']})),[0,0,2,2.5,3,0,0,0,0,0,0,0]);
+});
+
+test('anchored sounds retain the trimmed head and repeat only inside the owner',async()=>{
+  const values=editLayers(audioScene,base,{challenge:{out:120,timeMode:'loop'},fx:{in:53,opacity:50}});
+  const pcm=await mixAudio(snapshot(audioScene,values),{decoder:async()=>ramp(6)});
+  const events=first(pcm).flatMap((x,i)=>x?[[i,x]]:[]);
+  assert.deepEqual(events,[[53,1.5],[54,2],[55,2.5],[56,3],[115,1.5],[116,2],[117,2.5],[118,3]]);
+});
+
+test('non-divisible frame rates produce contiguous samples and fractional speed interpolates',()=>{
+  const src=Float32Array.from({length:96000},(_,i)=>Math.floor(i/2)/65536);
+  const out=new Float32Array(96000);
+  for(let f=0;f<29;f++)addFrame(out,src,f,29,{position:f/2,speed:.5,gain:1});
+  for(let i=0;i<48000;i++)assert(Math.abs(out[i*2]-i/4)<.001);
+});
+
+test('a one-shot bed ends in silence, while a layer keyframe changes gain',async()=>{
+  const key=(f,opacity)=>({f,x:0,y:0,scale:100,opacity,ease:'linear'});
+  const values=editLayers(scene,base,{music:{props:{loop:false,trimBefore:0},keys:[key(0,100),key(4,0)]}});
+  const pcm=await mixAudio(snapshot(scene,values),{solo:['music'],decoder:async()=>ramp(3)});
+  assert.deepEqual(first(pcm),[1,1.5,1.5,0,0,0,0,0,0,0,0,0]);
+});
+
+test('old videos keep absolute source frames, explicit offsets count from clip start',async()=>{
+  const old={...clip,from:2,props:{volume:100}};
+  const next={...old,props:{...old.props,trimBefore:0}};
+  for (const [object,expected] of [[old,3],[next,1]]) {
+    const pcm=await mixAudio(snapshot({...scene,objects:[object]}),{decoder:async()=>ramp(6)});
+    assert.equal(first(pcm)[2],expected);
+  }
+});

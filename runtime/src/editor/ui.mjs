@@ -64,6 +64,7 @@ export function createUI(job,scene,language) {
       <span id="sync" role="status">${icon('cloud',18)}<span id="status"></span></span>
       ${tool('discard','reset',ui('放弃草稿','Discard draft'))}
       <button id="save" data-command="${ui('保存','Save')}" data-key="${shortcutText('⌘S')}" title="${ui('保存','Save')}  ${shortcutText('⌘S')}">${icon('save')}${ui('保存','Save')}</button>
+      <button id="export" data-command="${ui('导出','Export')}" aria-label="${ui('导出','Export')}" title="${ui('导出','Export')}">${icon('export')}<span>${ui('导出','Export')}</span></button>
     </header>
     <dialog id="commands" aria-label="${commands}">
       <header>${icon('search',19)}<input id="query" role="combobox" aria-expanded="true" aria-controls="results" aria-autocomplete="list" autocomplete="off" autofocus aria-label="${commands}" placeholder="${commands}">
@@ -333,7 +334,7 @@ export function createUI(job,scene,language) {
   }
   return {get,part,identify,empty,fit,shadow,surface,section,revealText,openCurves};
 }
-const names={text:'Text',color:'Color',asset:'Asset',tint:'Fill'};
+const names={text:'Text',color:'Color',asset:'Asset',tint:'Fill',trimBefore:'Source offset (frames)',loop:'Loop',volume:'Original audio (%)'};
 export function editFields({job,scene,read,bound,section:group},row,info,apply,safe) {
   const {draft,frame}=read();
   const {controls}=bound.describe(row.id);
@@ -359,7 +360,7 @@ export function editFields({job,scene,read,bound,section:group},row,info,apply,s
       }
     } else if (editor.tagName==='INPUT') editor.type=control;
     if (range) [editor.min,editor.max]=range;
-    if (control==='checkbox') editor.checked=value;
+    if (control==='checkbox') {editor.checked=value;editor.setAttribute('role','switch');}
     else editor.value=value;
     const set=v=>slot==='props'?change('layer',{props:{[key]:v}}):change(key,v);
     editor.onchange=()=>set(options?options[editor.selectedIndex]:control==='number'?editor.valueAsNumber:

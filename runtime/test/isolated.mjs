@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 
 const repo = path.resolve(import.meta.dirname,'../..');
 const editor = process.argv.includes('--editor');
-const qa = path.join(repo,editor?'qa/vidbricks-editor':'qa/vidbricks-runtime');
+const media = process.argv.includes('--media');
+const qa = path.join(repo,media?'qa/vidbricks-p3':editor?'qa/vidbricks-editor':'qa/vidbricks-runtime');
 fs.mkdirSync(qa,{recursive:true});
 const output = fs.mkdtempSync(path.join(qa,'run-'));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks 独立运行时 '));
@@ -18,8 +19,9 @@ const run = (cwd,command,args)=>execFileSync(command,args,{cwd,env,stdio:'pipe',
 const save = (name,content)=>fs.writeFileSync(path.join(output,name),content);
 try {
   for (const file of ['assets/remotion-studio-agent-icon.svg','runtime/src','runtime/licenses','runtime/public','runtime/test/verify-stage.mjs',
+    ...['audio.test','fixtures','media-demo','verify-media','verify-sync','verify-recovery','verify-delivery'].map(n=>'runtime/test/'+n+'.mjs'),
     'runtime/test/runtime.test.mjs','runtime/test/editor-gestures.test.mjs','runtime/test/types.tsx','runtime/editor.mjs','runtime/test/verify-editor.mjs','runtime/tsconfig.json',
-    'runtime/build.mjs','runtime/rights.mjs','runtime/host.mjs','runtime/package.json','runtime/package-lock.json',
+    'runtime/build.mjs','runtime/rights.mjs','runtime/host.mjs','runtime/audio.mjs','runtime/delivery.mjs','runtime/package.json','runtime/package-lock.json',
     'runtime/remotion-agent-project.json','runtime/remotion-agent-refine.json','scripts/render',
     ...['animation','content','content-project','files','layers','position','refine-operations','refine-store',
       'timing','transform','panel-layout','layer-panel','language'].map(name=>'src/'+name+'.mjs')]) {
@@ -52,8 +54,11 @@ try {
   save('blocked.json',JSON.stringify(failures,null,2));
   run(dir,'node',['host.mjs','build',path.join(output,'preview')]);
   save('baseline.txt',run(repo,'git',['rev-parse','HEAD']));
-  const script=editor?'test/verify-editor.mjs':'test/verify-stage.mjs';
-  execFileSync(process.execPath,[script,output],{cwd:dir,env,stdio:'inherit',timeout:240000});
+  const scripts=media?['media','sync','recovery','delivery','media --long']:[editor?'editor':'stage'];
+  for (const task of scripts) {
+    const [name,...args]=task.split(' ');
+    execFileSync(process.execPath,['test/verify-'+name+'.mjs',output,...args],{cwd:dir,env,stdio:'inherit',timeout:360000});
+  }
 } finally {
   fs.rmSync(tmp,{recursive:true,force:true});
 }

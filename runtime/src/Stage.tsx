@@ -7,12 +7,12 @@ import type {Cue} from './component';
 
 type Layer = {
   row:{id:string,time:number,alpha:number,animation?:object,font?:string,tr:{pivot:number[],scale:number}},
-  input:{width:number,height:number,asset?:string,text?:string},
+  input:{width:number,height:number,asset?:string,text?:string,mediaFrame?:number},
   render:ComponentType<Record<string,unknown>>
 };
 type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
 type Config = {width:number,height:number,fps:number,mode:'preview'|'export'|'check',
-  background?:string,timeoutMs:number};
+  background?:string,timeoutMs:number,live?:()=>boolean};
 
 export function createStage(container:HTMLElement,config:Config) {
   let renderError:unknown;
@@ -26,7 +26,10 @@ export function createStage(container:HTMLElement,config:Config) {
     const request = current = new AbortController();
     const {signal} = request;
     delete document.body.dataset.frame;
-    container.style.visibility='hidden';
+    // Keep the last decoded video visible between live playback seeks.
+    // Still captures must never expose a partially ready frame.
+    const live=mode==='preview' && config.live?.();
+    if (!live) container.style.visibility='hidden';
     const {wait,finish} = barriers(signal,timeoutMs);
     try {
       const {visuals,cues} = evaluate();
@@ -49,15 +52,15 @@ export function createStage(container:HTMLElement,config:Config) {
       if (elements.length!==visuals.length) throw Error('画面提交失败');
       elements.forEach((element,index)=>{
         const {row,input} = visuals[index];
-        inspect(element,row.time,fps,signal,(name,task)=>wait(row.id,name,task));
+        inspect(element,input.mediaFrame??row.time,fps,signal,(name,task)=>wait(row.id,name,task));
         if (input.text!==undefined || row.font) {
           wait(row.id,row.font??'系统字体',textReady((element.firstElementChild??element) as HTMLElement,
             row.font,row.font?families.get(row.font):undefined));
         }
       });
-      for (const cue of cues) {
+      if (!live) for (const cue of cues) {
         const seconds = (frame-cue.start+cue.trimBefore)/fps;
-        wait(cue.id,cue.asset,soundReady(cue.id,assetUrl(cue.asset),seconds,signal));
+        wait(cue.id,cue.asset,soundReady(cue.id,assetUrl(cue.asset),seconds,signal,cue.loop));
       }
       await finish();
       signal.throwIfAborted();
@@ -68,6 +71,7 @@ export function createStage(container:HTMLElement,config:Config) {
       document.body.dataset.frame=String(frame);
       return {frame,cues,layers:visuals.map(v=>v.row.id)};
     } catch (error) {
+      if (current===request) container.style.visibility='hidden';
       request.abort(error);
       await finish().catch(()=>{});
       throw error;

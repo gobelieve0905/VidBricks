@@ -14,7 +14,8 @@ const hash=buf=>createHash('sha256').update(buf).digest('hex');
 // The caller owns an isolated job directory and provides only finalized scene inputs.
 // No previous output, fixture path or project-specific layers are consulted here.
 export async function renderStream({raw,job,assets,script,count,makeAudio,mode='screen',
-  channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
+  signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
+  signal?.throwIfAborted();
   const {width,height,fps}=job.scene;
   assert.equal(process.platform,'darwin');
   assert([width,height,fps,count].every(n=>Number.isSafeInteger(n)&&n>0));
@@ -40,7 +41,9 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     }finally{fs.rmSync(tmp,{recursive:true,force:true})}
   }
   const mixedAt=performance.now();
+  onProgress('mix',0,count);
   const samples=await makeAudio();
+  signal?.throwIfAborted();
   assert.equal(samples.length,Math.round(rate*count/fps)*channels);
   const audio=wave(samples,channels);
   fs.writeFileSync(path.join(raw,'audio.wav'),audio);
@@ -88,13 +91,16 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     finally{waiting.delete(i)}
   }
   let child,closed,stderr='';
+  const stop=()=>{child?.stdin.destroy();child?.kill();};
+  signal?.addEventListener('abort',stop,{once:true});
   try{
     await withPage({job,assets,script,receive},async({page,info})=>{
+      signal?.throwIfAborted();
       const newPage=()=>openPage(page.browser(),page.url());
       const pages=[page,...await Promise.all(Array.from({length:workers-1},newPage))];
       record.retried=[];
       child=spawn(encoder,[raw,temp,width,height,count,fps,'--rgba'].map(String),
-        {stdio:['pipe','ignore','pipe'],timeout:360000});
+        {stdio:['pipe','ignore','pipe'],timeout:Math.max(360000,count*2000)});
       child.stderr.on('data',b=>{stderr+=b});
       let failed;
       child.stdin.on('error',err=>{failed=err});
@@ -108,6 +114,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
       for(let i=0;i<count;i++){
         const k=i%workers;
         let frame=await slots[k];
+        signal?.throwIfAborted();
         if(frame.error)throw frame.error;
         assert.equal(frame.i,i);
         slots[k]=i+workers<count?render(pages[k],i+workers):null;
@@ -140,12 +147,16 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
         if(failed)throw failed;
         const writing=performance.now();
         await new Promise((ok,bad)=>child.stdin.write(frame.bytes,e=>e?bad(e):ok()));
+        onProgress('frames',i+1,count);
         timings.writeMs+=performance.now()-writing;
         if(i%fps===0||i===count-1)timings.rss.push(sampleTree());
       }
+      signal?.throwIfAborted();
+      onProgress('encode',count,count);
       child.stdin.end();
       timings.loopMs=performance.now()-t;
       const exitCode=await closed;
+      signal?.throwIfAborted();
       assert.equal(exitCode,0,stderr||'Encoder failed');
       const end=performance.now();
       timings.drainMs=end-t-timings.loopMs;
@@ -160,6 +171,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     assert.deepEqual([a.codec_name,+a.sample_rate,a.channels],['aac',rate,channels]);
     for(const s of [v,a])assert(Math.abs(+s.duration-count/fps)<.001);
     await verifySource?.();
+    signal?.throwIfAborted();
     record.routes={canvas:routes.filter(x=>x==='canvas').length,screen:routes.filter(x=>x==='screen').length};
     assert.equal(routes.length,count);
     record.tempBytes=audio.length;
@@ -173,6 +185,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     fs.renameSync(temp,out);
     return record;
   }finally{
+    signal?.removeEventListener('abort',stop);
     child?.stdin.destroy();
     if(closed)await closed;
     fs.rmSync(temp,{force:true});

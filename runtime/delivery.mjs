@@ -1,0 +1,81 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {audit} from './rights.mjs';
+import {mixAudio} from './audio.mjs';
+
+export async function still(snapshot,frame) {
+  audit('scripts/render');
+  const {withPage}=await import('../scripts/render/browser.mjs');
+  let image;
+  await withPage(snapshot,async({page})=>{
+    await page.evaluate(f=>window.seekFrame(f),frame);
+    image=Buffer.from(await page.screenshot({omitBackground:snapshot.job.mode==='check'}));
+  });
+  return image;
+}
+
+export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,channels=2}) {
+  audit('scripts/render');
+  const {job,assets}=snapshot;
+  if (job.mode!=='export' || job.only) throw Error('需要已保存的导出快照');
+  if (!makeAudio && channels!==2) throw Error('工程混音需要双声道');
+  const {renderStream}=await import('../scripts/render/frame-pipeline.mjs');
+  return renderStream({...snapshot,raw,signal,onProgress,channels,count:job.scene.duration,
+    makeAudio:()=>makeAudio?makeAudio(job,assets):mixAudio(snapshot,{signal})});
+}
+
+// A crash can leave a staging directory, never a partially published target.
+// Only reclaim known files in our own marked, orphaned workspaces.
+export function recoverJobs(parent) {
+  for (const entry of fs.readdirSync(parent,{withFileTypes:true})) {
+    const match=/^\.vidbricks-(\d+)-[a-zA-Z0-9]{6}$/.exec(entry.name);
+    if (!match || !entry.isDirectory()) continue;
+    const dir=path.join(parent,entry.name);
+    const flag=path.join(dir,'.owner');
+    try {
+      if (!fs.lstatSync(flag).isFile() || fs.readFileSync(flag,'utf8')!==entry.name) continue;
+      try { process.kill(Number(match[1]),0); continue; }
+      catch (err) { if (err.code!=='ESRCH') continue; }
+      const raw=path.join(dir,'raw');
+      if (fs.lstatSync(raw,{throwIfNoEntry:false})?.isDirectory()) {
+        const known=['audio.wav','partial.mp4','output.mp4','frame.png','rgba-hashes.json','decoded.json','render.json'];
+        const files=fs.readdirSync(raw);
+        if (!files.every(f=>known.includes(f)&&fs.lstatSync(path.join(raw,f)).isFile())) continue;
+        for (const file of files) fs.unlinkSync(path.join(raw,file));
+        fs.rmdirSync(raw);
+      }
+      fs.unlinkSync(flag);
+      fs.rmdirSync(dir);
+    } catch { /* Leave inaccessible or concurrently recovered jobs alone. */ }
+  }
+}
+
+export async function deliver(snapshot,destination,{frame,signal,onProgress}={}) {
+  const {job}=snapshot;
+  if (job.mode!=='export' || job.only) throw Error('只能导出已保存版本');
+  const png=frame!==undefined;
+  if (png&&(!Number.isSafeInteger(frame)||frame<0||frame>=job.scene.duration)) throw Error('导出帧越界');
+  if (path.extname(destination).toLowerCase()!==(png?'.png':'.mp4')) throw Error('导出扩展名无效');
+  signal?.throwIfAborted();
+  const parent=path.dirname(destination);
+  if (fs.existsSync(destination)) throw Error('文件已存在，请换一个文件名');
+  fs.mkdirSync(parent,{recursive:true});
+  if (!fs.lstatSync(parent).isDirectory()) throw Error('输出目录不能是符号链接');
+  recoverJobs(parent);
+  const dir=fs.mkdtempSync(path.join(parent,'.vidbricks-'+process.pid+'-'));
+  const raw=path.join(dir,'raw');
+  try {
+    fs.writeFileSync(path.join(dir,'.owner'),path.basename(dir));
+    const file=path.join(raw,png?'frame.png':'output.mp4');
+    let record;
+    if (png) {
+      fs.mkdirSync(raw);
+      onProgress?.('frames',0,1);
+      fs.writeFileSync(file,await still(snapshot,frame));
+    } else record=await renderSnapshot(snapshot,{raw,signal,onProgress});
+    signal?.throwIfAborted();
+    // Atomic creation on the same volume. Even a competing writer wins safely.
+    fs.linkSync(file,destination);
+    return record;
+  } finally { fs.rmSync(dir,{force:true,recursive:true}); }
+}

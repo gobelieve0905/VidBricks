@@ -2,9 +2,13 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {bundle,root} from './build.mjs';
 import {prepare} from './host.mjs';
+import {mixAudio} from './audio.mjs';
+import {deliver} from './delivery.mjs';
+import {wave} from '../scripts/render/pcm.mjs';
+import {validateRefinement} from '../src/refine-store.mjs';
 import {saveProject} from './src/project.mjs';
 import {respond} from '../scripts/render/serve.mjs';
 
@@ -20,29 +24,37 @@ async function compile(directory) {
   const iconPath = path.resolve(root,'../assets/remotion-studio-agent-icon.svg');
   const icon = fs.readFileSync(iconPath);
   const css = fs.readFileSync(path.join(root,'src/editor/editor.css'),'utf8');
-  const {job,assets,registry} = await prepare({directory});
+  const first=await prepare({directory});
+  const {job,registry}=first,assets=new Map(first.assets);
+  const snapshots=new Map([[job.scene.id,first]]);
   const paths = new Set([...inputs.filter(f=>!f.includes('node_modules/')).map(f=>path.resolve(root,f)),
     iconPath,path.join(root,'src/editor/editor.css'),...files.map(f=>path.join(directory,f))]);
   for (const scene of job.manifest.compositions) {
     if (scene.id!==job.scene.id) {
       const extra = await prepare({directory,id:scene.id});
+      snapshots.set(scene.id,extra);
       for (const [key,entry] of extra.assets) assets.set(key,entry);
     }
   }
   for (const key of assets.keys()) {
     paths.add(path.join(directory,job.manifest.publicDir??'public',decodeURIComponent(key.slice(8))));
   }
-  const version = createHash('sha256').update(script).update(css).update(icon).update(JSON.stringify(job));
+  for (const snapshot of snapshots.values()) {
+    if (snapshot.job.revision!==job.revision || JSON.stringify(snapshot.job.manifest)!==JSON.stringify(job.manifest))
+      throw Error('加载时工程已变化，请重试');
+    for (const input of snapshot.inputs) if(!input.includes('node_modules/')) paths.add(path.resolve(root,input));
+  }
+  const version = createHash('sha256').update(script).update(first.script).update(css).update(icon).update(JSON.stringify(job));
   for (const [,data] of assets.values()) version.update(data);
   const stamp = ()=>[...paths].map(file=>{
     const stat = fs.statSync(file,{throwIfNoEntry:false});
     return [stat?.ino,stat?.mtimeMs,stat?.size].join('/');
   }).join('|');
-  return {registry,job,assets,css,icon,script,version:version.digest('hex'),stamp,initial:stamp()};
+  return {snapshots,registry,job,assets,css,icon,script,version:version.digest('hex'),stamp,initial:stamp()};
 }
 
 export async function startEditor({directory=root,port=0}={}) {
-  let current=await compile(directory),pending;
+  let current=await compile(directory),pending,active;
   async function refresh() {
     if (pending) return pending;
     if (current.stamp()===current.initial) return current;
@@ -54,7 +66,7 @@ export async function startEditor({directory=root,port=0}={}) {
     if (req.headers.host!==host || (req.headers.origin && req.headers.origin!=='http://'+host))
       return res.writeHead(403).end();
     const json = value=>respond(req,res,['application/json',JSON.stringify(value)]);
-    if (req.method==='POST' && req.url==='/save') {
+    if (req.method==='POST' && ['/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
       let bytes=0;
@@ -63,10 +75,43 @@ export async function startEditor({directory=root,port=0}={}) {
         if (bytes>4_010_000) throw Error('精修文件超过 4 MB');
         chunks.push(chunk);
       }
-      const {version,revision,values}=JSON.parse(Buffer.concat(chunks));
+      const {version,revision,values,id,solo,frame,token}=JSON.parse(Buffer.concat(chunks));
+      if (req.url==='/cancel') {
+        if (!active || token!==active.token) return res.writeHead(409).end('当前任务已结束');
+        active.controller.abort();
+        return json({ok:true});
+      }
       const state=await refresh();
       if (state.version!==version || state.job.revision!==revision)
         return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
+      if (req.url!=='/save') {
+        const snapshot=state.snapshots.get(id);
+        if (!snapshot) throw Error('找不到合成');
+        const controller=new AbortController(),{signal}=controller;
+        res.once('close',()=>controller.abort());
+        if (req.url==='/mix') {
+          const job={...snapshot.job,values:validateRefinement(values)};
+          if (!Array.isArray(solo)||!solo.every(item=>typeof item==='string')) throw Error('独显参数无效');
+          const pcm=await mixAudio({...snapshot,job},{signal,solo});
+          return respond(req,res,['audio/wav',wave(pcm,2)]);
+        }
+        if (active) return res.writeHead(409).end('已有导出任务，请稍后重试');
+        if (values!==undefined || solo!==undefined) throw Error('导出不接受草稿和独显');
+        const file=id.replace(/[^a-zA-Z0-9_-]/g,'_')+'-'+Date.now()+(frame===undefined?'.mp4':'-f'+frame+'.png');
+        const destination=path.resolve(directory,'exports',file);
+        active={controller,token:randomUUID()};
+        res.writeHead(200,{'content-type':'application/x-ndjson;charset=utf-8'});
+        const send=event=>{if(!res.destroyed)res.write(JSON.stringify(event)+'\n');};
+        try {
+          send({stage:'prepare',token:active.token});
+          await deliver({...snapshot,job:{...snapshot.job,mode:'export'}},destination,{frame,signal,
+            onProgress:(stage,n,total)=>send({stage,n,total})});
+          send({stage:'done',destination});
+        } catch (err) {
+          send(signal.aborted?{stage:'cancelled'}:{stage:'failed',error:err.message});
+        } finally {active=undefined;res.end();}
+        return;
+      }
       const saved=saveProject(directory,state.registry,{revision,values});
       const updated=await refresh();
       return json({...saved,version:updated.version});

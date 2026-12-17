@@ -99,7 +99,7 @@ snapshot();
 
 const raw = path.join(output,'export');
 console.log('逐帧预览检查通过，开始导出');
-await renderExport({directory,raw,makeAudio:({scene})=>new Int16Array(2*48000*scene.duration/scene.fps)});
+await renderExport({directory,raw});
 assert.deepEqual(JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json'))),hashes);
 report.exportMatches=90;
 snapshot();

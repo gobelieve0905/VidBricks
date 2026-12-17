@@ -1,0 +1,102 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {setImmediate} from 'node:timers/promises';
+import {rate} from '../scripts/render/pcm.mjs';
+import {validateProject} from './src/contract.mjs';
+import {assetUrl} from './src/scene.mjs';
+
+const run=promisify(execFile);
+const formats='mov,matroska,webm,wav,flac,mp3,ogg,aac';
+const limit=256*1024*1024;
+
+// Use seekable snapshot bytes (including MP4 with a trailing moov atom).
+// Only local demuxers are allowed. A missing stream is valid only on a video.
+async function decode(data,signal) {
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vidbricks-audio-'));
+  try {
+    const file=path.join(dir,'media');
+    await fs.writeFile(file,data,{signal});
+    const input=['-v','error','-protocol_whitelist','file','-format_whitelist',formats,'-i',file];
+    const options={signal,timeout:90000};
+    const probe=await run('ffprobe',[...input,'-select_streams','a:0','-show_entries','stream=index','-of','csv=p=0'],options);
+    if (!probe.stdout.trim()) return null;
+    const {stdout}=await run('ffmpeg',['-nostdin','-xerror','-copyts','-start_at_zero',...input,
+      '-map','0:a:0','-af','aresample=48000:async=1:first_pts=0','-ac','2','-f','f32le','pipe:1'],
+      {...options,encoding:'buffer',maxBuffer:limit});
+    if (!stdout.length || stdout.length%8) throw Error('无有效音频采样');
+    return new Float32Array(stdout.buffer,stdout.byteOffset,stdout.length/4);
+  } finally { await fs.rm(dir,{recursive:true,force:true}); }
+}
+
+// Advance continuously within the same phase as sourceTime(). A held video
+// frame has no further samples. Never interpolate across a loop boundary.
+export function videoInterval(row,at) {
+  const c=row.clock;
+  if (!c || c.mode==='source' || c.mode==='custom' || c.mode==='loop') return [0,1];
+  let t=at-row.cutIn,span=c.span,length=c.length;
+  if (c.mode==='hold') return [0,t<span?1:0];
+  if (c.mode==='adaptive') {
+    if (t<c.enter) { span=c.source.enter; length=c.enter; }
+    else if (t>=c.length-c.exit) { t-=c.length-c.exit; span=c.source.exit; length=c.exit; }
+    else { t-=c.enter; span=c.middle; length=c.mapped; if(t>=length)return [0,0]; }
+  }
+  return [(t*span%length)/length,span/length];
+}
+
+// Units are interleaved signed 16-bit scale until the common WAV writer clips once.
+export function addFrame(out,pcm,at,fps,{position,speed=1,gain,loop=false}) {
+  const start=Math.round(at*rate/fps),end=Math.round((at+1)*rate/fps);
+  const frames=pcm.length/2;
+  const origin=position*rate/fps+(start-at*rate/fps)*speed;
+  for (let i=start;i<end;i++) {
+    let cursor=origin+(i-start)*speed;
+    if (loop) cursor%=frames;
+    if (cursor<0 || cursor>=frames) continue;
+    const a=Math.floor(cursor),b=a+1<frames?a+1:loop?0:a;
+    const t=cursor-a;
+    for (let ch=0;ch<2;ch++)
+      out[i*2+ch]+=(pcm[2*a+ch]*(1-t)+pcm[2*b+ch]*t)*gain*32768;
+  }
+}
+
+export async function mixAudio({job,registry,assets},{signal,solo=[],decoder=decode}={}) {
+  const {duration,fps,id}=job.scene;
+  const bound=validateProject(registry,job.manifest,job.values).get(id);
+  const length=2*Math.round(rate*duration/fps);
+  if (length*4>limit) throw Error('当前合成超过本机混音缓冲区上限（256 MiB）');
+  const out=new Float32Array(length);
+  if (!bound.graph.all.some(n=>n.audio||n.component==='Video')) return out;
+  const decoded=new Map();
+  let bytes=0;
+  for (let at=0;at<duration;at++) {
+    if (at%60===0) await setImmediate(undefined,{signal});
+    const {cues,visuals}=bound.frame(at,{},solo);
+    const tracks=cues.map(c=>({id:c.id,asset:c.asset,position:at-c.start+c.trimBefore,gain:c.volume,loop:c.loop}));
+    for (const {row,input} of visuals) {
+      if (input.mediaFrame===undefined || !input.props.volume) continue;
+      const [fraction,speed]=videoInterval(row,at);
+      if (speed) tracks.push({id:row.id,video:true,asset:input.asset,position:input.mediaFrame+fraction,
+        speed,gain:input.props.volume/100});
+    }
+    for (const track of tracks) {
+      try {
+        const url=assetUrl(track.asset);
+        if (!decoded.has(url)) {
+          const pcm=await decoder(assets.get(url)[1],signal);
+          bytes+=pcm?.byteLength??0;
+          if (bytes>limit) throw Error('解码素材合计超过 256 MiB');
+          decoded.set(url,pcm);
+        }
+        const pcm=decoded.get(url);
+        if (pcm) addFrame(out,pcm,at,fps,track);
+        else if (!track.video) throw Error('素材缺少音轨');
+      } catch (cause) {
+        throw Error([id,'帧 '+at,track.id,track.asset,cause.message].join(' / '),{cause});
+      }
+    }
+  }
+  return out;
+}

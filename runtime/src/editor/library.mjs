@@ -2,7 +2,7 @@ import {assetUrl} from '../scene.mjs';
 import {ui} from '../../../src/language.mjs';
 import {icon,kind} from './icons.mjs';
 
-export function library({get,scene,select,apply,revealText}){
+export function library({get,scene,pause,select,apply,revealText}){
   const files=new Map();
   for(const source of scene.objects){
     const asset=source.content?.asset;
@@ -63,6 +63,7 @@ export function library({get,scene,select,apply,revealText}){
   };
   const matches=value=>value.toLowerCase().includes(search.value.trim().toLowerCase());
   function preview(file){
+    pause();
     const media=document.createElement(file.kind==='image'?'img':file.kind);
     if(file.kind!=='image')media.controls=true;
     media.src=assetUrl(file.path);

@@ -7,10 +7,12 @@
     "test": "npm run typecheck && node --test test/*.test.mjs",
     "verify": "node test/verify.mjs",
     "build": "node host.mjs build",
+    "export": "node host.mjs export",
     "still": "node host.mjs still",
     "rights": "node rights.mjs",
     "verify:runtime": "node test/isolated.mjs",
     "editor": "node editor.mjs",
+    "verify:media": "node test/isolated.mjs --media",
     "verify:editor": "node test/isolated.mjs --editor"
   },
   "dependencies": {

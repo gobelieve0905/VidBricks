@@ -16,10 +16,14 @@ function event(media:HTMLMediaElement,name:string,signal:AbortSignal) {
   });
 }
 
-async function mediaReady(media:HTMLMediaElement,seconds:number,signal:AbortSignal) {
+async function mediaReady(media:HTMLMediaElement,seconds:number,signal:AbortSignal,loop?:boolean) {
   media.pause();
   if (media.readyState<2) await event(media,'loadeddata',signal);
   signal.throwIfAborted();
+  // A one-shot music bed can finish before its layer. Video and anchored
+  // effects still treat out-of-range seeks as a project error.
+  if (loop===false && seconds>=media.duration) return;
+  if (loop) seconds%=media.duration;
   if (!Number.isFinite(seconds) || seconds<0 || seconds>=media.duration) throw Error('媒体时间越界 '+seconds);
   if (media.seeking || Math.abs(media.currentTime-seconds)>1e-6) {
     const seeked = event(media,'seeked',signal);
@@ -30,7 +34,7 @@ async function mediaReady(media:HTMLMediaElement,seconds:number,signal:AbortSign
 }
 
 const audio = new Map<string,HTMLAudioElement>();
-export function soundReady(id:string,url:string,seconds:number,signal:AbortSignal) {
+export function soundReady(id:string,url:string,seconds:number,signal:AbortSignal,loop?:boolean) {
   const key = id+'|'+url;
   let clip = audio.get(key);
   if (!clip) {
@@ -38,7 +42,7 @@ export function soundReady(id:string,url:string,seconds:number,signal:AbortSigna
     clip.preload = 'auto';
     audio.set(key,clip);
   }
-  return mediaReady(clip,seconds,signal);
+  return mediaReady(clip,seconds,signal,loop);
 }
 
 const fonts = new Map<string,FontFace>();

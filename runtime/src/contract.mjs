@@ -230,6 +230,10 @@ export function bindScene(registry,scene,values) {
       if (!entry.legacy) for (const [key,field] of Object.entries(entry.props)) props[key] ??= field.default;
       const input = {width,height,time:row.time,motion:row.motion,props};
       for (const key of Object.keys(entry.content)) input[key] = contentValue(values,row,key);
+      if (row.component==='Video' && !entry.legacy) {
+        // Existing manifests without an explicit source offset use absolute source frames.
+        input.mediaFrame=has(row.props,'trimBefore')?row.time-(row.from??0)+props.trimBefore:row.time;
+      }
       if (entry.legacy) Object.assign(input,{row,nodes,scene,values});
       const event = events.get(row.eventId);
       if (event) input.event = {id:event.id,frame:eventFrame(values,event,event.legacyKey?values.landings?.[event.legacyKey]:0)};

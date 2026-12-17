@@ -11,6 +11,8 @@ import {timelineUI} from './timeline.mjs';
 import {library} from './library.mjs';
 import {editProject} from '../edit.mjs';
 import {curvePanel} from './curve-panel.mjs';
+import {soundtrack} from './playback.mjs';
+import {exportPanel} from './export-panel.mjs';
 import {canvas} from './canvas.mjs';
 
 async function request(route,data) {
@@ -33,7 +35,7 @@ let frame=0,solo=[],layers,playing=false,tick,serial=0;
 const bind=values=>validateProject(registry,manifest,values).get(scene.id);
 let bound=bind(saved);
 const duration=bound.graph.duration;
-const stage=createStage(get('art'),{...scene,mode:'preview',background:options.background,timeoutMs:job.timeoutMs});
+const stage=createStage(get('art'),{...scene,mode:'preview',live:()=>playing,background:options.background,timeoutMs:job.timeoutMs});
 const snapSwitch=get('viewMenu').querySelector('[data-guide="3"]');
 const snapping=()=>snapSwitch.checked;
 const controls=timelineUI(scene,get('timecode'),{snapping,toggleSnap:()=>snapSwitch.click(),
@@ -42,10 +44,12 @@ snapSwitch.addEventListener('change',controls.updateSnap);
 shadow.addEventListener('change',e=>{
   if(e.target.dataset.guide===snapSwitch.dataset.guide)controls.updateSnap();
 });
-let looping=false;
+const audio=soundtrack();
+const audible=scene.objects.some(n=>n.audio||n.component==='Video');
+let looping=false,playId=0;
 get('loop').setAttribute('aria-pressed',false);
 get('loop').onclick=()=>{
-  looping=!looping;
+  looping=!looping;audio.repeat(looping);
   get('loop').setAttribute('aria-pressed',looping);
 };
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -59,6 +63,7 @@ function error(err) {
 function status() {
   get('undo').disabled=busy||!past.length;
   get('redo').disabled=busy||!future.length;
+  get('export').disabled=busy||conflict;
   get('save').disabled=busy||!dirty||conflict;
   get('discard').disabled=busy||(!dirty&&!conflict);
   get('status').classList.toggle('dirty',dirty);
@@ -87,27 +92,44 @@ function seek(at) {
   return paint();
 }
 function pause() {
-  playing=false;
+  playing=false;playId++;audio.stop();
+  get('play').removeAttribute('aria-busy');
   cancelAnimationFrame(tick);
   get('play').innerHTML=icon('play',17);
   get('play').setAttribute('aria-label',get('play').title=ui('播放','Play'));
 }
-function play(range) {
+async function play(range) {
   if (occupied()||playing) return;
   if(range)seek(range.from);
   else if (frame===duration-1) seek(0);
   playing=true;
   get('play').innerHTML=icon('pause',17);
   get('play').setAttribute('aria-label',get('play').title=ui('暂停','Pause'));
-  const start=performance.now(),first=frame;
+  const id=++playId,first=frame;
+  let elapsedTime;
+  if (audible) {
+    get('play').setAttribute('aria-busy','true');
+    try {
+      elapsedTime=await audio.start({id:scene.id,version,revision,values:draft,solo},first/scene.fps,()=>!range&&looping);
+    } catch (err) {
+      if (id===playId) {pause();error(err);}
+      return;
+    }
+    if(id!==playId)return;
+    get('play').removeAttribute('aria-busy');
+  } else {
+    const start=performance.now();
+    elapsedTime=()=>(performance.now()-start)/1000;
+  }
   let completed=0;
-  function step(now) {
-    if (!playing) return;
-    const elapsed=first+Math.floor(Math.max(0,now-start)*scene.fps/1000);
+  async function step() {
+    if (id!==playId) return;
+    const elapsed=first+Math.floor(Math.max(0,elapsedTime())*scene.fps);
     if(!range&&looping)completed=Math.floor(elapsed/duration);
     const target=range?Math.min(range.to,elapsed):elapsed-completed*duration;
-    if (target!==frame) seek(target);
-    if (range?frame===range.to:!looping&&frame===duration-1) pause();
+    if (target!==frame) await seek(Math.min(target,duration-1));
+    if(id!==playId)return;
+    if (range?elapsed>range.to:!looping&&target>=duration) pause();
     else tick=requestAnimationFrame(step);
   }
   tick=requestAnimationFrame(step);
@@ -156,7 +178,7 @@ function discard() {
 
 const studio={
   selection:()=>layers.context().selection,composition:()=>scene,
-  sequences:()=>bound.graph.all,seek,playback:()=>({frame,playing,duration,fps:scene.fps}),play,pause,
+  sequences:()=>bound.graph.all,seek(at){pause();return seek(at);},playback:()=>({frame,playing,duration,fps:scene.fps}),play,pause,
   clear:()=>plane.selection([])
 };
 window.addEventListener('keydown',e=>{
@@ -171,7 +193,7 @@ function select(ids,at){
   pause();layers.reveal(ids);
   if(at!==undefined)seek(at);
 }
-const updateLibrary=library({get,scene,select,revealText,apply(id,value){
+const updateLibrary=library({get,scene,pause,select,revealText,apply(id,value){
   if(occupied())return;
   try {
     commit(editProject(registry,manifest,draft,scene.id,frame,[{op:'asset',id,value}]).values);
@@ -183,7 +205,7 @@ get('viewport').addEventListener('pointerdown',e=>{
 });
 layers=mountLayers({studio,read,commit:setDraft,save,reload:discard,undo,redo,locked,view:{
   timeline:get('timeline'),curves,inspector:part('inspector'),surface,identify,empty,controls,selection(ids){plane.selection(ids);updateLibrary(bound,ids);},
-  isolate:ids=>{solo=ids;void paint();},preview:paint,
+  isolate:ids=>{pause();solo=ids;void paint();},preview:paint,
   section,snapping,alignments(section){
     const row=document.createElement('div');
     row.className='alignments';
@@ -209,6 +231,7 @@ mountCommands(get,()=>[
   ...shadow.querySelectorAll('[data-command]'),
   ...get('agent-layers').shadowRoot.querySelectorAll('[data-command]')
 ],occupied);
+exportPanel({get,scene,duration,pause,request,read:()=>({version,revision,dirty,frame})});
 get('undo').onclick=undo;
 get('redo').onclick=redo;
 get('save').onclick=save;

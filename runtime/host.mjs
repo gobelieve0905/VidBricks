@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {bundle,root} from './build.mjs';
-import {audit} from './rights.mjs';
+import {deliver,still,renderSnapshot} from './delivery.mjs';
 import {assetUrl,selectScene} from './src/scene.mjs';
 import {openProject} from './src/project.mjs';
 import {validateProject} from './src/contract.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
 import {assetFile} from '../src/content-project.mjs';
+
+export {still};
 
 const mime = {
   svg:'image/svg+xml',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',
@@ -57,24 +59,8 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
   } catch (error) { throw Error(project+' / '+(id??'默认合成')+' / '+error.message,{cause:error}); }
 }
 
-// Audio is supplied by the caller. Never silently substitute an empty track.
-export async function renderExport({directory,id,raw,makeAudio,channels=2}) {
-  audit('scripts/render');
-  const snapshot = await prepare({directory,id,mode:'export'});
-  const {renderStream} = await import('../scripts/render/frame-pipeline.mjs');
-  return renderStream({...snapshot,raw,channels,count:snapshot.job.scene.duration,
-    makeAudio:()=>makeAudio(snapshot.job,snapshot.assets)});
-}
-
-export async function still(snapshot,frame) {
-  audit('scripts/render');
-  const {withPage} = await import('../scripts/render/browser.mjs');
-  let image;
-  await withPage(snapshot,async({page})=>{
-    await page.evaluate(f=>window.seekFrame(f),frame);
-    image = Buffer.from(await page.screenshot({omitBackground:snapshot.job.mode==='check'}));
-  });
-  return image;
+export async function renderExport({directory,id,...options}) {
+  return renderSnapshot(await prepare({directory,id,mode:'export'}),options);
 }
 
 // Serve the resulting folder as an HTTP root. Only whitelisted project files
@@ -93,15 +79,24 @@ export function publishPreview({script,assets,job},folder) {
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {
-  const [command,dest,id,frame,only] = process.argv.slice(2);
-  if (command==='build') {
+  const [command,dest,id,frame,argument] = process.argv.slice(2);
+  if (command==='export' && dest) {
+    const controller=new AbortController();
+    process.once('SIGINT',()=>controller.abort());
+    const snapshot=await prepare({directory:argument?path.resolve(argument):root,id:id==='-'?undefined:id,mode:'export'});
+    await deliver(snapshot,path.resolve(dest),{frame:frame===undefined||frame==='-'?undefined:Number(frame),
+      signal:controller.signal,onProgress(stage,n,total){
+        if (stage!=='frames'||n%30===0||n===total) console.log(stage,n+'/'+total);
+      }});
+    console.log(path.resolve(dest));
+  } else if (command==='build') {
     const preview = await prepare({id});
     if (!dest) fs.mkdirSync(path.join(root,'dist'),{recursive:true});
     const dir = dest??path.join(root,'dist','preview-'+Date.now());
     publishPreview(preview,dir);
     console.log(dir);
   } else if (command==='still' && dest && frame!==undefined) {
-    const snapshot = await prepare({mode:'check',id,only});
+    const snapshot = await prepare({mode:'check',id,only:argument});
     fs.writeFileSync(dest,await still(snapshot,Number(frame)),{flag:'wx'});
-  } else throw Error('build [directory] [scene] / still output.png scene frame [layer]');
+  } else throw Error('export output.mp4|output.png [scene|-] [frame|-] [directory] / build [directory] [scene] / still output.png scene frame [layer]');
 }

@@ -25,7 +25,7 @@ type Presentation = Readonly<{
   waitUntil:(name:string, task:Promise<unknown>)=>void,
 }>;
 
-export type Cue = Readonly<{asset:string, start:number, end:number, trimBefore:number, volume:number}>;
+export type Cue = Readonly<{asset:string, start:number, end:number, trimBefore:number, volume:number, loop?:boolean}>;
 type AudioClock = Readonly<{from:number, offset:number, cutIn:number, cutOut:number, alpha:number}>;
 
 // Infer each implementation's inputs from its runtime declaration. A sound describes

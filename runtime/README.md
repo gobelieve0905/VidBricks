@@ -1,0 +1,37 @@
+# VidBricks 独立编辑器音视频试用
+
+在 Apple 芯片 Mac 上从仓库根目录运行。独立入口使用 Node.js 22.19+、runtime 与 scripts/render 两份锁定依赖、本机 Swift 编译器、FFmpeg、ffprobe 和独立 Chromium headless shell。默认查找 Playwright 缓存，也可以用 P0_SHELL 指定 chrome-headless-shell。系统 AVFoundation 负责写入 H.264 / AAC。桌面发行入口和正式样板保持原状。
+
+## 试听与导出
+
+以下命令会在 qa 下创建一份带视频、配乐和音效的独立工程。每次使用新目录，避免覆盖已有素材。
+
+```sh
+mkdir -p qa
+project=$(mktemp -d "$PWD/qa/tide-XXXXXX")
+node runtime/test/media-demo.mjs "$project"
+node runtime/editor.mjs "$project"
+```
+
+打开终端显示的本机地址。按空格试听，点击「海面 · 视频与原声」调节原声音量。配乐每四秒循环，最后一秒有标题退场双音。右上角可选择导出 MP4 或当前帧 PNG，结果保存在工程的 exports 目录。导出读取上次保存的完整合成。试听读取当前草稿和独显范围。
+
+CLI 的参数依次是目标文件、合成 ID、帧号和工程目录。合成用 `-` 表示默认合成，帧号用 `-` 表示整段 MP4。PNG 帧号从 0 开始。Ctrl+C 请求取消。指定已存在的文件时会拒绝写入。
+
+```sh
+node runtime/host.mjs export "$project/tide.mp4" Tide - "$project"
+node runtime/host.mjs export "$project/tide.png" Tide 120 "$project"
+```
+
+## 工程字段
+
+- 组件版本表中按需声明 Video、Music、AgentSfx，版本均为 1。素材放入 public，通过 content.asset 的 default 和 options 注册。只有写入源图层 props 的字段才会开放编辑。
+- Video 的 `props.volume` 为 0–100，默认 100。显式声明 `props.trimBefore` 后，按相对于图层 from 的源帧加上该偏移定位音画。未声明时保持已有工程的绝对源帧定位。使用等比变速时原声音高随速度变化。保持末帧时不会重复播放最后一帧的声音。
+- Music 设置 `audio: true`、from 和 to，可声明 `props.loop` 与 `props.trimBefore`。音量和音量关键帧沿用音频层的 opacity。关闭循环后，素材播完的剩余区间静音。
+- AgentSfx 沿用 anchor、link、related 和 sync。动作、入点、退场和末尾对齐都从同一图层时钟求值。时间区间左闭右开。
+- 试听和导出共用 48 kHz 双声道混音。每份素材取首条音轨。视频允许没有音轨，音频素材解码失败会报错。首次播放或修改草稿后会预先混合整段音频。解码缓存和混音缓冲各限 256 MiB，适合短片。目标文件系统需支持硬链接以防覆盖。进程异常退出后，再次导出到同一目录会清理已识别的残留任务并重新渲染。
+
+## 自动验收
+
+`npm --prefix runtime run verify:media` 在临时目录离线安装锁定依赖，验证三组绑定音效、视频变速、混音、浏览器播放与草稿隔离、PNG 和 MP4、取消、模拟磁盘写满、进程异常退出、重试和 60 秒连续导出。需要 npm 缓存完整。样片、截图及 JSON 记录保存在 qa/vidbricks-p3 下。异常测试会刻意中断帧输入，终端会打印一次 Truncated RGBA frame。
+
+运行 `npm --prefix runtime test` 验证类型与单元测试，`npm --prefix runtime run verify:runtime` 和 `npm --prefix runtime run verify:editor` 分别复验独立运行时与编辑器。

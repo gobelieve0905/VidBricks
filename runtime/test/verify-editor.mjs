@@ -515,7 +515,7 @@ async function verify({page,info}) {
   record('soloAndResize',{visibleLayers:1,narrow:'float',restored:'right'});
   const expected=digest(await still(await prepare({directory}),18));
   const raw=path.join(out,'saved-only');
-  await renderExport({directory,raw,makeAudio:()=>new Int16Array(2*48000*3)});
+  await renderExport({directory,raw});
   const hashes=JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json')));
   assert.equal(hashes[18],expected);
   assert.deepEqual(read(refine),before);
