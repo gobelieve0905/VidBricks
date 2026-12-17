@@ -4,6 +4,9 @@ import {fileURLToPath} from 'node:url';
 import {bundle,root} from './build.mjs';
 import {deliver,still,renderSnapshot} from './delivery.mjs';
 import {assetUrl,selectScene} from './src/scene.mjs';
+import {readProjectManifest} from '../src/content-project.mjs';
+import {extendCatalog} from './src/catalog.mjs';
+import {projectArt} from './project-art.mjs';
 import {openProject} from './src/project.mjs';
 import {validateProject} from './src/contract.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
@@ -27,7 +30,8 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
   const project = path.basename(directory);
   try {
     const art = await bundle('src/art.tsx');
-    const {default:registry} = await import('data:text/javascript;base64,'+Buffer.from(art.script).toString('base64'));
+    const {default:builtins} = await import('data:text/javascript;base64,'+Buffer.from(art.script).toString('base64'));
+    const registry=extendCatalog(builtins,readProjectManifest(directory));
     const saved = openProject(directory,registry);
     const {manifest,revision} = saved;
     const scene = selectScene(manifest,id??manifest.compositions[0]?.id);
@@ -52,7 +56,7 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
         }
       } catch (error) { throw Error(scene.id+' / '+obj.id+' / '+error.message,{cause:error}); }
     }
-    const {script,inputs} = await bundle(manifest.entry);
+    const {script,inputs} = await bundle(manifest.entry,projectArt(directory,manifest));
     const job = {project,revision,manifest,values,mode,only,timeoutMs,scene:{id:scene.id,
       width:scene.width,height:scene.height,fps:scene.fps,duration:selected.graph.duration}};
     return {script,inputs,assets,job,registry};

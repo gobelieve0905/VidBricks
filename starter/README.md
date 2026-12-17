@@ -1,7 +1,9 @@
-# Remotion 视频工程
+# VidBricks 工程
 
-在工程根目录使用 Node.js 22.19+。首次运行 `npm ci --ignore-scripts`，然后执行 `npm run check`。用 VidBricks 打开此目录，或执行 `npm run studio`。精修后先保存，再执行 `npm run render` 导出 video.mp4。用 `npm run still` 抽取预览帧。
+在 VidBricks 工程库中导入这个目录即可编辑。命令行可运行 `npm ci --ignore-scripts`，然后运行 `npm run studio`、`npm run check`、`npm run still` 或 `npm run render`。桌面应用共用内置运行环境。
 
-画面由 `src/art.jsx` 定义，对象和时长见 `remotion-agent-project.json`。保留 `src/Stage.jsx` 可复用位置、缩放、图层、选中和草稿逻辑。修改已有对象时保持 ID 稳定，保留 `remotion-agent-refine.json`。交付工程时带上 vendor、锁文件、源码和素材，排除 node_modules、会话记录和凭据。
-
-新合成保留 `animationVersion:1`。标题可配置 `"animation":{"exit":{"type":"scaleOut","duration":11}}`，由 Stage 处理退场。音效使用 AgentSfx 并设置 `"sync":"exit"` 跟随。自定义画面读取 `time` 和 `motion`。用 `npm run check -- --edits` 模拟剪辑，`npm run check -- --frames --layer scene:title` 单独抽帧检查标题。
+- `remotion-agent-project.json` 声明合成、可编辑对象、组件版本及素材。入口和 Stage 指向工具的内置模块。
+- `src/art.tsx` 注册工程专用的浏览器画面组件。示例 Ribbon 展示自定义字段。仅打开可信工程。绘制使用传入的帧、尺寸、内容和动画进度。
+- `public` 保存图片、视频、声音和字体。工程内使用相对路径。
+- `remotion-agent-refine.json` 保存精修差量。复制工程时保留两个 JSON、src 与 public。
+- `exports` 为编辑器输出位置。交付前先保存，已有文件不会被覆盖。

@@ -1,4 +1,6 @@
-import registry,{options} from './art';
+import {extendCatalog} from './catalog.mjs';
+import drawings from './project-art.mjs';
+import builtins,{options} from './art';
 import {validateProject} from './contract.mjs';
 import {selectScene} from './scene.mjs';
 import {createStage} from './Stage';
@@ -12,6 +14,7 @@ async function initialize() {
   if (!response.ok) throw Error('工程快照加载失败 '+response.status);
   const {project,manifest,values,scene:{id},mode,only,timeoutMs} = await response.json();
   const scene = selectScene(manifest,id);
+  const registry=extendCatalog(builtins,manifest,drawings);
   const bound = validateProject(registry,manifest,values).get(id);
   if (only && (mode!=='check' || !bound.graph.nodes.has(only))) throw Error('无效的单层检查 '+only);
   const render = createStage(document.querySelector('#stage')!,{...scene,mode,timeoutMs,background:options.background});

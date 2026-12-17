@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import net from 'node:net';
+import {fork,spawnSync} from 'node:child_process';
+import {once} from 'node:events';
+import {createInterface} from 'node:readline';
+import {setTimeout as delay} from 'node:timers/promises';
+import {withPage} from './render/browser.mjs';
+
+const repo=path.resolve(import.meta.dirname,'..');
+const parent=process.argv[2]??path.join(repo,'qa');
+const out=fs.mkdtempSync(path.resolve(parent,'live-'));
+const env=process.env;
+env.REMOTION_AGENT_HOME=path.join(out,'test-state');
+const temp=net.createServer().listen(0,'127.0.0.1');
+await once(temp,'listening');
+env.REMOTION_AGENT_PORT=String(temp.address().port);
+temp.close();
+const {studio}=await import('../src/app-plugin.mjs');
+const cli=path.join(repo,'bin.mjs');
+const projects=[],windows=[],errors=[];
+async function launch(name) {
+  const cwd=path.join(out,name);
+  fs.cpSync(path.join(repo,'starter'),cwd,{recursive:true});
+  const child=fork(cli,['studio','--no-open'],{cwd,env,silent:true});
+  const code=once(child,'exit');
+  projects.push({child,code});
+  child.stderr.pipe(process.stderr);
+  const timer=setTimeout(()=>child.disconnect(),30000);
+  try {
+    for await (const line of createInterface({input:child.stdout})) {
+      if (line.startsWith('VidBricks: ')) return line.slice('VidBricks: '.length);
+    }
+    throw Error('Studio 未就绪');
+  } finally {clearTimeout(timer);}
+}
+async function waitFor(fn) {
+  for(let i=0;i<50;i++) {const data=await fn();if (data)return data;await delay(150);}
+  throw Error('等待插件窗口超时');
+}
+try {
+  const urls=[await launch('甲 工程'),await launch('乙 工程')];
+  await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1360,height:840}}},async({page})=>{
+    for(const url of [...urls,urls[0]]) {
+      const p=await page.browser().newPage();
+      windows.push(p);
+      p.on('pageerror',error=>errors.push(error.message));
+      await p.goto(url);
+      await p.waitForFunction(()=>window.vidbricks&&document.body.dataset.frame==='0',{timeout:12000});
+    }
+    const list=await waitFor(async()=>{
+      const result=await studio.projects();
+      if(result.flatMap(v=>v.windows).length===3)return result;
+    });
+    const [a,b]=['甲 工程','乙 工程'].map(name=>list.find(v=>v.name===name));
+    assert.equal(a.windows.length,2);
+    await assert.rejects(studio.layers({project:a.id}),/windowId/);
+    const scope={project:a.id,windowId:a.windows[0].windowId};
+    const [main,other]=[windows[0],windows[2]];
+    await main.click('#hits [data-hit="scene:title"]:not(.outline)');
+    const snap=await studio.layers(scope);
+    assert(snap.selection.includes('scene:title'));
+    const request={...scope,revision:snap.revision,operations:[{op:'text',id:'scene:title',value:'同窗精修'}]};
+    await assert.rejects(studio.apply(request),/预览/);
+    await studio.preview(request);
+    await assert.rejects(studio.apply({...request,operations:[{...request.operations[0],value:'另一份'}]}),/预览/);
+    await assert.rejects(studio.apply({...request,windowId:a.windows[1].windowId}),/变化/);
+    await assert.rejects(studio.apply({...request,project:b.id,windowId:b.windows[0].windowId}),/变化/);
+    assert.equal((await studio.apply(request)).saved,false);
+    await main.waitForFunction(()=>document.querySelector('[data-demo-title]')?.textContent==='同窗精修');
+    await assert.rejects(studio.apply(request),/变化/);
+    assert.equal(await other.$eval('[data-demo-title]',e=>e.textContent),'设计展厅');
+    const after=await studio.layers(scope);
+    const stale={...request,revision:after.revision,operations:[{...request.operations[0],value:'草稿过期'}]};
+    await studio.preview(stale);
+    await main.click('#undo');
+    await assert.rejects(studio.apply(stale),/变化/);
+    await main.click('#redo');
+    await main.click('#save');
+    await main.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+    const saved=fs.readFileSync(path.join(out,'甲 工程','remotion-agent-refine.json'),'utf8');
+    assert(saved.includes('同窗精修'));
+    assert(!fs.readFileSync(path.join(out,'乙 工程','remotion-agent-refine.json'),'utf8').includes('同窗精修'));
+    assert.deepEqual(errors,[]);
+    await main.screenshot({path:path.join(out,'updated.png')});
+    fs.writeFileSync(path.join(out,'report.json'),JSON.stringify({projects:list.length,windows:windows.length,
+      selection:snap.selection,previewRequired:true,otherWindowUnchanged:true,staleRejected:true,undoRedoSave:true,errors},null,2));
+    console.log(out);
+  });
+} finally {
+  for (const {child,code} of projects) {
+    if(child.connected)child.disconnect();
+    await code;
+  }
+  // Stop only the daemon created inside our disposable home and port.
+  if (fs.existsSync(path.join(env.REMOTION_AGENT_HOME,'daemon.json'))) spawnSync(process.execPath,[cli,'stop'],{env});
+}

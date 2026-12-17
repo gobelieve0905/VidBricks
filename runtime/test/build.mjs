@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {bundle} from '../build.mjs';
 
 export const root = path.resolve(import.meta.dirname,'..');
-export const starter = path.resolve(root,'../starter');
+export const starter = path.resolve(root,'test/fixtures/legacy');
 export const read = file => JSON.parse(fs.readFileSync(file,'utf8'));
 export const spec = read(path.join(starter,'remotion-agent-project.json'));
 export const base = read(path.join(starter,'remotion-agent-refine.json'));

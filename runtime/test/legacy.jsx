@@ -1,4 +1,4 @@
-import parts, {AgentSfx,options} from '../../starter/src/art.jsx';
+import parts, {AgentSfx,options} from './fixtures/legacy/src/art.jsx';
 import {legacyRegistry} from '../src/contract.mjs';
 
 function cue(input) {

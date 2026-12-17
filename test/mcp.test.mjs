@@ -24,7 +24,7 @@ test('MCP HTTP initializes, lists tools, stages nested source, applies, undoes a
   const tools=await client.listTools();
   assert.ok(tools.tools.some(tool=>tool.name==='video_stage'&&tool.annotations.readOnlyHint===false));
   const guide=await client.callTool({name:'video_guide',arguments:{document:'skill'}});
-  assert.match(text(guide),/Remotion/);
+  assert.match(text(guide),/VidBricks/);assert.match(text(guide),/runtimeVersion/);
   const call=(name,args={})=>client.callTool({name,arguments:args});
   assert.equal((await call('video_stage',{path:'scenes/three-dimensional.jsx',content:'export const durationInFrames = 30 * 60 * 60;'})).isError,undefined);
   assert.equal(fs.existsSync(path.join(root,'scenes/three-dimensional.jsx')),false);

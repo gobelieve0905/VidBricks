@@ -18,7 +18,18 @@ const credits = new Map([
 export function audit(scope,base=root) {
   const dir = path.join(base,scope);
   const pins = reviewed[scope];
-  const lock = read(path.join(dir,'package-lock.json'));
+  const isolated=fs.existsSync(path.join(dir,'node_modules'));
+  const lock = read(isolated?path.join(dir,'package-lock.json'):path.join(base,'runtime/licenses',path.basename(scope)+'.lock'));
+  // npm may hoist dependencies above the CLI package when installed in a project.
+  function installedPath(file) {
+    if (isolated) return path.join(dir,file);
+    let here=base;
+    for (;;) {
+      const full=path.join(here,file);
+      if (fs.existsSync(full) || path.dirname(here)===here) return full;
+      here=path.dirname(here);
+    }
+  }
   assert.equal(sha(lock),pins.lock,scope+' 锁文件变化，请复核来源和许可');
   const {packages} = JSON.parse(lock);
   const pkg = json(path.join(dir,'package.json'));
@@ -27,7 +38,7 @@ export function audit(scope,base=root) {
   }
   const declarations = new Map();
   for (const [file,digest] of Object.entries(pins.declarations)) {
-    const text = read(path.join(dir,file));
+    const text = read(installedPath(file));
     assert.equal(sha(text),digest,'版权、LICENSE 或 NOTICE 变化 '+file);
     declarations.set(file,text);
   }
@@ -35,7 +46,7 @@ export function audit(scope,base=root) {
   for (const [key,entry] of Object.entries(packages)) {
     if (!key) continue;
     const name = key.split('node_modules/').at(-1);
-    const folder = path.join(dir,key);
+    const folder = installedPath(key);
     const installed = fs.existsSync(folder);
     assert(!/^(remotion$|@remotion\/)/.test(name),name);
     records.push({key,version:entry.version,license:entry.license,source:entry.resolved,installed});

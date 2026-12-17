@@ -10,7 +10,7 @@ import {generationPrompt, guides, videoGuide} from '../src/video-guide.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
 import {formatModel} from '../src/models.mjs';
 
-test('generation tools create nested arbitrary Remotion sources and do not restrict video genres or duration',async t=>{
+test('generation tools create nested arbitrary drawing sources and do not restrict video genres or duration',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'remotion-generation-tools-'));
   const before=process.cwd();
   process.chdir(root);
@@ -84,7 +84,7 @@ test('generation rejects invalid levels, empty paths and duplicate local choices
 test('two writes produce a checked single-layer composition without replacing the Studio runtime',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'video-stage-'));
   fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
-  fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'remotion render',check:'agent check --layers'},dependencies:{remotion:'4','remotion-studio-agent':'file:vendor/agent.tgz'}}));
+  fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'vidbricks render',check:'agent check --layers'},dependencies:{'remotion-studio-agent':'file:vendor/agent.tgz'}}));
   const before=process.cwd();
   process.chdir(root);
   t.after(()=>{process.chdir(before);fs.rmSync(root,{recursive:true,force:true});});
@@ -92,17 +92,22 @@ test('two writes produce a checked single-layer composition without replacing th
   register({registerTool:tool=>tools.set(tool.name,tool)});
   const write=(name,content)=>tools.get('video_write').execute('test',{path:name,content});
   const check=()=>tools.get('video_check').execute('test',{});
-  const title={id:'title',name:'标题',component:'Title',pivot:[320,180],scalable:true,content:{text:'日出'}};
-  const scene={id:'LayeredScene',width:640,height:360,duration:72,fps:24,layerVersion:1,layerEntry:'src/Stage.jsx',objects:[title]};
-  const manifest=()=>write('remotion-agent-project.json',JSON.stringify({positionVersion:2,contentVersion:1,entry:'src/index.jsx',compositions:[scene]}));
+  const title={id:'title',name:'标题',component:'Caption',pivot:[320,180],scalable:true,content:{text:'日出'}};
+  const scene={id:'LayeredScene',width:640,height:360,duration:72,fps:24,layerVersion:1,layerEntry:'src/Stage.tsx',objects:[title]};
+  const manifest=()=>write('remotion-agent-project.json',JSON.stringify({runtimeVersion:1,art:'src/art.tsx',
+    components:[{name:'Caption',version:1,props:{},content:{text:{type:'text',label:'文案',editable:true}}}],
+    componentVersions:{Caption:1},positionVersion:2,contentVersion:1,entry:'src/index.tsx',compositions:[scene]}));
   await manifest();
-  await write('src/art.jsx','import React from "react"; export default {Title:({text})=><div>{text}</div>};');
-  assert.deepEqual(JSON.parse((await check()).content[0].text),{events:0,version:2,count:1,entry:'src/index.jsx',content:1});
+  await write('src/art.tsx','import React from "react"; export default {Caption:({text}:{text:string})=><div>{text}</div>};');
+  assert.deepEqual(JSON.parse((await check()).content[0].text),{events:0,version:2,count:1,entry:'src/index.tsx',content:1});
   title.size=[200,0];
   await manifest();
   await assert.rejects(check,/size/);
   title.size=[200,50];
   await manifest();
-  await write('src/index.jsx','export default {};');
-  await assert.rejects(check,/registerRoot/);
+  scene.layerEntry='src/another.tsx';await manifest();
+  await assert.rejects(check,/Stage/);
+  scene.layerEntry='src/Stage.tsx';await manifest();
+  await write('src/art.tsx','import {unknown} from "unsupported"; export default {Caption:unknown}');
+  await assert.rejects(check,/未支持依赖/);
 });

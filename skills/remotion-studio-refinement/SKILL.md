@@ -1,9 +1,9 @@
 ---
 name: remotion-studio-refinement
-description: 根据需求或素材制作、修改和导出 Remotion 视频，保留可在 VidBricks 精修的工程。支持快速出片、局部改稿和 L0–L3 分层。
+description: 根据需求或素材制作、修改和导出 VidBricks 视频，保留可在 VidBricks 精修的工程。支持快速出片、局部改稿和 L0–L3 分层。
 ---
 
-# 快速制作 Remotion 视频
+# 快速制作 VidBricks 视频
 
 按指定素材、时长、画幅、风格和节奏直接制作。仅缺关键素材或方向不明时追问，省去未要求的分镜清单和方案复述。
 
@@ -36,23 +36,23 @@ description: 根据需求或素材制作、修改和导出 Remotion 视频，保
 
 ## 工程入口
 
-已有工程原地修改。新工程选一种入口，不重复初始化或调用模型。
+已有工程先看 runtimeVersion。旧工程用 vidbricks scan 只读扫描，vidbricks migrate <新目录> 转换副本。已开窗口用 studio_projects、studio_layers、studio_preview、studio_apply，传相同的窗口、合成、帧、revision 和操作。以最新草稿为准，应用后由设计师保存。新工程选一种入口，不重复初始化或调用模型。
 
 - CLI 用 `remotion-studio-agent init <新目录>`，源码用 `node bin.mjs init <新目录>`，独立 ZIP 完整复制 `assets/project/` 到新目录，勿改原件。
 - `generate` 已初始化，用 `video_write` 写入，`video_check` 检查。
 - 工程 MCP 用 `video_stage` 暂存，展示 `video_proposal`，用户确认后 `video_apply`，再 `video_check`。工具不能安装或渲染。
 
-## 样板通常只改两个文件
+## 清单与画面组件
 
-1. `remotion-agent-project.json` 沿用以下结构。duration 为总帧数，objects 从后向前绘制。id 全工程唯一且稳定，pivot 为画幅内中心，size 为原宽高，默认铺满画幅。from、to 左闭右开。父组用 `group:true`，子层用 `parentId`。
+先改 `remotion-agent-project.json`。entry 和 layerEntry 是工具维护的固定入口，保留两个字段。duration 是总帧数，objects 从后向前绘制。id 全工程唯一且稳定，pivot 为画幅内中心，size 为原宽高，默认铺满画幅。from、to 左闭右开。父组用 group:true，子层用 parentId。
 
 ```json
-{"positionVersion":2,"contentVersion":1,"entry":"src/index.jsx","compositions":[{"id":"LayeredScene","layerVersion":1,"animationVersion":1,"layerEntry":"src/Stage.jsx","width":1080,"height":1920,"fps":30,"duration":150,"objects":[{"id":"title","name":"标题","component":"Title","pivot":[540,480],"size":[960,160],"scalable":true,"content":{"text":"晨光","color":"#FFDB85"}}]}]}
+{"runtimeVersion":1,"positionVersion":2,"contentVersion":1,"entry":"src/index.tsx","componentVersions":{"Title":1},"compositions":[{"id":"LayeredScene","layerVersion":1,"animationVersion":1,"layerEntry":"src/Stage.tsx","width":1080,"height":1920,"fps":30,"duration":150,"objects":[{"id":"title","name":"标题","component":"Title","pivot":[540,480],"size":[960,160],"scalable":true,"content":{"text":"晨光","color":"#FFDB85"}}]}]}
 ```
 
-2. `src/art.jsx` 导入 React，用 `export default {Title}` 导出对应组件。按 `{time,motion,row,props,width,height,text,color,asset}` 在层内绘制，读取传入文案和颜色。片段帧优先使用 motion.localFrame。整层运动用 `export const options={pivot:(row,time)=>[x,y]}` 同步命中，其他层返回 undefined。音轨按 row.alpha 调音量并同步裁剪。保留 src/index.jsx 和 Stage 的变换、选择、复制、草稿与导出逻辑。
-
-按需用 `video_guide` 读取单份协议（ZIP 见 references/）。父子变换查 transform，离散事件查 timing，素材替换查 content，无 Stage 查 layers。自建入口保留 layerVersion 1，预览与导出共用 layerFrame，导出只读保存值。
+- 内置组件版本均为 1。Title 需要 content.text 和 color。Tile、Disc、Group、Platform 在 props.tint 接收色值。Artwork、Video、Music、AgentSfx 用 content.asset，指定 kind（image、video 或 audio）、default 和 options（每项有 path 与 name）。音频用 audio:true。视频和配乐在 props 中声明 trimBefore，按源帧计。Video.volume 为 0 到 100，Music.loop 为布尔值。
+- 自定义组件在 `components` 数组声明 name、version、props 与 content，登记 componentVersions。参考样板 Ribbon。在 `src/art.tsx` 从同目录子模块导入，默认导出名称到绘制函数的映射，设置 art 为该路径。组件接收 time、frame、fps、motion、props、width、height、text、color、assetUrl。用传入的 assetUrl 和本地资源，不访问网络、文件系统、时钟或随机数。只引用 React 和 src 内相对模块。勿替换内置组件。
+- 只生成必要字段，不能把代码写进 JSON。保留精修文件的 positions、landings，其余差量按需保留。通过 video_guide 按需读取 transform、timing、content、layers。独立 ZIP 的文档位于 references。
 
 ## 验收与交付
 

@@ -66,5 +66,5 @@ test('Studio startup needs no AI or MCP modules before inspecting the project',t
   for(const file of ['bin.mjs','src/files.mjs','src/state.mjs']) fs.copyFileSync(new URL('../'+file,import.meta.url),path.join(root,file));
   const result=spawnSync(process.execPath,['bin.mjs','studio','--no-open'],{cwd:root,encoding:'utf8'});
   assert.equal(result.status,1);
-  assert.match(result.stderr,/当前项目未安装 @remotion\/cli/);
+  assert.match(result.stderr,/缺少 VidBricks 工程清单/);
 });

@@ -21,10 +21,10 @@ try {
   for (const file of ['assets/remotion-studio-agent-icon.svg','runtime/src','runtime/licenses','runtime/public','runtime/test/verify-stage.mjs',
     ...['audio.test','fixtures','media-demo','verify-media','verify-sync','verify-recovery','verify-delivery'].map(n=>'runtime/test/'+n+'.mjs'),
     'runtime/test/runtime.test.mjs','runtime/test/editor-gestures.test.mjs','runtime/test/types.tsx','runtime/editor.mjs','runtime/test/verify-editor.mjs','runtime/tsconfig.json',
-    'runtime/build.mjs','runtime/rights.mjs','runtime/host.mjs','runtime/audio.mjs','runtime/delivery.mjs','runtime/package.json','runtime/package-lock.json',
+    'runtime/build.mjs','runtime/project-art.mjs','runtime/rights.mjs','runtime/host.mjs','runtime/audio.mjs','runtime/delivery.mjs','runtime/package.json','runtime/package-lock.json',
     'runtime/remotion-agent-project.json','runtime/remotion-agent-refine.json','scripts/render',
     ...['animation','content','content-project','files','layers','position','refine-operations','refine-store',
-      'timing','transform','panel-layout','layer-panel','language'].map(name=>'src/'+name+'.mjs')]) {
+      'live-editor','timing','transform','panel-layout','layer-panel','language'].map(name=>'src/'+name+'.mjs')]) {
     fs.cpSync(path.join(repo,file),path.join(tmp,file),{recursive:true,
       filter:source=>!['.cache','node_modules'].includes(path.basename(source))});
   }

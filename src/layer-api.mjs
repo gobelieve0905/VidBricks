@@ -1,3 +1,6 @@
+import {schema} from '../runtime/src/schema.mjs';
+import {editProject} from '../runtime/src/edit.mjs';
+import {validateProject} from '../runtime/src/contract.mjs';
 import {arrangeLayers,layerGraph,layerFrame,groupLayers,editLayers} from './layers.mjs';
 import {applyRefineOperations} from './refine-operations.mjs';
 import {validateRefinement,saveRefinement} from './refine-store.mjs';
@@ -7,7 +10,7 @@ import {hash} from './files.mjs';
 const file='remotion-agent-refine.json';
 export function layerRequest(root,request={},workspace,live){
   const read=name=>workspace?workspace.read(name):readWorkspace(root,name);
-  const before=live?JSON.stringify(live.values):read(file),manifest=read('remotion-agent-project.json');
+  const before=live?JSON.stringify(live.values):read(file),manifest=live?.manifest?JSON.stringify(live.manifest):read('remotion-agent-project.json');
   const spec=JSON.parse(manifest),scene=spec?.compositions?.find(c=>!request.composition||request.composition===c.id);
   if(!before||scene?.layerVersion!==1)throw Error('请选择已接入图层的合成');
   const revision=hash(JSON.stringify([manifest,before,scene.id,live?.stamp]));
@@ -18,7 +21,8 @@ export function layerRequest(root,request={},workspace,live){
   if(action||operations){
     if(request.revision!==revision)throw Error('工程已变化，请先重新读取图层');
     if(action&&operations)throw Error('每次仅可提交一类操作');
-    if(operations)values=applyRefineOperations(values,operations,{scene,objects:layerGraph(scene,values).all,events:scene.timing?.events??[],frame,positionVersion:spec.positionVersion}).values;
+    if(operations&&spec.runtimeVersion===1)values=editProject(schema(spec),spec,values,scene.id,frame,operations).values;
+    else if(operations)values=applyRefineOperations(values,operations,{scene,objects:layerGraph(scene,values).all,events:scene.timing?.events??[],frame,positionVersion:spec.positionVersion}).values;
     else {
       if(!Array.isArray(ids)||!ids.length||!ids.every(id=>typeof id==='string'))throw Error('缺少图层 ID');
       const graph=layerGraph(scene,values);
@@ -28,6 +32,7 @@ export function layerRequest(root,request={},workspace,live){
       else values=arrangeLayers(scene,values,ids,action,target,{frame,inheritTime:request.inheritTime===true});
     }
     values=validateRefinement(values);layerGraph(scene,values);
+    if(spec.runtimeVersion===1)validateProject(schema(spec),spec,values);
     const text=JSON.stringify(values,null,2)+'\n';
     if(Buffer.byteLength(text)>4_000_000)throw Error('精修数据过大');
     if(live&&request.apply===true)return {values};

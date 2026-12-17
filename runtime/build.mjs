@@ -19,9 +19,10 @@ export async function bundle(entry,{plugins=[],alias={}}={}) {
   for (const input of inputs) {
     const parts = input.replaceAll('\\','/').split('/');
     if (!parts.includes('node_modules')) continue;
-    if (parts.lastIndexOf('node_modules')!==0 || !allowed.has(parts[1]))
+    const name=parts[parts.lastIndexOf('node_modules')+1];
+    if (!parts.slice(0,parts.indexOf('node_modules')).every(part=>part==='..') || !allowed.has(name))
       throw Error('预览引用未经核对的依赖 '+input);
-    used.add(parts[1]);
+    used.add(name);
   }
   const licenses = [...used].sort().map(name=>{
     const text = notices.get('node_modules/'+name);

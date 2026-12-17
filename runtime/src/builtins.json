@@ -1,0 +1,165 @@
+[
+  {
+    "name": "Tile",
+    "version": 1,
+    "props": {
+      "tint": {
+        "type": "color",
+        "label": "填充色",
+        "default": "#ffc45e",
+        "editable": true
+      }
+    },
+    "content": {}
+  },
+  {
+    "name": "Title",
+    "version": 1,
+    "props": {},
+    "content": {
+      "text": {
+        "type": "text",
+        "label": "标题",
+        "editable": true
+      },
+      "color": {
+        "type": "color",
+        "label": "文字颜色",
+        "editable": true
+      }
+    }
+  },
+  {
+    "name": "Artwork",
+    "version": 1,
+    "props": {},
+    "content": {
+      "asset": {
+        "type": "image",
+        "label": "图片",
+        "editable": true
+      }
+    }
+  },
+  {
+    "name": "AgentSfx",
+    "version": 1,
+    "props": {},
+    "content": {
+      "asset": {
+        "type": "audio",
+        "label": "音效",
+        "editable": true
+      }
+    },
+    "audio": true
+  },
+  {
+    "name": "Music",
+    "version": 1,
+    "props": {
+      "loop": {
+        "type": "boolean",
+        "label": "循环",
+        "default": false,
+        "editable": true
+      },
+      "trimBefore": {
+        "type": "number",
+        "label": "源偏移（帧）",
+        "default": 0,
+        "range": [
+          0,
+          1000000
+        ],
+        "editable": true
+      }
+    },
+    "content": {
+      "asset": {
+        "type": "audio",
+        "label": "配乐",
+        "editable": true
+      }
+    },
+    "audio": true
+  },
+  {
+    "name": "Video",
+    "version": 1,
+    "props": {
+      "volume": {
+        "type": "number",
+        "label": "原声音量（%）",
+        "default": 100,
+        "range": [
+          0,
+          100
+        ],
+        "editable": true
+      },
+      "trimBefore": {
+        "type": "number",
+        "label": "源偏移（帧）",
+        "default": 0,
+        "range": [
+          0,
+          1000000
+        ],
+        "editable": true
+      }
+    },
+    "content": {
+      "asset": {
+        "type": "video",
+        "label": "视频",
+        "editable": true
+      }
+    }
+  },
+  {
+    "name": "Backdrop",
+    "version": 1,
+    "props": {},
+    "content": {}
+  },
+  {
+    "name": "Platform",
+    "version": 1,
+    "props": {
+      "tint": {
+        "type": "color",
+        "label": "填充色",
+        "default": "#47688a",
+        "editable": true
+      }
+    },
+    "content": {}
+  },
+  {
+    "name": "Group",
+    "version": 1,
+    "props": {
+      "tint": {
+        "type": "color",
+        "label": "填充色",
+        "default": "#713e46",
+        "editable": true
+      }
+    },
+    "content": {}
+  },
+  {
+    "name": "Disc",
+    "version": 1,
+    "props": {
+      "tint": {
+        "type": "color",
+        "label": "填充色",
+        "default": "#fc876e",
+        "editable": true
+      }
+    },
+    "content": {}
+  }
+]

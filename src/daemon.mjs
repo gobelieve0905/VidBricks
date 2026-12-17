@@ -26,8 +26,8 @@ const checkedProject = (index, id) => {
 const matches = (a, b) => typeof a === 'string' && a.length === b.length && Buffer.byteLength(a) === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 function studioInfo(binding, composition, session) {
-  const url = new URL(`http://localhost:${binding.port}`);
-  if (typeof composition === 'string' && /^[\w-]{1,160}$/.test(composition)) url.pathname = `/${composition}`;
+  const url = new URL(`http://127.0.0.1:${binding.port}`);
+  if (typeof composition === 'string' && /^[\w-]{1,160}$/.test(composition)) url.searchParams.set('composition',composition);
   const fragment = new URLSearchParams({'remotion-agent': binding.token});
   if (session) fragment.set('session', session);
   url.hash = fragment.toString();

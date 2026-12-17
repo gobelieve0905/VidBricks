@@ -2,7 +2,7 @@ import {ui} from '../../../src/language.mjs';
 import {setupPanelLayout} from '../../../src/panel-layout.mjs';
 import {eventFrame} from '../../../src/timing.mjs';
 import {editProject} from '../edit.mjs';
-import registry from '../art.tsx';
+
 import {icon,kind,decorate} from './icons.mjs';
 import {splitter} from './splitter.mjs';
 import {shortcutText} from './commands.mjs';
@@ -335,7 +335,7 @@ export function createUI(job,scene,language) {
   return {get,part,identify,empty,fit,shadow,surface,section,revealText,openCurves};
 }
 const names={text:'Text',color:'Color',asset:'Asset',tint:'Fill',trimBefore:'Source offset (frames)',loop:'Loop',volume:'Original audio (%)'};
-export function editFields({job,scene,read,bound,section:group},row,info,apply,safe) {
+export function editFields({registry,job,scene,read,bound,section:group},row,info,apply,safe) {
   const {draft,frame}=read();
   const {controls}=bound.describe(row.id);
   const event=scene.timing?.events?.find(item=>item.id===row.eventId);

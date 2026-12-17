@@ -1,7 +1,10 @@
+import {connectEditor} from '../../../src/live-editor.mjs';
 import {mountLayers} from '../../../src/layer-panel.mjs';
 import {initializeLanguage,ui} from '../../../src/language.mjs';
 import {createStage} from '../Stage.tsx';
-import registry,{options} from '../art.tsx';
+import {extendCatalog} from '../catalog.mjs';
+import drawings from '../project-art.mjs';
+import builtins,{options} from '../art.tsx';
 import {validateProject} from '../contract.mjs';
 import {selectScene} from '../scene.mjs';
 import {createUI,editFields} from './ui.mjs';
@@ -23,10 +26,11 @@ async function request(route,data) {
 
 const job=await request('/job');
 const {manifest}=job;
-const {key,language}=initializeLanguage('zh','editor');
+const registry=extendCatalog(builtins,manifest,drawings);
+const {key,language}=initializeLanguage(job.language??'zh','editor');
 const resumeKey='vidbricks.session';
 const resume=JSON.parse(sessionStorage.getItem(resumeKey)??'null');
-const scene=selectScene(manifest,manifest.compositions.find(s=>s.id===resume?.scene)?.id??job.scene.id);
+const scene=selectScene(manifest,manifest.compositions.find(s=>s.id===resume?.scene)?.id??new URL(location.href).searchParams.get('composition')??job.scene.id);
 const {get,part,fit,identify,empty,shadow,surface,section,revealText,openCurves}=createUI(job,scene,language);
 document.title=scene.id+' · VidBricks';
 let {version,revision}=job;
@@ -223,7 +227,7 @@ layers=mountLayers({studio,read,commit:setDraft,save,reload:discard,undo,redo,lo
     });
     section.append(row);
   },actionIcon:(control,id)=>decorate(control,id==='down'?'lower':id),
-  fields:(...args)=>editFields({job,scene,read,bound,section},...args)
+  fields:(...args)=>editFields({registry,job,scene,read,bound,section},...args)
 }});
 mountCommands(get,()=>[
   ...document.querySelectorAll('#tools [data-command],#help,#transport [data-command],.controls button,#viewOptions'),
@@ -338,4 +342,13 @@ fit();pause();status();layers.refresh(true);
 layers.restore(resume?.selection??[],resume?.solo??[]);
 await seek(resume?.frame??0);
 window.vidbricks=studio;
+const token=new URLSearchParams(location.hash.slice(1)).get('remotion-agent');
+if (token&&job.endpoint) connectEditor(async (route,data)=>{
+  const response=await fetch(job.endpoint+route,{method:'POST',headers:{
+    'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)});
+  const value=await response.json();
+  if (!response.ok) throw Error(value.error);
+  return value;
+},()=>({composition:scene.id,frame,selection:studio.selection(),dirty,locked:occupied()||conflict||reloading,
+  version,manifest,values:draft,base:revision}),commit);
 setInterval(watch,700);

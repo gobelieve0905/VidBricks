@@ -44,13 +44,18 @@ export function createHub(studios){
     if(snap.composition!==w.composition||req.composition&&req.composition!==snap.composition)throw Error('合成已切换');
     const root=project.root;
     if(readRefinement(root)?.revision!==snap.base)throw Error('磁盘已变化，请在 Studio 确认草稿后重新载入');
-    const context={values:snap.values,stamp:[project.id,w.windowId,snap.base,snap.generation]};
+    const context={values:snap.values,manifest:snap.manifest,stamp:[project.id,w.windowId,snap.base,snap.generation,snap.version,snap.choice]};
     const query={...req,composition:snap.composition,frame:req.frame??snap.frame,apply:req.method==='apply'};
     if(!['layers','preview','apply'].includes(req.method))throw Error('未知应用操作');
     if(req.method==='layers'){delete query.action;delete query.operations}
     else if(!req.action&&!req.operations)throw Error('缺少修改指令');
     const result=layerRequest(root,query,undefined,context);
+    const signature=JSON.stringify([query.revision,query.composition,query.frame,query.operations,query.action,
+      query.ids,query.target,query.inheritTime]);
+    if (req.method==='preview') w.proposal=signature;
     if(!query.apply)return {...result,project:project.id,windowId:w.windowId,dirty:snap.dirty,selection:snap.selection};
+    if (signature!==w.proposal) throw Error('提议已变化，请重新预览相同的操作');
+    delete w.proposal;
     const ack=await rpc(w,{type:'apply',generation:snap.generation,composition:snap.composition,base:snap.base,values:result.values});
     return {applied:ack.applied,project:project.id,windowId:w.windowId,saved:false};
   }

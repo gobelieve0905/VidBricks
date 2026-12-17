@@ -153,8 +153,8 @@ test('migration only writes a new project and preserves custom source, dependenc
   delete spec.compositions[0].animationVersion;
   for(const item of spec.compositions[0].objects)delete item.animation;
   fs.writeFileSync(path.join(original,name),JSON.stringify(spec));
-  fs.writeFileSync(path.join(original,'package.json'),JSON.stringify({scripts:{studio:'a',check:'b',render:'c'},dependencies:{remotion:'4','remotion-studio-agent':'old'}}));
-  fs.appendFileSync(path.join(original,'src/Stage.jsx'),'// custom');
+  fs.writeFileSync(path.join(original,'package.json'),JSON.stringify({scripts:{studio:'a',check:'b',render:'c'},dependencies:{'remotion-studio-agent':'old'}}));
+  fs.appendFileSync(path.join(original,'src/components/Ribbon.tsx'),'// custom');
   const opts={agentRoot:dir,stretch:['cards:a'],npm:async(args,cwd,env)=>{
     assert.ok(args.includes('--ignore-scripts'));
     if(args[0]==='pack')fs.writeFileSync(path.join(env.npm_config_pack_destination,'agent.tgz'),'package');
@@ -164,7 +164,7 @@ test('migration only writes a new project and preserves custom source, dependenc
   assert.equal(out.defaultTimeMode,'source');
   assert.equal(out.objects.find(n=>n.id==='cards:a').timeMode,'stretch');
   assert.equal(fs.readFileSync(path.join(original,name),'utf8'),JSON.stringify(spec));
-  for(const file of ['src/Stage.jsx','src/art.jsx','remotion-agent-refine.json'])
+  for(const file of ['src/components/Ribbon.tsx','src/art.tsx','remotion-agent-refine.json'])
     assert.deepEqual(fs.readFileSync(path.join(copy,file)),fs.readFileSync(path.join(original,file)));
   await assert.rejects(()=>migrateAnimation(original,copy,opts),/目录/);
   await assert.rejects(()=>migrateAnimation(original,path.join(original,'child'),opts),/目录/);

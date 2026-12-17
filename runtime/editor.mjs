@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {bundle,root} from './build.mjs';
+import {projectArt} from './project-art.mjs';
 import {prepare} from './host.mjs';
 import {mixAudio} from './audio.mjs';
 import {deliver} from './delivery.mjs';
@@ -20,14 +21,16 @@ const files = ['remotion-agent-project.json','remotion-agent-refine.json'];
 
 // Keep a last good build while a component or manifest is being written.
 async function compile(directory) {
-  const {script,inputs} = await bundle('src/editor/index.mjs');
+
   const iconPath = path.resolve(root,'../assets/remotion-studio-agent-icon.svg');
   const icon = fs.readFileSync(iconPath);
   const css = fs.readFileSync(path.join(root,'src/editor/editor.css'),'utf8');
   const first=await prepare({directory});
+  const {script,inputs} = await bundle('src/editor/index.mjs',projectArt(directory,first.job.manifest));
+  const inputPath=f=>f.startsWith('drawing:')?path.join(directory,f.slice(8)):path.resolve(root,f);
   const {job,registry}=first,assets=new Map(first.assets);
   const snapshots=new Map([[job.scene.id,first]]);
-  const paths = new Set([...inputs.filter(f=>!f.includes('node_modules/')).map(f=>path.resolve(root,f)),
+  const paths = new Set([...inputs.filter(f=>!f.includes('node_modules/')).map(inputPath),
     iconPath,path.join(root,'src/editor/editor.css'),...files.map(f=>path.join(directory,f))]);
   for (const scene of job.manifest.compositions) {
     if (scene.id!==job.scene.id) {
@@ -42,7 +45,7 @@ async function compile(directory) {
   for (const snapshot of snapshots.values()) {
     if (snapshot.job.revision!==job.revision || JSON.stringify(snapshot.job.manifest)!==JSON.stringify(job.manifest))
       throw Error('加载时工程已变化，请重试');
-    for (const input of snapshot.inputs) if(!input.includes('node_modules/')) paths.add(path.resolve(root,input));
+    for (const input of snapshot.inputs) if(!input.includes('node_modules/')) paths.add(inputPath(input));
   }
   const version = createHash('sha256').update(script).update(first.script).update(css).update(icon).update(JSON.stringify(job));
   for (const [,data] of assets.values()) version.update(data);
@@ -53,7 +56,7 @@ async function compile(directory) {
   return {snapshots,registry,job,assets,css,icon,script,version:version.digest('hex'),stamp,initial:stamp()};
 }
 
-export async function startEditor({directory=root,port=0}={}) {
+export async function startEditor({directory=root,port=0,executable,language,endpoint}={}) {
   let current=await compile(directory),pending,active;
   async function refresh() {
     if (pending) return pending;
@@ -123,7 +126,7 @@ export async function startEditor({directory=root,port=0}={}) {
       case '/icon.svg': return respond(req,res,['image/svg+xml',state.icon]);
       case '/editor.js': return respond(req,res,['text/javascript',state.script]);
       case '/editor.css': return respond(req,res,['text/css',state.css]);
-      case '/job': return json({...state.job,version:state.version});
+      case '/job': return json({...state.job,version:state.version,language,endpoint});
       case '/version': return json({version:state.version,revision:state.job.revision});
       default: {
         const data=state.assets.get(req.url);

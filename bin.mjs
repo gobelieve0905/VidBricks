@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import net from 'node:net';
+async function createProject(...args) {return (await import('./src/scaffold.mjs')).createProject(...args);}
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {createHash} from 'node:crypto';
-import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {daemonFile, endpoint, protocol, stateDir} from './src/state.mjs';
@@ -56,14 +54,6 @@ function take(args, name) {
   if (!value || value.startsWith('--')) throw Error(`${name} 缺少参数`);
   return value;
 }
-async function freePort() {
-  const server = net.createServer();
-  server.listen(0);
-  await once(server, 'listening');
-  const {port} = server.address();
-  await new Promise(resolve => server.close(resolve));
-  return port;
-}
 function open(url) {
   const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'rundll32.exe' : 'xdg-open';
   const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url];
@@ -72,82 +62,37 @@ function open(url) {
   child.unref();
 }
 async function studio(input) {
-  const root = fs.realpathSync(process.cwd());
-  const args = input.filter(arg => arg !== '--no-open');
-  const keepArgs = [...args];
-  const executable = take(args, '--pi') ?? process.env.REMOTION_AGENT_PI ?? 'pi';
-  const pi = executable.includes('/') || executable.includes('\\') ? path.resolve(root, executable) : executable;
-  const requireProject = createRequire(path.join(root, 'package.json'));
-  let cliPackage;
-  try { cliPackage = requireProject.resolve('@remotion/cli/package.json'); }
-  catch { throw Error('当前项目未安装 @remotion/cli，请先安装项目依赖'); }
-  const cli = path.resolve(path.dirname(cliPackage), readJson(cliPackage).bin.remotion);
-  const explicitConfig = take(args, '--config');
-  const config = explicitConfig ? path.resolve(root, explicitConfig) : ['remotion.config.ts', 'remotion.config.js'].map(name => path.join(root, name)).find(file => fs.existsSync(file));
-  if (config && !fs.existsSync(config)) throw Error('找不到指定的 Remotion 配置');
-  const explicitPort = take(args, '--port');
-  const studioPort = explicitPort === undefined ? await freePort() : Number(explicitPort);
-  if (!Number.isInteger(studioPort) || studioPort < 1024 || studioPort > 65535) throw Error('Studio 端口无效');
-  // Remotion announces the bound port at info level. Keep that event even with a quiet project config.
-  for (const flag of ['--quiet', '-q']) {
-    for (let i = args.indexOf(flag); i !== -1; i = args.indexOf(flag)) args.splice(i, 1);
-  }
-  take(args, '--log');
-  // Reopening allocates a fresh port, while preserving the original project options.
-  take(keepArgs, '--port');
-  take(keepArgs, '--pi');
-  if (pi !== 'pi') keepArgs.push('--pi', pi);
-  const token = await daemon();
-  const scratch = fs.mkdtempSync(path.join(root, '.remotion-agent-'));
-  let studioToken;
+  const root=fs.realpathSync(process.cwd());
+  const args=input.filter(arg=>!['--no-open','--quiet','-q'].includes(arg));
+  const executable=take(args,'--pi')??process.env.REMOTION_AGENT_PI??'pi';
+  const pi=/[\\/]/.test(executable)?path.resolve(root,executable):executable;
+  const port=Number(take(args,'--port')??0);
+  const composition=take(args,'--composition');
+  if (!Number.isSafeInteger(port)||port!==0&&(port<1024||port>65535)) throw Error('Studio 端口无效');
+  if (args.length>1 || args.length && !/^src\/index\.[jt]sx?$/.test(args[0])) throw Error('请使用 studio [--port 端口] [--composition 合成]');
+  if (!fs.existsSync(path.join(root,'remotion-agent-project.json'))) throw Error('缺少 VidBricks 工程清单，请选择工程目录');
+  if (readJson(path.join(root,'remotion-agent-project.json')).runtimeVersion!==1) throw Error('旧工程请先执行 vidbricks scan，再迁移副本');
+  const {startEditor}=await import('./runtime/editor.mjs');
+  const editor=await startEditor({directory:root,port,executable:pi,endpoint,language:process.env.VIDBRICKS_LANGUAGE});
+  let token,studioToken;
   try {
-    const binding = await stage(token, 'register', {root, args: keepArgs, port: studioPort, executable: pi});
-    studioToken = new URLSearchParams(new URL(binding.url).hash.slice(1)).get('remotion-agent');
-    const entry = path.join(scratch, 'browser.mjs');
-    const generated = path.join(scratch, 'config.js');
-    const language = process.env.VIDBRICKS_LANGUAGE === 'en' ? 'en' : 'zh';
-    fs.writeFileSync(entry, `import { mount } from ${JSON.stringify(locate('./src/browser.mjs'))};\nmount(${JSON.stringify(endpoint)}, ${JSON.stringify(language)}, ${JSON.stringify(path.basename(scratch))});\n`);
-    const languageRule = {loader: locate('./src/studio-zh-loader.cjs'), enforce: 'pre'};
-    fs.writeFileSync(generated, `${config ? `import ${JSON.stringify(config)};\n` : ''}import {Config} from '@remotion/cli/config';\nconst entry = ${JSON.stringify(entry)};\nconst addAgent = config => {\n  const rule = {...${JSON.stringify(languageRule)}, test: ${/[\\/]@remotion[\\/]studio[\\/]dist[\\/].*\.m?js$/}};\n  if (Array.isArray(config.entry)) return {...config, entry: [entry, ...config.entry], module: {...config.module, rules:[rule, ...(config.module?.rules ?? [])]}};\n  console.warn('VidBricks: unsupported Studio bundler entry. Studio will start without the panel.');\n  return config;\n};\nif (Config.overrideBundlerConfig) Config.overrideBundlerConfig(addAgent);\nelse Config.overrideWebpackConfig(addAgent);\n`);
-    // Avoid reusing a stock Studio that has no injected panel.
-    const preload = process.platform === 'win32' ? ['--require', locate('./src/windows-claude.cjs')] : [];
-    const child = spawn(process.execPath, [...preload, cli, 'studio', ...args, '--force-new', '--no-open', '--log=info', '--config', generated, '--port', String(studioPort)], {cwd: root, stdio: ['inherit', 'pipe', 'inherit'], windowsHide: true});
-    const stopped = once(child, 'close');
-    let std = '';
-    let ready = false;
-    let startupFailed = false;
-    child.stdout.on('data', chunk => {
-      process.stdout.write(chunk);
-      if (ready) return;
-      std = (std + chunk.toString()).slice(-8000);
-      const match = std.replace(/\x1b\[[0-9;]*m/g, '').match(/Local:\s+http:\/\/localhost:(\d+)/);
-      if (!match) return;
-      ready = true;
-      if (Number(match[1]) !== studioPort) {
-        startupFailed = true;
-        console.error(`Studio 端口 ${studioPort} 已被使用，请使用空闲端口。`);
-        child.kill();
-        return;
-      }
-      void stage(token, 'ready', {token: studioToken}).then(() => {
-        // Older desktop launchers parse the original prefix from the output pipe.
-        const label = process.stdout.isTTY ? "VidBricks" : "Remotion Agent Studio";
-        console.log(`${label}: ${binding.url}`);
-        if (!input.includes('--no-open')) open(binding.url);
-      }).catch(error => { startupFailed = true; console.error(error.message); child.kill(); });
+    token=await daemon();
+    const binding=await stage(token,'register',{root,args:pi==='pi'?[]:['--pi',pi],
+      port:Number(new URL(editor.url).port),executable:pi});
+    const url=new URL(binding.url);
+    studioToken=new URLSearchParams(url.hash.slice(1)).get('remotion-agent');
+    if (composition) url.searchParams.set('composition',composition);
+    await stage(token,'ready',{token:studioToken});
+    console.log('VidBricks: '+url.href);
+    if (!input.includes('--no-open')) open(url.href);
+    await new Promise(resolve=>{
+      process.once('SIGINT',resolve);process.once('SIGTERM',resolve);
+      if (process.send) {process.once('disconnect',resolve);if (!process.connected) resolve();}
     });
-    const interrupt = () => child.kill();
-    if (process.send) {
-      process.once('disconnect', interrupt);
-      if (!process.connected) interrupt();
-    }
-    process.on('SIGINT', interrupt);
-    process.on('SIGTERM', interrupt);
-    try { const [code] = await stopped; process.exitCode = startupFailed ? 1 : code ?? 0; }
-    finally { process.off('disconnect', interrupt); process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt); if (process.connected) process.disconnect(); }
   } finally {
-    fs.rmSync(scratch, {recursive: true, force: true});
-    if (studioToken) await stage(token, 'unregister', {token: studioToken}).catch(() => {});
+    await editor.close();
+    if (studioToken) await stage(token,'unregister',{token:studioToken}).catch(()=>{});
+    if (process.connected) process.disconnect();
   }
 }
 
@@ -174,48 +119,6 @@ function npm(args, cwd, env = process.env) {
   return run('npm', args, cwd, env);
 }
 
-async function createProject(root, release) {
-  const metadata = readJson(locate('./package.json'));
-  const filename = `${metadata.name}-${metadata.version}.tgz`;
-  const input = release && path.resolve(release);
-  if (input && (!input.endsWith('.tgz') || !fs.statSync(input).isFile())) throw Error('请提供当前版本的 npm 发行包 .tgz');
-  const comp = 'LayeredScene';
-  const json = (name, value) => fs.writeFileSync(path.join(root, name), JSON.stringify(value, null, 2) + '\n');
-  fs.mkdirSync(root);
-  try {
-    fs.cpSync(locate('./starter/'), root, {recursive: true});
-    const vendor = path.join(root, 'vendor');
-    fs.mkdirSync(vendor);
-    if (input) fs.copyFileSync(input, path.join(vendor, filename));
-    else {
-      // Repack the installed distribution to make the generated project relocatable.
-      await npm(['pack', '--ignore-scripts', '--quiet'], locate('./'), {...process.env, npm_config_pack_destination: vendor});
-    }
-    json('package.json', {
-      name: 'editable-video', private: true, type: 'module',
-      scripts: {
-        studio: 'remotion-studio-agent studio src/index.jsx', check: 'remotion-studio-agent check --layers',
-        still: `remotion still src/index.jsx ${comp} preview.png --frame=26`,
-        render: `remotion render src/index.jsx ${comp} video.mp4`,
-      },
-      dependencies: {'@remotion/cli':'4.0.549', remotion:'4.0.549', react:'19.3.1', 'react-dom':'19.3.1', [metadata.name]:`file:vendor/${filename}`},
-    });
-    const lockPath=path.join(root,'dependency-lock.json');
-    if(fs.existsSync(lockPath)){
-      const lock=readJson(lockPath),spec=`file:vendor/${filename}`;
-      lock.packages[''].dependencies[metadata.name]=spec;
-      const dep=lock.packages[`node_modules/${metadata.name}`];
-      dep.version=metadata.version;dep.resolved=spec;
-      dep.integrity='sha512-'+createHash('sha512').update(fs.readFileSync(path.join(vendor,filename))).digest('base64');
-      json('package-lock.json',lock);
-      fs.unlinkSync(lockPath);
-    }
-  } catch (error) {
-    fs.rmSync(root, {recursive: true, force: true});
-    throw error;
-  }
-}
-
 function diagnostics(result) {
   for (const {file,line,message} of result.warnings??[]) console.warn([file,line,message].filter(Boolean).join(' · '));
   if (result.simulated!==undefined) console.log(`时间轴模拟编辑 ${result.simulated} 项`);
@@ -232,8 +135,8 @@ async function initProject(args) {
   const release = take(args, '--package');
   if (args.length !== 1) throw Error('用法：remotion-studio-agent init <新目录> [--package <发行包.tgz>]');
   const root = path.resolve(args[0]);
-  await createProject(root, release);
-  console.log(`${root} · 接下来运行 npm install、npm run check、npm run studio`);
+  await createProject(root,{release,npm});
+  console.log(`${root} · 接下来运行 npm ci --ignore-scripts、npm run check、npm run studio`);
 }
 
 const generateUsage = 'remotion-studio-agent generate <新目录> (--prompt "视频需求" | --brief <文件>) [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
@@ -266,15 +169,17 @@ async function generateProject(args) {
     const scenes=readJson(path.join(root,'remotion-agent-project.json')).compositions;
     if(scenes.some(s=>s.animationVersion!==1))throw Error('新工程需要 animationVersion:1 以启用可编辑动画');
   }
-  await createProject(root, release);
+  await createProject(root,{release,npm});
   try {
-    console.log('正在制作 Remotion 工程…');
+    console.log('正在制作 VidBricks 工程…');
     const answer = await requestPiText({executable, cwd:root, model, prompt:message, signal:controller.signal, generation:true, onProgress:tool=>{
       console.log(`制作进度 · ${tool}`);
     }});
     // Tool start events include failed writes and documentation-only changes.
-    const unchanged = ['remotion-agent-project.json','src/art.jsx','src/index.jsx','src/Stage.jsx'].every(name =>
-      fs.readFileSync(path.join(root,name)).equals(fs.readFileSync(locate('./starter/'+name))));
+    const {checkDrawings}=await import('./src/check-drawings.mjs');
+    const build=await checkDrawings(root);
+    const unchanged=['remotion-agent-project.json',...build.inputs.filter(p=>p.startsWith('drawing:')).map(p=>p.slice(8))]
+      .every(name=>fs.existsSync(locate('./starter/'+name))&&fs.readFileSync(path.join(root,name)).equals(fs.readFileSync(locate('./starter/'+name))));
     if (unchanged) throw Error('AI 未修改示例画面或工程清单，请继续制作所需视频');
     fs.writeFileSync(path.join(root,'GENERATION.md'),answer+'\n');
     validateGenerated();
@@ -313,11 +218,18 @@ try {
     const request=args[0]&&args[0]!=='list'?JSON.parse(args[0]==='-'?fs.readFileSync(0,'utf8'):args[0]):{};
     console.log(JSON.stringify(layerRequest(process.cwd(),{...request,apply:args.includes('--apply')})));
   }else if(command==='preview'||command==='render'){
-    const root=process.cwd(),spec=readJson(path.join(root,'remotion-agent-project.json'));
-    const manifest=createRequire(path.join(root,'package.json')).resolve('@remotion/cli/package.json');
-    const cli=path.resolve(path.dirname(manifest),readJson(manifest).bin.remotion);
-    const scene=take(args,'--composition')??spec.compositions[0].id;
-    await run(process.execPath,[cli,command==='preview'?'still':'render',spec.entry,scene,...args,...(spec.publicDir?['--public-dir='+spec.publicDir]:[])],root);
+    const {prepare}=await import('./runtime/host.mjs');
+    const {deliver}=await import('./runtime/delivery.mjs');
+    const id=take(args,'--composition'),at=take(args,'--frame');
+    if (args.length>1 || (command==='render'&&at!==undefined)) throw Error('请指定一个输出文件，只有 preview 接受 --frame');
+    const dest=path.resolve(args[0]??(command==='preview'?'preview.png':'video.mp4'));
+    const controller=new AbortController();
+    process.once('SIGINT',()=>controller.abort());
+    process.once('SIGTERM',()=>controller.abort());
+    const snapshot=await prepare({directory:process.cwd(),mode:'export',id});
+    await deliver(snapshot,dest,{frame:command==='preview'?Number(at??0):undefined,signal:controller.signal,
+      onProgress:(stage,n,total)=>{if(stage!=='frames'||n%30===0||n===total)console.log(stage,n+'/'+total);}});
+    console.log(dest);
   }else if (command === 'studio') await studio(args);
   else if (command === 'init') await initProject(args);
   else if (command === 'generate') await generateProject(args);
@@ -357,13 +269,17 @@ try {
     const frames=args.includes('--frames'),edits=frames||args.includes('--edits');
     const result = checkPositionProject(process.cwd(),{requireLayers:edits||args.includes('--layers'),edits});
     diagnostics(result);
+    if(edits||args.includes('--layers')) {
+      const {checkDrawings}=await import('./src/check-drawings.mjs');
+      await checkDrawings(process.cwd());
+    }
     if(frames&&(await inspectFrames(process.cwd(),take(args,'--layer'))).length)process.exitCode=1;
     console.log(`位置接口 v${result.version}：${result.count} 个位置对象，${result.events} 个时间事件${result.content === undefined ? '' : `，${result.content} 个内容对象`}，${result.entry}`);
   } else if (command === 'stop') {
     const token = await probe(true);
     if (token) await stage(token, 'stop');
     console.log('VidBricks 本地后台已停止');
-  } else console.log('VidBricks · 基于 Remotion 的 AI 组件化视频设计工具\n\nremotion-studio-agent studio [entry] [--pi <executable>] [Remotion Studio options]\nremotion-studio-agent setup\n' + generateUsage + '\nremotion-studio-agent init <新目录> [--package <发行包.tgz>]\nremotion-studio-agent mcp [工程目录] [--stdio|--port 43924]\nremotion-studio-agent check [--layers] [--edits] [--frames] [--layer ID]\nremotion-studio-agent migrate-animation <副本目录> [--stretch 图层ID]…\nremotion-studio-agent stop');
+  } else console.log('VidBricks · AI 组件化视频设计工具\n\nremotion-studio-agent studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成]\nremotion-studio-agent setup\n' + generateUsage + '\nremotion-studio-agent init <新目录> [--package <发行包.tgz>]\nremotion-studio-agent mcp [工程目录] [--stdio|--port 43924]\nremotion-studio-agent check [--layers] [--edits] [--frames] [--layer ID]\nremotion-studio-agent migrate-animation <副本目录> [--stretch 图层ID]…\nremotion-studio-agent stop');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

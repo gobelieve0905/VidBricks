@@ -1,0 +1,22 @@
+{
+  "positionVersion": 2,
+  "timingVersion": 1,
+  "contentVersion": 1,
+  "entry": "src/index.jsx",
+  "compositions": [{
+    "id": "LayeredScene", "layerVersion":1, "animationVersion":1, "layerEntry":"src/Stage.jsx", "fps":30, "width": 640, "height": 360,
+    "objects": [
+      {"id":"scene:backdrop","name":"窗景底色","component":"Backdrop","pivot":[320,180],"scalable":true},
+      {"id":"scene:platform","name":"展示台","component":"Platform","pivot":[320,245],"scalable":true,"size":[510,26],"props":{"tint":"#47688a"}},
+      {"id":"cards:a","name":"珊瑚组","component":"Group","pivot":[160,160],"scalable":true,"group":true,"size":[162,100],"props":{"tint":"#713e46"}},
+      {"id":"cards:a:disc","name":"珊瑚圆盘","component":"Disc","pivot":[126,160],"parentId":"cards:a","scalable":true,"size":[48,48],"props":{"tint":"#fc876e"}},
+      {"id":"cards:a:tile","name":"金色卡片","component":"Tile","pivot":[194,160],"parentId":"cards:a","scalable":true,"size":[52,46],"props":{"tint":"#ffc45e"},"eventId":"cards:highlight"},
+      {"id":"cards:b","name":"蓝色组","component":"Group","pivot":[470,160],"scalable":true,"group":true,"size":[162,100],"props":{"tint":"#26486c"}},
+      {"id":"cards:b:disc","name":"蓝色圆盘","component":"Disc","pivot":[436,160],"parentId":"cards:b","scalable":true,"size":[48,48],"props":{"tint":"#78b9f2"}},
+      {"id":"cards:b:tile","name":"青色卡片","component":"Tile","pivot":[504,160],"parentId":"cards:b","scalable":true,"size":[52,46],"props":{"tint":"#7fead8"}},
+      {"id":"scene:title","name":"展示台标题","component":"Title","animation":{"exit":{"type":"fadeOut","duration":10}},"pivot":[320,50],"scalable":true,"content":{"text":"设计展厅","color":"#f5f2ea"},"size":[470,50]},
+      {"id":"scene:artwork","name":"展览图案","component":"Artwork","pivot":[320,139],"scalable":true,"content":{"asset":{"kind":"image","default":"artwork/sunrise.svg","options":[{"name":"晨光","path":"artwork/sunrise.svg"},{"name":"夜色","path":"artwork/night.svg"}]}},"size":[110,84]}
+    ],
+    "timing":{"duration":90,"events":[{"id":"cards:highlight", "name":"金色卡片亮起", "base":24, "min":8, "max":50, "range":[0,60]}]}
+  }]
+}

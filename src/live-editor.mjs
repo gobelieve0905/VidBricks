@@ -1,6 +1,6 @@
 export function connectEditor(request,read,apply){
   const windowId=crypto.randomUUID();
-  let generation=0,previous,reply;
+  let generation=0,previous,version,manifest,reply;
   async function tick(){
     try{
       const s=read();
@@ -9,7 +9,9 @@ export function connectEditor(request,read,apply){
       reply=undefined;
       if(!msg.id)return;
       const now=read();
-      if(now.values!==previous){previous=now.values;generation++}
+      if(now.values!==previous||now.version!==version||now.manifest!==manifest){
+        previous=now.values;version=now.version;manifest=now.manifest;generation++;
+      }
       reply={id:msg.id};
       if(!now.values||now.locked)reply.error='Studio 正在编辑、预览或保存，请稍后重试';
       else if(msg.type==='snapshot')Object.assign(reply,now,{generation});
