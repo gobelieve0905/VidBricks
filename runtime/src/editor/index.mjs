@@ -1,0 +1,318 @@
+import {mountLayers} from '../../../src/layer-panel.mjs';
+import {initializeLanguage,ui} from '../../../src/language.mjs';
+import {createStage} from '../Stage.tsx';
+import registry,{options} from '../art.tsx';
+import {validateProject} from '../contract.mjs';
+import {selectScene} from '../scene.mjs';
+import {createUI,editFields} from './ui.mjs';
+import {icon,decorate} from './icons.mjs';
+import {mountCommands} from './commands.mjs';
+import {timelineUI} from './timeline.mjs';
+import {library} from './library.mjs';
+import {editProject} from '../edit.mjs';
+import {curvePanel} from './curve-panel.mjs';
+import {canvas} from './canvas.mjs';
+
+async function request(route,data) {
+  const response=await fetch(route,data?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}:{});
+  if (!response.ok) throw Error(await response.text());
+  return response.json();
+}
+
+const job=await request('/job');
+const {manifest}=job;
+const {key,language}=initializeLanguage('zh','editor');
+const resumeKey='vidbricks.session';
+const resume=JSON.parse(sessionStorage.getItem(resumeKey)??'null');
+const scene=selectScene(manifest,manifest.compositions.find(s=>s.id===resume?.scene)?.id??job.scene.id);
+const {get,part,fit,identify,empty,shadow,surface,section,revealText,openCurves}=createUI(job,scene,language);
+document.title=scene.id+' · VidBricks';
+let {version,revision}=job;
+let saved=job.values,draft=saved,past=[],future=[],dirty=false,busy=false,conflict=false,reloading=false;
+let frame=0,solo=[],layers,playing=false,tick,serial=0;
+const bind=values=>validateProject(registry,manifest,values).get(scene.id);
+let bound=bind(saved);
+const duration=bound.graph.duration;
+const stage=createStage(get('art'),{...scene,mode:'preview',background:options.background,timeoutMs:job.timeoutMs});
+const snapSwitch=get('viewMenu').querySelector('[data-guide="3"]');
+const snapping=()=>snapSwitch.checked;
+const controls=timelineUI(scene,get('timecode'),{snapping,toggleSnap:()=>snapSwitch.click(),
+  keyControl:name=>part('inspector').querySelector('[data-key-action="'+name+'"]')});
+snapSwitch.addEventListener('change',controls.updateSnap);
+shadow.addEventListener('change',e=>{
+  if(e.target.dataset.guide===snapSwitch.dataset.guide)controls.updateSnap();
+});
+let looping=false;
+get('loop').setAttribute('aria-pressed',false);
+get('loop').onclick=()=>{
+  looping=!looping;
+  get('loop').setAttribute('aria-pressed',looping);
+};
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const read=()=>({catalog:manifest.compositions,composition:scene.id,frame,draft,busy,dirty});
+const locked=()=>busy || plane.dragging() || curves.dragging();
+const occupied=()=>locked() || layers?.context().dragging;
+function error(err) {
+  get('notice').textContent=err?.message??'';
+  get('notice').hidden=!err;
+}
+function status() {
+  get('undo').disabled=busy||!past.length;
+  get('redo').disabled=busy||!future.length;
+  get('save').disabled=busy||!dirty||conflict;
+  get('discard').disabled=busy||(!dirty&&!conflict);
+  get('status').classList.toggle('dirty',dirty);
+  get('status').textContent=conflict?ui('版本冲突','Conflict'):busy?ui('保存中','Saving'):
+    dirty?ui('未保存 · 导出使用已保存版本','Unsaved · Export uses saved edits'):ui('已保存','Saved');
+  get('discard').hidden=!dirty&&!conflict;
+  get('sync').classList.toggle('changed',dirty||conflict);
+  get('sync').title=get('status').textContent;
+  get('sync').firstElementChild.outerHTML=icon(conflict?'reset':dirty||busy?'clock':'check',16);
+}
+async function paint(values=draft) {
+  const seq=++serial;
+  try {
+    const sample=values===draft?bound:bind(values);
+    const result=sample.frame(frame,options,solo);
+    await stage(frame,()=>result);
+    if (seq===serial) plane.update(result.visuals,sample.graph);
+  } catch (err) {
+    if (seq===serial) { pause();plane.update([],bound.graph);error(err); }
+  }
+}
+function seek(at) {
+  if (occupied() || !Number.isFinite(at)) return;
+  frame=Math.min(duration-1,Math.max(0,Math.round(at)));
+  layers.refresh();
+  return paint();
+}
+function pause() {
+  playing=false;
+  cancelAnimationFrame(tick);
+  get('play').innerHTML=icon('play',17);
+  get('play').setAttribute('aria-label',get('play').title=ui('播放','Play'));
+}
+function play(range) {
+  if (occupied()||playing) return;
+  if(range)seek(range.from);
+  else if (frame===duration-1) seek(0);
+  playing=true;
+  get('play').innerHTML=icon('pause',17);
+  get('play').setAttribute('aria-label',get('play').title=ui('暂停','Pause'));
+  const start=performance.now(),first=frame;
+  let completed=0;
+  function step(now) {
+    if (!playing) return;
+    const elapsed=first+Math.floor(Math.max(0,now-start)*scene.fps/1000);
+    if(!range&&looping)completed=Math.floor(elapsed/duration);
+    const target=range?Math.min(range.to,elapsed):elapsed-completed*duration;
+    if (target!==frame) seek(target);
+    if (range?frame===range.to:!looping&&frame===duration-1) pause();
+    else tick=requestAnimationFrame(step);
+  }
+  tick=requestAnimationFrame(step);
+}
+function setDraft(next,history=true) {
+  if (locked()) return;
+  pause();
+  const checked=bind(next);
+  if (history && !equal(next,draft)) {
+    past.push(draft);
+    if (past.length>60) past.shift();
+    future=[];
+  }
+  draft=next;bound=checked;dirty=!equal(draft,saved);
+  if (!conflict) error(null);
+  status();
+  void paint();
+}
+function commit(next) { setDraft(next);layers.refresh(true); }
+function stepHistory(from,to) {
+  if (occupied()||!from.length) return;
+  try {
+    const before=draft;
+    setDraft(from.at(-1),false);
+    from.pop();to.push(before);status();layers.refresh(true);
+  } catch (err) {error(err);}
+}
+const undo=()=>stepHistory(past,future),redo=()=>stepHistory(future,past);
+async function save() {
+  if (occupied()||conflict||!dirty) return;
+  pause();busy=true;status();
+  try {
+    const result=await request('/save',{version,revision,values:draft});
+    revision=result.revision;version=result.version;
+    saved=draft=result.values;bound=bind(draft);dirty=false;
+    error(null);
+  } catch (err) {error(err);}
+  finally {busy=false;status();layers.refresh(true);}
+}
+function discard() {
+  if (occupied() || (dirty&&!confirm(ui('放弃所有未保存的修改？','Discard all unsaved changes?')))) return;
+  reloading=true;
+  sessionStorage.removeItem(resumeKey);
+  location.reload();
+}
+
+const studio={
+  selection:()=>layers.context().selection,composition:()=>scene,
+  sequences:()=>bound.graph.all,seek,playback:()=>({frame,playing,duration,fps:scene.fps}),play,pause,
+  clear:()=>plane.selection([])
+};
+window.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!occupied()&&get('workspace').classList.contains('focus')&&!document.querySelector('dialog[open],:popover-open')){
+    e.preventDefault();e.stopImmediatePropagation();get('focus').click();
+  }
+},true);
+const plane=canvas({surface,scene,snapping,pause,panel:()=>layers,read,preview:paint,commit,error});
+const curves=curvePanel({root:part('curvePanel'),open:openCurves,scene,read,commit,preview:paint,seek,pause,play,occupied});
+function select(ids,at){
+  if(occupied())return;
+  pause();layers.reveal(ids);
+  if(at!==undefined)seek(at);
+}
+const updateLibrary=library({get,scene,select,revealText,apply(id,value){
+  if(occupied())return;
+  try {
+    commit(editProject(registry,manifest,draft,scene.id,frame,[{op:'asset',id,value}]).values);
+    select([id]);
+  } catch(err){error(err);}
+}});
+get('viewport').addEventListener('pointerdown',e=>{
+  if(e.target===get('viewport')&&!e.target.classList.contains('pan'))select([]);
+});
+layers=mountLayers({studio,read,commit:setDraft,save,reload:discard,undo,redo,locked,view:{
+  timeline:get('timeline'),curves,inspector:part('inspector'),surface,identify,empty,controls,selection(ids){plane.selection(ids);updateLibrary(bound,ids);},
+  isolate:ids=>{solo=ids;void paint();},preview:paint,
+  section,snapping,alignments(section){
+    const row=document.createElement('div');
+    row.className='alignments';
+    const actions=[
+      ['Left',ui('左对齐','Align left')],['Center',ui('水平居中','Center horizontally')],['Right',ui('右对齐','Align right')],
+      ['Top',ui('顶对齐','Align top')],['Middle',ui('垂直居中','Center vertically')],['Bottom',ui('底对齐','Align bottom')]
+    ];
+    actions.forEach(([glyph,title],i)=>{
+      const button=document.createElement('button');
+      button.title=ui('对齐画布','Align to canvas')+' · '+title;
+      button.dataset.command=button.title;
+      decorate(button,'align'+glyph);
+      button.onclick=()=>plane.align(i<3?'x':'y',i%3);
+      row.append(button);
+    });
+    section.append(row);
+  },actionIcon:(control,id)=>decorate(control,id==='down'?'lower':id),
+  fields:(...args)=>editFields({job,scene,read,bound,section},...args)
+}});
+mountCommands(get,()=>[
+  ...document.querySelectorAll('#tools [data-command],#help,#transport [data-command],.controls button,#viewOptions'),
+  ...document.querySelectorAll('#workspace:not(.focus) #filters button'),
+  ...shadow.querySelectorAll('[data-command]'),
+  ...get('agent-layers').shadowRoot.querySelectorAll('[data-command]')
+],occupied);
+get('undo').onclick=undo;
+get('redo').onclick=redo;
+get('save').onclick=save;
+get('discard').onclick=discard;
+get('play').onclick=()=>playing?pause():play();
+get('start').onclick=()=>{pause();seek(0);};
+get('previous').onclick=()=>{pause();seek(frame-1);};
+get('next').onclick=()=>{pause();seek(frame+1);};
+get('end').onclick=()=>{pause();seek(duration-1);};
+controls.frame.onfocus=()=>{pause();controls.frame.select();};
+controls.frame.onchange=e=>{pause();seek(e.target.valueAsNumber);controls.tick(frame);};
+controls.frame.onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
+window.addEventListener('keydown',e=>{
+  if (e.isComposing || e.defaultPrevented || document.querySelector('dialog[open],:popover-open') ||
+      get('agent-layers').shadowRoot.querySelector(':popover-open')) return;
+  const target=e.composedPath()[0];
+  if ((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s') {
+    e.preventDefault();target.blur?.();void save();return;
+  }
+  if (target.matches?.('input,select,textarea,[contenteditable=true]')) return;
+  if(target.closest?.('.point')&&e.key.startsWith('Arrow'))return;
+  if (!occupied()&&e.altKey&&e.code==='KeyK'){
+    e.preventDefault();if(!e.repeat)openCurves();return;
+  }
+  if (e.metaKey||e.ctrlKey) {
+    if(e.code==='KeyA'&&!occupied()&&(part('curvePanel').offsetWidth||target.matches?.('.tick'))){
+      e.preventDefault();curves.all();return;
+    }
+    if (e.key.toLowerCase()==='z') {e.preventDefault();e.shiftKey?redo():undo();}
+    return;
+  }
+  if(occupied())return;
+  if(e.altKey&&e.key.startsWith('Arrow')&&!target.closest?.('#head,[role=separator]')){
+    const step=e.shiftKey?10:1;
+    const [dx,dy]={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
+    e.preventDefault();plane.translate(dx,dy);return;
+  }
+  if(!e.altKey&&!e.shiftKey){
+    const actionName={KeyK:'toggle',BracketLeft:'previous',BracketRight:'next',KeyN:'snap'}[e.code];
+    if(actionName){
+      e.preventDefault();if(!e.repeat)controls.run(actionName);return;
+    }
+    if(e.key==='/'&&!get('workspace').classList.contains('focus')){
+      e.preventDefault();
+      if(!get('library').offsetWidth)get('unfold').click();
+      get('find').focus();get('find').select();return;
+    }
+    if(e.code==='Digit0'){get('zoom').value='fit';fit();return;}
+    const action={KeyV:'select',KeyH:'hand',KeyF:'focus',KeyL:'loop',Home:'start',End:'end'}[e.code];
+    if(action){e.preventDefault();if(!e.repeat)get(action).click();return;}
+  }
+  if (e.code==='Space'&&target.closest?.('summary,.tick'))return;
+  if (e.code==='Space') { e.preventDefault();playing?pause():play(); }
+  else if (e.key==='ArrowLeft'||e.key==='ArrowRight') {
+    if (target.closest?.('#head,.divider,[role=separator]')) return;
+    e.preventDefault();pause();seek(frame+(e.key==='ArrowLeft'?-1:1));
+  }
+},true);
+
+function reload(sceneId=scene.id) {
+  if (occupied() || reloading) return;
+  const same=sceneId===scene.id;
+  const context=layers.context();
+  const state={scene:sceneId,frame:same?frame:0,zoom:get('zoom').value,selection:same?context.selection:[],
+    solo:same?solo:[],revision,draft,past,future,dirty};
+  try {
+    sessionStorage.setItem(resumeKey,JSON.stringify(state));
+    reloading=true;location.reload();
+  } catch (err) {error(err);}
+}
+get('scenes').onchange=e=>reload(e.target.value);
+get('locale').onchange=e=>{sessionStorage.setItem(key,e.target.value);reload();};
+window.addEventListener('beforeunload',e=>{
+  if (!reloading && (dirty||busy)) {e.preventDefault();e.returnValue=true;}
+});
+async function watch() {
+  const editing=()=>shadow.activeElement?.matches('input,textarea') || controls.frame.matches(':focus') || document.querySelector('dialog[open]') || document.activeElement===get('find');
+  if (occupied() || reloading || editing()) return;
+  const before=version;
+  try {
+    const next=await request('/version');
+    if (before!==version || occupied() || editing() || next.version===version) return;
+    if (next.revision!==revision && dirty) {
+      conflict=true;status();error(Error(ui('其他窗口已保存。草稿已保留，放弃草稿可载入新版。',
+        'Another window saved changes. Your draft is preserved. Discard to reload.')));
+    } else reload();
+  } catch (err) {error(err);}
+}
+
+if (resume) {
+  if (resume.revision===revision) {
+    try {
+      bound=bind(resume.draft);draft=resume.draft;past=resume.past;future=resume.future;
+      dirty=!equal(draft,saved);
+      sessionStorage.removeItem(resumeKey);
+    } catch (err) {conflict=true;error(err);}
+  } else if (resume.dirty) {
+    conflict=true;
+    error(Error(ui('草稿版本冲突，已保留会话副本','Draft conflict. Session copy retained.')));
+  } else sessionStorage.removeItem(resumeKey);
+  get('zoom').value=resume.zoom;
+}
+fit();pause();status();layers.refresh(true);
+layers.restore(resume?.selection??[],resume?.solo??[]);
+await seek(resume?.frame??0);
+window.vidbricks=studio;
+setInterval(watch,700);

@@ -53,7 +53,7 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
     const {script,inputs} = await bundle(manifest.entry);
     const job = {project,revision,manifest,values,mode,only,timeoutMs,scene:{id:scene.id,
       width:scene.width,height:scene.height,fps:scene.fps,duration:selected.graph.duration}};
-    return {script,inputs,assets,job};
+    return {script,inputs,assets,job,registry};
   } catch (error) { throw Error(project+' / '+(id??'默认合成')+' / '+error.message,{cause:error}); }
 }
 

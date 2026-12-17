@@ -32,10 +32,12 @@ export function panelBounds(preferences, viewportWidth, viewportHeight) {
   return {mode, dockable, width, height, x, y};
 }
 
-export function setupPanelLayout({host, shell, head, headings, picker, toggle}) {
+export function setupPanelLayout({host, shell, head, headings, picker, toggle, workspace, topInset = 0, preferredWidth = defaultWidth}) {
+  const key = workspace ? 'vidbricks:editor:layout' : storageKey;
+  const defaults = {width: preferredWidth};
   let preferences;
-  try { preferences = panelPreferences(JSON.parse(localStorage.getItem(storageKey))); }
-  catch { preferences = panelPreferences(); }
+  try { preferences = panelPreferences(JSON.parse(localStorage.getItem(key)) ?? defaults); }
+  catch { preferences = panelPreferences(defaults); }
   let bounds;
   let drag;
   const studioStyle = document.createElement('style');
@@ -57,7 +59,7 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle}) 
   headings.title = ui('拖动移动面板，浮窗模式下也可使用方向键', 'Drag to move. Use arrow keys in floating mode.');
 
   function render(next = preferences) {
-    bounds = panelBounds(next, innerWidth, innerHeight);
+    bounds = panelBounds(next, innerWidth, innerHeight - topInset);
     const {mode, width, height, x, y, dockable} = bounds;
     const docked = !shell.hidden && mode !== 'float';
     host.dataset.mode = mode;
@@ -68,7 +70,7 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle}) 
     picker.title = dockable ? ui('面板位置', 'Panel position') : ui('窗口较窄，暂时使用浮窗。加宽窗口后可停靠。', 'Window too narrow to dock. Widen it to restore docking.');
     headings.tabIndex = mode === 'float' ? 0 : -1;
     Object.assign(host.style, {
-      left: x + 'px', top: y + 'px',
+      left: x + 'px', top: (y + topInset) + 'px',
       width: shell.hidden ? '0' : width + 'px', height: shell.hidden ? '0' : height + 'px',
     });
 
@@ -76,7 +78,10 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle}) 
     // Removing the rule on collapse leaves the original Studio styles untouched.
     const start = mode === 'left' ? width : 0;
     const end = mode === 'right' ? width : 0;
-    const css = docked ? `
+    if (workspace) {
+      workspace.style.inset = docked ? `${topInset}px ${end}px 0 ${start}px` : `${topInset}px 0 0`;
+    }
+    const css = !workspace && docked ? `
       #__remotion-studio-container{position:absolute;inset:0 ${end}px 0 ${start}px}
       #agent-layers{--agent-left:${start}px;--agent-right:${end}px}
     ` : '';
@@ -89,18 +94,18 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle}) 
   function save(next) {
     preferences = panelPreferences(next);
     render();
-    try { localStorage.setItem(storageKey, JSON.stringify(preferences)); }
+    try { localStorage.setItem(key, JSON.stringify(preferences)); }
     catch { /* Private browsing can disable storage. Keep the in-memory layout. */ }
   }
-  picker.onchange = () => save(picker.value === 'reset' ? {} : {...preferences, mode: picker.value});
-  divider.ondblclick = () => save({...preferences, width: defaultWidth});
+  picker.onchange = () => save(picker.value === 'reset' ? defaults : {...preferences, mode: picker.value});
+  divider.ondblclick = () => save({...preferences, width: preferredWidth});
 
   function adjust(base, resize, dx, dy) {
     if (resize) {
       const width = clamp(base.width + (base.mode === 'left' ? dx : -dx), minWidth, base.maxWidth);
       return {...preferences, width};
     }
-    const {x, y} = panelBounds({mode: 'float', x: base.x + dx, y: base.y + dy}, innerWidth, innerHeight);
+    const {x, y} = panelBounds({mode: 'float', x: base.x + dx, y: base.y + dy}, innerWidth, innerHeight - topInset);
     return {...preferences, mode: base.dockable ? 'float' : preferences.mode, x, y};
   }
   function updateLayout() {

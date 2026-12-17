@@ -1,0 +1,405 @@
+import {ui} from '../../../src/language.mjs';
+import {setupPanelLayout} from '../../../src/panel-layout.mjs';
+import {eventFrame} from '../../../src/timing.mjs';
+import {editProject} from '../edit.mjs';
+import registry from '../art.tsx';
+import {icon,kind,decorate} from './icons.mjs';
+import {splitter} from './splitter.mjs';
+import {shortcutText} from './commands.mjs';
+
+const tool=(id,glyph,title,key='')=>{
+  const hint=shortcutText(key);
+  return `<button id="${id}" title="${title}${key?'  '+hint:''}" aria-label="${title}"
+    ${key?`data-command="${title}" data-key="${hint}"`:''}>${icon(glyph,17)}</button>`;
+};
+export function createUI(job,scene,language) {
+  const workspace=document.querySelector('#workspace');
+  const get=id=>document.getElementById(id);
+  const duration=scene.duration??scene.timing.duration;
+  const label=ui('属性','Properties');
+  const title=ui('合成','Composition');
+  const shortcut=ui('快捷键','Shortcuts');
+  const ruler=ui('时间轴','Timeline');
+  const media=ui('素材库','Library');
+  const categories=[
+    {id:'all',glyph:'folder',name:ui('项目','Project'),title:ui('项目资源','Project library')},
+    {id:'assets',glyph:'image',name:ui('素材','Media'),title:ui('项目素材','Project media'),section:'images'},
+    {id:'components',glyph:'component',name:ui('组件','Parts'),title:ui('组件实例','Components'),section:'parts'},
+    {id:'texts',glyph:'text',name:ui('文字','Text'),title:ui('文字图层','Text layers'),section:'typeLayers'}
+  ];
+  const commands=ui('搜索命令','Search commands');
+  const keys=[
+    [commands,'⌘K'],[ui('搜索素材库','Search library'),'/'],
+    [ui('播放 / 暂停','Play / pause'),ui('空格','Space')],
+    [ui('跳到开头 / 末尾','Go to start / end'),'Home|End'],[ui('循环播放','Loop playback'),'L'],
+    [ui('逐帧定位','Step one frame'),'←|→'],[ui('多选图层','Select multiple'),ui('Shift + 点选','Shift + click')],
+    [ui('智能吸附 / 临时忽略','Snap / bypass'),'N|Alt'],
+    [ui('沿单轴拖动','Constrain drag'),'Shift'],
+    [ui('微移 1 / 10 像素','Nudge 1 / 10 px'),ui('Alt + 方向键','Alt + arrows')+'|Shift'],
+    [ui('添加或删除关键帧','Toggle keyframe'),'K'],[ui('上一 / 下一关键帧','Previous / next key'),'[|]'],
+    [ui('缩放时间轴','Zoom timeline'),ui('⌘ + 滚轮','⌘ + wheel')],
+    [ui('曲线编辑器','Curve editor'),'Alt+K'],[ui('关键帧连选 / 加选','Range / toggle keys'),'Shift|⌘'],
+    [ui('全选本层关键帧','Select all keys'),'⌘A'],
+    [ui('选择 / 抓手','Select / pan'),'V|H'],[ui('专注画布','Focus canvas'),'F'],[ui('适应窗口','Fit to view'),'0'],
+    [ui('创建副本','Duplicate'),'⌘D'],[ui('编组','Group'),'⌘G'],
+    [ui('撤销 / 重做','Undo / redo'),'⌘Z|⇧⌘Z'],[ui('保存','Save'),'⌘S']
+  ];
+  const rows=keys.map(([name,key])=>`<dt>${name}</dt><dd>${key.split('|').map(k=>'<kbd>'+shortcutText(k)+'</kbd>').join('')}</dd>`).join('');
+  workspace.insertAdjacentHTML('beforebegin',`
+    <header id="tools">
+      <strong class="brand"><img src="/icon.svg" width="36" height="36" alt="">VidBricks</strong>
+      <i></i>
+      <label class="select">${icon('layers',17)}<select id="scenes" aria-label="${title}"></select>${icon('down',13)}</label>
+      <i></i>
+      ${tool('undo','undo',ui('撤销','Undo'),'⌘Z')}${tool('redo','redo',ui('重做','Redo'),'⇧⌘Z')}
+      <i></i>
+      <div class="cluster toolswitch" role="group" aria-label="${ui('画布工具','Canvas tools')}">
+        ${tool('select','select',ui('选择','Select'),'V')}${tool('hand','hand',ui('抓手','Pan'),'H')}
+      </div>
+      <div class="fill"></div>
+      <button id="launcher" aria-label="${commands}" title="${commands}  ${shortcutText('⌘K')}">${icon('search')}<span>${commands}</span><kbd>${shortcutText('⌘K')}</kbd></button>
+      ${tool('help','keys',shortcut)}
+      <label class="select lang">${icon('globe')}<select id="locale" aria-label="${ui('界面语言','Language')}"><option value="zh">简体中文</option><option value="en">English</option></select>${icon('down',13)}</label>
+      <i></i>
+      <span id="sync" role="status">${icon('cloud',18)}<span id="status"></span></span>
+      ${tool('discard','reset',ui('放弃草稿','Discard draft'))}
+      <button id="save" data-command="${ui('保存','Save')}" data-key="${shortcutText('⌘S')}" title="${ui('保存','Save')}  ${shortcutText('⌘S')}">${icon('save')}${ui('保存','Save')}</button>
+    </header>
+    <dialog id="commands" aria-label="${commands}">
+      <header>${icon('search',19)}<input id="query" role="combobox" aria-expanded="true" aria-controls="results" aria-autocomplete="list" autocomplete="off" autofocus aria-label="${commands}" placeholder="${commands}">
+        <form method="dialog"><button aria-label="${ui('关闭','Close')}">${icon('close')}</button></form></header>
+      <div id="results" role="listbox" aria-label="${commands}"></div>
+      <p id="noCommands" hidden>${ui('没有匹配的可用命令','No matching commands available')}</p>
+    </dialog>
+    <dialog id="shortcuts"><header>${icon('keys',20)}${shortcut}<form method="dialog"><button aria-label="${ui('关闭','Close')}">${icon('close')}</button></form></header><dl>${rows}</dl></dialog>
+    <dialog id="preview"><header>${icon('image',18)}<span id="filename"></span><form method="dialog"><button aria-label="${ui('关闭','Close')}">${icon('close')}</button></form></header>
+      <div id="media"></div><div id="replace">${ui('替换图层','Replace in')}<select id="targets"></select><button id="apply">${ui('应用素材','Apply asset')}</button></div>
+    </dialog>`);
+  workspace.innerHTML=`
+    <div id="bench">
+      <nav id="rail" aria-label="${media}">
+        <div id="filters">
+          ${categories.map(({id,glyph,name,title})=>
+            `<button data-filter="${id}" aria-controls="library" title="${title}" data-command="${title}">${icon(glyph,20)}${name}</button>`).join('')}
+        </div>
+        ${tool('unfold','right',ui('展开素材库','Show library'))}
+      </nav>
+      <aside id="library">
+        <header><strong id="libraryTitle"></strong>${tool('displayMode','list',ui('列表视图','List view'))}${tool('fold','left',ui('收起素材库','Hide library'))}</header>
+        <label id="search">${icon('search')}<input type="search" id="find" placeholder="${ui('搜索项目资源','Search library')}" aria-label="${ui('搜索素材、组件和文字','Search media, components and text')}"><kbd>/</kbd></label>
+        <div id="resources">
+          ${categories.filter(item=>item.section).map(({id,section,title})=>
+            `<section id="${section}"><h3>${title}<small></small></h3><div id="${id}"></div></section>`).join('')}
+          <p id="missing" hidden>${ui('没有匹配的资源','No matches')}</p>
+        </div>
+        <div id="libraryDivider" class="divider"></div>
+      </aside>
+      <section id="studio">
+        <div id="viewport"><div id="bounds"><div id="surface"><div id="art"></div><div id="hits"></div></div><div id="guides" hidden></div></div></div>
+        <div id="transport">
+          <div id="timecode"></div>
+          <div class="cluster controls">
+            ${tool('start','start',ui('回到开头','Go to start'))}${tool('previous','prev',ui('上一帧','Previous frame'))}
+            ${tool('play','play',ui('播放','Play'))}${tool('next','next',ui('下一帧','Next frame'))}${tool('end','end',ui('最后一帧','Last frame'))}
+            ${tool('loop','loop',ui('循环播放','Loop playback'),'L')}
+          </div>
+          <div class="cluster zoom">
+            ${tool('viewOptions','guides',ui('画布辅助','View options'))}
+            <div popover id="viewMenu"></div>
+            <label class="select"><select id="zoom" aria-label="${ui('画布缩放','Canvas zoom')}">
+              <option value="fit">${ui('适应','Fit')}</option>
+              ${[25,50,75,100,125,150,200,300,400].map(n=>`<option value="${n}">${n}%</option>`).join('')}
+            </select>${icon('down',13)}</label>
+            ${tool('focus','view',ui('专注画布','Focus canvas'),'F')}
+            ${tool('expand','dock',label)}
+          </div>
+        </div>
+      </section>
+    </div>
+    <section id="timeline" aria-label="${ruler}"></section>
+    <div id="notice" role="alert" hidden></div>`;
+  const resizeLibrary=splitter(get('libraryDivider'),{
+    key:'libraryWidth',label:ui('调整素材库宽度','Resize library'),vertical:true,
+    bounds:()=>[254,innerWidth*.2,Math.max(254,Math.min(440,workspace.clientWidth-496))],
+    apply:size=>workspace.style.setProperty('--rail',size+'px')
+  });
+  new ResizeObserver(resizeLibrary).observe(workspace);
+  for(const item of job.manifest.compositions)get('scenes').add(new Option(item.id,item.id));
+  get('scenes').value=scene.id;
+  get('locale').value=language;
+  get('help').onclick=()=>get('shortcuts').showModal();
+  get('play').dataset.key=ui('空格','Space');
+  get('start').dataset.key='Home';get('end').dataset.key='End';
+  get('previous').dataset.key='←';
+  get('next').dataset.key='→';
+  get('viewOptions').popoverTargetElement=get('viewMenu');
+  const panel=document.createElement('aside');
+  panel.id='panel';
+  document.body.append(panel);
+  const shadow=panel.attachShadow({mode:'open'});
+  shadow.innerHTML=`<link rel="stylesheet" href="/editor.css">
+    <section id="properties">
+      <header id="head"><strong id="grip">${icon('inspector',18)}${label}</strong>
+        <div id="sections" role="group" aria-label="${label}" hidden>
+          <button data-pane="design">${icon('inspector')}${label}</button>
+          <button data-pane="motion">${icon('motion')}${ui('动画','Motion')}</button>
+          <button data-pane="curve" id="curveTab" title="${ui('曲线编辑器','Curve editor')}  Alt+K">${icon('curve')}${ui('曲线','Curve')}</button>
+        </div>
+        <label class="dock">${icon('dock',17)}<select id="dock"></select></label>
+        ${tool('collapse','right',ui('收起','Collapse'))}
+      </header>
+      <div id="entity"><span id="symbol"></span><strong id="identity"></strong></div><div id="inspector"></div><section id="curvePanel" hidden></section>
+    </section>`;
+  const part=id=>shadow.getElementById(id);
+  const shell=part('properties');
+  const layout=setupPanelLayout({host:panel,shell,head:part('head'),headings:part('grip'),
+    picker:part('dock'),toggle:get('expand'),workspace,topInset:56,preferredWidth:320});
+  const narrow=matchMedia('(max-width:1079px)');
+  let collapsed=false,restore;
+  function compact(){
+    shell.hidden=!!restore||narrow.matches||collapsed;
+    layout();
+  }
+  narrow.addEventListener('change',compact);
+  get('expand').onclick=()=>{collapsed=false;shell.hidden=false;layout();};
+  part('collapse').onclick=()=>{collapsed=!narrow.matches;shell.hidden=true;layout();};
+  const viewport=get('viewport'), surface=get('surface');
+  let pan,dx=0,dy=0;
+  function translate(){
+    get('bounds').style.translate=dx+'px '+dy+'px';
+  }
+  function fit() {
+    const best=Math.max(.01,Math.min((viewport.clientWidth-56)/scene.width,(viewport.clientHeight-56)/scene.height));
+    const scale=get('zoom').value==='fit'?best:Number(get('zoom').value)/100;
+    get('zoom').options[0].textContent=ui('适应','Fit')+' '+Math.round(best*100)+'%';
+    dx=dy=0;translate();
+    Object.assign(get('bounds').style,{width:scene.width*scale+'px',height:scene.height*scale+'px'});
+    Object.assign(surface.style,{width:scene.width+'px',height:scene.height+'px',transform:'scale('+scale+')'});
+    surface.style.setProperty('--px',1/scale+'px');
+  }
+  new ResizeObserver(fit).observe(viewport);
+  get('zoom').onchange=fit;
+  get('zoom').title=ui('画布缩放 · 按 0 适应窗口','Canvas zoom · Press 0 to fit');
+  function hand(on){
+    viewport.classList.toggle('pan',on);
+    get('hand').setAttribute('aria-pressed',on);
+    get('select').setAttribute('aria-pressed',!on);
+  }
+  hand(false);
+  get('hand').title=ui('抓手 · 拖动画布，双击居中','Pan · Drag to move, double-click to center')+'  H';
+  get('hand').onclick=()=>hand(true);
+  get('select').onclick=()=>hand(false);
+  viewport.onpointerdown=e=>{
+    if(!viewport.classList.contains('pan')||e.button!==0)return;
+    pan={x:e.clientX-dx,y:e.clientY-dy};
+    viewport.setPointerCapture(e.pointerId);
+  };
+  viewport.onpointermove=e=>{
+    if(!pan)return;
+    const x=(viewport.clientWidth+get('bounds').offsetWidth)/2-45;
+    const y=(viewport.clientHeight+get('bounds').offsetHeight)/2-45;
+    dx=Math.min(x,Math.max(-x,e.clientX-pan.x));dy=Math.min(y,Math.max(-y,e.clientY-pan.y));translate();
+  };
+  viewport.onlostpointercapture=()=>{pan=null;};
+  viewport.ondblclick=e=>{if(viewport.classList.contains('pan')||e.target===viewport)fit();};
+  const bench=get('bench');
+  get('fold').onclick=()=>{bench.dataset.library='closed';};
+  get('unfold').onclick=()=>{bench.dataset.library='open';};
+  compact();
+  get('focus').onclick=()=>{
+    if(!restore){
+      restore={hidden:shell.hidden,library:bench.dataset.library,narrow:narrow.matches};
+      shell.hidden=true;bench.dataset.library='closed';
+    }else{
+      shell.hidden=restore.narrow===narrow.matches?restore.hidden:narrow.matches||collapsed;
+      if(restore.library)bench.dataset.library=restore.library;
+      else delete bench.dataset.library;
+      restore=null;
+    }
+    workspace.classList.toggle('focus',!!restore);
+    const name=restore?ui('退出专注','Exit focus'):ui('专注画布','Focus canvas');
+    get('focus').dataset.command=name;
+    get('focus').title=name+'  F';
+    get('focus').setAttribute('aria-label',name);
+    get('focus').setAttribute('aria-pressed',!!restore);
+    layout();
+  };
+  const inspector=part('inspector');
+  function showPane(pane){
+    inspector.dataset.pane=pane;
+    inspector.hidden=pane==='curve';
+    part('curvePanel').hidden=!inspector.hidden;
+    inspector.scrollTop=0;
+    for(const button of part('sections').children)
+      button.setAttribute('aria-pressed',button.dataset.pane===pane);
+  }
+  for(const button of part('sections').children)button.onclick=()=>showPane(button.dataset.pane);
+  showPane('design');
+  function identify(row) {
+    const editable=!!row&&!row.disabled;
+    part('sections').hidden=!editable;
+    part('grip').classList.toggle('compact',!!editable);
+    if(!editable)showPane('design');
+    const id=row?.id??'';
+    if(part('identity').dataset.id!==id)part('inspector').scrollTop=0;
+    part('identity').dataset.id=id;
+    part('identity').textContent=row?.name??scene.id;
+    part('symbol').innerHTML=icon(row?kind(row):'layers',18);
+    part('symbol').dataset.kind=row?kind(row):'scene';
+  }
+  const options=[
+    [ui('背景点阵','Dot grid'),viewport,'dots'],
+    [ui('安全区域','Safe areas'),get('guides')],
+    [ui('中心参考线','Center guides'),viewport,'center'],
+    [ui('智能吸附','Snapping'),viewport,'snapping']
+  ];
+  function switches(container){
+    options.forEach(([name,element,flag],i)=>{
+      const line=document.createElement('label'),input=document.createElement('input');
+      input.type='checkbox';input.role='switch';input.dataset.guide=i;
+      input.checked=flag?element.classList.contains(flag):!element.hidden;
+      input.onchange=()=>{
+        if(flag)element.classList.toggle(flag,input.checked);
+        else element.hidden=!input.checked;
+        for(const root of [get('viewMenu'),shadow]){
+          const other=root.querySelector(`input[data-guide="${i}"]`);
+          if(other)other.checked=input.checked;
+        }
+      };
+      line.append(name,input);container.append(line);
+    });
+  }
+  viewport.classList.add('dots','snapping');
+  switches(get('viewMenu'));
+  function empty(info,values,seek) {
+    const settings=document.createElement('section');
+    const items=[
+      [ui('画布尺寸','Resolution'),scene.width+' × '+scene.height+' px','frame'],
+      [ui('帧率','Frame rate'),scene.fps+' fps','play'],
+      [ui('时长','Duration'),(duration/scene.fps).toFixed(2)+' s','clock'],
+      [ui('总帧数','Frames'),duration,'layers']
+    ];
+    settings.innerHTML=`<h3>${ui('合成信息','Composition')}</h3>
+      <dl>${items.map(([name,value,glyph])=>`<dt>${icon(glyph,15)}${name}</dt><dd>${value}</dd>`).join('')}</dl>
+      <h3>${ui('画布辅助','View options')}</h3>`;
+    switches(settings);
+    const events=scene.timing?.events??[];
+    if(events.length){
+      const heading=document.createElement('h3');
+      heading.textContent=ui('时间事件','Timing events');
+      settings.append(heading);
+      const markers=events.map(event=>({name:event.name,at:eventFrame(values,event,event.legacyKey?values.landings?.[event.legacyKey]:0)}));
+      for(const {name,at} of markers.sort((a,b)=>a.at-b.at)){
+        const jump=document.createElement('button');
+        jump.className='marker';
+        jump.innerHTML=icon('keyframe',14)+'<span></span><small></small>';
+        jump.querySelector('span').textContent=name;
+        jump.querySelector('small').textContent=at+ui(' 帧',' f');
+        jump.title=ui('跳转到事件','Go to event')+' · '+name;
+        jump.onclick=()=>seek(at);
+        settings.append(jump);
+      }
+    }
+    const tips=document.createElement('p');
+    tips.textContent=ui('选择画布或时间轴中的图层，编辑内容、变换和动画。','Select a layer on the canvas or timeline to edit content, transforms and motion.');
+    info.append(settings,tips);
+  }
+  // A redraw on a new frame must preserve the user's expanded inspector groups.
+  const closed=new Set();
+  function section(parent,name,pane='design'){
+    const group=document.createElement('details'),summary=document.createElement('summary');
+    group.dataset.pane=pane;
+    group.open=!closed.has(name);
+    summary.innerHTML=icon('right',13);
+    summary.append(name);
+    group.ontoggle=()=>{if(group.isConnected)group.open?closed.delete(name):closed.add(name);};
+    group.append(summary);parent.append(group);
+    return group;
+  }
+  function revealText(){
+    if(matchMedia('(max-width:740px)').matches)get('fold').click();
+    if(shell.hidden)get('expand').click();
+    showPane('design');
+    const text=inspector.querySelector('[data-field=text]');
+    if(!text)return;
+    text.closest('details').open=true;
+    text.focus();
+    text.select();
+  }
+  function openCurves(){
+    if(part('sections').hidden||workspace.classList.contains('focus'))return;
+    if(shell.hidden)get('expand').click();
+    showPane('curve');
+  }
+  return {get,part,identify,empty,fit,shadow,surface,section,revealText,openCurves};
+}
+const names={text:'Text',color:'Color',asset:'Asset',tint:'Fill'};
+export function editFields({job,scene,read,bound,section:group},row,info,apply,safe) {
+  const {draft,frame}=read();
+  const {controls}=bound.describe(row.id);
+  const event=scene.timing?.events?.find(item=>item.id===row.eventId);
+  if (!controls.length && !event) return;
+  const section=document.createElement('section');
+  section.className='fields';
+  group(info,ui('内容','Content')).append(section);
+  function change(op,value,id=row.id) {
+    safe(()=>apply(editProject(registry,job.manifest,draft,scene.id,frame,[{op,id,value}]).values));
+  }
+  for (const field of controls) {
+    const {key,control,slot,options,range,value}=field;
+    const label=document.createElement('label');
+    label.textContent=ui(field.label,names[key]??key);
+    const editor=document.createElement(options?'select':slot==='content'&&key==='text'?'textarea':'input');
+    editor.setAttribute('aria-label',label.textContent);
+    editor.dataset.field=key;
+    if (options) {
+      for (const item of options) {
+        const name=row.content?.asset?.options.find(a=>a.path===item)?.name;
+        editor.add(new Option(name??item,item));
+      }
+    } else if (editor.tagName==='INPUT') editor.type=control;
+    if (range) [editor.min,editor.max]=range;
+    if (control==='checkbox') editor.checked=value;
+    else editor.value=value;
+    const set=v=>slot==='props'?change('layer',{props:{[key]:v}}):change(key,v);
+    editor.onchange=()=>set(options?options[editor.selectedIndex]:control==='number'?editor.valueAsNumber:
+      control==='checkbox'?editor.checked:editor.value);
+    const reset=document.createElement('button');
+    reset.textContent=ui('重置','Reset');
+    reset.onclick=()=>set(null);
+    reset.title=reset.textContent;decorate(reset,'reset');
+    label.append(editor);
+    if(control==='color'){
+      const hex=document.createElement('input');
+      hex.type='text';hex.value=value.toUpperCase();hex.maxLength=7;
+      hex.setAttribute('aria-label',ui('颜色代码','Hex color'));
+      hex.onchange=()=>set(hex.value.trim());
+      editor.oninput=()=>{hex.value=editor.value.toUpperCase();};
+      label.append(hex);
+    }
+    label.append(reset);
+    section.append(label);
+    if (slot==='props') {
+      const members=bound.shared(row.family);
+      const share=document.createElement('button');
+      share.textContent=ui('应用到组件','Apply to family')+' · '+members.length;
+      share.disabled=members.some(m=>m.locked);
+      share.onclick=()=>{
+        const lines=members.map(m=>bound.graph.nodes.get(m.id).name+(m.overrides.includes(key)?ui('（保留覆盖）',' (overridden)'):''));
+        if (confirm(row.family+' · '+value+'\n'+lines.join('\n'))) change('component',{[key]:value},row.family);
+      };
+      const inherit=document.createElement('button');
+      inherit.textContent=ui('重置组件','Reset family');
+      inherit.onclick=()=>change('component',{[key]:null},row.family);
+      section.append(share,inherit);
+    }
+  }
+  if (event) {
+    const label=document.createElement('label'),input=document.createElement('input');
+    label.textContent=event.name;
+    input.type='number';input.min=event.min;input.max=event.max;
+    input.value=eventFrame(draft,event);
+    input.onchange=()=>change('frame',input.valueAsNumber,event.id);
+    label.append(input);section.append(label);
+  }
+}
