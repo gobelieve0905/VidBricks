@@ -24,7 +24,7 @@ test('offline decoder preserves stereo samples and pans mono at equal power',asy
 });
 
 test('damaged offline renderer archives never get installed', {skip:!['darwin','win32'].includes(process.platform)},async t=>{
-  const {prepareShell}=await import('./prepare.mjs');
+  const {prepareShell,prepareRenderer}=await import('./prepare.mjs');
   const base=fs.mkdtempSync(path.join(os.tmpdir(),'render-setup-'));
   const before=process.env.VIDBRICKS_TOOL_CACHE;
   const target=path.join(base,'安装 位置');
@@ -36,13 +36,21 @@ test('damaged offline renderer archives never get installed', {skip:!['darwin','
   const archive=path.join(base,'official.zip');
   fs.writeFileSync(archive,'truncated');
   await assert.rejects(prepareShell({archive}),/SHA-256/);
+  const encoderArchive=archive;
+  if(process.platform==='win32'){
+    await assert.rejects(prepareRenderer({archive}),/--encoder-archive/);
+    await assert.rejects(prepareRenderer({encoderArchive}),/--archive /);
+    await assert.rejects(prepareRenderer({archive,encoderArchive}),/SHA-256/);
+  } else await assert.rejects(prepareRenderer({encoderArchive}),/仅适用于 Windows/);
+  await assert.rejects(prepareRenderer({archive,encoderArchive:process.platform==='win32'?archive:undefined,
+    signal:AbortSignal.abort()}),{name:'AbortError'});
   assert.deepEqual(fs.readdirSync(target),[]);
 });
 
-// Isolated headless shell and native encoder are required for the macOS integration tests.
+// Uses the independently prepared renderer and the platform encoder.
 test('switch capture on overlay and transparency without changing the final pixels',
-  {skip:process.platform!=='darwin'},async t=>{
-    const base=fs.mkdtempSync(path.join(os.tmpdir(),'render-test-'));
+  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+    const base=fs.mkdtempSync(path.join(os.tmpdir(),'视频 渲染-'));
     t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
     const options={
       job:{scene:{width:320,height:180,fps:30}},count:6,channels:2,
@@ -87,4 +95,14 @@ test('switch capture on overlay and transparency without changing the final pixe
       verifySource(){throw Error('source changed')}}),/source changed/);
     assert(!fs.existsSync(path.join(failed,'partial.mp4')));
     assert(!fs.existsSync(path.join(failed,'output.mp4')));
+    const canceled=path.join(base,'cancel'),controller=new AbortController();
+    await assert.rejects(renderStream({...options,raw:canceled,signal:controller.signal,
+      onProgress(stage,n){if(stage==='frames'&&n===2)controller.abort();}}),{name:'AbortError'});
+    for(const file of ['output.mp4','partial.mp4'])assert(!fs.existsSync(path.join(canceled,file)));
+    const retry=path.join(base,'retry');
+    const done=await renderStream({...options,raw:retry,channels:1,makeAudio:()=>
+      Int16Array.from({length:6*1600},(_,i)=>Math.sin(i*.1)*8000)});
+    assert.equal(done.channels,1);
+    assert.equal(done.encoder,process.platform==='win32'?'FFmpeg 9.1':'AVFoundation');
+    assert.deepEqual(hashes(retry),hashes(control));
   });

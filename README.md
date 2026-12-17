@@ -79,8 +79,16 @@ VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼
 
 1. 在工程库选择「简体中文」或「English」。新开的 Studio 跟随桌面语言，编辑器顶部也可单独切换。切换前先保存草稿。
 2. 选择一个可信工程，编辑器会在默认浏览器中打开。拖动标题、修改文字、播放预览。可将属性面板放在左侧、右侧或设为浮窗。
-3. 首次离线渲染前，在「插件与工具」中准备独立的渲染程序。这一步从 Chrome for Testing 下载指定版本的 chrome-headless-shell 并校验，准备好后可离线抽帧与导出。也可用 `vidbricks prepare --archive <本平台的原始ZIP>` 导入已下载的对应压缩包。
+3. 在「插件与工具」选择「准备离线渲染」。首次下载和校验独立工具约需 macOS 106 MB、Windows 249 MB。此后可离线抽帧和导出。普通编辑无需准备这些工具。
 4. 保存工程，再点「导出」。导出不会覆盖已有文件。桌面版提供内置运行环境。独立 CLI 需要安装 npm 依赖，macOS 从源码运行 MP4 导出还需要 Swift 编译器。
+
+两端使用 [Chrome for Testing](https://github.com/GoogleChromeLabs/chrome-for-testing) 的独立渲染程序。macOS 使用系统 AVFoundation，Windows x64 另从 [Gyan 的 FFmpeg 9.1 发布页](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) 获取 ffmpeg 和 ffprobe。工具单独保存在用户缓存中，保留原始许可和说明，Windows 需要系统自带的 `tar.exe`。
+
+**离线准备**　提前保存对应平台的原始 ZIP，无需解压。macOS 使用 [arm64 渲染程序](https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/mac-arm64/chrome-headless-shell-mac-arm64.zip)，执行 `vidbricks prepare --archive chrome-headless-shell-mac-arm64.zip`。Windows 使用 [x64 渲染程序](https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/win64/chrome-headless-shell-win64.zip) 和 [FFmpeg essentials](https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip)，在「插件与工具」选择「导入离线包」，也可在两个文件所在目录执行以下命令。
+
+```powershell
+vidbricks prepare --archive chrome-headless-shell-win64.zip --encoder-archive ffmpeg-9.1-essentials_build.zip
+```
 
 ### 从需求生成视频工程
 

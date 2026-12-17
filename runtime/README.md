@@ -1,6 +1,8 @@
 # VidBricks 独立编辑器音视频试用
 
-在 Apple 芯片 Mac 上从仓库根目录运行。开发时使用 Node.js 22.19+ 和 Swift 编译器，桌面应用内置原生编码器。通过工程库「插件与工具 → 准备离线渲染」或 `node bin.mjs prepare` 安装独立的渲染工具。也可以用 VIDBRICKS_SHELL 指定本机的 chrome-headless-shell。系统 AVFoundation 负责写入和检查 H.264 / AAC。常规编辑和交付无需 FFmpeg，以下生成测试素材和独立解码复验的脚本需要本机 FFmpeg 与 ffprobe。
+支持 Apple 芯片 Mac 和 Windows x64。从仓库根目录运行，使用 Node.js 22.19+。先通过工程库「插件与工具 → 准备离线渲染」或 `node bin.mjs prepare` 安装独立工具。可用 VIDBRICKS_SHELL 指定本机的 chrome-headless-shell。离线压缩包及固定版本见[桌面说明](../README.md#桌面版)。
+
+macOS 使用 AVFoundation 写入并检查 H.264 / AAC，源码构建需要 Swift 编译器，桌面版已内置编码助手。Windows 通过单独准备并核对的 FFmpeg 9.1 编码，使用 ffprobe 解码验证帧数、音轨、色彩空间和时长。生成测试素材和独立复验的脚本还需要在测试环境 PATH 中提供 ffmpeg 和 ffprobe。
 
 ## 试听与导出
 

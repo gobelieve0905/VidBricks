@@ -109,14 +109,23 @@ async function open(mode,folder=root,source=''){
 try{
   const setup=(archive=[])=>JSON.parse(execFileSync(node,[agent,'prepare',...archive],{cwd:r,env,encoding:'utf8',timeout:300000}));
   const zip=process.argv[3]||process.env.VIDBRICKS_RENDER_ZIP;
-  if(!zip)delete env.NODE_OPTIONS;
-  const prepared=execFileSync(node,['workspace.mjs','renderer',zip?path.resolve(zip):''],{cwd:r,env,encoding:'utf8',timeout:300000})
+  const encoderZip=win&&(process.argv[4]||process.env.VIDBRICKS_ENCODER_ZIP);
+  if(!zip&&!encoderZip)delete env.NODE_OPTIONS;
+  const prepared=execFileSync(node,['workspace.mjs','renderer',zip?path.resolve(zip):'',encoderZip?path.resolve(encoderZip):''],{cwd:r,env,encoding:'utf8',timeout:660000})
     .trim().split('\n').map(line=>JSON.parse(line));
   const first=prepared.at(-1);
-  assert.equal(prepared.at(-2).percent,100);
+  const steps=prepared.slice(0,-1).map(item=>item.percent);
+  assert.equal(steps.at(-1),100);
+  assert(steps.every((n,i)=>Number.isInteger(n)&&n>=0&&n<=100&&(i===0||n>steps[i-1])));
   env.NODE_OPTIONS='--import='+new URL('../scripts/desktop/offline.mjs',import.meta.url).href;
   assert.equal(first.cached,false);
-  assert.equal(setup().cached,true);
+  const cached=setup();
+  assert.equal(cached.cached,true);
+  if(win) {
+    assert.equal(first.encoder.cached,false);
+    assert.equal(cached.encoder.cached,true);
+    stats.encoder={version:first.encoder.version,source:first.encoder.url,checksum:first.encoder.sha256,cached:true};
+  }
   stats.renderer={version:first.version,source:first.url,checksum:first.sha256,cached:true};
   await open('new');
   assert.equal(inspect(root).install,false);

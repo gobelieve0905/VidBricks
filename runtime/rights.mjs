@@ -38,7 +38,9 @@ export function audit(scope,base=root) {
   }
   const declarations = new Map();
   for (const [file,digest] of Object.entries(pins.declarations)) {
-    const text = read(installedPath(file));
+    const declaration=installedPath(file);
+    assert(fs.lstatSync(declaration,{throwIfNoEntry:false})?.isFile(),'缺少版权、LICENSE 或 NOTICE '+file);
+    const text = read(declaration);
     assert.equal(sha(text),digest,'版权、LICENSE 或 NOTICE 变化 '+file);
     declarations.set(file,text);
   }

@@ -77,8 +77,16 @@ Automatic updates are off by default. Enable automatic updates on the home scree
 
 1. Choose English or simplified Chinese in the project library. New windows inherit the selection. Save your edits before changing the language in an individual tab.
 2. Open a trusted project in the default browser. Move a title, edit its contents, and play the preview. The inspector can dock on either side or float.
-3. Before exporting offline, prepare the renderer under **Plugins and tools**. This downloads and verifies a pinned chrome-headless-shell from Chrome for Testing. To use an existing archive for your platform, run `vidbricks prepare --archive <zip>`.
+3. Choose **Prepare offline rendering** under **Plugins and tools**. The initial download is about 106 MB on macOS or 249 MB on Windows. Once verified, the tools work offline for stills and video. Editing works before setup.
 4. Save and export. Existing files are protected. The desktop app includes the project runtime. The standalone CLI requires npm dependencies and, for MP4 encoding from source on macOS, the Swift compiler.
+
+Both platforms use the standalone [Chrome for Testing](https://github.com/GoogleChromeLabs/chrome-for-testing) renderer. macOS uses AVFoundation. Windows x64 also obtains ffmpeg and ffprobe from [Gyan's FFmpeg 9.1 release](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) and requires the system `tar.exe`. These separate downloads keep their licenses and documentation in the user's tool cache.
+
+**Offline setup** requires the original ZIP files. On macOS, download the [arm64 renderer](https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/mac-arm64/chrome-headless-shell-mac-arm64.zip) and run `vidbricks prepare --archive chrome-headless-shell-mac-arm64.zip`. On Windows, download the [x64 renderer](https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/win64/chrome-headless-shell-win64.zip) and [FFmpeg essentials](https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip). Choose **Import ZIPs** in **Plugins and tools** or run this command from the folder containing both files.
+
+```powershell
+vidbricks prepare --archive chrome-headless-shell-win64.zip --encoder-archive ffmpeg-9.1-essentials_build.zip
+```
 
 ### Generate a project from a prompt
 

@@ -17,7 +17,29 @@ const builds={
     sha256:'5db6a6948e6d1299ea3bc87c420d467bf343feae186a316921c930ce02056af5',
     binary:'b23921f57bcff971495917b208b63df393788525120c6ce23a79c1e3e1583114',
     about:'122b32f3ee3f1e8d65c774f5257fc6cc2127b666148ced0ce2efa3ea57e1d93c',
-    license:'4dc9756535a06450a49a214d88fed89641b478dcf4480b13065d29cc2addf863'}
+    license:'4dc9756535a06450a49a214d88fed89641b478dcf4480b13065d29cc2addf863',
+    support:{
+      'libEGL.dll':'fcc1aaf699f2edcdaf1d6b32679f59a764ec862d1835723c372c96a65dff9bac',
+      'libGLESv2.dll':'a8b93a41f62c48edec61e870199e464855976f4cfe06c3cd1c9e5380731367c3',
+      'vk_swiftshader.dll':'c65d9d900c0c4507ecdae4cdfa2f3c52a8a7530b8ebb0a79f40925ac9f3ad3b2',
+      'vulkan-1.dll':'cb5dc4e7b40074194d414efeaecdbb5c78906b8f1eac6a66896436b5ee4a13bf',
+      'headless_command_resources.pak':'5b609ea72566e8951482daf3096cf509509c50eda92989477a7db8a107775146',
+      'headless_lib_data.pak':'2b29c2484e3bb2a25c1bee5abd92adf1b21896b8f6dedb6e61e2902fc1253dc3',
+      'headless_lib_strings.pak':'209ef972c86ff1096ac335210a4bce8c300916f35b49ae99809b5943876672d2',
+      'icudtl.dat':'eccdb4c815b98d90dba72c85f156ca3ced5a2625923655f50d8702217951d15c',
+      'v8_context_snapshot.bin':'0ecda5fd3ca997548dc656b36431715760d3d92bac3ace6d05b681ec67dd0edf',
+      'vk_swiftshader_icd.json':'32d83ff113fef532a9f97e0d2831f8656628ab1c99e9060f0332b1532839afd9'
+    }}
+};
+// External Windows tools are fetched only on an explicit request. Preserve the
+// upstream archive contents including the license, documentation and presets.
+const ffmpeg={
+  name:'ffmpeg-9.1-essentials_build',version:'9.1',platform:'win64',size:119467219,
+  sha256:'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd',
+  binary:'ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07',
+  probe:'df0199f606faa88e9ad192732a7c3987acfb647663534c297772e17730611a08',
+  license:'8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903',
+  about:'693a04eb542211fceb84169b073578311c0fed751d716ff90806e0818c71e780'
 };
 const win=process.platform==='win32';
 const program='chrome-headless-shell'+(win?'.exe':'');
@@ -43,9 +65,10 @@ function digest(file) {
   verified.set(file,{key,value});
   return value;
 }
-function installed(folder) {
+function hasShell(folder) {
   try {
     return fs.lstatSync(folder).isDirectory()&&digest(path.join(folder,program))===build.binary&&
+      Object.entries(build.support??{}).every(([file,sha])=>digest(path.join(folder,file))===sha)&&
       digest(path.join(folder,'ABOUT'))===build.about&&digest(path.join(folder,'LICENSE.headless_shell'))===build.license&&
       JSON.parse(fs.readFileSync(path.join(folder,'vidbricks-install.json'),'utf8')).sha256===build.sha256;
   } catch {return false;}
@@ -53,12 +76,32 @@ function installed(folder) {
 export function shellPath() {
   const override=process.env.VIDBRICKS_SHELL||process.env.P0_SHELL;
   if(override)return path.resolve(override);
-  if(build&&installed(target()))return path.join(target(),program);
+  if(build&&hasShell(target()))return path.join(target(),program);
   const cache=process.env.PLAYWRIGHT_BROWSERS_PATH||path.join(process.env.LOCALAPPDATA||os.homedir(),
     process.platform==='darwin'?'Library/Caches/ms-playwright':win?'ms-playwright':'.cache/ms-playwright');
   if(!fs.existsSync(cache))return;
   return fs.globSync('chromium_headless_shell-*/**/'+program,{cwd:cache})
     .map(name=>path.join(cache,name)).sort().at(-1);
+}
+
+const encoderDir=()=>path.join(toolCache(),ffmpeg.name+'-win64');
+function hasEncoder(folder) {
+  try {
+    return fs.lstatSync(folder).isDirectory()&&fs.lstatSync(path.join(folder,'bin')).isDirectory()&&
+      digest(path.join(folder,'bin','ffmpeg.exe'))===ffmpeg.binary&&digest(path.join(folder,'bin','ffprobe.exe'))===ffmpeg.probe&&
+      digest(path.join(folder,'LICENSE'))===ffmpeg.license&&digest(path.join(folder,'README.txt'))===ffmpeg.about&&
+      JSON.parse(fs.readFileSync(path.join(folder,'vidbricks-install.json'),'utf8')).sha256===ffmpeg.sha256;
+  } catch {return false;}
+}
+function encoderInfo() {
+  const {name,version,platform,sha256}=ffmpeg,folder=encoderDir();
+  const url='https://github.com/GyanD/codexffmpeg/releases/download/'+version+'/'+name+'.zip';
+  return {version,platform,url,sha256,executable:path.join(folder,'bin','ffmpeg.exe'),
+    probe:path.join(folder,'bin','ffprobe.exe'),license:path.join(folder,'LICENSE')};
+}
+export function windowsEncoder() {
+  if(win&&process.arch==='x64'&&hasEncoder(encoderDir()))return encoderInfo();
+  throw Error('请在「插件与工具」准备 Windows 离线渲染，或运行 vidbricks prepare');
 }
 
 // Called only by an explicit prepare command. Stage the complete upstream
@@ -69,17 +112,42 @@ export async function prepareShell({archive,signal,progress=()=>{}}={}) {
   const name='chrome-headless-shell-'+platform;
   const url='https://storage.googleapis.com/chrome-for-testing-public/'+version+'/'+platform+'/'+name+'.zip';
   const info={version,platform,url,sha256,executable:path.join(folder,program),license:path.join(folder,'LICENSE.headless_shell')};
+  return install({info,size,name,folder,installed:hasShell,archive,signal,progress});
+}
+
+export async function prepareRenderer({archive,encoderArchive,signal,progress=()=>{}}={}) {
+  if(!win){
+    if(encoderArchive)throw Error('--encoder-archive 仅适用于 Windows x64');
+    return prepareShell({archive,signal,progress});
+  }
+  if(!build)throw Error('目前仅支持 Windows x64');
+  // Supplying either offline ZIP opts the entire request out of network access.
+  if(archive&&!encoderArchive&&!hasEncoder(encoderDir()))
+    throw Error('离线安装请同时提供 --encoder-archive '+ffmpeg.name+'.zip');
+  if(encoderArchive&&!archive&&!hasShell(target()))
+    throw Error('离线安装请同时提供 --archive chrome-headless-shell-win64.zip');
+  let last=-1;
+  const update=n=>{if(n!==last){last=n;progress(n);}};
+  const shell=await prepareShell({archive,signal,progress:n=>update(Math.floor(52*n/100))});
+  const encoder=await install({info:encoderInfo(),size:ffmpeg.size,name:ffmpeg.name,folder:encoderDir(),installed:hasEncoder,
+    archive:encoderArchive,signal,progress:n=>update(52+Math.floor(48*n/100)),redirect:'follow'});
+  return {...shell,encoder,cached:shell.cached&&encoder.cached};
+}
+
+async function install({info,size,name,folder,installed,archive,signal,progress,redirect='error'}) {
+  signal?.throwIfAborted();
+  const {url,sha256}=info;
   if(installed(folder)) {progress(100);return {...info,cached:true};}
   fs.mkdirSync(toolCache(),{recursive:true,mode:0o700});
   const stage=fs.mkdtempSync(path.join(toolCache(),'.renderer-'));
   try {
-    const file=path.join(stage,'shell.zip');
+    const file=path.join(stage,'tool.zip');
     const timeout=AbortSignal.timeout(300000);
     const limit=signal?AbortSignal.any([signal,timeout]):timeout;
     let stream;
     if(archive)stream=fs.createReadStream(archive);
     else {
-      const response=await fetch(url,{signal:limit,redirect:'error'});
+      const response=await fetch(url,{signal:limit,redirect});
       if(!response.ok)throw Error('渲染工具下载失败 HTTP '+response.status);
       stream=response.body;
     }
@@ -97,7 +165,9 @@ export async function prepareShell({archive,signal,progress=()=>{}}={}) {
     },fs.createWriteStream(file,{flags:'wx'}),{signal:limit});
     if(bytes!==size||hash.digest('hex')!==sha256)throw Error('渲染工具 SHA-256 校验失败');
     const extract=win?path.join(process.env.SystemRoot,'System32','tar.exe'):'/usr/bin/ditto';
-    await run(extract,win?['-xf','shell.zip']:['-x','-k','shell.zip','.'],{cwd:stage,signal:limit,windowsHide:true});
+    if(win&&!fs.existsSync(extract))throw Error('无法找到系统的 tar.exe，请使用包含解压工具的 Windows 10 或 11');
+    await run(extract,win?['-xf','tool.zip']:['-x','-k','tool.zip','.'],{cwd:stage,signal:limit,windowsHide:true});
+    limit.throwIfAborted();
     const source=path.join(stage,name);
     fs.writeFileSync(path.join(source,'vidbricks-install.json'),JSON.stringify(info,null,2),{flag:'wx'});
     if(!installed(source))throw Error('渲染工具缺少可执行文件或许可声明');

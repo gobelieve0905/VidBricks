@@ -128,8 +128,8 @@ async function main(){
   }
   if(mode==='inspect')return send(inspect(folder));
   if(mode==='renderer') {
-    const {prepareShell}=await import(new URL(source+'scripts/render/prepare.mjs',import.meta.url));
-    const info=await prepareShell({archive:folder||undefined,signal:cancellation.signal,
+    const {prepareRenderer}=await import(new URL(source+'scripts/render/prepare.mjs',import.meta.url));
+    const info=await prepareRenderer({archive:folder||undefined,encoderArchive:override||undefined,signal:cancellation.signal,
       progress:percent=>send({progress:ui('正在准备渲染工具','Preparing renderer'),percent})});
     return send({message:ui('离线渲染已就绪','Offline renderer ready'),...info});
   }
@@ -162,7 +162,8 @@ async function main(){
 if(process.argv[1] && path.relative(process.argv[1],fileURLToPath(import.meta.url))===''){
   const stop=()=>{cancellation.abort();stopActive();};
   process.once('SIGTERM',stop);
-  const monitor=['new','open','migrate'].includes(process.argv[2]);
+  const monitor=['new','open','migrate'].includes(process.argv[2])||
+    (process.argv[2]==='renderer'&&process.argv[5]==='--monitor');
   if(monitor)process.stdin.on('end',stop).resume();
   main().catch(error=>{send({error:error.message});process.exitCode=1;}).finally(()=>{if(monitor)process.stdin.pause();});
 }

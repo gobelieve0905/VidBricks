@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawn,execFileSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {PNG} from 'pngjs';
 import {openPage,withPage,sampleTree} from './browser.mjs';
 import {wave,rate} from './pcm.mjs';
-import {macEncoder} from './encoder.mjs';
+import {streamEncoder} from './encoder.mjs';
 import {seekAndCapture} from './surface.mjs';
 
 const save=(file,value)=>fs.writeFileSync(file,JSON.stringify(value,null,2)+'\n');
@@ -18,7 +18,6 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
   signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
   signal?.throwIfAborted();
   const {width,height,fps}=job.scene;
-  assert.equal(process.platform,'darwin');
   assert([width,height,fps,count].every(n=>Number.isSafeInteger(n)&&n>0));
   assert(width%2===0&&height%2===0&&[1,2].includes(channels));
   assert(['screen','opaque-canvas'].includes(mode));
@@ -29,7 +28,9 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
   fs.mkdirSync(raw,{recursive:true});
   assert.equal(fs.readdirSync(raw).length,0,'Expected an empty render directory');
   const bytes=width*height*4,routes=[];
-  const encoder=macEncoder();
+  const temp=path.join(raw,'partial.mp4'),out=path.join(raw,'output.mp4');
+  const encoder=streamEncoder({raw,temp,width,height,count,fps,channels});
+  record.encoder=encoder.name;
   const mixedAt=performance.now();
   await onProgress('mix',0,count);
   const samples=await makeAudio();
@@ -43,7 +44,6 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
   record.actualSamples=(record.actualSamples??[]).filter(f=>f<count);
   Object.assign(record,{workers,width,height,fps,mode,excerptFrames:count,channels,
     checkedFrames:expected?count:0,audioSha256:hash(audio),mixMs:launch-mixedAt,prepareMs:mixedAt-start,timings});
-  const temp=path.join(raw,'partial.mp4'),out=path.join(raw,'output.mp4');
   const waiting=new Map(),hashes=[];
   async function receive(req,res){
     const i=Number(req.url.slice(1));
@@ -95,8 +95,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
       const newPage=()=>openPage(page.browser(),page.url());
       const pages=[page,...await Promise.all(Array.from({length:workers-1},newPage))];
       record.retried=[];
-      child=spawn(encoder,[raw,temp,width,height,count,fps,'--rgba'].map(String),
-        {stdio:['pipe','ignore','pipe']});
+      child=spawn(encoder.command,encoder.args,{windowsHide:true,stdio:['pipe','ignore','pipe']});
       arm();
       child.stderr.on('data',b=>{stderr+=b});
       let failed;
@@ -161,16 +160,11 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
       assert.equal(exitCode,0,stderr||'Encoder failed');
       const end=performance.now();
       timings.drainMs=end-t-timings.loopMs;
-      timings.peakSampledTreeMiB=Math.max(...timings.rss);
+      timings.peakSampledTreeMiB=timings.rss.every(Number.isFinite)?Math.max(...timings.rss):null;
       record.renderMs=end-mixedAt;
       record.elapsedMs=end-start;
     });
-    const {streams}=JSON.parse(execFileSync(encoder,['--inspect',temp],{timeout:60000}));
-    const v=streams.find(x=>x.codec_type==='video'),a=streams.find(x=>x.codec_type==='audio');
-    assert.deepEqual([v.codec_name,v.width,v.height,+v.nb_frames,v.avg_frame_rate,v.color_space],
-      ['h264',width,height,count,fps+'/1','bt709']);
-    assert.deepEqual([a.codec_name,+a.sample_rate,a.channels],['aac',rate,channels]);
-    for(const s of [v,a])assert(Math.abs(+s.duration-count/fps)<.001);
+    const streams=await encoder.verify(signal);
     await verifySource?.();
     signal?.throwIfAborted();
     record.routes={canvas:routes.filter(x=>x==='canvas').length,screen:routes.filter(x=>x==='screen').length};
