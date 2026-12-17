@@ -49,7 +49,7 @@ const fonts = new Map<string,FontFace>();
 const checked = new Set<string>();
 // Compare rendered glyph masks with the browser's missing-glyph box. Checking
 // FontFaceSet alone can't detect silent fallback to that box.
-function checkText(font:string,text:string) {
+export function checkText(font:string,text:string) {
   if (!text || checked.has(font+'\0'+text)) return;
   const canvas = document.createElement('canvas');
   canvas.width=canvas.height=64;
@@ -83,7 +83,14 @@ export async function textReady(element:HTMLElement,file?:string,family?:string)
   const font = css.fontWeight+' 32px '+css.fontFamily;
   const text = element.textContent??'';
   await document.fonts.load(font,text);
-  checkText(font,text);
+  if (element.hasAttribute('data-rich')) {
+    for(const span of element.querySelectorAll('span')) {
+      const css=getComputedStyle(span);
+      const face=css.fontWeight+' 32px '+css.fontFamily;
+      await document.fonts.load(face,span.textContent??'');
+      checkText(face,span.textContent??'');
+    }
+  } else checkText(font,text);
 }
 
 // The host awaits all tasks from the synchronous commit before publishing a

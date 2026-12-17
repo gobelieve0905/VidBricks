@@ -1,3 +1,5 @@
+import {textEditor,overflows} from './typography.mjs';
+import {reflow} from '../../../src/typography.mjs';
 import {ui} from '../../../src/language.mjs';
 import {setupPanelLayout} from '../../../src/panel-layout.mjs';
 import {eventFrame} from '../../../src/timing.mjs';
@@ -381,6 +383,22 @@ export function editFields({registry,job,scene,read,bound,section:group},row,inf
     }
     label.append(reset);
     section.append(label);
+    if (slot==='content'&&key==='text') {
+      const open=document.createElement('button');
+      open.className='typeOpen';open.id='openType';
+      open.textContent=ui('文字排版与局部样式','Typography and range styles');
+      open.onclick=()=>textEditor({row,scene,read,apply,initial:[editor.selectionStart,editor.selectionEnd]});
+      section.append(open);
+      const warning=document.createElement('small');
+      warning.className='typeAlert';warning.hidden=true;section.append(warning);
+      requestAnimationFrame(()=>{
+        const node=document.querySelector('#art [data-layer="'+row.id+'"] > :first-child');
+        const issues=[];
+        if(reflow(row.typography,value).review)issues.push(ui('请复核局部样式','Review range styles'));
+        if(node&&overflows(node))issues.push(ui('文字超出图层','Text overflow'));
+        warning.textContent=issues.join(' · ');warning.hidden=!issues.length;
+      });
+    }
     if (slot==='props') {
       const members=bound.shared(row.family);
       const share=document.createElement('button');

@@ -77,7 +77,7 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         const result=duplicateLayers(scene,values,[id],{full:value==='full',detached:value==='detached'});
         label=`${object.name} · 复制`;before=id;after=result.ids[0];values=result.values;
       } else if(scene&&op==='layer'){
-        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','props','keys','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
+        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','props','typography','keys','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
         const old=layerData(scene,values).edits[id]??{};
         const patch=value.props?{...value,props:mergeProps(old.props,value.props,allowPropReset)}:value;
         values=editLayers(scene,values,{[id]:patch});validateLayers(values.layers);

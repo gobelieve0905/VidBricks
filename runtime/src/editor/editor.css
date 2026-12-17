@@ -392,3 +392,34 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .drop-target{outline:2px dashed var(--accent);outline-offset:-3px}
 #library.drop-target:after{content:'松开以导入素材';position:absolute;inset:6px;display:grid;place-items:center;color:var(--accent);background:#231c19ed;pointer-events:none;z-index:4;border-radius:7px}
 :lang(en) #library.drop-target:after{content:'Drop to import'}
+
+/* Shared editor sheets */
+.studioDialog{width:min(820px,94vw);max-height:92vh}
+.studioDialog[open]{display:flex;flex-direction:column}
+.studioDialog header,.studioDialog footer{padding:12px 20px;min-height:54px;display:flex;align-items:center;gap:10px}
+.studioDialog header .close{margin-left:auto}
+.studioDialog footer{border-top:1px solid var(--line);justify-content:end}
+.dialogBody{overflow:auto;padding:20px;min-height:0}
+.studioDialog .formField{display:flex;flex-direction:column;align-items:stretch;gap:5px;min-width:0;color:#c3c3ce;font-size:12px}
+.studioDialog :is(input:not([type=checkbox]),select,textarea){background:#17171b;border:1px solid #414149;border-radius:6px;padding:6px 9px;height:33px;color:#f1f1f5;min-width:0;width:100%}
+.studioDialog input[type=color]{padding:3px 5px;cursor:pointer}
+.studioDialog input[type=checkbox]{accent-color:var(--accent);margin:6px 0;width:17px;height:17px}
+.studioDialog textarea{resize:vertical;min-height:80px}
+.studioDialog :is(select,input,textarea):focus{outline:1px solid var(--accent);outline-offset:1px}
+.studioDialog button{padding:0 10px;background:#33333a;color:#e7e7ed;white-space:nowrap}
+.studioDialog button:hover:not(:disabled){background:#41414a}
+.studioDialog button.primary,.studioDialog button.primary:hover:not(:disabled){color:#21160d;background:var(--accent);font-weight:600}
+.studioDialog button.active{color:var(--accent);background:var(--wash)}
+.studioDialog .warning{color:#ffb97f;flex:1;font-size:12px;overflow-wrap:anywhere;max-height:6em;overflow:auto;user-select:text}
+.studioDialog small{color:var(--muted);font-size:12px}
+.buttonRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#typography .dialogBody{display:grid;grid-template-columns:1.2fr 1fr;gap:20px}
+.typeColumn{min-width:0;display:flex;flex-direction:column;gap:13px}
+.typeGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 13px}
+#richSource{height:95px;font-size:16px;line-height:1.5}
+.selectionCount{margin-right:auto;color:var(--accent);font-size:12px}
+.typeExample{position:relative;min-height:160px;flex:1;background:#141418;border-radius:9px;overflow:hidden}
+.typeExample>div{position:absolute;top:50%;left:50%;outline:1px dashed #77777e}
+#inspector .fields .typeOpen{width:100%;background:#332a25;color:#ffb07f}
+#inspector .fields .typeAlert{color:#ffb07f}
+@media(max-width:720px){#typography .dialogBody{grid-template-columns:1fr}}

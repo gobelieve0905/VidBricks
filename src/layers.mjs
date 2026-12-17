@@ -1,3 +1,4 @@
+import {validTypography} from './typography.mjs';
 import {isPositionId,positionOffset} from './position.mjs';
 import {resolveTransforms,scalePercent} from './transform.mjs';
 import {timeModes,syncModes,isMode,hasClock,validAnimation,setClock,sourceTime,animationState,cueOffset,cueAt} from './animation.mjs';
@@ -18,7 +19,7 @@ const fields = {
   order:Number.isFinite,shift:frame,in:frame,out:frame,opacity:n=>number(n,0,100),
   hidden:v=>typeof v==='boolean',locked:v=>typeof v==='boolean',deleted:v=>v===true,
   visual:v=>typeof v==='boolean',link:v=>v===null||validId(v),batch:validId,
-  props:validProps,keys:validKeys,
+  props:validProps,keys:validKeys,typography:validTypography,
   animation:validAnimation,timeMode:v=>isMode(timeModes,v),sync:v=>isMode(syncModes,v),
 };
 function validProps(p){return record(p)&&Object.entries(p).every(([k,v])=>validId(k)&&(text(v)||typeof v==='boolean'||Number.isFinite(v)))}
@@ -32,6 +33,8 @@ export function validateLayerScene(scene){
     check(Array.isArray(n.pivot)&&n.pivot.length===2&&n.pivot.every(Number.isFinite),`图层缺少坐标 ${n.id}`);
     check(n.parentId===undefined||validId(n.parentId));
     for(const k of ['from','to','visualTo'])check(n[k]===undefined||frame(n[k]),`图层时间无效 ${n.id}`);
+    if(n.typography!==undefined)check(typeof n.content?.text==='string'&&validTypography(n.typography),'文字排版无效 '+n.id);
+    if(n.size!==undefined)check(Array.isArray(n.size)&&n.size.length===2&&n.size.every(v=>Number.isFinite(v)&&v>0),'图层 size 无效 '+n.id);
     check(n.props===undefined||validProps(n.props),`图层默认属性无效 ${n.id}`);
     for(const [k,list] of Object.entries(n.options??{}))check(Object.hasOwn(n.props??{},k)&&Array.isArray(list)&&list.includes(n.props[k]),`图层选项无效 ${n.id}`);
     for(const [k,range] of Object.entries(n.ranges??{}))check(Object.hasOwn(n.props??{},k)&&Array.isArray(range)&&range.length===2&&range.every(Number.isFinite)&&range[0]<=range[1],`图层属性范围无效 ${n.id}`);
@@ -81,6 +84,7 @@ export function layerGraph(scene,values){
       check(frame(src.from)&&frame(src.to)&&src.to>src.from&&src.content?.asset?.kind==='audio',
         `音效 ${src.id} 需要有效的帧区间和音频素材`);
     }
+    if(e.typography!==undefined)check(typeof src.content?.text==='string'&&validTypography(e.typography),'文字排版无效 '+id);
     const family=e.family??src.family??src.component;
     const props={...src.props,...components[family],...e.props};
     for(const [key,range] of Object.entries(src.ranges??{}))check(number(props[key],...range),`属性超出范围 ${id} / ${key}`);

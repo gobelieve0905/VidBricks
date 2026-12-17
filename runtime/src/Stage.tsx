@@ -1,3 +1,5 @@
+import {textParts,textBoxCSS,textSpanCSS} from '../../src/typography.mjs';
+import type {CSSProperties} from 'react';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import type {ComponentType} from 'react';
@@ -6,8 +8,8 @@ import {assetUrl} from './scene.mjs';
 import type {Cue} from './component';
 
 type Layer = {
-  row:{id:string,time:number,alpha:number,animation?:object,font?:string,tr:{pivot:number[],scale:number}},
-  input:{width:number,height:number,asset?:string,text?:string,mediaFrame?:number},
+  row:{id:string,time:number,alpha:number,animation?:object,typography?:object,font?:string,tr:{pivot:number[],scale:number}},
+  input:{width:number,height:number,asset?:string,text?:string,color?:string,mediaFrame?:number},
   render:ComponentType<Record<string,unknown>>
 };
 type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
@@ -40,9 +42,14 @@ export function createStage(container:HTMLElement,config:Config) {
         const props = {...input,frame,fps,mode,fontFamily:row.font?families.get(row.font):undefined,
           assetUrl:input.asset?assetUrl(input.asset):undefined,
           waitUntil:(name:string,task:Promise<unknown>)=>wait(row.id,name,task)};
+        const rich=row.typography&&input.text!==undefined?textParts(row.typography,input.text,input.color,props.fontFamily):null;
         return <div key={row.id} data-layer={row.id} style={{position:'absolute',width:w,height:h,
           left:x-w/2,top:y-h/2,transform:'scale('+row.tr.scale+')',opacity:row.alpha,
-          willChange:row.animation?'opacity':undefined}}><Part {...props}/></div>;
+          willChange:row.animation?'opacity':undefined}}>
+          {rich?<div data-demo-title data-rich data-review={rich.review||undefined} style={textBoxCSS(rich.base) as CSSProperties}>
+            {rich.parts.map((part,i)=><span key={i} style={textSpanCSS(part.style) as CSSProperties}>{part.text}</span>)}
+          </div>:<Part {...props}/>}
+        </div>;
       });
       renderError=undefined;
       flushSync(()=>root.render(<div style={{position:'relative',width,height,overflow:'hidden',
