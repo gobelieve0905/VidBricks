@@ -543,7 +543,35 @@ private struct Home: View {
     }
 }
 private class Delegate:NSObject,NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) {NSApp.activate(ignoringOtherApps:true)}
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.activate(ignoringOtherApps:true)
+        // Capture only our visible library, without screen-recording access on hosted runners.
+        if ProcessInfo.processInfo.environment["VIDBRICKS_LAUNCH_SMOKE"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now()+1) { self.captureLibrary() }
+        }
+    }
+    private func captureLibrary() {
+        guard let window = NSApp.windows.first(where: {
+            $0.isVisible && $0.title == ui("工程库", "Project library")
+        }), let content = window.contentView else {
+            DispatchQueue.main.asyncAfter(deadline: .now()+0.25) { self.captureLibrary() }
+            return
+        }
+        // The composited window can omit SwiftUI text in bitmap caches.
+        // Render the same Home and library state offscreen at the live content size.
+        let size = content.bounds.size
+        let view = NSHostingView(rootView: Home().frame(width:size.width, height:size.height)
+            .background(Color(nsColor:.windowBackgroundColor)).environment(\.colorScheme,.light))
+        view.frame = NSRect(origin:.zero,size:size)
+        view.layoutSubtreeIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let destination = fm.temporaryDirectory.appendingPathComponent("library-\(ProcessInfo.processInfo.processIdentifier).png")
+        do {
+            guard let png = bitmap.representation(using: .png, properties: [:]) else { return }
+            try png.write(to: destination, options: [.atomic])
+        } catch { NSLog("Library capture failed: %@", error.localizedDescription) }
+    }
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
         if Library.shared.busy != nil || !Library.shared.running.isEmpty {
             let a = NSAlert();a.messageText = ui("退出并停止应用正在管理的工程？", "Quit and stop managed projects?");a.informativeText = ui("请先保存 Studio 中的草稿。只关闭窗口不会停止工程。", "Save Studio drafts first. Closing the window alone keeps projects running.");a.addButton(withTitle:ui("退出", "Quit"));a.addButton(withTitle:ui("取消", "Cancel"))

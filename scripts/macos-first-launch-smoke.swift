@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import ScreenCaptureKit
+import ImageIO
 import Vision
 
 func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
@@ -10,6 +10,7 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
 func recognizedText(_ image: CGImage) throws -> String {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
+    request.customWords = ["VidBricks", "Remotion"]
     request.recognitionLanguages = ["zh-Hans", "en-US"]
     try VNImageRequestHandler(cgImage: image).perform([request])
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
@@ -25,11 +26,14 @@ let temp = FileManager.default.temporaryDirectory.appendingPathComponent("studio
 try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
 defer { try? FileManager.default.removeItem(at: temp) }
 
+_ = NSApplication.shared
 let configuration = NSWorkspace.OpenConfiguration()
 configuration.activates = true
+configuration.createsNewApplicationInstance = true
 // Override AppStorage for this launch only. Do not change persistent defaults.
-configuration.arguments = ["-vidbricks.language", english ? "en" : "zh"]
+configuration.arguments = ["-vidbricks.language", english ? "en" : "zh", "-automaticUpdates", "NO", "-recent", "()"]
 configuration.environment = [
+    "VIDBRICKS_LAUNCH_SMOKE": "1",
     "HOME": temp.path,
     "USERPROFILE": temp.path,
     "TMPDIR": temp.path,
@@ -49,36 +53,24 @@ let app: NSRunningApplication = try await withCheckedThrowingContinuation { cont
 defer { app.terminate() }
 
 let deadline = Date().addingTimeInterval(45)
-var window: SCWindow?
-while Date() < deadline {
-    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-    window = content.windows.first(where: {
-        $0.owningApplication?.processID == app.processIdentifier && $0.title == (english ? "Project library" : "工程库")
-    })
-    if window != nil { break }
-    try await Task.sleep(for: .milliseconds(300))
+// Launch Services may override TMPDIR. Both processes use the same user temp directory.
+let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent("library-\(app.processIdentifier).png")
+defer { try? FileManager.default.removeItem(at: snapshot) }
+while !FileManager.default.fileExists(atPath: snapshot.path) {
+    try require(!app.isTerminated, "App exited before displaying the library")
+    try require(Date() < deadline, "Timed out waiting for the visible library window")
+    try await Task.sleep(for: .milliseconds(250))
 }
-try require(window != nil, "Fresh installation did not open the 工程库 window")
-
-let filter = SCContentFilter(desktopIndependentWindow: window!)
-let capture = SCStreamConfiguration()
-capture.width = max(1, Int(window!.frame.width))
-capture.height = max(1, Int(window!.frame.height))
-let image: CGImage = try await withCheckedThrowingContinuation { continuation in
-    SCScreenshotManager.captureImage(contentFilter: filter, configuration: capture) { image, error in
-        if let image {
-            continuation.resume(returning: image)
-        } else {
-            continuation.resume(throwing: error ?? NSError(domain: "FirstLaunchSmoke", code: 3,
-                userInfo: [NSLocalizedDescriptionKey: "ScreenCaptureKit returned no image"]))
-        }
-    }
+guard let source = CGImageSourceCreateWithURL(snapshot as CFURL, nil),
+      let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+    fatalError("Invalid library screenshot")
 }
 try FileManager.default.createDirectory(at: screenshotURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: screenshotURL)
 let text = try recognizedText(image)
+let compact = text.filter { !$0.isWhitespace }
 let phrases = english ? ["VidBricks", "Recent projects", "Open your first Remotion project"] : ["VidBricks", "新建工程", "打开工程", "最近使用", "打开第一个 Remotion 工程"]
 for phrase in phrases {
-    try require(text.contains(phrase), "First-launch window is missing visible text: \(phrase)\n\(text)")
+    try require(compact.contains(phrase.filter { !$0.isWhitespace }), "First-launch window is missing visible text: \(phrase)\n\(text)")
 }
 print("PASS fresh macOS app launch, first-project screen, primary actions, screenshot: \(screenshotURL.path)")

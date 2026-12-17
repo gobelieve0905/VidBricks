@@ -111,7 +111,24 @@ jobs:
           $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'test-tools\node_modules'
           node scripts/studio-input-smoke.mjs (Join-Path $env:RUNNER_TEMP '解压 测试\standard')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node scripts/animation-smoke.mjs (Join-Path $env:RUNNER_TEMP '解压 测试\standard')
+          $scratch = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:VIDBRICKS_ANIMATION_TEMP = $scratch
+          try {
+            node scripts/animation-smoke.mjs (Join-Path $env:RUNNER_TEMP '解压 测试\standard')
+            if ($LASTEXITCODE) { throw "Animation tests failed ($LASTEXITCODE)" }
+          } finally {
+            # Release native DLLs before removing the disposable copy of node_modules.
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              try {
+                Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction Stop
+                break
+              } catch {
+                if ($attempt -eq 3) { throw }
+                Start-Sleep -Seconds 2
+              }
+            }
+          }
 
       - name: 保存 Windows 工程库界面供对照
         if: runner.os == 'Windows' && github.event_name != 'workflow_dispatch' && always()

@@ -15,7 +15,8 @@ import {verifyFrames} from '../src/animation-render.mjs';
 
 const {chromium,expect}=createRequire(import.meta.url)('@playwright/test');
 const cli=fileURLToPath(new URL('../bin.mjs',import.meta.url));
-const temp=fs.mkdtempSync(path.join(os.tmpdir(),'animation-smoke-'));
+const runnerCleanup=process.platform==='win32' && process.env.GITHUB_ACTIONS==='true' && process.env.VIDBRICKS_ANIMATION_TEMP;
+const temp=fs.mkdtempSync(path.join(runnerCleanup || os.tmpdir(),'animation-smoke-'));
 const cwd=path.join(temp,'video');
 const file=name=>path.join(cwd,name);
 const server=net.createServer().listen(0,'127.0.0.1');
@@ -149,6 +150,6 @@ try{
   await drag();await exported();
   console.log('PASS 62 → 177, shift +10, preview/undo/reopen, PNG, WAV and transparent frame detection');
 }finally{
-  // A Windows renderer can briefly retain a handle after the last frame.
-  await fs.promises.rm(temp,{recursive:true,force:true,maxRetries:10,retryDelay:200});
+  // Loaded native renderer modules remain locked until Node exits on Windows.
+  if(!runnerCleanup) await fs.promises.rm(temp,{recursive:true,force:true});
 }
