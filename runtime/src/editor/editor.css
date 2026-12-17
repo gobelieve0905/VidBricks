@@ -27,6 +27,8 @@ h3{font-weight:550;font-size:12px;margin:0 0 13px;letter-spacing:.35px}
 #launcher kbd,#search kbd{font:11px/17px system-ui;background:#303037;border-color:#43434b;padding:0 5px;color:#bdbdc7;border-radius:4px}
 #launcher kbd{margin-left:14px}
 #tools>*{flex-shrink:0}
+#tools label:first-of-type{flex-shrink:1;min-width:30px}
+#tools #scenes{min-width:0}
 #tools .fill{flex:1}
 #commands{width:min(460px,95vw);margin:12vh auto auto}
 #commands #query{flex:1;height:42px;outline:none;font-weight:450}
@@ -450,6 +452,23 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .difference{display:grid;gap:4px;overflow-wrap:anywhere;padding-top:10px;border-top:1px solid var(--line)}
 .difference del,.difference ins{display:block;white-space:pre-wrap;color:#efa694}
 .difference ins{color:#8edab5;text-decoration:none}
-@media(max-width:1110px){#assistant span{display:none}#tools #scenes{max-width:120px}}
-@media(max-width:800px){#assistant svg{display:none}#tools{overflow-x:auto;scrollbar-width:none}}
+@media(max-width:1320px){#assistant span{display:none}}
+@media(min-width:631px) and (max-width:1110px){#tools #scenes{max-width:120px}}
+@media(max-width:800px){#assistant svg{display:none}}
 @media(max-width:670px){#aiSheet .dialogBody{grid-template-columns:1fr}.aiForm,.aiResult{max-height:none}}
+
+.briefMedia{display:grid;gap:3px;max-height:139px;overflow:auto;min-height:34px}
+.briefMedia label{display:flex;align-items:center;gap:7px;padding:3px 6px;background:#1b1b21;min-width:0;cursor:pointer;border-radius:5px}
+.briefMedia label:has(:checked){background:var(--wash)}
+.briefMedia label span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.briefMedia img,.briefMedia label span:first-of-type:not(:last-child){width:28px;height:28px;object-fit:contain;flex:none;text-align:center}
+.shotCard{display:grid;gap:9px;padding:14px 0;border-top:1px solid var(--line)}
+.shotCard strong{color:#f9b886}
+.shotSample{height:230px;object-fit:contain;flex:none}
+.aiResult progress{accent-color:var(--accent);width:100%;height:5px;flex:none}
+.briefStrip{display:grid;grid-template-columns:repeat(auto-fill,minmax(115px,1fr));gap:10px}
+.briefStrip figure{margin:0;min-width:0;color:var(--muted);font-size:12px}
+.briefStrip img,.briefStrip figure span{width:100%;aspect-ratio:1;object-fit:contain;display:grid;place-items:center;background:#111115;border-radius:8px;margin-bottom:6px}
+.briefStrip figcaption{overflow-wrap:anywhere}
+#aiSheet footer{flex-wrap:wrap}
+#aiSheet footer output:not(:empty){min-width:140px}

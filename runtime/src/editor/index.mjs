@@ -41,8 +41,9 @@ let past=[],future=[],dirty=false,busy=false,conflict=false,reloading=false;
 let generation=0,frame=0,solo=[],layers,playing=false,tick,serial=0;
 const bind=values=>validateProject(registry,manifest,values).get(scene.id);
 let bound=bind(draft);
-const duration=bound.graph.duration;
-const stage=createStage(get('art'),{...scene,mode:'preview',live:()=>playing,background:manifest.background??options.background,timeoutMs:job.timeoutMs});
+let duration=bound.graph.duration;
+const stageConfig={...scene,mode:'preview',live:()=>playing,background:manifest.background??options.background,timeoutMs:job.timeoutMs};
+const stage=createStage(get('art'),stageConfig);
 const snapSwitch=get('viewMenu').querySelector('[data-guide="3"]');
 const snapping=()=>snapSwitch.checked;
 const controls=timelineUI(scene,get('timecode'),{snapping,toggleSnap:()=>snapSwitch.click(),
@@ -157,6 +158,11 @@ function setDocument(next,history=true) {
   master=next;current=view;manifest=view.manifest;draft=view.values;
   for(const key of Object.keys(scene))if(!Object.hasOwn(part,key))delete scene[key];
   Object.assign(scene,part);
+  const resized=stageConfig.width!==scene.width||stageConfig.height!==scene.height;
+  Object.assign(stageConfig,{width:scene.width,height:scene.height,fps:scene.fps,background:manifest.background??options.background});
+  duration=checked.graph.duration;
+  frame=Math.min(frame,duration-1);
+  if(resized)fit();
   bound=checked;dirty=!equal(master,saved);
   if (!conflict) error(null);
   status();void paint();
@@ -215,7 +221,7 @@ const updateLibrary=library({get,scene,pause,select,revealText,media:job.media,a
     select([id]);
   } catch(err){error(err);}
 }});
-insertTools({get,scene,controls,read,occupied,pause,select,change,error,updateLibrary});
+const {upload}=insertTools({get,scene,controls,read,occupied,pause,select,change,error,updateLibrary});
 get('viewport').addEventListener('pointerdown',e=>{
   if(e.target===get('viewport')&&!e.target.classList.contains('pan'))select([]);
 });
@@ -241,14 +247,18 @@ layers=mountLayers({studio,read,commit:setDraft,save,reload:discard,undo,redo,lo
   },actionIcon:(control,id)=>decorate(control,id==='down'?'lower':id),
   fields:(...args)=>editFields({registry,job:{...job,manifest},scene,read,bound,section},...args)
 }});
-mountAssistant({get,read,scene,studio,commit,change,occupied,pause,updateLibrary});
+mountAssistant({upload,get,read,scene,studio,commit,change,occupied,pause,updateLibrary});
 mountCommands(get,()=>[
   ...document.querySelectorAll('#tools [data-command],#help,#transport [data-command],.controls button,#viewOptions'),
   ...document.querySelectorAll('#workspace:not(.focus) #filters button'),
   ...shadow.querySelectorAll('[data-command]'),
   ...get('agent-layers').shadowRoot.querySelectorAll('[data-command]')
 ],occupied);
-exportPanel({get,scene,duration,pause,request,read:()=>({version,revision,dirty,frame})});
+exportPanel({get,pause,request,read:()=>{
+  const sceneSaved=selectScene(saved.manifest,scene.id);
+  const duration=sceneSaved.duration??sceneSaved.timing.duration;
+  return {version,revision,dirty,frame:Math.min(frame,duration-1),scene:sceneSaved,duration};
+}});
 get('undo').onclick=undo;
 get('redo').onclick=redo;
 get('save').onclick=save;

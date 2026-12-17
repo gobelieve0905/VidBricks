@@ -1,3 +1,4 @@
+import {creationTools} from './creation.mjs';
 import {ui} from '../../../src/language.mjs';
 import {formatModel} from '../../../src/models.mjs';
 import {properties,scopeFor,protection,assertFresh} from '../guard.mjs';
@@ -77,7 +78,7 @@ export function mountAssistant(ctx) {
     const left=el('div','aiForm'),right=el('div','aiResult');
     main.append(left,right);
     const selected=studio.selection();
-    const mode=dropdown([['refine',ui('精修草稿','Refine draft')]]);
+    const mode=dropdown([['refine',ui('精修草稿','Refine draft')],['generate',ui('从提示词生成','Generate from a brief')]],pending?.action);
     mode.id='aiMode';
     const model=modelPicker(api,warn);
     const scope=dropdown([['selection',ui('选中图层','Selection')],['shot',ui('当前镜头','Current shot')],
@@ -104,12 +105,14 @@ export function mountAssistant(ctx) {
       assertFresh(pending,read());
       if(!pending?.result?.next)throw Error(ui('请重新预览','Preview the proposal first'));
       change(pending.result.next);
+      if(pending.action==='generate'){studio.clear();void studio.seek(0);}
       pending=null;promptText='';dialog.close();
     }),'primary');
     accept.id='aiAccept';
-    const discard=button(ui('放弃方案','Discard'),()=>{pending=null;render();});
+    const discard=button(ui('放弃方案','Discard'),safe(async()=>{pending=null;render();if(creation.enabled())await creation.open();}));
     discard.id='aiDiscard';
     const run=button(ui('生成提议','Preview change'),safe(async()=>{
+      if(creation.enabled())return creation.start();
       if(controller){controller.abort();return;}
       const base=read();
       const params={action:mode.value,prompt:prompt.value,model:model.value,scope:inputScope(),
@@ -117,19 +120,20 @@ export function mountAssistant(ctx) {
       if(!params.prompt.trim())throw Error(ui('请填写创作要求','Enter a brief first'));
       scopeFor(scene,base.draft,params.scope,base.frame);
       pending=null;render();
-      controller=new AbortController();
+      controller=new AbortController();mode.disabled=true;
       run.textContent=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading the draft and rendering a sample…'));
       try {
         const result=await api(params,controller.signal);
         pending={result,generation:base.generation,version:base.version,revision:base.revision,choice:base.choice};
         warn('');render();
       } catch(error) {warn(controller.signal.aborted?ui('已停止，草稿未改动','Stopped. Draft unchanged.'):error);}
-      finally {controller=undefined;run.textContent=ui('生成提议','Preview change');}
+      finally {controller=undefined;mode.disabled=false;run.textContent=ui('生成提议','Preview change');}
     }),'primary');
     run.id='aiRequest';
     function render() {
       const result=pending?.result;
       right.replaceChildren();
+      run.classList.toggle('primary',!result?.next);
       discard.hidden=!result;
       accept.hidden=!result?.next;
       accept.disabled=false;
@@ -163,12 +167,27 @@ export function mountAssistant(ctx) {
     }
     const reset=()=>{pending=null;render();describe();};
     const locks=protectTools({scene,read,ids:selected,commit,changed:reset,warn});
-    for(const n of [scope,from,to,mode])n.onchange=reset;
+    for(const n of [scope,from,to])n.onchange=reset;
     controls.append(field('scope',ui('作用范围','Scope'),scope),span,summary,locks);
     left.append(field('mode',ui('操作','Action'),mode),field('model',ui('模型','Model'),model),
       controls,field('prompt',ui('创作要求','Brief'),prompt),run);
-    footer.append(discard,accept);
+    footer.append(run,discard,accept);
     dialog.addEventListener('close',()=>controller?.abort());
-    describe();render();show();prompt.focus();
+    const ready=(base,result)=>{
+      pending={action:mode.value,result,generation:base.generation,version:base.version,revision:base.revision,choice:base.choice};
+      render();
+    };
+    const creation=creationTools({ctx,api,left,right,footer,prompt,model,mode,dialog,run,warn,safe,ready,clear:()=>{pending=null;render();}});
+    function setup() {
+      controls.hidden=creation.enabled();
+      creation.setup.hidden=!creation.enabled();creation.proceed.hidden=true;
+      prompt.placeholder=creation.enabled()?ui('例如，为三款气泡茶做一条竖屏广告，前 3 秒抓住注意力，结尾给出价格。','Describe the product, audience and timing.'):
+        ui('例如，只让商品在第二镜头缓慢放大，保留价格和构图。','Describe the change. Leave protected fields untouched.');
+      run.textContent=creation.enabled()?ui('生成分镜','Plan shots'):ui('生成提议','Preview change');
+      describe();render();
+      if(!pending)void creation.open().catch(warn);
+    }
+    mode.onchange=()=>{pending=null;warn('');setup();};
+    show();setup();prompt.focus();
   };
 }

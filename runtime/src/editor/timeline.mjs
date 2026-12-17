@@ -79,6 +79,10 @@ export function timelineUI(scene,transport,{snapping,toggleSnap,keyControl}){
     return {tree,width,visible:tree.clientWidth-labels,fraction};
   }
   function tick(value){
+    const frames=scene.duration??scene.timing.duration;
+    if(frame.max!==String(frames-1))frame.max=frames-1;
+    const formatted='/ '+time(frames);
+    if(length.textContent!==formatted)length.textContent=formatted;
     syncKeys(value);
     frame.value=value;
     elapsed.textContent=time(value);

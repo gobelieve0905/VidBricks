@@ -1,7 +1,7 @@
 import {ui} from '../../../src/language.mjs';
 import {icon} from './icons.mjs';
 
-export function exportPanel({get,scene,duration,pause,request,read}) {
+export function exportPanel({get,pause,request,read}) {
   const dialog=document.createElement('dialog');
   dialog.id='delivery';
   dialog.setAttribute('aria-labelledby','deliveryTitle');
@@ -41,7 +41,7 @@ export function exportPanel({get,scene,duration,pause,request,read}) {
   format.onchange=clear;
   get('export').onclick=()=>{
     pause();clear();
-    const {dirty,frame}=read();
+    const {scene,duration,dirty,frame}=read();
     find('strong').textContent=scene.id;
     find('.spec').textContent=[scene.width+' × '+scene.height,scene.fps+' fps',(duration/scene.fps).toFixed(2)+' s'].join('   ·   ');
     format.options[1].textContent='PNG · '+ui('当前帧 ','Frame ')+frame;
@@ -61,7 +61,7 @@ export function exportPanel({get,scene,duration,pause,request,read}) {
     progress.hidden=false;
     progress.removeAttribute('value');
     message.textContent=ui('正在准备…','Preparing…');
-    const {version,revision,frame}=read();
+    const {scene,version,revision,frame}=read();
     try {
       const response=await fetch('/export',{method:'POST',headers:{'content-type':'application/json'},
         body:JSON.stringify({id:scene.id,version,revision,frame:format.value==='png'?frame:undefined})});

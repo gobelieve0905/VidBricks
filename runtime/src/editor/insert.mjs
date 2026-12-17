@@ -71,6 +71,7 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
     if (imported.length)updateLibrary.add(imported);
     hint(failed.join(' / ')||(imported.length===1?imported[0].name:imported.length+ui(' 个素材',' media files'))+
       ui(' 已入库，拖到画布或时间轴使用',' added. Drag to the canvas or timeline.'));
+    return {imported,failed};
   }
   picker.onchange=()=>{const list=[...picker.files];picker.value='';if(list.length)void upload(list);};
   function dropZone(node,type,handler) {
@@ -102,7 +103,7 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
     const pivot=[Math.round((e.clientX-box.left)*scene.width/box.width),Math.round((e.clientY-box.top)*scene.height/box.height)];
     void create(file.kind,name==='timeline'?{file,frame:controls.frameAt(e.clientX)}:{file,pivot});
   });
-  return {create};
+  return {create,upload};
 }
 export function draggableAsset(card,file) {
   card.draggable=true;

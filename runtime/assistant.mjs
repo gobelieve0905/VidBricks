@@ -42,6 +42,10 @@ export async function assistant(ctx,body) {
   if(action==='models')return inspectPi(executable,directory);
   if(action==='history')return {turns:history(directory),snapshots:snapshots(directory)};
   const scene=checkDocument(directory,state,doc,id);
+  if(['plan','resumeCreation','createShot'].includes(action)) {
+    const {creation}=await import('./creation.mjs');
+    return creation({...ctx,ask,remember},body);
+  }
   if(action==='restore') {
     const next=restore(directory,body.snapshot);
     checkDocument(directory,state,next,id);

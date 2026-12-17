@@ -17,7 +17,6 @@ const tool=(id,glyph,title,key='')=>{
 export function createUI(job,scene,language) {
   const workspace=document.querySelector('#workspace');
   const get=id=>document.getElementById(id);
-  const duration=scene.duration??scene.timing.duration;
   const label=ui('属性','Properties');
   const title=ui('合成','Composition');
   const shortcut=ui('快捷键','Shortcuts');
@@ -277,6 +276,7 @@ export function createUI(job,scene,language) {
   viewport.classList.add('dots','snapping');
   switches(get('viewMenu'));
   function empty(info,values,seek) {
+    const duration=scene.duration??scene.timing.duration;
     const settings=document.createElement('section');
     const items=[
       [ui('画布尺寸','Resolution'),scene.width+' × '+scene.height+' px','frame'],

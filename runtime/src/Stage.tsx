@@ -19,11 +19,11 @@ type Config = {width:number,height:number,fps:number,mode:'preview'|'export'|'ch
 export function createStage(container:HTMLElement,config:Config) {
   let renderError:unknown;
   const root = createRoot(container,{onUncaughtError:error=>{renderError=error;}});
-  const {width,height,fps,mode,background,timeoutMs} = config;
   const families = new Map<string,string>();
   let current:AbortController|undefined;
 
   return async (frame:number,evaluate:()=>Frame)=>{
+    const {width,height,fps,mode,background,timeoutMs} = config;
     current?.abort(Error('定位已被替代'));
     const request = current = new AbortController();
     const {signal} = request;
