@@ -1,5 +1,4 @@
 import {ui} from './language.mjs';
-const storageKey = 'remotion-studio-agent:panel-layout:v1';
 const defaultWidth = 380;
 const minWidth = 320;
 const maxSidebarWidth = 620;
@@ -33,15 +32,13 @@ export function panelBounds(preferences, viewportWidth, viewportHeight) {
 }
 
 export function setupPanelLayout({host, shell, head, headings, picker, toggle, workspace, topInset = 0, preferredWidth = defaultWidth}) {
-  const key = workspace ? 'vidbricks:editor:layout' : storageKey;
+  const key = 'vidbricks:editor:layout';
   const defaults = {width: preferredWidth};
   let preferences;
   try { preferences = panelPreferences(JSON.parse(localStorage.getItem(key)) ?? defaults); }
   catch { preferences = panelPreferences(defaults); }
   let bounds;
   let drag;
-  const studioStyle = document.createElement('style');
-  document.head.append(studioStyle);
   const divider = document.createElement('div');
   divider.className = 'divider';
   divider.tabIndex = 0;
@@ -74,18 +71,9 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle, w
       width: shell.hidden ? '0' : width + 'px', height: shell.hidden ? '0' : height + 'px',
     });
 
-    // Give Remotion's absolutely positioned editor a containing block, including its timeline.
-    // Removing the rule on collapse leaves the original Studio styles untouched.
     const start = mode === 'left' ? width : 0;
     const end = mode === 'right' ? width : 0;
-    if (workspace) {
-      workspace.style.inset = docked ? `${topInset}px ${end}px 0 ${start}px` : `${topInset}px 0 0`;
-    }
-    const css = !workspace && docked ? `
-      #__remotion-studio-container{position:absolute;inset:0 ${end}px 0 ${start}px}
-      #agent-layers{--agent-left:${start}px;--agent-right:${end}px}
-    ` : '';
-    if (studioStyle.textContent !== css) studioStyle.textContent = css;
+    workspace.style.inset = docked ? `${topInset}px ${end}px 0 ${start}px` : `${topInset}px 0 0`;
     if (docked) {
       divider.setAttribute('aria-valuenow', width);
       divider.setAttribute('aria-valuemax', bounds.maxWidth);

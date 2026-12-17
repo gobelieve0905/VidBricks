@@ -21,12 +21,17 @@ const read=file=>fs.readFileSync(file);
 const digest=file=>sha(read(file));
 const win=process.platform==='win32';
 
+function checkRequests(file,items) {
+  for(const [name,value] of Object.entries(items??{})){
+    assert(!legacy.test(name)&&!request.test(name)&&!request.test(String(value)),file+' '+name);
+    if(value&&typeof value==='object')checkRequests(file+' '+name,value);
+  }
+}
+
 function checkPackage(file,pkg) {
   assert(!legacy.test(pkg.name),file);
   for(const key of ['dependencies','devDependencies','optionalDependencies','peerDependencies','overrides','resolutions']){
-    for(const [name,value] of Object.entries(pkg[key]??{})){
-      assert(!legacy.test(name)&&!request.test(String(value)),file+' '+key+' '+name);
-    }
+    checkRequests(file+' '+key,pkg[key]);
   }
   for(const name of pkg.bundledDependencies||pkg.bundleDependencies||[])assert(!legacy.test(name),file);
   if(pkg.resolved)assert(!request.test(pkg.resolved),file+' '+pkg.resolved);

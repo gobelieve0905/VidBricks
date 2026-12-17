@@ -241,7 +241,7 @@ const {upload}=insertTools({get,scene,controls,read,occupied,pause,select,change
 get('viewport').addEventListener('pointerdown',e=>{
   if(e.target===get('viewport')&&!e.target.classList.contains('pan'))select([]);
 });
-layers=mountLayers({studio,read,commit:setDraft,save,reload:discard,undo,redo,locked,view:{
+layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
   timeline:get('timeline'),curves,inspector:part('inspector'),surface,identify,empty,controls,selection(ids){plane.selection(ids);updateLibrary(bound,ids);},
   isolate:ids=>{pause();solo=ids;void paint();},preview:paint,
   section,snapping,alignments(section){
