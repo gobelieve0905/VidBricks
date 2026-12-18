@@ -4,6 +4,7 @@ export const guides = {
   skill: 'skills/vidbricks/SKILL.md',
   grouping: 'skills/vidbricks/references/grouping.md',
   assets: 'skills/vidbricks/references/assets.md',
+  resources: 'skills/vidbricks/references/resources.md',
   editability: 'skills/vidbricks/references/editability.md',
   position: 'POSITION-V1.md',
   transform: 'TRANSFORM-V2.md',

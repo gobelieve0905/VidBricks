@@ -17,7 +17,6 @@ import {icon,decorate} from './icons.mjs';
 import {mountCommands} from './commands.mjs';
 import {timelineUI} from './timeline.mjs';
 import {library} from './library.mjs';
-import {editProject} from '../edit.mjs';
 import {curvePanel} from './curve-panel.mjs';
 import {soundtrack} from './playback.mjs';
 import {exportPanel} from './export-panel.mjs';
@@ -285,19 +284,15 @@ function select(ids,at){
   pause();layers.reveal(ids);
   if(at!==undefined)seek(at);
 }
-const updateLibrary=library({get,scene,pause,select,revealText,media:job.media,apply(id,value){
-  if(occupied())return;
-  try {
-    commit(editProject(registry,manifest,draft,scene.id,frame,[{op:'asset',id,value}]).values);
-    select([id]);
-  } catch(err){error(err);}
-}});
-const {upload}=insertTools({get,scene,controls,read,occupied,pause,select,change,error,updateLibrary});
+const updateLibrary=library({get,scene,pause,select,revealText,request,recent:job.recent,media:job.media,options,related:plane.related,read,change,commit,error,occupied});
+const insertion=insertTools({get,scene,controls,read,occupied,pause,select,change,error,updateLibrary});
+const {upload}=insertion;
+updateLibrary.connect(insertion);
 get('viewport').addEventListener('pointerdown',e=>{
   if(e.target===get('viewport')&&!e.target.classList.contains('pan'))select([]);
 });
 layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
-  timeline:get('timeline'),curves,inspector:part('inspector'),surface,identify,empty,controls,selection(ids){plane.selection(ids);updateLibrary(bound,ids);refreshAssistant?.();},
+  createPart:updateLibrary.createPart,timeline:get('timeline'),curves,inspector:part('inspector'),surface,identify,empty,controls,selection(ids){plane.selection(ids);updateLibrary(bound,ids);refreshAssistant?.();},
   isolate:ids=>{pause();solo=ids;void paint();},preview:paint,
   section,snapping,alignments(section){
     const row=document.createElement('div');

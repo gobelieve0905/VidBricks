@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {startEditor} from '../editor.mjs';
+import {withPage} from '../../scripts/render/browser.mjs';
+
+const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-library-'));
+const directory=path.join(out,'fixture');
+const game=process.argv[2];
+fs.cpSync(game||path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+const file=path.join(directory,'vidbricks-project.json');
+const manifest=JSON.parse(fs.readFileSync(file));
+if(!game){
+  manifest.resources={version:1,assets:{'artwork/sunrise.svg':{name:'日出插画',tags:['晨曦'],folder:'插画/背景'}},
+    components:{Tile:{name:'方块卡片',category:'装饰'}}};
+  manifest.compositions[0].shots=[{from:0,to:45,name:'开始'},{from:45,to:90,name:'结束'}];
+  fs.writeFileSync(file,JSON.stringify(manifest));
+}
+const editor=await startEditor({directory});
+console.log(out);
+try{
+  await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1470,height:850}}},async({page})=>{
+    const errors=[];
+    page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
+    page.on('dialog',d=>d.accept('背景图'));
+    page.setDefaultTimeout(12000);
+    const shot=name=>page.screenshot({path:path.join(out,name+'.png')});
+    const value=sel=>page.$eval(sel,n=>n.value);
+    const selection=()=>page.evaluate(()=>window.vidbricks.selection());
+    const count=sel=>page.$$eval(sel,n=>n.length);
+    const click=sel=>page.click(sel);
+    const ready=()=>page.waitForFunction(()=>window.vidbricks&&document.querySelector('#assets button'));
+    const drag=(src,target)=>page.evaluate((a,b)=>{
+      const dataTransfer=new DataTransfer();
+      for(const [selector,name] of [[a,'dragstart'],[b,'dragover'],[b,'drop'],[a,'dragend']]){
+        document.querySelector(selector)?.dispatchEvent(new DragEvent(name,{dataTransfer,bubbles:true,cancelable:true}));
+      }
+    },src,target);
+    try{
+      await page.goto(editor.url);await ready();
+      assert.equal(await count('#filters [data-filter]'),7);
+      await shot('media');
+      const key=game?'LetterBubble':'Tile';
+      const part='#components [data-component="'+key+'"]';
+      await click('[data-filter=components]');
+      if(game)await page.waitForSelector('#components canvas');
+      await shot('parts');
+      await click(part);
+      assert.deepEqual(await selection(),[]);
+      const n=await count('#libraryInfo [data-instance]');
+      console.log('instances',n);
+      assert.equal(n,game?await page.evaluate(()=>window.vidbricks.sequences().filter(n=>!n.removed&&n.component==='LetterBubble').length):2);
+      await click('#libraryInfo [data-instance]');
+      assert.equal((await selection()).length,1);
+      await shot('instances');
+      await click('#detachParts');
+      await page.select('#partsDock','float');
+      await page.select('#partsDock','right');
+      await click(part);await shot('split');
+      if(game){
+        assert.equal(manifest.compositions[0].objects.length,643);
+        assert(n>=254);
+        assert.equal(await count('#hits .related'),0);
+        console.log('thumbnails',await count('#components canvas'));
+      }else{
+        await click('#partsInfo .resourceTools button:nth-child(2)');
+        assert.match(await value('#aiPrompt'),/@【组件 · 方块卡片】/);
+        if(!await page.$eval('#library',n=>n.offsetWidth))await click('#unfold');
+        await drag('#assets button','#aiPrompt');
+        assert.match(await value('#aiPrompt'),/@【素材 · 日出插画】/);
+        await click('#assistant');await click('#joinParts');await click('[data-filter=assets]');
+        await page.type('#find','晨曦');
+        assert.equal(await count('#assets button'),1);
+        await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+        await click('#assets button');await page.keyboard.press('Space');
+        assert(await page.$eval('#preview',n=>n.open));await page.keyboard.press('Escape');
+        await click('#assets button');
+        await page.keyboard.down('Shift');await click('#assets button:nth-child(2)');await page.keyboard.up('Shift');
+        assert.equal(await count('#assets [aria-pressed=true]'),2);
+        await page.click('#assets button',{button:'right'});
+        await click('.resourceMenu:popover-open .resourceTools button:last-child');
+        await page.select('#folderFilter','背景图');
+        assert.equal(await count('#assets button'),2);
+        await click('#assets button');
+        await page.select('#libraryInfo select','artwork/night.svg');
+        await click('#libraryInfo select + button');
+        const src=at=>page.evaluate(async f=>{await window.vidbricks.seek(f);return document.querySelector('#art img').getAttribute('src');},at);
+        assert.match(await src(12),/night/);assert.match(await src(62),/sunrise/);
+        await shot('shot');
+        await click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+        await page.reload();await ready();
+        assert.equal(await value('#folderFilter'),'背景图');
+        assert.equal(JSON.parse(fs.readFileSync(file)).resources.assets['artwork/night.svg'].folder,'背景图');
+        assert.match(await src(12),/night/);assert.match(await src(62),/sunrise/);
+        await drag('#assets button:nth-child(2)','#hits [data-hit="scene:artwork"]');
+        assert.match(await src(62),/night/);
+        await click('#undo');assert.match(await src(62),/sunrise/);
+        await click('#assets button');
+        await click('#libraryInfo .resourceTools button[title="切换收藏"]');
+        await click('[data-filter=favorites]');
+        assert.equal(await count('#assets button'),1);
+        await click('[data-filter=components]');await click(part);
+        await click('#libraryInfo .resourceTools button:first-child');
+        assert.equal(await count('#libraryInfo [data-instance]'),3);
+        await click('#undo');
+        assert.equal(await count('#libraryInfo [data-instance]'),2);
+        await click('#libraryInfo [data-instance]');
+        await click('#libraryInfo .usedBy button:last-child');
+        assert.match(await value('#aiPrompt'),/@【图层 · /);
+        await click('#assistant');
+        await click('[data-filter=effects]');await click('#effectPresets button');
+        assert.equal(await page.evaluate(()=>window.vidbricks.sequences()
+          .find(n=>n.id===window.vidbricks.selection()[0]).animation.enter.type),'fadeIn');
+        await click('#undo');await click('[data-filter=assets]');
+        await click('#customRail');await click('.resourceMenu:popover-open div:nth-child(3) button:first-child');
+        await page.keyboard.press('Escape');
+        assert(await page.$eval('[data-filter=texts]',n=>n.hidden));
+        await page.select('#libraryDock','float');
+        await page.reload();await ready();
+        assert(await page.$eval('[data-filter=texts]',n=>n.hidden));
+        assert.equal(await value('#libraryDock'),'float');
+        await click('#customRail');await click('.resourceMenu:popover-open > button');
+        assert.equal(await value('#libraryDock'),'left');
+        assert.equal(await count('#filters button[hidden]'),0);
+      }
+      assert.deepEqual(errors,[]);console.log('PASS');
+    }catch(err){await shot('failure');throw err;}
+  });
+}finally{await editor.close();}

@@ -52,6 +52,7 @@ const paths={
   guides:'M3 5h18v14H3ZM7 9h10v6H7Z',
   more:'M5 12h.4m6.4 0h.4m6.4 0h.4',
   lower:'M5 13l7 7 7-7m-7 7V4',
+  star:'m12 3 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9Z',
   trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3M10 10v7m4-7v7'
 };
 export function icon(name,size=16){

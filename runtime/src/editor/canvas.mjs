@@ -5,6 +5,7 @@ import {ui} from '../../../src/language.mjs';
 // to it and to the artwork. Parent transforms are already resolved per row.
 export function canvas({surface,scene,pause,panel,read,preview,commit,error,snapping}) {
   const hits=surface.querySelector('#hits');
+  let related=new Set();
   let drag,art=[],selected=[],graph;
   const guides=document.createElement('div');
   guides.id='alignment';
@@ -38,6 +39,7 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
     function add(id,rect,outline=false) {
       const layer=document.createElement('div');
       layer.dataset.hit=id;
+      if(!outline&&related.has(id))layer.classList.add('related');
       for (const [key,v] of Object.entries(rect)) layer.style[key]=v+'px';
       if (outline) {
         layer.className='outline';
@@ -141,6 +143,10 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
     }
   },true);
   return {align,translate,cancel,dragging:()=>!!drag,
+    related(ids){
+      related=ids;
+      for(const node of hits.children)node.classList.toggle('related',!node.classList.contains('outline')&&ids.has(node.dataset.hit));
+    },
     selection(ids){selected=ids;draw();},
     update(visuals,next){art=visuals;graph=next;draw();}};
 }

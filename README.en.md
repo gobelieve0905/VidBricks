@@ -53,6 +53,19 @@ Start with the layered template or import a VidBricks project made by another AI
 | Animate | Drag a clip or its edges. Edit position, opacity, keyframes, and easing. By default, effects and background music follow their owner. |
 | Export | Undo and redo draft changes. Save before exporting a PNG or MP4. Single and batch exports use the saved project. |
 
+### Browse media and components
+
+Click a card to inspect uses. Double-click media or press Space to preview. Use Ctrl or Command to toggle items and Shift for a range. Right-click to organize virtual folders, rename, or favorite items without moving files. Dropping media on a compatible editable layer replaces it. Hold Alt to insert a new layer. Select the original asset to replace its uses within a shot or the current composition.
+
+Open a component to inspect and select its instances. Detach the component browser to keep media visible. Drag a header to float a panel or dock it on either side. Customize the rail from the bottom menu.
+
+Drag media or components into the AI prompt or use **Send to AI**. For specific instances, select them and click **@ AI** above the instance list. See the [resource metadata guide](skills/vidbricks/references/resources.md) for searchable names, previews and fixed drawing dependencies.
+
+- **Create components.** Right-click selected sibling layers or choose **Create**. Duplicate instances and edit shared properties for all or selected instances. Detach an instance to edit it independently.
+- **Preview media.** Play audio from the waveform or hover over a video for muted playback. Hover over consecutive numbered images or expand a sequence to pick a frame.
+- **Reuse across projects.** In Favorites, choose Recent or Shared. Right-click media or a custom component to add an independent copy to the local library. Bundles can include built-in layers and attached sounds. Project drawing code, fonts and event dependencies cannot transfer.
+- **Organize with AI.** Select 1–12 media files. Optionally include image thumbnails and video samples. Audio uses amplitude summaries, filenames and layer names. Review each name, folder and tag suggestion before applying. Source filenames stay unchanged.
+
 ## Create a project or refine a selection with AI
 
 Open **AI studio** with a configured Pi model, or use a [plugin](#codex-plugin) to work in a specific editor window.

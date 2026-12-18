@@ -1,3 +1,4 @@
+import {recentResources,resourceStore} from './resource-store.mjs';
 import fs from 'node:fs';
 import {readLocal,localFolder} from './trial.mjs';
 import {saveJson,hash} from '../src/files.mjs';
@@ -194,7 +195,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req);
       return json(file);
     }
-    if (req.method==='POST' && ['/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
+    if (req.method==='POST' && ['/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
       let bytes=0;
@@ -229,6 +230,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       const state=await refresh();
       if (state.version!==version || state.job.revision!==revision)
         return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
+      if(req.url==='/resources')return json(await resourceStore(directory,state,body));
       if (req.url==='/ai') {
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
@@ -307,7 +309,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       case '/icon.svg': return respond(req,res,['image/svg+xml',state.icon]);
       case '/editor.js': return respond(req,res,['text/javascript',state.script]);
       case '/editor.css': return respond(req,res,['text/css',state.css]);
-      case '/job': return json({...state.job,manual:manualEdits(state.job),version:state.version,language,endpoint,media:listMedia(directory,state.job.manifest)});
+      case '/job': return json({...state.job,manual:manualEdits(state.job),version:state.version,language,endpoint,recent:recentResources(directory),media:listMedia(directory,state.job.manifest)});
       case '/library': return json(listMedia(directory,state.job.manifest));
       case '/version': {
         const patch=selected();

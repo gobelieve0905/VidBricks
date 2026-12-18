@@ -63,7 +63,7 @@ await exercise('matrix',process.argv[2],async({page,out,directory,report,ready,s
   try {
     const tab=await page.browser().newPage();
     await tab.goto(server.url);await tab.waitForFunction(()=>window.vidbricks);
-    await tab.click('#insertText');await tab.click('#save');await tab.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+    await tab.click('[data-filter=texts]');await tab.click('#insertText');await tab.click('#save');await tab.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
     report.otherProject=(await prepare({directory:second})).job.manifest.compositions[0].objects.at(-1).content.text;
     assert.equal(report.otherProject,'新文字');
     await tab.close();

@@ -122,6 +122,19 @@ export function adaptLevel(read,original,values,paths){
       n.content={asset:{kind:'image',default:'level1/background.png',options:paths}};
     }
   }
+  // Only this source-verified painter has these fixed dependencies. They
+  // support navigation, while the renderer continues to own their pixels.
+  const resources=manifest.resources??={version:1};
+  const catalog=resources.components??={};
+  const images=new Set(paths.map(o=>o.path));
+  for(const [component,file,name,category] of [
+    ['LetterBubble','bubble.png','字母泡泡','游戏对象'],['Hand','hand.png','提示手指','引导'],
+    ['BubblePop','fx-pop.png','泡泡破裂','特效'],['ClearBurst','fx-clear.png','消除爆炸','特效'],
+    ['LandingSplash','fx-splash.png','落槽水花','特效']
+  ]){
+    const path='level1/'+file;
+    if(defs[component]&&images.has(path))catalog[component]??={name,category,assets:[path]};
+  }
   manifest.components=Object.values(defs);
   manifest.componentVersions=Object.fromEntries([...Object.keys(defs),'Music'].map(name=>[name,1]));
   const code=bridge+'export default {'+Object.keys(defs).map(n=>n+':display').join(',')+'};\n';

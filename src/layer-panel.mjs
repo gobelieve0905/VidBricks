@@ -111,6 +111,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   function context(e,n){
     e.preventDefault();e.stopPropagation();if(!ids.includes(n.id))select(n.id);
     const entries=[...orderActions.map(([name,action])=>[name,()=>arrange(action)]),[ui('编组', 'Group'),group],[ui('复制', 'Copy'),copy],[ui('粘贴', 'Paste'),fromClip],[ui('删除', 'Delete'),remove]];
+    if(view.createPart)entries.unshift([ui('创建组件','Create component'),()=>view.createPart([...ids])]);
     menu.replaceChildren(...entries.map(([name,fn])=>button(name,()=>{menu.hidden=true;fn()})));
     menu.hidden=false;
     const bounds=host.getBoundingClientRect();

@@ -1,3 +1,4 @@
+import {validateResources} from './resources.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {sourceText} from './files.mjs';
@@ -26,7 +27,8 @@ export function checkProjectContent(root, manifest) {
   if (manifest.contentVersion !== undefined && manifest.contentVersion !== contentVersion) throw Error('不支持的内容接口版本');
   const publicDir = manifest.publicDir ?? 'public';
   let publicRoot = root;
-  if (manifest.contentVersion === contentVersion) {
+  const resources=validateResources(manifest.resources);
+  if (manifest.contentVersion === contentVersion||resources.size) {
     if (!isAssetPath(publicDir)) throw Error('素材目录必须是工程内的相对路径');
     for (const part of publicDir.split('/')) {
       publicRoot = path.join(publicRoot, part);
@@ -34,6 +36,7 @@ export function checkProjectContent(root, manifest) {
       if (stat?.isSymbolicLink() || (stat && !stat.isDirectory())) throw Error('素材目录不能是文件或符号链接');
     }
   }
+  for(const file of resources)assetFile(publicRoot,file);
   for (const composition of manifest.compositions ?? []) {
     for (const object of composition.objects ?? []) {
       if (object.content === undefined) continue;

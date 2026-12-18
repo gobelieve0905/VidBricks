@@ -1,3 +1,4 @@
+export {analyzeAssets} from './asset-analysis.mjs';
 import {listMedia} from './media-library.mjs';
 import {layerGraph} from '../src/layers.mjs';
 
@@ -12,6 +13,10 @@ export function assistantContext(directory,body,scene,scope,objects){
     if(typeof r.token!=='string'||!body.prompt.includes(r.token))throw Error('请重新选择引用');
     const {token,type}=r;
     if(type==='layer'&&scope.ids.includes(r.id))return {token,type,id:r.id};
+    if(type==='component'){
+      const ids=objects.filter(o=>(/^vb-(part|free|slot)-/.test(o.family)?o.family:o.component)===r.id&&scope.ids.includes(o.id)).map(o=>o.id);
+      if(ids.length)return {token,type,component:r.id,ids};
+    }
     if(type==='shot'&&scope.from===r.from&&scope.to===r.to)return {token,type,from:r.from,to:r.to};
     if(type==='asset'&&media.has(r.path))return {token,type,...media.get(r.path)};
     throw Error('引用已失效或超出了作用范围 '+token);

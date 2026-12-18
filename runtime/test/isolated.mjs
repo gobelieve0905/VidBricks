@@ -22,9 +22,9 @@ try {
   for (const file of ['package.json','runtime/hotfix.mjs','runtime/node-hotfix.mjs','runtime/node-hotfix-probe.mjs','runtime/hotfix-key.mjs','assets/vidbricks-icon.svg','runtime/src','runtime/licenses','runtime/public','runtime/test/verify-stage.mjs',
     ...['audio.test','fixtures','media-demo','verify-media','verify-sync','verify-recovery','verify-delivery'].map(n=>'runtime/test/'+n+'.mjs'),
     'runtime/test/runtime.test.mjs','runtime/test/editor-gestures.test.mjs','runtime/test/types.tsx','runtime/editor.mjs','runtime/trial.mjs','runtime/test/verify-editor.mjs','runtime/tsconfig.json',
-    'runtime/build.mjs','runtime/project-art.mjs','runtime/media-library.mjs','runtime/rights.mjs','runtime/host.mjs','runtime/audio.mjs','runtime/delivery.mjs','runtime/package.json','runtime/package-lock.json',
+    'runtime/build.mjs','runtime/project-art.mjs','runtime/resource-store.mjs','runtime/media-library.mjs','runtime/rights.mjs','runtime/host.mjs','runtime/audio.mjs','runtime/delivery.mjs','runtime/package.json','runtime/package-lock.json',
     'runtime/vidbricks-project.json','runtime/vidbricks-refine.json','scripts/render',
-    ...['legacy-identity','animation','content','content-project','files','layers','position','refine-operations','refine-store',
+    ...['legacy-identity','animation','content','content-project','state','resources','files','layers','position','refine-operations','refine-store',
       'models','changes','typography','live-editor','timing','transform','panel-layout','layer-panel','language'].map(name=>'src/'+name+'.mjs')]) {
     fs.cpSync(path.join(repo,file),path.join(tmp,file),{recursive:true,
       filter:source=>!['.cache','node_modules'].includes(path.basename(source))});

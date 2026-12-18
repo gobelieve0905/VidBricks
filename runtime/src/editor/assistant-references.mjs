@@ -1,6 +1,7 @@
+import {readResources,resourceType} from './insert.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,el} from './forms.mjs';
-import {lengthOf} from '../insert.mjs';
+import {lengthOf,shotAt} from '../insert.mjs';
 
 function catalog({read,scene,updateLibrary}){
   const nodes=read().bound.graph.all.filter(n=>!n.removed);
@@ -13,13 +14,25 @@ function catalog({read,scene,updateLibrary}){
   for(const [i,s] of shots.entries()){
     list.push({type:'shot',name:(i+1)+' · '+(s.name??s.title??scene.id),from:s.from,to:s.to,detail:s.from+'–'+(s.to-1)});
   }
+  for(const item of updateLibrary.components())
+    list.push({type:'component',name:item.name,id:item.key,detail:item.key,ids:item.rows.map(n=>n.id)});
   return list;
 }
 
-export function referenceScope(base,refs){
-  const ids=[...new Set(refs.filter(r=>r.type==='layer').map(r=>r.id))];
+export function referenceScope(base,refs,ctx){
   const shots=refs.filter(r=>r.type==='shot');
   if(shots.length>1)throw Error(ui('一次只能引用一个镜头','Reference one shot at a time'));
+  const range=shots[0]??(base.kind==='range'?base:base.kind==='shot'&&ctx?
+    shotAt(ctx.scene,ctx.read().draft,ctx.read().frame):null);
+  const ids=[...new Set(refs.flatMap(r=>{
+    if(r.type==='layer')return [r.id];
+    if(r.type!=='component')return [];
+    const rows=ctx?.updateLibrary.components().find(t=>t.key===r.id)?.rows;
+    if(!rows)return r.ids;
+    const visible=rows.filter(n=>!range||n.cutIn<range.to&&n.cutOut>range.from);
+    if(!visible.length)throw Error(ui('所选时段没有该组件实例','No instances in range'));
+    return visible.map(n=>n.id);
+  }))];
   if(shots.length){
     const {from,to}=shots[0];
     return {kind:'range',from,to,...(ids.length?{targets:ids}:{})};
@@ -29,7 +42,7 @@ export function referenceScope(base,refs){
 }
 
 export function referencePicker(ctx,prompt,tokens,changed){
-  const labels={layer:ui('图层','Layer'),asset:ui('素材','Media'),shot:ui('镜头','Shot')};
+  const labels={layer:ui('图层','Layer'),asset:ui('素材','Media'),shot:ui('镜头','Shot'),component:ui('组件','Part')};
   const bar=el('div','aiRefs'),menu=el('div','aiMentions');
   menu.id='aiMentions';menu.hidden=true;
   menu.setAttribute('role','listbox');
@@ -53,6 +66,21 @@ export function referencePicker(ctx,prompt,tokens,changed){
     prompt.setRangeText(token+' ',start,prompt.selectionEnd,'end');
     hide();prompt.focus();prompt.dispatchEvent(new Event('input'));
   }
+  function insert(items){
+    if(prompt.disabled||prompt.closest('[inert]'))return;
+    const available=catalog(ctx);
+    for(const item of items){
+      const r=available.find(t=>t.type===item.type&&t.detail===item.key);
+      if(r){start=prompt.selectionStart;choose(r);}
+    }
+  }
+  prompt.addEventListener('resources',e=>insert(e.detail));
+  prompt.addEventListener('dragover',e=>{
+    if(e.dataTransfer.types.includes(resourceType)){e.preventDefault();e.dataTransfer.dropEffect='copy';}
+  });
+  prompt.addEventListener('drop',e=>{
+    if(e.dataTransfer.types.includes(resourceType)){e.preventDefault();insert(readResources(e.dataTransfer));}
+  });
   function search(){
     const prefix=prompt.value.slice(0,prompt.selectionStart);
     const match=prefix.match(/@([^@\n【】]*)$/);
@@ -94,8 +122,11 @@ export function referencePicker(ctx,prompt,tokens,changed){
   function valid(){
     const chosen=refs();
     const available=catalog(ctx);
-    for(const r of chosen)if(!available.some(t=>t.type===r.type&&t.detail===r.detail))
-      throw Error(ui('引用已失效，请重新选择','Choose the reference again')+' '+r.token);
+    for(const r of chosen){
+      const current=available.find(t=>t.type===r.type&&t.detail===r.detail);
+      if(!current)throw Error(ui('引用已失效，请重新选择','Choose the reference again')+' '+r.token);
+      Object.assign(r,current);
+    }
     if((prompt.value.match(/@【[^】]*】/g)??[]).some(token=>!tokens.has(token)))
       throw Error(ui('请从列表重新选择引用','Select references from the list'));
     return chosen;

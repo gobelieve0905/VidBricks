@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import {parse} from '@babel/parser';
 import {hash,sourceText,saveJson} from './files.mjs';
 import {createProject} from './scaffold.mjs';
+import {validateResources} from './resources.mjs';
 import {assetFile,checkProjectContent} from './content-project.mjs';
 import {validateRefinement} from './refine-store.mjs';
 import {checkPositionProject} from './position-check.mjs';
@@ -134,6 +135,10 @@ function inspect(source) {
     publicDir=original.publicDir??'public';
     if(!isAssetPath(publicDir)||/^(src|node_modules|vendor|exports)$/i.test(publicDir.split('/')[0]))
       throw Error('素材目录必须位于独立的工程子目录');
+    for(const file of validateResources(original.resources)){
+      const key=publicDir+'/'+file;
+      report.files[key]=hash(fs.readFileSync(assetFile(root,key)));
+    }
     for (const scene of original.compositions) {
       report.compositions.push({id:scene.id,entry:scene.layerEntry,duration:scene.duration??scene.timing?.duration,
         ids:(scene.objects??[]).map(n=>n.id)});

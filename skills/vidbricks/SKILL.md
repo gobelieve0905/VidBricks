@@ -14,6 +14,7 @@ description: 根据需求或素材制作、修改和导出 VidBricks 视频，�
 有工具时用 `video_guide` 传下列 document 名称，独立安装按链接读文件，单文件版查对应附录。只读本次任务用到的部分。仅生成分镜时遵守调用方的字段和工具范围。
 
 - 有素材时读 [assets](references/assets.md)。先看原件与关键帧，核对主体、透明区域、时段和声音。只有文件名或元数据时不要声称看过或听过。
+- 新建工程、导入素材或定义可复用组件时读 [resources](references/resources.md)，在清单根级填写资源名称、用途、分类和真实引用，保留用户的文件夹及现有元数据。
 - **新工程默认按对象分组（object）**，主体、专属效果、音效、BGM 和对应旁白放在同一父组，音轨绑定所属对象。涉及分组或音频时读 [grouping](references/grouping.md)。明确要求按类别、自动或混合分组时遵循指定范围，旧工程保留已有树。分组独立于分层等级。
 - 要求可替换、独立调参、成组联动或不影响其他对象时读 [editability](references/editability.md)。将真实要求写成 `vidbricks-checks.json` 验收动作，区分模拟结果与实际画面效果。
 

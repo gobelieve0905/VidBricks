@@ -69,9 +69,9 @@ try {
       assert.equal(report.imported.length,4);
       assert.deepEqual(JSON.parse(fs.readFileSync(packageFile)),before);
       await seek(frame);
-      await page.click('#insertRect');await count(report.before+1);
+      await page.click('[data-filter=shapes]');await page.click('#insertRect');await count(report.before+1);
       report.shape=await sample();
-      await page.click('#insertText');await count(report.before+2);
+      await page.click('[data-filter=texts]');await page.click('#insertText');await count(report.before+2);
       report.text=await sample();
       assert.equal(report.text.from,frame);
       const text=await page.evaluateHandle(()=>document.querySelector('#panel').shadowRoot.querySelector('textarea[data-field=text]'));
@@ -81,6 +81,7 @@ try {
       await page.click('#undo');await ready();
       assert.equal(await page.$eval('[data-layer="'+report.text.id+'"]',n=>n.textContent),'新文字');
       await page.click('#redo');await ready();
+      await page.click('[data-filter=assets]');
       const a=await drop('Media/night.svg','surface',.21,.72);
       const b=await drop('Media/night.svg','surface',.70,.34);
       assert.notEqual(a.id,b.id);

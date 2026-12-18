@@ -104,17 +104,20 @@ async function verify({page,info}) {
       root.querySelector('header').offsetWidth,document.querySelector('#timeline').offsetHeight];
   });
   const [width,labels,height]=await dimensions();
-  assert.equal(width,labels);
+  assert(width>200&&labels>200);
   const divider=await center(page,'#libraryDivider');
   await drag(page,divider,40,0,true);
   assert.deepEqual(await dimensions(),[width,labels,height]);
   await drag(page,divider,40,0);
+  assert.deepEqual(await dimensions(),[width+40,labels,height]);
+  await drag(page,await center(page,'#labelDivider'),40,0);
   await (await tree(page,'.handle')).focus();
   await page.keyboard.press('ArrowUp');
   assert.deepEqual(await dimensions(),[width+40,labels+40,height+10]);
   await page.reload();await wait(page);
   assert.deepEqual(await dimensions(),[width+40,labels+40,height+10]);
   await page.click('#libraryDivider',{count:2});
+  await page.click('#labelDivider',{count:2});
   await (await tree(page,'.handle')).click({count:2});
   assert.deepEqual(await dimensions(),[width,labels,height]);
   await (await panel(page,'.marker')).click();await ready(page);
@@ -151,7 +154,7 @@ async function verify({page,info}) {
   await page.mouse.click(...await page.$eval('#viewport',n=>{
     const box=n.getBoundingClientRect();return [box.left+10,box.top+10];
   }));
-  await page.click('[data-filter=all]');
+  await page.click('[data-filter=components]');
   await page.keyboard.press('/');
   assert(await page.$eval('#find',n=>n===document.activeElement));
   await page.keyboard.sendCharacter('Tile');
@@ -177,13 +180,16 @@ async function verify({page,info}) {
   await page.click('#help');
   assert.equal(await page.$eval('#shortcuts',el=>el.open),true);
   await page.keyboard.press('Escape');
-  await page.click('#assets button:nth-child(2)');
+  await page.click('[data-filter=assets]');
+  await page.click('#assets button:nth-child(2)',{count:2});
   await page.click('#apply');await ready(page);
   assert.deepEqual(await selection(page),['scene:artwork']);
   assert.equal(await page.$eval('#art img',el=>el.getAttribute('src')),'/assets/artwork/night.svg');
   await page.click('#undo');await ready(page);
+  await page.click('[data-filter=components]');
   await page.type('#find','Tile');
   await page.click('#components button');
+  await page.click('#libraryInfo .usedBy .resourceTools button');
   assert.deepEqual((await selection(page)).sort(),[A,B]);
   await page.click('#fold');
   assert.equal(await page.$eval('#library',el=>el.offsetWidth),0);

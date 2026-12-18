@@ -123,5 +123,6 @@ test('reviewed Canvas project preserves edits and renders from a separate copy',
     assert.equal(after.files['vidbricks-refine.json'],before.files[legacyRefine]??before.files['vidbricks-refine.json']);
     const {still}=await import('../runtime/host.mjs');
     const snapshot=await prepare({directory:copy,mode:'export'});
+    assert.deepEqual(snapshot.job.manifest.resources.components.LetterBubble.assets,['level1/bubble.png']);
     assert.ok((await still(snapshot,380)).length>1000);
   });

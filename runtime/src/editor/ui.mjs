@@ -24,10 +24,13 @@ export function createUI(job,scene,language) {
   const ruler=ui('时间轴','Timeline');
   const media=ui('素材库','Library');
   const categories=[
-    {id:'all',glyph:'folder',name:ui('项目','Project'),title:ui('项目资源','Project library')},
-    {id:'assets',glyph:'image',name:ui('素材','Media'),title:ui('项目素材','Project media'),section:'images'},
-    {id:'components',glyph:'component',name:ui('组件','Parts'),title:ui('组件实例','Components'),section:'parts'},
-    {id:'texts',glyph:'text',name:ui('文字','Text'),title:ui('文字图层','Text layers'),section:'typeLayers'}
+    {id:'assets',glyph:'image',name:ui('素材','Media'),title:ui('项目素材','Project media')},
+    {id:'components',glyph:'component',name:ui('组件','Parts'),title:ui('组件库','Components')},
+    {id:'texts',glyph:'text',name:ui('文字','Text'),title:ui('文字图层','Text layers')},
+    {id:'shapes',glyph:'shape',name:ui('图形','Shapes'),title:ui('基础图形','Shapes')},
+    {id:'effects',glyph:'spark',name:ui('特效','Effects'),title:ui('入场与退场','Enter and exit')},
+    {id:'audio',glyph:'music',name:ui('音频','Audio'),title:ui('项目音频','Audio')},
+    {id:'favorites',glyph:'star',name:ui('收藏','Saved'),title:ui('项目收藏','Favorites')}
   ];
   const commands=ui('搜索命令','Search commands');
   const keys=[
@@ -87,18 +90,38 @@ export function createUI(job,scene,language) {
           ${categories.map(({id,glyph,name,title})=>
             `<button data-filter="${id}" aria-controls="library" title="${title}" data-command="${title}">${icon(glyph,20)}${name}</button>`).join('')}
         </div>
-        ${tool('unfold','right',ui('展开素材库','Show library'))}
+        ${tool('unfold','right',ui('展开资源库','Show library'))}
+        ${tool('customRail','more',ui('自定义导航与布局','Customize navigation and layout'))}
       </nav>
-      <aside id="library">
-        <header><strong id="libraryTitle"></strong>${tool('displayMode','list',ui('列表视图','List view'))}${tool('fold','left',ui('收起素材库','Hide library'))}</header>
-        <label id="search">${icon('search')}<input type="search" id="find" placeholder="${ui('搜索项目资源','Search library')}" aria-label="${ui('搜索素材、组件和文字','Search media, components and text')}"><kbd>/</kbd></label>
+      <aside id="library" class="resourcePanel">
+        <header><strong id="libraryTitle"></strong><div id="importSlot"></div>
+          ${tool('detachParts','out',ui('单独打开组件库','Open components separately'))}
+          <label class="dock">${icon('dock') }<select id="libraryDock"></select></label>
+          ${tool('fold','left',ui('收起资源库','Hide library'))}</header>
+        <label id="search">${icon('search')}<input type="search" id="find" placeholder="${ui('搜索名称、路径、标签','Search names, paths or tags')}" aria-label="${ui('搜索资源','Search resources')}"><kbd>/</kbd></label>
+        <div id="mediaTypes"></div>
+        <div id="libraryOrder"></div>
         <div id="insertTools"></div><div id="importStatus" role="status" hidden></div>
         <div id="resources">
-          ${categories.filter(item=>item.section).map(({id,section,title})=>
-            `<section id="${section}"><h3>${title}<small></small></h3><div id="${id}"></div></section>`).join('')}
+          <section id="images"><div id="assets"></div></section>
+          <section id="parts"><div id="components"></div></section>
+          <section id="typeLayers"><div id="texts"></div></section>
+          <div id="effectPresets"></div>
           <p id="missing" hidden>${ui('没有匹配的资源','No matches')}</p>
         </div>
+        <div id="libraryInfo" class="resourceInfo" hidden></div>
+        <div id="libraryFoot"><small></small>${tool('displayMode','list',ui('列表视图','List view'))}</div>
         <div id="libraryDivider" class="divider"></div>
+      </aside>
+      <aside id="componentPanel" class="resourcePanel" hidden>
+        <header><strong>${ui('组件库','Components')}</strong>
+          ${tool('joinParts','back',ui('合并到资源库','Attach to library'))}
+          <label class="dock">${icon('dock')}<select id="partsDock"></select></label>
+          ${tool('closeParts','close',ui('收起组件库','Hide components'))}</header>
+        <input type="search" id="partFind" aria-label="${ui('搜索组件','Search components')}" placeholder="${ui('搜索组件或实例','Search components or instances')}">
+        <div id="partScroll"><p id="partsEmpty" hidden>${ui('没有匹配的组件','No matching components')}</p></div>
+        <div id="partsInfo" class="resourceInfo" hidden></div>
+        <div id="partsDivider" class="divider"></div>
       </aside>
       <section id="studio">
         <div id="viewport"><div id="bounds"><div id="surface"><div id="art"></div><div id="hits"></div></div><div id="guides" hidden></div></div></div>
@@ -124,12 +147,14 @@ export function createUI(job,scene,language) {
     </div>
     <section id="timeline" aria-label="${ruler}"></section>
     <div id="notice" role="alert" hidden></div>`;
-  const resizeLibrary=splitter(get('libraryDivider'),{
-    key:'libraryWidth',label:ui('调整素材库宽度','Resize library'),vertical:true,
-    bounds:()=>[254,innerWidth*.2,Math.max(254,Math.min(440,workspace.clientWidth-496))],
+  const labelDivider=document.createElement('div');
+  labelDivider.id='labelDivider';labelDivider.className='divider';get('timeline').append(labelDivider);
+  const resizeLabels=splitter(labelDivider,{
+    key:'timelineLabels',label:ui('调整图层列宽度','Resize layer column'),vertical:true,
+    bounds:()=>[210,Math.max(288,innerWidth*.2),Math.max(210,Math.min(500,workspace.clientWidth-398))],
     apply:size=>workspace.style.setProperty('--rail',size+'px')
   });
-  new ResizeObserver(resizeLibrary).observe(workspace);
+  new ResizeObserver(resizeLabels).observe(workspace);
   for(const item of job.manifest.compositions)get('scenes').add(new Option(item.id,item.id));
   get('scenes').value=scene.id;
   get('locale').value=language;

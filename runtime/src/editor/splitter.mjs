@@ -1,7 +1,7 @@
 import {ui} from '../../../src/language.mjs';
 
 // Panel sizes are preferences. Only clamp the rendered size when space is tight.
-export function splitter(handle,{key,label,vertical=false,bounds,apply}){
+export function splitter(handle,{key,label,vertical=false,bounds,apply,direction=()=>1}){
   const storage='vidbricks:editor:'+key;
   let preferred,drag,size;
   try{
@@ -29,7 +29,7 @@ export function splitter(handle,{key,label,vertical=false,bounds,apply}){
       else localStorage.setItem(storage,String(preferred));
     }catch{}
   }
-  const position=e=>vertical?e.clientX:-e.clientY;
+  const position=e=>vertical?direction()*e.clientX:-e.clientY;
   function cancel(){
     if(!drag)return;
     const {id}=drag;
@@ -56,7 +56,7 @@ export function splitter(handle,{key,label,vertical=false,bounds,apply}){
     const delta=vertical?{ArrowLeft:-1,ArrowRight:1}:{ArrowUp:1,ArrowDown:-1};
     if(!delta[e.key]||drag)return;
     e.preventDefault();
-    layout(size+delta[e.key]*10);
+    layout(size+direction()*delta[e.key]*10);
     save(size);
   };
   window.addEventListener('keydown',e=>{
@@ -66,5 +66,5 @@ export function splitter(handle,{key,label,vertical=false,bounds,apply}){
   },true);
   window.addEventListener('blur',cancel);
   layout();
-  return ()=>{if(!drag)layout();};
+  return Object.assign(()=>{if(!drag)layout();},{reset:()=>save()});
 }

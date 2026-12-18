@@ -148,7 +148,7 @@ export function mountAssistant(ctx) {
     const inputScope=references=>{
       const newTarget=references.some(r=>r.type!=='asset');
       const base=!newTarget&&fresh()&&latest().scope||baseScope();
-      return referenceScope(base,references);
+      return referenceScope(base,references,ctx);
     };
     function describe(){
       shot=scope.value==='shot'?shotKey():undefined;
@@ -331,7 +331,7 @@ export function mountAssistant(ctx) {
       ideas.box.hidden=!!current?.turn||locks.hidden;
       if(!controls.hidden)prompt.placeholder=conversation().length?
         ui('继续描述，例如“再快一点，保留上一版的颜色”','Continue, e.g. “A little faster, keep the color.”'):
-        ui('输入修改要求，键入 @ 引用图层、素材或镜头','Describe an edit. Type @ to reference a layer, asset or shot.');
+        ui('输入修改要求，键入 @ 引用图层、素材、组件或镜头','Describe an edit. Type @ to reference a layer, asset, component or shot.');
       try{
         togglePreview(live);
         if(live){

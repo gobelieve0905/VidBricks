@@ -1,3 +1,4 @@
+import {validateResources} from '../src/resources.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -73,19 +74,17 @@ export async function inCopy(directory,doc,run) {
         fs.writeFileSync(file,text,{flag:'wx'});
       }
     }
-    const copied=new Set();
+    const paths=validateResources(manifest.resources);
     for (const scene of manifest.compositions) for (const row of scene.objects) {
-      const paths=(row.content?.asset?.options??[]).map(o=>o.path);
-      if(row.font)paths.push(row.font);
-      for (const rel of paths) {
-        const name=(manifest.publicDir??'public')+'/'+rel;
-        if(copied.has(name))continue;
-        const src=assetFile(directory,name);
-        const dst=path.join(folder,name);
-        fs.mkdirSync(path.dirname(dst),{recursive:true});
-        fs.copyFileSync(src,dst,fs.constants.COPYFILE_EXCL|fs.constants.COPYFILE_FICLONE);
-        copied.add(name);
-      }
+      for(const o of row.content?.asset?.options??[])paths.add(o.path);
+      if(row.font)paths.add(row.font);
+    }
+    for (const rel of paths) {
+      const name=(manifest.publicDir??'public')+'/'+rel;
+      const src=assetFile(directory,name);
+      const dst=path.join(folder,name);
+      fs.mkdirSync(path.dirname(dst),{recursive:true});
+      fs.copyFileSync(src,dst,fs.constants.COPYFILE_EXCL|fs.constants.COPYFILE_FICLONE);
     }
     return await run(folder);
   } finally {fs.rmSync(folder,{recursive:true,force:true});}

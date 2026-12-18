@@ -80,7 +80,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) 
   return {call, close, exit};
 }
 
-export async function requestPiText({executable, cwd, model, prompt, signal, generation = false, onProgress = () => {}}) {
+export async function requestPiText({executable, cwd, model, prompt, signal, images, generation = false, onProgress = () => {}}) {
   signal.throwIfAborted();
   const args = generation ? ['--session-dir', '.video-agent-sessions', '--no-builtin-tools', '--tools', 'video_list,video_assets,video_read,video_write,video_check,video_guide', '--extension', generationTools] : ['--no-session', '--no-tools'];
   if (model) args.push('--model', model);
@@ -97,7 +97,8 @@ export async function requestPiText({executable, cwd, model, prompt, signal, gen
   try {
     const state = await requireModel(pi);
     if (!state.model) throw Error('Pi 未配置模型。请先运行 vidbricks setup。');
-    const started = await pi.call('prompt', {message: prompt});
+    if(images?.length&&state.model.input&&!state.model.input.includes('image'))throw Error('模型不支持图像，请切换模型或取消附带预览图');
+    const started = await pi.call('prompt', {message: prompt,...(images?.length?{images}:{})});
     if (started?.disposition !== 'started') throw Error('Pi 未启动生成请求');
     const result = await Promise.race([settled, pi.exit]);
     if (result.aborted) throw Error('生成已停止');
