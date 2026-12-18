@@ -217,7 +217,7 @@ internal sealed partial class Library : Form
             preparation.Bounds=Theme.Box(24,35,right-24,6);
         } else {
             status.Bounds=Theme.Box(48,10,right-48,38);
-            if(status.GetLineFromCharIndex(status.TextLength)==0) status.Top=Theme.Px(18);
+            if(status.GetLineFromCharIndex(status.TextLength)==0) status.Bounds=Theme.Box(48,18,right-48,22);
         }
         footer.Invalidate();
     }
