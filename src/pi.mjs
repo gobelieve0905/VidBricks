@@ -108,7 +108,17 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     }
     if (event.type === 'tool_execution_start') onProgress(event.toolName);
     if (studio && event.type==='tool_execution_end' && ['write','edit','video_write'].includes(event.toolName) && !event.isError)wrote=true;
-    if (event.type === 'message_end' && event.message?.role === 'assistant') reply = event.message;
+    if (event.type === 'message_end' && event.message?.role === 'assistant') {
+      reply=event.message;
+      // Only publish user-facing text blocks from tool turns, never reasoning blocks.
+      if(studio&&report&&reply.stopReason==='toolUse'){
+        for(const block of reply.content??[]){
+          if(block.type!=='text'||typeof block.text!=='string')continue;
+          const text=block.text.trim();
+          if(text&&!/^[{`[<]/.test(text))report({phase:'commentary',text:text.slice(0,600)});
+        }
+      }
+    }
     if (event.type === 'agent_settled') {finished=true;complete(event);}
   });
   const cancel = () => { void pi.close(); };

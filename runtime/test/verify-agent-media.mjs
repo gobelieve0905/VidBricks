@@ -37,6 +37,7 @@ for await(const line of createInterface({input:process.stdin})){
     throw Error('missing sampled motion');
   send({type:'message_update',assistantMessageEvent:{type:'thinking_delta',delta:'private fixture'}});
   if(process.env.VB_LONG_TEST&&!message.includes('width 必须为 1080')&&!message.includes('需要三个独立主体'))await new Promise(r=>setTimeout(r,110000));
+  send({type:'message_end',message:{role:'assistant',stopReason:'toolUse',content:[{type:'thinking',thinking:'private fixture'},{type:'text',text:'我会把字母和泡泡分层，方便单独修改。'}]}});
   const fix=message.includes('需要三个独立主体');
   const retry=message.includes('width 必须为 1080')||fix;
   const program={name:'Letter',width:retry?1080:640,
@@ -46,7 +47,7 @@ for await(const line of createInterface({input:process.stdin})){
       {id:'bubble-{i}',part:'Badge',repeat:fix?3:2,pivot:['w/2','500+260*i'],motion:{x:'180*sin(2*pi*t)',y:'-200*t'}}]};
   fs.writeFileSync('scene.json',JSON.stringify(program));
   send({type:'tool_execution_end',toolName:'video_write',isError:false});
-  send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:'Done'}]}});
+  send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:'已完成字母泡泡动画。'}]}});
   send({type:'agent_settled'});
 }
 `);
@@ -83,7 +84,12 @@ try{
     try{await page.waitForSelector('#aiAccept',{visible:true,timeout:process.env.VB_LONG_TEST?160000:30000});}
     catch(error){console.error(await page.$eval('#aiSheet',n=>n.innerText.slice(-600)));throw error;}
     await page.waitForFunction(()=>!document.querySelector('.chatRow .running'));
-    assert.match(await page.$eval('#aiSheet',n=>n.textContent),/Pi 思考|Pi 正在思考/);
+    await page.waitForSelector('.aiLog article .aiTrace + .aiAnswer');
+    assert.equal(await page.$eval('.aiLog .aiTrace',n=>n.open),false);
+    assert.match(await page.$eval('.aiLog .aiAnswer',n=>n.innerText),/已完成字母泡泡动画/);
+    await page.click('.aiLog .aiTrace summary');
+    assert.match(await page.$eval('.aiLog .aiTrace',n=>n.innerText),/我会把字母和泡泡分层/);
+    assert.equal(await page.$('footer .aiTrace'),null);
     assert(!await page.$eval('#aiSheet',n=>n.textContent.includes('private fixture')));
     const frameMax=()=>page.$eval('#currentFrame',n=>n.max);
     assert.equal(await frameMax(),'1769');
@@ -100,6 +106,13 @@ try{
     assert.equal(await frameMax(),'1769');
     await page.click('#undo');assert.equal(await frameMax(),'89');
     assert(!fs.existsSync(path.join(directory,'scene.json')));
+    await page.reload();
+    await page.waitForFunction(()=>window.vidbricks);
+    await page.click('#assistant');
+    await page.waitForSelector('.aiLog article .aiTrace + .aiAnswer');
+    assert.equal(await page.$eval('.aiLog .aiTrace',n=>n.open),false);
+    assert.match(await page.$eval('.aiLog .aiAnswer',n=>n.innerText),/已完成字母泡泡动画/);
+    assert.match(await page.$eval('.aiLog .aiTrace',n=>n.textContent),/已抽检/);
     console.log('PASS two referenced videos, 16 samples, corrected width and missing subject, portrait preview, 1770 frames, apply and undo');
   });
 }finally{await editor.close();fs.rmSync(out,{recursive:true,force:true});}

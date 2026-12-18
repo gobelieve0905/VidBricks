@@ -142,7 +142,7 @@ export async function creation(ctx,body) {
       if(!index){
         run.parts=[{}];
         saveJson(file,run);
-        remember(directory,{action:'generate',run:run.run,prompt:run.prompt,composition:id,result:[run.scene.shots[0].name]});
+        remember(directory,{action:'generate',answer:run.answer,run:run.run,prompt:run.prompt,composition:id,result:[run.scene.shots[0].name]});
       }
       return {progress:describe(run),drawings:run.drawings,image,next,compare:[original,image],affected:run.scene.objects.map(o=>o.id),
         changes:[{label:run.shots[0].name,after:layers+' 层 · '+animated+' 个动画层 · '+assets.length+' 个素材 · 抽检 '+frames.length+' 帧 · 模拟编辑 '+simulated+' 次'+(verified?' · 专项验收 '+verified.length+' 项':'')},

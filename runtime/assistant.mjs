@@ -38,7 +38,14 @@ export function remember(directory,turn) {
   const previous=turns.find(t=>belongs(t,turn.composition,turn.session??'legacy'));
   if(previous)for(const field of ['sessionTitle','pinned','archived'])if(previous[field]!=null)record[field]=previous[field];
   const index=turn.run?turns.findIndex(t=>t.run===turn.run):-1;
-  if(index>=0)turns.push({...turns.splice(index,1)[0],...record});
+  if(index>=0){
+    const prior=turns.splice(index,1)[0];
+    if(turn.action==='generate'&&prior.action==='plan'){
+      record.activity=[...(prior.activity??[]),{phase:'preview'}];
+      record.durationMs=(prior.durationMs??0)+(turn.durationMs??0);
+    }
+    turns.push({...prior,...record});
+  }
   else turns.push(record);
   saveJson(logFile(directory),turns.slice(-300));
 }
@@ -126,7 +133,17 @@ export async function assistant(ctx,body) {
   const task={updates,brief};
   const started=Date.now();
   const meta={session:session??'legacy',model:typeof model==='string'?model.slice(0,300):'',thinking};
+  const activity=[];
   const report=event=>{
+    if(tracked&&['brief','commentary','tool','inspect','compare','verified','retry','redirected','validate','render'].includes(event.phase)){
+      const {phase,tool,settings,references,samples,layers,animated,frames}=event;
+      const text=phase==='commentary'?event.text:phase==='retry'?event.reason:undefined;
+      const item={phase,tool,settings,references,samples,layers,animated,frames,
+        text:typeof text==='string'?text.replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,600):undefined};
+      if(item.text)event={...event,text:item.text};
+      if(JSON.stringify(activity.at(-1))!==JSON.stringify(item))activity.push(item);
+      while(activity.length>1&&(activity.length>60||Buffer.byteLength(JSON.stringify(activity))>12000))activity.splice(1,1);
+    }
     if(event.model){meta.model=event.model;meta.thinking=event.thinking;}
     if(event.phase==='retry')meta.retried=true;
     if(event.characters)meta.characters=event.characters;
@@ -140,8 +157,8 @@ export async function assistant(ctx,body) {
       report({phase:'interactive',task:task.token});
     }
   }:undefined;
-  const record=(directory,turn)=>remember(directory,action==='createShot'?{session:meta.session,...turn}:
-    {...meta,durationMs:Date.now()-started,...turn,...(updates.length?{prompt:brief(),updates}:{})});
+  const record=(directory,turn)=>remember(directory,action==='createShot'?{session:meta.session,durationMs:Date.now()-started,...turn}:
+    {...meta,activity,durationMs:Date.now()-started,...turn,...(updates.length?{prompt:brief(),updates}:{})});
   if(tracked){
     if(activeChats.has(file))throw Error('该会话正在生成，请在当前任务中发送消息');
     activeChats.set(file,task);

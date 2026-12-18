@@ -813,3 +813,14 @@ dialog.aiSettingsConflict{width:min(470px,94vw);padding:22px;font-size:14px}
 .aiSettingsConflict p{color:var(--muted);font-variant-numeric:tabular-nums;line-height:1.6}
 .aiSettingsConflict .buttonRow{justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
 .aiSettingsConflict button.primary{background:var(--accent,#ff914c);color:#241307}
+#aiSheet .aiTrace{width:100%;min-width:0;color:var(--muted);overflow-wrap:anywhere}
+#aiSheet .aiTrace summary{display:flex;align-items:center;gap:8px;list-style:none;padding:3px 0;color:var(--muted);font-size:12px}
+#aiSheet .aiTrace summary::-webkit-details-marker{display:none}
+#aiSheet .aiTrace summary::after{content:'';width:6px;height:6px;border-right:1px solid;border-bottom:1px solid;transform:rotate(-45deg)}
+#aiSheet .aiTrace[open] summary::after{transform:rotate(45deg) translateY(-2px)}
+#aiSheet .aiTrace>div{max-height:none;overflow:visible;line-height:1.65}
+#aiSheet .aiTrace p{margin:10px 0}
+#aiSheet .aiTrace .aiComment,#aiSheet .aiAnswer{font-size:13px;color:var(--ink);white-space:pre-wrap}
+#aiSheet .aiStep{display:flex;align-items:baseline;gap:8px}
+#aiSheet .aiStep::before{content:'›_';font:11px monospace;color:var(--muted)}
+#aiSheet .aiTrace>small{display:block;line-height:1.6;color:var(--muted);font-size:11px}

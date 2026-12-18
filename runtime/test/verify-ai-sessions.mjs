@@ -79,7 +79,7 @@ try{
       await fill('[data-field=seconds]',60);
       assert.equal(await value('[data-field=count]'),'12');
       await send('制作一条夏日主题竖屏广告');
-      await page.waitForFunction(()=>document.querySelector('.aiActivity').innerText.includes('10 字符'));
+      await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace').innerText.includes('正在接收方案'));
       await shot('activity');
       const liveID=await value('#aiSession');
       await page.click('#aiNewChat');
@@ -89,8 +89,8 @@ try{
       assert.equal(await value('#aiSession'),liveID);
       assert.notEqual(await value('#aiPrompt'),'仅保留在新会话');
       assert(await page.$eval('.aiActivity',n=>!n.hidden));
-      await page.click('.aiActivity summary');
-      assert(await page.$eval('.aiActivity .aiTrace>div',n=>n.childElementCount>1));
+      assert(await page.$eval('.aiPending + .aiTrace',n=>n.open));
+      assert(await page.$eval('.aiPending + .aiTrace>div',n=>n.childElementCount>1));
       await fill('.aiActivity input','改成浅蓝色');
       await page.click('#aiSend');
       await page.waitForFunction(()=>document.querySelector('.aiSent').textContent.includes('已发送'));
@@ -141,7 +141,7 @@ try{
       assert(!requests.at(-1).conversation.some(r=>r.prompt==='另一个项目'));
       await page.select('[data-field=flow]','direct');
       await page.click('#continueCreation');
-      await page.waitForFunction(()=>document.querySelector('.aiActivity').innerText.includes('正在渲染预览'));
+      await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace').innerText.includes('正在渲染预览'));
       await fill('.aiActivity input','夏日特惠');await page.click('#aiSend');
       await page.waitForSelector('#aiAccept',{visible:true,timeout:40000});
       await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('夏日特惠'));
@@ -172,7 +172,7 @@ try{
       await page.click('#aiNewChat');
       await fill('[data-field=width]',1080);await fill('[data-field=height]',1920);
       await send('制作一条夏日主题竖屏广告');
-      await page.waitForFunction(()=>document.querySelector('.aiActivity').innerText.includes('10 字符'));
+      await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace').innerText.includes('正在接收方案'));
       await fill('.aiActivity input','改成浅蓝色');await page.click('#aiSend');
       await page.waitForFunction(()=>document.querySelector('.aiSent').textContent.includes('已发送'));
       await fill('.aiActivity input','保留标题');await shot('direct');
@@ -189,7 +189,7 @@ try{
       await page.click('#aiNewChat');
       await fill('[data-field=width]',1080);await fill('[data-field=height]',1920);
       await send('制作一条夏日主题竖屏广告');
-      await page.waitForFunction(()=>document.querySelector('.aiActivity').innerText.includes('10 字符'));
+      await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace').innerText.includes('正在接收方案'));
       await page.waitForSelector('.chatRow .running');
       await fill('.aiActivity input','改成时长59s');await page.click('#aiSend');
       await page.waitForSelector('.aiSettingsConflict');

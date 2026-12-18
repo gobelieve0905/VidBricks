@@ -72,7 +72,7 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,busy,format})
       const rows=el('div');
       for(const t of data.messages){
         const item=el('article');
-        item.append(el('p','chatQuestion',t.prompt),el('div','',format(t)),el('small','',[t.model,new Date(t.at).toLocaleString()].filter(Boolean).join(' · ')));
+        item.append(el('p','chatQuestion',t.prompt),format(t),el('small','',[t.model,new Date(t.at).toLocaleString()].filter(Boolean).join(' · ')));
         rows.append(item);
       }
       if(!rows.childElementCount)rows.textContent=ui('会话已删除或工程已关闭','Chat deleted or project closed');

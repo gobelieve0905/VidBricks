@@ -627,7 +627,7 @@ export function mountAssistant(ctx) {
     attach();
     main.after(options);
     left.prepend(snapshotField,thread,ideas.box);
-    left.append(chat.history,chat.current);
+    left.append(chat.history,chat.current,chat.trace);
     footer.prepend(card,composer);
     briefField.firstChild.remove();
     prompt.onkeydown=e=>{

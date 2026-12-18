@@ -10,6 +10,66 @@ const title=t=>t.status==='failed'?ui('失败','Failed'):t.status==='paused'?ui(
 const summary=t=>Array.isArray(t.result)?t.result.join(' · '):String(t.result??'');
 const group=t=>t.session??'legacy';
 
+function elapsed(ms){
+  const n=Math.floor(ms/1000),m=Math.floor(n/60);
+  return (m?m+ui(' 分钟 ',' min '):'')+n%60+ui(' 秒',' s');
+}
+function eventLabel(e){
+    if(e.phase==='commentary')return e.text;
+    if(e.phase==='brief'){
+      const {width,height,seconds,fps}=e.settings;
+      return ui(`我会按 ${width} × ${height}、${seconds} 秒、${fps} fps 制作这条视频。`,`I’ll use ${width} × ${height} at ${fps} fps for ${seconds} seconds.`)+
+        (e.references?ui(`已收到 ${e.references} 份参考素材，共 ${e.samples} 个视频采样帧，接下来会对照画面布局和动作节奏。`,` I’ll compare layout and timing across ${e.references} references and ${e.samples} sampled frames.`):'');
+    }
+    if(e.phase==='verified')return ui(`已抽检 ${e.frames} 帧。当前方案包含 ${e.layers} 个图层，其中 ${e.animated} 个有动画。`,`Checked ${e.frames} frames across ${e.layers} layers, including ${e.animated} animated layers.`);
+    if(e.phase==='preview')return ui('已生成预览','Preview ready');
+    if(e.phase==='retry'&&e.text)return ui('检查时发现以下问题，正在修正。','Correcting a problem found during review.')+' '+e.text;
+    const text={
+      reconnecting:ui('连接中断，正在重新获取进度','Reconnecting to task'),
+      reasoning:ui('Pi 正在思考','Pi is reasoning'),
+      preparing:ui('正在连接模型','Connecting'),request:ui('模型已就绪，等待输出','Model ready, awaiting output'),
+      redirecting:ui('正在切换到新要求','Switching direction'),redirected:ui('正在按新要求生成','Applying your update'),
+      tool:({read:ui('正在阅读工程源码','Reading source'),write:ui('正在编写组件和场景','Writing components and scenes'),
+        edit:ui('正在修改源码','Editing source'),ls:ui('正在查看工程目录','Listing files'),find:ui('正在定位文件','Finding files'),grep:ui('正在搜索源码','Searching source'),
+        video_assets:ui('正在分析素材','Inspecting media'),video_guide:ui('正在查阅制作规范','Reading production guide'),
+        video_read:ui('正在读取工程','Reading project'),video_list:ui('正在查看工程文件','Listing files'),
+        video_write:ui('正在编排图层与动作','Building layers and motion'),video_check:ui('正在检查画面与可编辑性','Checking frames and editability')})[e.tool],
+      compare:ui('正在对照参考画面验收','Comparing with reference images'),
+      inspect:ui('正在抽帧验收并模拟编辑','Inspecting rendered frames and testing edits'),
+      receiving:ui('正在接收方案','Receiving proposal'),validate:ui('正在校验方案','Validating'),
+      retry:ui('校验未通过，正在自动修正','Validation failed, retrying'),invalid:e.reason,
+      shot:ui('正在合成镜头 ','Building shot ')+e.index+' / '+e.total,render:ui('正在渲染预览','Rendering preview')
+    };
+    return text[e.phase]||(e.phase==='tool'?ui('Pi 正在调用工具','Pi is using a tool'):e.phase);
+}
+function appendEvent(container,e){
+  if(['reasoning','receiving','request','preparing'].includes(e.phase))return;
+  const label=eventLabel(e);
+  if(!label||container.lastElementChild?.textContent===label)return;
+  const prose=['commentary','brief','verified','retry'].includes(e.phase);
+  container.append(el('p',prose?'aiComment':'aiStep',label));
+  if(container.childElementCount>60)container.firstChild.remove();
+}
+function response(t){
+  const content=document.createDocumentFragment();
+  if(t.activity?.length){
+    const trace=el('details','aiTrace'),events=el('div');
+    for(const item of t.activity)appendEvent(events,item);
+    trace.append(el('summary','',ui('用时 ','Worked for ')+elapsed(t.durationMs??0)),events);
+    content.append(trace);
+  }
+  const result=summary(t);
+  let answer=t.answer||[title(t),result].filter(Boolean).join(' · ');
+  if(!t.status&&t.action==='generate'&&t.settings){
+    const {width,height,seconds,fps}=t.settings;
+    const spec=width+' × '+height+' · '+seconds+' s · '+fps+' fps';
+    answer=(t.answer||ui('已生成视频预览。','Video preview ready.'))+'\n\n'+spec+'\n'+ui('可对比修改前后的画面，确认后再应用到工程。','Compare the preview with the original before applying it.');
+  }else if(!t.status&&t.action==='consult')answer=result;
+  else if(!t.status&&t.action==='plan')answer=ui('已生成分镜方案。','Storyboard ready.')+'\n'+result;
+  content.append(el('div',t.status==='failed'?'failed':'aiAnswer',answer));
+  return content;
+}
+
 export function aiConversation({api,id,store,switchChat,drafts,model,prompt,footer,lifetime,warn,change,reuse,confirmUpdate}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
@@ -108,10 +168,9 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
       const use=button(t.prompt,()=>{if(!active)reuse(t.prompt);});
       use.title=ui('点击复用要求','Reuse brief');
       const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
-        t.reasoning&&ui('Pi 思考 '+t.reasoning+' 字符','Pi reasoning '+t.reasoning+' characters'),
-        t.characters&&t.characters+ui(' 字符',' characters'),t.durationMs!=null&&(t.durationMs/1000).toFixed(1)+'s'];
+        !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
       row.append(el('small','',details.filter(Boolean).join(' · ')),use,
-        el('div',t.status==='failed'?'failed':'',[title(t),summary(t)].filter(Boolean).join(' · ')));
+        response(t));
       rows.append(row);
     }
     if(!active&&messages.length>1&&rows.closest('.dialogBody')?.scrollTop===0)
@@ -123,7 +182,7 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
     switchChat(key);
   }
   const sidebar=chatSidebar({shell:footer.parentElement,lifetime,id,store,drafts,choose,busy:()=>saving,
-    format:t=>t.running?ui('生成中…','Generating…'):[title(t),summary(t)].filter(Boolean).join(' · ')});
+    format:t=>t.running?ui('生成中…','Generating…'):response(t)});
   bar.prepend(sidebar.toggle);
   sidebar.place(fresh);
   async function reload(){
@@ -155,7 +214,7 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
   const loaded=reload().then(()=>{store.baseline??=context();});
   const live=el('div','aiActivity'),status=el('summary'),meta=el('small'),note=el('input');
   const trace=el('details','aiTrace'),events=el('div');
-  trace.append(status,events);
+  trace.append(status,events,meta);trace.hidden=true;
   live.hidden=true;status.setAttribute('role','status');
   note.placeholder=ui('补充本轮要求…','Add instructions…');
   note.maxLength=2000;
@@ -174,7 +233,7 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
   note.setAttribute('aria-label',ui('发送补充消息','Send an update'));
   note.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();edit.click();}};
   const line=el('div','aiSessionBar');line.append(note,edit);
-  live.append(trace,meta,sent,line);footer.prepend(live);
+  live.append(sent,line);footer.prepend(live);
   let task,sending,queued=[];
   function flush(){
     if(!task||!queued.length||sending||!active)return;
@@ -216,44 +275,29 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
     }
     return result;
   }
-  let timer,start,actual,phase,attempt,phaseStart;
-  const tick=()=>{meta.textContent=[actual,attempt,Math.floor((Date.now()-start)/1000)+'s'].filter(Boolean).join(' · ');};
+  let timer,start,actual,phase,attempt;
+  const tick=()=>{
+    status.textContent=ui('进行中','Working')+' · '+elapsed(Date.now()-start);
+    meta.textContent=[actual,attempt,events.lastElementChild?.textContent===phase?'':phase].filter(Boolean).join(' · ');
+  };
   function report(e){
     if(lifetime.aborted)return;
     if(e.phase==='interactive'){task=e.task;flush();return;}
     if(['validate','shot','render','redirecting','retry'].includes(e.phase))task=null;
     if(e.model)actual=e.model+' · '+strength(e.thinking);
     if(e.attempt>1)attempt=ui('第 '+e.attempt+' 次尝试','Attempt '+e.attempt);
-    const text={
-      reconnecting:ui('连接中断，正在重新获取进度','Reconnecting to task'),
-      reasoning:ui('Pi 正在思考','Pi is reasoning'),
-      preparing:ui('正在连接模型','Connecting'),request:ui('模型已就绪，等待输出','Model ready, awaiting output'),
-      redirecting:ui('正在切换到新要求','Switching direction'),redirected:ui('正在按新要求生成','Applying your update'),
-      tool:({read:ui('正在阅读工程源码','Reading source'),write:ui('正在编写组件和场景','Writing components and scenes'),
-        edit:ui('正在修改源码','Editing source'),ls:ui('正在查看工程目录','Listing files'),find:ui('正在定位文件','Finding files'),grep:ui('正在搜索源码','Searching source'),
-        video_assets:ui('正在分析素材','Inspecting media'),video_guide:ui('正在查阅制作规范','Reading production guide'),
-        video_read:ui('正在读取工程','Reading project'),video_list:ui('正在查看工程文件','Listing files'),
-        video_write:ui('正在编排图层与动作','Building layers and motion'),video_check:ui('正在检查画面与可编辑性','Checking frames and editability')})[e.tool],
-      compare:ui('正在对照参考画面验收','Comparing with reference images'),
-      inspect:ui('正在抽帧验收并模拟编辑','Inspecting rendered frames and testing edits'),
-      receiving:ui('正在接收方案','Receiving proposal'),validate:ui('正在校验方案','Validating'),
-      retry:ui('校验未通过，正在自动修正','Validation failed, retrying'),invalid:e.reason,
-      shot:ui('正在合成镜头 ','Building shot ')+e.index+' / '+e.total,render:ui('正在渲染预览','Rendering preview')
-    };
-    const label=text[e.phase]||(e.phase==='tool'?ui('Pi 正在调用工具','Pi is using a tool'):e.phase);
+    const label=eventLabel(e);
     if(label!==phase){
-      phaseStart=Math.floor((Date.now()-start)/1000);
-      events.append(el('div','',phaseStart+'s · '+label));
-      if(events.childElementCount>60)events.firstChild.remove();
-      events.scrollTop=events.scrollHeight;
+      const body=current.closest('.dialogBody');
+      const follow=body&&body.scrollHeight-body.clientHeight-body.scrollTop<90;
+      appendEvent(events,e);
+      if(follow&&trace.open)events.lastElementChild?.scrollIntoView({block:'nearest'});
     }
     phase=label;
-    if(e.reasoning)events.lastElementChild.textContent=phaseStart+'s · '+label+' · '+e.reasoning+ui(' 字符',' characters');
-    status.textContent=phase+(e.reasoning?' · '+e.reasoning+ui(' 字符',' characters'):'')+(e.characters?' · '+e.characters+ui(' 字符',' characters'):'');
     tick();
   }
   function begin(text){
-    events.replaceChildren();phase='';
+    events.replaceChildren();phase='';trace.hidden=false;trace.open=true;
     const run=footer.querySelector('#aiRequest');
     line.append(run);run.textContent='■';run.title=run.ariaLabel=ui('停止','Stop');
     current.textContent=prompt.value.trim()||text;current.hidden=false;
@@ -268,20 +312,21 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
       footer.querySelector('.chatSelectors').append(run);run.textContent='↑';run.title=run.ariaLabel=ui('发送','Send');
     }
     current.hidden=true;
-    const finished=trace.cloneNode(true);finished.open=false;
-    finished.firstChild.textContent=ui('执行记录 · ','Activity · ')+meta.textContent;
-    current.parentNode?.querySelector('.aiTrace')?.remove();
-    if(events.childElementCount>1)current.after(finished);
+    trace.open=false;trace.hidden=true;
     store.unsent=[...queued,note.value].filter(Boolean).join('\n');task=null;
     clearInterval(timer);active=false;fresh.disabled=false;box.inert=false;level.inert=false;live.hidden=true;
     if(!lifetime.aborted){
       const key=store.id;
       sidebar.update(key);
-      void reload().then(()=>{if(generated&&key===store.id)store.baseline=context();});
+      void reload().then(()=>{
+        if(lifetime.aborted||active||key!==store.id)return;
+        if(generated)store.baseline=context();
+        rows.lastElementChild?.querySelector('.aiAnswer,.failed')?.scrollIntoView({block:'nearest'});
+      });
     }
   }
   lifetime.addEventListener('abort',()=>clearInterval(timer));
-  return {box,history,current,level,report,loaded,begin,end,follow,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
+  return {box,history,current,trace,level,report,loaded,begin,end,follow,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
     recorded:()=>!!list().length,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
     session:()=>store.id,params:()=>({session:store.id,attachment:store.attachment,thinking:thinking.value||undefined}),
