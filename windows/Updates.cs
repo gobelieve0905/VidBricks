@@ -89,7 +89,7 @@ internal sealed partial class Library
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("VidBricks");
                 const string api="https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest";
                 string data;
-                timeout.CancelAfter(12000);
+                timeout.CancelAfter(TimeSpan.FromSeconds(60));
                 using(var response=await http.GetAsync(api,timeout.Token))
                     data=await response.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
                 var release=Workspace.Json.Deserialize<Release>(data);

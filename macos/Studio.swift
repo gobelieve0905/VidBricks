@@ -166,7 +166,8 @@ private final class UpdateManager: ObservableObject {
             defer { transfer = nil; percent = nil; checking = false }
             do {
                 let url = URL(string:"https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest")!
-                var request = URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:12)
+                // System proxy discovery can take over 20 seconds before GitHub responds.
+                var request = URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:60)
                 request.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
                 let (data, response) = try await URLSession.shared.data(for:request)
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
