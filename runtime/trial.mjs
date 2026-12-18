@@ -1,6 +1,7 @@
 import {generated} from './src/generated.mjs';
 import {approvedRegistry,stagedArt} from './generated-art.mjs';
 export {approvedRegistry};
+export {protectEdits} from './object-tracks.mjs';
 import {validateResources} from '../src/resources.mjs';
 import fs from 'node:fs';
 import os from 'node:os';

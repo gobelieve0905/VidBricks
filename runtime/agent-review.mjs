@@ -1,3 +1,5 @@
+import {creationIssue} from './creation-context.mjs';
+import {reviewChoices} from './creation-intent.mjs';
 import {readDrawings,attachDrawings} from './generated-art.mjs';
 import {checkDrawings} from '../src/check-drawings.mjs';
 import path from 'node:path';
@@ -10,7 +12,7 @@ import {replaceScene} from './src/story.mjs';
 import {prepare} from './host.mjs';
 import {inCopy,readLocal} from './trial.mjs';
 import {compileScene} from './agent-scene.mjs';
-import {checkDrawingBindings,mediaAudit,traceDrawingMedia} from './agent-bindings.mjs';
+import {verifySubjects,checkDrawingBindings,mediaAudit,traceDrawingMedia} from './agent-bindings.mjs';
 
 function samples(scene){
   const last=scene.timing.duration-1;
@@ -21,6 +23,10 @@ function samples(scene){
     frames.add(keys?.[0].f??from);
     frames.add(keys?.[Math.floor(keys.length/2)].f??Math.min(to-1,from+5));
     frames.add(keys?.at(-1).f??to-1);
+  }
+  for(const event of scene.timing.events){
+    const key=event.base;
+    for(const f of [key,key-1,key+1])if(f>=0&&f<=last&&frames.size<12)frames.add(f);
   }
   return [...frames].sort((a,b)=>a-b);
 }
@@ -71,7 +77,8 @@ async function inspect(snapshot,scene,signal,custom){
 // The Pi extension and the host run the same checks. Always verify the final bytes again.
 export async function review(folder,config,program,signal){
   const doc={manifest:readLocal(path.join(folder,'vidbricks-project.json')),values:readLocal(path.join(folder,'vidbricks-refine.json'))};
-  const {scene,needsMotion,animated,assets}=compileScene(program,config,doc.manifest.resources?.portable);
+  const {scene,subjects,needsMotion,animated,assets}=compileScene(program,config,doc.manifest.resources?.portable);
+  if(config.intent)reviewChoices(program,scene,config.intent,{portable:[],explicit:new Set()},assets);
   // The restricted agent can overwrite files, but cannot delete a previous
   // attempt's drawing tree. An explicit empty declaration retires that tree.
   const files=Array.isArray(program.components)&&!program.components.length?{}:readDrawings(folder);
@@ -89,7 +96,8 @@ export async function review(folder,config,program,signal){
     const snapshot=await prepare({directory:root,id:config.id});
     const {frames,changed,drawingDetails,image}=await inspect(snapshot,scene,signal,custom);
     if(needsMotion&&!changed)throw Error('抽检帧没有画面变化，请检查运动曲线与图层遮挡');
-    return {scene,image,files,report:{sources:Object.keys(files),layers:scene.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
+    if(subjects.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,scene,subjects,signal));
+    return {scene,image,files,report:{subjects:subjects.length,sources:Object.keys(files),layers:scene.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
   },[],sources);
 }
 export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));
@@ -97,7 +105,11 @@ export async function checkWorkspace(folder,signal){
   const config=readLocal(path.join(folder,'.studio.json'));
   const program=readLocal(path.join(folder,'scene.json'));
   if(!program)throw Error('请先写入 scene.json');
-  const {image,report,files}=await review(folder,config,program,signal);
+  if(config.referenceAnalysis&&program.references===undefined)program.references=config.referenceAnalysis;
+  const {image,report,files}=await review(folder,config,program,signal).catch(error=>{
+    signal?.throwIfAborted();
+    throw Error(JSON.stringify(creationIssue(error,config,program,folder)),{cause:error});
+  });
   saveJson(path.join(folder,'.inspected.json'),reviewId(config,program,files));
   return {content:[{type:'text',text:JSON.stringify(report)},{type:'image',mimeType:'image/png',data:image}],details:report};
 }

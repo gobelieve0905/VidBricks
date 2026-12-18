@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {assistantContext,analyzeAssets,extractEffect} from './assistant-context.mjs';
-import {requestPiText,inspectPi} from '../src/pi.mjs';
+import {modelUsage,requestPiText,inspectPi} from '../src/pi.mjs';
 import {saveJson} from '../src/files.mjs';
 import {approvedRegistry,activeChats,creationLocks,creationFile,clearCheckpoint,localFolder,readLocal,checkDocument,sampleDocument,restore,snapshots,backUp} from './trial.mjs';
 import {scopeFor,describeScope,proposal} from './src/guard.mjs';
@@ -134,8 +134,9 @@ export async function assistant(ctx,body) {
   const task={updates,brief};
   const started=Date.now();
   const meta={session:session??'legacy',model:typeof model==='string'?model.slice(0,300):'',thinking};
-  const activity=[];
+  const activity=[],meter=modelUsage();
   const report=event=>{
+    meter.observe(event);
     if(tracked&&['brief','commentary','tool','inspect','compare','verified','retry','redirected','validate','render'].includes(event.phase)){
       const {phase,tool,settings,references,samples,layers,animated,frames,assets}=event;
       const text=phase==='commentary'?event.text:phase==='retry'?event.reason:undefined;
@@ -159,17 +160,18 @@ export async function assistant(ctx,body) {
     }
   }:undefined;
   const record=(directory,turn)=>remember(directory,action==='createShot'?{session:meta.session,durationMs:Date.now()-started,...turn}:
-    {...meta,activity,durationMs:Date.now()-started,...turn,...(updates.length?{prompt:brief(),updates}:{})});
+    {...meta,activity,metrics:meter.snapshot(),durationMs:Date.now()-started,...turn,...(updates.length?{prompt:brief(),updates}:{})});
   if(tracked){
     if(activeChats.has(file))throw Error('该会话正在生成，请在当前任务中发送消息');
     activeChats.set(file,task);
   }
   try {
-    const result=await execute({...ctx,thinking,report,record,onSteer,updates,brief},body);
+    const result=await execute({...ctx,invoke:meter.wrap(ctx.invoke??requestPiText),thinking,report,record,onSteer,updates,brief},body);
     if(action==='plan'){
       const {run,settings,shots}=result.progress;
       record(ctx.directory,{action,prompt,composition:id,run,settings,sourceRun:body.sourceRun,result:shots.map(s=>s.name)});
     }
+    if(action==='plan')result.metrics=meter.snapshot();
     return updates.length?{...result,updatedBrief:brief()}:result;
   } catch(error) {
     if(tracked && typeof id==='string' && id.length<=180){

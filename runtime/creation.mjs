@@ -4,7 +4,7 @@ import {videoGuide} from '../src/video-guide.mjs';
 import {hash,saveJson} from '../src/files.mjs';
 import {rate,wave} from '../scripts/render/pcm.mjs';
 import {listMedia,importMedia} from './media-library.mjs';
-import {creationLocks as busy,creationFile,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
+import {protectEdits,creationLocks as busy,creationFile,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
 import {briefSettings} from './src/brief.mjs';
 import {storyboard,createDocument,replaceScene} from './src/story.mjs';
 
@@ -74,12 +74,13 @@ export async function creation(ctx,body) {
   const digest=hash(JSON.stringify(doc));
   const existing=readLocal(file);
   const describe=run=>({run:run.run,prompt:run.prompt,settings:run.settings,files:run.files,shots:run.shots,
-    agent:run.agent,report:run.report,autoMedia:!!run.autoMedia,effects:run.effects,done:run.parts.length,snapshot:run.snapshot,stale:run.digest!==digest});
+    agent:run.agent,intent:run.intent,choices:run.choices,report:run.report,autoMedia:!!run.autoMedia,effects:run.effects,done:run.parts.length,snapshot:run.snapshot,stale:run.digest!==digest});
   if(action==='resumeCreation')return {progress:existing&&describe(existing),busy:busy.has(file)};
   if(busy.has(file))throw Error('该合成正在生成，请稍后再试');
   busy.add(file);
   try {
     if(action==='plan') {
+      protectEdits(doc,id);
       if(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000)throw Error('请填写要求，最多 8000 字');
       const settings=briefSettings(body.keepSettings?'':prompt,body.settings,body.manualCount);
       const media=listMedia(directory,doc.manifest).filter(f=>!doc.manifest.resources?.assets?.[f.path]?.removed);
@@ -117,7 +118,7 @@ export async function creation(ctx,body) {
       // inside the same private checkpoint so deleting the chat removes it.
       if(existing?.digest===digest&&body.session&&run.agent){
         const {run:key,program,drawings,files,shots}=existing;
-        run.versions=[...(existing.versions??[]),{run:key,digest,program,drawings,files,shots}].slice(-7);
+        run.versions=[...(existing.versions??[]),{run:key,digest,program,drawings,files,shots,intent:existing.intent}].slice(-7);
         while(run.versions.length&&Buffer.byteLength(JSON.stringify(run.versions))>6_000_000)run.versions.shift();
       }
       saveJson(file,run);
@@ -125,6 +126,7 @@ export async function creation(ctx,body) {
     }
     if(action!=='createShot'||!existing||existing.run!==body.run||existing.digest!==digest)
       throw Error('草稿或生成任务已变化，请重新规划');
+    protectEdits(doc,id);
     const run=existing;
     const index=run.parts.length;
     if(index!==body.done)throw Error('生成进度已变化，请重新打开任务');

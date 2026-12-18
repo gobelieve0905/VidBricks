@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,cpSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {layerGraph,editLayers} from '../../src/layers.mjs';
 import {contentValue} from '../../src/content.mjs';
 import {createPart,detachParts,partKey,sharedFields,applyShared,importPart} from '../src/editor/custom-parts.mjs';
@@ -56,15 +58,19 @@ test('sequence grouping respects gaps and folders, waveform keeps peaks across c
   assert.deepEqual(peaks({numberOfChannels:2,getChannelData:c=>c?[0,-.5,0,0]:[0,.25,1,0]},2),[.5,1]);
 });
 
-test('organize sends visual evidence, repairs invalid folders and cannot remap a model-selected file',async()=>{
+test('organize sends visual evidence, repairs invalid folders and cannot remap a model-selected file',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'vb-organize-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  cpSync(join(directory,'public'),join(root,'public'),{recursive:true});
   const path='artwork/sunrise.svg';
   const body={action:'organize',items:[{path,image:'/9j/AA=='}]};
   let calls=0;
-  const ctx={directory,state:{job:{manifest}},signal:AbortSignal.timeout(3000),invoke:async({images,prompt})=>{
+  const ctx={directory:root,state:{job:{manifest}},signal:AbortSignal.timeout(3000),invoke:async({images,prompt})=>{
     calls++;assert.equal(images[0].mimeType,'image/jpeg');assert.match(prompt,/"image":1/);
     return JSON.stringify({items:[{index:0,path:'another.svg',name:'插画',folder:calls===1?'../bad':'背景',usage:'开场',tags:['晨光']}]});
   }};
   const answer=await assistant(ctx,body);
   assert.equal(answer.items[0].path,path);assert.equal(answer.items[0].meta.folder,'背景');assert.equal(calls,2);
+  assert.deepEqual(await assistant(ctx,body),answer);assert.equal(calls,2);
   await assert.rejects(assistant(ctx,{...body,items:[{path:'../outside.png'}]}));
 });

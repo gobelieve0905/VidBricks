@@ -1,3 +1,4 @@
+import {objectTracks} from './object-tracks.mjs';
 import {importPart} from './src/editor/custom-parts.mjs';
 import {checkEffect,templates} from './src/effects.mjs';
 import {parseExpression} from '@babel/parser';
@@ -122,7 +123,7 @@ function instanceChildren(row,group,parts){
 }
 // Validate actual editor nodes, not the number of elements drawn inside JSX.
 // A prefix addresses instance roots, excluding their namespaced children.
-function checkInstances(scene,sets,repeated){
+function checkInstances(scene,sets,repeated,expected){
   if(!Array.isArray(sets)||sets.length>200)throw Error('editableSets 应为独立实例集合数组');
   const graph=layerGraph(scene,{});
   const visible=new Set(),paths=new Set();
@@ -135,6 +136,9 @@ function checkInstances(scene,sets,repeated){
     visible.add(n.id);
     for(const parent of parents)visible.add(parent.id);
   }
+  const subjects=new Set(scene.trackIds??[]);
+  if(subjects.size&&[...subjects].some(id=>!visible.has(id)||graph.ancestors(graph.nodes.get(id)).some(n=>subjects.has(n.id))))
+    throw Error('模拟主体必须绑定可见且互不嵌套的独立图层');
   for(const set of [...repeated,...sets]){
     if(!set||!Number.isInteger(set.count)||set.count<2||set.count>2000)throw Error('重复主体的 count 应为实际实例数，至少 2');
     let ids=set.ids;
@@ -146,10 +150,18 @@ function checkInstances(scene,sets,repeated){
     if(!Array.isArray(ids)||ids.length!==set.count||unique.size!==set.count||
       ids.some(id=>!visible.has(id)||graph.ancestors(graph.nodes.get(id)).some(p=>unique.has(p.id))))
       throw Error((set.name||'重复主体')+' 需要 '+set.count+' 个互不嵌套、可独立编辑的图层或组，请用 parts + repeat 拆分，不能在一个组件内部绘制所有实例');
+    for(const id of ids)subjects.add(id);
   }
-  return paths;
+  const results=new Set(scene.timing.events.map(e=>e.result).filter(Boolean));
+  const independent=[...subjects].filter(id=>!results.has(id)&&!graph.ancestors(graph.nodes.get(id)).some(n=>subjects.has(n.id)));
+  if(expected!==undefined&&(!Number.isSafeInteger(expected)||expected<1||expected>2000||independent.length<expected))
+    throw Error('用户要求 '+expected+' 个可编辑主体，仅绑定 '+independent.length+' 个，请补全 editableSets 或 simulation 并绑定独立图层，禁止整屏代绘');
+  return {paths,subjects:[...subjects]};
 }
-export function compileScene(program,{id,settings,files,brief},portable=[]){
+export function compileScene(program,{id,settings,files,brief,expectedSubjects},portable=[]){
+  if(!program||typeof program!=='object'||program.events!==undefined&&!Array.isArray(program.events))throw Error('请提供有效的场景对象和 events 数组');
+  const tracked=program.simulation!==undefined;
+  program=objectTracks(program,settings.seconds*settings.fps);
   const resources=new Map(portable.map(t=>[t.hash,t]));
   if(program.effectDefinitions!==undefined){
     if(!Array.isArray(program.effectDefinitions)||program.effectDefinitions.length>64)throw Error('效果定义不能超过 64 个');
@@ -199,6 +211,7 @@ export function compileScene(program,{id,settings,files,brief},portable=[]){
   }
   const repeated=[];
   for(const row of program.objects){
+    if(!row||typeof row.id!=='string')throw Error('每个对象需提供有效的图层 ID');
     const n=row.repeat??1;
     if(!Number.isInteger(n)||n<1||n>2000||n>1&&!row.id?.includes('{i}'))throw Error('repeat 需为 1–2000 的整数，重复层的 id 需含 {i}');
     const ids=[];
@@ -229,10 +242,11 @@ export function compileScene(program,{id,settings,files,brief},portable=[]){
       ids.push(layer.id);
       for(const child of instanceChildren(row,layer,program.parts))add(child,i);
     }
-    if(n>1&&row.part&&program.parts[row.part].some(c=>c.kind!=='audio'&&!c.audio))
+    if(n>1&&(row.part?program.parts[row.part].some(c=>c.kind!=='audio'&&!c.audio):row.kind!=='audio'&&row.kind!=='group'&&!row.audio))
       repeated.push({name:row.part,count:n,ids});
   }
-  const paths=checkInstances(scene,program.editableSets??[],repeated);
+  if(tracked)scene.trackIds=program.trackIds;
+  const {paths,subjects}=checkInstances(scene,program.editableSets??[],repeated,expectedSubjects);
   const visuals=scene.objects.filter(l=>!l.audio&&!l.group);
   if(!visuals.length)throw Error('没有可编辑画面');
   for(const f of files)if(f.required&&!paths.has(f.path))throw Error('未使用指定素材 '+f.path);
@@ -241,5 +255,5 @@ export function compileScene(program,{id,settings,files,brief},portable=[]){
   if(needsMotion&&!animated.length)throw Error('需求包含动作，请添加可编辑关键帧或动画');
   if(needsMotion&&files.some(f=>f.reference&&f.kind==='video')&&visuals.every(l=>l.component==='Video'))
     throw Error('请用独立图层实现动作，不能只有参考视频');
-  return {scene,needsMotion,animated: animated.length,assets:[...paths]};
+  return {scene,subjects,needsMotion,animated: animated.length,assets:[...paths]};
 }

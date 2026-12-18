@@ -1,3 +1,4 @@
+import {analysisCache} from './analysis-cache.mjs';
 import {listMedia} from './media-library.mjs';
 import {validateResources} from '../src/resources.mjs';
 
@@ -23,7 +24,9 @@ export async function analyzeAssets(ctx,body,ask){
     '结合图像内容、文件名、类型、时长和引用图层用途，生成简洁名称、虚拟文件夹、用途、搜索标签。不确定时用保守的类型名称，勿编造品牌。使用'+(body.language==='en'?'英文':'简体中文')+'。',
     '返回 {"items":[{"index":0,"name":"名称","folder":"类别/子类","usage":"用途","tags":["标签"]}]}。每项 1–6 个不同标签。禁止绝对路径、空目录和特殊字符。'
   ].join('\n');
-  return ask({...ctx,model,images},instructions,{assets},answer=>{
+  const cache=await analysisCache(ctx.directory,ctx.state.job.manifest,items,
+    {kind:'assets',model,thinking:ctx.thinking,instructions},ctx.signal);
+  const validate=answer=>{
     if(answer?.items?.length!==items.length||!Array.isArray(answer.items))throw Error('逐项返回完整描述');
     const results=items.map(({path},index)=>{
       const proposed=answer.items.find(r=>r.index===index);
@@ -34,5 +37,10 @@ export async function analyzeAssets(ctx,body,ask){
       return {path,meta};
     });
     return {items:results};
-  });
+  };
+  const cached=cache.read(validate);
+  if(cached)return cached;
+  const result=await ask({...ctx,model,images},instructions,{assets},validate);
+  cache.write({items:result.items.map(({meta},index)=>({index,...meta}))});
+  return result;
 }

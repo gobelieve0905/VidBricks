@@ -1,3 +1,4 @@
+import {PNG} from 'pngjs';
 import {parse} from '@babel/parser';
 import {layerFrame,layerGraph} from '../src/layers.mjs';
 
@@ -225,4 +226,61 @@ export function mediaAudit(scene,layers,components){
       return [...details.values()].slice(0,24);
     }
   };
+}
+
+// A transparent, isolated render proves that each expected subject actually
+// paints pixels. Batched Canvas painters receive only this subject's inputs.
+export async function verifySubjects(page,scene,subjects,signal){
+  const graph=layerGraph(scene,{});
+  const scale=Math.min(1,384/Math.max(scene.width,scene.height));
+  const w=Math.ceil(scene.width*scale),h=Math.ceil(scene.height*scale);
+  // Reuse one browser and read back tiles together. Canvas and video must
+  // copy decoded pixels synchronously before the next isolated seek.
+  let pending=subjects;
+  for(const t of [.5,.25,.75]){
+    const retry=[];
+    for(let start=0;start<pending.length;start+=16){
+      signal?.throwIfAborted();
+      const batch=pending.slice(start,start+16).map(id=>{
+        const {cutIn,cutOut}=graph.nodes.get(id);
+        return {id,frame:cutIn+Math.floor((cutOut-cutIn)*t)};
+      });
+      await page.evaluate(async({batch,w,h,scale})=>{
+        const stage=document.querySelector('#stage');
+        document.querySelector('#trackReview')?.remove();
+        const sheet=document.createElement('div');
+        sheet.id='trackReview';document.body.append(sheet);
+        stage.style.visibility='visible';
+        for(const [i,{id,frame}] of batch.entries()){
+          await window.seekFrame(frame,id);
+          const tile=document.createElement('div');
+          Object.assign(tile.style,{position:'absolute',overflow:'hidden',left:(i%4*w)+'px',top:Math.floor(i/4)*h+'px',width:w+'px',height:h+'px'});
+          const root=stage.firstElementChild,copy=root.cloneNode(true);
+          Object.assign(copy.style,{transformOrigin:'0 0',transform:'scale('+scale+')'});
+          const media=root.querySelectorAll('canvas,video');
+          copy.querySelectorAll('canvas,video').forEach((node,k)=>{
+            const src=media[k],canvas=document.createElement('canvas');
+            canvas.width=src.videoWidth||src.width;canvas.height=src.videoHeight||src.height;
+            canvas.style.cssText=src.style.cssText;
+            canvas.getContext('2d').drawImage(src,0,0);node.replaceWith(canvas);
+          });
+          tile.append(copy);sheet.append(tile);
+        }
+        stage.style.visibility='hidden';
+        await Promise.all([...sheet.querySelectorAll('img')].map(n=>n.decode()));
+      },{batch,w,h,scale});
+      const clip={x:0,y:0,width:w*Math.min(batch.length,4),height:h*Math.ceil(batch.length/4)};
+      const png=PNG.sync.read(await page.screenshot({type:'png',omitBackground:true,clip,optimizeForSpeed:true}));
+      for(const [i,{id,frame}] of batch.entries()){
+        let pixels=0;
+        for(let y=0;y<h;y++)for(let x=0;x<w;x++)
+          if(png.data[4*((Math.floor(i/4)*h+y)*png.width+i%4*w+x)+3]>8)pixels++;
+        if(!pixels)retry.push(id);
+        if(subjects.length>1&&pixels>w*h*.9)
+          throw Error('第 '+frame+' 帧，图层 '+id+' 独占整屏，请分离背景与可独立操作的主体');
+      }
+    }
+    pending=retry;
+  }
+  if(pending.length)throw Error('图层 '+pending.slice(0,5).join('、')+' 单独抽检无可见像素，请检查空挂、透明度和位置');
 }

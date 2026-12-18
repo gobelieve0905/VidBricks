@@ -1,0 +1,43 @@
+// One meter per user operation. Only terminal assistant messages carry usage.
+// Never merge request estimates, streaming deltas or agent_settled summaries.
+export function modelUsage(clock=()=>performance.now()){
+  const start=clock(),elapsed=()=>Math.round(clock()-start);
+  let calls=0,messages=0,images=0,tools=0,retries=0,previewMs=null,promptBytes=0,missing=false;
+  const sums={input:0,output:0,cacheRead:0,cacheWrite:0,costUSD:0};
+  function observe(event){
+    if(event.phase==='retry')retries++;
+    if(event.phase==='stagePreview')previewMs??=elapsed();
+  }
+  function wrap(invoke){
+    return async args=>{
+      calls++;
+      images+=args.images?.length??0;
+      promptBytes+=Buffer.byteLength(args.prompt);
+      const seen=new Set();
+      let received=false;
+      try{
+        return await invoke({...args,onModelEvent:event=>{
+          if(event.type==='tool_execution_start')tools++;
+          if(event.type==='tool_execution_end'&&!event.isError)
+            images+=event.result?.content?.filter?.(x=>x.type==='image').length??0;
+          if(event.type==='auto_retry_start')retries++;
+          if(event.type!=='message_end'||event.message?.role!=='assistant')return;
+          const {usage,id}=event.message;
+          if(id&&seen.has(id))return;
+          if(id)seen.add(id);
+          received=true;messages++;
+          if(!usage||![usage.input,usage.output,usage.cacheRead,usage.cacheWrite].some(n=>n>0))missing=true;
+          for(const k of Object.keys(sums)){
+            const v=k==='costUSD'?usage?.cost?.total:usage?.[k];
+            sums[k]=sums[k]!==null&&Number.isFinite(v)&&v>=0&&(k!=='costUSD'||v>0)?sums[k]+v:null;
+          }
+        }});
+      }finally{if(!received)missing=true;}
+    };
+  }
+  function snapshot(){
+    const usage=Object.fromEntries(Object.entries(sums).map(([k,n])=>[k,missing||!messages?null:n]));
+    return {calls,messages,...usage,images,tools,retries,previewMs,totalMs:elapsed(),promptBytes};
+  }
+  return {observe,wrap,snapshot};
+}

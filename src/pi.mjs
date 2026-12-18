@@ -12,6 +12,7 @@ const publicModel = model => model && ({provider: model.provider, id: model.id, 
 
 import {resolvePi,discoverPi} from './pi-runtime.mjs';
 export {resolvePi};
+export {modelUsage} from './model-usage.mjs';
 
 async function requireModel(pi) {
   const state=await pi.call('get_state');
@@ -82,7 +83,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) 
   return {call, close, exit};
 }
 
-export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, onSteer, onWrite, studio = false, generation = false, onProgress = () => {}}) {
+export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, onProgress = () => {}}) {
   signal.throwIfAborted();
   const videoTools='video_list,video_assets,video_resources,video_read,video_write,video_check,video_guide';
   const args = generation || studio ? [
@@ -95,8 +96,10 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     if (!['off','minimal','low','medium','high','xhigh','max'].includes(thinking)) throw Error('推理强度无效');
     args.push('--thinking',thinking);
   }
+  let failedChecks=0,toolCalls=0;
   let complete,reply,reasoning=0,characters=0,lastUpdate=0,finished=false,wrote=false;
   const pi = connectPi(executable, cwd, args, undefined, event => {
+    onModelEvent?.(event);
     if(report&&event.type==='message_update'&&event.assistantMessageEvent?.type==='thinking_delta'){
       const first=reasoning===0;
       reasoning+=event.assistantMessageEvent.delta?.length||0;
@@ -106,7 +109,15 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       characters+=event.assistantMessageEvent.delta?.length||0;
       if(Date.now()-lastUpdate>=400){report({phase:'receiving',characters});lastUpdate=Date.now();}
     }
-    if (event.type === 'tool_execution_start') onProgress(event.toolName);
+    if (event.type === 'tool_execution_start'){
+      onProgress(event.toolName);
+      if(studio&&++toolCalls>64)complete({limit:'单轮工具调用超过 64 次，请缩小修改范围'});
+    }
+    if(studio&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&event.isError){
+      const reason=String(event.result?.content?.[0]?.text??'请检查图层和素材').slice(0,500);
+      if(++failedChecks>=3)complete({limit:'本轮场景校验已失败三次，保留原草稿。'+reason});
+      else report?.({phase:'retry',attempt:failedChecks+1,reason});
+    }
     if(studio&&report&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&!event.isError){
       const {content,details}=event.result??{};
       const image=Array.isArray(content)&&content.find(b=>b?.type==='image'&&b.mimeType==='image/png')?.data;
@@ -153,6 +164,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       });
       const result=await Promise.race([boundary,pi.exit]);
       onSteer?.(null);
+      if(result.limit)throw Error(result.limit);
       if(!result.redirect){
         if(result.aborted)throw Error('生成已停止');
         break;

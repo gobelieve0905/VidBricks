@@ -6,7 +6,7 @@ import {selectScene} from './scene.mjs';
 import {createStage} from './Stage';
 
 declare global {
-  interface Window {seekFrame:(at:number)=>Promise<unknown>}
+  interface Window {seekFrame:(at:number,subject?:string)=>Promise<unknown>}
 }
 
 async function initialize() {
@@ -18,9 +18,11 @@ async function initialize() {
   const bound = validateProject(registry,manifest,values).get(id);
   if (only && (mode!=='check' || !bound.graph.nodes.has(only))) throw Error('无效的单层检查 '+only);
   const render = createStage(document.querySelector('#stage')!,{...scene,mode,timeoutMs,background:manifest.background??options.background});
-  return async (at:number)=>{
+  return async (at:number,subject?:string)=>{
     try {
-      return await render(at,()=>bound.frame(at,options,only?[only]:[]));
+      const target=only??subject;
+      if(target&&(mode!=='check'||!bound.graph.nodes.has(target)))throw Error('无效的单层检查 '+target);
+      return await render(at,()=>bound.frame(at,options,target?[target]:[]));
     } catch (error) {
       throw Error(project+' / '+id+' / 帧 '+at+' / '+String(error));
     }
@@ -28,7 +30,7 @@ async function initialize() {
 }
 
 let start:ReturnType<typeof initialize>;
-window.seekFrame = async at=>{
+window.seekFrame = async (at,subject)=>{
   start ??= initialize();
-  return (await start)(at);
+  return (await start)(at,subject);
 };

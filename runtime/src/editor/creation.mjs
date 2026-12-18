@@ -250,7 +250,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
       applySettings(settings);
       reviewPlan=/先看分镜|先出分镜|先做分镜|仅生成分镜|只做分镜|storyboard first|review plan/i.test(brief);
     }
-    return execute({entry,base,body,resume,settings,keepSettings});
+    return execute({entry,base,body:{...body,newVideo},resume,settings,keepSettings});
   }
   function reconnect(entry,ticket){
     const resume=ticket.action==='createShot';
