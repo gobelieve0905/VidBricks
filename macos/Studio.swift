@@ -22,6 +22,7 @@ private struct Message: Decodable {
     var message: String?
     var directory: String?
     var clipboard: String?
+    var digest: String?
     var source: String?
     var version: String?
     var installed: Bool?
@@ -144,6 +145,7 @@ private final class UpdateManager: ObservableObject {
     }
     private var timer: Timer?
     private var transfer: UUID?
+    private var pendingHotfix: String?
     init() {
         automatic = UserDefaults.standard.bool(forKey:"automaticUpdates")
         timer = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in
@@ -157,8 +159,33 @@ private final class UpdateManager: ObservableObject {
         return library.busy == nil && library.running.isEmpty && !library.managing
     }
 
+    private func hotfix(_ action: String, _ digest: String = "") async throws -> Message {
+        try await withCheckedThrowingContinuation { continuation in
+            let worker = Worker()
+            var reply: Message?
+            do {
+                try worker.start(["hotfix", action, digest]) { message in
+                    if let message = message { reply = message; return }
+                    if let reply = reply, reply.version != nil, reply.error == nil {
+                        continuation.resume(returning: reply)
+                    } else {
+                        continuation.resume(throwing: NSError(domain:"VidBricks",code:1,
+                            userInfo:[NSLocalizedDescriptionKey:reply?.error ?? ui("无法读取补丁状态","Cannot read hotfix status")]))
+                    }
+                }
+            } catch { continuation.resume(throwing:error) }
+        }
+    }
+
+    private func activateHotfix(_ digest: String) async throws {
+        let result = try await hotfix("activate", digest)
+        status = ui("编辑器空闲后生效 · ", "Applies when idle · ") + (result.version ?? "")
+    }
+
     func check(install: Bool = false, background: Bool = false) {
         guard !checking, !background || automatic else { return }
+        let selected = install ? pendingHotfix : nil
+        pendingHotfix = nil
         checking = true
         available = false
         status = ui("正在检查更新…", "Checking for updates…")
@@ -166,6 +193,13 @@ private final class UpdateManager: ObservableObject {
             var stage = ui("检查更新", "Updates")
             defer { transfer = nil; percent = nil; checking = false }
             do {
+                // Install the exact candidate the user saw, even when offline.
+                if let digest = selected {
+                    stage = ui("安装编辑器补丁", "Installing editor hotfix")
+                    status = stage + "…"
+                    try await activateHotfix(digest)
+                    return
+                }
                 let url = URL(string:"https://api.github.com/repositories/1498777289/releases/latest")!
                 // System proxy discovery can take over 20 seconds before GitHub responds.
                 var request = URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:60)
@@ -180,7 +214,23 @@ private final class UpdateManager: ObservableObject {
                 }
                 let version = String(tag.dropFirst())
                 guard version.compare(current, options:.numeric) == .orderedDescending else {
-                    status = ui("当前已是最新版 v\(current)", "Up to date · v\(current)")
+                    stage = ui("检查编辑器补丁", "Checking editor hotfixes")
+                    status = stage + "…"
+                    let patch = try await hotfix("check")
+                    let label = patch.version ?? current
+                    guard let digest = patch.digest else {
+                        status = patch.message ?? (ui("当前已是最新版 v", "Up to date · v") + label)
+                        return
+                    }
+                    guard install || (background && automatic) else {
+                        pendingHotfix = digest
+                        available = true
+                        status = ui("发现编辑器补丁 ", "Editor hotfix available · ") + label
+                        return
+                    }
+                    stage = ui("安装编辑器补丁", "Installing editor hotfix")
+                    status = stage + "…"
+                    try await activateHotfix(digest)
                     return
                 }
                 guard install || (background && automatic) else {
@@ -553,7 +603,7 @@ private struct Home: View {
                     Button(ui("下载并安装", "Install update")){updates.check(install:true)}.disabled(updates.checking || library.managing)
                     UpdateStatus(updates:updates).font(.callout)
                 }
-                Text(ui("自动更新会下载最新版并替换此应用。工程文件和本地设置会保留。首次安装的 macOS 安全提示取决于 Apple 开发者签名与公证。", "Updates replace the app and preserve projects and settings. First-launch warnings depend on Apple signing and notarization."))
+                Text(ui("编辑器补丁在保存并空闲后生效。完整升级会替换应用，保留工程和设置。首次安装的 macOS 安全提示取决于 Apple 开发者签名与公证。", "Editor hotfixes apply when saved and idle. Full upgrades preserve projects and settings. First-launch warnings depend on Apple signing and notarization."))
                     .font(.caption).foregroundStyle(.secondary)
                 Divider()
                 HStack{

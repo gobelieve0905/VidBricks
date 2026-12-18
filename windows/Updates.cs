@@ -30,6 +30,7 @@ internal sealed partial class Library
     ProgressStrip dialogDownload;
     ActionButton dialogCheck,dialogInstall;
     bool checking;
+    string pendingHotfix;
 
     void ScheduleUpdates()
     {
@@ -77,13 +78,30 @@ internal sealed partial class Library
         if(received==0 || (size>0 && received!=size)) throw new InvalidDataException(Language.T("安装包下载不完整。", "Incomplete download."));
     }
 
+    async Task ActivateHotfix(string digest)
+    {
+        using(var worker=new Workspace()) {
+            var patch=await worker.Run("hotfix","activate",digest);
+            if(!IsDisposed && !updateCancellation.IsCancellationRequested)
+                UpdateStatus(Language.T("编辑器空闲后生效 · ","Applies when idle · ")+patch.version);
+        }
+    }
+
     async void CheckUpdate(bool download,bool explicitInstall=false)
     {
         if(checking || managing) return;
+        string selected=explicitInstall?pendingHotfix:null;
+        pendingHotfix=null;
         checking=true;
         UpdateStatus(Language.T("正在检查更新…", "Checking for updates…"));
         string target=null,stage=Language.T("检查更新", "Updates");
         try {
+            if(selected!=null) {
+                stage=Language.T("安装编辑器补丁","Installing editor hotfix");
+                UpdateStatus(stage+"…");
+                await ActivateHotfix(selected);
+                return;
+            }
             ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
             using(var http=new HttpClient())
             using(var timeout=System.Threading.CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token)) {
@@ -99,7 +117,22 @@ internal sealed partial class Library
                     throw new InvalidDataException(Language.T("发布版本号无效。","Invalid release version."));
                 string version=release.tag_name.Substring(1);
                 if(new Version(version)<=new Version(currentVersion)) {
-                    UpdateStatus(Language.T("当前已是最新版 v", "Up to date · v")+currentVersion); return;
+                    stage=Language.T("检查编辑器补丁","Checking editor hotfixes");
+                    UpdateStatus(stage+"…");
+                    Reply patch;
+                    using(var worker=new Workspace()) patch=await worker.Run("hotfix","check");
+                    if(IsDisposed || updateCancellation.IsCancellationRequested) return;
+                    if(String.IsNullOrEmpty(patch.digest)) {
+                        UpdateStatus(patch.message??(Language.T("当前已是最新版 v","Up to date · v")+patch.version)); return;
+                    }
+                    if(!download || (!explicitInstall && !automatic.Checked)) {
+                        pendingHotfix=patch.digest;
+                        UpdateStatus(Language.T("发现编辑器补丁 ","Editor hotfix available · ")+patch.version,true); return;
+                    }
+                    stage=Language.T("安装编辑器补丁","Installing editor hotfix");
+                    UpdateStatus(stage+"…");
+                    await ActivateHotfix(patch.digest);
+                    return;
                 }
                 string available=Language.T("发现新版本 ", "Update available · ")+release.tag_name;
                 if(!download || (!explicitInstall && !automatic.Checked)) { UpdateStatus(available,true); return; }

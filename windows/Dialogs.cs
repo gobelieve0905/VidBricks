@@ -84,7 +84,7 @@ internal sealed partial class Library
             dialogDownload=new ProgressStrip(Language.T("应用更新进度", "Update progress")) { Bounds=Theme.Box(227,381,354,6) };
             view.Controls.Add(dialogDownload);
             SyncDialogUpdate();
-            Caption(view,Language.T("自动更新会下载最新版并替换此应用。工程文件和本地设置会保留。", "Updates replace the app and preserve projects and settings."),393,30);
+            Caption(view,Language.T("编辑器补丁在保存并空闲后生效。完整升级会保留工程和设置。", "Editor hotfixes apply when saved and idle. Full upgrades preserve projects and settings."),393,30);
             var result=new TextBox { ReadOnly=true,Multiline=true,BackColor=Theme.Paper,BorderStyle=BorderStyle.None,
                 Bounds=Theme.Box(22,53,564,43),ForeColor=Theme.Muted,ScrollBars=ScrollBars.Vertical };
             result.Text=String.IsNullOrEmpty(clientStatus)

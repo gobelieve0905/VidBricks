@@ -36,6 +36,7 @@ jobs:
           npm --prefix scripts/render ci --ignore-scripts --no-audit --no-fund
           npm --prefix runtime test
           npm --prefix scripts/render test
+          node runtime/test/verify-hotfix.mjs
           node runtime/test/verify-fit.mjs
           node runtime/test/verify-recovery.mjs "$RUNNER_TEMP"
           node scripts/template-lock.mjs --check
@@ -114,6 +115,8 @@ jobs:
             npm.cmd --prefix $scope test
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+          node runtime/test/verify-hotfix.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node runtime/test/verify-fit.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node runtime/test/verify-recovery.mjs $env:RUNNER_TEMP

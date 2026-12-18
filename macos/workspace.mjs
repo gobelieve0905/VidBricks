@@ -118,6 +118,10 @@ function run(root,args,output){
 }
 async function main(){
   const [mode,folder,override]=process.argv.slice(2);
+  if(mode==='hotfix'){
+    const {hotfixCommand}=await import(new URL(source+'runtime/hotfix.mjs',import.meta.url));
+    return send(await hotfixCommand(folder,override));
+  }
   if(mode==='clients'){
     const {prepareClients}=await import('./agent/src/client-plugins.mjs');
     return send(prepareClients(folder));

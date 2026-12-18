@@ -87,6 +87,8 @@ This guide describes the source tree. The [latest release](https://github.com/go
 
 Automatic updates are off by default. Enable automatic updates on the home screen to check for stable releases, verify package checksums, and install updates when no project is running. To update manually, replace the app in Applications on macOS or run the Windows installer. Both preserve settings and project folders.
 
+Builds with [editor hotfix support](docs/hotfix.md) check for signed patches when no newer full release is available. Manual checks only stage the candidate. Once installed, each editor reloads when saved and idle. The desktop app stays open. Use `vidbricks hotfix status` to see the active revision or `vidbricks hotfix rollback` to revert one revision. Earlier builds need one full upgrade first.
+
 On Windows, close the project library before updating. When upgrading an installation that contains the legacy engine, the installer moves its application files to a sibling folder ending in `.legacy-date-time`. If a file is busy, it attempts to restore the previous version and stops the upgrade. Use a dedicated installation folder and extract portable builds to fresh directories. Run the application's `studio-agent.cmd check --layers` from a project folder to use the bundled Node.js runtime.
 
 ## Quick start

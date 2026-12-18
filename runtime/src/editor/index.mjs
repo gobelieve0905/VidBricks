@@ -353,13 +353,30 @@ get('locale').onchange=e=>{sessionStorage.setItem(key,e.target.value);reload();}
 window.addEventListener('beforeunload',e=>{
   if (!reloading && (dirty||busy)) {e.preventDefault();e.returnValue=true;}
 });
+const hotfix=Number(document.documentElement.dataset.hotfix);
+const pointers=new Set();
+window.addEventListener('pointerdown',e=>pointers.add(e.pointerId),true);
+for(const event of ['pointerup','pointercancel'])window.addEventListener(event,e=>pointers.delete(e.pointerId),true);
+window.addEventListener('blur',()=>pointers.clear());
+function patchBusy(){
+  let focus=document.activeElement;
+  while(focus?.shadowRoot?.activeElement)focus=focus.shadowRoot.activeElement;
+  return playing || pointers.size || focus?.isContentEditable || focus?.matches('input,textarea,select') ||
+    document.querySelector(':popover-open');
+}
 async function watch() {
   const editing=()=>shadow.activeElement?.matches('input,textarea') || controls.frame.matches(':focus') || document.querySelector('dialog[open]') || document.activeElement===get('find');
   if (occupied() || reloading || editing()) return;
   const before=version;
   try {
     const next=await request('/version');
-    if (before!==version || occupied() || editing() || next.version===version) return;
+    if (before!==version || reloading || occupied() || editing()) return;
+    const updating=next.hotfix!==hotfix;
+    if (updating && (next.working || patchBusy())) return;
+    if (next.version===version) {
+      if (updating && !dirty && !conflict) reload();
+      return;
+    }
     if (next.revision!==revision && dirty) {
       conflict=true;status();error(Error(ui('其他窗口已保存。草稿已保留，放弃草稿可载入新版。',
         'Another window saved changes. Your draft is preserved. Discard to reload.')));

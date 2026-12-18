@@ -143,7 +143,7 @@ export function createUI(job,scene,language) {
   panel.id='panel';
   document.body.append(panel);
   const shadow=panel.attachShadow({mode:'open'});
-  shadow.innerHTML=`<link rel="stylesheet" href="/editor.css">
+  shadow.innerHTML=`<link rel="stylesheet" href="/editor.css?p=${document.documentElement.dataset.hotfix}">
     <section id="properties">
       <header id="head"><strong id="grip">${icon('inspector',18)}${label}</strong>
         <div id="sections" role="group" aria-label="${label}" hidden>
