@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {startEditor} from '../editor.mjs';
+import {assistant} from '../assistant.mjs';
+import {prepare} from '../host.mjs';
+import {withPage} from '../../scripts/render/browser.mjs';
+
+const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-ai-flow-'));
+console.log(out);
+const directory=path.join(out,'fixture');
+fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+const editor=await startEditor({directory});
+const state=await prepare({directory});
+const title='scene:title',payloads=[];
+try{
+  await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1500,height:905}}},async({page})=>{
+    const errors=[];
+    page.on('pageerror',e=>{errors.push(e.message);console.log(e.message);});
+    page.setDefaultTimeout(12000);
+    // Exercise the actual assistant, proposal validator and isolated frame renderer.
+    // Only model inference is simulated, no external provider is contacted.
+    await page.exposeFunction('mockAssistant',async body=>{
+      const invoke=async({prompt})=>{
+        const data=JSON.parse(prompt.split('\n').at(-1));
+        payloads.push(data);
+        const op=body.prompt.includes('颜色')?{op:'color',id:title,value:'#FCC870'}:
+          {op:'text',id:title,value:body.prompt.includes('再短')?'上新':'春日上新'};
+        return JSON.stringify({operations:[op]});
+      };
+      return assistant({directory,state,signal:new AbortController().signal,invoke},body);
+    });
+    await page.evaluateOnNewDocument(()=>{
+      const original=window.fetch.bind(window);
+      window.fetch=async(url,options)=>{
+        if(url!=='/ai')return original(url,options);
+        const body=JSON.parse(options.body);
+        if(body.action==='models')return Response.json({models:[{id:'fixture',provider:'mock'}]});
+        if(body.action==='refine')return Response.json(await window.mockAssistant(body));
+        return original(url,options);
+      };
+      window.confirmations=[];
+      window.confirm=message=>{window.confirmations.push(message);return !!window.approve;};
+    });
+    const shot=name=>page.screenshot({path:path.join(out,name+'.png')});
+    const open=async()=>{
+      await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);
+      await page.evaluate(()=>window.vidbricks.seek(26));
+      await page.click('#hits [data-hit="scene:title"]:not(.outline)');
+      await page.click('#assistant');
+    };
+    const send=async(text,append=false)=>{
+      await page.$eval('#aiPrompt',(n,{text,append})=>{n.value=(append?n.value:'')+text;n.dispatchEvent(new Event('input'));},{text,append});
+      await page.click('#aiRequest');
+      await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled);
+      assert.equal(await page.$eval('#aiAccept',el=>el.hidden||el.disabled),false);
+    };
+    const headline=()=>page.$eval('[data-demo-title]',e=>e.textContent);
+    const warning=()=>page.$eval('.aiConflict',e=>!e.hidden);
+    try{
+      await open();
+      await page.evaluate(()=>{
+        const n=document.querySelector('#panel').shadowRoot.querySelector('[data-field=text]');
+        n.value='春季新品展厅';n.dispatchEvent(new Event('change',{bubbles:true}));
+      });
+      assert.equal(await warning(),false);
+      await page.focus('#aiPrompt');
+      await page.keyboard.sendCharacter('@展示台标题');
+      await page.waitForSelector('#aiMentions button',{visible:true});
+      await shot('mention');await page.keyboard.press('Enter');
+      await page.click('.aiRefs button:nth-child(2)');
+      await page.click('#aiMentions button');
+      await page.click('.aiRefs button:nth-child(3)');
+      await page.click('#aiMentions button');
+      await send('只改颜色',true);
+      assert.deepEqual(payloads.at(-1).references.map(r=>r.type),['layer','asset','shot']);
+      assert.equal(payloads.at(-1).scope.kind,'range');
+      assert.equal(payloads.at(-1).references[0].id,title);
+      assert.deepEqual(payloads.at(-1).scope.ids,[title]);
+      assert.equal(await warning(),false);
+      await page.click('#aiAccept');
+      assert.deepEqual(await page.evaluate(()=>window.confirmations),[]);
+      await send('标题更简短');
+      assert.equal(payloads.at(-1).conversation.at(-1).status,'accepted');
+      assert.equal(await headline(),'春日上新');
+      assert.equal(await warning(),true);
+      await page.click('#aiBefore');assert.equal(await headline(),'春季新品展厅');
+      await page.click('#aiAfter');assert.equal(await headline(),'春日上新');
+      await send('再短一点');
+      assert.equal(await headline(),'上新');
+      assert.equal(payloads.at(-1).objects[0].content.text,'春日上新');
+      assert.equal(payloads.at(-1).conversation.at(-1).status,'preview');
+      await shot('review');
+      await page.click('#play');
+      await page.waitForFunction(()=>window.vidbricks.playback().frame>27);
+      await page.evaluate(()=>window.vidbricks.pause());
+      assert.equal(await headline(),'上新');
+      await page.evaluate(()=>window.vidbricks.seek(26));
+      await page.click('#aiBack');assert.equal(await headline(),'春日上新');
+      await page.click('#aiAccept');assert.equal(await page.evaluate(()=>window.confirmations.length),1);
+      await page.click('#aiDiscard');assert.equal(await headline(),'春季新品展厅');
+      await page.click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+      await open();
+      await send('再短一点');assert.equal(await warning(),true);
+      await page.evaluate(()=>window.approve=true);
+      await page.click('#aiAccept');assert.equal(await headline(),'上新');
+      await send('改回长一点');assert.equal(await warning(),false);
+      await page.click('#aiDiscard');
+      await page.click('#aiBack');assert.equal(await headline(),'春季新品展厅');
+      await send('再短一点');assert.equal(await warning(),true);
+      await page.click('#aiNewChat');assert.equal(await headline(),'春季新品展厅');
+      assert.deepEqual(errors,[]);
+      console.log('PASS multi-turn, references, rendered A/B, conflict-only confirmation, persistence, undo');
+    }catch(err){
+      console.log(await page.evaluate(()=>document.querySelector('#aiSheet')?.innerText?.slice(-500)));
+      await shot('failure');throw err;
+    }
+  });
+}finally{await editor.close();}

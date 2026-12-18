@@ -57,6 +57,10 @@ Start with the layered template or import a VidBricks project made by another AI
 
 Open **AI studio** with a configured Pi model, or use a [plugin](#codex-plugin) to work in a specific editor window.
 
+Dock the panel on either side or drag the header to float it. Select layers for local quick edits, or choose **AI ideas** to ask the model about their current properties. Click an idea to append it to your brief. Press Cmd/Ctrl + Enter to preview a change. Type `@` and select layers, a shot or media from the library. Combining layer and shot references narrows edits to their intersection.
+
+Switch between **Draft** and **AI preview** on the canvas. Play the proposal, request another change or undo a turn before applying the batch. The last eight turns inform follow-ups. Start a new chat to clear the context. A confirmation appears only for changes that overwrite tracked manual edits. Saved tracking data lives in `.vidbricks/conversation/manual.json` for the matching project revision. Older edits of unknown origin are left unclassified. Optional property locks are under **Advanced**.
+
 - **Generate from a brief** can start with a storyboard or go straight to an editable draft. Describe the length, format, audience, and objects you want to edit separately.
 - **Refine draft** targets a selection. For instance, select the second title and ask “Change this to Far Side of the Moon, move it 12 pixels right at frame 48 and preserve the other keyframes.” Review the scope and preview before accepting. Changes to the draft require a fresh preview.
 - **Rebuild** tests structural edits in a copy. Mark what to keep, compare the result and accept it into the draft. Restore the project structure and edits from a snapshot if needed. Back up source files and assets with the project.

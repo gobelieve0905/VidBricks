@@ -24,7 +24,7 @@ try {
     const send=async prompt=>{
       await page.$eval('#aiPrompt',(n,prompt)=>{n.value=prompt;n.dispatchEvent(new Event('input'));},prompt);
       await page.click('#aiRequest');
-      await page.waitForFunction(()=>document.querySelector('#aiRequest').textContent==='生成提议',{timeout:180000});
+      await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:180000});
       await page.waitForFunction(()=>[...document.querySelectorAll('.comparisons img')].every(n=>n.complete));
     };
     try {
@@ -36,8 +36,10 @@ try {
       await send('仅将所选标题文案改成「春日上新」，不改样式。');
       await page.screenshot({path:path.join(out,'proposal.png')});
       assert.equal(await page.$$eval('.comparisons img',nodes=>nodes.length),2);
+      assert.equal(await page.$eval('[data-demo-title]',n=>n.textContent),'春日上新');
+      await page.click('#aiBefore');
       assert.equal(await page.$eval('[data-demo-title]',n=>n.textContent),'设计展厅');
-      await page.keyboard.press('Escape');
+      await page.click('#aiSheet .close');
       await page.click('#undo');
       await open();
       assert.equal(await page.$eval('#aiAccept',n=>n.disabled),true);

@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {startEditor} from '../editor.mjs';
+import {withPage} from '../../scripts/render/browser.mjs';
+
+// Use a disposable project and simulated responses. No user model or browser is needed.
+const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-ai-panel-'));
+const directory=path.join(out,'fixture');
+fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+const editor=await startEditor({directory});
+console.log(out);
+try {
+  await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1470,height:810}}},async({page})=>{
+    const errors=[];
+    page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
+    page.setDefaultTimeout(5000);
+    await page.evaluateOnNewDocument(()=>{
+      const original=window.fetch.bind(window);
+      window.queries=[];
+      window.fetch=async(url,options)=>{
+        if(url!=='/ai')return original(url,options);
+        const {action,scope,doc}=JSON.parse(options.body);
+        if(action==='models')return Response.json({models:[{id:'测试模型',provider:'fixture'}]});
+        if(action==='history')return Response.json({turns:[],snapshots:[]});
+        if(action==='resumeCreation')return Response.json({});
+        window.queries.push({action,scope});
+        if(action==='suggest'){
+          await new Promise(resolve=>setTimeout(resolve,150));
+          return Response.json({suggestions:['缩短标题，保留品牌词。','将标题的入场改为 8 帧淡入。']});
+        }
+        if(action==='refine')return Response.json({next:doc,changes:[{label:'标题',before:'A',after:'B'}]});
+        throw Error(action);
+      };
+    });
+    const shot=name=>page.screenshot({path:path.join(out,name+'.png')});
+    const value=sel=>page.$eval(sel,e=>e.value);
+    const hit=id=>page.click('#hits [data-hit="'+id+'"]:not(.outline)');
+    const selectTitle=()=>hit('scene:title');
+    const place=mode=>page.select('#aiDock',mode);
+    try{
+      await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);
+      await page.evaluate(()=>window.vidbricks.seek(26));
+      await page.click('#assistant');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'aiPrompt');
+      const text='保持原来的版式';
+      await page.keyboard.sendCharacter(text);
+      await selectTitle();
+      assert.equal(await value('[data-field=scope]'),'selection');
+      assert.equal(await value('#aiPrompt'),text);
+      assert.equal(await page.evaluate(()=>queries.length),0);
+      await shot('side');
+      await hit('scene:artwork');
+      assert.match(await page.$eval('.scopeSummary',e=>e.textContent),/展览图案/);
+      assert(!await page.$eval('.ideaList',e=>e.textContent.includes('精简文案')));
+      await selectTitle();
+      assert.equal(await value('#aiPrompt'),text);
+      await page.click('#aiSuggest');
+      await page.waitForFunction(()=>document.querySelector('.ideaList')?.textContent.includes('缩短标题'));
+      await page.click('.ideaList button');
+      assert.equal(await value('#aiPrompt'),text+'\n缩短标题，保留品牌词。');
+      assert.deepEqual(await page.evaluate(()=>queries[0].scope.ids),['scene:title']);
+      await page.evaluate(()=>{
+        const n=document.querySelector('#panel').shadowRoot.querySelector('[data-field=text]');
+        n.value='新春展厅';n.dispatchEvent(new Event('change',{bubbles:true}));
+      });
+      assert.equal(await page.$('.aiDirty'),null);
+      await shot('dirty');
+      await page.click('#aiSuggest');
+      await page.waitForFunction(()=>document.querySelector('.ideaList')?.textContent.includes('缩短标题'));
+      await shot('ideas');
+      await page.focus('#aiPrompt');
+      await page.keyboard.down('Control');
+      await page.keyboard.press('Enter');
+      await page.keyboard.up('Control');
+      await page.waitForSelector('#aiAccept',{visible:true});
+      await page.click('#undo');
+      assert.equal(await page.$eval('#aiAccept',n=>n.disabled),true);
+      await page.click('#redo');
+      await page.click('#save');
+      await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+      await page.click('#aiDiscard');
+      await place('left');
+      await page.focus('#aiPanel .divider');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await page.$eval('#aiPanel',el=>el.offsetWidth),390);
+      assert.equal(await page.$eval('#aiPanel',p=>p.offsetLeft),0);
+      await page.click('#aiSuggest');
+      await page.click('#viewport',{offset:{x:5,y:5}});
+      await page.waitForFunction(()=>document.querySelector('.aiIdeas').hidden);
+      assert.equal(await value('[data-field=scope]'),'selection');
+      await selectTitle();
+      await new Promise(r=>setTimeout(r,200));
+      assert(!await page.$eval('.ideaList',e=>e.textContent.includes('缩短标题')));
+      await page.setViewport({width:1250,height:740});
+      await page.waitForFunction(()=>document.querySelector('#panel').offsetWidth===0);
+      await shot('compact');
+      await page.setViewport({width:950,height:690});
+      await page.waitForFunction(()=>document.querySelector('#aiPanel').dataset.mode==='float');
+      await page.setViewport({width:1470,height:810});
+      await page.waitForFunction(()=>document.querySelector('#aiPanel').dataset.mode==='left');
+      await page.click('#aiRequest');
+      await page.waitForSelector('#aiAccept',{visible:true});
+      await page.click('#aiSheet .close');
+      await page.click('#viewport',{offset:{x:5,y:5}});
+      await page.click('#assistant');
+      assert.equal(await page.$eval('#aiAccept',n=>n.hidden),true);
+      assert.equal(await value('[data-field=scope]'),'selection');
+      await selectTitle();
+      const grip=await (await page.$('#aiSheet header strong')).boundingBox();
+      await page.mouse.move(grip.x+5,grip.y+5);
+      await page.mouse.down();
+      await page.mouse.move(grip.x+250,grip.y+35,{steps:8});
+      await page.mouse.up();
+      assert.equal(await page.$eval('#aiPanel',el=>el.dataset.mode),'float');
+      await place('float');
+      await shot('float');
+      await page.focus('#aiSheet header strong');
+      const x=await page.$eval('#aiPanel',el=>el.offsetLeft);
+      await page.keyboard.press('ArrowLeft');
+      assert.equal(await page.$eval('#aiPanel',el=>el.offsetLeft),x-10);
+      await page.click('#aiSheet .close');await page.click('#assistant');
+      assert.equal(await value('#aiPrompt'),'');
+      await page.select('#aiMode','generate');
+      await page.waitForSelector('#briefFiles');
+      await page.select('#aiMode','restore');
+      await page.waitForSelector('#snapshots',{visible:true});
+      await page.select('#aiMode','refine');
+      await page.click('#aiSheet .close');
+      assert.deepEqual(errors,[]);
+      console.log('PASS AI panel');
+    } catch(error){await shot('failure');throw error;}
+  });
+}finally{await editor.close();}

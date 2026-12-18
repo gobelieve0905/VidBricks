@@ -3,7 +3,7 @@ import {button,dropdown,el,field,input} from './forms.mjs';
 import {assetUrl} from '../scene.mjs';
 import {format} from '../story.mjs';
 
-export function creationTools({ctx,api,left,right,footer,prompt,model,mode,dialog,run,warn,safe,ready,clear}) {
+export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear}) {
   const {scene,read,upload,updateLibrary}=ctx;
   const setup=el('div','scopeControls');
   const grid=el('div','twoFields');
@@ -113,7 +113,7 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,dialo
     if(!enabled())return;
     label();showFiles();display();
     const res=await api({action:'resumeCreation',...params()});
-    if(seq!==revision||!enabled()||controller||!dialog.open)return;
+    if(seq!==revision||!enabled()||controller||lifetime.aborted)return;
     progress=res.progress;
     if(progress&&!progress.stale) {
       for(const [key,box] of Object.entries(options))box.value=progress.settings[key];
@@ -161,13 +161,13 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,dialo
     } catch(error) {
       if(signal.aborted) {
         warn(ui('已暂停。已完成的镜头已保留。','Paused. Finished shots retained.'));
-        if(dialog.open)progress=(await api({action:'resumeCreation',...body})).progress;
+        if(!lifetime.aborted)progress=(await api({action:'resumeCreation',...body})).progress;
       } else warn(error);
     } finally {
       controller=undefined;lock(false);
       if(progress)display();
     }
   }
-  dialog.addEventListener('close',()=>controller?.abort());
+  lifetime.addEventListener('abort',()=>controller?.abort());
   return {start,open,enabled,setup,proceed};
 }

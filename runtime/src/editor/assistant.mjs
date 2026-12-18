@@ -1,9 +1,12 @@
+import {referencePicker,referenceScope} from './assistant-references.mjs';
+import {assistantPanel} from './assistant-panel.mjs';
+import {assistantIdeas} from './assistant-ideas.mjs';
 import {creationTools} from './creation.mjs';
 import {ui} from '../../../src/language.mjs';
 import {formatModel} from '../../../src/models.mjs';
 import {properties,scopeFor,protection,assertFresh} from '../guard.mjs';
-import {lengthOf} from '../insert.mjs';
-import {button,dropdown,el,field,input,modal} from './forms.mjs';
+import {lengthOf,shotAt} from '../insert.mjs';
+import {button,dropdown,el,field,input} from './forms.mjs';
 
 export function aiService(read) {
   return async (payload,signal)=>{
@@ -19,7 +22,7 @@ const modelKey='vidbricks.ai.model';
 export const chosenModel=()=>sessionStorage.getItem(modelKey)??'';
 export function modelPicker(api,warn) {
   const select=dropdown([['',ui('Pi 默认模型','Default Pi model')]]);
-  select.id='aiModel';
+  select.id=document.getElementById('aiModel')?'editionModel':'aiModel';
   const previous=chosenModel();
   if(previous){select.add(new Option(previous,previous));select.value=previous;}
   select.onchange=()=>sessionStorage.setItem(modelKey,select.value);
@@ -46,7 +49,7 @@ export function comparison(parts) {
 }
 export function protectTools({scene,read,ids,commit,changed,warn}) {
   const box=el('details','protectTools');
-  const summary=el('summary','',ui('保护手调属性','Protect manual changes')+' · '+ids.length);
+  const summary=el('summary','',ui('高级 · 锁定指定属性','Advanced · Lock properties'));
   box.append(summary);
   const row=el('div','protectList');box.append(row);
   if(!ids.length)row.append(el('small','',ui('先在画布或时间轴选中图层','Select layers in the canvas or timeline first.')));
@@ -67,88 +70,279 @@ export function protectTools({scene,read,ids,commit,changed,warn}) {
   return box;
 }
 
+const fieldNames={x:'水平位置',y:'垂直位置',scale:'缩放',text:'文字',color:'颜色',asset:'素材',
+  opacity:'透明度 / 音量',shift:'时移',in:'入点',out:'出点',parent:'分组',order:'层级',keys:'关键帧',name:'名称',
+  props:'属性',typography:'排版',animation:'动画',enter:'入场',exit:'退场',hidden:'隐藏',exists:'图层',timing:'时序'};
+function conflictText(c){
+  const name=c.manualPath.map(k=>ui(fieldNames[k]??k,k)).join(' / ');
+  const short=v=>stringify(v).slice(0,70);
+  return c.name+' · '+name+' · '+c.from+'–'+(c.to-1)+ui(' 帧',' f')+'\n'+
+    (c.path[0]==='exists'?ui('图层将被替换或删除','Layer replacement or deletion'):
+      short(c.before)+' → '+short(c.value));
+}
+
 export function mountAssistant(ctx) {
-  const {get,read,scene,studio,commit,change,occupied,pause}=ctx;
-  const api=aiService(read);
-  let pending,promptText='';
+  const {get,read,scene,studio,commit,change,occupied,pause,previewProposal,collisions}=ctx;
+  const api=aiService(read),panel=assistantPanel(ctx),tokens=new Map();
+  const compareBar=el('div','aiCompare');
+  compareBar.hidden=true;get('studio').append(compareBar);
+  let steps=[],accepted=[],promptText='',refresh,edition,lastApply;
+  // Associate accepted turns with the same immutable documents as Undo/Redo.
+  // Manual edits inherit context, but never become the target of Undo AI.
+  let log=new WeakMap(),lastDoc=read().master;
+  function rememberTurns(){
+    lastDoc=read().master;
+    log.set(lastDoc,{accepted,lastApply});
+  }
+  function clear(){
+    steps=[];compareBar.hidden=true;previewProposal(null);
+  }
   get('assistant').onclick=()=>{
     if(occupied())return;
+    if(panel.visible()){panel.close();return;}
     pause();
-    const {dialog,main,footer,warn,show,safe}=modal('aiSheet',ui('AI 创作与改稿','AI studio'),'spark');
+    const {main,footer,warn,safe,lifetime,close}=panel.open();
+    const activeEdition=JSON.stringify(read().choice);
+    if(edition!==activeEdition){
+      clear();tokens.clear();accepted=[];lastApply=null;promptText='';edition=activeEdition;log=new WeakMap();rememberTurns();
+    }
     const left=el('div','aiForm'),right=el('div','aiResult');
-    main.append(left,right);
-    const selected=studio.selection();
-    const mode=dropdown([['refine',ui('精修草稿','Refine draft')],['rebuild',ui('重构画面','Rebuild')],['generate',ui('从提示词生成','Generate from a brief')],['restore',ui('恢复快照','Restore snapshot')]],pending?.action);
+    const thread=el('section','aiThread'),conflict=el('section','aiConflict');
+    conflict.setAttribute('role','alert');
+    main.append(left,right);main.after(conflict);
+    let selected=[...studio.selection()],explicitScope=!!steps.length,controller,locks;
+    let generation=read().generation,revision=read().revision,frame=read().frame;
+    const latest=()=>steps.at(-1);
+    const fresh=()=>{
+      if(!latest())return false;
+      try{assertFresh(latest(),read());return true;}catch{return false;}
+    };
+    const previous=latest();
+    const mode=dropdown([['refine',ui('精修草稿','Refine draft')],['rebuild',ui('重构画面','Rebuild')],['generate',ui('从提示词生成','Generate from a brief')],['restore',ui('恢复快照','Restore snapshot')]],previous?.action);
     mode.id='aiMode';
     if(Object.keys(read().choice).length)for(const option of mode.options)
       if(['generate','restore'].includes(option.value)){option.disabled=true;option.textContent+=ui('（切回母版）',' (master only)');}
     const model=modelPicker(api,warn);
     const scope=dropdown([['selection',ui('选中图层','Selection')],['shot',ui('当前镜头','Current shot')],
-      ['range',ui('时间区间','Frame range')],['all',ui('整个合成','Whole composition')]],selected.length?'selection':'all');
+      ['range',ui('时间区间','Frame range')],['all',ui('整个合成','Whole composition')]],previous?.baseScope?.kind??(selected.length?'selection':'all'));
     const controls=el('div','scopeControls');
     const keep=input(true,'checkbox'),keepRow=el('label','keepIdentity');
     keep.id='keepIdentity';keepRow.append(keep,ui('保留商品、价格和品牌','Keep products, prices and brands'));
     const snapshots=dropdown([]);snapshots.id='snapshots';
     const span=el('div','twoFields'),summary=el('small','scopeSummary');
     const duration=lengthOf(scene),from=input(read().frame,'number',0,duration-1),to=input(Math.min(read().frame+3*scene.fps,duration),'number',1,duration);
+    if(previous?.baseScope?.kind==='range'){from.value=previous.baseScope.from;to.value=previous.baseScope.to;}
+    const shotKey=()=>{
+      const {from,to}=shotAt(scene,read().draft,read().frame);
+      return from+'-'+to;
+    };
+    let shot;
+    const mismatch=previous?.baseScope?.kind==='selection'&&!sameSelection(previous.baseScope.ids)
+      ||previous?.baseScope?.kind==='shot'&&previous.shot!==shotKey();
+    function sameSelection(ids){return ids.length===selected.length&&ids.every((v,i)=>v===selected[i]);}
+    if(mismatch)clear();
     span.append(field('from',ui('入点（帧）','In frame'),from),field('to',ui('出点（不含）','End, exclusive'),to));
-    const inputScope=()=>({kind:scope.value,ids:selected,from:from.valueAsNumber,to:to.valueAsNumber});
-    const describe=()=>{
-      span.hidden=scope.value!=='range';
-      try {
-        const {ids,from,to}=scopeFor(scene,read().draft,inputScope(),read().frame);
+    const baseScope=()=>({kind:scope.value,ids:scope.value==='selection'?selected:[],from:from.valueAsNumber,to:to.valueAsNumber});
+    const prompt=el('textarea');prompt.maxLength=8000;prompt.id='aiPrompt';prompt.value=promptText;
+    const refs=referencePicker(ctx,prompt,tokens,()=>describe());
+    const inputScope=references=>{
+      const newTarget=references.some(r=>r.type!=='asset');
+      const base=!newTarget&&fresh()&&latest().scope||baseScope();
+      return referenceScope(base,references);
+    };
+    function describe(){
+      shot=scope.value==='shot'?shotKey():undefined;
+      span.hidden=scope.value!=='range';summary.title='';
+      try{
+        const options=inputScope(refs.refs());
+        if(options.kind==='selection'&&!options.ids.length){
+          summary.textContent=ui('在画布或时间轴选层，也可以用 @ 引用','Select layers or type @ to reference them');
+          return;
+        }
+        const {ids,from,to}=scopeFor(scene,read().draft,options,read().frame);
         const names=ids.map(id=>read().bound.graph.nodes.get(id)?.name);
-        summary.textContent=ids.length+ui(' 层',' layers')+' · '+from+'–'+(to-1)+ui(' 帧',' f')+' · '+names.slice(0,4).join(' / ')+(names.length>4?' …':'');
+        const prefix=options.targets||options.kind!==scope.value||options.ids?.length&&!sameSelection(options.ids)?
+          ui('引用范围 · ','References · '):'';
+        summary.textContent=prefix+ids.length+ui(' 层',' layers')+' · '+from+'–'+(to-1)+ui(' 帧',' f')+' · '+names.slice(0,4).join(' / ')+(names.length>4?' …':'');
         summary.title=names.join(' / ');
       }catch(err){summary.textContent=err.message;}
-    };
-    const prompt=el('textarea');prompt.maxLength=8000;prompt.id='aiPrompt';prompt.value=promptText;
-    prompt.placeholder=ui('例如，只让商品在第二镜头缓慢放大，保留价格和构图。','Describe the change. Leave protected fields untouched.');
+    }
+    function writePrompt(value){
+      promptText=value;
+      if(prompt.value!==value)prompt.value=value;
+      describe();
+    }
     prompt.oninput=()=>{promptText=prompt.value;};
-    let controller;
+    const ideas=assistantIdeas({api,read,model,scene,lifetime,append:text=>{
+      const next=[prompt.value,text].filter(Boolean).join('\n');
+      if(next.length>prompt.maxLength){warn(ui('创作要求最多 8000 字','Maximum brief length is 8,000 characters'));return;}
+      writePrompt(next);prompt.focus();
+    }});
+    const conversation=()=>[...accepted,...steps.filter(s=>s.turn).map(s=>s.turn)].slice(-8);
+    function togglePreview(on){
+      if(on)assertFresh(latest(),read());
+      previewProposal(on?latest().result.next:null);
+      for(const button of compareBar.children)button.setAttribute('aria-pressed',String(button.id===(on?'aiAfter':'aiBefore')));
+    }
+    const before=button(ui('草稿','Draft'),safe(()=>togglePreview(false)));
+    const after=button(ui('AI 预览','AI preview'),safe(()=>togglePreview(true)));
+    before.id='aiBefore';after.id='aiAfter';compareBar.replaceChildren(before,after);
+    lifetime.addEventListener('abort',()=>{
+      controller?.abort();previewProposal(null);compareBar.hidden=true;refresh=undefined;
+    });
     const accept=button(ui('应用到草稿','Apply to draft'),safe(()=>{
-      assertFresh(pending,read());
-      if(!pending?.result?.next)throw Error(ui('请重新预览','Preview the proposal first'));
-      change(pending.result.next);
-      if(pending.action==='generate'){studio.clear();void studio.seek(0);}
-      pending=null;promptText='';dialog.close();
+      if(occupied()||controller)return;
+      const current=latest();
+      assertFresh(current,read());
+      if(!current.result.next)return;
+      const hits=collisions(current.result.next);
+      if(hits.length&&!confirm(ui('确认覆盖以下手调内容？','Overwrite these manual edits?')+'\n\n'+hits.map(conflictText).join('\n\n')))return;
+      const history=conversation();
+      togglePreview(false);
+      change(current.result.next,'ai');
+      clear();warn('');
+      if(!current.turn){
+        accepted=[];lastApply=null;rememberTurns();
+        if(current.action==='generate'){studio.clear();void studio.seek(0);}
+        promptText='';close();return;
+      }
+      if(current.scope?.kind==='selection'&&!sameSelection(current.scope.ids)){
+        scope.value='selection';ctx.select(current.scope.ids);
+      }
+      accepted=history.map(t=>({...t,status:'accepted'}));
+      lastApply=read().generation!==current.generation?{master:read().master}:null;rememberTurns();
+      render();main.scrollTop=0;prompt.focus();
     }),'primary');
     accept.id='aiAccept';
-    const discard=button(ui('放弃方案','Discard'),safe(async()=>{pending=null;render();if(creation.enabled())await creation.open();}));
+    function back(){
+      if(controller||occupied())return;
+      if(steps.length){
+        const last=steps.pop();
+        writePrompt(last.turn?.prompt??prompt.value);
+      }else if(lastApply?.master===read().master&&ctx.canUndo()){
+        ctx.undo();writePrompt('');
+      }else throw Error(ui('没有可撤回的 AI 修改','No AI edit to undo'));
+      warn('');render();prompt.focus();
+    }
+    const discard=button(ui('放弃方案','Discard'),safe(async()=>{
+      const last=latest();
+      clear();warn('');
+      if(!prompt.value&&last?.turn)writePrompt(last.turn.prompt);
+      render();main.scrollTop=0;if(creation.enabled())await creation.open();
+    }));
     discard.id='aiDiscard';
-    const run=button(ui('生成提议','Preview change'),safe(async()=>{
-      if(creation.enabled())return creation.start();
+    const run=button('',safe(async()=>{
       if(controller){controller.abort();return;}
-      const base=read();
-      const params={action:mode.value,prompt:prompt.value,model:model.value,scope:inputScope(),preserve:keep.checked,snapshot:snapshots.value,
-        id:scene.id,frame:base.frame,doc:base.current};
-      if(mode.value==='restore') {
-        if(!params.snapshot)throw Error(ui('请先选择快照','Select a snapshot'));
-      }else{
-        if(!params.prompt.trim())throw Error(ui('请填写创作要求','Enter a brief first'));
-        scopeFor(scene,base.draft,params.scope,base.frame);
+      if(occupied())return;
+      pause();
+      if(creation.enabled())return creation.start();
+      const base=read(),restore=mode.value==='restore';
+      const text=prompt.value.trim();
+      if(!restore&&/^(撤回上一步|撤销上一步|撤回上轮|undo)$/i.test(text))return back();
+      if(restore&&!snapshots.value)throw Error(ui('请先选择快照','Select a snapshot'));
+      if(!restore&&!text)throw Error(ui('请填写创作要求','Enter a brief first'));
+      if(steps.length&&!fresh()){clear();render();}
+      const references=restore?[]:refs.valid();
+      const doc=latest()?.result.next??base.current;
+      const params={action:mode.value,prompt:prompt.value,model:model.value,preserve:keep.checked,snapshot:snapshots.value,
+        id:scene.id,frame:base.frame,doc,references,conversation:conversation()};
+      if(!restore){
+        params.scope=inputScope(references);
+        scopeFor(doc.manifest.compositions.find(s=>s.id===scene.id),doc.values,params.scope,base.frame);
       }
-      pending=null;
-      if(mode.value==='restore'){accept.hidden=discard.hidden=true;right.replaceChildren();}
-      else render();
-      const active=[mode,model,prompt,snapshots,...controls.querySelectorAll('input,select')].filter(c=>!c.disabled);
-      for(const c of active)c.disabled=true;
+      ideas.cancel();refs.hide();main.inert=true;
+      mode.disabled=prompt.disabled=model.disabled=accept.disabled=discard.disabled=true;
       controller=new AbortController();
-      run.textContent=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading the draft and rendering a sample…'));
-      try {
+      run.textContent=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading draft and rendering…'));
+      try{
         const result=await api(params,controller.signal);
-        warn('');ready(base,result);
-      } catch(error) {warn(controller.signal.aborted?ui('已停止，草稿未改动','Stopped. Draft unchanged.'):error);}
-      finally {controller=undefined;for(const c of active)c.disabled=false;run.textContent=actionLabel();}
+        controller.signal.throwIfAborted();
+        assertFresh(base,read());
+        warn('');
+        if(!result.next&&latest()?.turn){
+          warn([...(result.conflicts??[]),...(result.outside??[])].join(' / ')||ui('未生成修改，保留上一版','Previous preview retained'));
+          return;
+        }
+        ready(base,result,params);
+      }catch(err){warn(controller.signal.aborted?ui('已停止，草稿未改动','Stopped. Draft unchanged.'):err);}
+      finally{
+        controller=undefined;main.inert=false;
+        mode.disabled=prompt.disabled=model.disabled=discard.disabled=false;
+        accept.disabled=!fresh();
+        run.textContent=actionLabel();
+      }
     }),'primary');
     run.id='aiRequest';
-    function render() {
-      const result=pending?.result;
+    prompt.onkeydown=e=>{
+      if((e.metaKey||e.ctrlKey)&&e.key==='Enter'&&!e.isComposing&&!e.repeat){e.preventDefault();run.click();}
+    };
+    const creation=creationTools({ctx,api,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear:()=>{clear();render();}});
+    const actionLabel=()=>mode.value==='restore'?ui('预览快照','Preview snapshot'):
+      mode.value==='generate'?ui('生成分镜','Plan shots'):fresh()&&latest()?.turn?ui('继续修改','Revise'):ui('生成提议','Preview change');
+    function ready(base,result,params){
+      if(lifetime.aborted)return;
+      const turn=result.next&&!controls.hidden?{prompt:params.prompt,status:'preview',
+        result:JSON.stringify(result.changes?.slice(0,12)??[]).slice(0,1800)}:undefined;
+      if(!latest()?.turn)clear();
+      const pinned=params?.scope?.kind==='shot'&&result.scope?
+        {kind:'range',from:result.scope.from,to:result.scope.to,targets:params.scope.targets}:params?.scope;
+      steps.push({action:mode.value,scope:pinned,baseScope:controls.hidden?undefined:baseScope(),shot,result,turn,
+        generation:base.generation,version:base.version,revision:base.revision,choice:base.choice});
+      if(steps.length>8)steps.shift();
+      if(turn){
+        writePrompt('');
+        if(params.scope.kind==='range'&&(read().frame<params.scope.from||read().frame>=params.scope.to))
+          void studio.seek(params.scope.from);
+      }
+      render();
+      main.scrollTop=turn?0:right.offsetTop-main.offsetTop;
+    }
+    function renderThread(){
+      const list=conversation();
+      thread.hidden=controls.hidden||!list.length;
+      thread.replaceChildren();
+      if(thread.hidden)return;
+      const bar=el('div','aiThreadBar');
+      bar.append(el('strong','',ui('本次对话','Conversation')+' · '+list.length));
+      const rollback=button(steps.length?ui('撤回上轮','Undo turn'):ui('撤回应用','Undo apply'),safe(back));
+      rollback.id='aiBack';
+      rollback.hidden=!steps.length&&lastApply?.master!==read().master;
+      const reset=button(ui('新对话','New chat'),()=>{
+        accepted=[];lastApply=null;log=new WeakMap();rememberTurns();clear();writePrompt('');warn('');render();prompt.focus();
+      });
+      reset.id='aiNewChat';bar.append(rollback,reset);
+      const rows=el('div','aiMessages');
+      for(const turn of list){
+        const line=el('div');
+        line.append(el('small','',turn.status==='accepted'?ui('已应用','Applied'):ui('预览','Preview')),el('span','',turn.prompt));
+        rows.append(line);
+      }
+      thread.append(bar,rows);rows.scrollTop=rows.scrollHeight;
+    }
+    function render(){
+      const current=latest(),result=current?.result;
+      const live=!!result?.next&&fresh();
+      compareBar.hidden=!live;conflict.hidden=true;conflict.replaceChildren();
+      accept.hidden=!result?.next;accept.disabled=!live;discard.hidden=!result;
+      run.classList.toggle('primary',!live);
+      run.textContent=actionLabel();
       right.replaceChildren();
-      run.classList.toggle('primary',!result?.next);
-      discard.hidden=!result;
-      accept.hidden=!result?.next;
-      accept.disabled=false;
+      describe();renderThread();
+      ideas.box.hidden=!!current?.turn||locks.hidden;
+      if(!controls.hidden)prompt.placeholder=conversation().length?
+        ui('继续描述，例如“再快一点，保留上一版的颜色”','Continue, e.g. “A little faster, keep the color.”'):
+        ui('输入修改要求，键入 @ 引用图层、素材或镜头','Describe an edit. Type @ to reference a layer, asset or shot.');
+      try{
+        togglePreview(live);
+        if(live){
+          const hits=collisions(result.next);
+          if(hits.length){
+            conflict.hidden=false;
+            conflict.append(el('strong','',ui('将覆盖手调内容','Manual edits will change')+' · '+hits.length));
+            for(const hit of hits)conflict.append(el('div','',conflictText(hit)));
+          }
+        }else if(result?.next)warn(ui('草稿已变化，请重新生成提议','Draft changed. Preview again.'));
+      }catch(error){accept.disabled=true;compareBar.hidden=true;warn(error);}
       if(!result) {
         if(mode.value==='restore') {
           right.append(el('h3','',ui('恢复快照','Restore snapshot')),
@@ -166,23 +360,26 @@ export function mountAssistant(ctx) {
           }).catch(warn);
           return;
         }
-        right.append(el('h3','',mode.value==='rebuild'?ui('重构前将保留快照','A snapshot will be kept'):ui('本次改稿','This revision')),
-          el('p','',ui('先检查作用范围，再输入修改要求。提议在工程副本中预览，接受后进入撤销历史。','Review the scope, then describe an edit. Accepted proposals are undoable.')));
+        if(creation.enabled()||conversation().length)return;
+        if(mode.value==='rebuild')right.append(el('h3','',ui('重构前将保留快照','A snapshot will be kept')));
         const turns=el('div','turns');
-        right.append(turns);
+        const history=el('details','aiHistory');
+        history.append(el('summary','',ui('最近使用的要求','Recent briefs')),turns);
+        history.hidden=true;right.append(history);
         void api({action:'history'}).then(({turns:list})=>{
-          for(const turn of list.slice(-6).reverse()){
-            const card=button(turn.prompt,()=>{prompt.value=promptText=turn.prompt;prompt.focus();});
+          history.hidden=!list.some(t=>t.composition===scene.id);
+          for(const turn of list.filter(t=>t.composition===scene.id).slice(-6).reverse()){
+            const card=button(turn.prompt,()=>{writePrompt(turn.prompt);prompt.focus();});
             card.title=turn.prompt;turns.append(card);
           }
         }).catch(warn);
         return;
       }
       const {changes=[],outside=[],conflicts=[],affected=[],compare}=result;
-      right.append(el('h3','',ui('修改预览','Preview')+' · '+changes.length+ui(' 项',' edits')));
+      right.append(el('h3','',ui('本轮修改','This turn')+' · '+changes.length+ui(' 项',' edits')));
       if(compare)right.append(comparison(compare));
       if(result.snapshot)right.append(el('small','',ui('已留快照 · ','Snapshot kept · ')+new Date(result.snapshot.date).toLocaleString(document.documentElement.lang)));
-      if(result.losses?.length)right.append(el('p','warning',ui('以下手调项将被替换或无法继承 · ','Will change or cannot be inherited · ')+result.losses.join(' / ')));
+
       const summary=el('small','',ui('影响图层 ','Affected layers ')+affected.length+' · '+ui('范围外 ','Out of scope ')+outside.length+' · '+ui('冲突 ','Conflicts ')+conflicts.length);
       summary.title=affected.join(' / ');right.append(summary);
       for(const text of [...conflicts,...outside.map(id=>ui('范围外 · ','Out of scope · ')+id)])
@@ -192,39 +389,76 @@ export function mountAssistant(ctx) {
         item.append(el('strong','',label),el('del','',stringify(before)),el('ins','',stringify(after)));
         right.append(item);
       }
-      try {assertFresh(pending,read());}
-      catch(err){accept.disabled=true;warn(err);}
     }
-    const reset=()=>{pending=null;render();describe();};
-    const locks=protectTools({scene,read,ids:selected,commit,changed:reset,warn});
-    for(const n of [scope,from,to])n.onchange=reset;
-    controls.append(field('scope',ui('作用范围','Scope'),scope),span,summary,locks,keepRow);
-    keep.onchange=reset;
-    snapshots.onchange=()=>{if(pending){pending=null;right.replaceChildren();accept.hidden=discard.hidden=true;}};
+    function reset(){clear();warn('');render();}
+    function targets(){
+      const expanded=locks?.open;
+      locks?.remove();
+      locks=protectTools({scene,read,ids:selected,commit,changed:reset,warn});
+      locks.open=!!expanded;
+      locks.hidden=!selected.length||controls.hidden||scope.value!=='selection';
+      left.append(locks);
+      ideas.update(locks.hidden?[]:selected);
+      if(latest()?.turn)ideas.box.hidden=true;
+    }
+    scope.onchange=()=>{explicitScope=true;targets();reset();};
+    model.addEventListener('change',targets);
+    for(const n of [from,to,keep])n.onchange=reset;
+    controls.append(field('scope',ui('作用范围','Scope'),scope),span,summary,keepRow);
+    snapshots.onchange=()=>{if(latest())reset();};
     const snapshotField=field('snapshot',ui('本地工程快照','Local snapshot'),snapshots);
     const modelField=field('model',ui('模型','Model'),model),briefField=field('prompt',ui('创作要求','Brief'),prompt);
-    left.append(field('mode',ui('操作','Action'),mode),modelField,controls,snapshotField,briefField,run);
-    footer.append(run,discard,accept);
-    dialog.addEventListener('close',()=>controller?.abort());
-    const ready=(base,result)=>{
-      pending={action:mode.value,result,generation:base.generation,version:base.version,revision:base.revision,choice:base.choice};
-      render();
-    };
-    const creation=creationTools({ctx,api,left,right,footer,prompt,model,mode,dialog,run,warn,safe,ready,clear:()=>{pending=null;render();}});
-    const actionLabel=()=>mode.value==='restore'?ui('预览快照','Preview snapshot'):ui('生成提议','Preview change');
-    function setup() {
+    const settings=el('div','twoFields');
+    settings.append(field('mode',ui('操作','Action'),mode),modelField);
+    left.prepend(settings,controls,snapshotField,thread,briefField,refs.menu,refs.bar,ideas.box);
+    creation.proceed.before(run,discard,accept);
+    function setup(){
       const restore=mode.value==='restore',rebuild=mode.value==='rebuild';
-      controls.hidden=creation.enabled()||restore;
+      controls.hidden=creation.enabled()||restore;refs.bar.hidden=controls.hidden;refs.hide();
       keepRow.hidden=!rebuild;modelField.hidden=briefField.hidden=restore;snapshotField.hidden=!restore;
       creation.setup.hidden=!creation.enabled();creation.proceed.hidden=true;
-      prompt.placeholder=creation.enabled()?ui('例如，为三款气泡茶做一条竖屏广告，前 3 秒抓住注意力，结尾给出价格。','Describe the product, audience and timing.'):
-        ui('例如，只让商品在第二镜头缓慢放大，保留价格和构图。','Describe the change. Leave protected fields untouched.');
-      if(rebuild)prompt.placeholder=ui('例如，把前 3 秒改成深绿海报，重排主标题并加一条短线，保留商品。','Recompose the opening as a dark green poster. Keep the product.');
-      run.textContent=creation.enabled()?ui('生成分镜','Plan shots'):actionLabel();
-      describe();render();
-      if(!pending)void creation.open().catch(warn);
+      if(creation.enabled())prompt.placeholder=ui('描述画面、风格、时长和节奏','Describe the product, audience and timing.');
+      targets();render();
+      if(!latest())void creation.open().catch(warn);
     }
-    mode.onchange=()=>{pending=null;warn('');setup();};
-    show();setup();prompt.focus();
+    mode.onchange=()=>{clear();warn('');setup();};
+    refresh=()=>{
+      const state=read();
+      if(JSON.stringify(state.choice)!==edition){clear();close();return;}
+      const ids=studio.selection(),changed=!sameSelection(ids);
+      const edited=generation!==state.generation||revision!==state.revision;
+      const moved=!controls.hidden&&frame!==state.frame&&scope.value==='shot'&&shotKey()!==shot;
+      frame=state.frame;
+      if(!changed&&!edited&&!moved)return;
+      selected=[...ids];generation=state.generation;revision=state.revision;
+      if(changed&&!explicitScope&&selected.length)scope.value='selection';
+      if(edited){from.max=lengthOf(scene)-1;to.max=lengthOf(scene);}
+      if(!controls.hidden){
+        describe();
+        if(changed||edited)targets();
+      }
+      if(!controls.hidden&&((changed&&scope.value==='selection')||moved&&!studio.playback().playing)){
+        controller?.abort();
+        if(latest()){reset();warn(ui('范围已变化，请重新生成提议','Scope changed. Preview again.'));}
+      }else if(edited&&latest()){
+        controller?.abort();render();
+      }else if(edited)renderThread();
+    };
+    setup();refresh();
+    if(mismatch)warn(ui('范围已变化，请重新生成提议','Scope changed. Preview again.'));
+    prompt.focus({preventScroll:true});
+  };
+  return ()=>{
+    const state=read();
+    if(state.master!==lastDoc){
+      if(log.has(state.master))({accepted,lastApply}=log.get(state.master));
+      else {
+        const saved=lastApply&&!state.dirty&&JSON.stringify(state.master)===JSON.stringify(lastDoc);
+        lastApply=saved?{master:state.master}:null;
+        rememberTurns();
+      }
+      lastDoc=state.master;
+    }
+    if(panel.visible())refresh?.();
   };
 }

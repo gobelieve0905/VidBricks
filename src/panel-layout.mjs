@@ -31,8 +31,8 @@ export function panelBounds(preferences, viewportWidth, viewportHeight) {
   return {mode, dockable, width, height, x, y};
 }
 
-export function setupPanelLayout({host, shell, head, headings, picker, toggle, workspace, topInset = 0, preferredWidth = defaultWidth}) {
-  const key = 'vidbricks:editor:layout';
+export function setupPanelLayout({host, shell, head, headings, picker, toggle, workspace, topInset = 0, preferredWidth = defaultWidth,
+  key = 'vidbricks:editor:layout', insets = () => ({left:0,right:0}), reserve}) {
   const defaults = {width: preferredWidth};
   let preferences;
   try { preferences = panelPreferences(JSON.parse(localStorage.getItem(key)) ?? defaults); }
@@ -48,7 +48,7 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle, w
   divider.setAttribute('aria-orientation', 'vertical');
   divider.setAttribute('aria-controls', shell.id);
   divider.setAttribute('aria-valuemin', minWidth);
-  host.shadowRoot.append(divider);
+  (host.shadowRoot ?? host).append(divider);
   picker.setAttribute('aria-label', ui('面板位置', 'Panel position'));
   const left = new Option(ui('左侧栏', 'Left'), 'left');
   const right = new Option(ui('右侧栏', 'Right'), 'right');
@@ -56,24 +56,26 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle, w
   headings.title = ui('拖动移动面板，浮窗模式下也可使用方向键', 'Drag to move. Use arrow keys in floating mode.');
 
   function render(next = preferences) {
-    bounds = panelBounds(next, innerWidth, innerHeight - topInset);
+    const outer = insets();
+    bounds = panelBounds(next, innerWidth - outer.left - outer.right, innerHeight - topInset);
     const {mode, width, height, x, y, dockable} = bounds;
     const docked = !shell.hidden && mode !== 'float';
     host.dataset.mode = mode;
-    toggle.hidden = !shell.hidden;
+    if (toggle) toggle.hidden = !shell.hidden;
     divider.hidden = !docked;
     left.disabled = right.disabled = !dockable;
     picker.value = mode;
     picker.title = dockable ? ui('面板位置', 'Panel position') : ui('窗口较窄，暂时使用浮窗。加宽窗口后可停靠。', 'Window too narrow to dock. Widen it to restore docking.');
     headings.tabIndex = mode === 'float' ? 0 : -1;
     Object.assign(host.style, {
-      left: x + 'px', top: (y + topInset) + 'px',
+      left: (outer.left + x) + 'px', top: (y + topInset) + 'px',
       width: shell.hidden ? '0' : width + 'px', height: shell.hidden ? '0' : height + 'px',
     });
 
-    const start = mode === 'left' ? width : 0;
-    const end = mode === 'right' ? width : 0;
-    workspace.style.inset = docked ? `${topInset}px ${end}px 0 ${start}px` : `${topInset}px 0 0`;
+    const start = outer.left + (docked && mode === 'left' ? width : 0);
+    const end = outer.right + (docked && mode === 'right' ? width : 0);
+    if (reserve) reserve({left:start, right:end});
+    else workspace.style.inset = `${topInset}px ${end}px 0 ${start}px`;
     if (docked) {
       divider.setAttribute('aria-valuenow', width);
       divider.setAttribute('aria-valuemax', bounds.maxWidth);
@@ -93,7 +95,8 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle, w
       const width = clamp(base.width + (base.mode === 'left' ? dx : -dx), minWidth, base.maxWidth);
       return {...preferences, width};
     }
-    const {x, y} = panelBounds({mode: 'float', x: base.x + dx, y: base.y + dy}, innerWidth, innerHeight - topInset);
+    const outer = insets();
+    const {x, y} = panelBounds({mode: 'float', x: base.x + dx, y: base.y + dy}, innerWidth - outer.left - outer.right, innerHeight - topInset);
     return {...preferences, mode: base.dockable ? 'float' : preferences.mode, x, y};
   }
   function updateLayout() {

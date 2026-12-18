@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import {readLocal,localFolder} from './trial.mjs';
+import {saveJson,hash} from '../src/files.mjs';
 import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -59,6 +61,17 @@ async function compile(directory) {
 
 export async function startEditor({directory=root,port=0,executable,language,endpoint}={}) {
   let current=await compile(directory),pending,active,batch;
+  // Optional local provenance follows the exact saved document across ports.
+  const marksFile=()=>path.join(localFolder(directory,'conversation'),'manual.json');
+  const signature=job=>hash(JSON.stringify([job.revision,job.manifest,job.values]));
+  function manualEdits(job){
+    try {
+      if(!fs.existsSync(path.join(directory,'.vidbricks','conversation','manual.json')))return {};
+      const record=readLocal(marksFile(),null);
+      if(record?.signature===signature(job))return record.marks;
+    } catch { /* An unavailable local cache must never prevent opening a project. */ }
+    return {};
+  }
   async function refresh() {
     if (pending) return pending;
     if (current.stamp()===current.initial) return current;
@@ -157,6 +170,10 @@ export async function startEditor({directory=root,port=0,executable,language,end
       }
       const saved=saveProject(directory,state.registry,{revision,values,manifest,expected:state.job.manifest});
       const updated=await refresh();
+      if(body.manual&&updated.job.revision===saved.revision){
+        try {saveJson(marksFile(),{signature:signature(updated.job),marks:body.manual});}
+        catch {return json({...saved,version:updated.version,manualCacheFailed:true});}
+      }
       return json({...saved,version:updated.version});
     }
     if (req.method!=='GET') return res.writeHead(405).end();
@@ -167,7 +184,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       case '/icon.svg': return respond(req,res,['image/svg+xml',state.icon]);
       case '/editor.js': return respond(req,res,['text/javascript',state.script]);
       case '/editor.css': return respond(req,res,['text/css',state.css]);
-      case '/job': return json({...state.job,version:state.version,language,endpoint,media:listMedia(directory,state.job.manifest)});
+      case '/job': return json({...state.job,manual:manualEdits(state.job),version:state.version,language,endpoint,media:listMedia(directory,state.job.manifest)});
       case '/library': return json(listMedia(directory,state.job.manifest));
       case '/version': return json({version:state.version,revision:state.job.revision});
       default: {

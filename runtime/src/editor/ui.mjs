@@ -158,17 +158,26 @@ export function createUI(job,scene,language) {
     </section>`;
   const part=id=>shadow.getElementById(id);
   const shell=part('properties');
-  const layout=setupPanelLayout({host:panel,shell,head:part('head'),headings:part('grip'),
+  let aiSpace={left:0,right:0};
+  const layout=setupPanelLayout({insets:()=>aiSpace,host:panel,shell,head:part('head'),headings:part('grip'),
     picker:part('dock'),toggle:get('expand'),workspace,topInset:56,preferredWidth:320});
-  const narrow=matchMedia('(max-width:1079px)');
   let collapsed=false,restore;
+  const cramped=()=>innerWidth-aiSpace.left-aiSpace.right<1080;
   function compact(){
-    shell.hidden=!!restore||narrow.matches||collapsed;
+    shell.hidden=!!restore||cramped()||collapsed;
     layout();
   }
-  narrow.addEventListener('change',compact);
+  let wasCramped=cramped();
+  function reserveAssistant(space){
+    const changed=space.left!==aiSpace.left||space.right!==aiSpace.right;
+    aiSpace=space;
+    const small=cramped();
+    if(wasCramped!==small)compact();
+    else if(changed)layout();
+    wasCramped=small;
+  }
   get('expand').onclick=()=>{collapsed=false;shell.hidden=false;layout();};
-  part('collapse').onclick=()=>{collapsed=!narrow.matches;shell.hidden=true;layout();};
+  part('collapse').onclick=()=>{collapsed=!cramped();shell.hidden=true;layout();};
   const viewport=get('viewport'), surface=get('surface');
   let pan,dx=0,dy=0;
   function translate(){
@@ -214,10 +223,10 @@ export function createUI(job,scene,language) {
   compact();
   get('focus').onclick=()=>{
     if(!restore){
-      restore={hidden:shell.hidden,library:bench.dataset.library,narrow:narrow.matches};
+      restore={hidden:shell.hidden,library:bench.dataset.library,narrow:cramped()};
       shell.hidden=true;bench.dataset.library='closed';
     }else{
-      shell.hidden=restore.narrow===narrow.matches?restore.hidden:narrow.matches||collapsed;
+      shell.hidden=restore.narrow===cramped()?restore.hidden:cramped()||collapsed;
       if(restore.library)bench.dataset.library=restore.library;
       else delete bench.dataset.library;
       restore=null;
@@ -338,7 +347,7 @@ export function createUI(job,scene,language) {
     if(shell.hidden)get('expand').click();
     showPane('curve');
   }
-  return {get,part,identify,empty,fit,shadow,surface,section,revealText,openCurves};
+  return {reserveAssistant,get,part,identify,empty,fit,shadow,surface,section,revealText,openCurves};
 }
 const names={text:'Text',color:'Color',asset:'Asset',tint:'Fill',trimBefore:'Source offset (frames)',loop:'Loop',volume:'Original audio (%)'};
 export function editFields({registry,job,scene,read,bound,section:group},row,info,apply,safe) {

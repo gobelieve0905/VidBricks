@@ -40,12 +40,14 @@ export function scopeFor(scene,values,options={},frame=0) {
   else if(kind==='range')({from,to}=options);
   else if(!['selection','all'].includes(kind))throw Error('未知操作范围');
   if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from||to>duration)throw Error('区间须在合成内，出点应晚于入点');
-  const selected=new Set(options.ids);
-  if(kind==='selection'&&(!selected.size||[...selected].some(id=>!graph.nodes.has(id)||graph.nodes.get(id).removed)))
+  const restrict=kind==='selection'||options.targets!==undefined;
+  const selected=new Set(kind==='selection'?options.ids:options.targets);
+  if(restrict&&(!selected.size||[...selected].some(id=>!graph.nodes.has(id)||graph.nodes.get(id).removed)))
     throw Error('请选择当前合成中的有效图层');
-  const ids=graph.all.filter(n=>!n.removed&&(
-    kind==='selection'?selected.has(n.id)||graph.ancestors(n).some(p=>selected.has(p.id)):
-      kind==='all'||n.cutIn<to&&n.cutOut>from)).map(n=>n.id);
+  const ids=graph.all.filter(n=>!n.removed&&
+    (!restrict||selected.has(n.id)||graph.ancestors(n).some(p=>selected.has(p.id)))&&
+    (!['shot','range'].includes(kind)||n.cutIn<to&&n.cutOut>from)).map(n=>n.id);
+  if(restrict&&[...selected].some(id=>!ids.includes(id)))throw Error('引用的图层不在所选时段内');
   return {kind,ids,from,to};
 }
 
