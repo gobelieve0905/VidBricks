@@ -1,0 +1,132 @@
+VidBricks 双授权许可协议 v1.0
+VidBricks Dual License Agreement v1.0
+
+版权所有 © 2026 VidBricks 各著作权人。保留所有未明确授予的权利。
+Copyright © 2026 The respective VidBricks copyright holders. All rights reserved.
+
+一、适用范围
+
+本协议适用于随附本协议或明确引用本版本协议的 VidBricks 桌面应用、源码、
+CLI、Skill、插件、样板及文档中许可方有权授权的部分（统称“软件”）。
+许可方为相应权利人或其授权代表。第三方代码、素材及其他另有许可的内容
+适用各自条款。本协议不限制适用法律不得排除的权利，也不限制托管平台条款
+已授予的查看、派生仓库等权利。
+
+二、个人非商业免费许可
+
+自然人仅为本人非商业目的，可免费、非独占、不可转让且不可再许可地
+下载、安装、运行、备份、研究和私下修改软件，并制作、发布和分享
+非商业成片及图片。允许的用途包括个人学习、兴趣创作和无商业推广或
+变现目的的公开展示。副本和修改版须保留本协议及原有权利声明。
+可向本项目提交改进建议和补丁。
+
+三、企业及商业付费许可
+
+下列用途须事先向许可方取得单独的书面付费授权，并按约支付费用。
+在获得授权前，本协议不授予这些用途的使用权。
+
+（1）企业及其他组织使用，或个人代表其使用，包括内部部署、测试、培训、
+     研发、生产及对外服务，无论是否直接收费。
+（2）个人或团队用于直接或间接商业获益，包括接单、客户交付、广告、
+     品牌推广、带货、赞助和内容变现。
+（3）将软件或修改版集成到商业产品、工作流、API、付费课程、托管服务
+     或 SaaS 中，或将其打包销售、贴牌、转售或向客户部署。
+
+付费许可的版本、期限、用户数、部署范围、交付与分发权限、费用等
+以书面协议为准。如有冲突，书面协议在其授权范围内优先。
+授权洽谈请联系项目维护者 https://github.com/gobelieve0905 。
+
+四、作品与分发
+
+许可方不因你使用软件而主张你自有的素材、原创工程内容和输出作品的权利。
+免费许可允许非商业分享渲染结果。将该结果转为商业用途前须取得第三条授权。
+你应自行确认素材、字体、音乐、模型及其他第三方服务的使用权限。
+除本协议明确允许或另有书面授权外，不得公开分发、出租、出借、再许可
+软件或修改版，也不得通过工程文件或在线服务向他人提供软件。
+本协议不授予使用项目名称、商标或标识暗示官方认可的权利。
+
+五、保留权利与版本
+
+许可方保留自行商业化、另行授权、提供付费版本、订阅、托管服务及技术
+支持的权利，可为后续版本调整价格、功能和许可条件。此类变更不追溯
+改变已依本协议取得的版本的许可。免费许可不包含未来版本、更新或支持承诺。
+
+六、终止与责任
+
+违反本协议时，免费许可自动终止。你须停止使用并删除依据该许可取得的
+软件及修改版，但法律要求保留的副本除外。付费许可的终止按书面协议执行。
+在适用法律允许的最大范围内，软件按现状提供，不附带任何明示或默示保证，
+许可方不承担因使用或无法使用软件而产生的损失。法律不得排除的责任除外。
+如部分条款无效，其余条款继续适用。中英文如有歧义，以中文为准。
+
+English translation
+
+1. Scope
+
+This agreement covers the portions of the VidBricks desktop app, source code,
+CLI, Skills, plugins, templates and documentation that accompany or expressly
+reference this version of the agreement and that the licensor has authority to
+license (the Software). The licensor is the relevant rights holder or authorized
+representative. Third-party and separately licensed materials retain their own
+terms. Mandatory statutory rights and rights granted by the hosting platform,
+including viewing and forking under its terms, remain unaffected.
+
+2. Free personal noncommercial license
+
+Individuals may download, install, run, back up, study and privately modify the
+Software solely for their own noncommercial purposes under a free, nonexclusive,
+nontransferable, nonsublicensable license. They may create, publish and share
+noncommercial videos and images. Examples include personal learning, hobby
+projects and public showcases without commercial promotion or monetization.
+Keep this agreement and all rights notices in copies and modifications.
+You may submit suggestions and patches to this project.
+
+3. Paid enterprise and commercial license
+
+The following uses require a separate written paid license in advance and
+payment as agreed. This agreement alone grants no rights for these uses.
+
+(a) Use by or on behalf of companies or other organizations, including internal
+    deployment, testing, training, R&D, production and services, even if free.
+(b) Direct or indirect commercial benefit for individuals or teams, including
+    freelance work, client deliveries, advertising, brand promotion, sales,
+    sponsorships and monetized content.
+(c) Integration of the Software or modifications into commercial products,
+    workflows, APIs, paid courses, hosted services or SaaS, or bundling for
+    sale, white labeling, resale or deployment for customers.
+
+The written agreement specifies versions, duration, users, deployment,
+delivery and distribution rights, fees and other terms. It prevails within
+its scope in case of conflict. Contact https://github.com/gobelieve0905
+for licensing inquiries.
+
+4. Works and distribution
+
+The licensor claims no rights in your own assets, original project content or
+outputs merely because you use the Software. You may share rendered outputs
+noncommercially under the free license. Obtain a Section 3 license before
+switching those outputs to commercial use. You are responsible for clearing
+rights to assets, fonts, music, models and third-party services.
+Unless expressly permitted here or separately authorized in writing, do not
+publicly redistribute, rent, lend or sublicense the Software or modifications,
+or make them available to others through project files or online services.
+No right is granted to use project names, trademarks or logos to imply endorsement.
+
+5. Reserved rights and versions
+
+The licensor reserves the right to commercialize and separately license the
+Software, offer paid editions, subscriptions, hosting and support, and change
+pricing, features and terms for future versions. Such changes do not retroactively
+alter licenses for versions already obtained under this agreement. The free
+license promises no future versions, updates or support.
+
+6. Termination and liability
+
+Breach automatically terminates the free license. Stop use and delete the
+Software and modifications obtained under that license, except copies required
+by law. Paid licenses terminate under their written agreements.
+To the maximum extent permitted by law, the Software is provided as is without
+express or implied warranties. The licensor disclaims liability for losses
+arising from use or inability to use the Software, except where liability
+cannot be excluded by law. Invalid provisions do not affect the remaining terms.
+The Chinese text controls in case of discrepancies.

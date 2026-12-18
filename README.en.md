@@ -6,9 +6,9 @@
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
-<p align="center"><strong>Select objects on the canvas, adjust animations on the timeline, and export your video.</strong></p>
+<p align="center"><strong>Create a layered video with AI, then fine-tune it in VidBricks.</strong></p>
 
-<p align="center">Create editable videos from a brief, local media, and React components. Deliver different cuts, sizes, and languages from one master.</p>
+<p align="center">The Skill turns your brief and media into an editable project. The desktop app lets you adjust timing, swap assets, and export multiple formats and languages.</p>
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/gobelieve0905/VidBricks?display_name=tag&label=release"></a>
@@ -16,6 +16,7 @@
   <a href="https://github.com/gobelieve0905/VidBricks/actions/workflows/release.yml"><img alt="Release build" src="https://img.shields.io/github/actions/workflow/status/gobelieve0905/VidBricks/release.yml?label=Release%20build"></a>
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="macOS Apple silicon" src="https://img.shields.io/badge/macOS-Apple%20silicon-111827"></a>
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4"></a>
+  <a href="#commercial"><img alt="Personal noncommercial use free · Paid commercial license" src="https://img.shields.io/badge/Personal%20noncommercial%20use%20free-Paid%20commercial%20license-805AD5"></a>
 </p>
 
 <p align="center">
@@ -24,6 +25,21 @@
   <a href="STUDIO-EDITING-V1.md">Editing protocol</a> ·
   <a href="CHATGPT.md">AI integration</a>
 </p>
+
+## What can you make?
+
+| Goal | Where to start | What you get |
+|---|---|---|
+| Turn a brief into a first cut | [Standalone Skill](#standalone-video-production-skill) in your AI client | A layered project with editable text, objects, and audio. With rendering set up, you can also request an MP4. |
+| Refine a shot | Desktop app | Select a title, replace a product image, or adjust keyframes. Preview the result and export a PNG or MP4 without an AI account. |
+| Try another direction | In-app AI with Pi and a configured model | Review a storyboard, compare a targeted edit with the original, or rebuild a scene in a copy. |
+| Deliver multiple versions | Desktop batch export | Combine two openings, three aspect ratios, and two languages. Preview the 12 combinations and export the ones you need. |
+
+### Try this with the Skill
+
+> Make a 15-second vertical coffee promo (9:16) using my cup photo and logo. Show the price in the last three seconds. Keep the price, logo, and animated steam on separate layers so I can change the steam speed. Deliver the editable project and an MP4.
+
+Open the project in the app to change the price or move the logo. Keep the project and source media alongside the MP4. The video alone won’t let you select the original layers.
 
 ## Edit video in VidBricks
 
@@ -236,3 +252,17 @@ The release workflow builds both platforms for release tags and generates SHA-25
 ## Privacy
 
 VidBricks does not read cookies, sessions, or login credentials from other clients or proxy model requests. AI features use the account and model configured in the corresponding client. Projects, drafts, and local sessions stay in your chosen directory or the local app data folder. Keep credentials, private projects, QA data, and local builds out of the repository.
+
+<a id="commercial"></a>
+
+## Dual licensing
+
+| Use | License |
+|---|---|
+| Personal learning, hobby projects and sharing noncommercial videos or images | Free |
+| Company or other organizational use, including internal testing and deployment | Paid license required in advance |
+| Freelance work, advertising, monetized videos, commercial integrations, resale or SaaS | Paid license required in advance |
+
+You retain your rights to your original work. Obtain a paid license before using a personal render commercially. Redistribution of the software requires explicit permission. Future versions may have different terms and pricing.
+
+[Full license](LICENSE) · [Contact the maintainer for paid licensing](https://github.com/gobelieve0905)

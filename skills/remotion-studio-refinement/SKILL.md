@@ -5,6 +5,8 @@ description: 根据需求或素材制作、修改和导出 VidBricks 视频，�
 
 # 快速制作 VidBricks 视频
 
+个人非商业使用免费，组织或商业用途需事先取得付费授权。详见 [VidBricks 双授权许可协议 v1.0](https://github.com/gobelieve0905/VidBricks/blob/HEAD/LICENSE)。
+
 按指定素材、时长、画幅、风格和节奏直接制作。仅缺关键素材或方向不明时追问，省去未要求的分镜清单和方案复述。
 
 ## 选择分层等级

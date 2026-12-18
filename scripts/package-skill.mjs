@@ -19,6 +19,7 @@ try {
   // Installing the skill folder alone must also bring its runnable scaffold.
   fs.mkdirSync(path.join(skill,'assets'),{recursive:true});
   fs.mkdirSync(path.join(skill,'references'));
+  fs.copyFileSync(path.join(root,'LICENSE'),path.join(skill,'LICENSE'));
   fs.copyFileSync(markdown,path.join(skill,'SKILL.md'));
   for(const [name,file] of Object.entries(guides)){
     if(name!=='skill') fs.copyFileSync(path.join(root,file),path.join(skill,'references',name+'.md'));

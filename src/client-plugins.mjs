@@ -49,7 +49,8 @@ export function codexBundle(dir) {
       fs.mkdirSync(path.dirname(dest), {recursive:true});
       fs.copyFileSync(path.join(source, file), dest);
     }
-    const entries = ['.agents/plugins/marketplace.json', ...files];
+    fs.copyFileSync(path.join(root, 'LICENSE'), path.join(stage, 'LICENSE'));
+    const entries = ['.agents/plugins/marketplace.json', 'LICENSE', ...files];
     return archive(stage,output,entries);
   } finally {
     cleanup(stage);

@@ -6,9 +6,9 @@
 
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
-<p align="center"><strong>在画布上选中对象，在时间轴上调整动画，保存后导出视频。</strong></p>
+<p align="center"><strong>用 AI 制作分层视频，在 VidBricks 里逐层改到满意。</strong></p>
 
-<p align="center">把提示词、可编辑组件和本地素材做成视频，再从同一母版交付多种创意、尺寸和语言。</p>
+<p align="center">制作 Skill 把需求和素材做成可编辑工程。桌面 App 让你改文案、换素材、调动画，再从一个母版批量导出多种画幅和语言。</p>
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/gobelieve0905/VidBricks?display_name=tag&label=release"></a>
@@ -16,6 +16,7 @@
   <a href="https://github.com/gobelieve0905/VidBricks/actions/workflows/release.yml"><img alt="发行包构建" src="https://img.shields.io/github/actions/workflow/status/gobelieve0905/VidBricks/release.yml?label=Release%20build"></a>
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="macOS Apple silicon" src="https://img.shields.io/badge/macOS-Apple%20silicon-111827"></a>
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4"></a>
+  <a href="#commercial"><img alt="个人非商业免费 · 企业与商用付费" src="https://img.shields.io/badge/%E4%B8%AA%E4%BA%BA%E9%9D%9E%E5%95%86%E4%B8%9A%E5%85%8D%E8%B4%B9-%E4%BC%81%E4%B8%9A%E4%B8%8E%E5%95%86%E7%94%A8%E4%BB%98%E8%B4%B9-805AD5"></a>
 </p>
 
 <p align="center">
@@ -24,6 +25,21 @@
   <a href="STUDIO-EDITING-V1.md">精细编辑协议</a> ·
   <a href="CHATGPT.md">AI 接入</a>
 </p>
+
+## 你可以用它做什么？
+
+| 想做什么 | 从哪里开始 | 可以得到什么 |
+|---|---|---|
+| 用一句话和素材做出初稿 | 在 AI 客户端使用[独立制作 Skill](#独立安装视频制作-skill) | 可继续修改的分层工程，文案、物件和音轨能分别调整。配好渲染环境后，还可以让 AI 一起导出 MP4。 |
+| 精修一个镜头 | 桌面 App | 选中标题改字、替换产品图、拖动关键帧调整入场节奏。预览后导出 PNG 或 MP4，全程无需 AI 账号。 |
+| 尝试另一种创意 | App 内的 AI 创作与改稿，需配置 Pi 和模型 | 先看分镜，或只改选区并对比前后画面。想重做整个镜头，可以在副本里试。 |
+| 一次交付多个版本 | App 内的版本与批量生产 | 两种开场 × 三种画幅 × 两种语言，生成 12 个组合，逐个预览后按需导出。 |
+
+### 试着把这段需求交给 Skill
+
+> 用我提供的咖啡杯照片和品牌 Logo 做一条 15 秒的 9:16 竖屏短片。最后 3 秒显示价格。价格、Logo 和新增的蒸汽动画各自独立，蒸汽要能单独调速。请交付可编辑工程和 MP4。
+
+下次促销换价，直接在 App 里选中价格改数字，或把 Logo 移到新的位置。记得保留工程和原始素材，单独导入 MP4 只能编辑整段视频。
 
 ## 在 VidBricks 里编辑视频
 
@@ -243,3 +259,17 @@ npm pack
 ## 隐私
 
 VidBricks 不读取其他客户端的 Cookie、会话或登录凭据，也不提供模型代理。AI 使用对应客户端自己的账号和模型。工程、草稿及本地会话存放于用户选择的目录或本机应用数据目录。请勿提交账号配置、密钥、私人视频工程、QA 数据或本地构建包。
+
+<a id="commercial"></a>
+
+## 双授权模式
+
+| 使用场景 | 授权要求 |
+|---|---|
+| 个人学习、兴趣创作、分享非商业视频和图片 | 免费 |
+| 企业及其他组织使用，包括内部测试、培训和部署 | 事先取得付费授权 |
+| 个人接单、广告推广、视频变现、商业集成、转售或 SaaS 服务 | 事先取得付费授权 |
+
+你保留自己原创作品的权利。个人作品转为商用前，需先取得付费授权。软件再分发需明确许可。未来版本可另行定价和授权。
+
+[查看完整许可协议](LICENSE) · [联系维护者洽谈付费授权](https://github.com/gobelieve0905)
