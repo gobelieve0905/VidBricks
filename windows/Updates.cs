@@ -70,6 +70,33 @@ internal sealed partial class Library
         dialogCheck.Enabled=dialogInstall.Enabled=!checking && !managing;
     }
 
+    static InvalidDataException ReleaseFailure(HttpResponseMessage response)
+    {
+        int code=(int)response.StatusCode;
+        var headers=response.Headers;
+        System.Collections.Generic.IEnumerable<string> values;
+        var retry=headers.RetryAfter;
+        bool limited=code==429 || (code==403 && (retry!=null ||
+            (headers.TryGetValues("X-RateLimit-Remaining",out values) && values.Contains("0"))));
+        string message="GitHub HTTP "+code;
+        if(limited) {
+            DateTimeOffset? at=null;
+            long seconds;
+            if(retry!=null) at=retry.Date??(DateTimeOffset.Now+retry.Delta);
+            else if(headers.TryGetValues("X-RateLimit-Reset",out values) && long.TryParse(values.FirstOrDefault(),out seconds)
+                && seconds>0 && seconds<253402214400L)
+                at=new DateTimeOffset(1970,1,1,0,0,0,TimeSpan.Zero).AddSeconds(seconds);
+            message=Language.T("整包检查限流","Release check rate limited");
+            if(at>DateTimeOffset.Now) {
+                string time=at.Value.LocalDateTime.ToString("MM-dd HH:mm:ss");
+                message+=Language.T("，"+time+" 后重试"," · retry after "+time);
+            } else message+=Language.T("，请稍后重试"," · retry later");
+        } else if(code==403) message=Language.T("整包检查被拒绝 (403)，请检查网络或代理","Release check denied (403). Check network or proxy");
+        var error=new InvalidDataException(message);
+        if(code==403 || code==429) error.Data["checkPatch"]=true;
+        return error;
+    }
+
     internal static async Task<string> LatestRelease(HttpClient http,System.Threading.CancellationToken token,Action retry)
     {
         const string api="https://api.github.com/repositories/1498777289/releases/latest";
@@ -79,7 +106,7 @@ internal sealed partial class Library
                 try {
                     using(var response=await http.GetAsync(api,timeout.Token)) {
                         if(!response.IsSuccessStatusCode)
-                            throw new InvalidDataException("GitHub HTTP "+(int)response.StatusCode);
+                            throw ReleaseFailure(response);
                         return await response.Content.ReadAsStringAsync();
                     }
                 } catch(OperationCanceledException) {
@@ -112,12 +139,12 @@ internal sealed partial class Library
         if(received==0 || (size>0 && received!=size)) throw new InvalidDataException(Language.T("安装包下载不完整。", "Incomplete download."));
     }
 
-    async Task ActivateHotfix(string digest)
+    async Task ActivateHotfix(string digest,string warning="")
     {
         using(var worker=new Workspace()) {
             var patch=await worker.Run("hotfix","activate",digest);
             if(!IsDisposed && !updateCancellation.IsCancellationRequested)
-                UpdateStatus(Language.T("已安装补丁 · ","Hotfix installed · ")+patch.version);
+                UpdateStatus(Language.T("已安装补丁 · ","Hotfix installed · ")+patch.version+warning);
         }
     }
 
@@ -128,7 +155,7 @@ internal sealed partial class Library
         pendingHotfix=null;
         checking=true;
         UpdateStatus(Language.T("正在检查更新…", "Checking for updates…"));
-        string target=null,stage=Language.T("检查更新", "Updates");
+        string warning="",target=null,stage=Language.T("检查更新", "Updates");
         try {
             if(selected!=null) {
                 stage=Language.T("安装应用补丁","Installing hotfix");
@@ -140,29 +167,35 @@ internal sealed partial class Library
             using(var http=new HttpClient())
             using(var timeout=System.Threading.CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token)) {
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("VidBricks");
-                string data=await LatestRelease(http,updateCancellation.Token,
-                    ()=>UpdateStatus(Language.T("正在重连 GitHub…","Reconnecting to GitHub…")));
-                var release=Workspace.Json.Deserialize<Release>(data);
+                Release release=null;
+                try {
+                    string data=await LatestRelease(http,updateCancellation.Token,
+                        ()=>UpdateStatus(Language.T("正在重连 GitHub…","Reconnecting to GitHub…")));
+                    release=Workspace.Json.Deserialize<Release>(data);
+                } catch(InvalidDataException ex) {
+                    if(!ex.Data.Contains("checkPatch")) throw;
+                    warning=" · "+ex.Message;
+                }
                 var currentVersion=Workspace.Json.Deserialize<Reply>(File.ReadAllText(Path.Combine(Workspace.Root,@"agent\package.json"))).version;
-                if(!System.Text.RegularExpressions.Regex.IsMatch(release.tag_name,@"\Av[0-9]+\.[0-9]+\.[0-9]+\z"))
+                if(warning.Length==0 && (release==null || !System.Text.RegularExpressions.Regex.IsMatch(release.tag_name??"",@"\Av[0-9]+\.[0-9]+\.[0-9]+\z")))
                     throw new InvalidDataException(Language.T("发布版本号无效。","Invalid release version."));
-                string version=release.tag_name.Substring(1);
-                if(new Version(version)<=new Version(currentVersion)) {
+                string version=release==null?null:release.tag_name.Substring(1);
+                if(version==null || new Version(version)<=new Version(currentVersion)) {
                     stage=Language.T("检查应用补丁","Checking hotfixes");
                     UpdateStatus(stage+"…");
                     Reply patch;
                     using(var worker=new Workspace()) patch=await worker.Run("hotfix","check");
                     if(IsDisposed || updateCancellation.IsCancellationRequested) return;
                     if(String.IsNullOrEmpty(patch.digest)) {
-                        UpdateStatus(patch.message??(Language.T("当前已是最新版 v","Up to date · v")+patch.version)); return;
+                        UpdateStatus((patch.message??(Language.T("补丁已是最新 v","Hotfix up to date · v")+patch.version))+warning); return;
                     }
                     if(!download || explicitInstall || !automatic.Checked) {
                         pendingHotfix=patch.digest;
-                        UpdateStatus(patch.message??(Language.T("发现编辑器补丁 ","Editor hotfix available · ")+patch.version),true); return;
+                        UpdateStatus((patch.message??(Language.T("发现编辑器补丁 ","Editor hotfix available · ")+patch.version))+warning,true); return;
                     }
                     stage=Language.T("安装应用补丁","Installing hotfix");
                     UpdateStatus(stage+"…");
-                    await ActivateHotfix(patch.digest);
+                    await ActivateHotfix(patch.digest,warning);
                     return;
                 }
                 // A full upgrade may be deferred while projects are open.
@@ -225,7 +258,7 @@ internal sealed partial class Library
         } catch(HttpRequestException) {
             UpdateStatus(stage+Language.T("失败，请检查网络或系统代理后重试。", " failed. Check your network or proxy and retry."));
         }
-        catch(Exception ex) { UpdateStatus(stage+Language.T("失败：", " failed: ")+ex.Message); }
+        catch(Exception ex) { UpdateStatus(stage+Language.T("失败：", " failed: ")+ex.Message+warning); }
         finally {
             checking=false;
             if(!IsDisposed) {

@@ -80,14 +80,22 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) 
   return {call, close, exit};
 }
 
-export async function requestPiText({executable, cwd, model, prompt, signal, images, generation = false, onProgress = () => {}}) {
+export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, generation = false, onProgress = () => {}}) {
   signal.throwIfAborted();
   const args = generation ? ['--session-dir', '.video-agent-sessions', '--no-builtin-tools', '--tools', 'video_list,video_assets,video_read,video_write,video_check,video_guide', '--extension', generationTools] : ['--no-session', '--no-tools'];
   if (model) args.push('--model', model);
+  if (thinking) {
+    if (!['off','minimal','low','medium','high','xhigh','max'].includes(thinking)) throw Error('推理强度无效');
+    args.push('--thinking',thinking);
+  }
   let complete;
   const settled = new Promise(resolve => { complete = resolve; });
-  let reply;
+  let reply,characters=0,lastUpdate=0;
   const pi = connectPi(executable, cwd, args, undefined, event => {
+    if (report && event.type==='message_update' && event.assistantMessageEvent?.type==='text_delta') {
+      characters+=event.assistantMessageEvent.delta?.length||0;
+      if(Date.now()-lastUpdate>=400){report({phase:'receiving',characters});lastUpdate=Date.now();}
+    }
     if (event.type === 'tool_execution_start') onProgress(event.toolName);
     if (event.type === 'message_end' && event.message?.role === 'assistant') reply = event.message;
     if (event.type === 'agent_settled') complete(event);
@@ -97,6 +105,8 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
   try {
     const state = await requireModel(pi);
     if (!state.model) throw Error('Pi 未配置模型。请先运行 vidbricks setup。');
+    report?.({phase:'request',model:state.model.provider+'/'+state.model.id,thinking:state.thinkingLevel});
+    if(thinking && state.thinkingLevel!==thinking)throw Error('该模型不支持所选推理强度，请改用默认强度');
     if(images?.length&&state.model.input&&!state.model.input.includes('image'))throw Error('模型不支持图像，请切换模型或取消附带预览图');
     const started = await pi.call('prompt', {message: prompt,...(images?.length?{images}:{})});
     if (started?.disposition !== 'started') throw Error('Pi 未启动生成请求');
@@ -106,6 +116,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       const reason=String(reply.errorMessage??'').replace(/Bearer\s+\S+|sk-[A-Za-z0-9_-]+/gi,'[redacted]').slice(0,600);
       throw Error(`模型请求失败。${reason||'请检查模型的登录、额度与网络。'}`);
     }
+    if(reply?.stopReason==='length')throw Error('模型输出达到长度上限，结果被截断。请减少单次镜头数或换用支持更长输出的模型。');
     const answer = reply?.content?.filter(block => block.type === 'text').map(block => block.text).join('\n');
     if (!answer?.trim()) throw Error('模型未返回结果，请重试');
     return answer;
@@ -121,8 +132,8 @@ export async function inspectPi(executable, cwd) {
   const pi = connectPi(executable, cwd, ['--no-session', '--no-tools']);
   try {
     const [state, available] = await Promise.all([pi.call('get_state'), pi.call('get_available_models')]);
-    const models=available.models.map(publicModel);
-    return {source:runtime.source,selected:models.find(m=>m.id===state.model?.id&&m.provider===state.model?.provider),models};
+    const models=available.models.map(m=>({...publicModel(m),reasoning:m.reasoning}));
+    return {source:runtime.source,thinking:state.thinkingLevel,selected:models.find(m=>m.id===state.model?.id&&m.provider===state.model?.provider),models};
   } finally { await pi.close(); }
 }
 

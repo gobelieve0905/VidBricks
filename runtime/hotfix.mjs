@@ -39,7 +39,7 @@ export function decode(bytes,{key=publisher,fresh=true}={}){
   if(bytes.length>limit)throw Error('Hotfix exceeds 1 MiB');
   let payload,signature;
   try {({payload,signature}=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));}
-  catch {throw Error('Invalid hotfix JSON');}
+  catch {throw Error(ui('补丁格式无效，未安装，请稍后重试','Invalid hotfix JSON. Not installed. Retry later'));}
   if(typeof signature!=='string'||!/^[A-Za-z0-9+/]{86}==$/.test(signature)||
     Buffer.from(signature,'base64').toString('base64')!==signature||!verify(null,Buffer.from(JSON.stringify(payload)),key,Buffer.from(signature,'base64')))
     throw Error(ui('编辑器补丁签名无效','Invalid editor hotfix signature'));
@@ -138,24 +138,58 @@ function publish(file,bytes,replace=false){
   }finally{fs.rmSync(tmp,{force:true});}
 }
 
+function httpFailure({status,headers}){
+  const retry=headers.get('retry-after'),reset=headers.get('x-ratelimit-reset');
+  const code=' (HTTP '+status+')';
+  if(status===429||status===403&&(headers.get('x-ratelimit-remaining')==='0'||retry)){
+    const now=Date.now();
+    const at=retry?(/^\d+$/.test(retry)?now+Number(retry)*1000:Date.parse(retry)):Number(reset)*1000;
+    const time=new Date(at);
+    const when=at>now&&Number.isFinite(time.getTime())?
+      time.toLocaleString(ui('zh-CN','en-GB'),{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'';
+    return ui('请求限流','Rate limited')+code+(when?ui('，请在 '+when+' 后重试',' · retry after '+when):ui('，请稍后重试',' · retry later'));
+  }
+  if(status===403)return ui('访问被拒绝，请检查网络或代理','Access denied. Check network or proxy')+code;
+  return ui('下载失败，请稍后重试','Download failed. Retry later')+code;
+}
+
 async function download(request,timeout){
-  const url='https://api.github.com/repositories/1498777289/contents/updates/editor/'+base+'.json';
-  const response=await request(url,{headers:{Accept:'application/vnd.github.raw+json','User-Agent':'VidBricks'},
-    redirect:'error',signal:AbortSignal.timeout(timeout)});
-  if(response.status!==200||Number(response.headers.get('content-length'))>limit){
-    await response.body?.cancel();
-    if(response.status===404)return;
-    if(response.status!==200)throw Error('GitHub HTTP '+response.status);
-    throw Error('Hotfix exceeds 1 MiB');
+  const file='updates/editor/'+base+'.json';
+  const sources=[
+    ['GitHub Raw','https://raw.githubusercontent.com/gobelieve0905/VidBricks/main/'+file,'application/json'],
+    ['GitHub API','https://api.github.com/repositories/1498777289/contents/'+file,'application/vnd.github.raw+json']
+  ];
+  const deadline=Date.now()+timeout,failures=[];
+  const tooLarge=Error(ui('补丁超过 1 MiB，已拒绝','Hotfix exceeds 1 MiB'));
+  for(const [name,url,accept] of sources){
+    const signal=AbortSignal.timeout(Math.max(1,Math.ceil((deadline-Date.now())/(sources.length-failures.length))));
+    try{
+      const response=await request(url,{headers:{Accept:accept,'User-Agent':'VidBricks'},redirect:'error',signal});
+      if(response.status!==200){
+        await response.body?.cancel();
+        if(response.status===404)return;
+        failures.push(name+' · '+httpFailure(response));
+        continue;
+      }
+      let size=0;
+      const data=[];
+      if(Number(response.headers.get('content-length'))>limit){
+        await response.body?.cancel();
+        throw tooLarge;
+      }
+      for await(const chunk of response.body){
+        size+=chunk.length;
+        if(size>limit)throw tooLarge;
+        data.push(chunk);
+      }
+      return Buffer.concat(data);
+    }catch(error){
+      if(error===tooLarge)throw error;
+      const timedOut=signal.aborted||error.name==='TimeoutError';
+      failures.push(name+' · '+(timedOut?ui('连接超时','Timed out'):ui('连接失败，请检查网络或代理','Connection failed. Check network or proxy')));
+    }
   }
-  let size=0;
-  const data=[];
-  for await(const chunk of response.body){
-    size+=chunk.length;
-    if(size>limit)throw Error('Hotfix exceeds 1 MiB');
-    data.push(chunk);
-  }
-  return Buffer.concat(data);
+  throw Error(failures.join(' / '));
 }
 
 // Each installation is an immutable full overlay. A rejection marker preserves

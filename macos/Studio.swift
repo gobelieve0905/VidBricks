@@ -185,6 +185,25 @@ private final class UpdateManager: ObservableObject {
         status = ui("已安装补丁 · ", "Hotfix installed · ") + (result.version ?? "")
     }
 
+    static func releaseFailure(_ http: HTTPURLResponse) -> NSError {
+        let code = http.statusCode
+        let retry = http.value(forHTTPHeaderField:"Retry-After")
+        let limited = code == 429 || (code == 403 && (http.value(forHTTPHeaderField:"X-RateLimit-Remaining") == "0" || retry != nil))
+        var text = "GitHub HTTP \(code)"
+        if limited {
+            let at = retry.flatMap(Double.init).map { Date(timeIntervalSinceNow:$0) }
+                ?? http.value(forHTTPHeaderField:"X-RateLimit-Reset").flatMap(Double.init).map { Date(timeIntervalSince1970:$0) }
+            text = ui("整包检查限流","Release check rate limited")
+            if let at, at > Date(), at < Date.distantFuture {
+                let time = DateFormatter.localizedString(from:at,dateStyle:.short,timeStyle:.medium)
+                text += ui("，\(time) 后重试"," · retry after \(time)")
+            } else { text += ui("，请稍后重试"," · retry later") }
+        } else if code == 403 {
+            text = ui("整包检查被拒绝 (403)，请检查网络或代理","Release check denied (403). Check network or proxy")
+        }
+        return NSError(domain:"VidBricks.Release",code:code,userInfo:[NSLocalizedDescriptionKey:text])
+    }
+
     @MainActor private func latestRelease() async throws -> Release {
         let url = URL(string:"https://api.github.com/repositories/1498777289/releases/latest")!
         // System proxy discovery can take over 20 seconds before GitHub responds.
@@ -200,8 +219,7 @@ private final class UpdateManager: ObservableObject {
         }
         guard let http = result.1 as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard http.statusCode == 200 else {
-            throw NSError(domain:"VidBricks", code:http.statusCode,
-                userInfo:[NSLocalizedDescriptionKey:"GitHub HTTP \(http.statusCode)"])
+            throw Self.releaseFailure(http)
         }
         return try JSONDecoder().decode(Release.self, from:result.0)
     }
@@ -240,20 +258,15 @@ private final class UpdateManager: ObservableObject {
                     try await activateHotfix(digest)
                     return
                 }
-                let release = try await latestRelease()
-                let tag = release.tag_name
                 let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
-                guard tag.range(of:#"^v[0-9]+\.[0-9]+\.[0-9]+$"#, options:.regularExpression) != nil else {
-                    throw URLError(.cannotParseResponse)
-                }
-                let version = String(tag.dropFirst())
-                guard version.compare(current, options:.numeric) == .orderedDescending else {
+                func checkPatch(_ warning: String = "") async throws {
+                    defer { if !warning.isEmpty { status += " · " + warning } }
                     stage = ui("检查应用补丁", "Checking hotfixes")
                     status = stage + "…"
                     let patch = try await hotfix("check")
                     let label = patch.version ?? current
                     guard let digest = patch.digest else {
-                        status = patch.message ?? (ui("当前已是最新版 v", "Up to date · v") + label)
+                        status = patch.message ?? (ui("补丁已是最新 v", "Hotfix up to date · v") + label)
                         return
                     }
                     guard background && automatic else {
@@ -265,6 +278,23 @@ private final class UpdateManager: ObservableObject {
                     stage = ui("安装应用补丁", "Installing hotfix")
                     status = stage + "…"
                     try await activateHotfix(digest)
+                    return
+                }
+                let release: Release
+                do { release = try await latestRelease() }
+                catch let error as NSError where error.domain == "VidBricks.Release" && [403,429].contains(error.code) {
+                    let warning = error.localizedDescription
+                    do { try await checkPatch(warning) }
+                    catch { status = ui("检查补丁失败：","Hotfix check failed: ") + failureReason(error) + " · " + warning }
+                    return
+                }
+                let tag = release.tag_name
+                guard tag.range(of:#"^v[0-9]+\.[0-9]+\.[0-9]+$"#, options:.regularExpression) != nil else {
+                    throw URLError(.cannotParseResponse)
+                }
+                let version = String(tag.dropFirst())
+                guard version.compare(current, options:.numeric) == .orderedDescending else {
+                    try await checkPatch()
                     return
                 }
                 // An open project can defer the full upgrade indefinitely.

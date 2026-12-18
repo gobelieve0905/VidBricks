@@ -41,7 +41,7 @@ test('check stages only, consent binds to a digest and rollback blocks replay',a
   const home=temp(t);
   let response;
   const {store,key,signed}=fixture(home,async(url,options)=>{
-    assert(url.endsWith('/contents/updates/editor/'+base+'.json'));
+    assert(url.endsWith('/updates/editor/'+base+'.json'));
     assert.equal(options.redirect,'error');
     return response;
   });
@@ -189,4 +189,71 @@ test('interrupted script requests fall back locally without disabling other proj
   }
   assert.equal((await (await fetch(server.url+'/version')).json()).hotfix,0);
   assert.equal(store.status().sequence,1);
+});
+
+test('Raw 优先，正常响应及 404 不消耗 API 额度，验签失败和超限不换源',async t=>{
+  const calls=[];
+  let response;
+  const {store,signed}=fixture(temp(t),async(url,options)=>{
+    calls.push(url);
+    assert.equal(options.redirect,'error');
+    return response;
+  });
+  response=new Response(null,{status:404});
+  await store.check();
+  response=new Response(signed(1,css));
+  const candidate=await store.check();
+  assert(candidate.digest);
+  response=new Response(signed(2,css).toString().replace('green','black'));
+  await assert.rejects(store.check(),/签名|signature/i);
+  response=new Response(Buffer.alloc(1024*1024+1));
+  await assert.rejects(store.check(),/MiB/);
+  response=new Response('x',{headers:{'content-length':1024*1024+1}});
+  await assert.rejects(store.check(),/MiB/);
+  assert.deepEqual(calls,Array(5).fill('https://raw.githubusercontent.com/gobelieve0905/VidBricks/main/updates/editor/'+base+'.json'));
+  assert.equal((await store.activate(candidate.digest)).sequence,1);
+});
+
+test('Raw 限流、超时和连接失败时使用仓库 ID 备用地址，仍校验签名',async t=>{
+  const calls=[];
+  let failure,bytes;
+  const {store,signed}=fixture(temp(t),async(url,options)=>{
+    calls.push(url);
+    assert.equal(options.redirect,'error');
+    if(url.startsWith('https://raw.githubusercontent.com/'))return failure();
+    assert.equal(url,'https://api.github.com/repositories/1498777289/contents/updates/editor/'+base+'.json');
+    assert.equal(options.headers.Accept,'application/vnd.github.raw+json');
+    return new Response(bytes);
+  });
+  let n=0;
+  for(failure of [()=>new Response(null,{status:403}),()=>new Response(null,{status:429}),
+    ()=>new Response(null,{status:503}),()=>{throw Error('offline')},()=>{throw new DOMException('timeout','TimeoutError')}]){
+    bytes=signed(++n,css);
+    const candidate=await store.check();
+    assert.equal((await store.activate(candidate.digest)).sequence,n);
+    assert.equal(calls.length,2*n);
+  }
+  bytes=signed(n+1,css).toString().replace('green','black');
+  await assert.rejects(store.check(),/签名|signature/i);
+  assert.equal(store.current().sequence,n);
+});
+
+test('两源失败区分限流、拒绝和超时，按本地时间显示重试提示',async t=>{
+  let response;
+  const {store}=fixture(temp(t),async url=>{
+    if(url.includes('raw.githubusercontent'))throw new DOMException('private','TimeoutError');
+    return response;
+  });
+  for(const [status,headers] of [[403,{'x-ratelimit-remaining':'0','x-ratelimit-reset':Math.ceil(Date.now()/1000)+600}],
+    [429,{'retry-after':'60'}],[429,{'retry-after':new Date(Date.now()+60000).toUTCString()}]]){
+    response=new Response('private',{status,headers});
+    await assert.rejects(store.check(),err=>{
+      assert.match(err.message,/GitHub Raw.*(超时|Timed out).*GitHub API.*(限流|Rate limited).*\d\d:\d\d:\d\d/);
+      assert.doesNotMatch(err.message,/private/);
+      return true;
+    });
+  }
+  response=new Response(null,{status:403});
+  await assert.rejects(store.check(),/访问被拒绝|Access denied/);
+  assert.equal(store.diagnose().check.outcome,'download-failed');
 });

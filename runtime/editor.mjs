@@ -237,9 +237,22 @@ export async function startEditor({directory=root,port=0,executable,language,end
         const {assistant}=(await business())['assistant.mjs']??await import('./assistant.mjs');
         if(res.destroyed||controller.signal.aborted)return;
         if(state!==current)throw Error('工程已变化，请重新预览');
-        const result=await assistant({directory,executable,state,signal:controller.signal},body);
-        if((await refresh()).version!==version)throw Error('工程已变化，请重新预览');
-        return json(result);
+        const stream=body.live===true;
+        const report=event=>{
+          if(!stream||res.destroyed)return;
+          if(!res.headersSent)res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'});
+          res.write(JSON.stringify(event)+'\n');
+        };
+        try {
+          const result=await assistant({directory,executable,state,signal:controller.signal,report},body);
+          if((await refresh()).version!==version)throw Error('工程已变化，请重新预览');
+          if(!stream)return json(result);
+          report({result});
+        } catch(error) {
+          if(!stream)throw error;
+          report({error:error.message});
+        }
+        return res.end();
       }
       if (req.url!=='/save') {
         let snapshot=state.snapshots.get(id);

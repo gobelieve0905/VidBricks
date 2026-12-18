@@ -44,6 +44,18 @@ internal sealed partial class Library
 
     internal static async Task TestRelease()
     {
+        using(var limited=new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden)) {
+            limited.Headers.Add("X-RateLimit-Remaining","0");
+            limited.Headers.Add("X-RateLimit-Reset","2000000000");
+            var failure=ReleaseFailure(limited);
+            Require(failure.Data.Contains("checkPatch") && failure.Message.Contains(":"),"Missing fallback or reset time");
+        }
+        using(var busy=new HttpResponseMessage((System.Net.HttpStatusCode)429)) {
+            busy.Headers.Add("Retry-After","120");
+            Require(ReleaseFailure(busy).Message.Contains(":"),"Retry-After not displayed");
+        }
+        using(var other=new HttpResponseMessage(System.Net.HttpStatusCode.NotFound))
+            Require(!ReleaseFailure(other).Data.Contains("checkPatch"),"Unexpected release fallback");
         var handler=new ReleaseHandler();
         using(var http=new HttpClient(handler)) {
             int retries=0;

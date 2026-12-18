@@ -9,12 +9,25 @@ import {lengthOf,shotAt} from '../insert.mjs';
 import {button,dropdown,el,field,input} from './forms.mjs';
 
 export function aiService(read) {
-  return async (payload,signal)=>{
+  return async (payload,signal,onEvent)=>{
     const {version,revision}=read();
     const res=await fetch('/ai',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...payload,version,revision}),signal});
+      body:JSON.stringify({...payload,version,revision,live:!!onEvent}),signal});
     if(!res.ok)throw Error(await res.text());
-    return res.json();
+    if(!res.headers.get('content-type')?.includes('application/x-ndjson'))return res.json();
+    const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let partial='';
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)throw Error(ui('任务连接中断，请重试','Task disconnected. Retry.'));
+      const lines=(partial+value).split('\n');partial=lines.pop();
+      for(const line of lines){
+        const event=JSON.parse(line);
+        if(event.error)throw Error(event.error);
+        if('result' in event)return event.result;
+        onEvent?.(event);
+      }
+    }
   };
 }
 
@@ -26,11 +39,13 @@ export function modelPicker(api,warn) {
   const previous=chosenModel();
   if(previous){select.add(new Option(previous,previous));select.value=previous;}
   select.onchange=()=>sessionStorage.setItem(modelKey,select.value);
-  void api({action:'models'}).then(({selected,models})=>{
+  void api({action:'models'}).then(({selected,models,thinking})=>{
     const initial=select.value;
     select.replaceChildren(new Option(ui('默认','Default')+(selected?' · '+selected.id:''),''));
     for (const model of models)select.add(new Option(formatModel(model),model.provider+'/'+model.id));
     if(initial&&[...select.options].some(o=>o.value===initial))select.value=initial;
+    select.models={models,selected,thinking};
+    select.dispatchEvent(new Event('modelsready'));
     if(!models.length)warn(ui('未发现可用模型，请在 Pi 中配置。手动编辑仍可使用。','Configure a model in Pi. Manual editing is available.'));
   }).catch(warn);
   return select;
