@@ -57,6 +57,11 @@ try{
       assert.equal(await page.$eval('#aiMode',n=>n.value),'generate');
       await page.$eval('#aiPrompt',(n,text)=>{n.value=text;n.dispatchEvent(new Event('input'));},prompt);
       await page.click('#aiRequest');
+      if(color==='#ff2244'){
+        await page.waitForSelector('[data-field=askSeconds]');
+        await page.click('.aiSettingsConflict .primary');
+        await page.waitForFunction(()=>document.querySelector('#aiMode').disabled);
+      }
       await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:40000});
       if(!await page.$('.aiSourceNotice'))throw Error(await page.$eval('#aiSheet',n=>n.innerText.slice(-750)));
       await page.click('.aiSource summary');

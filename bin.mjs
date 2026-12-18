@@ -140,6 +140,22 @@ async function generateProject(args) {
   const instruction = prompt ?? fs.readFileSync(brief, 'utf8');
   if (!instruction.trim() || instruction.length > 20_000) throw Error('视频需求应为 1–20000 字符');
   let message = generationPrompt(instruction, {level, overrides, groupBy});
+  const {missingVideoSpecs}=await import('./runtime/src/brief.mjs');
+  const missing=missingVideoSpecs(instruction);
+  if(missing.size||missing.duration){
+    const fields=[missing.size&&'尺寸（宽×高，像素）',missing.duration&&'总时长（秒）'].filter(Boolean).join('和');
+    const question='视频的'+fields+'是多少？';
+    if(!process.stdin.isTTY)throw Error(question+'请在 --prompt 或 --brief 中补充后重新运行。');
+    const {createInterface}=await import('node:readline/promises');
+    const input=createInterface({input:process.stdin,output:process.stdout});
+    try{
+      const answer=await input.question(question+' ');
+      const reply=missing.duration&&!missing.size&&/^\d+$/.test(answer.trim())?answer.trim()+'秒':answer;
+      const check=missingVideoSpecs(reply);
+      if(missing.size&&check.size||missing.duration&&check.duration)throw Error('请明确提供'+fields);
+      message+='\n用户补充的输出规格：'+reply;
+    }finally{input.close();}
+  }
   const root = path.resolve(args[0]);
   if (fs.existsSync(root)) throw Error('请选择尚不存在的项目目录');
   const cwd = path.dirname(root);

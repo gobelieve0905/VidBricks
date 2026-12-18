@@ -132,7 +132,8 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
   try {
     const state = await requireModel(pi);
     if (!state.model) throw Error('Pi 未配置模型。请先运行 vidbricks setup。');
-    report?.({phase:'request',model:state.model.provider+'/'+state.model.id,thinking:state.thinkingLevel});
+    report?.({phase:'request',model:state.model.provider+'/'+state.model.id,thinking:state.thinkingLevel,
+      supportsImages:state.model.input?.includes('image')});
     if(thinking && state.thinkingLevel!==thinking)throw Error('该模型不支持所选推理强度，请改用默认强度');
     if(images?.length&&state.model.input&&!state.model.input.includes('image'))throw Error('模型不支持图像，请切换模型或取消附带预览图');
     // Ordinary steering waits for the current answer. Interrupt only that answer,

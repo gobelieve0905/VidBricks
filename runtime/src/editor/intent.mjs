@@ -2,6 +2,8 @@
 // existing layers stay scoped. Explicit overrides always take precedence.
 export function intent(text,{selected=false,master=true,preview=false,video=false,empty=false}={}){
   const value=text.replace(/@【[^】]*】/g,' ').trim();
+  if(/^(?:请)?(?:恢复快照|查看快照|打开快照|恢复历史版本|restore snapshot|show snapshots)$/i.test(value))return 'restore';
+  if(master&&/先看分镜|先出分镜|先做分镜|仅生成分镜|只做分镜|storyboard first|review plan/i.test(value))return 'generate';
   if(/^(?:撤回上一步|撤销上一步|撤回上轮|undo)$/i.test(value))return 'undo';
   if(/^(?:恢复|回到|退回|还原)(?:上一个版本|上一版|上版|上次预览)|^(restore previous|previous version)/i.test(value))return preview?'previous':'restore';
   if(/只分析|不要修改|不要改动|给.{0,6}建议|有什么问题|怎么样|怎么看|如何|为什么|你觉得|能否|是否|[?？]$|^(why|what|how|can you explain|review|suggest)\b/i.test(value))return 'consult';

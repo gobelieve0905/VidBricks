@@ -390,6 +390,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       if(source?.link)add(button(n.link?ui('解除动画关联', 'Unlink animation'):ui('恢复动画关联', 'Relink animation'),()=>patchOne({link:n.link?null:source.link,visual:!!n.link})));
     }
     layerFields();
+    view.protection?.(info,[...ids]);
     heading('图层操作','Actions');
     add(button(ui('复制完整动画', 'Copy animation'),()=>paste({full:true})),button(ui('复制并独立', 'Independent copy'),()=>paste({detached:true})),button(ui('删除', 'Delete'),remove));
   }

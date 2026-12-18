@@ -1,5 +1,5 @@
 import {parseExpression} from '@babel/parser';
-import {validateLayers} from '../src/layers.mjs';
+import {layerGraph,validateLayers} from '../src/layers.mjs';
 import {layerFor} from './src/insert.mjs';
 
 // Interpret a small arithmetic grammar. No property access, JS execution or project imports.
@@ -44,10 +44,23 @@ function expand(row,scene,files,i){
     throw Error(id+' 图层起止帧越界，结束帧应 ≤ '+duration);
   const pivot=(row.pivot??[w/2,h/2]).map(num);
   const component=kind==='group'?'Group':row.component;
-  const file=files.get(token(row.path));
+  if(row.paths!==undefined&&(!Array.isArray(row.paths)||!row.paths.length||row.paths.some(p=>typeof p!=='string')))
+    throw Error(id+' 的 paths 应为非空素材路径数组');
+  if(row.paths&&row.path!=null)throw Error(id+' 请只使用 path 或 paths 中的一种');
+  const source=row.paths?row.paths[i%row.paths.length]:row.path;
+  const file=files.get(token(source));
   const layer=component?{id,name,component,pivot,from,to,...(component==='Group'?{group:true}:{}),
     ...(row.audio||['Music','AgentSfx'].includes(component)?{audio:true}:{scalable:true})}:
     layerFor(scene,{id,name,kind,pivot,frame:from,to,file,text:token(row.text)});
+  if(row.paths){
+    if(!layer.content?.asset)throw Error(id+' 的 paths 仅适用于原生素材层');
+    // Keep siblings available in the inspector without changing any other instance.
+    layer.content.asset.options=[...new Set(row.paths.map(token))].map(path=>{
+      const option=files.get(path);
+      if(option?.kind!==kind)throw Error(id+' 素材类型不符或未选中 '+path);
+      return {name:option.name||path.split('/').pop(),path};
+    });
+  }
   if(row.size)layer.size=row.size.map(num);
   for(const k of ['parentId','family','link','anchor','sync','role'])if(row[k]!=null)layer[k]=token(row[k]);
   for(const k of ['props','content','animation','related','typography','timeMode','ranges','font','batch'])
@@ -94,10 +107,42 @@ function instanceChildren(row,group,parts){
     if(!child.id||child.part||child.repeat||child.parentId)throw Error('组件内使用独立的非嵌套图层 '+row.part);
     const [x,y]=child.offset??[0,0];
     const override=row.overrides?.[child.id]??{};
-    return {...child,...override,id:group.id+':'+child.id,parentId:group.id,
+    const item={...child,...override};
+    if(override.paths)delete item.path;
+    else if(override.path)delete item.paths;
+    return {...item,id:group.id+':'+child.id,parentId:group.id,
       family:row.part+':'+child.id,pivot:[group.pivot[0]+x,group.pivot[1]+y],
       from:child.from??group.from,to:child.to??group.to};
   });
+}
+// Validate actual editor nodes, not the number of elements drawn inside JSX.
+// A prefix addresses instance roots, excluding their namespaced children.
+function checkInstances(scene,sets,repeated){
+  if(!Array.isArray(sets)||sets.length>200)throw Error('editableSets 应为独立实例集合数组');
+  const graph=layerGraph(scene,{});
+  const visible=new Set(),paths=new Set();
+  for(const n of graph.all){
+    if(n.group||n.invisible||n.cutIn>=n.cutOut||n.disabled)continue;
+    const parents=graph.ancestors(n);
+    if(!n.audio&&[n,...parents].some(node=>node.keys?.length&&node.keys.every(k=>k.opacity===0)))continue;
+    if(n.content?.asset?.default)paths.add(n.content.asset.default);
+    if(n.audio)continue;
+    visible.add(n.id);
+    for(const parent of parents)visible.add(parent.id);
+  }
+  for(const set of [...repeated,...sets]){
+    if(!set||!Number.isInteger(set.count)||set.count<2||set.count>2000)throw Error('重复主体的 count 应为实际实例数，至少 2');
+    let ids=set.ids;
+    if(typeof set.prefix==='string'&&set.prefix){
+      const matches=n=>n.id.startsWith(set.prefix);
+      ids=graph.all.filter(n=>matches(n)&&!graph.ancestors(n).some(matches)).map(n=>n.id);
+    }
+    const unique=new Set(Array.isArray(ids)?ids:[]);
+    if(!Array.isArray(ids)||ids.length!==set.count||unique.size!==set.count||
+      ids.some(id=>!visible.has(id)||graph.ancestors(graph.nodes.get(id)).some(p=>unique.has(p.id))))
+      throw Error((set.name||'重复主体')+' 需要 '+set.count+' 个互不嵌套、可独立编辑的图层或组，请用 parts + repeat 拆分，不能在一个组件内部绘制所有实例');
+  }
+  return paths;
 }
 export function compileScene(program,{id,settings,files,brief}){
   const {width,height,fps,seconds}=settings,duration=seconds*fps;
@@ -126,17 +171,22 @@ export function compileScene(program,{id,settings,files,brief}){
     scene.objects.push(layer);
     return layer;
   }
+  const repeated=[];
   for(const row of program.objects){
     const n=row.repeat??1;
     if(!Number.isInteger(n)||n<1||n>2000||n>1&&!row.id?.includes('{i}'))throw Error('repeat 需为 1–2000 的整数，重复层的 id 需含 {i}');
+    const ids=[];
     for(let i=0;i<n;i++){
       const layer=add(row.part?{...row,kind:'group'}:row,i);
+      ids.push(layer.id);
       for(const child of instanceChildren(row,layer,program.parts))add(child,i);
     }
+    if(n>1&&row.part&&program.parts[row.part].some(c=>c.kind!=='audio'&&!c.audio))
+      repeated.push({name:row.part,count:n,ids});
   }
+  const paths=checkInstances(scene,program.editableSets??[],repeated);
   const visuals=scene.objects.filter(l=>!l.audio&&!l.group);
   if(!visuals.length)throw Error('没有可编辑画面');
-  const paths=new Set(scene.objects.map(l=>l.content?.asset?.default).filter(Boolean));
   for(const f of files)if(f.required&&!paths.has(f.path))throw Error('未使用指定素材 '+f.path);
   const animated=scene.objects.filter(l=>!l.audio&&(l.keys?.length>1||l.animation||l.component==='Video'||program.components?.some(c=>c.name===l.component)));
   const needsMotion=/动画|旋转|旋出|点击|飞入|弹跳|运动|animation|rotate|bounce/i.test(brief);

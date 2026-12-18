@@ -49,15 +49,14 @@ await exercise('rebuild',source,async({out,directory,report,page,seek,set,openAI
     assert.equal(await page.$$eval('#aiSheet .comparisons img',items=>items.length),2);
     await page.click('#aiAccept');await ready();await save();await page.reload();await ready();
   };
-  await seek(42);await openAI('rebuild');
-  await page.select('[data-field=scope]','range');await set('[data-field=from]',0);await set('[data-field=to]',90);
-  await send('重做前三秒。开场主标题改为「柚香正好」，开场底色改浅绿 #DDEFC0，必须在开场背景层上面新增一条独立可编辑的深绿短横线，x 50 y 94 宽 16 高 0.5。商品、品牌、价格及音效保持原样。');
+  await seek(42);await openAI();
+  await send('重构第一个镜头，前三秒。开场主标题改为「柚香正好」，开场底色改浅绿 #DDEFC0，必须在开场背景层上面新增一条独立可编辑的深绿短横线，x 50 y 94 宽 16 高 0.5。商品、品牌、价格及音效保持原样。');
   await shot('opening');await accept();
   const local=await prepare({directory});
   assert(scene(local).objects.length>scene(original).objects.length);
   fs.cpSync(directory,path.join(out,'前三秒'),{recursive:true});
   const compareTask=compare(original,local,out).then(v=>report.comparison=v).catch(e=>{report.errors.push(e.message);});
-  await seek(389);await openAI('rebuild');await page.select('[data-field=scope]','all');
+  await seek(389);await openAI('rebuild');
   await send('三个镜头统一重构成清爽的湖蓝主题。各镜头的背景色统一 #D9F6FC，主标题颜色 #143F65 并改成不同的短中文标题。每个镜头背景之上新增独立小圆点装饰，x 6 y 94。保留商品、价格、按钮、品牌和声音。');
   await shot('full');await accept();
   const full=await prepare({directory});

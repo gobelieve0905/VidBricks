@@ -9,15 +9,16 @@ const existing=process.argv[2];
 await exercise('creation',path.join(root,'starter'),async({out,directory,report,page,openAI,send,set,shot,edit,seek,ready,save})=>{
   await openAI('generate');
   if(!existing) {
-    await page.select('[data-field=flow]','review');
-    await page.select('[data-field=mediaSource]','manual');
-    await set('[data-field=seconds]',15);
     const images=products(out);
     await (await page.$('#briefFiles')).uploadFile(...images);
-    await page.waitForFunction(()=>document.querySelectorAll('.briefMedia input:checked').length===3);
-    await set('[data-field=width]',360);await set('[data-field=height]',640);
+    await page.waitForFunction(()=>document.querySelectorAll('.aiChips button').length===3);
+    await page.click('#aiMore');await page.click('.aiQuick button:nth-child(2)');
+    for(const image of images)await page.click('.briefMedia input[value$="'+path.basename(image)+'"]');
+    await page.click('#aiPrompt');
     await shot('brief');
-    await send('给 NAMI 气泡水做竖屏短广告，清爽的夏日，淡色底，深色字。只出现这三个口味。第一镜头柚子 3 秒，第二镜头青提 7 秒，结尾蜜桃 5 秒。每镜头给一个简短中文标题和一句副标题，保留英文品牌 NAMI，每镜头不同口味和音效。只在结尾出现价格「¥69」和按钮「去尝鲜」。');
+    await set('#aiPrompt','先看分镜，尺寸360x640，总时长15秒，3 个镜头，给 NAMI 气泡水做竖屏短广告，清爽的夏日，淡色底，深色字。只出现这三个口味。第一镜头柚子 3 秒，第二镜头青提 7 秒，结尾蜜桃 5 秒。每镜头给一个简短中文标题和一句副标题，保留英文品牌 NAMI，每镜头不同口味和音效。只在结尾出现价格「¥69」和按钮「去尝鲜」。');
+    await page.click('#aiRequest');await page.click('.aiSettingsConflict .primary');
+    await page.waitForSelector('.shotCard',{timeout:180000});
     await shot('storyboard');
     assert.equal(await page.$$eval('.shotCard',n=>n.length),3);
     await page.click('#continueCreation');

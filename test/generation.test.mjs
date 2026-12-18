@@ -114,3 +114,18 @@ test('two writes produce a checked single-layer composition without replacing th
   await write('src/art.tsx','import {unknown} from "unsupported"; export default {Caption:unknown}');
   await assert.rejects(check,/未支持依赖/);
 });
+
+test('生成入口缺少规格时先追问，非交互调用不创建工程',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-specs-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const root=path.join(dir,'sample');
+  const cli=fileURLToPath(new URL('../bin.mjs',import.meta.url));
+  for(const [brief,field] of [['制作竖屏广告','尺寸（宽×高，像素）和总时长'],['制作视频 12 秒','尺寸（宽×高，像素）是多少'],['制作视频 1280×720','总时长（秒）是多少']]){
+    const result=spawnSync(process.execPath,[cli,'generate',root,'--prompt',brief],{encoding:'utf8'});
+    assert.notEqual(result.status,0);
+    assert(result.stderr.includes(field),result.stderr);
+    assert(!fs.existsSync(root));
+  }
+  assert.match(videoGuide('skill'),/生成前必问/);
+  assert.match(videoGuide('skill'),/直接使用素材库中匹配的原件/);
+});

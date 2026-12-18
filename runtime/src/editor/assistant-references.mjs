@@ -43,12 +43,12 @@ export function referenceScope(base,refs,ctx){
 
 export function referencePicker(ctx,prompt,tokens,changed){
   const labels={layer:ui('图层','Layer'),asset:ui('素材','Media'),shot:ui('镜头','Shot'),component:ui('组件','Part')};
-  const bar=el('div','aiRefs'),menu=el('div','aiMentions');
+  const menu=el('div','aiMentions');
   menu.id='aiMentions';menu.hidden=true;
   menu.setAttribute('role','listbox');
   prompt.setAttribute('aria-controls',menu.id);
-  const refs=()=>[...tokens].filter(([token])=>prompt.value.includes(token)).map(([token,r])=>({...r,token}));
-  let start,index=0,filter='',options=[];
+  const refs=(text=prompt.value)=>[...tokens].filter(([token])=>text.includes(token)).map(([token,r])=>({...r,token}));
+  let start,index=0,options=[];
   function hide(){menu.hidden=true;prompt.removeAttribute('aria-activedescendant');}
   function highlight(){
     [...menu.children].forEach((n,i)=>n.setAttribute('aria-selected',i===index));
@@ -84,10 +84,10 @@ export function referencePicker(ctx,prompt,tokens,changed){
   function search(){
     const prefix=prompt.value.slice(0,prompt.selectionStart);
     const match=prefix.match(/@([^@\n【】]*)$/);
-    if(!match||prompt.disabled){hide();filter='';return;}
+    if(!match||prompt.disabled){hide();return;}
     start=prefix.length-match[0].length;
     const q=match[1].trim().toLowerCase();
-    options=catalog(ctx).filter(r=>(!filter||r.type===filter)&&
+    options=catalog(ctx).filter(r=>
       [labels[r.type],r.name,r.detail].some(t=>t.toLowerCase().includes(q))).slice(0,40);
     index=0;menu.replaceChildren();
     for(const r of options){
@@ -100,14 +100,6 @@ export function referencePicker(ctx,prompt,tokens,changed){
     menu.hidden=!options.length;
     if(!menu.hidden)highlight();
   }
-  for(const [type,title] of Object.entries(labels)){
-    bar.append(button('@'+title,()=>{
-      filter=type;
-      prompt.focus();
-      prompt.setRangeText('@',prompt.selectionStart,prompt.selectionEnd,'end');
-      prompt.dispatchEvent(new Event('input'));
-    }));
-  }
   prompt.addEventListener('keydown',e=>{
     if(menu.hidden||e.isComposing||e.metaKey||e.ctrlKey)return;
     if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;
@@ -116,20 +108,20 @@ export function referencePicker(ctx,prompt,tokens,changed){
     else if(e.key==='Enter')choose(options[index]);
     else {index=(index+(e.key==='ArrowDown'?1:-1)+options.length)%options.length;highlight();}
   });
-  prompt.addEventListener('blur',()=>{hide();filter='';});
+  prompt.addEventListener('blur',()=>{hide();});
   prompt.addEventListener('compositionend',search);
   prompt.addEventListener('input',e=>{if(!e.isComposing)search();changed();});
-  function valid(){
-    const chosen=refs();
+  function valid(text=prompt.value){
+    const chosen=refs(text);
     const available=catalog(ctx);
     for(const r of chosen){
       const current=available.find(t=>t.type===r.type&&t.detail===r.detail);
       if(!current)throw Error(ui('引用已失效，请重新选择','Choose the reference again')+' '+r.token);
       Object.assign(r,current);
     }
-    if((prompt.value.match(/@【[^】]*】/g)??[]).some(token=>!tokens.has(token)))
+    if((text.match(/@【[^】]*】/g)??[]).some(token=>!tokens.has(token)))
       throw Error(ui('请从列表重新选择引用','Select references from the list'));
     return chosen;
   }
-  return {bar,menu,refs,valid,hide};
+  return {menu,refs,valid,hide};
 }

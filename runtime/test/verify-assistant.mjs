@@ -31,8 +31,9 @@ try {
       await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);
       await page.click('#hits [data-hit="scene:title"]:not(.outline)');
       await open();
-      await page.click('.protectTools summary');
-      await page.click('[data-lock=position]');await page.click('[data-lock=scale]');
+      for(const key of ['position','scale'])await page.evaluate(key=>{
+        document.querySelector('#panel').shadowRoot.querySelector('[data-lock='+key+']').click();
+      },key);
       await send('仅将所选标题文案改成「春日上新」，不改样式。');
       await page.screenshot({path:path.join(out,'proposal.png')});
       assert.equal(await page.$$eval('.comparisons img',nodes=>nodes.length),2);

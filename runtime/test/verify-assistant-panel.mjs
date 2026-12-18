@@ -7,6 +7,7 @@ import {withPage} from '../../scripts/render/browser.mjs';
 
 // Use a disposable project and simulated responses. No user model or browser is needed.
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-ai-panel-'));
+process.env.VIDBRICKS_HOME=out;
 const directory=path.join(out,'fixture');
 fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
 const editor=await startEditor({directory});
@@ -15,21 +16,22 @@ try {
   await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1470,height:810}}},async({page})=>{
     const errors=[];
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
-    page.setDefaultTimeout(5000);
+    page.setDefaultTimeout(10000);
     await page.evaluateOnNewDocument(()=>{
       const original=window.fetch.bind(window);
       window.queries=[];
       window.fetch=async(url,options)=>{
         if(url!=='/ai')return original(url,options);
-        const {action,scope,doc}=JSON.parse(options.body);
+        const {action,scope,doc,prompt,frame}=JSON.parse(options.body);
         if(action==='models')return Response.json({models:[{id:'测试模型',provider:'fixture'}]});
         if(action==='history')return Response.json({turns:[],snapshots:[]});
         if(action==='resumeCreation')return Response.json({});
-        window.queries.push({action,scope});
-        if(action==='suggest'){
-          await new Promise(resolve=>setTimeout(resolve,150));
-          return Response.json({suggestions:['缩短标题，保留品牌词。','将标题的入场改为 8 帧淡入。']});
+        window.queries.push({action,scope,prompt,frame});
+        if(window.hold&&action==='refine'){
+          await new Promise(resolve=>window.release=resolve);
+          options.signal.throwIfAborted();
         }
+        if(prompt==='失败测试')return new Response('测试失败',{status:500});
         if(action==='refine')return Response.json({next:doc,changes:[{label:'标题',before:'A',after:'B'}]});
         throw Error(action);
       };
@@ -49,33 +51,36 @@ try {
       await page.keyboard.sendCharacter(text);
       await selectTitle();
       assert.equal(await value('#aiMode'),'refine');
-      assert.equal(await value('[data-field=scope]'),'selection');
+      assert.equal(await page.$('[data-field=scope]'),null);
       assert.equal(await value('#aiPrompt'),text);
       assert.equal(await page.evaluate(()=>queries.length),0);
       await shot('side');
       await hit('scene:artwork');
-      assert.match(await page.$eval('.scopeSummary',e=>e.textContent),/展览图案/);
-      assert(!await page.$eval('.ideaList',e=>e.textContent.includes('精简文案')));
+      assert.match(await page.$eval('.aiChips',e=>e.textContent),/展览图案/);
+      assert(!await page.$('#aiSettings'));
       await selectTitle();
       assert.equal(await value('#aiPrompt'),text);
-      await page.click('#aiSuggest');
-      await page.waitForFunction(()=>document.querySelector('.ideaList')?.textContent.includes('缩短标题'));
-      await page.click('.ideaList button');
-      assert.equal(await value('#aiPrompt'),text+'\n缩短标题，保留品牌词。');
-      assert.deepEqual(await page.evaluate(()=>queries[0].scope.ids),['scene:title']);
+      assert(await page.evaluate(()=>!!document.querySelector('#panel').shadowRoot.querySelector('.protectTools [data-lock=scale]')));
       await page.evaluate(()=>{
         const n=document.querySelector('#panel').shadowRoot.querySelector('[data-field=text]');
         n.value='新春展厅';n.dispatchEvent(new Event('change',{bubbles:true}));
       });
       assert.equal(await page.$('.aiDirty'),null);
       await shot('dirty');
-      await page.click('#aiSuggest');
-      await page.waitForFunction(()=>document.querySelector('.ideaList')?.textContent.includes('缩短标题'));
-      await shot('ideas');
-      await page.focus('#aiPrompt');
-      await page.keyboard.down('Control');
-      await page.keyboard.press('Enter');
-      await page.keyboard.up('Control');
+      await page.evaluate(()=>{window.hold=true;});
+      await page.click('#aiRequest');
+      await page.waitForFunction(()=>!!window.release);
+      await hit('scene:artwork');
+      await page.type('#aiPrompt','放大图案');await page.keyboard.press('Enter');
+      await selectTitle();
+      await page.type('#aiPrompt','缩短标题');await page.click('#aiQueueSend');
+      await page.type('#aiPrompt','尚未发送');
+      assert.equal(await page.$$eval('.queueRow',ns=>ns.length),2);
+      await page.evaluate(()=>{window.hold=false;window.release();});
+      await page.waitForFunction(()=>queries.length===3&&!document.querySelector('#aiMode').disabled);
+      assert.deepEqual(await page.evaluate(()=>queries.map(q=>[q.prompt,q.scope.ids])),[
+        [text,['scene:title']],['放大图案',['scene:artwork']],['缩短标题',['scene:title']]]);
+      assert.equal(await value('#aiPrompt'),'尚未发送');
       await page.waitForSelector('#aiAccept',{visible:true});
       await page.click('#undo');
       assert.equal(await page.$eval('#aiAccept',n=>n.disabled),true);
@@ -88,13 +93,9 @@ try {
       await page.keyboard.press('ArrowRight');
       assert.equal(await page.$eval('#aiPanel',el=>el.offsetWidth),560);
       assert.equal(await page.$eval('#aiPanel',p=>p.offsetLeft),0);
-      await page.click('#aiSuggest');
       await page.click('#viewport',{offset:{x:5,y:5}});
-      await page.waitForFunction(()=>document.querySelector('.aiIdeas').hidden);
-      assert.equal(await value('[data-field=scope]'),'selection');
       await selectTitle();
-      await new Promise(r=>setTimeout(r,200));
-      assert(!await page.$eval('.ideaList',e=>e.textContent.includes('缩短标题')));
+      await page.$eval('#aiPrompt',n=>{n.value='修改标题';n.dispatchEvent(new Event('input'));});
       await page.setViewport({width:1250,height:740});
       await page.waitForFunction(()=>document.querySelector('#panel').offsetWidth===0);
       await shot('compact');
@@ -107,8 +108,8 @@ try {
       await page.click('#aiSheet .close');
       await page.click('#viewport',{offset:{x:5,y:5}});
       await page.click('#assistant');
-      assert.equal(await page.$eval('#aiAccept',n=>n.hidden),true);
-      assert.equal(await value('[data-field=scope]'),'selection');
+      assert.equal(await page.$eval('#aiAccept',n=>n.hidden),false);
+      assert.equal(await page.$('[data-field=scope]'),null);
       await selectTitle();
       const grip=await (await page.$('#aiSheet header strong')).boundingBox();
       await page.mouse.move(grip.x+5,grip.y+5);
@@ -130,8 +131,27 @@ try {
       await page.waitForSelector('#snapshots',{visible:true});
       await page.select('#aiMode','refine');
       await page.click('#aiSheet .close');
+      await page.reload();await page.waitForFunction(()=>window.vidbricks);
+      await page.evaluate(()=>window.vidbricks.seek(26));
+      await selectTitle();await page.click('#assistant');
+      await page.evaluate(()=>{window.hold=true;});
+      await page.type('#aiPrompt','失败测试');await page.click('#aiRequest');
+      await page.waitForFunction(()=>!!window.release);
+      await page.type('#aiPrompt','生成新的广告视频');await page.click('#aiQueueSend');
+      await page.type('#aiPrompt','保留这条草稿');
+      await page.evaluate(()=>{window.hold=false;window.release();});
+      await page.waitForSelector('.aiQueue>button',{visible:true});
+      assert.equal(await page.evaluate(()=>queries.length),1);
+      await page.click('.aiQueue>button');
+      await page.waitForSelector('.aiSettingsConflict',{visible:true});
+      await page.click('.aiSettingsConflict .buttonRow button:first-child');
+      await page.waitForSelector('.aiQueue>button',{visible:true});
+      assert.match(await page.$eval('.queueRow',n=>n.textContent),/生成新的广告视频/);
+      assert.equal(await value('#aiPrompt'),'保留这条草稿');
+      await page.click('.queueRow button');
+      assert(!await page.$('.queueRow'));
       assert.deepEqual(errors,[]);
       console.log('PASS AI panel');
     } catch(error){await shot('failure');throw error;}
   });
-}finally{await editor.close();}
+}finally{await editor.close();fs.rmSync(out,{recursive:true,force:true});}

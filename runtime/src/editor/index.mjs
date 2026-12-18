@@ -3,7 +3,7 @@ import {drawingPreview} from './drawing-preview.mjs';
 import {projectView,changeEdition,editionTitle,sanitizeChoice,editionKey,isMaster} from '../editions.mjs';
 import {propertyChanges,trackEdits,conflictsWith} from '../manual-edits.mjs';
 import {mountProduction} from './production.mjs';
-import {mountAssistant} from './assistant.mjs';
+import {mountAssistant,protectTools} from './assistant.mjs';
 import {insertTools} from './insert.mjs';
 import {connectEditor} from '../../../src/live-editor.mjs';
 import {mountLayers} from '../../../src/layer-panel.mjs';
@@ -338,6 +338,7 @@ layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
     });
     section.append(row);
   },actionIcon:(control,id)=>decorate(control,id==='down'?'lower':id),
+  protection:(info,ids)=>protectTools({scene,read,ids,commit,warn:error,box:section(info,ui('AI 属性保护','AI property locks'))}),
   fields:(...args)=>editFields({registry,job:{...job,manifest},scene,read,bound,section},...args)
 }});
 const context={upload,get,read,scene,studio,commit,change,choose,occupied,pause,updateLibrary,registry,select};

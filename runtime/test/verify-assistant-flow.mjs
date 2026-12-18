@@ -42,7 +42,14 @@ try{
         if(url!=='/ai')return original(url,options);
         const body=JSON.parse(options.body);
         if(body.action==='models')return Response.json({models:[{id:'fixture',provider:'mock'}]});
-        if(['refine','consult'].includes(body.action))return Response.json(await window.mockAssistant(body));
+        if(['refine','consult'].includes(body.action)){
+          if(window.holdRequest){
+            window.pendingScope=body.scope;
+            await new Promise(resolve=>window.finishRequest=resolve);
+            options.signal.throwIfAborted();
+          }
+          return Response.json(await window.mockAssistant(body));
+        }
         return original(url,options);
       };
       window.confirmations=[];
@@ -75,10 +82,9 @@ try{
       await page.waitForSelector('#aiMentions button',{visible:true});
       await shot('mention');await page.keyboard.press('Enter');
       await page.click('#aiMore');
-      await page.click('.aiRefs button:nth-child(2)');
-      await page.click('#aiMentions button');
-      await page.click('#aiMore');
-      await page.click('.aiRefs button:nth-child(3)');
+      await page.click('.aiQuick button:nth-child(2)');
+      await page.click('.chatFile button');
+      await page.keyboard.sendCharacter('@镜头');
       await page.click('#aiMentions button');
       await send('只改颜色',true);
       assert.deepEqual(payloads.at(-1).references.map(r=>r.type),['layer','asset','shot']);
@@ -88,8 +94,24 @@ try{
       assert.equal(await warning(),false);
       await page.click('#aiAccept');
       assert.deepEqual(await page.evaluate(()=>window.confirmations),[]);
-      await send('标题更简短');
+      await page.evaluate(()=>{window.holdRequest=true;});
+      await page.$eval('#aiPrompt',n=>{n.value='标题更简短';n.dispatchEvent(new Event('input'));});
+      await page.click('#aiRequest');
+      await page.waitForFunction(()=>window.finishRequest!==undefined);
+      assert.deepEqual(await page.evaluate(()=>window.pendingScope.ids),[title]);
+      await page.click('#viewport',{offset:{x:5,y:5}});
+      await page.click('#hits [data-hit="cards:a:tile"]:not(.outline)');
+      await page.type('#aiPrompt','下一轮草稿');
+      await page.keyboard.down('Shift');await page.keyboard.press('Enter');await page.keyboard.up('Shift');
+      await page.$eval('#aiPrompt',n=>n.dispatchEvent(new CustomEvent('resources',{detail:[{type:'layer',key:'cards:a:tile'}]})));
+      const draft=await page.$eval('#aiPrompt',n=>n.value);
+      assert.match(draft,/下一轮草稿\n@【图层/);
+      await page.evaluate(()=>{window.holdRequest=false;window.finishRequest();});
+      await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled);
+      assert(await page.$eval('#aiAccept',n=>!n.hidden&&!n.disabled));
+      assert.equal(await page.$eval('#aiPrompt',n=>n.value),draft);
       assert.equal(payloads.at(-1).conversation.at(-1).status,'accepted');
+      await page.$eval('#aiPrompt',n=>{n.value='';n.dispatchEvent(new Event('input'));});
       assert.equal(await headline(),'春日上新');
       assert.equal(await warning(),true);
       await page.click('#aiBefore');assert.equal(await headline(),'春季新品展厅');

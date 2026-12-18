@@ -12,6 +12,7 @@ const {hotfixStore}=await import('../hotfix.mjs');
 const {startEditor}=await import('../editor.mjs');
 const directory=path.join(out,'fixture'),executable=path.join(out,'pi.mjs');
 fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+for(const i of [1,2,3])fs.copyFileSync(path.join(directory,'public/artwork/night.svg'),path.join(directory,'public/item_'+i+'.svg'));
 const names=['Style-720 X 1280.webm','Motion.webm'];
 for(const [i,name] of names.entries())execFileSync('ffmpeg',['-v','error','-f','lavfi','-i',
   'testsrc2=size='+(i?'320x180':'180x320')+':rate=15:duration=2','-c:v','libvpx','-deadline','realtime',path.join(directory,'public',name)]);
@@ -28,12 +29,16 @@ for await(const line of createInterface({input:process.stdin})){
   if(message.startsWith('验收生成视频')){
     if(images.length!==3||images.at(-1).mimeType!=='image/png')throw Error('missing review sheet');
     await new Promise(resolve=>setTimeout(resolve,1800));
+    const review=JSON.parse(message.split('\n').at(-1));
+    if(!review.layers.some(([id,parent,,asset])=>id==='bubble-1:disc'&&parent==='bubble-1'&&asset==='item_2.svg'))throw Error('missing independent media binding');
     const verdict=message.includes('"layers":10')?{pass:true}:{pass:false,issues:['需要三个独立主体']};
     send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:JSON.stringify(verdict)}]}});
     send({type:'agent_settled'});continue;
   }
   const body=JSON.parse(message.split('\n').find(s=>s.startsWith('{"brief":')));
   const refs=body.files.filter(f=>f.reference);
+  if(body.files.filter(f=>f.required).map(f=>f.path).join()!=='artwork/sunrise.svg'||refs.some(f=>f.required))throw Error('wrong media requirements');
+  if(body.mediaFamilies[0]?.join()!=='item_1.svg,item_2.svg,item_3.svg')throw Error('missing family');
   if(images?.length!==2||images[0].data===images[1].data||refs.length!==2||refs.some(r=>r.times.length!==8||r.change.length!==7||!r.change.some(Boolean)))
     throw Error('missing sampled motion');
   send({type:'message_update',assistantMessageEvent:{type:'thinking_delta',delta:'private fixture'}});
@@ -43,8 +48,9 @@ for await(const line of createInterface({input:process.stdin})){
   const retry=message.includes('width 必须为 1080')||fix;
   const program={name:'Letter',width:retry?1080:640,
     references:refs.map(({path})=>({path,composition:'双区布局',motion:'环绕',rhythm:'2s'})),
-    parts:{Badge:[{id:'disc',kind:'ellipse',size:[180,180]},{id:'letter',kind:'text',size:[130,150],text:'A'}]},
-    objects:[{id:'bg',kind:'rectangle',size:['w','h'],props:{tint:'#112455',radius:0}},
+    parts:{Badge:[{id:'disc',kind:'image',paths:body.mediaFamilies[0],size:[180,180]},{id:'letter',kind:'text',size:[130,150],text:'A'}]},
+    editableSets:[{prefix:'bubble-',count:fix?3:2}],
+    objects:[{id:'bg',kind:'image',path:'artwork/sunrise.svg',size:['w','h']},
       {id:'bubble-{i}',part:'Badge',repeat:fix?3:2,pivot:['w/2','500+260*i'],motion:{x:'180*sin(2*pi*t)',y:'-200*t'}}]};
   fs.writeFileSync('scene.json',JSON.stringify(program));
   send({type:'tool_execution_end',toolName:'video_write',isError:false});
@@ -70,6 +76,23 @@ try{
     await page.click('#assistant');
     await page.waitForSelector('#aiModel option[value="local/fixture"]');
     await page.select('#aiMode','generate');
+    await page.click('#aiMore');
+    assert.equal(await page.$('#aiSettings'),null);
+    assert.equal(await page.$$eval('.aiQuick button',ns=>ns.length),3);
+    await page.click('.aiQuick button:nth-child(2)');
+    await page.type('.chatMedia input[type=search]','sunrise');
+    const selected='.briefMedia input[value="artwork/sunrise.svg"]';
+    await page.click(selected);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.$eval('.chatOptions',n=>n.hidden),true);
+    const chip='.aiChips button[title*="sunrise.svg"]';
+    await page.click(chip);
+    await page.click('#aiMore');
+    await page.click('.aiQuick button:nth-child(2)');
+    assert.equal(await page.$eval(selected,n=>n.checked),false);
+    await page.click(selected);
+    await page.click('#aiPrompt');
+    assert(await page.$(chip));
     await page.$eval('#aiPrompt',(n,names)=>{
       n.value=names.map(s=>'参考@【素材 · '+s+'】').join(' ')+' 字母旋出动画，尺寸1080x1920，时长59s';
       n.dispatchEvent(new Event('input'));
@@ -77,7 +100,7 @@ try{
     await page.click('#aiRequest');
     await page.waitForSelector('.aiSettingsConflict');
     assert.match(await page.$eval('.aiSettingsConflict',n=>n.textContent),/1080 × 1920 · 59 s · 30 fps/);
-    await page.click('.aiSettingsConflict button:first-child');
+    await page.click('.aiSettingsConflict .buttonRow button:first-child');
     await page.waitForSelector('.aiSettingsConflict',{hidden:true});
     await page.click('#aiRequest');
     await page.waitForSelector('.aiSettingsConflict .primary');
@@ -99,6 +122,7 @@ try{
     assert.match(await page.$eval('.aiLog .aiAnswer',n=>n.innerText),/已完成字母泡泡动画/);
     await page.click('.aiLog .aiTrace summary');
     assert.match(await page.$eval('.aiLog .aiTrace',n=>n.innerText),/我会把字母和泡泡分层/);
+    assert.match(await page.$eval('.aiLog .aiTrace',n=>n.innerText),/已绑定 4 份项目素材/);
     assert.equal(await page.$('footer .aiTrace'),null);
     assert(!await page.$eval('#aiSheet',n=>n.textContent.includes('private fixture')));
     const frameMax=()=>page.$eval('#currentFrame',n=>n.max);

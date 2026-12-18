@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {briefSettings} from '../src/brief.mjs';
+import {briefSettings,missingVideoSpecs} from '../src/brief.mjs';
+import {mediaFamilies,previewCandidates} from '../src/media-families.mjs';
 import {compileScene} from '../agent-scene.mjs';
 import {layerGraph,editLayers,layerFrame} from '../../src/layers.mjs';
 
@@ -42,4 +43,50 @@ test('拒绝模板、非法脚本、失配规格、静态替代、漏用选材�
   assert.throws(()=>compileScene({objects:[{id:'a',kind:'text',keys:[{f:4},{f:3}]}]},config),/图层参数/);
   assert.throws(()=>compileScene(program,{...config,files:[{path:'bg.png',required:true}]}),/未使用/);
   assert.throws(()=>compileScene(program,{...config,files:[{path:'a.mp4',kind:'video',reference:true}]}),/需分析/);
+});
+
+const products=['shop/photo_10.png','shop/photo_02.png','shop/photo_01.png'];
+const files=['decor.png','portrait.png',...products,'old/photo_03.png','shop/photo_04.mp4','icons/A.svg','icons/B.svg','icons/C.svg']
+  .map(path=>({path,name:path,kind:path.endsWith('mp4')?'video':'image',required:products.includes(path)}));
+test('同系列按目录和自然序聚合，附图优先必用、点名和不同系列',()=>{
+  assert.deepEqual(mediaFamilies(files),[[...products].reverse(),['icons/A.svg','icons/B.svg','icons/C.svg']]);
+  const sample=previewCandidates(files,new Set(['decor.png']),'portrait @【素材 · photo_02.png】');
+  assert.equal(previewCandidates([...files,{name:'海岸',path:'img.png',kind:'image'}],new Set(),'制作海岸宣传片')[0].path,'img.png');
+  assert.deepEqual(sample.slice(0,4).map(f=>f.path),['decor.png','portrait.png',products[0],'icons/A.svg']);
+});
+test('同系列商品逐件绑定为独立组，核对实例数和必用素材的有效图层',()=>{
+  const options={...config,settings:defaults,files,brief:'商品陈列'};
+  const display={parts:{Product:[{id:'photo',kind:'image',paths:products,size:[120,120]}]},
+    objects:[{id:'card-{i}',part:'Product',repeat:3,pivot:['100+180*i',180]}],
+    editableSets:[{name:'商品',prefix:'card-',count:3}]};
+  const {scene,assets}=compileScene(display,options);
+  assert.deepEqual(assets,products);
+  const values=editLayers(scene,{positions:{},scales:{}},{'card-1':{opacity:30}});
+  const graph=layerGraph(scene,values);
+  assert.equal(graph.nodes.get('card-1').opacity,30);
+  assert.notEqual(graph.nodes.get('card-2').opacity,30);
+  for(const [i,path] of products.entries()){
+    const photo=graph.nodes.get('card-'+i+':photo');
+    assert.equal(photo.content.asset.default,path);
+    assert.deepEqual(photo.content.asset.options.map(option=>option.path),products);
+    assert.equal(photo.parentId,'card-'+i);
+  }
+  for(const set of [{count:4,prefix:'card-'},{count:2,ids:['card-1','card-1:photo']},{count:2,ids:['card-1','card-1']}]){
+    assert.throws(()=>compileScene({...display,editableSets:[set]},options),/独立编辑/);
+  }
+  assert.throws(()=>compileScene({objects:[{id:'one',component:'Catalog'}],editableSets:[{prefix:'one',count:3}]},options),/独立编辑/);
+  assert.throws(()=>compileScene({...display,editableSets:[],objects:[{...display.objects[0],repeat:2}]},options),/未使用指定素材/);
+  assert.throws(()=>compileScene({...display,editableSets:[],objects:[{...display.objects[0],to:30,overrides:{photo:{motion:{opacity:0}}}}]},options),/独立编辑/);
+  assert.throws(()=>compileScene({objects:[{id:'rack',kind:'group',to:10},{id:'pic',kind:'image',path:products[0],parentId:'rack',from:10}]},options),/未使用指定素材/);
+});
+
+test('新视频必须明确像素尺寸和成片总时长，参考文件、比例和局部时长不代填',()=>{
+  for(const text of ['制作视频','竖屏 9:16，片头3秒','参考@【素材 · 1080x1920_20s.mp4】 第 5 秒','第一镜头 4 秒']){
+    assert.deepEqual(missingVideoSpecs(text),{size:true,duration:true},text);
+  }
+  assert.deepEqual(missingVideoSpecs('720×1280，前 3 秒放标题'),{size:false,duration:true});
+  assert.deepEqual(missingVideoSpecs('时长与商定一致，成片30秒'),{size:true,duration:false});
+  assert.deepEqual(missingVideoSpecs(brief),{size:false,duration:false});
+  assert.deepEqual(missingVideoSpecs('宽1080，高1920，时长1分30秒'),{size:false,duration:false});
+  assert.equal(briefSettings('宽1080，高1920，时长1分30秒',defaults).seconds,90);
 });

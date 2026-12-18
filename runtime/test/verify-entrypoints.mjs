@@ -20,9 +20,9 @@ await exercise('external',process.argv[2],async({page,seek,edit,openAI,send,shot
 });
 await exercise('direct',path.join(root,'starter'),async({page,seek,openAI,send,shot,ready,report,save,set})=>{
   await openAI('generate');
-  await set('[data-field=count]',1);await set('[data-field=seconds]',4);
-  await page.select('[data-field=flow]','direct');
-  await send('单镜头文字动画，标题「看见春天」，深绿色底色，白字，珊瑚色圆形装饰。无声。');
+  await set('#aiPrompt','640x360，4秒，1个镜头，单镜头文字动画，标题「看见春天」，深绿色底色，白字，珊瑚色圆形装饰。无声。');
+  await page.click('#aiRequest');await page.click('.aiSettingsConflict .primary');
+  await page.waitForSelector('#aiAccept',{visible:true,timeout:180000});
   await page.click('#aiAccept');await ready();await save();
   await page.reload();await ready();await seek(39);
   report.text=await page.$$eval('#art [data-rich]',items=>items.map(n=>n.textContent));

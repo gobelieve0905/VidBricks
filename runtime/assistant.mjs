@@ -136,9 +136,9 @@ export async function assistant(ctx,body) {
   const activity=[];
   const report=event=>{
     if(tracked&&['brief','commentary','tool','inspect','compare','verified','retry','redirected','validate','render'].includes(event.phase)){
-      const {phase,tool,settings,references,samples,layers,animated,frames}=event;
+      const {phase,tool,settings,references,samples,layers,animated,frames,assets}=event;
       const text=phase==='commentary'?event.text:phase==='retry'?event.reason:undefined;
-      const item={phase,tool,settings,references,samples,layers,animated,frames,
+      const item={phase,tool,settings,references,samples,layers,animated,frames,assets,
         text:typeof text==='string'?text.replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,600):undefined};
       if(item.text)event={...event,text:item.text};
       if(JSON.stringify(activity.at(-1))!==JSON.stringify(item))activity.push(item);

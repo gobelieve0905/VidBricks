@@ -40,7 +40,10 @@ const server=http.createServer(async(req,res)=>{
     const [name,args]=steps[i];
     send({role:'assistant',tool_calls:[{index:0,id:'call_'+i,type:'function',function:{name,arguments:JSON.stringify(args)}}]});
     send({},'tool_calls');
-  }else{send({role:'assistant',content:'Done'});send({},'stop');}
+  }else{
+    const audit=JSON.stringify(data.messages.at(-1)).includes('验收生成视频');
+    send({role:'assistant',content:audit?'{"pass":true}':'Done'});send({},'stop');
+  }
   res.end('data: [DONE]\n\n');
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -64,7 +67,9 @@ try{
   assert.equal(result.scene.height,1920);
   assert.equal(result.report.verified[0].id,'letter');
   assert(result.report.changed&&result.report.simulated);
-  const context=JSON.stringify(queries.at(-1).messages);
+  const audit=JSON.stringify(queries.at(-1).messages);
+  assert(audit.includes('验收生成视频')&&audit.includes('image/png')&&audit.includes('Star'));
+  const context=JSON.stringify(queries.at(-2).messages);
   assert(context.includes('仅允许写入 scene.json'));
   assert(context.includes('image/png')&&context.includes('simulated'));
   console.log('PASS real Pi, coding tools + Skill, restricted writes, rendered review, portrait 1770 frames');

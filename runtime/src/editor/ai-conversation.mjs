@@ -21,7 +21,8 @@ function eventLabel(e){
       return ui(`我会按 ${width} × ${height}、${seconds} 秒、${fps} fps 制作这条视频。`,`I’ll use ${width} × ${height} at ${fps} fps for ${seconds} seconds.`)+
         (e.references?ui(`已收到 ${e.references} 份参考素材，共 ${e.samples} 个视频采样帧，接下来会对照画面布局和动作节奏。`,` I’ll compare layout and timing across ${e.references} references and ${e.samples} sampled frames.`):'');
     }
-    if(e.phase==='verified')return ui(`已抽检 ${e.frames} 帧。当前方案包含 ${e.layers} 个图层，其中 ${e.animated} 个有动画。`,`Checked ${e.frames} frames across ${e.layers} layers, including ${e.animated} animated layers.`);
+    if(e.phase==='verified')return ui(`已抽检 ${e.frames} 帧。当前方案包含 ${e.layers} 个图层，其中 ${e.animated} 个有动画。`,`Checked ${e.frames} frames across ${e.layers} layers, including ${e.animated} animated layers.`)+
+      (e.assets?ui(`已绑定 ${e.assets} 份项目素材。`,` Linked ${e.assets} project assets.`):'');
     if(e.phase==='preview')return ui('已生成预览','Preview ready');
     if(e.phase==='retry'&&e.text)return ui('检查时发现以下问题，正在修正。','Correcting a problem found during review.')+' '+e.text;
     const text={
@@ -34,7 +35,7 @@ function eventLabel(e){
         video_assets:ui('正在分析素材','Inspecting media'),video_guide:ui('正在查阅制作规范','Reading production guide'),
         video_read:ui('正在读取工程','Reading project'),video_list:ui('正在查看工程文件','Listing files'),
         video_write:ui('正在编排图层与动作','Building layers and motion'),video_check:ui('正在检查画面与可编辑性','Checking frames and editability')})[e.tool],
-      compare:ui('正在对照参考画面验收','Comparing with reference images'),
+      compare:ui('正在核对画面、素材与分层','Checking visuals, media and layers'),
       inspect:ui('正在抽帧验收并模拟编辑','Inspecting rendered frames and testing edits'),
       receiving:ui('正在接收方案','Receiving proposal'),validate:ui('正在校验方案','Validating'),
       retry:ui('校验未通过，正在自动修正','Validation failed, retrying'),invalid:e.reason,
@@ -70,7 +71,7 @@ function response(t){
   return content;
 }
 
-export function aiConversation({api,id,store,switchChat,drafts,model,prompt,footer,lifetime,warn,change,reuse,confirmUpdate}){
+export function aiConversation({api,id,store,switchChat,drafts,model,prompt,footer,lifetime,warn,change,reuse,confirmUpdate,clearDraft,restoreFiles,onFinish}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
   picker.id='aiSession';picker.setAttribute('aria-label',ui('历史会话','Chat history'));
@@ -212,28 +213,30 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
   };
   if(store.id)picker.value=store.id;
   const loaded=reload().then(()=>{store.baseline??=context();});
-  const live=el('div','aiActivity'),status=el('summary'),meta=el('small'),note=el('input');
+  const live=el('div','aiActivity'),status=el('summary'),meta=el('small');
   const trace=el('details','aiTrace'),events=el('div');
   trace.append(status,events,meta);trace.hidden=true;
   live.hidden=true;status.setAttribute('role','status');
-  note.placeholder=ui('补充本轮要求…','Add instructions…');
-  note.maxLength=2000;
   const sent=el('div','aiSent');
-  const edit=button('↑',async()=>{
-    let text=note.value.trim();
+  live.append(sent);footer.prepend(live);
+  function recover(text){
+    if(!text||lifetime.aborted)return;
+    prompt.value=[text,prompt.value].filter(Boolean).join('\n');
+    prompt.dispatchEvent(new Event('input'));
+  }
+  async function steer(value){
+    const original=prompt.value;
+    let text=value.trim();
     if(!active||!text)return;
     try{text=await confirmUpdate(text);}catch(error){warn(error);return;}
     if(!active||!text||lifetime.aborted)return;
     if(queued.join('\n').length+text.length>2000){warn(ui('补充消息最多 2000 字','Up to 2,000 characters'));return;}
-    queued.push(text);note.value='';note.focus();warn('');
+    queued.push(text);
+    if(prompt.value===original){prompt.value='';prompt.dispatchEvent(new Event('input'));}
+    prompt.focus();warn('');
     sent.textContent=ui('待处理 · ','Pending · ')+queued.join(' · ');
     flush();
-  });
-  edit.id='aiSend';edit.title=edit.ariaLabel=ui('发送','Send');
-  note.setAttribute('aria-label',ui('发送补充消息','Send an update'));
-  note.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();edit.click();}};
-  const line=el('div','aiSessionBar');line.append(note,edit);
-  live.append(sent,line);footer.prepend(live);
+  }
   let task,sending,queued=[];
   function flush(){
     if(!task||!queued.length||sending||!active)return;
@@ -247,7 +250,7 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
       if(!queued.length)sent.textContent=ui('已发送 · ','Sent · ')+message;
     }).catch(error=>{
       if(lifetime.aborted)return;
-      note.value=message;sent.textContent=ui('消息未发送，请重试','Message not sent. Try again.');warn(error);
+      recover(message);sent.textContent=ui('消息未发送，请重试','Message not sent. Try again.');warn(error);
     }).finally(()=>{sending=null;flush();});
   }
   // Once the model has settled, a local preview can still be rendering.
@@ -296,24 +299,35 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
     phase=label;
     tick();
   }
-  function begin(text){
+  let submitted,placeholder;
+  function begin(text,entry){
     events.replaceChildren();phase='';trace.hidden=false;trace.open=true;
     const run=footer.querySelector('#aiRequest');
-    line.append(run);run.textContent='■';run.title=run.ariaLabel=ui('停止','Stop');
-    current.textContent=prompt.value.trim()||text;current.hidden=false;
+    run.textContent='■';run.title=run.ariaLabel=ui('停止','Stop');
+    // Keep an immutable submitted brief and reserve the normal composer for the next turn.
+    entry.handled=true;submitted=entry;placeholder=prompt.placeholder;
+    current.textContent=entry.text.trim()||text;current.hidden=false;
+    prompt.disabled=false;
+    prompt.placeholder=ui('输入下一条消息，回车排队…','Enter to queue a follow-up…');
+    if(!entry.preserve)clearDraft();
     current.scrollIntoView({block:'nearest'});
     active=true;manage.disabled=true;level.inert=true;live.hidden=false;
-    menu('');task=null;queued=[];sent.textContent='';note.value=store.unsent||'';store.unsent='';start=Date.now();actual=model.title;attempt='';
+    menu('');task=null;queued=[];sent.textContent='';start=Date.now();actual=model.title;attempt='';
     report({phase:text});timer=setInterval(tick,1000);
   }
-  function end(generated=false){
-    const run=line.querySelector('#aiRequest');
-    if(run){
-      footer.querySelector('.chatSelectors').append(run);run.textContent='↑';run.title=run.ariaLabel=ui('发送','Send');
+  function end(generated=false,completed=false){
+    prompt.placeholder=placeholder;
+    if(!completed&&submitted&&!submitted.preserve&&!prompt.value){
+      store.attachment??=submitted.attachment;
+      if(submitted.files.length)restoreFiles(submitted.files);
+      recover(submitted.text);
     }
+    submitted=undefined;
+    const run=footer.querySelector('#aiRequest');
+    run.textContent='↑';run.title=run.ariaLabel=ui('发送','Send');
     current.hidden=true;
     trace.open=false;trace.hidden=true;
-    store.unsent=[...queued,note.value].filter(Boolean).join('\n');task=null;
+    recover(queued.join('\n'));queued=[];task=null;
     clearInterval(timer);active=false;fresh.disabled=false;box.inert=false;level.inert=false;live.hidden=true;
     if(!lifetime.aborted){
       const key=store.id;
@@ -321,12 +335,13 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
       void reload().then(()=>{
         if(lifetime.aborted||active||key!==store.id)return;
         if(generated)store.baseline=context();
+        onFinish(completed);
         rows.lastElementChild?.querySelector('.aiAnswer,.failed')?.scrollIntoView({block:'nearest'});
       });
     }
   }
   lifetime.addEventListener('abort',()=>clearInterval(timer));
-  return {box,history,current,trace,level,report,loaded,begin,end,follow,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
+  return {box,history,current,trace,level,report,loaded,begin,end,follow,steer,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
     recorded:()=>!!list().length,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
     session:()=>store.id,params:()=>({session:store.id,attachment:store.attachment,thinking:thinking.value||undefined}),
