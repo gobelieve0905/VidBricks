@@ -67,6 +67,17 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
   }
   const compare=reuseScreen&&mode==='screen'&&workers===1;
   let previous;
+  // A mismatch in a few pixels rules out equality. A match still requires
+  // the full SHA-256 comparison before deciding to repaint.
+  const probes=new Array(8);
+  function probe(pixels){
+    let value=0;
+    for(let i=1;i<=32;i++){
+      const offset=4*Math.floor((pixels.length/4)*i/33);
+      value=Math.imul(value^pixels.readUInt32LE(offset),16777619);
+    }
+    return value;
+  }
   async function render(page,i,captured){
     const t=performance.now(),slot={captured};
     waiting.set(i,slot);
@@ -75,25 +86,33 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
       if(route==='repeat'){
         assert(compare&&previous);
         slot.bytes=previous;
+        probes[i%8]=probes[(i-1)%8];
         record.reusedFrames=(record.reusedFrames??0)+1;
       }else if(route==='screen'){
-        const capture=async()=>screenshotPixels(await page.screenshot({type:'png',optimizeForSpeed:true}),width,height);
-        slot.bytes=await capture();
-        const {at,buffered}=await page.evaluate(()=>({at:document.body.dataset.frame,
-          buffered:!!document.querySelector('#stage [data-vb-ahead]')}));
-        assert.equal(at,String(i));
-        if(compare&&buffered){
-          // After switching decoders Chromium may briefly composite the
-          // previous texture of that slot. A non-adjacent exact repeat is
-          // suspicious, not proof: repaint the same time, never substitute.
-          slot.checksum=hash(slot.bytes);
-          if(slot.checksum!==hashes[i-1]&&hashes.includes(slot.checksum,Math.max(0,i-8))){
-            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-            slot.bytes=await capture();
-            assert.equal(await page.evaluate(()=>document.body.dataset.frame),String(i));
-            slot.checksum=hash(slot.bytes);
-            record.recheckedFrames=(record.recheckedFrames??0)+1;
+        const capture=()=>page.screenshot({type:'png',optimizeForSpeed:true});
+        const encoded=await capture();
+        const [state,pixels]=await Promise.all([
+          page.evaluate(()=>({at:document.body.dataset.frame,
+            buffered:!!document.querySelector('#stage [data-vb-ahead]')})),
+          Promise.resolve().then(()=>screenshotPixels(encoded,width,height))
+        ]);
+        slot.bytes=pixels;
+        assert.equal(state.at,String(i));
+        if(compare){
+          let sample=probe(pixels);
+          if(state.buffered&&probes.includes(sample)){
+            // A promoted decoder may still show its previous texture.
+            slot.checksum=hash(pixels);
+            if(slot.checksum!==hashes[i-1]&&hashes.includes(slot.checksum,Math.max(0,i-8))){
+              await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+              slot.bytes=screenshotPixels(await capture(),width,height);
+              assert.equal(await page.evaluate(()=>document.body.dataset.frame),String(i));
+              slot.checksum=hash(slot.bytes);
+              sample=probe(slot.bytes);
+              record.recheckedFrames=(record.recheckedFrames??0)+1;
+            }
           }
+          probes[i%8]=sample;
         }
         if(compare)previous=slot.bytes;
       }

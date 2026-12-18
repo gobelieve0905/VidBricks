@@ -26,7 +26,22 @@ export function createStage(container:HTMLElement,config:Config) {
   // Keep decoder reuse bounded to the first built-in video layer.
   type BufferState={id:string,asset?:string,frame:number,time:number,slot:number,next?:HTMLVideoElement,slots:number[],elements:Map<number,HTMLVideoElement>};
   let previous:BufferState|undefined;
-  return async (frame:number,evaluate:()=>Frame)=>{
+  // Warm a paused decoder without changing the displayed frame or its audio.
+  // Never touch the active element. Promotion still goes through inspect().
+  function preseek(evaluate:()=>Frame){
+    const state=previous;
+    if(config.mode!=='preview'||config.live?.()||!state||state.slots.length<2)return;
+    const target=evaluate().visuals.find(v=>v.row.id===state.id)?.input;
+    if(target?.mediaFrame===undefined||target.asset!==state.asset)return;
+    const seconds=(target.mediaFrame+0.25)/config.fps;
+    const spare=state.elements.get(state.slots.at(-1)!);
+    if(!spare||spare.error||spare.readyState<1||!(seconds>=0&&seconds<spare.duration))return;
+    for(const v of state.elements.values()){
+      if(!v.error&&Math.abs(v.currentTime-seconds)<=1e-6)return;
+    }
+    spare.currentTime=seconds;
+  }
+  const render=async (frame:number,evaluate:()=>Frame)=>{
     const {width,height,fps,mode,background,timeoutMs} = config;
     current?.abort(Error('定位已被替代'));
     const request = current = new AbortController();
@@ -75,7 +90,7 @@ export function createStage(container:HTMLElement,config:Config) {
           if(revisit){
             const hit=last.slots.find(key=>{
               const v=last.elements.get(key);
-              return v&&!v.error&&v.readyState>=2&&!v.seeking&&Math.abs(v.currentTime-(time+0.25)/fps)<1e-6;
+              return v&&!v.error&&(v.seeking||v.readyState>=2)&&Math.abs(v.currentTime-(time+0.25)/fps)<1e-6;
             });
             // Supersede unfinished seeks in place rather than launching
             // additional decoders during a fast scrub.
@@ -84,12 +99,20 @@ export function createStage(container:HTMLElement,config:Config) {
             const free=[0,1,2].find(key=>!last.slots.includes(key));
             slot=hit??(reuse?slot:free??last.slots[2]);
             slots=[slot,...last.slots.filter(key=>key!==slot)];
+            // On an unanticipated jump, begin the actual seek before
+            // React reconciliation and timeline layout, even without hover.
+            const decoder=last.elements.get(slot);
+            const target=(time+0.25)/fps;
+            if(!hit&&decoder&&!decoder.error&&decoder.readyState>=1&&target>=0&&target<decoder.duration){
+              decoder.currentTime=target;
+            }
           }
+          if(mode==='preview'&&!live&&config.live&&slots.length===1)slots.push(slot===0?1:0);
           const state:BufferState={id:row.id,asset:input.asset,frame,time,slot,slots,elements:new Map()};
           previous=state;
           buffered=slots.map((key,offset)=>
             <div key={key} style={{display:offset?'none':'contents'}} data-vb-ahead={forward&&offset||undefined}
-              data-vb-held={revisit&&offset||undefined}
+              data-vb-held={!forward&&offset||undefined}
               ref={node=>{
                 const v=node?.querySelector('video');
                 if(v)state.elements.set(key,v);
@@ -151,4 +174,5 @@ export function createStage(container:HTMLElement,config:Config) {
       throw error;
     }
   };
+  return Object.assign(render,{preseek});
 }

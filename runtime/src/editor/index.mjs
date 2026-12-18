@@ -70,7 +70,12 @@ const stage=createStage(get('art'),stageConfig);
 const isolated=drawingPreview(surface,async manifest=>(await request('/drawing',{manifest,version,revision})).script);
 const snapSwitch=get('viewMenu').querySelector('[data-guide="3"]');
 const snapping=()=>snapSwitch.checked;
-const controls=timelineUI(scene,get('timecode'),{preview:()=>proposalView,snapping,toggleSnap:()=>snapSwitch.click(),
+const controls=timelineUI(scene,get('timecode'),{
+  preseek(at){
+    if(playing||proposalView||occupied()||manifest.art||at===frame||at<0||at>=duration)return;
+    stage.preseek(()=>bound.frame(at,options,solo));
+  },
+  preview:()=>proposalView,snapping,toggleSnap:()=>snapSwitch.click(),
   keyControl:name=>part('inspector').querySelector('[data-key-action="'+name+'"]')});
 snapSwitch.addEventListener('change',controls.updateSnap);
 shadow.addEventListener('change',e=>{

@@ -4,7 +4,7 @@ import {shortcutText} from './commands.mjs';
 import {splitter} from './splitter.mjs';
 import {trackEdit} from './track-edit.mjs';
 
-export function timelineUI(scene,transport,{preview,snapping,toggleSnap,keyControl}){
+export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,keyControl}){
   let magnet,keyTools;
   function updateSnap(){
     if(!magnet)return;
@@ -53,6 +53,18 @@ export function timelineUI(scene,transport,{preview,snapping,toggleSnap,keyContr
   frame.setAttribute('aria-label',frame.title);
   const counter=document.createElement('label');
   frame.id='currentFrame';
+  let warmup;
+  const cancelWarmup=()=>clearTimeout(warmup);
+  function anticipate(at){
+    cancelWarmup();
+    if(!preseek||!Number.isSafeInteger(at))return;
+    warmup=setTimeout(()=>{
+      try{preseek(at);}catch{ /* Normal seek handles media errors. */ }
+    },8);
+  }
+  frame.addEventListener('input',()=>anticipate(frame.valueAsNumber));
+  frame.addEventListener('change',cancelWarmup);
+  frame.addEventListener('blur',cancelWarmup);
   counter.htmlFor=frame.id;
   counter.className='counter';
   counter.title=ui('时间码（分、秒、帧）','Timecode (minutes, seconds, frames)');
@@ -281,6 +293,8 @@ export function timelineUI(scene,transport,{preview,snapping,toggleSnap,keyContr
     preview.hidden=true;
     preview.setAttribute('aria-hidden','true');
     track.append(marks,document.createElement('b'),preview);
+    cancelWarmup();
+    track.addEventListener('pointerdown',cancelWarmup);
     track.addEventListener('pointermove',e=>{
       const box=track.getBoundingClientRect();
       const tree=track.closest('.tree');
@@ -288,13 +302,14 @@ export function timelineUI(scene,transport,{preview,snapping,toggleSnap,keyContr
       const index=Math.max(0,Math.min(count-1,Math.round((e.clientX-box.left)*count/box.width)));
       const x=index*box.width/count;
       const frame=start+index-offset;
+      if(!e.buttons&&e.pointerType!=='touch')anticipate(start+index);
       preview.value=(frame<0?'−':'')+time(Math.abs(frame));
       preview.hidden=false;
       const right=tree.getBoundingClientRect().left+tree.clientWidth-box.left;
       preview.style.left=Math.max(tree.scrollLeft,Math.min(x-36,right-76))+'px';
       track.style.setProperty('--hover',x+'px');
     });
-    track.onpointerleave=track.onpointercancel=()=>{preview.hidden=true;};
+    track.onpointerleave=track.onpointercancel=()=>{cancelWarmup();preview.hidden=true;};
     divisions.observe(track);
   }
   function frameAt(clientX) {

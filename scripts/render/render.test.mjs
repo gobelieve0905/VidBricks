@@ -122,6 +122,22 @@ test('截图快速解码和通用解码逐字节一致，校验失败时拒绝�
   }
 });
 
+test('RGB screenshot decoding handles single pixels, odd tails and independent channel overflow',async()=>{
+  const {screenshotPixels}=await import('./screenshot.mjs');
+  const {PNG}=await import('pngjs');
+  for(const width of [1,2,3,32,513]){
+    const height=5;
+    const data=Buffer.alloc(width*height*4);
+    for(let i=0;i<data.length;i+=4){
+      data[i]=i*31;data[i+1]=255-(i%256);data[i+2]=i*113;data[i+3]=255;
+    }
+    for(const filterType of [0,2]){
+      const bytes=PNG.sync.write({width,height,data},{colorType:2,filterType});
+      assert.deepEqual(screenshotPixels(bytes,width,height),data);
+    }
+  }
+});
+
 test('screen reuse preserves frame count and invalidates on markup changes and video',
   {skip:!['darwin','win32'].includes(process.platform)},async t=>{
     const base=fs.mkdtempSync(path.join(os.tmpdir(),'render-repeat-'));

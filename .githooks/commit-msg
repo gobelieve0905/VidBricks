@@ -17,6 +17,10 @@ const lines = message.split('\n');
 const title = lines[0] ?? '';
 const allowedTypes = new Set(['feat', 'fix', 'ui', 'chore', 'docs', 'test', 'ci']);
 const errors = [];
+const simplifiedChinesePattern = /[\u3400-\u4dbf\u4e00-\u9fff]/u;
+const traditionalOnlyPattern = /[體國門後發現時間點線畫變這個為與從會對應實現訊息視頻開關軟體資料內容標題簡體中文]/u;
+const hasSimplifiedChinese = (text) => simplifiedChinesePattern.test(text)
+  && !traditionalOnlyPattern.test(text);
 
 const titleMatch = title.match(/^([a-z]+): (.+)$/u);
 if (!titleMatch) {
@@ -26,7 +30,7 @@ if (!titleMatch) {
     errors.push(`标题类型“${titleMatch[1]}”无效；可用类型：${[...allowedTypes].join('、')}。`);
   }
   const titleText = titleMatch[2];
-  if (!/[\u3400-\u4dbf\u4e00-\u9fff]/u.test(titleText)) {
+  if (!hasSimplifiedChinese(titleText)) {
     errors.push('标题必须含简体中文，不能使用全英文标题。');
   }
   if (/[\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7af]/u.test(titleText)) {
@@ -50,7 +54,7 @@ if (body.length === 0) {
       errors.push(`正文行必须以“- ”开头：${line}`);
       continue;
     }
-    if (!/[\u3400-\u4dbf\u4e00-\u9fff]/u.test(line.slice(2))) {
+    if (!hasSimplifiedChinese(line.slice(2))) {
       errors.push(`正文条目必须含简体中文：${line}`);
     }
     if (/[\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7af]/u.test(line)) {

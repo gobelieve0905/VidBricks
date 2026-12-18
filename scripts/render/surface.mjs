@@ -15,6 +15,14 @@ export async function seekAndCapture({f,width,height,mode,reuseScreen}){
       ?JSON.stringify([stage.outerHTML,videos.map(v=>[v.currentSrc,v.currentTime])]):null;
     const repeat=key!==null&&key===window.seekFrame.lastMarkup;
     window.seekFrame.lastMarkup=key;
+    // A seeked event can precede the compositor picking up a promoted
+    // video texture. Allow a rendering opportunity even under moving overlays,
+    // where comparing entire screenshots cannot detect a stale video layer.
+    const active=videos[0];
+    if(!repeat&&active&&active!==window.seekFrame.lastVideo&&stage.querySelector('[data-vb-ahead]')){
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+    }
+    window.seekFrame.lastVideo=active;
     return repeat?'repeat':'screen';
   }
   if(mode!=='opaque-canvas')return 'screen';

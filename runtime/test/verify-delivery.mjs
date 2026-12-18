@@ -78,6 +78,23 @@ try {
         const {left,top,height}=node.getBoundingClientRect();
         return {x:left,y:top+height/2,width:node.clientWidth};
       });
+      // A pointer hint may only seek a hidden video. The selected time
+      // stays put until a click and a different click wins over the hint.
+      await page.mouse.move(ruler.x+ruler.width/4,ruler.y);
+      await page.waitForFunction(()=>[...document.querySelectorAll('#art video')].some(v=>
+        !v.getClientRects().length&&!v.seeking&&v.readyState>=2&&Math.abs(v.currentTime-45.25/30)<.001));
+      assert.equal(await page.evaluate(()=>window.vidbricks.playback().frame),120);
+      assert(Math.abs(await page.$eval('#art video',v=>v.currentTime)-90.25/30)<.001);
+      await page.mouse.click(ruler.x+ruler.width/4,ruler.y);
+      await page.waitForFunction(()=>document.body.dataset.frame==='60');
+      assert(Math.abs(await page.$eval('#art video',v=>v.currentTime)-45.25/30)<.001);
+      await page.$eval('#currentFrame',input=>{
+        input.value='160';
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      });
+      await page.waitForFunction(()=>[...document.querySelectorAll('#art video')].some(v=>
+        !v.getClientRects().length&&!v.seeking&&v.readyState>=2&&Math.abs(v.currentTime-120.25/30)<.001));
+      assert.equal(await page.evaluate(()=>window.vidbricks.playback().frame),60);
       await page.mouse.move(ruler.x+10,ruler.y);
       await page.mouse.down();
       await page.mouse.move(ruler.x+ruler.width/4,ruler.y,{steps:8});
