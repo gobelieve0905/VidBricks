@@ -44,9 +44,11 @@ try {
       await page.evaluate(()=>window.vidbricks.seek(26));
       await page.click('#assistant');
       assert.equal(await page.evaluate(()=>document.activeElement.id),'aiPrompt');
+      assert.equal(await value('#aiMode'),'generate');
       const text='保持原来的版式';
       await page.keyboard.sendCharacter(text);
       await selectTitle();
+      assert.equal(await value('#aiMode'),'refine');
       assert.equal(await value('[data-field=scope]'),'selection');
       assert.equal(await value('#aiPrompt'),text);
       assert.equal(await page.evaluate(()=>queries.length),0);

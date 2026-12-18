@@ -4,6 +4,7 @@ import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 
 const tools = fileURLToPath(new URL('./pi-tools.mjs', import.meta.url));
+const productionSkill=fileURLToPath(new URL('../skills/vidbricks/SKILL.md',import.meta.url));
 const studioTools = fileURLToPath(new URL('./studio-generation-tools.mjs', import.meta.url));
 const generationTools = fileURLToPath(new URL('./generation-tools.mjs', import.meta.url));
 const flags = ['--mode', 'rpc', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files', '--no-prompt-templates', '--offline', '--no-approve'];
@@ -83,7 +84,12 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) 
 
 export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, onSteer, onWrite, studio = false, generation = false, onProgress = () => {}}) {
   signal.throwIfAborted();
-  const args = generation || studio ? [...(studio?['--no-session']:['--session-dir','.video-agent-sessions']), '--no-builtin-tools', '--tools', 'video_list,video_assets,video_read,video_write,video_check,video_guide', '--extension', studio?studioTools:generationTools] : ['--no-session', '--no-tools'];
+  const videoTools='video_list,video_assets,video_read,video_write,video_check,video_guide';
+  const args = generation || studio ? [
+    ...(studio?['--no-session','--skill',productionSkill]:['--session-dir','.video-agent-sessions']),
+    '--no-builtin-tools','--tools',studio?videoTools+',read,write,edit,ls,find,grep':videoTools,
+    '--extension',studio?studioTools:generationTools
+  ] : ['--no-session', '--no-tools'];
   if (model) args.push('--model', model);
   if (thinking) {
     if (!['off','minimal','low','medium','high','xhigh','max'].includes(thinking)) throw Error('推理强度无效');
@@ -96,7 +102,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       if(Date.now()-lastUpdate>=400){report({phase:'receiving',characters});lastUpdate=Date.now();}
     }
     if (event.type === 'tool_execution_start') onProgress(event.toolName);
-    if (studio && event.type==='tool_execution_end' && event.toolName==='video_write' && !event.isError)wrote=true;
+    if (studio && event.type==='tool_execution_end' && ['write','edit','video_write'].includes(event.toolName) && !event.isError)wrote=true;
     if (event.type === 'message_end' && event.message?.role === 'assistant') reply = event.message;
     if (event.type === 'agent_settled') {finished=true;complete(event);}
   });
@@ -113,7 +119,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     let message=prompt,first=true;
     for(;;){
       signal.throwIfAborted();
-      finished=wrote=false;reply=undefined;characters=lastUpdate=0;
+      finished=false;reply=undefined;characters=lastUpdate=0;
       const boundary=new Promise(resolve=>{complete=resolve;});
       const started=await pi.call('prompt',{message,...(first&&images?.length?{images}:{})});
       if(started?.disposition!=='started')throw Error('Pi 未启动生成请求');
@@ -132,7 +138,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       report?.({phase:'redirecting'});
       await pi.call('abort');
       first=false;
-      message=studio?'用户刚刚调整了要求。沿用之前的素材和未变的要求，更新 scene.json 后用 video_check 验收。\n'+result.redirect:'用户刚刚调整了本次要求。保留之前未变的要求、素材和输出格式，按以下最新要求直接返回完整 JSON 对象：\n'+result.redirect;
+      message=studio?'用户刚刚调整了要求。沿用之前的素材和未变的要求，继续修改组件源码和 scene.json，用 video_check 验收。\n'+result.redirect:'用户刚刚调整了本次要求。保留之前未变的要求、素材和输出格式，按以下最新要求直接返回完整 JSON 对象：\n'+result.redirect;
     }
     if (reply?.stopReason === 'error') {
       const reason=String(reply.errorMessage??'').replace(/Bearer\s+\S+|sk-[A-Za-z0-9_-]+/gi,'[redacted]').slice(0,600);

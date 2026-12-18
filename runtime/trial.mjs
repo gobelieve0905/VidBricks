@@ -1,3 +1,6 @@
+import {generated} from './src/generated.mjs';
+import {approvedRegistry,stagedArt} from './generated-art.mjs';
+export {approvedRegistry};
 import {validateResources} from '../src/resources.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -44,10 +47,9 @@ export function readLocal(file,fallback) {
 export function checkDocument(directory,state,doc,id) {
   const {manifest,values}=doc;
   const scene=selectScene(manifest,id);
-  for (const key of ['art','components','entry','runtimeVersion','publicDir'])
-    if(JSON.stringify(state.job.manifest[key])!==JSON.stringify(manifest[key]))throw Error('草稿组件版本与工程不符 '+key);
+  const registry=approvedRegistry(directory,state,manifest);
   validateRefinement(values);
-  validateProject(state.registry,manifest,values);
+  validateProject(registry,manifest,values);
   checkProjectContent(directory,manifest);
   return scene;
 }
@@ -71,15 +73,16 @@ export function restore(directory,id) {
   return record.doc;
 }
 
-export async function inCopy(directory,doc,run,extraPaths=[]) {
+export async function inCopy(directory,doc,run,extraPaths=[],sources=stagedArt(directory,doc.manifest)) {
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks trial '));
   try {
     const {manifest,values}=doc;
     saveJson(path.join(folder,plan),manifest);
     saveJson(path.join(folder,refine),values);
     if(manifest.art) {
-      const art=projectArt(directory,manifest);
+      const art=projectArt(directory,manifest,sources);
       await bundle(manifest.entry,art);
+      if(generated(manifest))await art.includeTypes();
       for(const [name,text] of art.sources) {
         const file=path.join(folder,name);
         fs.mkdirSync(path.dirname(file),{recursive:true});

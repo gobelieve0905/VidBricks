@@ -745,3 +745,8 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .aiLog.snapshotMode{display:none}
 #aiSheet .chatComposer .formField{gap:3px}
 #aiSheet .chatComposer .chatSelectors .formField{font-size:0;gap:0}
+
+#aiSheet .aiSourceNotice{padding:9px 11px;border-left:2px solid var(--accent);color:var(--ink);background:var(--well);line-height:1.6;font-size:12px}
+#aiSheet .aiSource{min-width:0;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace}
+#aiSheet .aiSource summary{cursor:pointer;color:var(--accent)}
+#aiSheet .aiSource pre{user-select:text;white-space:pre-wrap;max-height:240px;overflow:auto;background:var(--well);padding:10px;border-radius:6px}

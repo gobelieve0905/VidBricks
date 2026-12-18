@@ -1,3 +1,5 @@
+import {readDrawings,attachDrawings} from './generated-art.mjs';
+import {checkDrawings} from '../src/check-drawings.mjs';
 import path from 'node:path';
 import {hash,saveJson} from '../src/files.mjs';
 import {PNG} from 'pngjs';
@@ -54,7 +56,8 @@ async function inspect(snapshot,scene,signal){
 export async function review(folder,config,program,signal){
   const {scene,needsMotion,animated,assets}=compileScene(program,config);
   const doc={manifest:readLocal(path.join(folder,'vidbricks-project.json')),values:readLocal(path.join(folder,'vidbricks-refine.json'))};
-  const next=replaceScene(doc,config.id,scene);
+  const files=readDrawings(folder);
+  const {next,sources}=attachDrawings(folder,replaceScene(doc,config.id,scene),program,files,config.id);
   return inCopy(folder,next,async root=>{
     signal?.throwIfAborted();
     if(program.checks!=null){
@@ -63,18 +66,19 @@ export async function review(folder,config,program,signal){
         program.checks.map(test=>({...test,composition:config.id})));
     }
     const {simulated,verified,warnings}=checkPositionProject(root,{requireLayers:true,edits:true});
+    if(sources)await checkDrawings(root);
     const snapshot=await prepare({directory:root,id:config.id});
     const {frames,changed,image}=await inspect(snapshot,scene,signal);
     if(needsMotion&&!changed)throw Error('抽检帧没有画面变化，请检查运动曲线与图层遮挡');
-    return {scene,image,report:{layers:scene.objects.length,animated,assets,frames,changed,simulated,verified,warnings}};
-  });
+    return {scene,image,files,report:{sources:Object.keys(files),layers:scene.objects.length,animated,assets,frames,changed,simulated,verified,warnings}};
+  },[],sources);
 }
-export const reviewId=(config,program)=>hash(JSON.stringify([config,program]));
+export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));
 export async function checkWorkspace(folder,signal){
   const config=readLocal(path.join(folder,'.studio.json'));
   const program=readLocal(path.join(folder,'scene.json'));
   if(!program)throw Error('请先写入 scene.json');
-  const {image,report}=await review(folder,config,program,signal);
-  saveJson(path.join(folder,'.inspected.json'),reviewId(config,program));
+  const {image,report,files}=await review(folder,config,program,signal);
+  saveJson(path.join(folder,'.inspected.json'),reviewId(config,program,files));
   return {content:[{type:'text',text:JSON.stringify(report)},{type:'image',mimeType:'image/png',data:image}],details:report};
 }

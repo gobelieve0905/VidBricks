@@ -2,6 +2,7 @@
 // the manifest and retain the existing revision and size checks on save.
 import {checkProjectContent,readProjectManifest} from '../../src/content-project.mjs';
 import {readRefinement,saveRefinement} from '../../src/refine-store.mjs';
+import {stagedArt} from '../generated-art.mjs';
 import {selectScene} from './scene.mjs';
 import {validateProject} from './contract.mjs';
 
@@ -18,7 +19,9 @@ export function saveProject(root,registry,{revision,values,manifest=readProjectM
   if (!manifest) throw Error('缺少工程清单');
   if (expected) {
     selectScene(manifest,manifest.compositions[0].id);
-    for (const key of ['art','components','entry','runtimeVersion','publicDir']) {
+    const fixed=['entry','runtimeVersion','publicDir'];
+    if(!stagedArt(root,manifest))fixed.push('art','components','agentComponents','agentBase');
+    for (const key of fixed) {
       if (JSON.stringify(manifest[key])!==JSON.stringify(expected[key])) throw Error('编辑器不能替换运行时与组件源码 '+key);
     }
   }

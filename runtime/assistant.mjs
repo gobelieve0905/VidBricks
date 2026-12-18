@@ -2,7 +2,7 @@ import path from 'node:path';
 import {assistantContext,analyzeAssets} from './assistant-context.mjs';
 import {requestPiText,inspectPi} from '../src/pi.mjs';
 import {saveJson} from '../src/files.mjs';
-import {activeChats,creationLocks,creationFile,clearCheckpoint,localFolder,readLocal,checkDocument,sampleDocument,restore,snapshots,backUp} from './trial.mjs';
+import {approvedRegistry,activeChats,creationLocks,creationFile,clearCheckpoint,localFolder,readLocal,checkDocument,sampleDocument,restore,snapshots,backUp} from './trial.mjs';
 import {scopeFor,describeScope,proposal} from './src/guard.mjs';
 
 function logFile(directory) {return path.join(localFolder(directory,'conversation'),'history.json');}
@@ -160,11 +160,13 @@ export async function assistant(ctx,body) {
 
 async function execute(ctx,body) {
   const {action,id,doc,model,frame=0,scope:options,prompt}=body;
-  const {directory,executable,state,signal,record:remember}=ctx;
+  const {directory,executable,signal,record:remember}=ctx;
   if(action==='models')return inspectPi(executable,directory);
   if(action==='history')return {turns:history(directory),snapshots:snapshots(directory)};
   if(action==='organize')return analyzeAssets(ctx,body,ask);
-  const scene=checkDocument(directory,state,doc,id);
+  const scene=checkDocument(directory,ctx.state,doc,id);
+  const state={...ctx.state,registry:approvedRegistry(directory,ctx.state,doc.manifest)};
+  ctx={...ctx,state};
   if(action==='translate') {
     const {translate}=await import('./translation.mjs');
     return translate({...ctx,model,ask},body);

@@ -209,7 +209,9 @@ export function aiConversation({api,id,store,model,prompt,footer,lifetime,warn,c
     const text={
       preparing:ui('正在连接模型','Connecting'),request:ui('模型已就绪，等待输出','Model ready, awaiting output'),
       redirecting:ui('正在切换到新要求','Switching direction'),redirected:ui('正在按新要求生成','Applying your update'),
-      tool:({video_assets:ui('正在分析素材','Inspecting media'),video_guide:ui('正在查阅制作规范','Reading production guide'),
+      tool:({read:ui('正在阅读工程源码','Reading source'),write:ui('正在编写组件和场景','Writing components and scenes'),
+        edit:ui('正在修改源码','Editing source'),ls:ui('正在查看工程目录','Listing files'),find:ui('正在定位文件','Finding files'),grep:ui('正在搜索源码','Searching source'),
+        video_assets:ui('正在分析素材','Inspecting media'),video_guide:ui('正在查阅制作规范','Reading production guide'),
         video_read:ui('正在读取工程','Reading project'),video_list:ui('正在查看工程文件','Listing files'),
         video_write:ui('正在编排图层与动作','Building layers and motion'),video_check:ui('正在检查画面与可编辑性','Checking frames and editability')})[e.tool],
       compare:ui('正在对照参考画面验收','Comparing with reference images'),

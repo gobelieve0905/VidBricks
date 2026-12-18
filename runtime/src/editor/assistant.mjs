@@ -135,7 +135,7 @@ export function mountAssistant(ctx) {
       try{assertFresh(latest(),read());return true;}catch{return false;}
     };
     const previous=latest();
-    const mode=dropdown([['refine',ui('精修草稿','Refine draft')],['rebuild',ui('重构画面','Rebuild')],['generate',ui('从提示词生成','Generate from a brief')],['restore',ui('恢复快照','Restore snapshot')]],previous?.action);
+    const mode=dropdown([['refine',ui('精修草稿','Refine draft')],['rebuild',ui('重构画面','Rebuild')],['generate',ui('Agent 创作 · VidBricks Skill','Agent · VidBricks Skill')],['restore',ui('恢复快照','Restore snapshot')]],previous?.action??(selected.length||Object.keys(read().choice).length?'refine':'generate'));
     mode.id='aiMode';
     if(Object.keys(read().choice).length)for(const option of mode.options)
       if(['generate','restore'].includes(option.value)){option.disabled=true;option.textContent+=ui('（切回母版）',' (master only)');}
@@ -403,6 +403,15 @@ export function mountAssistant(ctx) {
       if(compare)right.append(comparison(compare));
       if(result.snapshot)right.append(el('small','',ui('已留快照 · ','Snapshot kept · ')+new Date(result.snapshot.date).toLocaleString(document.documentElement.lang)));
 
+      if(result.progress?.report?.sources?.length){
+        right.append(el('p','aiSourceNotice',ui('包含可编辑的 TSX 组件。应用后可撤销，保存工程时写入独立源码目录。','Editable TSX components. Apply to the undoable draft, then save to write a separate source folder.')));
+        for(const [file,text] of Object.entries(result.drawings??{})){
+          const source=el('details','aiSource');
+          source.append(el('summary','',file));
+          source.ontoggle=()=>source.open?source.append(el('pre','',text)):source.querySelector('pre')?.remove();
+          right.append(source);
+        }
+      }
       const summary=el('small','',ui('影响图层 ','Affected layers ')+affected.length+' · '+ui('范围外 ','Out of scope ')+outside.length+' · '+ui('冲突 ','Conflicts ')+conflicts.length);
       summary.title=affected.join(' / ');right.append(summary);
       for(const text of [...conflicts,...outside.map(id=>ui('范围外 · ','Out of scope · ')+id)])
@@ -456,11 +465,12 @@ export function mountAssistant(ctx) {
       keepRow.hidden=!rebuild;modelField.hidden=briefField.hidden=restore;snapshotField.hidden=!restore;
       creation.spec.hidden=!creation.enabled();composer.hidden=restore;options.hidden=!creation.enabled();
       creation.setup.hidden=!creation.enabled();creation.proceed.hidden=true;
-      if(creation.enabled())prompt.placeholder=ui('描述画面、风格、时长和节奏','Describe the product, audience and timing.');
+      if(creation.enabled())prompt.placeholder=ui('描述画面、动作和时长，输入 @ 引用素材','Describe the visuals, motion and duration. Type @ for media.');
       targets();render();
       if(load&&!latest())void creation.open().catch(warn);
     }
-    mode.onchange=()=>{clear();warn('');setup();};
+    let automaticMode=!previous&&!selected.length&&creation.enabled();
+    mode.onchange=()=>{automaticMode=false;clear();warn('');setup();};
     refresh=()=>{
       const state=read();
       if(JSON.stringify(state.choice)!==edition){clear();close();return;}
@@ -471,6 +481,11 @@ export function mountAssistant(ctx) {
       if(!changed&&!edited&&!moved)return;
       selected=[...ids];generation=state.generation;revision=state.revision;
       if(changed&&!explicitScope&&selected.length)scope.value='selection';
+      if(changed&&selected.length&&automaticMode&&creation.enabled()&&!mode.disabled&&!latest()){
+        automaticMode=false;
+        mode.value='refine';
+        setup();
+      }
       if(edited){from.max=lengthOf(scene)-1;to.max=lengthOf(scene);}
       if(!controls.hidden){
         describe();

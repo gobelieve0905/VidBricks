@@ -151,8 +151,8 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     right.replaceChildren();
     proceed.hidden=!progress||progress.stale||!!controller;
     if(!progress||progress.stale) {
-      right.append(el('h3','',ui('从提示词生成','Generate from a brief')),
-        el('p','',ui('描述画面、风格和节奏，默认从项目素材库自动选材。完成后先预览，采用时替换当前合成并保留快照。','Describe the pace and look. Project media is selected automatically. Preview before replacing this composition. A snapshot is retained.')));
+      right.append(el('h3','',ui('Agent 创作','Agent creation')),
+        el('p','',ui('Agent 可读取工程和素材信息，编写 TSX 组件并渲染验收。应用时替换当前合成并保留快照。','The agent can read project sources and media metadata, write TSX and review rendered frames. Applying replaces this composition and keeps a snapshot.')));
       right.append(el('div','briefStrip'));count();
       if(progress?.stale)right.append(el('small','',ui('上次任务的草稿已变动，请重新规划。','The source has changed. Generate a new plan.')));
       return;

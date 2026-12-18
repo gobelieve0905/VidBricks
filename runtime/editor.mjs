@@ -1,3 +1,5 @@
+import {generated} from './src/generated.mjs';
+import {rememberArt,approvedRegistry,stagedArt,persistArt,retainArt} from './generated-art.mjs';
 import {recentResources,resourceStore} from './resource-store.mjs';
 import fs from 'node:fs';
 import {readLocal,localFolder} from './trial.mjs';
@@ -60,7 +62,8 @@ async function compile(directory) {
   const icon = fs.readFileSync(iconPath);
   const css = fs.readFileSync(path.join(root,'src/editor/editor.css'),'utf8');
   const first=await prepare({directory});
-  const {script,inputs} = await bundle('src/editor/index.mjs',projectArt(directory,first.job.manifest));
+  const {script,inputs} = await bundle('src/editor/index.mjs',generated(first.job.manifest)?{}:projectArt(directory,first.job.manifest));
+  rememberArt(directory,first.job.manifest);
   const inputPath=f=>f.startsWith('drawing:')?path.join(directory,f.slice(8)):path.resolve(root,f);
   const {job,registry}=first,assets=new Map(first.assets);
   const snapshots=new Map([[job.scene.id,first]]);
@@ -144,7 +147,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
     const n=patch.sequence;
     if(builds.get(n)?.version===state.version)return n;
     try {
-      const {script}=await buildEditor(patch,projectArt(directory,state.job.manifest));
+      const {script}=await buildEditor(patch,generated(state.job.manifest)?{}:projectArt(directory,state.job.manifest));
       builds.set(n,{script,css:patch.files['editor.css']?.source??state.css,version:state.version});
       if(builds.size>3)builds.delete(builds.keys().next().value);
       return n;
@@ -163,8 +166,13 @@ export async function startEditor({directory=root,port=0,executable,language,end
   }
   async function handle(req,res) {
     const host='127.0.0.1:'+server.address().port;
-    if (req.headers.host!==host || (req.headers.origin && req.headers.origin!=='http://'+host))
+    // Sandboxed preview frames have opaque origins. Permit only browser font loads,
+    // never cross-origin script reads, API calls or writes.
+    const font=req.method==='GET'&&req.headers.origin==='null'&&req.headers['sec-fetch-dest']==='font'&&
+      /^\/assets\/[^?]+\.woff2?$/i.test(req.url);
+    if (req.headers.host!==host || (!font&&req.headers.origin && req.headers.origin!=='http://'+host))
       return res.writeHead(403).end();
+    if(font)res.setHeader('Access-Control-Allow-Origin','null');
     const json = value=>respond(req,res,['application/json',JSON.stringify(value)]);
     if(req.method==='POST'&&['/hotfix/ready','/hotfix/retry','/hotfix/failed'].includes(req.url)){
       if(!req.headers.origin||req.headers['content-type']!=='application/json')return res.writeHead(403).end();
@@ -195,7 +203,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req);
       return json(file);
     }
-    if (req.method==='POST' && ['/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
+    if (req.method==='POST' && ['/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
       let bytes=0;
@@ -230,6 +238,13 @@ export async function startEditor({directory=root,port=0,executable,language,end
       const state=await refresh();
       if (state.version!==version || state.job.revision!==revision)
         return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
+      if(req.url==='/drawing'){
+        approvedRegistry(directory,state,manifest);
+        if(!generated(manifest))throw Error('无效的绘制入口');
+        const art=projectArt(directory,manifest,stagedArt(directory,manifest));
+        const {script}=await bundle('src/isolated-stage.mjs',art);
+        return json({script});
+      }
       if(req.url==='/resources')return json(await resourceStore(directory,state,body));
       if (req.url==='/ai') {
         const controller=new AbortController();
@@ -273,7 +288,8 @@ export async function startEditor({directory=root,port=0,executable,language,end
             }
           }
           if (!Array.isArray(solo)||!solo.every(item=>typeof item==='string')) throw Error('独显参数无效');
-          const pcm=await mixAudio({...snapshot,assets,job},{signal,solo});
+          const registry=approvedRegistry(directory,state,currentManifest);
+          const pcm=await mixAudio({...snapshot,assets,job,registry},{signal,solo});
           return respond(req,res,['audio/wav',wave(pcm,2)]);
         }
         snapshot=editionSnapshot(directory,snapshot,body.choice);
@@ -294,7 +310,8 @@ export async function startEditor({directory=root,port=0,executable,language,end
         } finally {active=undefined;res.end();}
         return;
       }
-      const saved=saveProject(directory,state.registry,{revision,values,manifest,expected:state.job.manifest});
+      const saved=persistArt(directory,state,manifest,registry=>
+        saveProject(directory,registry,{revision,values,manifest,expected:state.job.manifest}));
       const updated=await refresh();
       if(body.manual&&updated.job.revision===saved.revision){
         try {saveJson(marksFile(),{signature:signature(updated.job),marks:body.manual});}
@@ -318,7 +335,9 @@ export async function startEditor({directory=root,port=0,executable,language,end
     const state=await refresh();
     // Composition and layout options live in the editor URL, not in asset paths.
     switch (req.url.startsWith('/?')?'/':req.url) {
-      case '/': return respond(req,res,['text/html',page(await pageBuild(state),state.version)]);
+      case '/':
+        res.setHeader('Content-Security-Policy',"frame-src 'self'");
+        return respond(req,res,['text/html',page(await pageBuild(state),state.version)]);
       case '/icon.svg': return respond(req,res,['image/svg+xml',state.icon]);
       case '/editor.js': return respond(req,res,['text/javascript',state.script]);
       case '/editor.css': return respond(req,res,['text/css',state.css]);
@@ -351,7 +370,8 @@ export async function startEditor({directory=root,port=0,executable,language,end
     });
   });
   await new Promise((ok,fail)=>server.once('error',fail).listen(port,'127.0.0.1',ok));
-  return {url:'http://127.0.0.1:'+server.address().port,async close(){server.close();server.closeAllConnections();await batch?.close();}};
+  const releaseArt=retainArt(directory);
+  return {url:'http://127.0.0.1:'+server.address().port,async close(){releaseArt();server.close();server.closeAllConnections();await batch?.close();}};
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {

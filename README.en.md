@@ -32,7 +32,7 @@
 |---|---|---|
 | Turn a brief into a first cut | [Standalone Skill](#standalone-video-production-skill) in your AI client | A layered project with editable text, objects, and audio. With rendering set up, you can also request an MP4. |
 | Refine a shot | Desktop app | Select a title, replace a product image, or adjust keyframes. Preview the result and export a PNG or MP4 without an AI account. |
-| Try another direction | In-app AI with Pi and a configured model | Review a storyboard, compare a targeted edit with the original, or rebuild a scene in a copy. |
+| Try another direction | In-app AI with Pi and a configured model | Let the agent write components, compare a targeted edit with the original, or rebuild a scene in a copy. |
 | Deliver multiple versions | Desktop batch export | Combine two openings, three aspect ratios, and two languages. Preview the 12 combinations and export the ones you need. |
 
 ### Try this with the Skill
@@ -78,8 +78,9 @@ Select a chat at the top of the panel. Expand **Messages** to see the model, rea
 
 Press Enter or click **Send** during generation to interrupt the current response and continue in the same Pi session. During local rendering, new instructions automatically refine the preview once it is ready. Additional model usage may apply. An @ reference to an image or video sends a thumbnail or eight sampled frames with timestamps and visual change data to the selected model. Reference up to 12 visual assets. Auto-select can optionally include previews of additional media.
 
-- **Generate from a brief** previews the full video by default. Specify “1080×1920, 59 seconds, 30 fps” to override panel defaults. Confirm the settings below the prompt before sending. For a shot-by-shot ad workflow, select **Review plan** in **Advanced options**.
-- Full video generation uses the VidBricks Skill and project tools on a copy. It supports registered components, reusable groups and motion formulas converted into editable keyframes. The model can read project text and asset metadata and write only the scene proposal in the copy. The editor simulates edits and renders sample frames, which may be sent to the selected model for review. Failed checks allow up to two correction attempts. Play the preview to check details before applying it.
+- **Agent · VidBricks Skill** opens by default on the master with no active selection and previews the full video. Specify “1080×1920, 59 seconds, 30 fps” to override panel defaults. Confirm the settings below the prompt before sending. For a shot-by-shot ad workflow, select **Review plan** in **Advanced options**.
+- The Pi coding agent loads the bundled VidBricks Skill. It can search project sources, inspect media metadata, edit `scene.json` and write multi-file React TSX, SVG and Canvas drawings under `drawings/` in a project copy. Continue the same chat to revise the previous scene and sources. Project tools do not grant shell access or install dependencies.
+- The editor compiles and type-checks components, simulates edits and renders sample frames. Review frames may be sent to the selected model. Failed checks allow up to two automatic corrections. Expand filenames in the preview to inspect the code. Apply changes to the undoable draft, then save to write a separate `src/ai-…/` directory. Keep the entire `src/` tree when copying a project.
 - **Refine draft** targets a selection. For instance, select the second title and ask “Change this to Far Side of the Moon, move it 12 pixels right at frame 48 and preserve the other keyframes.” Review the scope and preview before accepting. Changes to the draft require a fresh preview.
 - **Rebuild** tests structural edits in a copy. Mark what to keep, compare the result and accept it into the draft. Restore the project structure and edits from a snapshot if needed. Back up source files and assets with the project.
 

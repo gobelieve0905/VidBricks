@@ -91,7 +91,7 @@ export async function creation(ctx,body) {
       let plan;
       if(body.engine==='agent'){
         const {studioAgent}=await import('./studio-agent.mjs');
-        plan=await studioAgent(ctx,body,media,prior,body.session?existing?.program:undefined);
+        plan=await studioAgent(ctx,body,media,prior,body.session?existing:undefined);
       }else if(body.autoMedia===true)plan=await planLibrary(ctx,doc,media,body,settings,prior);
       else{
         if(!Array.isArray(body.files)||body.files.length>100)throw Error('请选择最多 100 个素材');
@@ -118,7 +118,9 @@ export async function creation(ctx,body) {
     const index=run.parts.length;
     if(index!==body.done)throw Error('生成进度已变化，请重新打开任务');
     if(run.agent){
-      const next=replaceScene(doc,id,run.scene);
+      const {attachDrawings,rememberArt}=await import('./generated-art.mjs');
+      const {next,sources}=attachDrawings(directory,replaceScene(doc,id,run.scene),run.program,run.drawings,id);
+      if(sources)rememberArt(directory,next.manifest,sources);
       checkDocument(directory,state,next,id);
       const {frames,layers,animated,assets,simulated,verified}=run.report;
       const at=frames[Math.floor(frames.length/2)];
@@ -131,8 +133,9 @@ export async function creation(ctx,body) {
         saveJson(file,run);
         remember(directory,{action:'generate',run:run.run,prompt:run.prompt,composition:id,result:[run.scene.shots[0].name]});
       }
-      return {progress:describe(run),image,next,compare:[original,image],affected:run.scene.objects.map(o=>o.id),
+      return {progress:describe(run),drawings:run.drawings,image,next,compare:[original,image],affected:run.scene.objects.map(o=>o.id),
         changes:[{label:run.shots[0].name,after:layers+' 层 · '+animated+' 个动画层 · '+assets.length+' 个素材 · 抽检 '+frames.length+' 帧 · 模拟编辑 '+simulated+' 次'+(verified?' · 专项验收 '+verified.length+' 项':'')},
+          ...(sources?[{label:'TSX · '+next.manifest.art,after:Object.keys(run.drawings).join(' · ')}]:[]),
           ...(run.references??[]).map(r=>({label:r.path,after:[r.composition,r.motion,r.rhythm].join(' · ')}))]};
     }
     if(!index)run.shots=withCues(body.shots??run.shots,run.settings,run.files,run.effects);

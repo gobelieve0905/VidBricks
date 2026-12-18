@@ -1,2 +1,45 @@
+import {Type} from 'typebox';
 import {registerTools} from './generation-tools.mjs';
-export default function register(pi){registerTools(pi,true);}
+import {listWorkspace,readWorkspace} from './project-workspace.mjs';
+
+// Pi's coding vocabulary, bound to the same project-relative capability
+// as the video tools. Never grant a tool the editor's full filesystem.
+export default function register(pi){
+  const tools=new Map();
+  registerTools({registerTool:tool=>{tools.set(tool.name,tool);pi.registerTool(tool);}},true);
+  for(const [name,source] of [['read','video_read'],['write','video_write'],['ls','video_list']])
+    pi.registerTool({...tools.get(source),name});
+  pi.registerTool({name:'edit',label:'Edit project source',description:'Replace one exact, unique source fragment in a writable project file.',
+    parameters:Type.Object({path:Type.String(),oldText:Type.String(),newText:Type.String()}),
+    execute:async(id,{path,oldText,newText})=>{
+      const before=readWorkspace(process.cwd(),path);
+      if(!oldText||before==null||before.indexOf(oldText)<0||before.indexOf(oldText)!==before.lastIndexOf(oldText))
+        throw Error('请先读取文件再提供唯一匹配的原文');
+      return tools.get('video_write').execute(id,{path,content:before.replace(oldText,()=>newText)});
+    }});
+  for(const name of ['find','grep'])pi.registerTool({name,label:name,description:name==='find'?
+    'List project file paths containing a literal substring.':'Find literal text in project sources. Returns up to 100 results.',
+    parameters:Type.Object({pattern:Type.String(),path:Type.Optional(Type.String())}),
+    execute:async(_,{pattern,path='.'})=>{
+      const lines=[];
+      let scanned=0;
+      function walk(dir){
+        for(const part of listWorkspace(process.cwd(),dir).split('\n')){
+          if(!part||++scanned>3000||lines.length>=100)return;
+          const file=(dir==='.'?'':dir+'/')+part;
+          if(part.endsWith('/')){walk(file.slice(0,-1));continue;}
+          if(name==='find'){
+            if(file.includes(pattern))lines.push(file);
+          }else if(/\.(?:[cm]?[jt]sx?|json|md)$/.test(file)){
+            const text=readWorkspace(process.cwd(),file);
+            for(const [i,line] of text.split('\n').entries()){
+              if(line.includes(pattern))lines.push(file+':'+(i+1)+' '+line.slice(0,250));
+              if(lines.length===100)break;
+            }
+          }
+        }
+      }
+      walk(path);
+      return {content:[{type:'text',text:lines.join('\n')||'No matches'}],details:{}};
+    }});
+}

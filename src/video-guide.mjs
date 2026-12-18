@@ -11,6 +11,8 @@ export const guides = {
   timing: 'TIMING-V1.md',
   content: 'CONTENT-V1.md',
   layers: 'LAYERS-V1.md',
+  component: 'runtime/src/component.ts',
+  canvas: 'runtime/src/canvas-layers.ts',
   readme: 'README.md',
 };
 

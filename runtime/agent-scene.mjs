@@ -138,7 +138,7 @@ export function compileScene(program,{id,settings,files,brief}){
   if(!visuals.length)throw Error('没有可编辑画面');
   const paths=new Set(scene.objects.map(l=>l.content?.asset?.default).filter(Boolean));
   for(const f of files)if(f.required&&!paths.has(f.path))throw Error('未使用指定素材 '+f.path);
-  const animated=scene.objects.filter(l=>!l.audio&&(l.keys?.length>1||l.animation||l.component==='Video'));
+  const animated=scene.objects.filter(l=>!l.audio&&(l.keys?.length>1||l.animation||l.component==='Video'||program.components?.some(c=>c.name===l.component)));
   const needsMotion=/动画|旋转|旋出|点击|飞入|弹跳|运动|animation|rotate|bounce/i.test(brief);
   if(needsMotion&&!animated.length)throw Error('需求包含动作，请添加可编辑关键帧或动画');
   if(needsMotion&&files.some(f=>f.reference&&f.kind==='video')&&visuals.every(l=>l.component==='Video'))

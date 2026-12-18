@@ -1,3 +1,4 @@
+import {drawingPath} from '../runtime/generated-art.mjs';
 import {inspectAssets} from './asset-analysis.mjs';
 import {Type} from 'typebox';
 import {workspacePath,createWorkspace} from './project-workspace.mjs';
@@ -32,9 +33,10 @@ export function registerTools(pi,studio) {
       const slice=text.slice(offset,offset+size);
       return {content:[{type:'text',text:'Page '+page+' / '+Math.ceil(text.length/size)+'\n'+slice}],details:{}};
     }});
-  pi.registerTool({name:'video_write',label:'Write video source',description:studio?'Write the complete scene.json in the isolated editor project. Only this file is writable.':'Create or update one file in this new video project. Creates parent directories. Write the complete UTF-8 content. No commands are executed.',parameters:Type.Object({path:Type.String(),content:Type.String()}),
+  pi.registerTool({name:'video_write',label:'Write video source',description:studio?'Write scene.json or TSX, TS, JS, JSX modules under drawings/ in this isolated project.':'Create or update one file in this new video project. Creates parent directories. Write the complete UTF-8 content. No commands are executed.',parameters:Type.Object({path:Type.String(),content:Type.String()}),
     execute:async(_,args)=>{if(studio){
-      if(args.path!=='scene.json'||Buffer.byteLength(args.content)>2_000_000)throw Error('仅允许写入 scene.json，最大 2 MB');
+      if(args.path!=='scene.json'&&!drawingPath(args.path))throw Error('仅允许写入 scene.json 或 drawings/ 中的组件模块');
+      if(Buffer.byteLength(args.content)>(args.path==='scene.json'?2_000_000:256_000))throw Error('文件过大，请拆分源码');
       if(workspace.read(args.path)===args.content)return result({written:[]});
     }
     workspacePath(process.cwd(),args.path);workspace.stage(args.path,args.content);return result({written:workspace.apply()});}});

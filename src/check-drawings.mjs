@@ -1,4 +1,6 @@
 import path from 'node:path';
+import {projectArt} from '../runtime/project-art.mjs';
+import {generated} from '../runtime/src/generated.mjs';
 import {createRequire} from 'node:module';
 import {prepare} from '../runtime/host.mjs';
 
@@ -13,7 +15,26 @@ export async function checkDrawings(directory) {
     const opts={target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,moduleResolution:ts.ModuleResolutionKind.Bundler,
       allowJs:true,noEmit:true,skipLibCheck:true,strict:true,jsx:ts.JsxEmit.ReactJSX,types:[],
       paths:{react:[path.join(types,'index.d.ts')],'react/*':[path.join(types,'*')]}};
-    const program=ts.createProgram(files.map(f=>path.resolve(directory,f)),opts);
+    const roots=files.map(f=>path.resolve(directory,f));
+    const host=ts.createCompilerHost(opts);
+    if(generated(snapshot.job.manifest)){
+      // Type-only imports and reference directives must not open arbitrary files.
+      const art=projectArt(directory,snapshot.job.manifest);
+      for(const file of files)art.sources.set(file,ts.sys.readFile(path.resolve(directory,file)));
+      await art.includeTypes();
+      const allowed=new Set([...art.sources.keys()].map(f=>path.resolve(directory,f)));
+      const libraries=[types,path.dirname(ts.getDefaultLibFilePath(opts)),
+        path.dirname(createRequire(import.meta.url).resolve('csstype/package.json'))];
+      const readable=name=>{
+        const file=path.resolve(name);
+        return allowed.has(file)||libraries.some(dir=>file.startsWith(dir+path.sep)&&/\.d\.ts$|package\.json$/.test(file));
+      };
+      for(const method of ['fileExists','readFile','getSourceFile']){
+        const original=host[method];
+        host[method]=(name,...rest)=>readable(name)?original(name,...rest):method==='fileExists'?false:undefined;
+      }
+    }
+    const program=ts.createProgram(roots,opts,host);
     const diagnostics=ts.getPreEmitDiagnostics(program);
     if (diagnostics.length) {
       const errors=diagnostics.slice(0,10).map(d=>{

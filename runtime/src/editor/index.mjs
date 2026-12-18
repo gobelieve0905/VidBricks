@@ -1,3 +1,5 @@
+import {generated} from '../generated.mjs';
+import {drawingPreview} from './drawing-preview.mjs';
 import {projectView,changeEdition,editionTitle,sanitizeChoice,editionKey,isMaster} from '../editions.mjs';
 import {propertyChanges,trackEdits,conflictsWith} from '../manual-edits.mjs';
 import {mountProduction} from './production.mjs';
@@ -31,7 +33,8 @@ async function request(route,data) {
 const job=await request('/job');
 let saved={manifest:job.manifest,values:job.values},master=saved;
 let current=master,manifest=current.manifest,draft=current.values;
-const registry=extendCatalog(builtins,manifest,drawings);
+const catalogFor=source=>extendCatalog(builtins,source,generated(source)?undefined:drawings);
+const registry=new Map(catalogFor(manifest));
 const {key,language}=initializeLanguage(job.language??'zh','editor');
 const resumeKey='vidbricks.session';
 const resume=JSON.parse(sessionStorage.getItem(resumeKey)??'null');
@@ -64,6 +67,7 @@ let bound=bind(draft);
 let duration=bound.graph.duration;
 const stageConfig={...scene,mode:'preview',live:()=>playing,background:manifest.background??options.background,timeoutMs:job.timeoutMs};
 const stage=createStage(get('art'),stageConfig);
+const isolated=drawingPreview(surface,async manifest=>(await request('/drawing',{manifest,version,revision})).script);
 const snapSwitch=get('viewMenu').querySelector('[data-guide="3"]');
 const snapping=()=>snapSwitch.checked;
 const controls=timelineUI(scene,get('timecode'),{preview:()=>proposalView,snapping,toggleSnap:()=>snapSwitch.click(),
@@ -118,7 +122,7 @@ function previewProposal(next){
   pause();
   if(next){
     const view=proposed(next);
-    const sample=validateProject(registry,view.manifest,view.values).get(scene.id);
+    const sample=validateProject(catalogFor(view.manifest),view.manifest,view.values).get(scene.id);
     const source=selectScene(view.manifest,scene.id);
     proposalView={...view,sample,source,frame:Math.min(sample.graph.duration-1,Math.round(frame*source.fps/scene.fps))};
   }else proposalView=null;
@@ -135,7 +139,20 @@ async function paint(values=draft) {
     const at=active?.frame??frame;
     Object.assign(stageConfig,{width,height,fps,background:(active?.manifest??manifest).background??options.background});
     const result=sample.frame(at,options,active?[]:solo);
-    await stage(at,()=>result);
+    const source=active?.manifest??manifest;
+    const separate=generated(source);
+    get('art').hidden=separate;
+    if(separate){
+      const bounds=await isolated.paint({manifest:source,values:active?.values??values,id:scene.id,at,solo:active?[]:solo,playing,
+        settings:{width,height,fps,background:stageConfig.background,timeoutMs:stageConfig.timeoutMs}});
+      if(bounds?.length){
+        const boxes=new Map(bounds);
+        for(const {row} of result.visuals)if(boxes.has(row.id))row.hitBox=boxes.get(row.id);
+      }
+    }else{
+      isolated.close();
+      await stage(at,()=>result);
+    }
     if (seq===serial&&!active) plane.update(result.visuals.filter(({row})=>row.hitBox!==null),sample.graph);
   } catch (err) {
     if (seq===serial) { pause();plane.update([],bound.graph);error(err); }
@@ -203,7 +220,8 @@ function setDocument(next,history=true,requested=choice,origin) {
   pause();
   const active=sanitizeChoice(next,scene.id,requested);
   const view=projectView(next,scene.id,active);
-  const checked=validateProject(registry,view.manifest,view.values).get(scene.id);
+  const nextRegistry=catalogFor(view.manifest);
+  const checked=validateProject(nextRegistry,view.manifest,view.values).get(scene.id);
   const part=selectScene(view.manifest,scene.id);
   let records=ownership.get(next)??ownership.get(master)??{};
   if (history&&!equal(next,master)) {
@@ -219,6 +237,8 @@ function setDocument(next,history=true,requested=choice,origin) {
   ownership.set(next,records);
   choice=active;
   sessionStorage.setItem(editionSession,JSON.stringify(choice));
+  registry.clear();
+  for(const [name,entry] of nextRegistry)registry.set(name,entry);
   master=next;current=view;manifest=view.manifest;draft=view.values;
   for(const key of Object.keys(scene))if(!Object.hasOwn(part,key))delete scene[key];
   Object.assign(scene,part);
