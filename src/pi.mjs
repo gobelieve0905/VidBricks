@@ -80,7 +80,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) 
   return {call, close, exit};
 }
 
-export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, generation = false, onProgress = () => {}}) {
+export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, onSteer, generation = false, onProgress = () => {}}) {
   signal.throwIfAborted();
   const args = generation ? ['--session-dir', '.video-agent-sessions', '--no-builtin-tools', '--tools', 'video_list,video_assets,video_read,video_write,video_check,video_guide', '--extension', generationTools] : ['--no-session', '--no-tools'];
   if (model) args.push('--model', model);
@@ -88,9 +88,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     if (!['off','minimal','low','medium','high','xhigh','max'].includes(thinking)) throw Error('推理强度无效');
     args.push('--thinking',thinking);
   }
-  let complete;
-  const settled = new Promise(resolve => { complete = resolve; });
-  let reply,characters=0,lastUpdate=0;
+  let complete,reply,characters=0,lastUpdate=0,finished=false;
   const pi = connectPi(executable, cwd, args, undefined, event => {
     if (report && event.type==='message_update' && event.assistantMessageEvent?.type==='text_delta') {
       characters+=event.assistantMessageEvent.delta?.length||0;
@@ -98,7 +96,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     }
     if (event.type === 'tool_execution_start') onProgress(event.toolName);
     if (event.type === 'message_end' && event.message?.role === 'assistant') reply = event.message;
-    if (event.type === 'agent_settled') complete(event);
+    if (event.type === 'agent_settled') {finished=true;complete(event);}
   });
   const cancel = () => { void pi.close(); };
   signal.addEventListener('abort', cancel, {once: true});
@@ -108,10 +106,32 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     report?.({phase:'request',model:state.model.provider+'/'+state.model.id,thinking:state.thinkingLevel});
     if(thinking && state.thinkingLevel!==thinking)throw Error('该模型不支持所选推理强度，请改用默认强度');
     if(images?.length&&state.model.input&&!state.model.input.includes('image'))throw Error('模型不支持图像，请切换模型或取消附带预览图');
-    const started = await pi.call('prompt', {message: prompt,...(images?.length?{images}:{})});
-    if (started?.disposition !== 'started') throw Error('Pi 未启动生成请求');
-    const result = await Promise.race([settled, pi.exit]);
-    if (result.aborted) throw Error('生成已停止');
+    // Ordinary steering waits for the current answer. Interrupt only that answer,
+    // then continue in the very same Pi process with its original context and images.
+    let message=prompt,first=true;
+    for(;;){
+      signal.throwIfAborted();
+      finished=false;reply=undefined;characters=lastUpdate=0;
+      const boundary=new Promise(resolve=>{complete=resolve;});
+      const started=await pi.call('prompt',{message,...(first&&images?.length?{images}:{})});
+      if(started?.disposition!=='started')throw Error('Pi 未启动生成请求');
+      if(!first)report?.({phase:'redirected'});
+      if(onSteer&&!finished)onSteer(text=>{
+        if(finished||signal.aborted)throw Error('模型已完成本轮输出');
+        finished=true;
+        complete({redirect:text});
+      });
+      const result=await Promise.race([boundary,pi.exit]);
+      onSteer?.(null);
+      if(!result.redirect){
+        if(result.aborted)throw Error('生成已停止');
+        break;
+      }
+      report?.({phase:'redirecting'});
+      await pi.call('abort');
+      first=false;
+      message='用户刚刚调整了本次要求。保留之前未变的要求、素材和输出格式，按以下最新要求直接返回完整 JSON 对象：\n'+result.redirect;
+    }
     if (reply?.stopReason === 'error') {
       const reason=String(reply.errorMessage??'').replace(/Bearer\s+\S+|sk-[A-Za-z0-9_-]+/gi,'[redacted]').slice(0,600);
       throw Error(`模型请求失败。${reason||'请检查模型的登录、额度与网络。'}`);
@@ -121,6 +141,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     if (!answer?.trim()) throw Error('模型未返回结果，请重试');
     return answer;
   } finally {
+    onSteer?.(null);
     signal.removeEventListener('abort', cancel);
     await pi.close();
   }

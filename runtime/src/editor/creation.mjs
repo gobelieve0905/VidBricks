@@ -4,7 +4,7 @@ import {assetUrl} from '../scene.mjs';
 import {sample} from './asset-analysis.mjs';
 import {format} from '../story.mjs';
 
-export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear}) {
+export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear}) {
   const {scene,read,upload,updateLibrary}=ctx;
   const setup=el('div','scopeControls');
   const grid=el('div','twoFields');
@@ -12,8 +12,10 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
   const shotsFor=n=>Math.min(48,Math.max(Math.min(3,n),Math.ceil(n/5)));
   const options={width:input(scene.width,'number',128,4096,2),height:input(scene.height,'number',128,4096,2),
     seconds:input(seconds,'number',1,600),count:input(shotsFor(seconds),'number',1,48)};
+  const advanced=el('details','aiAdvanced'),extra=el('div','twoFields');
+  advanced.append(el('summary','',ui('高级选项','Advanced options')),extra);
   for(const [key,label] of [['width',ui('宽度','Width')],['height',ui('高度','Height')],['seconds',ui('时长（秒）','Seconds')],['count',ui('镜头数','Shots')]])
-    grid.append(field(key,label,options[key]));
+    (key==='count'?extra:grid).append(field(key,label,options[key]));
   let customCount=false;
   options.count.oninput=()=>{customCount=true;};
   options.seconds.oninput=()=>{
@@ -21,7 +23,8 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
   };
   const fps=dropdown([...new Set([24,25,30,50,60,scene.fps])].map(n=>[String(n),n+' fps']),String(scene.fps));
   const flow=dropdown([['direct',ui('生成整片','Full video')],['review',ui('先看分镜','Review plan')]]);
-  grid.append(field('fps',ui('帧率','FPS'),fps),field('flow',ui('生成方式','Workflow'),flow));
+  grid.append(field('fps',ui('帧率','FPS'),fps));
+  extra.append(field('flow',ui('生成方式','Workflow'),flow));
   const source=dropdown([['auto',ui('AI 自动选材','Auto-select')],['manual',ui('手动指定','Choose manually')]]);
   const auto=()=>source.value==='auto';
   const previews=input(false,'checkbox'),previewLabel=el('label','withImages');
@@ -75,13 +78,16 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
     } finally {add.disabled=run.disabled=false;}
   });
   source.onchange=showFiles;
-  setup.append(grid,field('mediaSource',ui('素材来源','Media source'),source),heading,files,note,previewLabel);
+  setup.append(grid,advanced,field('mediaSource',ui('素材来源','Media source'),source),heading,files,note,previewLabel);
   async function libraryInfo(signal){
     const pool=updateLibrary.files();
     // Sample across the library instead of taking adjacent, often near-identical frames.
     const visuals=pool.filter(item=>item.kind!=='audio');
     const samples=new Set();
-    if(previews.checked)for(let i=0,n=Math.min(12,visuals.length);i<n;i++)
+    if(previews.checked)for(const item of visuals){
+      if(samples.size<12 && prompt.value.includes(item.name))samples.add(item);
+    }
+    if(previews.checked)for(let i=0,n=Math.min(12,visuals.length);i<n&&samples.size<12;i++)
       samples.add(visuals[Math.round(i*(visuals.length-1)/Math.max(1,n-1))]);
     const info=[];
     for(const item of pool){
@@ -117,8 +123,8 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
   function label() {
     run.textContent=controller?ui('暂停生成','Pause'):flow.value==='review'?ui('生成分镜','Plan shots'):ui('生成整片','Generate full video');
   }
-  flow.onchange=label;
-  const params=()=>({id:scene.id,doc:read().current});
+  flow.onchange=()=>{label();if(progress)display();};
+  const params=()=>({id:scene.id,doc:read().current,session:chat.session()});
   function display(image) {
     right.replaceChildren();
     proceed.hidden=!progress||progress.stale||!!controller;
@@ -130,12 +136,13 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
       return;
     }
     const {done,shots,settings}=progress;
-    proceed.textContent=done===shots.length?ui('查看成片','View result'):done?ui('继续生成','Resume'):ui('按分镜生成','Build shots');
-    const title=el('h3','',ui('分镜','Storyboard')+' · '+done+' / '+shots.length);
+    proceed.textContent=done===shots.length?ui('查看成片','View result'):done?ui('继续生成','Resume'):ui('继续生成','Continue');
+    const title=el('h3','',(flow.value==='review'?ui('分镜','Storyboard'):ui('生成进度','Progress'))+' · '+done+' / '+shots.length);
     title.id='shotProgress';title.dataset.done=done;
     const bar=el('progress');bar.max=shots.length;bar.value=done;
     right.append(title,bar,el('small','',[settings.width+' × '+settings.height,settings.seconds+' s',settings.fps+' fps'].join(' · ')));
     if(image){const img=el('img','shotSample');img.alt=shots[done-1].name;img.src=image.src;right.append(img);}
+    if(flow.value!=='review')return;
     const visuals=progress.files.filter(f=>f.kind!=='audio');
     for(const [i,shot] of shots.entries()) {
       const card=el('article','shotCard');
@@ -167,15 +174,21 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
     const seq=++revision;
     setup.hidden=!enabled();proceed.hidden=true;
     if(!enabled())return;
-    label();showFiles();display();
+    progress=null;label();showFiles();display();
+    await chat.loaded;
+    if(seq!==revision||!enabled()||lifetime.aborted)return;
     const res=await api({action:'resumeCreation',...params()});
     if(seq!==revision||!enabled()||controller||lifetime.aborted)return;
     progress=res.progress;
-    if(progress&&!progress.stale&&progress.done<progress.shots.length) {
+    if(progress&&!progress.stale) {
       for(const [key,box] of Object.entries(options))box.value=progress.settings[key];
+      customCount=progress.settings.count!==shotsFor(progress.settings.seconds);
       fps.value=progress.settings.fps;
-      if(!prompt.value)prompt.value=progress.prompt;
-      flow.value='review';label();
+      if(progress.done<progress.shots.length){
+        if(!prompt.value)prompt.value=progress.prompt;
+        label();
+      }
+      source.value=progress.autoMedia?'auto':'manual';
       chosen.clear();for(const file of progress.files)chosen.add(file.path);
       showFiles();
     }
@@ -193,41 +206,61 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
       !confirm(ui('重新规划会替换未完成的生成记录，继续吗？','Replace the unfinished plan?')))return;
     revision++;clear();display();controller=new AbortController();
     const {signal}=controller;
-    lock(true);proceed.hidden=true;
+    lock(true);proceed.hidden=true;warn('');
+    chat.begin(ui('正在读取项目素材','Reading project media'));
+    let planned=resume;
     try {
       if(!resume) {
         const settings=format({...Object.fromEntries(Object.entries(options).map(([k,v])=>[k,v.valueAsNumber])),fps:Number(fps.value)});
         count();
-        warn(ui('正在读取项目素材…','Reading project media…'));
+
         const selection=auto()?{autoMedia:true,library:await libraryInfo(signal)}:{files:[...chosen]};
         signal.throwIfAborted();
-        warn(ui('正在按制作规范编排分镜…','Planning shots…'));
-        const response=await api({action:'plan',...body,model:model.value,prompt:prompt.value,settings,...selection},signal);
+        chat.report({phase:ui('正在设计画面与节奏','Planning the video')});
+        const response=await api({action:'plan',...body,...chat.params(),model:model.value,prompt:prompt.value,settings,
+          conversation:chat.context(),...selection},signal,chat.report);
+        if(response.updatedBrief){prompt.value=response.updatedBrief;prompt.dispatchEvent(new Event('input'));}
+        planned=true;
         progress=response.progress;
         if(flow.value==='review'){warn('');return;}
       }
       while(true) {
         signal.throwIfAborted();
         const {done,shots,run}=progress;
-        warn(flow.value==='direct'?ui('正在合成整片…','Building full video…'):ui('正在试渲染镜头 ','Rendering shot ')+Math.min(done+1,shots.length)+' / '+shots.length);
-        const response=await api({action:'createShot',...body,run,shots,done,direct:flow.value==='direct'},signal);
+        chat.report({phase:'shot',index:Math.min(done+1,shots.length),total:shots.length});
+        const response=await api({action:'createShot',...body,run,shots,done,direct:flow.value==='direct'},signal,chat.report);
         progress=response.progress;
         if(response.sounds?.length)updateLibrary.add(response.sounds);
         else if(response.sound)updateLibrary.add([response.sound]);
         if(response.next) {
-          warn('');ready(base,response);progress=null;return;
+          warn('');
+          const result=await chat.follow(response,{prompt:progress.prompt,conversation:chat.context()},signal);
+          signal.throwIfAborted();ready(base,result);progress=null;
+          if(result.updateError)warn(result.updateError);
+          return;
         }
         display(response.image);
         await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
       }
     } catch(error) {
       warn(signal.aborted?ui('已暂停。已完成的镜头已保留。','Paused. Finished shots retained.'):error);
-      if(!lifetime.aborted&&(signal.aborted||progress)){
-        try{progress=(await api({action:'resumeCreation',...body})).progress;}
+      if(!planned && !signal.aborted){
+        progress=null;proceed.hidden=true;right.replaceChildren(el('h3','',ui('本次生成失败','Generation failed')),
+          el('p','',ui('之前的方案未被覆盖。调整要求后重试，或重新进入生成模式查看上次方案。','Previous plan retained. Revise and retry or reopen generation to see it.')));
+      }else if(!lifetime.aborted&&(signal.aborted||progress)){
+        try{
+          let saved=await api({action:'resumeCreation',...body});
+          // Closing a streaming response can precede the Pi worker releasing its lock.
+          for(let i=0;saved.busy&&signal.aborted&&!lifetime.aborted&&i<50;i++){
+            await new Promise(resolve=>setTimeout(resolve,100));
+            saved=await api({action:'resumeCreation',...body});
+          }
+          progress=saved.progress;
+        }
         catch{/* Retain the last known checkpoint and original error. */}
       }
     } finally {
-      controller=undefined;lock(false);
+      controller=undefined;lock(false);chat.end(planned);
       if(progress)display();
     }
   }

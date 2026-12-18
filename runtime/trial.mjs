@@ -14,6 +14,18 @@ import {prepare,still} from './host.mjs';
 
 // Survive module upgrades while a creation request is in flight.
 export const creationLocks=new Set();
+export const activeChats=new Map();
+export function creationFile(directory,id,session){
+  const key=session && session!=='legacy'?JSON.stringify([id,session]):id;
+  return path.join(localFolder(directory,'creation'),hash(key)+'.json');
+}
+export function clearCheckpoint(file){
+  const stat=fs.lstatSync(file,{throwIfNoEntry:false});
+  if(!stat)return 0;
+  if(!stat.isFile())throw Error('生成记录无效');
+  fs.unlinkSync(file);
+  return stat.size;
+}
 const plan='vidbricks-project.json',refine='vidbricks-refine.json';
 export function localFolder(root,name) {
   const dir=path.join(root,'.vidbricks');

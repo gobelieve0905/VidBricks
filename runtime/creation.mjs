@@ -1,11 +1,10 @@
-import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {videoGuide} from '../src/video-guide.mjs';
 import {hash,saveJson} from '../src/files.mjs';
 import {rate,wave} from '../scripts/render/pcm.mjs';
 import {listMedia,importMedia} from './media-library.mjs';
-import {creationLocks as busy,localFolder,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
+import {creationLocks as busy,creationFile,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
 import {format,storyboard,createDocument} from './src/story.mjs';
 
 const guide=[
@@ -69,13 +68,12 @@ async function planLibrary(ctx,doc,media,body,settings,prior){
 export async function creation(ctx,body) {
   const {action,id,doc,model,prompt}=body;
   const {directory,signal,state,ask,remember}=ctx;
-  const key=body.session && body.session!=='legacy'?JSON.stringify([id,body.session]):id;
-  const file=path.join(localFolder(directory,'creation'),hash(key)+'.json');
+  const file=creationFile(directory,id,body.session);
   const digest=hash(JSON.stringify(doc));
   const existing=readLocal(file);
   const describe=run=>({run:run.run,prompt:run.prompt,settings:run.settings,files:run.files,shots:run.shots,
     autoMedia:!!run.autoMedia,effects:run.effects,done:run.parts.length,snapshot:run.snapshot,stale:run.digest!==digest});
-  if(action==='resumeCreation')return {progress:existing&&describe(existing)};
+  if(action==='resumeCreation')return {progress:existing&&describe(existing),busy:busy.has(file)};
   if(busy.has(file))throw Error('该合成正在生成，请稍后再试');
   busy.add(file);
   try {
@@ -105,7 +103,7 @@ export async function creation(ctx,body) {
         plan={files,shots};
       }
       signal.throwIfAborted();
-      const run={run:randomUUID(),prefix:'ad-'+randomUUID().slice(0,8),digest,prompt,settings,...plan,parts:[],
+      const run={run:randomUUID(),prefix:'ad-'+randomUUID().slice(0,8),digest,prompt:ctx.brief?.()??prompt,settings,...plan,parts:[],
         snapshot:backUp(directory,doc,'生成前 · '+id)};
       saveJson(file,run);
       return {progress:describe(run)};

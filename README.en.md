@@ -74,7 +74,11 @@ Dock the panel on either side or drag the header to float it. Select layers for 
 
 Switch between **Draft** and **AI preview** on the canvas. Play the proposal, request another change or undo a turn before applying the batch. The last eight turns inform follow-ups. Start a new chat to clear the context. A confirmation appears only for changes that overwrite tracked manual edits. Saved tracking data lives in `.vidbricks/conversation/manual.json` for the matching project revision. Older edits of unknown origin are left unclassified. Optional property locks are under **Advanced**.
 
-- **Generate from a brief** can start with a storyboard or go straight to an editable draft. Describe the length, format, audience, and objects you want to edit separately.
+Select a chat at the top of the panel. Expand **Messages** to see the model, reasoning effort and results, or click a brief to reuse it. The project stores the last 300 records locally. Follow-ups use up to eight recent successful turns in that chat. Apply any refinement previews you want to keep before switching chats. Use **···** to rename or delete a chat. Confirming deletion removes its messages and generation checkpoint. The project, media and recovery snapshots remain available.
+
+Press Enter or click **Send** during generation to interrupt the current response and continue in the same Pi session. During local rendering, new instructions automatically refine the preview once it is ready. Additional model usage may apply. For visual references, enable thumbnails and video frames in automatic media selection. Named assets take priority.
+
+- **Generate from a brief** previews the full video by default. Open **Advanced options** to change the shot count or review the plan first. Describe the length, format, audience, and objects you want to edit separately.
 - **Refine draft** targets a selection. For instance, select the second title and ask “Change this to Far Side of the Moon, move it 12 pixels right at frame 48 and preserve the other keyframes.” Review the scope and preview before accepting. Changes to the draft require a fresh preview.
 - **Rebuild** tests structural edits in a copy. Mark what to keep, compare the result and accept it into the draft. Restore the project structure and edits from a snapshot if needed. Back up source files and assets with the project.
 
