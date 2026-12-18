@@ -17,9 +17,9 @@ export function mediaType(file) {
   return Object.hasOwn(mime,extension)?mime[extension]:null;
 }
 const publicPath=manifest=>manifest.publicDir??'public';
-function item(file) {
+function item(file,fonts=false) {
   const kind=mediaType(file)?.split('/')[0];
-  if (!['image','video','audio'].includes(kind)||!isAssetPath(file)) return;
+  if ((!['image','video','audio'].includes(kind)&&!(fonts&&kind==='font'))||!isAssetPath(file)) return;
   return {path:file,kind,name:path.posix.basename(file)};
 }
 function folder(root,relative,create) {
@@ -55,11 +55,11 @@ export function listMedia(root,manifest) {
 // Index only imported media, never drawings, linked files or stock assets.
 // Key cached digests by file identity and change time, not just a filename.
 const digests=new Map(),publishing=new Map();
-async function duplicate(dir,manifest,file,size,digest){
+async function duplicate(dir,manifest,file,size,digest,fonts){
   const type=mediaType(file);
   for(const entry of await fs.promises.readdir(dir,{withFileTypes:true})){
     const relative='Media/'+entry.name;
-    if(!entry.isFile()||!item(relative)||mediaType(entry.name)!==type||
+    if(!entry.isFile()||!item(relative,fonts)||mediaType(entry.name)!==type||
       manifest.resources?.assets?.[relative]?.removed)continue;
     const target=path.join(dir,entry.name);
     try{
@@ -77,15 +77,15 @@ async function duplicate(dir,manifest,file,size,digest){
         if(digests.size>=2048)digests.delete(digests.keys().next().value);
         digests.set(key,value);
       }
-      if(value===digest)return item(relative);
+      if(value===digest)return item(relative,fonts);
     }catch(error){
       if(!['ENOENT','EACCES','EBUSY','EPERM','ELOOP'].includes(error.code))throw error;
     }
   }
 }
-export async function importMedia(root,manifest,name,stream,{reuse=true}={}) {
+export async function importMedia(root,manifest,name,stream,{reuse=true,fonts=false}={}) {
   const file=name.normalize('NFC');
-  if (!item(file)||file.length>150||Buffer.byteLength(file)>225||/[\/<>"|*]/.test(file)||
+  if (!item(file,fonts)||file.length>150||Buffer.byteLength(file)>225||/[\/<>"|*]/.test(file)||
       /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(file)) throw Error('请使用有效的图片、视频或音频文件名');
   const dir=folder(root,publicPath(manifest)+'/Media',true);
   const temp=path.join(dir,'.'+randomUUID()+'.part');
@@ -107,14 +107,14 @@ export async function importMedia(root,manifest,name,stream,{reuse=true}={}) {
       lock=dir+'|'+digest;
       while(publishing.has(lock))await publishing.get(lock);
       publishing.set(lock,new Promise(done=>{release=done;}));
-      const match=await duplicate(dir,manifest,file,size,digest);
+      const match=await duplicate(dir,manifest,file,size,digest,fonts);
       if(match)return {...match,reused:true};
     }
     for (let i=1;i<=9999;i++) {
       const filename=base+(i===1?'':' ('+i+')')+extension;
       try {
         fs.linkSync(temp,path.join(dir,filename));
-        return item('Media/'+filename);
+        return item('Media/'+filename,fonts);
       } catch(error){if(error.code!=='EEXIST')throw error;}
     }
     throw Error('同名素材过多，请重命名');
@@ -127,6 +127,6 @@ export async function importMedia(root,manifest,name,stream,{reuse=true}={}) {
 export function readMedia(root,manifest,url) {
   if(!url.startsWith('/assets/'))return;
   const file=decodeURIComponent(url.slice(8));
-  if(!item(file)||assetUrl(file)!==url)return;
+  if(!item(file,true)||assetUrl(file)!==url)return;
   return [mediaType(file),fs.readFileSync(assetFile(root,publicPath(manifest)+'/'+file))];
 }

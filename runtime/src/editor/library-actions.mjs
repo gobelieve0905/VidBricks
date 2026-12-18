@@ -162,7 +162,10 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
     }
     if(context){
       if(assets)add(ui('AI 识别与分类','Analyze with AI'),()=>catalog.analyze(items)).dataset.analyze='';
-      if(assets||single&&custom(item.rows[0]))add(ui('加入公共库','Add to shared library'),()=>catalog.hub.open(items)).dataset.share='';
+      if(assets||items.every(t=>t.type==='component')){
+        add(ui('导出资源…','Export resources…'),()=>catalog.hub.write(items)).dataset.share='';
+        add(ui('复制资源包','Copy package'),()=>catalog.hub.write(items,true));
+      }
       if(single)add(ui('重命名','Rename'),()=>{
         const name=prompt(ui('显示名称','Display name'),item.name)?.trim();
         if(name)metadata(items,{name});

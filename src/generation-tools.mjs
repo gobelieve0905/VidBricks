@@ -1,3 +1,4 @@
+import {searchResources} from './resources.mjs';
 import {drawingPath} from '../runtime/generated-art.mjs';
 import {inspectAssets} from './asset-analysis.mjs';
 import {Type} from 'typebox';
@@ -17,6 +18,10 @@ export function registerTools(pi,studio) {
   pi.registerTool({name:'video_guide',label:'Read one video contract',description:'Optional reference for advanced edits. The production skill is already in the prompt.',
     parameters:Type.Object({document:Type.Union(Object.keys(guides).filter(name=>name!=='skill').map(name=>Type.Literal(name)))}),
     execute:async(_,{document})=>result(videoGuide(document))});
+  pi.registerTool({name:'video_resources',label:'Search project resources',description:'Find reusable component and effect IDs in this project without reading source or raw media.',
+    parameters:Type.Object({query:Type.Optional(Type.String()),kind:Type.Optional(Type.Union([Type.Literal('effect'),Type.Literal('component')])),
+      offset:Type.Optional(Type.Integer({minimum:0})),limit:Type.Optional(Type.Integer({minimum:1,maximum:80}))}),
+    execute:async(_,args)=>result(searchResources(JSON.parse(workspace.read('vidbricks-project.json')??'{}'),args))});
   pi.registerTool({name:'video_assets',label:'Inspect media',description:'Read local media paths and available metadata including PNG alpha bounds. No raw media bytes are sent.',
     parameters:Type.Object({offset:Type.Optional(Type.Integer({minimum:0})),limit:Type.Optional(Type.Integer({minimum:1,maximum:100}))}),
     execute:async(_,args)=>result(inspectAssets(process.cwd(),args))});

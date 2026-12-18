@@ -1,3 +1,4 @@
+import {searchResources} from './resources.mjs';
 import fs from 'node:fs';
 import {studioRequest} from './app-plugin.mjs';
 import {layerRequest} from './layer-api.mjs';
@@ -34,6 +35,9 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
   server.registerTool('video_proposal',{description:'Review pending before/after source changes before applying.',inputSchema:{},annotations:readable},async()=>result(workspace.proposal()));
   server.registerTool('video_apply',{description:'Apply staged project source changes after user confirmation. Does not install dependencies, start VidBricks, or render.',inputSchema:{},annotations:writable},async()=>result({applied:workspace.apply(),next:'Open the project in VidBricks, or run npm ci --ignore-scripts and npm run studio.'}));
   server.registerTool('video_undo',{description:'Undo the most recent MCP apply if those files have not changed since.',inputSchema:{},annotations:writable},async()=>result({restored:workspace.undo()}));
+  server.registerTool('video_resources',{description:'Search component and effect IDs without sending implementation code.',
+    inputSchema:{query:z.string().optional(),kind:z.enum(['component','effect']).optional(),offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(80).optional()},annotations:readable},
+    async args=>result(searchResources(JSON.parse(workspace.read('vidbricks-project.json')??'{}'),args)));
   server.registerTool('video_assets',{description:'Inspect saved media paths and available metadata without transmitting file contents.',
     inputSchema:{offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(100).optional()},annotations:readable},
     async args=>result(inspectAssets(root,args)));

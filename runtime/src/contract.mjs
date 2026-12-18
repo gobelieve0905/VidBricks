@@ -1,3 +1,4 @@
+import {checkEffect,sampleEffects} from './effects.mjs';
 import {autoSize} from './text-fit.mjs';
 import {patch} from '../../src/changes.mjs';
 import {contentValue,record,validateContentDefinition,validateContentOverrides} from '../../src/content.mjs';
@@ -92,6 +93,7 @@ export function legacyRegistry(parts,objects,agentSfx) {
 }
 
 export function validateProject(registry,manifest,values) {
+  for(const item of manifest.resources?.portable??[])if(item.effect)checkEffect(item.effect);
   const versions = manifest.componentVersions;
   if (versions!==undefined) {
     check(record(versions),'componentVersions','版本表无效');
@@ -207,6 +209,10 @@ export function bindScene(registry,scene,values) {
     return members.map(row=>({id:row.id,locked:row.disabled,overrides:Object.keys(data.edits[row.id]?.props??{})}));
   }
 
+  for(const row of graph.all)if(row.effects){
+    if(!Array.isArray(row.effects)||row.effects.length>32||row.audio)throw Error('效果栈无效');
+    row.effects.forEach(checkEffect);
+  }
   function validateOperation({op,id,value}) {
     const where = scene.id+' / '+id;
     if (op==='component') {
@@ -302,7 +308,11 @@ export function bindScene(registry,scene,values) {
         const {from,offset,cutIn,cutOut,alpha} = row;
         const cue = entry.cue({...input,clock:{from,offset,cutIn,cutOut,alpha}});
         if (cue && at>=cue.start && at<cue.end) cues.push({id:row.id,...cue});
-      } else visuals.push({row,render:entry.render,input,...(entry.renderer==='canvas'?{canvas:true}:{})});
+      } else {
+        const fx=[row,...graph.ancestors(row)].flatMap(n=>(n.effects??[]).map(f=>({...f,delay:f.delay+n.cutIn/scene.fps})));
+        if(fx.length)row.fx=sampleEffects(fx,at/scene.fps,width,height);
+        visuals.push({row,render:entry.render,input,...(entry.renderer==='canvas'?{canvas:true}:{})});
+      }
     }
     return {rows,visuals,cues};
   }

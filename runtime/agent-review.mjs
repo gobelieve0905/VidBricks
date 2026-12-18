@@ -15,7 +15,7 @@ import {checkDrawingBindings,mediaAudit,traceDrawingMedia} from './agent-binding
 function samples(scene){
   const last=scene.timing.duration-1;
   const frames=new Set([0,.2,.5,.8,1].map(t=>Math.round(last*t)));
-  const moving=scene.objects.find(o=>o.keys?.length>1||o.animation);
+  const moving=scene.objects.find(o=>o.keys?.length>1||o.effects?.length||o.animation);
   if(moving){
     const {from,to,keys}=moving;
     frames.add(keys?.[0].f??from);
@@ -70,8 +70,8 @@ async function inspect(snapshot,scene,signal,custom){
 
 // The Pi extension and the host run the same checks. Always verify the final bytes again.
 export async function review(folder,config,program,signal){
-  const {scene,needsMotion,animated,assets}=compileScene(program,config);
   const doc={manifest:readLocal(path.join(folder,'vidbricks-project.json')),values:readLocal(path.join(folder,'vidbricks-refine.json'))};
+  const {scene,needsMotion,animated,assets}=compileScene(program,config,doc.manifest.resources?.portable);
   // The restricted agent can overwrite files, but cannot delete a previous
   // attempt's drawing tree. An explicit empty declaration retires that tree.
   const files=Array.isArray(program.components)&&!program.components.length?{}:readDrawings(folder);

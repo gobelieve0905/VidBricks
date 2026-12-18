@@ -10,7 +10,7 @@ import type {Cue} from './component';
 import {planes,paintLayers,type CanvasPrepare} from './canvas-layers';
 
 type Layer = {
-  row:{id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,fitSize?:number,font?:string,tr:{pivot:number[],scale:number}},
+  row:{fx?:{transform:string,filter:string,opacity:number,overlays:CSSProperties[]},id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,fitSize?:number,font?:string,tr:{pivot:number[],scale:number}},
   input:{width:number,height:number,asset?:string,text?:string,color?:string,mediaFrame?:number,crop?:{zoom:number}},
 } & ({canvas:true,render:CanvasPrepare}|{canvas?:false,render:ComponentType<Record<string,unknown>>});
 type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
@@ -38,6 +38,16 @@ export function createStage(container:HTMLElement,config:Config) {
       const {visuals,cues} = evaluate();
       const groups=planes(visuals);
       const layers = groups.map(([{row,render:Part,input,canvas}])=>{
+        if(canvas&&row.fx){
+          const [x,y]=row.tr.pivot,w=input.width*row.tr.scale,h=input.height*row.tr.scale;
+          return <div key={'fx/'+row.id} data-layer={row.id} style={{position:'absolute',inset:0,
+            transformOrigin:x+'px '+y+'px',transform:row.fx.transform,filter:row.fx.filter,opacity:row.fx.opacity}}>
+            <canvas data-frame-surface="" width={width} height={height} style={{display:'block'}}/>
+            <div style={{position:'absolute',left:x-w/2,top:y-h/2,width:w,height:h}}>
+              {row.fx.overlays.map((style,i)=><i key={i} style={{position:'absolute',pointerEvents:'none',...style}}/>)}
+            </div>
+          </div>;
+        }
         if(canvas)return <canvas key={'canvas/'+row.id} data-layer={row.id} data-frame-surface=""
           width={width} height={height} style={{position:'absolute',inset:0,display:'block'}}/>;
         const [x,y] = row.tr.pivot;
@@ -51,11 +61,12 @@ export function createStage(container:HTMLElement,config:Config) {
         const fadeOnly=row.animation && row.tr.scale===1 && row.animation.enter?.type!=='scaleIn' && row.animation.exit?.type!=='scaleOut';
         const rich=row.typography&&input.text!==undefined?textParts(row.typography,input.text,input.color,props.fontFamily):null;
         return <div key={row.id} data-layer={row.id} style={{position:'absolute',width:w,height:h,
-          left:x-w/2,top:y-h/2,transform:'scale('+row.tr.scale+')',opacity:row.alpha,
+          left:x-w/2,top:y-h/2,transform:'scale('+row.tr.scale+') '+(row.fx?.transform??''),filter:row.fx?.filter,opacity:row.alpha*(row.fx?.opacity??1),
           overflow:input.crop?'hidden':undefined,willChange:fadeOnly?'opacity':undefined}}>
           {rich?<div data-demo-title data-rich data-review={rich.review||undefined} style={textBoxCSS(rich.base,!!row.fitSize) as CSSProperties}>
             {rich.parts.map((part,i)=><span key={i} style={textSpanCSS(part.style,!!row.fitSize) as CSSProperties}>{part.text}</span>)}
           </div>:<Part {...props}/>}
+          {row.fx?.overlays.map((style,i)=><i key={i} style={{position:'absolute',pointerEvents:'none',...style}}/>)}
         </div>;
       });
       renderError=undefined;
@@ -68,8 +79,9 @@ export function createStage(container:HTMLElement,config:Config) {
         const group=groups[index];
         const {row,input,render,canvas}=group[0];
         if(canvas){
-          if(!(element instanceof HTMLCanvasElement))throw Error('缺少 Canvas 绘制面');
-          wait(row.id,'Canvas',paintLayers(element,render,group,frame,fps,signal));
+          const surface=row.fx?element.firstElementChild:element;
+          if(!(surface instanceof HTMLCanvasElement))throw Error('缺少 Canvas 绘制面');
+          wait(row.id,'Canvas',paintLayers(surface,render,group,frame,fps,signal));
           return;
         }
         inspect(element,input.mediaFrame??row.time,fps,signal,(name,task)=>wait(row.id,name,task));

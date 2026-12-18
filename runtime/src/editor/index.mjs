@@ -311,7 +311,7 @@ function select(ids,at){
   pause();layers.reveal(ids);
   if(at!==undefined)seek(at);
 }
-const updateLibrary=library({get,scene,pause,select,revealText,request,recent:job.recent,media:job.media,options,related:plane.related,read,change,commit,error,occupied});
+const updateLibrary=library({get,scene,pause,select,controls,revealText,request,recent:job.recent,media:job.media,options,related:plane.related,read,change,commit,error,occupied});
 const insertion=insertTools({get,scene,controls,read,occupied,pause,select,change,error,updateLibrary});
 const {upload}=insertion;
 updateLibrary.connect(insertion);
@@ -340,7 +340,10 @@ layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
     section.append(row);
   },actionIcon:(control,id)=>decorate(control,id==='down'?'lower':id),
   protection:(info,ids)=>protectTools({scene,read,ids,commit,warn:error,box:section(info,ui('AI 属性保护','AI property locks'))}),
-  fields:(...args)=>editFields({registry,job:{...job,manifest},scene,read,bound,section},...args)
+  fields:(row,info,...args)=>{
+    editFields({registry,job:{...job,manifest},scene,read,bound,section},row,info,...args);
+    if(!row.audio)updateLibrary.effects(row,section(info,ui('效果','Effects')));
+  }
 }});
 const context={upload,get,read,scene,studio,commit,change,choose,occupied,pause,updateLibrary,registry,select};
 refreshAssistant=mountAssistant({...context,reserveAssistant,collisions,previewProposal,undo,canUndo:()=>past.length>0,

@@ -8,11 +8,11 @@ export type CanvasPrepare=(args:{frame:number,fps:number,width:number,height:num
 
 // Each continuous run of a painter is one plane. A DOM layer or a different
 // painter always starts another plane, preserving stacking and solo behavior.
-export function planes<T extends {canvas?:boolean,render:unknown}>(layers:T[]):T[][] {
+export function planes<T extends {canvas?:boolean,render:unknown,row?:{fx?:unknown}}>(layers:T[]):T[][] {
   const groups:T[][]=[];
   for(const layer of layers) {
     const last=groups.at(-1);
-    if(layer.canvas&&last?.[0].canvas&&last[0].render===layer.render)last.push(layer);
+    if(layer.canvas&&!layer.row?.fx&&last?.[0].canvas&&!last[0].row?.fx&&last[0].render===layer.render)last.push(layer);
     else groups.push([layer]);
   }
   return groups;

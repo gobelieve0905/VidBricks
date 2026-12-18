@@ -177,6 +177,17 @@ export function createDocument(doc,id,run) {
 export function replaceScene(doc,id,scene){
   const source=selectScene(doc.manifest,id);
   const manifest={...doc.manifest,contentVersion:1,compositions:doc.manifest.compositions.map(c=>c===source?scene:c)};
+  if(scene.effectDefinitions?.length){
+    const resources=structuredClone(manifest.resources??{version:1});
+    const entries=resources.portable??=[];
+    for(const effect of scene.effectDefinitions){
+      if(entries.some(t=>JSON.stringify(t.effect)===JSON.stringify(effect)))continue;
+      let hash=effect.id;
+      for(let i=2;entries.some(t=>t.hash===hash);i++)hash=effect.id+'-'+i;
+      entries.push({name:effect.name,hash,effect});
+    }
+    manifest.resources=resources;
+  }
   if(manifest.componentVersions) {
     manifest.componentVersions={...manifest.componentVersions};
     for(const row of scene.objects)manifest.componentVersions[row.component]??=1;

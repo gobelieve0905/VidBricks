@@ -31,13 +31,14 @@ export function library(ctx){
   const switches=el('div','shelfTabs');
   const favorites=button(ui('收藏','Favorites'),()=>{showRecent=false;render();});
   const recent=button(ui('最近使用','Recent'),()=>{showRecent=true;render();});
-  const hub=button(ui('公共库','Shared'),()=>catalog.hub.open());
+  const hub=button(ui('组件与效果','Parts & FX'),()=>catalog.hub.open());
   recent.id='recentItems';hub.id='openHub';switches.append(favorites,recent,hub);
   get('libraryOrder').before(switches);
   const organize=button(ui('AI 整理','AI sort'),()=>catalog.analyze(picked.get(primary)??[]));
   organize.id='organize';organize.title=ui('选择素材后分析、命名和分类','Select media to analyze and categorize');
   get('importSlot').before(organize);
-  const sharedShortcut=button(ui('公共库','Shared'),()=>catalog.hub.open());
+  get('partFind').before(button('导入 / 导出组件',()=>catalog.hub.open()));
+  const sharedShortcut=button(ui('导入 / 导出','Exchange'),()=>catalog.hub.open());
   sharedShortcut.id='hubShortcut';display.before(sharedShortcut);
   slider.setAttribute('aria-label',ui('每行数量','Columns'));
   slider.oninput=()=>{p.columns=Number(slider.value);size();save();};
@@ -77,6 +78,11 @@ export function library(ctx){
   newPart.id='createPart';newPart.title=ui('将选中的同级图层创建为组件','Create component from selection');
   const popup=el('div','resourceMenu');popup.popover='auto';document.body.append(popup);
   popup.append(button(ui('创建组件','Create component'),()=>{popup.hidePopover();create();}));
+  popup.append(button('导出选区为组件…',()=>{
+    popup.hidePopover();
+    const rows=catalog.selection.map(id=>bound.graph.nodes.get(id));
+    catalog.hub.write([{name:rows[0].name,rows,selection:catalog.selection}]);
+  }),button('提取与编辑效果…',()=>{popup.hidePopover();catalog.hub.open();}));
   get('surface').addEventListener('contextmenu',e=>{
     const id=e.target.closest('[data-hit]')?.dataset.hit;
     if(!id)return;
@@ -203,6 +209,8 @@ export function library(ctx){
   function presets(){
     const box=get('effectPresets');box.replaceChildren();
     if(p.tab!=='effects')return;
+    box.append(button('导入 / 导出',()=>catalog.hub.open()),button('提取关键帧',()=>catalog.hub.extract()));
+    catalog.hub.cards(box,search.value,'effect');
     const names={fadeIn:'Fade in',scaleIn:'Scale in',fadeOut:'Fade out',scaleOut:'Scale out'};
     for(const [side,list] of Object.entries(effects))for(const [type,label] of Object.entries(list)){
       const name=ui(label,names[type]);
@@ -254,6 +262,10 @@ export function library(ctx){
     const partsShown=detached||tab==='components'?sort(groups.filter(t=>(detached||!p.category||t.category===p.category)&&match(t,detached?parts:search))):[];
     get('partsEmpty').hidden=!detached||!!partsShown.length;
     for(const t of partsShown)resource(t,components,detached?secondary:primary,partsShown);
+    if(detached||tab==='components'){
+      catalog.hub.cards(components,(detached?parts:search).value,'part');
+      if(detached&&components.childElementCount)get('partsEmpty').hidden=true;
+    }
     if(tab==='texts')for(const t of catalog.texts.filter(t=>match(t))){
       const row=t.rows[0],entry=button('',()=>{select([row.id],row.cutIn);revealText();});
       entry.dataset.id=row.id;entry.dataset.kind='text';entry.innerHTML=icon('text');
@@ -261,7 +273,7 @@ export function library(ctx){
     }
     for(const n of [assets,texts,components])n.parentElement.hidden=!n.childElementCount;
     if(history)get('libraryOrder').replaceChildren();
-    const count=shown.length+texts.childElementCount+(detached?0:partsShown.length)+get('effectPresets').childElementCount;
+    const count=shown.length+texts.childElementCount+(detached?0:components.childElementCount)+get('effectPresets').childElementCount;
     get('missing').hidden=!!count||tab==='shapes';
     const foot=get('libraryFoot');
     foot.hidden=!['assets','components','favorites','audio'].includes(tab);
@@ -334,7 +346,7 @@ export function library(ctx){
     p.types='all';p.folder='*';index();activate('assets');
   };
   catalog.add=update.add;catalog.showParts=()=>{p.category='';parts.value='';activate('components');render();};
-  update.record=catalog.hub.record;
+  update.record=catalog.hub.record;update.effects=catalog.hub.inspector;
   update.createPart=create;
   update.connect=tools=>{catalog.insert=tools.insert;};
   update.canReplace=actions.canReplace;update.replaceTrack=actions.replaceTrack;
