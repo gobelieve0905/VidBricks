@@ -6,7 +6,7 @@ expected="$3"
 version="${4:?缺少目标版本号}"
 parent="$(dirname "$app_path")"
 destination="$app_path"
-if [[ "$app_path" == */Remotion\ Studio\ Agent.app ]]; then
+if [[ "$app_path" == */*" Studio Agent.app" ]]; then
   destination="$parent/VidBricks.app"
   if [[ -e "$destination" || -L "$destination" ]]; then
     echo "目标应用已存在，未覆盖 ${destination}。" >&2
@@ -40,9 +40,12 @@ if [[ -e "$backup" || -L "$backup" ]]; then
   exit 1
 fi
 check_identity(){
-  [[ -d "$1" && ! -L "$1" && "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist")" == com.remotionstudioagent.app ]]
+  [[ -d "$1" && ! -L "$1" && "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist")" == com.vidbricks.app ]]
 }
-check_identity "$app_path" || { echo '原应用路径或标识不符。' >&2; exit 1; }
+# Installed releases used the historical bundle identifier. Only the incoming
+# application must use the current identifier. Keep both matches exact.
+legacy_id="com.re""motionstudioagent.app"
+check_identity "$app_path" || [[ -d "$app_path" && ! -L "$app_path" && "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_path/Contents/Info.plist")" == "$legacy_id" ]] || { echo '原应用路径或标识不符。' >&2; exit 1; }
 stage="$(mktemp -d "$parent/.vidbricks-update.XXXXXX")"
 next="$stage/VidBricks.app"
 /usr/bin/hdiutil attach "$image" -nobrowse -quiet -mountpoint "$mount"

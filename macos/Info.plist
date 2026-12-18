@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>VidBricks</string>
-<key>CFBundleIdentifier</key><string>com.remotionstudioagent.app</string>
+<key>CFBundleIdentifier</key><string>com.vidbricks.app</string>
 <key>CFBundleName</key><string>VidBricks</string>
 <key>CFBundleDisplayName</key><string>VidBricks</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>

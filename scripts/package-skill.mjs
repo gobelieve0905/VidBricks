@@ -11,7 +11,10 @@ const out=path.resolve(process.env.VIDBRICKS_OUTPUT||path.join(root,'releases'))
 fs.mkdirSync(out,{recursive:true});
 const basename=`VidBricks-Skill-v${version}`;
 const markdown=path.join(out,`${basename}.md`);
-fs.copyFileSync(path.join(root,'skills/remotion-studio-refinement/SKILL.md'),markdown);
+const entry=path.join(root,guides.skill);
+const modules=Object.entries(guides).filter(([,file])=>file.startsWith('skills/vidbricks/references/'));
+const inline=fs.readFileSync(entry,'utf8').replace(/\[([\w-]+)\]\(references\/[\w-]+\.md\)/g,'附录 $1');
+fs.writeFileSync(markdown,[inline,...modules.map(([name,file])=>'## 附录 '+name+'\n\n'+fs.readFileSync(path.join(root,file),'utf8'))].join('\n'));
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-skill-'));
 const bundle=path.join(temp,basename);
 const skill=path.join(bundle,path.dirname(guides.skill));
@@ -20,7 +23,7 @@ try {
   fs.mkdirSync(path.join(skill,'assets'),{recursive:true});
   fs.mkdirSync(path.join(skill,'references'));
   fs.copyFileSync(path.join(root,'LICENSE'),path.join(skill,'LICENSE'));
-  fs.copyFileSync(markdown,path.join(skill,'SKILL.md'));
+  fs.copyFileSync(entry,path.join(skill,'SKILL.md'));
   for(const [name,file] of Object.entries(guides)){
     if(name!=='skill') fs.copyFileSync(path.join(root,file),path.join(skill,'references',name+'.md'));
   }

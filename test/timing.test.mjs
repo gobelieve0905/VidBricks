@@ -8,7 +8,7 @@ test('time events clamp offsets and retain old saved offsets unless superseded',
  assert.equal(eventFrame({},event,4),44);
  assert.equal(eventFrame({timing:{'scene:entry':-2}},event,4),38);
  assert.equal(eventFrame({timing:{'scene:entry':60}},event),55);
- assert.equal(JSON.parse(timingPreview({duration:80,events:[event]})['data-remotion-agent-timing']).version,1);
+ assert.equal(JSON.parse(timingPreview({duration:80,events:[event]})['data-vidbricks-timing']).version,1);
  assert.throws(()=>validateTiming({duration:80,events:[event,event]}),/无效时间事件/);
  assert.throws(()=>validateTiming({duration:80,events:[{...event,range:[8,80]}]}),/无效时间事件/);
  assert.deepEqual(validateRefinement({positions:{},landings:{'old:id':2},timing:{'scene:entry':6}}).timing,{'scene:entry':6});

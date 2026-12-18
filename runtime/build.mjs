@@ -1,3 +1,4 @@
+import {engineImport} from '../src/legacy-identity.mjs';
 import path from 'node:path';
 import {build} from 'esbuild';
 import {audit} from './rights.mjs';
@@ -10,7 +11,7 @@ export async function bundle(entry,{plugins=[],alias={}}={}) {
   const result = await build({absWorkingDir:root,entryPoints:[entry],bundle:true,format:'esm',
     write:false,logLevel:'silent',metafile:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},
     alias,plugins:[...plugins,{name:'independent',setup(b){
-      b.onResolve({filter:/^(remotion($|\/)|@remotion\/)/},args=>{
+      b.onResolve({filter:engineImport},args=>{
         throw Error('不支持的运行时依赖 '+args.path);
       });
     }}]});

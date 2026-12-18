@@ -15,9 +15,9 @@ const save=(file,v)=>fs.writeFileSync(file,JSON.stringify(v,null,2)+'\n');
 export function project(directory,scene,values=base) {
   fs.mkdirSync(path.join(directory,'public'),{recursive:true});
   const componentVersions=Object.fromEntries(scene.objects.map(o=>[o.component,1]));
-  save(path.join(directory,'remotion-agent-project.json'),{runtimeVersion:1,contentVersion:1,entry:'src/index.tsx',
+  save(path.join(directory,'vidbricks-project.json'),{runtimeVersion:1,contentVersion:1,entry:'src/index.tsx',
     componentVersions,compositions:[{layerEntry:'src/Stage.tsx',...scene}]});
-  save(path.join(directory,'remotion-agent-refine.json'),values);
+  save(path.join(directory,'vidbricks-refine.json'),values);
 }
 export function eventFixture(directory,change) {
   const scene=structuredClone(audioScene);

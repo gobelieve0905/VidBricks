@@ -1,5 +1,5 @@
 {
-  "name": "remotion-studio-agent",
+  "name": "vidbricks",
   "version": "0.5.0",
   "description": "Inspect and edit live video layers in a selected VidBricks window. Changes enter the undoable draft.",
   "skills": "./skills/",

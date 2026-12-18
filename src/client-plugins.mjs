@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {version}=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
-const name='remotion-studio-agent';
+const name='vidbricks';
 const description='Inspect and edit live video layers in a selected VidBricks window. Changes enter the undoable draft.';
 const write=(file,obj)=>{
   fs.mkdirSync(path.dirname(file),{recursive:true});
@@ -82,7 +82,7 @@ export function prepareClients(action){
     };
   }
   if (!['codex','claude'].includes(action)) throw Error('请选择要导出的插件格式。');
-  const parent = path.join(os.homedir(), '.remotion-studio-agent', 'client-plugins');
+  const parent = path.join(os.homedir(), '.vidbricks', 'client-plugins');
   fs.mkdirSync(parent, {recursive:true});
   const dir = fs.mkdtempSync(path.join(parent, 'studio-' + version + '-'));
   if (action === 'claude') return {message:'双击 .mcpb 文件，用 Claude Desktop 安装。',directory:claudeBundle(dir)};

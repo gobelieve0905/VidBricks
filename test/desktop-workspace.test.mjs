@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {copyLegacyFixture} from '../runtime/test/legacy-fixture.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -54,20 +55,20 @@ test('desktop inspection ignores npm scripts, accepts current projects and only 
   assert.equal(current.migrate,false);assert.equal(current.install,false);
   assert(!fs.existsSync(path.join(root,'node_modules')));
   const old=path.join(root,'旧版');
-  fs.cpSync(new URL('../runtime/test/fixtures/legacy/',import.meta.url),old,{recursive:true});
+  copyLegacyFixture(old);
   assert.equal(inspect(old).migrate,true);
   fs.appendFileSync(path.join(old,'src/index.jsx'),'// custom');
   assert.throws(()=>inspect(old),/入口/);
-  const spec=JSON.parse(fs.readFileSync(path.join(root,'remotion-agent-project.json'),'utf8'));
+  const spec=JSON.parse(fs.readFileSync(path.join(root,'vidbricks-project.json'),'utf8'));
   spec.art='../entry.tsx';
-  fs.writeFileSync(path.join(root,'remotion-agent-project.json'),JSON.stringify(spec));
+  fs.writeFileSync(path.join(root,'vidbricks-project.json'),JSON.stringify(spec));
   assert.throws(()=>inspect(root),/清单/);
 });
 
 test('Studio startup needs no AI or MCP modules before inspecting the project',t=>{
   const root=fixture(t);
   fs.mkdirSync(path.join(root,'src'));
-  for(const file of ['bin.mjs','src/files.mjs','src/state.mjs']) fs.copyFileSync(new URL('../'+file,import.meta.url),path.join(root,file));
+  for(const file of ['bin.mjs','src/files.mjs','src/legacy-identity.mjs','src/state.mjs']) fs.copyFileSync(new URL('../'+file,import.meta.url),path.join(root,file));
   const result=spawnSync(process.execPath,['bin.mjs','studio','--no-open'],{cwd:root,encoding:'utf8'});
   assert.equal(result.status,1);
   assert.match(result.stderr,/缺少 VidBricks 工程清单/);

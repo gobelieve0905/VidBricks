@@ -1,6 +1,6 @@
 import React from 'react';
-import {AbsoluteFill, Img, staticFile} from 'remotion';
-import {eventFrame} from 'remotion-studio-agent/timing';
+import {AbsoluteFill, Img, staticFile} from 'legacy-engine';
+import {eventFrame} from 'vidbricks/timing';
 
 function Shape({row, time, scene, values, props}) {
   const lit = row.eventId && time >= eventFrame(values, scene.timing.events[0]);

@@ -182,7 +182,7 @@ internal sealed partial class Library
             }))),22,438,152,28);
             AddButton(view,Language.T("导出 Claude Desktop 扩展", "Export Claude extension"),()=>run("clients","claude",""),184,438,192,28);
             AddButton(view,Language.T("复制 Pi 扩展路径", "Copy Pi path"),()=>safe(()=>copy(Path.Combine(agent,@"src\studio-extension.mjs"))),386,438,146,28);
-            AddButton(view,Language.T("查看 Skill", "View Skill"),()=>Reveal(Path.Combine(agent,@"skills\remotion-studio-refinement\SKILL.md")),22,478,91,28);
+            AddButton(view,Language.T("查看 Skill", "View Skill"),()=>Reveal(Path.Combine(agent,@"skills\vidbricks\SKILL.md")),22,478,91,28);
             AddButton(view,Language.T("接入教程", "Setup guide"),()=>safe(()=>Process.Start("notepad.exe",Workspace.Quote(Path.Combine(agent,"CHATGPT.md")))),123,478,92,28);
             AddButton(view,Language.T("复制 CLI 路径", "Copy CLI path"),()=>safe(()=>copy(Path.Combine(Workspace.Root,"studio-agent.cmd"))),225,478,125,28);
             box.ShowDialog(this);

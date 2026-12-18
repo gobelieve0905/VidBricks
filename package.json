@@ -1,18 +1,17 @@
 {
-  "name": "remotion-studio-agent",
+  "name": "vidbricks",
   "version": "0.5.0",
   "license": "SEE LICENSE IN LICENSE",
   "description": "VidBricks · AI video design, editable components, localization and batch rendering",
   "type": "module",
   "bin": {
-    "remotion-studio-agent": "./bin.mjs",
     "vidbricks": "./bin.mjs"
   },
   "files": [
     "bin.mjs",
     "src/*.mjs",
     ".agents/plugins/marketplace.json",
-    "plugins/remotion-studio-agent",
+    "plugins/vidbricks",
     "README.md",
     "README.en.md",
     "POSITION-V1.md",
@@ -32,7 +31,7 @@
     "!scripts/render/*.test.mjs",
     "scripts/render/encode.swift",
     "scripts/render/package.json",
-    "assets/remotion-studio-agent-icon.svg"
+    "assets/vidbricks-icon.svg"
   ],
   "dependencies": {
     "@babel/parser": "7.24.1",

@@ -15,7 +15,7 @@ import {layerGraph,duplicateLayers} from '../../src/layers.mjs';
 function fixture(t) {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'项目素材 '));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  for(const name of ['remotion-agent-project.json','remotion-agent-refine.json','public'])
+  for(const name of ['vidbricks-project.json','vidbricks-refine.json','public'])
     fs.cpSync(new URL('../'+name,import.meta.url),path.join(root,name),{recursive:true});
   const registry=schema(readProjectManifest(root));
   const {manifest,values,revision}=openProject(root,registry);

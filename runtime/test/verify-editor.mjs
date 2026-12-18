@@ -17,7 +17,7 @@ const out=process.argv[2];
 assert(out && path.dirname(root).startsWith(path.join(fs.realpathSync(os.tmpdir()),'VidBricks 独立运行时 ')));
 const directory=path.join(out,'独立编辑工程');
 fs.mkdirSync(directory);
-const plan='remotion-agent-project.json',refine='remotion-agent-refine.json';
+const plan='vidbricks-project.json',refine='vidbricks-refine.json';
 for (const file of [plan,refine,'public']) fs.cpSync(path.join(root,file),path.join(directory,file),{recursive:true});
 const read=file=>JSON.parse(fs.readFileSync(path.join(directory,file)));
 const before=read(refine);
@@ -97,7 +97,7 @@ async function verify({page,info}) {
       loaded:logo.naturalWidth>0,svg:await (await fetch(logo.src)).text()};
   });
   assert(icon.same&&icon.loaded);
-  assert.equal(icon.svg,fs.readFileSync(path.join(root,'../assets/remotion-studio-agent-icon.svg'),'utf8'));
+  assert.equal(icon.svg,fs.readFileSync(path.join(root,'../assets/vidbricks-icon.svg'),'utf8'));
   const dimensions=()=>page.evaluate(()=>{
     const root=document.querySelector('#agent-layers').shadowRoot;
     return [document.querySelector('#library').getBoundingClientRect().right,

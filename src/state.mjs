@@ -4,11 +4,11 @@ import os from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {hash, readJson, saveJson} from './files.mjs';
 
-export const stateDir = path.resolve(process.env.REMOTION_AGENT_HOME || path.join(os.homedir(), '.remotion-studio-agent'));
-export const port = Number(process.env.REMOTION_AGENT_PORT || 43823);
-// Older daemons cannot validate or save animation and cue edits.
-export const protocol = 11;
-if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('REMOTION_AGENT_PORT 无效');
+export const stateDir = path.resolve(process.env.VIDBRICKS_HOME || path.join(os.homedir(), '.vidbricks'));
+export const port = Number(process.env.VIDBRICKS_PORT || 43823);
+// The fragment and project filenames changed together. Never register a new editor with an old daemon.
+export const protocol = 12;
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('VIDBRICKS_PORT 无效');
 export const endpoint = `http://127.0.0.1:${port}`;
 export const daemonFile = path.join(stateDir, 'daemon.json');
 const indexFile = path.join(stateDir, 'projects.json');

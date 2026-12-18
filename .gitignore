@@ -36,8 +36,9 @@ qa/
 *.pem
 *.key
 .pi/
-.remotion*/
-.remotion-agent-*
+.vidbricks*/
+.*-agent-mcp-*.json
+.vidbricks-*
 auth.json
 credentials*.json
 

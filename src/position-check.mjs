@@ -1,3 +1,4 @@
+import {checkEditability} from './editability.mjs';
 import {schema} from '../runtime/src/schema.mjs';
 import {validateProject} from '../runtime/src/contract.mjs';
 import {selectScene} from '../runtime/src/scene.mjs';
@@ -11,9 +12,9 @@ import {readRefinement} from './refine-store.mjs';
 import {validateContentOverrides} from './content.mjs';
 import {checkProjectContent} from './content-project.mjs';
 
-export function checkPositionProject(root,{requireLayers=false,edits=false}={}) {
-  const manifestText = sourceText(root, 'remotion-agent-project.json');
-  if (!manifestText) throw Error('缺少 remotion-agent-project.json');
+export function checkPositionProject(root,{requireLayers=false,edits=false,acceptance=edits}={}) {
+  const manifestText = sourceText(root, 'vidbricks-project.json');
+  if (!manifestText) throw Error('缺少 vidbricks-project.json');
   const spec = JSON.parse(manifestText);
   if (!spec || ![positionContractVersion, 2].includes(spec.positionVersion)) throw Error('需要位置接口 v1 或 v2');
   if (spec.runtimeVersion!==undefined) {
@@ -53,7 +54,7 @@ export function checkPositionProject(root,{requireLayers=false,edits=false}={}) 
     }
   }
   const state = readRefinement(root);
-  if (!state) throw Error('缺少 remotion-agent-refine.json');
+  if (!state) throw Error('缺少 vidbricks-refine.json');
   const content = checkProjectContent(root, spec);
   if (spec.runtimeVersion===1) {
     validateProject(schema(spec),spec,state.values);
@@ -87,5 +88,6 @@ export function checkPositionProject(root,{requireLayers=false,edits=false}={}) 
   for (const key of Object.keys(state.values.scales ?? {})) if (!scalable.has(key)) throw Error(`未声明可缩放：${key}`);
   for (const key of Object.keys(state.values.timing ?? {})) if (!eventIds.has(key)) throw Error(`存在未声明的时间事件：${key}`);
   if (state.values.content !== undefined) validateContentOverrides(state.values.content, content);
-  return {...(warnings.length?{warnings}:{}),...(edits?{simulated}:{}),events:eventIds.size, version: spec.positionVersion, count: ids.size, entry: spec.entry, ...(spec.contentVersion !== undefined && {content: content.size})};
+  const verified=acceptance&&checkEditability(root,spec,state.values);
+  return {...(verified?{verified}:{}),...(warnings.length?{warnings}:{}),...(edits?{simulated}:{}),events:eventIds.size, version: spec.positionVersion, count: ids.size, entry: spec.entry, ...(spec.contentVersion !== undefined && {content: content.size})};
 }

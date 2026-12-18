@@ -6,7 +6,7 @@
     "": {
       "name": "editable-video",
       "dependencies": {
-        "remotion-studio-agent": "file:vendor/remotion-studio-agent-0.5.0.tgz"
+        "vidbricks": "file:vendor/vidbricks-0.5.0.tgz"
       }
     },
     "node_modules/@babel/parser": {
@@ -2075,9 +2075,9 @@
         "zod": "^3.25.28 || ^4"
       }
     },
-    "node_modules/remotion-studio-agent": {
+    "node_modules/vidbricks": {
       "version": "0.5.0",
-      "resolved": "file:vendor/remotion-studio-agent-0.5.0.tgz",
+      "resolved": "file:vendor/vidbricks-0.5.0.tgz",
       "dependencies": {
         "@babel/parser": "7.24.1",
         "@modelcontextprotocol/sdk": "1.32.2",
@@ -2093,7 +2093,6 @@
         "zod": "4.6.7"
       },
       "bin": {
-        "remotion-studio-agent": "bin.mjs",
         "vidbricks": "bin.mjs"
       },
       "engines": {

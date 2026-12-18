@@ -37,6 +37,8 @@ export function storyboard(shots,settings,files) {
     return {from,to,seconds:s.seconds,name:short(s.name,48)||title,brand:short(s.brand,48),title,body:short(s.body,200),
       price:short(s.price,40),button:short(s.button,60),background:tint(s.background),ink:tint(s.ink),accent:tint(s.accent),
       media:integer(s.media,0,media.length-1)?s.media:media.length?index%media.length:-1,
+      groupBy:s.groupBy==='type'?'type':'object',
+      ...(s.music==='independent'?{music:'independent'}:{}),
       layout:['hero','split','poster'].includes(s.layout)?s.layout:'hero',
       enter:s.enter==='fadeIn'?'fadeIn':'scaleIn',exit:s.exit==='scaleOut'?'scaleOut':'fadeOut',
       sound:['bell','pop','rise','none'].includes(s.sound)?s.sound:'bell'};
@@ -55,7 +57,7 @@ function getFontSize(text,width,base) {
 
 // Every element is a regular layer. All timing is in absolute frames and all
 // geometry in composition pixels, exactly as for hand-created layers.
-export function buildShot(scene,shot,index,prefix,files,sound) {
+export function buildShot(scene,shot,index,prefix,files,sound,bed) {
   const {width:w,height:h,fps}=scene,{from,to,background,ink,accent,layout}=shot;
   const u=Math.min(w,h),span=to-from,uid=prefix+':s'+(index+1);
   const nodes=[],place=(x,y)=>[num(x*w),num(y*h)];
@@ -96,8 +98,11 @@ export function buildShot(scene,shot,index,prefix,files,sound) {
   const imageX=split?.732:.5,imageY=split?.5:poster?(open?.376:.325):open?.618:.51;
   rect('field','商品衬色',accent,imageX,imageY,imageSize*1.07,imageSize*1.07,layout==='hero'?50:6,.03);
   const file=files.filter(f=>f.kind!=='audio')[shot.media];
-  const focus=file?make('product','商品 · '+file.name,file.kind,place(imageX,imageY),[imageSize,imageSize],.08,{file}):
-    rect('product','主图形',ink,imageX,imageY,imageSize*.57,imageSize*.57,layout==='hero'?6:50,.08);
+  // A bound bed must cover the whole shot, including the first frame.
+  const bindMusic=bed&&objectMusic(shot);
+  const delay=bindMusic?0:.08;
+  const focus=file?make('product','商品 · '+file.name,file.kind,place(imageX,imageY),[imageSize,imageSize],delay,{file}):
+    rect('product','主图形',ink,imageX,imageY,imageSize*.57,imageSize*.57,layout==='hero'?6:50,delay);
   if(file?.kind==='video')focus.props.volume=0;
   const key=(f,y,scale)=>({f:focus.from+f,x:0,y,scale,opacity:100,ease:'smooth'});
   const last=to-focus.from-1;
@@ -112,13 +117,49 @@ export function buildShot(scene,shot,index,prefix,files,sound) {
     rect('button-base','按钮底色',accent,x,y,width,height,19,.4);
     label('button','行动按钮',shot.button,x,y,width*.9,Math.min(u*.052,height*.55),700,contrast(accent),'center',.4);
   }
+  if(bed){
+    // All clips reference one asset. The source offset keeps the song
+    // continuous across adjacent shots, even if its loop is shorter.
+    const music=layerFor(scene,{kind:'audio',file:bed,id:uid+':music',frame:from,to});
+    music.props={loop:true,trimBefore:from};
+    music.parentId=uid;
+    if(bindMusic){
+      focus.link=focus.id;
+      Object.assign(music,{link:focus.id,anchor:focus.id,related:true,sync:'start'});
+    }
+    nodes.push(music);
+  }
   if(sound) {
     const fx=layerFor(scene,{kind:'audio',file:sound,id:uid+':sound',name:'入场音效 · '+shot.sound,
       frame:focus.from,to:Math.min(to,focus.from+Math.ceil(.46*fps))});
     delete fx.props;focus.link=focus.id;
     nodes.push({...fx,parentId:uid,component:'AgentSfx',link:focus.id,anchor:focus.id,related:true,sync:'start'});
   }
+  // Containers have no drawing or animation of their own.
+  function group(key,name,members,pivot){
+    if(members.length<2)return;
+    const id=uid+':group:'+key;
+    const order=nodes.indexOf(members[0]);
+    const folder={id,component:'Group',group:true,scalable:true,name,pivot,from,to,parentId:uid};
+    for(const layer of members)layer.parentId=id;
+    nodes.splice(order,0,folder);
+  }
+  if(shot.groupBy!=='type'){
+    group('product','商品与效果',nodes.filter(n=>['product','field'].includes(n.role)||n.anchor===focus.id),focus.pivot);
+    const button=nodes.find(n=>n.role==='button');
+    if(button)group('button','行动按钮',nodes.filter(n=>['button-base','button'].includes(n.role)),button.pivot);
+  }else{
+    group('shapes','图形',nodes.filter(n=>n.component==='Shape'),place(.5,.5));
+    group('text','文字',nodes.filter(n=>n.component==='Title'),place(.5,.5));
+    // Keep the text group above the product.
+    const text=nodes.find(n=>n.id===uid+':group:text');
+    if(text){nodes.splice(nodes.indexOf(text),1);nodes.push(text)}
+  }
   return nodes;
+}
+
+function objectMusic(shot){
+  return shot.groupBy!=='type'&&shot.music!=='independent';
 }
 
 export function createDocument(doc,id,run) {
@@ -128,8 +169,9 @@ export function createDocument(doc,id,run) {
   const scene={id,layerVersion:1,animationVersion:1,layerEntry:'src/Stage.tsx',width,height,fps,
     timing:{duration:fps*seconds,events:[]},shots:shots.map(({name,from,to})=>({name,from,to})),objects:[]};
   const bed=files.find(f=>f.kind==='audio');
-  if(bed)scene.objects.push({...layerFor(scene,{kind:'audio',file:bed,id:prefix+':music'}),props:{loop:true,trimBefore:0}});
-  for (const [index,part] of parts.entries())scene.objects.push(...buildShot(scene,shots[index],index,prefix,files,part.sound));
+  const splitBed=bed&&shots.some(objectMusic);
+  if(bed&&!splitBed)scene.objects.push({...layerFor(scene,{kind:'audio',file:bed,id:prefix+':music'}),props:{loop:true,trimBefore:0}});
+  for (const [index,part] of parts.entries())scene.objects.push(...buildShot(scene,shots[index],index,prefix,files,part.sound,splitBed?bed:undefined));
   const manifest={...doc.manifest,contentVersion:1,compositions:doc.manifest.compositions.map(c=>c===source?scene:c)};
   if(manifest.componentVersions) {
     manifest.componentVersions={...manifest.componentVersions};

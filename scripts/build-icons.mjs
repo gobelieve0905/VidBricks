@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-const source=path.join(root,'assets/remotion-studio-agent-icon.svg');
+const source=path.join(root,'assets/vidbricks-icon.svg');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-icon-'));
 const iconset=path.join(temp,'AppIcon.iconset');
 fs.mkdirSync(iconset);

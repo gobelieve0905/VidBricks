@@ -1,3 +1,4 @@
+import {legacyEngine} from '../../src/legacy-identity.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,7 +12,7 @@ import {assetUrl,selectScene} from '../src/scene.mjs';
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'独立预览 '));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
-  for (const f of ['public','remotion-agent-project.json','remotion-agent-refine.json'])
+  for (const f of ['public','vidbricks-project.json','vidbricks-refine.json'])
     fs.cpSync(path.join(root,f),path.join(dir,f),{recursive:true});
   return dir;
 }
@@ -20,7 +21,7 @@ test('scene selection, duration, independent entry, resource URLs and invalid mo
   const {job,inputs,script} = await prepare();
   assert.deepEqual(job.scene,{id:'LayeredScene',width:640,height:360,fps:30,duration:90});
   assert(inputs.includes('src/Stage.tsx') && inputs.includes('src/index.tsx'));
-  assert(!inputs.some(file=>/starter|legacy|node_modules\/(?:remotion|@remotion)\//.test(file)));
+  assert(!inputs.some(file=>new RegExp(String.raw`starter|legacy|node_modules/(?:${legacyEngine}|@${legacyEngine})/`).test(file)));
   assert(script.includes('Copyright (c) Meta Platforms, Inc. and affiliates.'));
   for (const pkg of ['react@19.3.1','react-dom@19.3.1','scheduler@0.28.0']) assert(script.includes(pkg));
   assert.equal(assetUrl('图 片/1.svg'),'/assets/%E5%9B%BE%20%E7%89%87/1.svg');
@@ -47,7 +48,7 @@ test('preview draft and frozen export read different revisions, resources never 
   draft.content['scene:title'].text='后来';
   assert.equal(preview.job.values.content['scene:title'].text,'草稿');
   assert.equal(saved.job.values.content,undefined);
-  fs.writeFileSync(path.join(directory,'remotion-agent-refine.json'),JSON.stringify(draft));
+  fs.writeFileSync(path.join(directory,'vidbricks-refine.json'),JSON.stringify(draft));
   fs.unlinkSync(path.join(directory,'public/artwork/night.svg'));
   const out = path.join(directory,'预览');
   publishPreview(saved,out);
@@ -79,6 +80,6 @@ test('a new dependency or an unreviewed license blocks the build without touchin
   fs.appendFileSync(path.join(copy,'package-lock.json'),' ');
   assert.throws(()=>audit('runtime',dir),/锁文件/);
   const file = path.join(dir,'bad.js');
-  fs.writeFileSync(file,"import '@remotion/unavailable';");
+  fs.writeFileSync(file,"import '@"+legacyEngine+"/unavailable';");
   await assert.rejects(bundle(file),/不支持的运行时依赖/);
 });

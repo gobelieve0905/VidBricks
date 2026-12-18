@@ -21,9 +21,9 @@ export function validateTiming({duration, events} = {}) {
   return {duration, events};
 }
 export function timingPreview(config) {
-  return {'data-remotion-agent-timing': JSON.stringify({version:timingVersion,...validateTiming(config)})};
+  return {'data-vidbricks-timing': JSON.stringify({version:timingVersion,...validateTiming(config)})};
 }
 export function timingTarget(id) {
   if (!isPositionId(id)) throw Error('无效时间事件 ID');
-  return {'data-remotion-agent-event':id};
+  return {'data-vidbricks-event':id};
 }

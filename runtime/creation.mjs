@@ -11,6 +11,7 @@ import {format,storyboard,createDocument} from './src/story.mjs';
 const guide=[
   '你是广告导演。依据随附制作 Skill 的设计、分层和动效原则，按 brief 和 settings 输出分镜数据。此步骤不使用工具，不输出代码，由编辑器制作独立图层、关键帧、动作音效并验证。',
   '输出 {"shots":[{"name":"镜头名","seconds":3,"brand":"品牌","title":"简短标题","body":"说明","price":"¥69","button":"立即选购","media":0,"background":"#fff8e9","ink":"#19291c","accent":"#c4dd86","layout":"hero","enter":"scaleIn","exit":"fadeOut","sound":"bell"}]}。',
+  '逐镜头默认 groupBy 为 object，主体、衬色、音效和配乐一起移动。用户要求同类集中管理时才用 type。仅明确要求独立配乐时设置 music 为 independent，全片要求应用到每一镜。局部要求优先。仅有素材名称和类型，勿假定主体或透明区域。',
   '镜头数严格为 count，时长总和为 seconds。media 是 visuals 中从 0 开始的索引，按要求逐张选用，无图时 -1。品牌、价格等不编造，非必填文字无内容时为空字符串。布局用 hero、poster、split，色彩对比鲜明，主标题 12 字以内。enter 用 scaleIn 或 fadeIn，exit 用 scaleOut 或 fadeOut，sound 为 bell、pop、rise 或 none。'
 ].join('\n');
 

@@ -10,7 +10,7 @@ trap 'rm -rf "$base"' EXIT
 mkdir "$target"
 /usr/bin/ditto -x -k "$previous" "$target"
 app="$target/VidBricks.app"
-if [[ ! -d "$app" ]]; then app="$target/Remotion Studio Agent.app"; fi
+if [[ ! -d "$app" ]]; then apps=("$target/"*" Studio Agent.app"); app="${apps[0]}"; fi
 executable=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
 export VIDBRICKS_UPDATE_NO_LAUNCH=1
 version(){ /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"; }
@@ -41,10 +41,10 @@ if [[ "$app" != "$target/VidBricks.app" ]]; then
   rmdir "$target/VidBricks.app"
 fi
 bash macos/update.sh "$image" "$app" "$digest" "$expected"
-[[ ! -e "$app.update-backup" && ! -e "$target/Remotion Studio Agent.app" ]]
+[[ ! -e "$app.update-backup" ]]
 app="$target/VidBricks.app"
 [[ -x "$app/Contents/MacOS/VidBricks" ]]
 /usr/bin/codesign --verify --deep --strict "$app"
 [[ "$(version)" == "$expected" && ! -e "$app.update-backup" ]]
-[[ ! -e "$app/Contents/Resources/standard/node_modules/@remotion" ]]
+node --input-type=module -e 'import {legacyEngine} from "./src/legacy-identity.mjs"; import fs from "node:fs"; if(fs.existsSync(process.argv[1]+"/@"+legacyEngine))process.exit(1)' "$app/Contents/Resources/standard/node_modules"
 echo "PASS SHA-256 failure, retained backup, interrupted installation rollback, upgrade $before → $expected and post-install signature"

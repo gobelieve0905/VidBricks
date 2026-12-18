@@ -34,7 +34,7 @@ export function resolveTransforms(nodes, values) {
 }
 
 export function transformTarget(node, resolved) {
-  return {...positionTarget(node.id), 'data-remotion-agent-transform': JSON.stringify({
+  return {...positionTarget(node.id), 'data-vidbricks-transform': JSON.stringify({
     parentId:node.parentId, group:node.group === true, scalable:node.scalable === true,
     pivot:resolved.pivot, parentScale:resolved.parentScale,
   })};
@@ -43,7 +43,7 @@ export function transformTarget(node, resolved) {
 export function transformMeta(element) {
   if (!element) return null;
   try {
-    const meta = JSON.parse(element.getAttribute('data-remotion-agent-transform'));
+    const meta = JSON.parse(element.getAttribute('data-vidbricks-transform'));
     if (!meta || !Number.isFinite(meta.parentScale) || meta.parentScale <= 0 || !Array.isArray(meta.pivot) || meta.pivot.length !== 2 || !meta.pivot.every(Number.isFinite)) return null;
     return meta;
   } catch { return null; }

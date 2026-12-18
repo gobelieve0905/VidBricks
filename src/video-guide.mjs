@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 
 export const guides = {
-  skill: 'skills/remotion-studio-refinement/SKILL.md',
+  skill: 'skills/vidbricks/SKILL.md',
+  grouping: 'skills/vidbricks/references/grouping.md',
+  assets: 'skills/vidbricks/references/assets.md',
+  editability: 'skills/vidbricks/references/editability.md',
   position: 'POSITION-V1.md',
   transform: 'TRANSFORM-V2.md',
   timing: 'TIMING-V1.md',
@@ -39,10 +42,14 @@ function layerPreferences({level, overrides = []}) {
 }
 
 export function generationPrompt(instruction, preferences = {}) {
+  const groups=new Map([['type','按同类元素分组'],['object','按对象分组，主体、专属效果、音效与 BGM 同组并绑定'],['auto','结合现有结构和操作意图分组']]);
+  if(preferences.groupBy!==undefined&&!groups.has(preferences.groupBy))throw Error('--group-by 应为 type、object 或 auto');
   return [
-    '当前为 generate 新工程。用 video_write 修改清单，按需增加 src 下的 TSX 画面组件。保留入口、Stage、依赖、脚本、精修文件和 vendor。勿添加生命周期脚本、凭据或本机绝对路径，勿虚构素材。仅按需用 video_list、video_read、video_guide。新合成必须保留 animationVersion:1。使用声明式入退场和 AgentSfx 跟随，持续可见的关键层标记 verifyVisible:true。用 video_check 检查并修正 warnings。工具不能执行命令或渲染，由 CLI 安装依赖。入口是运行时内置别名，工程无需创建 index 或 Stage。',
+    '当前为 generate 新工程。用 video_write 修改清单，按需增加 src 下的 TSX 画面组件。保留入口、Stage、依赖、脚本、精修文件和 vendor。勿添加生命周期脚本、凭据或本机绝对路径，勿虚构素材。仅按需用 video_list、video_assets、video_read、video_guide。新合成必须保留 animationVersion:1。使用声明式入退场和 AgentSfx 跟随，持续可见的关键层标记 verifyVisible:true。用 video_check 检查并修正 warnings。工具不能执行命令或渲染，由 CLI 安装依赖。入口是运行时内置别名，工程无需创建 index 或 Stage。',
     videoGuide('skill'),
     layerPreferences(preferences),
+    preferences.groupBy?'全片分组偏好（局部明确要求优先）'+groups.get(preferences.groupBy):
+      '用户未指定分组时，默认'+groups.get('object')+'。',
     '用户需求：\n'+instruction,
   ].filter(Boolean).join('\n\n');
 }

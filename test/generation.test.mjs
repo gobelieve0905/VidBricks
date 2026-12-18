@@ -11,7 +11,7 @@ import {validateRefinement} from '../src/refine-store.mjs';
 import {formatModel} from '../src/models.mjs';
 
 test('generation tools create nested arbitrary drawing sources and do not restrict video genres or duration',async t=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'remotion-generation-tools-'));
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-generation-tools-'));
   const before=process.cwd();
   process.chdir(root);
   t.after(()=>{process.chdir(before);fs.rmSync(root,{recursive:true,force:true});});
@@ -70,7 +70,7 @@ test('generation rejects invalid levels, empty paths and duplicate local choices
   for (const invalid of ['背景','背景=L4','=L0','镜头//杯子=L3','背景=','背景=L1=L2','背景\n标题=L0']) {
     assert.throws(()=>generationPrompt('预览',{overrides:[invalid]}),/layer-override|分层等级/);
   }
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'remotion-layer-preferences-'));
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-layer-preferences-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const root=path.join(dir,'sample');
   const cli=fileURLToPath(new URL('../bin.mjs',import.meta.url));
@@ -87,7 +87,7 @@ test('two writes produce a checked single-layer composition without replacing th
   await import('../runtime/build.mjs');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'video-stage-'));
   fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
-  fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'vidbricks render',check:'agent check --layers'},dependencies:{'remotion-studio-agent':'file:vendor/agent.tgz'}}));
+  fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'vidbricks render',check:'agent check --layers'},dependencies:{'vidbricks':'file:vendor/agent.tgz'}}));
   const before=process.cwd();
   process.chdir(root);
   t.after(()=>{process.chdir(before);fs.rmSync(root,{recursive:true,force:true});});
@@ -97,7 +97,7 @@ test('two writes produce a checked single-layer composition without replacing th
   const check=()=>tools.get('video_check').execute('test',{});
   const title={id:'title',name:'标题',component:'Caption',pivot:[320,180],scalable:true,content:{text:'日出'}};
   const scene={id:'LayeredScene',width:640,height:360,duration:72,fps:24,layerVersion:1,layerEntry:'src/Stage.tsx',objects:[title]};
-  const manifest=()=>write('remotion-agent-project.json',JSON.stringify({runtimeVersion:1,art:'src/art.tsx',
+  const manifest=()=>write('vidbricks-project.json',JSON.stringify({runtimeVersion:1,art:'src/art.tsx',
     components:[{name:'Caption',version:1,props:{},content:{text:{type:'text',label:'文案',editable:true}}}],
     componentVersions:{Caption:1},positionVersion:2,contentVersion:1,entry:'src/index.tsx',compositions:[scene]}));
   await manifest();

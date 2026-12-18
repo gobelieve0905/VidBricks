@@ -14,10 +14,10 @@ const out=fs.mkdtempSync(path.join(parent,'insert-'));
 const directory=path.join(out,'素材测试'),media=path.join(out,'输入');
 console.log(out);
 const from=path.resolve(process.argv[2]??path.join(repo,'starter'));
-for (const f of ['public','src','remotion-agent-project.json','remotion-agent-refine.json'])
+for (const f of ['public','src','vidbricks-project.json','vidbricks-refine.json'])
   if(fs.existsSync(path.join(from,f)))fs.cpSync(path.join(from,f),path.join(directory,f),{recursive:true});
 demo(media);
-const packageFile=path.join(directory,'remotion-agent-project.json');
+const packageFile=path.join(directory,'vidbricks-project.json');
 const before=JSON.parse(fs.readFileSync(packageFile));
 const scene=before.compositions[0],frame=scene.duration===450?185:28;
 const editor=await startEditor({directory});

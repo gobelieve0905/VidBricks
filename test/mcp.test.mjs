@@ -12,10 +12,10 @@ import {createWorkspace} from '../src/project-workspace.mjs';
 
 const text = result => result.content?.filter(c=>c.type==='text').map(c=>c.text).join('\n');
 test('MCP HTTP initializes, lists tools, stages nested source, applies, undoes and blocks unsafe paths',async t=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'remotion-mcp-test-'));
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-mcp-test-'));
   const listener=await serveMcp({root,port:0});
   const port=listener.address().port;
-  const {url}=JSON.parse(fs.readFileSync(path.join(root,`.remotion-agent-mcp-${port}.json`),'utf8'));
+  const {url}=JSON.parse(fs.readFileSync(path.join(root,`.vidbricks-mcp-${port}.json`),'utf8'));
   const client=new Client({name:'integration-test',version:'1.0.0'});
   t.after(async()=>{await client.close();await new Promise(resolve=>{listener.close(resolve);listener.closeAllConnections();});fs.rmSync(root,{recursive:true,force:true});});
   assert.equal((await fetch(`http://127.0.0.1:${port}/mcp/not-the-token`)).status,404);
@@ -42,7 +42,7 @@ test('MCP HTTP initializes, lists tools, stages nested source, applies, undoes a
 });
 
 test('MCP stdio transport is supported without leaking diagnostics to JSON-RPC stdout',async t=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'remotion-mcp-stdio-'));
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-mcp-stdio-'));
   const client=new Client({name:'stdio-test',version:'1.0.0'});
   const transport=new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../bin.mjs',import.meta.url)),'mcp',root,'--stdio']});
   t.after(async()=>{await client.close();fs.rmSync(root,{recursive:true,force:true});});
@@ -51,7 +51,7 @@ test('MCP stdio transport is supported without leaking diagnostics to JSON-RPC s
 });
 
 test('workspace conflict guards preserve concurrent user edits',t=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'remotion-workspace-'));
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-workspace-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   fs.writeFileSync(path.join(root,'title.txt'),'before');
   const workspace=createWorkspace(root);

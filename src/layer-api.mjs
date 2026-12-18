@@ -9,10 +9,10 @@ import {validateRefinement,saveRefinement} from './refine-store.mjs';
 import {readWorkspace} from './project-workspace.mjs';
 import {hash} from './files.mjs';
 
-const file='remotion-agent-refine.json';
+const file='vidbricks-refine.json';
 export function layerRequest(root,request={},workspace,live){
   const read=name=>workspace?workspace.read(name):readWorkspace(root,name);
-  const before=live?JSON.stringify(live.values):read(file),manifest=live?.manifest?JSON.stringify(live.manifest):read('remotion-agent-project.json');
+  const before=live?JSON.stringify(live.values):read(file),manifest=live?.manifest?JSON.stringify(live.manifest):read('vidbricks-project.json');
   const spec=JSON.parse(manifest),scene=spec?.compositions?.find(c=>!request.composition||request.composition===c.id);
   if(!before||scene?.layerVersion!==1)throw Error('请选择已接入图层的合成');
   const revision=hash(JSON.stringify([manifest,before,scene.id,live?.stamp]));

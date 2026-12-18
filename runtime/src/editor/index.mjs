@@ -396,7 +396,7 @@ fit();pause();status();layers.refresh(true);
 layers.restore(resume?.selection??[],resume?.solo??[]);
 await seek(resume?.frame??0);
 window.vidbricks=studio;
-const token=new URLSearchParams(location.hash.slice(1)).get('remotion-agent');
+const token=new URLSearchParams(location.hash.slice(1)).get('vidbricks');
 if (token&&job.endpoint) connectEditor(async (route,data)=>{
   const response=await fetch(job.endpoint+route,{method:'POST',headers:{
     'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)});

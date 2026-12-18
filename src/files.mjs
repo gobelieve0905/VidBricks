@@ -1,3 +1,4 @@
+import {legacyPlan,legacyRefine} from './legacy-identity.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID, createHash} from 'node:crypto';
@@ -47,7 +48,7 @@ export function sourceText(root, name) {
   const file = projectPath(root, name);
   const stat = fs.statSync(file, {throwIfNoEntry: false});
   if (!stat) return null;
-  if (stat.size > (['remotion-agent-project.json','remotion-agent-refine.json'].includes(name)?4_000_000:256_000)) throw Error('文件超过大小限制');
+  if (stat.size > ([legacyPlan,legacyRefine,'vidbricks-project.json','vidbricks-refine.json'].includes(name)?4_000_000:256_000)) throw Error('文件超过大小限制');
   const content = fs.readFileSync(file, 'utf8');
   if (content.includes('\0')) throw Error('只支持文本文件');
   return content;

@@ -38,7 +38,7 @@ async function inspectPage({frame,ids}) {
 }
 
 export async function checkTitles(directory,{layer,generated=false}={}) {
-  const name='remotion-agent-project.json',before=sourceText(directory,name);
+  const name='vidbricks-project.json',before=sourceText(directory,name);
   const plan=JSON.parse(before),{values,revision}=readRefinement(directory);
   const checked=new Set(),failures=[],fitted=[];
   for(const scene of plan.compositions) {

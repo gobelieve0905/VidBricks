@@ -6,7 +6,7 @@
 
 安装 VidBricks 桌面应用，并确保 Codex 能从 PATH 运行 Node.js 22.19+ 的 `node`。无需 Pi、第三方配置管理器或额外的模型密钥。插件通过本地 stdio 调用应用自带的 MCP 服务。
 
-默认查找 macOS 的 `/Applications/VidBricks.app`、`~/Applications/VidBricks.app`，或 Windows 的 `%LOCALAPPDATA%\Programs\VidBricks`。仍兼容旧版安装目录与 `REMOTION_STUDIO_AGENT_DIR`。使用便携版或自定义目录时，在启动 Codex 前将环境变量 `VIDBRICKS_APP_DIR` 设为 .app 或包含 runtime 和 agent 的 Windows 应用目录的绝对路径。
+默认查找 macOS 的 `/Applications/VidBricks.app`、`~/Applications/VidBricks.app`，或 Windows 的 `%LOCALAPPDATA%\Programs\VidBricks`。使用便携版或自定义目录时，在启动 Codex 前将环境变量 `VIDBRICKS_APP_DIR` 设为 .app 或包含 runtime 和 agent 的 Windows 应用目录的绝对路径。
 
 ## 安装方式一 · GitHub 插件市场
 
@@ -14,7 +14,7 @@
 
 ```sh
 codex plugin marketplace add gobelieve0905/VidBricks
-codex plugin add remotion-studio-agent@remotion-studio
+codex plugin add vidbricks@vidbricks
 ```
 
 ## 安装方式二 · ZIP
@@ -23,13 +23,13 @@ codex plugin add remotion-studio-agent@remotion-studio
 
 ```sh
 codex plugin marketplace add .
-codex plugin add remotion-studio-agent@remotion-studio
+codex plugin add vidbricks@vidbricks
 ```
 
 两种方式只选一种。若已添加同名市场，请先核对来源。更换来源时，先在 Codex 中移除旧市场，再添加新来源。
 
 ## 验证
 
-运行 `codex plugin list --marketplace remotion-studio --json`，确认插件的 installed 和 enabled 均为 true。运行 `codex mcp list` 确认 studio 已启用。导入市场本身不会启用插件。
+运行 `codex plugin list --marketplace vidbricks --json`，确认插件的 installed 和 enabled 均为 true。运行 `codex mcp list` 确认 studio 已启用。导入市场本身不会启用插件。
 
 在 VidBricks 中打开工程并保持浏览器编辑页在线，在 Codex 新对话中输入「调用 studio_projects 列出打开的工程，只读取，不修改」。如需排查启动问题，请检查 Node.js 和应用目录。已用插件连接时无需重复添加同名 MCP。

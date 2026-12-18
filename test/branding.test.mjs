@@ -1,3 +1,4 @@
+import {legacyEngine} from '../src/legacy-identity.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,7 +30,7 @@ test('release links use the app, installer and Skill artifact names for this ver
   }
   for(const file of ['macos/build.sh','macos/package-release.sh','macos/Studio.swift','windows/Studio.cs',
     'windows/Studio.cmd','windows/build.ps1','.github/workflows/release.yml','README.md','README.en.md'])
-    assert.doesNotMatch(read(file),/Remotion[ -]Studio[ -]Agent|\bStudio\.exe/,file);
+    assert.doesNotMatch(read(file),new RegExp(legacyEngine+'|\\bStudio\\.exe','i'),file);
 });
 
 test('command line reports the current product and uses its public command in help',()=>{
@@ -37,7 +38,7 @@ test('command line reports the current product and uses its public command in he
   assert.equal(cli('--version').trim(),'VidBricks '+version);
   const help=cli('--help');
   assert.match(help,/vidbricks studio/);
-  assert.ok(!help.includes(name));
+  assert.equal(name,'vidbricks');
 });
 
 test('desktop updaters follow the same repository across GitHub renames',()=>{

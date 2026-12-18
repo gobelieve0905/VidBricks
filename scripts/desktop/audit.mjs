@@ -1,3 +1,4 @@
+import {legacyEngine} from '../../src/legacy-identity.mjs';
 // Audit an extracted desktop build against its standalone distribution files.
 // Use only archives produced by this workspace. The npm CLI may be hoisted
 // differently in the independently installed template.
@@ -12,10 +13,10 @@ import {sha,platforms} from './distribution.mjs';
 const repo=path.resolve(import.meta.dirname,'../..');
 const json=file=>JSON.parse(fs.readFileSync(file,'utf8'));
 const own=json(path.join(repo,'package.json'));
-const legacy=/^(?:remotion$|@remotion(?:\/|$))/i;
-const request=/(?:^|npm:|\/)(?:remotion(?=@|\/|$)|@remotion\/)/i;
-const executable=/(?:\bfrom\s*|\b(?:import|require)(?:\.resolve)?\s*\(?\s*|\b(?:execFile|execFileSync|spawn|spawnSync)\s*\(\s*)['"\x60](?:remotion(?:['"\x60/])|@remotion\/)/;
-const unwanted=/(?:^|\/)(?:qa|scripts\/p0|docs\/vidbricks\.local|\.git|\.env|\.pi|\.remotion-agent-|credentials\.json|auth\.json|node_modules\/(?:remotion|@remotion))(?:$|\/)|(?:^|\/)remotion[-_]compositor/i;
+const legacy=new RegExp(String.raw`^(?:${legacyEngine}$|@${legacyEngine}(?:/|$))`,'i');
+const request=new RegExp(String.raw`(?:^|npm:|/)(?:${legacyEngine}(?=@|/|$)|@${legacyEngine}/)`,'i');
+const executable=new RegExp(String.raw`(?:\bfrom\s*|\b(?:import|require)(?:\.resolve)?\s*\(?\s*|\b(?:execFile|execFileSync|spawn|spawnSync)\s*\(\s*)['"\x60](?:${legacyEngine}(?:['"\x60/])|@${legacyEngine}/)`);
+const unwanted=new RegExp(String.raw`(?:^|/)(?:qa|scripts/p0|docs/vidbricks\.local|\.git|\.env|\.pi|\.(?:vidbricks|${legacyEngine}-agent)-[^/]*|credentials\.json|auth\.json|node_modules/(?:${legacyEngine}|@${legacyEngine}))(?:$|/)|(?:^|/)${legacyEngine}[-_]compositor`,'i');
 const normalized=name=>name.replaceAll('\\','/');
 const read=file=>fs.readFileSync(file);
 const digest=file=>sha(read(file));
@@ -36,7 +37,7 @@ function checkPackage(file,pkg) {
   for(const name of pkg.bundledDependencies||pkg.bundleDependencies||[])assert(!legacy.test(name),file);
   if(pkg.resolved)assert(!request.test(pkg.resolved),file+' '+pkg.resolved);
   for(const cmd of Object.values(pkg.scripts??{}))
-    assert(!/(?:^|[\s/])(?:npx\s+)?(?:remotion(?:$|\s)|@remotion\/)/.test(cmd),file+' '+cmd);
+    assert(!new RegExp(String.raw`(?:^|[\s/])(?:npx\s+)?(?:${legacyEngine}(?:$|\s)|@${legacyEngine}/)`).test(cmd),file+' '+cmd);
 }
 
 export function checkManifest(file) {
@@ -122,8 +123,7 @@ if(import.meta.main) {
       assert.deepEqual([...binaries.keys()].sort(),['VidBricks.exe','runtime/node.exe',...tools].sort());
       assert.equal(binaries.get('runtime/node.exe'),platforms['win-x64'].node);
       for(const name of tools)assert.equal(binaries.get(name),'ec02ee9b14ab332416fedd10614dfb80eed5304d94f67745067c011934a8c3c3');
-      for(const file of ['vidbricks.cmd',own.name+'.cmd'])
-        assert(fs.statSync(path.join(resources,'standard/node_modules/.bin',file)).isFile());
+      assert(fs.statSync(path.join(resources,'standard/node_modules/.bin/vidbricks.cmd')).isFile());
     }
     const cli=extract(archive,'CLI');
     const extracted=path.join(cli.dir,'package');
@@ -135,9 +135,11 @@ if(import.meta.main) {
     }
     const skill=extract(path.join(release,'VidBricks-Skill-v'+own.version+'.zip'),'Skill');
     assert.equal(skill.record.embedded.length,1);
-    const skillRoot=path.join(skill.dir,fs.readdirSync(skill.dir)[0],'skills/remotion-studio-refinement');
-    assert.equal(digest(path.join(skillRoot,'SKILL.md')),digest(path.join(source,'skills/remotion-studio-refinement/SKILL.md')));
-    assert.equal(json(path.join(skillRoot,'assets/project/remotion-agent-project.json')).runtimeVersion,1);
+    const skillRoot=path.join(skill.dir,fs.readdirSync(skill.dir)[0],'skills/vidbricks');
+    assert.equal(digest(path.join(skillRoot,'SKILL.md')),digest(path.join(source,'skills/vidbricks/SKILL.md')));
+    for(const file of fs.readdirSync(path.join(source,'skills/vidbricks/references')))
+      assert.equal(digest(path.join(skillRoot,'references',file)),digest(path.join(source,'skills/vidbricks/references',file)));
+    assert.equal(json(path.join(skillRoot,'assets/project/vidbricks-project.json')).runtimeVersion,1);
     const codex=extract(path.join(release,'VidBricks-Codex.zip'),'Codex');
     for(const name of ['.mcp.json','.codex-plugin/plugin.json','start.mjs','skills/studio-editor/SKILL.md'])
       assert.equal(digest(path.join(codex.dir,name)),digest(path.join(source,'plugins',own.name,name)),name);

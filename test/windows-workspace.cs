@@ -45,10 +45,10 @@ internal static class WorkspaceSmoke
         var root=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"Studio-"+Guid.NewGuid().ToString("N"))).FullName;
         var socket=new TcpListener(IPAddress.Loopback,0);
         socket.Start();
-        Environment.SetEnvironmentVariable("REMOTION_AGENT_PORT",((IPEndPoint)socket.LocalEndpoint).Port.ToString());
+        Environment.SetEnvironmentVariable("VIDBRICKS_PORT",((IPEndPoint)socket.LocalEndpoint).Port.ToString());
         socket.Stop();
-        Environment.SetEnvironmentVariable("REMOTION_AGENT_HOME",Path.Combine(root,"state"));
-        Environment.SetEnvironmentVariable("REMOTION_AGENT_SYSTEM_PI","off");
+        Environment.SetEnvironmentVariable("VIDBRICKS_HOME",Path.Combine(root,"state"));
+        Environment.SetEnvironmentVariable("VIDBRICKS_SYSTEM_PI","off");
         Environment.SetEnvironmentVariable("npm_config_offline","true");
         try {
             Test(args[0],root).GetAwaiter().GetResult();

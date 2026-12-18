@@ -1,4 +1,4 @@
-import {registerRoot} from 'remotion';
+import {registerRoot} from 'legacy-engine';
 import {createVideo} from './Stage';
 import * as art from './art';
 

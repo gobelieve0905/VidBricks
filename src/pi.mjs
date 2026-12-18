@@ -21,7 +21,7 @@ async function requireModel(pi) {
 export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) {
   const {command, prefix} = resolvePi(executable === 'pi' ? undefined : executable);
   const child = spawn(command, [...prefix, ...flags, ...args], {
-    cwd, env: {...process.env, REMOTION_AGENT_CANDIDATE: candidate ?? ''},
+    cwd, env: {...process.env, VIDBRICKS_CANDIDATE: candidate ?? ''},
     stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
   });
   const pending = new Map();
@@ -39,7 +39,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) 
   }
   child.stderr.setEncoding('utf8').on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-600); });
   child.stdin.on('error', fail);
-  child.on('error', error => fail(Error(error.code === 'ENOENT' ? '未找到 Pi。请安装 Pi 或设置 REMOTION_AGENT_PI。' : error.message)));
+  child.on('error', error => fail(Error(error.code === 'ENOENT' ? '未找到 Pi。请安装 Pi 或设置 VIDBRICKS_PI。' : error.message)));
   child.on('exit', code => fail(Error(`Pi 已退出 (${code ?? 'signal'})${diagnostics.trim() ? '，请检查 Pi 的版本和本地配置。' : '。'}`)));
   let text = '';
   child.stdout.setEncoding('utf8').on('data', chunk => {
@@ -82,7 +82,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) 
 
 export async function requestPiText({executable, cwd, model, prompt, signal, generation = false, onProgress = () => {}}) {
   signal.throwIfAborted();
-  const args = generation ? ['--session-dir', '.video-agent-sessions', '--no-builtin-tools', '--tools', 'video_list,video_read,video_write,video_check,video_guide', '--extension', generationTools] : ['--no-session', '--no-tools'];
+  const args = generation ? ['--session-dir', '.video-agent-sessions', '--no-builtin-tools', '--tools', 'video_list,video_assets,video_read,video_write,video_check,video_guide', '--extension', generationTools] : ['--no-session', '--no-tools'];
   if (model) args.push('--model', model);
   let complete;
   const settled = new Promise(resolve => { complete = resolve; });

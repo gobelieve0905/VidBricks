@@ -18,12 +18,12 @@ const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VidBricks</title><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="stylesheet" href="/editor.css">
 <body><main id="workspace"></main><script type="module" src="/editor.js"></script></body></html>`;
-const files = ['remotion-agent-project.json','remotion-agent-refine.json'];
+const files = ['vidbricks-project.json','vidbricks-refine.json'];
 
 // Keep a last good build while a component or manifest is being written.
 async function compile(directory) {
 
-  const iconPath = path.resolve(root,'../assets/remotion-studio-agent-icon.svg');
+  const iconPath = path.resolve(root,'../assets/vidbricks-icon.svg');
   const icon = fs.readFileSync(iconPath);
   const css = fs.readFileSync(path.join(root,'src/editor/editor.css'),'utf8');
   const first=await prepare({directory});

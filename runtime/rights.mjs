@@ -1,3 +1,4 @@
+import {legacyEngine} from '../src/legacy-identity.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
@@ -50,7 +51,7 @@ export function audit(scope,base=root) {
     const name = key.split('node_modules/').at(-1);
     const folder = installedPath(key);
     const installed = fs.existsSync(folder);
-    assert(!/^(remotion$|@remotion\/)/.test(name),name);
+    assert(!new RegExp(String.raw`^(${legacyEngine}$|@${legacyEngine}/)`).test(name),name);
     records.push({key,version:entry.version,license:entry.license,source:entry.resolved,installed});
     if (!installed) {
       assert(entry.optional && name.startsWith('@esbuild/') &&

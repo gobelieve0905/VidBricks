@@ -17,10 +17,10 @@ export async function desktop(standard,exercise) {
   const directory=path.join(temp,'样片 编辑');
   const reserve=net.createServer().listen(0,'127.0.0.1');
   await once(reserve,'listening');
-  const env={...process.env,HOME:temp,USERPROFILE:temp,REMOTION_AGENT_HOME:path.join(temp,'state'),
-    REMOTION_AGENT_SYSTEM_PI:'off',REMOTION_AGENT_PORT:String(reserve.address().port),VIDBRICKS_LANGUAGE:'zh',
+  const env={...process.env,HOME:temp,USERPROFILE:temp,VIDBRICKS_HOME:path.join(temp,'state'),
+    VIDBRICKS_SYSTEM_PI:'off',VIDBRICKS_PORT:String(reserve.address().port),VIDBRICKS_LANGUAGE:'zh',
     npm_config_offline:'true',NODE_PATH:'',NODE_OPTIONS:''};
-  delete env.REMOTION_AGENT_PI;
+  delete env.VIDBRICKS_PI;
   await new Promise(resolve=>reserve.close(resolve));
   const loaded=name=>import(pathToFileURL(path.join(agent,name)).href);
   const {withPage}=await loaded('scripts/render/browser.mjs');

@@ -22,7 +22,7 @@ console.log(dir);
 const write = (file,data)=>fs.writeFileSync(path.join(dir,file),JSON.stringify(data,null,2)+'\n');
 const report = {date:new Date().toISOString(),platform:[os.platform(),os.arch(),os.release(),process.version],
   git:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),shots:{},audio:{}};
-const manifestName = 'remotion-agent-project.json', refineName = 'remotion-agent-refine.json';
+const manifestName = 'vidbricks-project.json', refineName = 'vidbricks-refine.json';
 for (const file of [manifestName,refineName,'public']) {
   fs.cpSync(path.join(starter,file),path.join(dir,file),{recursive:true});
 }

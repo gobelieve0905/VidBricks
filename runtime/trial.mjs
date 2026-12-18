@@ -11,7 +11,7 @@ import {projectArt} from './project-art.mjs';
 import {bundle} from './build.mjs';
 import {prepare,still} from './host.mjs';
 
-const plan='remotion-agent-project.json',refine='remotion-agent-refine.json';
+const plan='vidbricks-project.json',refine='vidbricks-refine.json';
 export function localFolder(root,name) {
   const dir=path.join(root,'.vidbricks');
   for (const location of [dir,path.join(dir,name)]) {

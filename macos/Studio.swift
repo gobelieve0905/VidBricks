@@ -255,7 +255,7 @@ private final class Library: ObservableObject {
     private var current: Worker?
     private init() {
         let demo = documents.appendingPathComponent("studio-demo")
-        let seed = fm.fileExists(atPath:demo.appendingPathComponent("remotion-agent-project.json").path) ? [demo.path] : []
+        let seed = fm.fileExists(atPath:demo.appendingPathComponent("vidbricks-project.json").path) ? [demo.path] : []
         recent = UserDefaults.standard.stringArray(forKey:"recent") ?? seed
     }
     func forget(_ path:String) {
@@ -311,8 +311,8 @@ private final class Library: ObservableObject {
         var dir:ObjCBool=false
         guard fm.fileExists(atPath:url.path,isDirectory:&dir) else{issue(ui("文件不可访问", "File unavailable"));return}
         if dir.boolValue {inspect(url)}
-        else if ["package.json","remotion-agent-project.json"].contains(url.lastPathComponent){inspect(url.deletingLastPathComponent())}
-        else {issue(ui("请拖入工程文件夹、package.json 或 remotion-agent-project.json。", "Drop a project folder, package.json or remotion-agent-project.json."))}
+        else if ["package.json","vidbricks-project.json"].contains(url.lastPathComponent) || url.lastPathComponent.hasSuffix("-agent-project.json"){inspect(url.deletingLastPathComponent())}
+        else {issue(ui("请拖入工程文件夹、package.json 或 vidbricks-project.json。", "Drop a project folder, package.json or vidbricks-project.json."))}
     }
     func choose() {
         guard busy == nil else {return}
@@ -383,7 +383,7 @@ private final class Library: ObservableObject {
                     return
                 }
                 if let progress = msg?.progress, self.current === w {self.status = progress; self.percent = msg?.percent}
-                guard let ready = msg?.ready, let u = URL(string:ready), u.scheme=="http",u.host=="127.0.0.1",u.port != nil,u.fragment?.hasPrefix("remotion-agent=") == true else {return}
+                guard let ready = msg?.ready, let u = URL(string:ready), u.scheme=="http",u.host=="127.0.0.1",u.port != nil,u.fragment?.hasPrefix("vidbricks=") == true else {return}
                 w.studio = u; self.sessions[path] = w; self.running.insert(path); self.busy = nil; self.current = nil
                 self.recent.removeAll{$0 == path}; self.recent.insert(path,at:0)
                 self.persist(); self.show(u)
@@ -589,7 +589,7 @@ private struct Home: View {
                     }
                 }
                 HStack{
-                    Button(ui("查看 Skill", "View Skill")){NSWorkspace.shared.activateFileViewerSelecting([resources.appendingPathComponent("agent/skills/remotion-studio-refinement/SKILL.md")])}
+                    Button(ui("查看 Skill", "View Skill")){NSWorkspace.shared.activateFileViewerSelecting([resources.appendingPathComponent("agent/skills/vidbricks/SKILL.md")])}
                     Button(ui("接入教程", "Setup guide")){NSWorkspace.shared.open(resources.appendingPathComponent("agent/CHATGPT.md"))}
                     Button(ui("复制 CLI 路径", "Copy CLI path")){NSPasteboard.general.clearContents();NSPasteboard.general.setString(resources.appendingPathComponent("studio-agent").path,forType:.string)}
                 }

@@ -1,3 +1,4 @@
+import {legacyEngine,engineImport,legacyPackage,legacyPlan,legacyRefine} from './legacy-identity.mjs';
 import {adaptLevel} from './legacy-level.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -5,14 +6,14 @@ import {parse} from '@babel/parser';
 import {hash,sourceText,saveJson} from './files.mjs';
 import {createProject} from './scaffold.mjs';
 import {assetFile,checkProjectContent} from './content-project.mjs';
-import {readRefinement} from './refine-store.mjs';
+import {validateRefinement} from './refine-store.mjs';
 import {checkPositionProject} from './position-check.mjs';
 import {checkDrawings} from './check-drawings.mjs';
 import {schema} from '../runtime/src/schema.mjs';
 import {validateProject} from '../runtime/src/contract.mjs';
 import {isAssetPath} from './content.mjs';
 
-const plan='remotion-agent-project.json',refine='remotion-agent-refine.json';
+const plan='vidbricks-project.json',refine='vidbricks-refine.json';
 const known={
   entry:'a534f5a97d16ac07c2f9b96b71de3718dd0529512563ff2ca53ffe9e32164bf3',
   stage:new Set(['2b38648cdbb1f44f4ee42261235f71892855d36fbb6dd65a6d650d1eb3de1ad7',
@@ -25,7 +26,6 @@ function into(source,dest) {
   const rel=path.relative(source,dest);
   return !path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep);
 }
-const legacyPackage=name=>/^(@remotion\/|remotion(?:\/|$))/.test(name);
 const field=(type,label)=>({type,label,editable:true});
 
 function infer(spec,names) {
@@ -92,12 +92,14 @@ function inspectModules(root,entry,read,report,issues,legacy) {
           .find(f=>/\.[cm]?[jt]sx?$/.test(f)&&fs.existsSync(path.join(root,f)));
         if(!child)return issue(n,'缺少画面依赖 '+dep);
         scan(child);
-      } else if(legacy&&dep==='remotion'&&n.type==='ImportDeclaration'&&n.specifiers.length) {
+      } else if(legacy&&dep===legacyEngine&&n.type==='ImportDeclaration'&&n.specifiers.length) {
         for (const s of n.specifiers) if(!['AbsoluteFill','Img','staticFile'].includes(s.imported?.name))
           issue(n,'无法自动替换 API '+(s.imported?.name??s.local?.name));
         replacements.push([n.source.start,n.source.end,"'vidbricks/legacy-drawing'"]);
-      } else if(!['react','react/jsx-runtime','remotion-studio-agent/timing','remotion-studio-agent/transform',
-        'remotion-studio-agent/position','vidbricks/legacy-drawing'].includes(dep)) {
+      } else if([legacyPackage+'/timing',legacyPackage+'/transform',legacyPackage+'/position'].includes(dep)){
+        replacements.push([n.source.start,n.source.end,JSON.stringify('vidbricks'+dep.slice(legacyPackage.length))]);
+      } else if(!['react','react/jsx-runtime','vidbricks/timing','vidbricks/transform',
+        'vidbricks/position','vidbricks/legacy-drawing'].includes(dep)) {
         issue(n,'需要适配依赖 '+dep);
       }
     });
@@ -121,12 +123,13 @@ function inspect(source) {
   };
   let manifest,modules,publicDir;
   try {
-    const original=JSON.parse(read(plan));
-    read(refine);
-    const {values}=readRefinement(root);
+    const oldNames=!fs.lstatSync(path.join(root,plan),{throwIfNoEntry:false}) &&
+      !!fs.lstatSync(path.join(root,legacyPlan),{throwIfNoEntry:false});
+    const original=JSON.parse(read(oldNames?legacyPlan:plan));
+    const values=validateRefinement(JSON.parse(read(oldNames?legacyRefine:refine)));
     const pkg=fs.existsSync(path.join(root,'package.json'))?JSON.parse(read('package.json')):{};
     report.dependencies=Object.entries({...pkg.dependencies,...pkg.devDependencies,...pkg.optionalDependencies})
-      .map(([name,version])=>({name,version,legacy:legacyPackage(name)}));
+      .map(([name,version])=>({name,version,legacy:engineImport.test(name)}));
     if(!original.compositions?.length) throw Error('没有可编辑合成');
     publicDir=original.publicDir??'public';
     if(!isAssetPath(publicDir)||/^(src|node_modules|vendor|exports)$/i.test(publicDir.split('/')[0]))
@@ -147,15 +150,22 @@ function inspect(source) {
     if(original.runtimeVersion!==undefined) {
       if(original.runtimeVersion!==1)throw Error('未知运行时版本 '+original.runtimeVersion);
       report.kind='vidbricks';
-      inspectModules(root,original.art,read,report,issues,false);
+      const drawing=inspectModules(root,original.art,read,report,issues,false);
+      if(oldNames||report.imports.some(({dep})=>dep.startsWith(legacyPackage+'/'))){
+        report.kind='previous-project';
+        validateProject(schema(original),original,values);
+        checkProjectContent(root,original);
+        if(!issues.length)report.status='convertible';
+        return {root,report,manifest:original,publicDir,rewrites:drawing.modules};
+      }
       checkPositionProject(root,{requireLayers:true});
       if(!issues.length)report.status='current';
       return {root,report,manifest:original,publicDir};
     }
     report.kind='legacy';
-    if(original.entry==='remotion/level1/index.jsx'&&publicDir==='remotion/public'&&
+    if(original.entry===legacyEngine+'/level1/index.jsx'&&publicDir===legacyEngine+'/public'&&
        original.compositions.length===1&&original.compositions[0].id==='BubbleWordDropLevel1'&&
-       original.compositions[0].layerEntry==='remotion/level1/Video.jsx'){
+       original.compositions[0].layerEntry===legacyEngine+'/level1/Video.jsx'){
       report.kind='legacy-canvas';
       const paths=[];
       for(const name of fs.readdirSync(assetDirectory(root,publicDir),{recursive:true}).sort()){
@@ -249,7 +259,7 @@ function copyFolder(root,stage,name,dest=name){
   }});
 }
 
-async function writeCopy({root,report,manifest,modules,publicDir},destination,options) {
+async function writeCopy({root,report,manifest,modules,publicDir,rewrites},destination,options) {
   const parent=fs.realpathSync(path.dirname(destination));
   const target=path.join(parent,path.basename(destination));
   if(into(root,target)||fs.lstatSync(target,{throwIfNoEntry:false}))throw Error('请选择原工程外尚不存在的独立目录');
@@ -260,12 +270,18 @@ async function writeCopy({root,report,manifest,modules,publicDir},destination,op
     for(const name of ['public','src'])fs.rmSync(path.join(stage,name),{recursive:true,force:true});
     copyFolder(root,stage,publicDir,manifest.publicDir??publicDir);
     if(!modules)copyFolder(root,stage,'src');
+    if((report.kind==='previous-project'||report.kind==='vidbricks')&&sourceText(root,'vidbricks-checks.json')!==null)
+      fs.copyFileSync(path.join(root,'vidbricks-checks.json'),path.join(stage,'vidbricks-checks.json'));
     for(const [name,text] of modules??[]) {
       const file=path.join(stage,name);
       fs.mkdirSync(path.dirname(file),{recursive:true});
       fs.writeFileSync(file,text,{flag:'wx'});
     }
-    fs.copyFileSync(path.join(root,refine),path.join(stage,refine));
+    for(const [file,text] of rewrites??[]){
+      if(hash(text)!==report.files[file])fs.writeFileSync(path.join(stage,file),text);
+    }
+    const sourceRefine=Object.hasOwn(report.files,legacyRefine)?legacyRefine:refine;
+    fs.copyFileSync(path.join(root,sourceRefine),path.join(stage,refine));
     saveJson(path.join(stage,plan),manifest);
     const result=checkPositionProject(stage,{requireLayers:true,edits:true});
     await checkDrawings(stage);

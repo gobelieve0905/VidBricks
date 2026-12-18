@@ -82,8 +82,8 @@ test('AI edits share layer operations, reject locked objects, remain atomic and 
 });
 test('saved layers, copies and keyframes reopen identically and revision conflicts protect newer edits',t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-layers-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- fs.writeFileSync(path.join(dir,'remotion-agent-project.json'),JSON.stringify({positionVersion:2,compositions:[scene]}));
- fs.writeFileSync(path.join(dir,'remotion-agent-refine.json'),JSON.stringify(empty()));
+ fs.writeFileSync(path.join(dir,'vidbricks-project.json'),JSON.stringify({positionVersion:2,compositions:[scene]}));
+ fs.writeFileSync(path.join(dir,'vidbricks-refine.json'),JSON.stringify(empty()));
  const initial=readRefinement(dir),copy=duplicateLayers(scene,initial.values,['ball'],{full:true});
  const saved=saveRefinement(dir,{revision:initial.revision,values:copy.values});
  assert.deepEqual(readRefinement(dir),saved);assert.throws(()=>saveRefinement(dir,{revision:initial.revision,values:empty()}),/其他窗口/);
@@ -93,10 +93,10 @@ test('saved layers, copies and keyframes reopen identically and revision conflic
 test('new projects require the shared runtime and strict layer checks',t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-starter-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  fs.cpSync(new URL('../starter/',import.meta.url),dir,{recursive:true});
- fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'vidbricks render',check:'agent check --layers'},dependencies:{'remotion-studio-agent':'0.5.0'}}));
+ fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'vidbricks render',check:'agent check --layers'},dependencies:{'vidbricks':'0.5.0'}}));
  assert.equal(checkPositionProject(dir,{requireLayers:true}).count,10);
- const manifest=JSON.parse(fs.readFileSync(path.join(dir,'remotion-agent-project.json')));delete manifest.compositions[0].layerVersion;
- fs.writeFileSync(path.join(dir,'remotion-agent-project.json'),JSON.stringify(manifest));assert.throws(()=>checkPositionProject(dir,{requireLayers:true}),/图层接口/);
+ const manifest=JSON.parse(fs.readFileSync(path.join(dir,'vidbricks-project.json')));delete manifest.compositions[0].layerVersion;
+ fs.writeFileSync(path.join(dir,'vidbricks-project.json'),JSON.stringify(manifest));assert.throws(()=>checkPositionProject(dir,{requireLayers:true}),/图层接口/);
 });
 
 import {arrangeLayers} from '../src/layers.mjs';

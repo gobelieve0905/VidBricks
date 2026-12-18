@@ -1,3 +1,5 @@
+import {copyLegacyFixture} from '../runtime/test/legacy-fixture.mjs';
+import {engineFolder} from '../src/legacy-identity.mjs';
 // Run against an extracted release, never the developer's project or account.
 import {spawn,execFileSync} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -22,8 +24,8 @@ const env={HOME:temp,USERPROFILE:temp,TEMP:temp,TMP:temp,TMPDIR:temp,
   PATH:win?path.join(process.env.SystemRoot,'System32'):'/usr/bin:/bin',
   VIDBRICKS_TOOL_CACHE:path.join(temp,'离线 渲染'),PLAYWRIGHT_BROWSERS_PATH:path.join(temp,'no-browsers'),
   NODE_OPTIONS:'--import='+new URL('../scripts/desktop/offline.mjs',import.meta.url).href,VIDBRICKS_AUDIT:audit,
-  REMOTION_AGENT_SYSTEM_PI:'off',npm_config_cache:path.join(temp,'empty-cache'),
-  REMOTION_AGENT_HOME:path.join(temp,'state'),REMOTION_AGENT_PORT:String(server.address().port),npm_config_offline:'true'};
+  VIDBRICKS_SYSTEM_PI:'off',npm_config_cache:path.join(temp,'empty-cache'),
+  VIDBRICKS_HOME:path.join(temp,'state'),VIDBRICKS_PORT:String(server.address().port),npm_config_offline:'true'};
 if(win){
   for(const key of ['SystemRoot','WINDIR','ComSpec','PATHEXT','ProgramFiles','ProgramFiles(x86)','ProgramData','PROCESSOR_ARCHITECTURE'])if(process.env[key])env[key]=process.env[key];
   env.UV_THREADPOOL_SIZE='12';
@@ -66,9 +68,9 @@ async function open(mode,folder=root,source=''){
       const job=await (await fetch(u.origin+'/job')).json();
       assert.equal(job.language,language);assert.equal(job.manifest.runtimeVersion,1);
       const launch={mode,folder:path.basename(folder),language,ms:Math.round(performance.now()-start),layers:job.manifest.compositions[0].objects.length};
-      const token=new URLSearchParams(u.hash.slice(1)).get('remotion-agent');
+      const token=new URLSearchParams(u.hash.slice(1)).get('vidbricks');
       async function post(route,body={}){
-        const res=await fetch('http://127.0.0.1:'+env.REMOTION_AGENT_PORT+'/refine/'+route,{
+        const res=await fetch('http://127.0.0.1:'+env.VIDBRICKS_PORT+'/refine/'+route,{
           method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(15000),
           headers:{'content-type':'application/json',origin:u.origin,authorization:'Bearer '+token}});
         const data=await res.json();
@@ -156,7 +158,7 @@ try{
   fs.mkdirSync(other);
   fs.writeFileSync(path.join(other,'package.json'),JSON.stringify({scripts:{preinstall:'exit 1'}}));
   assert.throws(()=>inspect(other));
-  fs.cpSync(new URL('../runtime/test/fixtures/legacy/',import.meta.url),original,{recursive:true});
+  copyLegacyFixture(original);
   const fingerprint=folder=>fs.globSync('**/*',{cwd:folder}).sort().filter(f=>fs.statSync(path.join(folder,f)).isFile())
     .map(f=>[f,createHash('sha256').update(fs.readFileSync(path.join(folder,f))).digest('hex')]);
   const before=fingerprint(original);
@@ -181,7 +183,7 @@ try{
   }
   cli(copy,'preview','reopened.png','--frame=18');
   fs.copyFileSync(path.join(copy,'reopened.png'),path.join(out,'migrated.png'));
-  const local=path.join(root,'node_modules','remotion-studio-agent','bin.mjs');
+  const local=path.join(root,'node_modules','vidbricks','bin.mjs');
   execFileSync(node,[local,'check','--layers'],{env,cwd:root,timeout:60000});
   stats.localCLI=true;
   for(const file of ['.pi','.agents','.claude','.codex','state/plugins','state/client-plugins','测试 工程/node_modules/@earendil-works/pi-coding-agent'])assert.ok(!fs.existsSync(path.join(temp,file)),file);
@@ -199,7 +201,7 @@ try{
   const records=fs.readdirSync(audit).flatMap(f=>fs.readFileSync(path.join(audit,f),'utf8').trim().split('\n').map(line=>JSON.parse(line)));
   const sources=[...new Set(records.map(e=>e.source).filter(Boolean))];
   assert(sources.some(s=>s.endsWith('editor.mjs')));
-  assert(!sources.some(s=>/[/\\]node_modules[/\\](?:remotion|@remotion)[/\\]/.test(s)));
+  assert(!sources.some(s=>engineFolder.test(s)));
   assert(!records.some(e=>e.blocked));
   stats.plugins=['Codex ZIP','Claude MCPB','MCP','Pi status'];
   stats.loaded=sources.length;stats.legacy=0;stats.externalConnections=0;

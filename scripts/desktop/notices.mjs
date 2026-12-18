@@ -1,3 +1,4 @@
+import {engineFolder} from '../../src/legacy-identity.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -52,7 +53,7 @@ export function inventory(resources,platform) {
   const locksDigest=sha(JSON.stringify(locks));
   for(const [key,item] of Object.entries(locks)) {
     if(!key)continue;
-    assert(!/(^|\/)node_modules\/(remotion$|@remotion\/)/i.test(key),key);
+    assert(!engineFolder.test(key),key);
     assert(/^https:\/\/registry.npmjs.org\//.test(item.resolved)&&item.integrity&&official.includes(item.license),key);
   }
   const installed=new Map();

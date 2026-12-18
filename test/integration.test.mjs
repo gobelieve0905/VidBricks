@@ -27,7 +27,7 @@ async function until(fn, timeout = 30_000) {
 }
 
 test('Pi stages edits in two projects, resumes history, and detects source conflicts', {timeout: 120_000}, async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'remotion-agent-test-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vidbricks-test-'));
   const state = path.join(root, 'state');
   const agentDir = path.join(root, 'pi');
   let overlap = 0;
@@ -85,7 +85,7 @@ test('Pi stages edits in two projects, resumes history, and detects source confl
   const dirs = ['A', 'B'].map(name => path.join(root, name));
   for (const dir of dirs) { await fs.mkdir(dir); await fs.writeFile(path.join(dir, 'title.txt'), 'Original'); }
   async function start() {
-    daemon = spawn(process.execPath, [daemonPath], {env: {...process.env, REMOTION_AGENT_HOME: state, REMOTION_AGENT_PORT: String(port), PI_CODING_AGENT_DIR: agentDir}, stdio: ['ignore', 'ignore', 'inherit']});
+    daemon = spawn(process.execPath, [daemonPath], {env: {...process.env, VIDBRICKS_HOME: state, VIDBRICKS_PORT: String(port), PI_CODING_AGENT_DIR: agentDir}, stdio: ['ignore', 'ignore', 'inherit']});
     return until(async () => {
       try {
         const info = JSON.parse(await fs.readFile(path.join(state, 'daemon.json'), 'utf8'));
@@ -102,8 +102,8 @@ test('Pi stages edits in two projects, resumes history, and detects source confl
   async function bind(admin, index) {
     const studioPort = 8910 + index;
     const origin = `http://localhost:${studioPort}`;
-    const registration = await post(admin, '/admin/register', {root: dirs[index], args: [], port: studioPort, executable: process.env.REMOTION_AGENT_PI || 'pi'});
-    const token = new URLSearchParams(new URL(registration.url).hash.slice(1)).get('remotion-agent');
+    const registration = await post(admin, '/admin/register', {root: dirs[index], args: [], port: studioPort, executable: process.env.VIDBRICKS_PI || 'pi'});
+    const token = new URLSearchParams(new URL(registration.url).hash.slice(1)).get('vidbricks');
     await post(admin, '/admin/ready', {token});
     return (route, body) => post(token, route, body, origin);
   }
@@ -115,8 +115,8 @@ test('Pi stages edits in two projects, resumes history, and detects source confl
   const context = {composition: 'Ad', frame: 8, target: {id: 'title', name: 'Title'}};
   await t.test('structured suggestion uses the live draft without writing source or opening a chat',async()=>{
     const spec={positionVersion:1,contentVersion:1,compositions:[{id:'Ad',objects:[{id:'title',name:'Title',content:{text:'Original'}}]}]};
-    await fs.writeFile(path.join(dirs[0],'remotion-agent-project.json'),JSON.stringify(spec));
-    await fs.writeFile(path.join(dirs[0],'remotion-agent-refine.json'),JSON.stringify({positions:{},landings:{}}));
+    await fs.writeFile(path.join(dirs[0],'vidbricks-project.json'),JSON.stringify(spec));
+    await fs.writeFile(path.join(dirs[0],'vidbricks-refine.json'),JSON.stringify({positions:{},landings:{}}));
     const initial=await a('/refine/read');
     assert.equal(initial.catalog[0].objects[0].id,'title');
     const body={instruction:'structured-title',composition:'Ad',target:'title',revision:initial.revision,

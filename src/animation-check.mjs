@@ -1,3 +1,4 @@
+import {legacyEngine} from './legacy-identity.mjs';
 import {parse} from '@babel/parser';
 import path from 'node:path';
 import {sourceText} from './files.mjs';
@@ -29,7 +30,7 @@ export function scanAnimation(root,entry){
       if(!n||typeof n!=='object'||!n.type)return;
       if(n.type==='ImportDeclaration'||n.type==='ExportNamedDeclaration'||n.type==='ExportAllDeclaration'){
         const ref=n.source?.value;
-        if(ref==='remotion')for(const s of n.specifiers??[]){
+        if(ref===legacyEngine)for(const s of n.specifiers??[]){
           if(s.imported?.name==='useCurrentFrame')hooks.add(s.local.name);
           if(s.imported?.name==='interpolate')interpolators.add(s.local.name);
         }

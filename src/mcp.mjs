@@ -11,6 +11,7 @@ import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/st
 import {z} from 'zod';
 import {createWorkspace} from './project-workspace.mjs';
 import {checkPositionProject} from './position-check.mjs';
+import {inspectAssets} from './asset-analysis.mjs';
 import {guides, videoGuide} from './video-guide.mjs';
 
 const packageRoot = fileURLToPath(new URL('../',import.meta.url));
@@ -20,7 +21,7 @@ const readable = {readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 const writable = {readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false};
 
 export function makeMcpServer(root, workspace = createWorkspace(root)) {
-  const server = new McpServer({name:'remotion-studio-agent',version:metadata.version},{instructions:
+  const server = new McpServer({name:'vidbricks',version:metadata.version},{instructions:
     'Create and refine editable VidBricks video projects in the user-selected directory. Read video_guide before authoring. There is no video duration or genre restriction. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or render process is exposed by these tools.'});
   const scope={composition:z.string().optional(),frame:z.number().int().optional()};
   server.registerTool('video_layers',{description:'Read staged layers in front-to-back tree order and their revision.',inputSchema:scope,annotations:readable},async args=>result(layerRequest(root,args,workspace)));
@@ -33,7 +34,10 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
   server.registerTool('video_proposal',{description:'Review pending before/after source changes before applying.',inputSchema:{},annotations:readable},async()=>result(workspace.proposal()));
   server.registerTool('video_apply',{description:'Apply staged project source changes after user confirmation. Does not install dependencies, start VidBricks, or render.',inputSchema:{},annotations:writable},async()=>result({applied:workspace.apply(),next:'Open the project in VidBricks, or run npm ci --ignore-scripts and npm run studio.'}));
   server.registerTool('video_undo',{description:'Undo the most recent MCP apply if those files have not changed since.',inputSchema:{},annotations:writable},async()=>result({restored:workspace.undo()}));
-  server.registerTool('video_check',{description:'Validate the saved project object and timing contracts. Reports source animation timing warnings. Does not render.',inputSchema:{},annotations:readable},async()=>result(checkPositionProject(root,{requireLayers:true})));
+  server.registerTool('video_assets',{description:'Inspect saved media paths and available metadata without transmitting file contents.',
+    inputSchema:{offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(100).optional()},annotations:readable},
+    async args=>result(inspectAssets(root,args)));
+  server.registerTool('video_check',{description:'Validate the saved project object and timing contracts. Runs vidbricks-checks.json when present. Reports source animation timing warnings. Does not render.',inputSchema:{},annotations:readable},async()=>result(checkPositionProject(root,{requireLayers:true,acceptance:true})));
   return server;
 }
 
@@ -90,7 +94,7 @@ export async function serveMcp({root,stdio=false,port=43924,tokenFile}) {
   });
   await new Promise((resolve,reject)=>{httpServer.once('error',reject);httpServer.listen(port,'127.0.0.1',resolve);});
   const address=httpServer.address();
-  const connectionFile=path.join(root,`.remotion-agent-mcp-${address.port}.json`);
+  const connectionFile=path.join(root,`.vidbricks-mcp-${address.port}.json`);
   try {
     fs.writeFileSync(connectionFile,JSON.stringify({url:`http://127.0.0.1:${address.port}${route}`,root,port:address.port},null,2)+'\n',{mode:0o600,flag:'wx'});
   } catch (error) {

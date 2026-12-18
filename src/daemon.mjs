@@ -28,7 +28,7 @@ const matches = (a, b) => typeof a === 'string' && a.length === b.length && Buff
 function studioInfo(binding, composition, session) {
   const url = new URL(`http://127.0.0.1:${binding.port}`);
   if (typeof composition === 'string' && /^[\w-]{1,160}$/.test(composition)) url.searchParams.set('composition',composition);
-  const fragment = new URLSearchParams({'remotion-agent': binding.token});
+  const fragment = new URLSearchParams({'vidbricks': binding.token});
   if (session) fragment.set('session', session);
   url.hash = fragment.toString();
   return {url: url.href};

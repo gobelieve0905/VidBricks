@@ -32,7 +32,7 @@ await desktop(process.argv[2],async({open,loaded,directory,out})=>{
     fs.writeFileSync(file('public/tap.wav'),wav);
   }
   const {checkTitles}=await loaded('src/title-check.mjs');
-  const plan=file('remotion-agent-project.json');
+  const plan=file('vidbricks-project.json');
   const tiny={name:'Label',component:'Title',pivot:[160,90],size:[200,22],
     content:{text:'Mountain',color:'#ffffff'},scalable:true};
   const captions={...manifest,art:undefined,components:undefined,componentVersions:{Title:1},compositions:[{...scene,objects:[

@@ -4,7 +4,7 @@ import {listSource, sourceText, readJson, saveJson} from './files.mjs';
 // Pi loads only this explicit extension. All writes are proposals reviewed in Studio.
 export default function register(pi) {
   const root = process.cwd();
-  const file = process.env.REMOTION_AGENT_CANDIDATE;
+  const file = process.env.VIDBRICKS_CANDIDATE;
   if (!file) return;
   const baseline = new Map();
   const result = text => ({content: [{type: 'text', text}], details: {}});

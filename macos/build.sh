@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(node -p 'require("./package.json").version')
-archive="${2:-$PWD/releases/remotion-studio-agent-$version.tgz}"
+archive="${2:-$PWD/releases/vidbricks-$version.tgz}"
 app="${1:-$PWD/releases/VidBricks.app}"
 if [[ -e "$app" ]]; then echo '目标已存在，请选择新路径。' >&2; exit 1; fi
 stage=$(mktemp -d)
@@ -28,7 +28,7 @@ cp macos/update.sh "$r/update-macos.sh"
 chmod +x "$r/Pi.command" "$r/studio-agent" "$r/update-macos.sh"
 "$r/runtime/node" "$r/agent/bin.mjs" init "$r/standard" --package "$r/agent.tgz"
 (cd "$r/standard" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund)
-cp "$r/agent/scripts/render/encode-stream" "$r/standard/node_modules/remotion-studio-agent/scripts/render/"
+cp "$r/agent/scripts/render/encode-stream" "$r/standard/node_modules/vidbricks/scripts/render/"
 test ! -d "$r/standard/node_modules/@earendil-works/pi-coding-agent"
 node scripts/desktop/notices.mjs "$r" darwin-arm64
 plutil -lint "$base/Info.plist"

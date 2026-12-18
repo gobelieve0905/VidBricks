@@ -5,8 +5,8 @@ import {randomUUID} from 'node:crypto';
 import {runPi} from './pi.mjs';
 
 const active = ['queued', 'running', 'stopping'];
-const concurrency = Number(process.env.REMOTION_AGENT_CONCURRENCY || 2);
-if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw Error('REMOTION_AGENT_CONCURRENCY 须为 1–16');
+const concurrency = Number(process.env.VIDBRICKS_CONCURRENCY || 2);
+if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw Error('VIDBRICKS_CONCURRENCY 须为 1–16');
 
 export function makeJobs() {
   const queue = [];

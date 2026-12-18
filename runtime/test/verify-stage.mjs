@@ -29,10 +29,10 @@ const edit = {positions:{},landings:{},scales:{},timing:{},content:{
   'scene:title':{text:'夏日特惠'},'scene:artwork':{asset:'artwork/night.svg'}},
   layers:{LayeredScene:{edits:{'cards:b:tile':{props:{tint:'#ff5533'}}},components:{Tile:{tint:'#224466'}}}}};
 const directory = fs.mkdtempSync(path.join(root,'test-project-'));
-const plan = path.join(directory,'remotion-agent-project.json');
+const plan = path.join(directory,'vidbricks-project.json');
 fs.cpSync(path.join(root,'public'),path.join(directory,'public'),{recursive:true});
-fs.copyFileSync(path.join(root,'remotion-agent-project.json'),plan);
-fs.writeFileSync(path.join(directory,'remotion-agent-refine.json'),JSON.stringify(edit));
+fs.copyFileSync(path.join(root,'vidbricks-project.json'),plan);
+fs.writeFileSync(path.join(directory,'vidbricks-refine.json'),JSON.stringify(edit));
 const preview = await prepare({directory});
 json('inputs.json',preview.inputs);
 const frames = Array.from({length:90},(_,i)=>i);

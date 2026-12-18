@@ -19,7 +19,7 @@ test('saving scales retains v1 values and rejects a stale write',()=>{
   const root=mkdtempSync(join(tmpdir(),'transform-store-'));
   try {
     const legacy={positions:{child:[2,4]},landings:{event:6}};
-    writeFileSync(join(root,'remotion-agent-refine.json'),JSON.stringify(legacy));
+    writeFileSync(join(root,'vidbricks-refine.json'),JSON.stringify(legacy));
     const baseline=readRefinement(root);
     assert.deepEqual(baseline.values,legacy);
     const values={...legacy,scales:{group:125}};

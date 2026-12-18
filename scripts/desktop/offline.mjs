@@ -1,3 +1,4 @@
+import {engineFolder} from '../../src/legacy-identity.mjs';
 // Loaded only by the clean-install test. Record module resolution and reject
 // non-loopback Node connections without changing the machine's network.
 import fs from 'node:fs';
@@ -14,7 +15,7 @@ registerHooks({resolve(name,context,next){
     loaded.add(result.url);
     const source=fileURLToPath(result.url);
     record({source});
-    if(/[/\\]node_modules[/\\](?:remotion|@remotion)[/\\]/.test(source))throw Error('Unexpected legacy engine '+source);
+    if(engineFolder.test(source))throw Error('Unexpected legacy engine '+source);
   }
   return result;
 }});

@@ -4,7 +4,7 @@ import {sourceText} from './files.mjs';
 import {contentVersion, isAssetPath, validateContentDefinition} from './content.mjs';
 
 export function readProjectManifest(root) {
-  const text = sourceText(root, 'remotion-agent-project.json');
+  const text = sourceText(root, 'vidbricks-project.json');
   return text ? JSON.parse(text) : null;
 }
 

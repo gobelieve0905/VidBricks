@@ -1,14 +1,14 @@
 {
-  "name": "remotion-studio",
+  "name": "vidbricks",
   "interface": {
     "displayName": "VidBricks"
   },
   "plugins": [
     {
-      "name": "remotion-studio-agent",
+      "name": "vidbricks",
       "source": {
         "source": "local",
-        "path": "./plugins/remotion-studio-agent"
+        "path": "./plugins/vidbricks"
       },
       "policy": {
         "installation": "AVAILABLE",

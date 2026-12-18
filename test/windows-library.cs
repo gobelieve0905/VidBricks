@@ -15,7 +15,7 @@ internal sealed partial class Library
 
     internal static void TestWorkspace()
     {
-        var url="http://127.0.0.1:42123/?composition=scene_1-B#remotion-agent="+new string('a',64);
+        var url="http://127.0.0.1:42123/?composition=scene_1-B#vidbricks="+new string('a',64);
         Require(Workspace.StudioUrl(url),"Current editor address rejected");
         foreach(var bad in new[]{url+"!",url.Replace("42123","65536"),url.Replace("42123","80"),
             url.Replace("127.0.0.1","example.com"),url.Replace("scene_1-B","A&B"),url.Replace("#","?")})

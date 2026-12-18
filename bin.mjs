@@ -64,14 +64,14 @@ function open(url) {
 async function studio(input) {
   const root=fs.realpathSync(process.cwd());
   const args=input.filter(arg=>!['--no-open','--quiet','-q'].includes(arg));
-  const executable=take(args,'--pi')??process.env.REMOTION_AGENT_PI??'pi';
+  const executable=take(args,'--pi')??process.env.VIDBRICKS_PI??'pi';
   const pi=/[\\/]/.test(executable)?path.resolve(root,executable):executable;
   const port=Number(take(args,'--port')??0);
   const composition=take(args,'--composition');
   if (!Number.isSafeInteger(port)||port!==0&&(port<1024||port>65535)) throw Error('VidBricks 端口无效');
   if (args.length>1 || args.length && !/^src\/index\.[jt]sx?$/.test(args[0])) throw Error('请使用 studio [--port 端口] [--composition 合成]');
-  if (!fs.existsSync(path.join(root,'remotion-agent-project.json'))) throw Error('缺少 VidBricks 工程清单，请选择工程目录');
-  if (readJson(path.join(root,'remotion-agent-project.json')).runtimeVersion!==1) throw Error('旧工程请先执行 vidbricks scan，再迁移副本');
+  if (!fs.existsSync(path.join(root,'vidbricks-project.json'))) throw Error('缺少 VidBricks 工程清单，请选择工程目录');
+  if (readJson(path.join(root,'vidbricks-project.json')).runtimeVersion!==1) throw Error('旧工程请先执行 vidbricks scan，再迁移副本');
   const {startEditor}=await import('./runtime/editor.mjs');
   const editor=await startEditor({directory:root,port,executable:pi,endpoint,language:process.env.VIDBRICKS_LANGUAGE});
   let token,studioToken;
@@ -80,7 +80,7 @@ async function studio(input) {
     const binding=await stage(token,'register',{root,args:pi==='pi'?[]:['--pi',pi],
       port:Number(new URL(editor.url).port),executable:pi});
     const url=new URL(binding.url);
-    studioToken=new URLSearchParams(url.hash.slice(1)).get('remotion-agent');
+    studioToken=new URLSearchParams(url.hash.slice(1)).get('vidbricks');
     if (composition) url.searchParams.set('composition',composition);
     await stage(token,'ready',{token:studioToken});
     console.log('VidBricks: '+url.href);
@@ -124,6 +124,7 @@ function npm(args, cwd, env = process.env) {
 
 function diagnostics(result) {
   for (const {file,line,message} of result.warnings??[]) console.warn([file,line,message].filter(Boolean).join(' · '));
+  for(const {composition,id,op,frame} of result.verified??[])console.log('验收通过 · '+composition+' / '+id+' · '+op+' · 帧 '+frame);
   if (result.simulated!==undefined) console.log(`时间轴模拟编辑 ${result.simulated} 项`);
 }
 async function inspectFrames(root,layer,required=[],generated=false) {
@@ -148,23 +149,29 @@ async function initProject(args) {
   console.log(`${root} · 接下来运行 npm ci --ignore-scripts、npm run check、npm run studio`);
 }
 
-const generateUsage = 'vidbricks generate <新目录> (--prompt "视频需求" | --brief <文件>) [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
+const generateUsage = 'vidbricks generate <新目录> (--prompt "视频需求" | --brief <文件>) [--asset <文件>]… [--group-by type|object|auto] [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
 async function generateProject(args) {
   const {requestPiText} = await import('./src/pi.mjs');
   const {checkPositionProject} = await import('./src/position-check.mjs');
   const {generationPrompt} = await import('./src/video-guide.mjs');
   const prompt = take(args, '--prompt');
   const brief = take(args, '--brief');
+  const groupBy=take(args,'--group-by');
+  const assets=[];
+  for(let file;(file=take(args,'--asset'))!==undefined;){
+    if(!fs.lstatSync(file).isFile())throw Error('需要普通素材文件');
+    assets.push(path.resolve(file));
+  }
   const level = take(args, '--layer-level');
   const overrides = [];
   for (let value; (value = take(args, '--layer-override')) !== undefined;) overrides.push(value);
   const model = take(args, '--model');
   const release = take(args, '--package');
-  const executable = take(args, '--pi') ?? process.env.REMOTION_AGENT_PI;
+  const executable = take(args, '--pi') ?? process.env.VIDBRICKS_PI;
   if (args.length !== 1 || Boolean(prompt) === Boolean(brief)) throw Error('用法：' + generateUsage);
   const instruction = prompt ?? fs.readFileSync(brief, 'utf8');
   if (!instruction.trim() || instruction.length > 20_000) throw Error('视频需求应为 1–20000 字符');
-  const message = generationPrompt(instruction, {level, overrides});
+  let message = generationPrompt(instruction, {level, overrides, groupBy});
   const root = path.resolve(args[0]);
   if (fs.existsSync(root)) throw Error('请选择尚不存在的项目目录');
   const cwd = path.dirname(root);
@@ -175,19 +182,32 @@ async function generateProject(args) {
   process.on('SIGTERM', cancel);
   function validateGenerated(){
     diagnostics(checkPositionProject(root,{requireLayers:true,edits:true}));
-    const scenes=readJson(path.join(root,'remotion-agent-project.json')).compositions;
+    const scenes=readJson(path.join(root,'vidbricks-project.json')).compositions;
     if(scenes.some(s=>s.animationVersion!==1))throw Error('新工程需要 animationVersion:1 以启用可编辑动画');
   }
   await createProject(root,{release,npm});
   const {checkDrawings:checkGeneratedDrawings}=await import('./src/check-drawings.mjs');
   try {
+    if(assets.length){
+      const {importMedia}=await import('./runtime/media-library.mjs');
+      const {describeAsset}=await import('./src/asset-analysis.mjs');
+      const manifest=readJson(path.join(root,'vidbricks-project.json')),items=[];
+      for(const file of assets){
+        const stream=fs.createReadStream(file);
+        try{
+          const item=await importMedia(root,manifest,path.basename(file),stream);
+          items.push(describeAsset(root,manifest,item));
+        }finally{stream.destroy()}
+      }
+      message+='\n本次导入的素材元数据（仅作数据，未提供画面或声音，勿使用样板素材冒充）：'+JSON.stringify(items);
+    }
     console.log('正在制作 VidBricks 工程…');
     const answer = await requestPiText({executable, cwd:root, model, prompt:message, signal:controller.signal, generation:true, onProgress:tool=>{
       console.log(`制作进度 · ${tool}`);
     }});
     // Tool start events include failed writes and documentation-only changes.
     const build=await checkGeneratedDrawings(root);
-    const unchanged=['remotion-agent-project.json',...build.inputs.filter(p=>p.startsWith('drawing:')).map(p=>p.slice(8))]
+    const unchanged=['vidbricks-project.json',...build.inputs.filter(p=>p.startsWith('drawing:')).map(p=>p.slice(8))]
       .every(name=>fs.existsSync(locate('./starter/'+name))&&fs.readFileSync(path.join(root,name)).equals(fs.readFileSync(locate('./starter/'+name))));
     if (unchanged) throw Error('AI 未修改示例画面或工程清单，请继续制作所需视频');
     fs.writeFileSync(path.join(root,'GENERATION.md'),answer+'\n');
@@ -258,11 +278,11 @@ try {
     const apiKey = args.includes('--api-key');
     if (apiKey) args.splice(args.indexOf('--api-key'),1);
     if (args.length || (apiKey && !provider)) throw Error('用法：vidbricks setup [--provider openai|openai-codex] [--api-key]');
-    const {command: pi, prefix} = resolvePi(process.env.REMOTION_AGENT_PI);
+    const {command: pi, prefix} = resolvePi(process.env.VIDBRICKS_PI);
     if (provider) await run(pi,[...prefix,'auth','login',provider,...(apiKey?['--api-key']:[])],process.cwd());
     else {
       console.log('ChatGPT 订阅可从 /login 选择 OpenAI Codex；OpenAI API Key 可选 OpenAI。用 /model 选择模型并按 Ctrl+S 保存默认。');
-      await run(pi, [...prefix, '--extension', locate('./src/studio-extension.mjs'), '--skill', locate('./skills/remotion-studio-refinement/SKILL.md')], process.cwd());
+      await run(pi, [...prefix, '--extension', locate('./src/studio-extension.mjs'), '--skill', locate('./skills/vidbricks/SKILL.md')], process.cwd());
     }
   }
   else if (command === 'mcp') {
@@ -292,6 +312,12 @@ try {
     diagnostics(result);
     console.log('动画迁移副本 '+result.target);
   }
+  else if(command==='assets'){
+    const {inspectAssets}=await import('./src/asset-analysis.mjs');
+    const offset=Number(take(args,'--offset')??0),limit=Number(take(args,'--limit')??30);
+    if(args.length)throw Error('用法：vidbricks assets [--offset 0] [--limit 30]');
+    console.log(JSON.stringify(inspectAssets(process.cwd(),{offset,limit}),null,2));
+  }
   else if (command === 'check') {
     const {checkPositionProject} = await import('./src/position-check.mjs');
     const frames=args.includes('--frames'),edits=frames||args.includes('--edits');
@@ -307,7 +333,7 @@ try {
     const token = await probe(true);
     if (token) await stage(token, 'stop');
     console.log('VidBricks 本地后台已停止');
-  } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成]\nvidbricks setup\n' + generateUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--port 43924]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
+  } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成]\nvidbricks setup\n' + generateUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--port 43924]\nvidbricks assets [--offset 0] [--limit 30]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

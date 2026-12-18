@@ -1,3 +1,4 @@
+import {legacyEngine,engineFolder} from '../src/legacy-identity.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -135,7 +136,7 @@ function temp(t){
 test('JSX/TSX diagnostics follow relative imports and aliases without matching comments or strings',t=>{
   const dir=temp(t);
   fs.writeFileSync(path.join(dir,'art.jsx'),"import './label'; // if(time>60) return null;\nexport default {Title:()=><div>time &gt; 4</div>}");
-  fs.writeFileSync(path.join(dir,'label.tsx'),"import {useCurrentFrame as read,interpolate as mix} from 'remotion';\nconst f:number=read();\nif(f>62) console.log('x');\nconst x=mix(f,[0,62],[1,0]);");
+  fs.writeFileSync(path.join(dir,'label.tsx'),"import {useCurrentFrame as read,interpolate as mix} from '"+legacyEngine+"';\nconst f:number=read();\nif(f>62) console.log('x');\nconst x=mix(f,[0,62],[1,0]);");
   assert.deepEqual(scanAnimation(dir,'art.jsx').map(x=>[x.file,x.line]),[['label.tsx',2],['label.tsx',3],['label.tsx',4]]);
 });
 test('layer API round trips mode and transition changes through the saved refinement',t=>{
@@ -149,11 +150,11 @@ test('layer API round trips mode and transition changes through the saved refine
 test('animation upgrade keeps drawings and refinement bytes but replaces old scripts, lock and packages',async t=>{
   const dir=temp(t),original=path.join(dir,'original'),copy=path.join(dir,'copy');
   fs.cpSync(new URL('../starter/',import.meta.url),original,{recursive:true});
-  const name='remotion-agent-project.json',spec=JSON.parse(fs.readFileSync(path.join(original,name)));
+  const name='vidbricks-project.json',spec=JSON.parse(fs.readFileSync(path.join(original,name)));
   delete spec.compositions[0].animationVersion;
   for(const item of spec.compositions[0].objects)delete item.animation;
   fs.writeFileSync(path.join(original,name),JSON.stringify(spec));
-  fs.writeFileSync(path.join(original,'package.json'),JSON.stringify({scripts:{preinstall:'exit 1'},dependencies:{'remotion-studio-agent':'old','@remotion/studio':'4'}}));
+  fs.writeFileSync(path.join(original,'package.json'),JSON.stringify({scripts:{preinstall:'exit 1'},dependencies:{'vidbricks':'old',['@'+legacyEngine+'/studio']:'4'}}));
   fs.appendFileSync(path.join(original,'src/components/Ribbon.tsx'),'// custom');
   for(const file of ['.npmrc','package-lock.json'])fs.writeFileSync(path.join(original,file),'old');
   fs.mkdirSync(path.join(original,'src/node_modules'));
@@ -167,16 +168,16 @@ test('animation upgrade keeps drawings and refinement bytes but replaces old scr
   await migrateAnimation(original,copy,opts);
   const out=JSON.parse(fs.readFileSync(path.join(copy,name))).compositions[0];
   const pkg=JSON.parse(fs.readFileSync(path.join(copy,'package.json')));
-  assert.deepEqual(Object.keys(pkg.dependencies),['remotion-studio-agent']);
+  assert.deepEqual(Object.keys(pkg.dependencies),['vidbricks']);
   assert.equal(pkg.scripts.preinstall,undefined);
   const lock=JSON.parse(fs.readFileSync(path.join(copy,'package-lock.json')));
-  assert(!Object.keys(lock.packages).some(k=>/node_modules\/(remotion$|@remotion\/)/.test(k)));
+  assert(!Object.keys(lock.packages).some(k=>engineFolder.test(k)));
   for(const file of ['.npmrc','node_modules','src/node_modules'])assert(!fs.existsSync(path.join(copy,file)));
   assert.equal(fs.readFileSync(path.join(copy,'public/保留 素材.png'),'utf8'),'user media');
   assert.equal(out.defaultTimeMode,'source');
   assert.equal(out.objects.find(n=>n.id==='cards:a').timeMode,'stretch');
   assert.equal(fs.readFileSync(path.join(original,name),'utf8'),JSON.stringify(spec));
-  for(const file of ['src/components/Ribbon.tsx','src/art.tsx','remotion-agent-refine.json'])
+  for(const file of ['src/components/Ribbon.tsx','src/art.tsx','vidbricks-refine.json'])
     assert.deepEqual(fs.readFileSync(path.join(copy,file)),fs.readFileSync(path.join(original,file)));
   await assert.rejects(()=>migrateAnimation(original,copy,opts),/目录/);
   await assert.rejects(()=>migrateAnimation(original,path.join(original,'child'),opts),/目录/);

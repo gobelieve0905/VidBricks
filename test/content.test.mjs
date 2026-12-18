@@ -18,11 +18,11 @@ const manifest={positionVersion:2,contentVersion:1,timingVersion:1,entry:'src/in
  ],timing:{duration:100000,events:[{id:'scene:title:in',name:'标题入场',base:24,min:0,max:99999}]},
 }]};
 const fixture=()=>{
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'remotion-content-fixture-'));
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-content-fixture-'));
  fs.mkdirSync(path.join(root,'src'));fs.writeFileSync(path.join(root,'src/index.jsx'),'export default null;');
  for(const file of manifest.compositions[0].objects[1].content.asset.options){const target=path.join(root,'public',file.path);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,`<svg>${file.name}</svg>`);}
- fs.writeFileSync(path.join(root,'remotion-agent-project.json'),JSON.stringify(manifest));
- fs.writeFileSync(path.join(root,'remotion-agent-refine.json'),JSON.stringify({positions:{},landings:{},scales:{},timing:{}}));
+ fs.writeFileSync(path.join(root,'vidbricks-project.json'),JSON.stringify(manifest));
+ fs.writeFileSync(path.join(root,'vidbricks-refine.json'),JSON.stringify({positions:{},landings:{},scales:{},timing:{}}));
  return root;
 };
 
@@ -37,7 +37,7 @@ test('content definitions reject unsafe or unavailable media and validate packag
 
 test('custom asset directories are checked without following symlinks',t=>{
  const root=fixture();t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- const directory=value=>fs.writeFileSync(path.join(root,'remotion-agent-project.json'),JSON.stringify({...manifest,publicDir:value}));
+ const directory=value=>fs.writeFileSync(path.join(root,'vidbricks-project.json'),JSON.stringify({...manifest,publicDir:value}));
  directory('../public');assert.throws(()=>checkPositionProject(root),/相对路径/);
  fs.renameSync(path.join(root,'public'),path.join(root,'media'));
  directory('media');assert.equal(checkPositionProject(root).content,2);
@@ -90,8 +90,8 @@ test('structured AI operation batch is atomic and preserves its input draft',()=
 });
 
 test('studio marker and draft event reuse content contract without altering marker versions',()=>{
- assert.deepEqual(positionPreview({width:320,height:180,version:2}),{'data-remotion-agent-preview':'','data-remotion-agent-refine':JSON.stringify({version:2,width:320,height:180})});
+ assert.deepEqual(positionPreview({width:320,height:180,version:2}),{'data-vidbricks-preview':'','data-vidbricks-refine':JSON.stringify({version:2,width:320,height:180})});
  const events=new EventTarget();let draft;
  const off=subscribeToPositionDraft(value=>draft=value,events);
- assert.equal(draft,null);events.__remotionAgentRefinement={content:{title:{text:'draft'}}};events.dispatchEvent(new Event('remotion-agent:refine'));assert.equal(draft.content.title.text,'draft');off();
+ assert.equal(draft,null);events.__vidbricksRefinement={content:{title:{text:'draft'}}};events.dispatchEvent(new Event('vidbricks:refine'));assert.equal(draft.content.title.text,'draft');off();
 });

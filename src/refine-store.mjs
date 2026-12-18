@@ -7,7 +7,7 @@ import {maxTimingOffset} from './timing.mjs';
 import {validateContentOverrides} from './content.mjs';
 import {checkProjectContent, readProjectManifest} from './content-project.mjs';
 
-const name = 'remotion-agent-refine.json';
+const name = 'vidbricks-refine.json';
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const integer = (value, limit) => Number.isSafeInteger(value) && Math.abs(value) <= limit;
 
@@ -40,7 +40,7 @@ export function saveRefinement(root, {revision, values},projectChange) {
   const manifest=projectChange?.manifest??readProjectManifest(root);
   const changes=[];
   if (projectChange) {
-    const plan='remotion-agent-project.json';
+    const plan='vidbricks-project.json';
     const previous=sourceText(root,plan);
     if (!previous||JSON.stringify(JSON.parse(previous))!==JSON.stringify(projectChange.expected))
       throw Error('工程清单已被其他窗口修改，请重新载入');

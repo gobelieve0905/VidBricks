@@ -30,7 +30,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           tools="$RUNNER_TEMP/test-tools"
           npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund --no-save '@earendil-works/pi-coding-agent@1.10.0'
-          REMOTION_AGENT_PI="$tools/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" npm test
+          VIDBRICKS_PI="$tools/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" npm test
           node bin.mjs prepare
           npm --prefix runtime ci --ignore-scripts --no-audit --no-fund
           npm --prefix scripts/render ci --ignore-scripts --no-audit --no-fund
@@ -51,7 +51,7 @@ jobs:
           codesign --verify --deep --strict "$target/VidBricks.app"
           codesign -dv "$target/VidBricks.app" 2>&1 | grep -q 'Signature=adhoc'
           VIDBRICKS_REPORT="$RUNNER_TEMP/desktop" node macos/smoke.mjs "$target/VidBricks.app"
-          node scripts/package-skill.mjs --package releases/remotion-studio-agent-*.tgz
+          node scripts/package-skill.mjs --package releases/vidbricks-*.tgz
           npm run package:codex
           unzip -t releases/VidBricks-Codex.zip
           unzip -tq releases/VidBricks-Skill-*.zip
@@ -103,7 +103,7 @@ jobs:
           $tools = Join-Path $env:RUNNER_TEMP 'test-tools'
           npm.cmd install --prefix $tools --ignore-scripts --no-audit --no-fund --no-save '@earendil-works/pi-coding-agent@1.10.0'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:REMOTION_AGENT_PI = Join-Path $tools 'node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js'
+          $env:VIDBRICKS_PI = Join-Path $tools 'node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js'
           npm.cmd test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node bin.mjs prepare
@@ -140,7 +140,7 @@ jobs:
           $app = Join-Path $env:RUNNER_TEMP '解压 测试'
           $env:VIDBRICKS_OUTPUT = Join-Path $env:RUNNER_TEMP 'Windows-audit'
           New-Item -ItemType Directory -Path $env:VIDBRICKS_OUTPUT | Out-Null
-          $cli = (Get-Item releases/remotion-studio-agent-*.tgz).FullName
+          $cli = (Get-Item releases/vidbricks-*.tgz).FullName
           Copy-Item -LiteralPath $cli -Destination $env:VIDBRICKS_OUTPUT
           node scripts/package-skill.mjs --package $cli
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -267,7 +267,7 @@ jobs:
             releases/VidBricks-Codex.zip
             releases/VidBricks-Skill-*.zip
             releases/VidBricks-Skill-*.md
-            releases/remotion-studio-agent-*.tgz
+            releases/vidbricks-*.tgz
             releases/VidBricks-*-win-x64-Setup.exe
             releases/VidBricks-*-win-x64-Portable.zip
       - name: 在运行摘要中添加下载入口

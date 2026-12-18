@@ -30,7 +30,7 @@ npm pack --pack-destination releases
 bash macos/build.sh
 ```
 
-图标源文件为 [SVG](assets/remotion-studio-agent-icon.svg)。在 macOS 上运行 `node scripts/build-icons.mjs` 可同时生成 macOS 和 Windows 图标。
+图标源文件为 [SVG](assets/vidbricks-icon.svg)。在 macOS 上运行 `node scripts/build-icons.mjs` 可同时生成 macOS 和 Windows 图标。
 
 ### 构建 Windows 应用和独立 Skill
 

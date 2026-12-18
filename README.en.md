@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/remotion-studio-agent-icon.svg" alt="VidBricks app icon" width="160" height="160">
+  <img src="assets/vidbricks-icon.svg" alt="VidBricks app icon" width="160" height="160">
 </p>
 
 <h1 align="center">VidBricks</h1>
@@ -50,7 +50,7 @@ Start with the layered template or import a VidBricks project made by another AI
 | Import media | Images, video, and audio go to the library first. Drag media onto the canvas or timeline, add it at the playhead, or replace an existing asset. A finished MP4 comes in as one clip. Keep the layered project to edit individual objects. |
 | Add content | Insert text and components. Select an object on the canvas or in the layer tree. Style a text range by size, weight, and color. |
 | Organize layers | Reorder, move between groups, hide, lock, or solo a layer. Share component defaults or override a single instance. |
-| Animate | Drag a clip or its edges. Edit position, opacity, keyframes, and easing. Bound effects follow the action while the music stays independent. |
+| Animate | Drag a clip or its edges. Edit position, opacity, keyframes, and easing. By default, effects and background music follow their owner. |
 | Export | Undo and redo draft changes. Save before exporting a PNG or MP4. Single and batch exports use the saved project. |
 
 ## Create a project or refine a selection with AI
@@ -72,7 +72,7 @@ Open **Versions and production**. Define variables and create alternate openings
 
 ## Downloads and installation
 
-This guide describes the source tree. The [latest release](https://github.com/gobelieve0905/VidBricks/releases/latest) includes installers, release notes, and checksums. When upgrading from 0.4.x or earlier on macOS, save your work, quit the old app and install `VidBricks.app` manually. Verify your projects before removing the old app. The Windows installer reuses the existing folder. Extract the portable build into a new folder. Re-export plugins or MCP configurations that reference the old app path. Project dependencies and plugin IDs stay compatible.
+This guide describes the source tree. The [latest release](https://github.com/gobelieve0905/VidBricks/releases/latest) includes installers, release notes, and checksums. When upgrading from 0.4.x or earlier on macOS, save your work, quit the old app and install `VidBricks.app` manually. Verify your projects before removing the old app. The Windows installer reuses the existing folder. Extract the portable build into a new folder. Re-export plugins or MCP configurations that reference the old app path. The current source uses `vidbricks` for npm, the plugin, its marketplace and the production Skill. Reinstall the plugin and migrate projects with previous filenames into separate copies. The macOS bundle ID has changed, so install manually for this transition.
 
 | Download | Requirements | Installation |
 |---|---|---|
@@ -80,10 +80,10 @@ This guide describes the source tree. The [latest release](https://github.com/go
 | [macOS ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.0-mac-arm64.zip) | macOS 13+, Apple silicon | Extract and open `VidBricks.app`. |
 | [Windows installer](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.0-win-x64-Setup.exe) | Windows 10/11 x64 | Run the installer to create Start menu and desktop shortcuts. Run a newer installer to update in place. |
 | [Windows portable ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.0-win-x64-Portable.zip) | Windows 10/11 x64 | Extract the entire archive and launch `VidBricks.exe` or `VidBricks.cmd`. |
-| [Video production Skill](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.0.zip) | Agent Skills client | Import the entire `skills/remotion-studio-refinement/` directory, including assets and references. |
+| [Video production Skill](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.0.zip) | Agent Skills client | Import the entire `skills/vidbricks/` directory, including assets and references. |
 | [SKILL.md](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.0.md) | Client with project context | Add the file using your client’s Skill installation process. |
 | [SHA-256 checksums](https://github.com/gobelieve0905/VidBricks/releases/latest/download/SHA256SUMS.txt) | All packages | Match the filename and verify the checksum. |
-| [npm CLI package](https://github.com/gobelieve0905/VidBricks/releases/latest/download/remotion-studio-agent-0.5.0.tgz) | Node.js 22.19+ | Install with npm. |
+| [npm CLI package](https://github.com/gobelieve0905/VidBricks/releases/latest) | Node.js 22.19+ | Install with npm. |
 
 Automatic updates are off by default. Enable automatic updates on the home screen to check for stable releases, verify package checksums, and install updates when no project is running. To update manually, replace the app in Applications on macOS or run the Windows installer. Both preserve settings and project folders.
 
@@ -111,7 +111,7 @@ vidbricks prepare --archive chrome-headless-shell-win64.zip --encoder-archive ff
 The standalone Skill lets your current AI client work directly with the template. The CLI generation command requires Node.js 22.19+, npm, Pi, and a configured model. Run the following from the folder containing the downloaded CLI package. Stop the VidBricks server before running the final command, or run it in a second terminal.
 
 ```sh
-npm install -g ./remotion-studio-agent-0.5.0.tgz
+npm install -g ./vidbricks-0.5.0.tgz
 vidbricks prepare
 vidbricks setup
 vidbricks generate ./my-video \
@@ -144,7 +144,7 @@ npm run studio
 
 ### Import an older project
 
-Select a folder containing `remotion-agent-project.json` in the project library. After a read-only scan, choose a new directory outside the original for the converted copy. You can also use a separate installation of the current CLI from the old project directory.
+Select a folder containing `vidbricks-project.json` in the project library. After a read-only scan, choose a new directory outside the original for the converted copy. You can also use a separate installation of the current CLI from the old project directory.
 
 ```sh
 vidbricks scan
@@ -167,6 +167,12 @@ With the CLI installed, replace `Intro` with a composition ID from your project.
 vidbricks render --composition Intro Intro.mp4
 ```
 
+## Media, grouping and edit checks
+
+Pass `--asset ./cup.png --asset ./logo.png` to `generate` to import copies. The model receives relative paths and available metadata. Inspect images, video frames and audio in a client with access to the originals. Run `vidbricks assets` in a project to list media. Use `--group-by type` for similar layers, `object` (default) for subjects, effects and attached audio, or `auto` for intent-based grouping. Local instructions can override this per shot independently of L0–L3.
+
+If `vidbricks-checks.json` is present, `check --edits` and `video_check` replay the requested edits independently without saving them. See the [acceptance examples](skills/vidbricks/references/editability.md). Check actual frames and sound separately.
+
 ## Codex plugin
 
 Install VidBricks and make Node.js 22.19+ available to Codex. The plugin includes an editing Skill and local MCP configuration. It works with open projects without Pi.
@@ -174,7 +180,7 @@ Install VidBricks and make Node.js 22.19+ available to Codex. The plugin include
 - **GitHub marketplace** — Add `gobelieve0905/VidBricks` as a marketplace source in Codex and install VidBricks.
 - **Local marketplace** — Download `VidBricks-Codex.zip` from [Releases](https://github.com/gobelieve0905/VidBricks/releases) or export it from **插件与工具**. Extract it to a permanent folder, including hidden files. Add that folder as a local marketplace and install the plugin.
 
-See the [installation and verification guide](plugins/remotion-studio-agent/README.md). For MCP alone, copy the Codex MCP configuration from VidBricks to use the bundled Node runtime.
+See the [installation and verification guide](plugins/vidbricks/README.md). For MCP alone, copy the Codex MCP configuration from VidBricks to use the bundled Node runtime.
 
 1. Call `studio_projects` and choose the project and active window with the user.
 2. Read the frame, selection, draft revision, and layer state with `studio_layers`.
@@ -198,13 +204,13 @@ Describe which parts should move independently or specify a layer level. Levels 
 
 The most specific setting wins. Unspecified objects inherit their parent’s level. Lowering a level does not automatically merge existing layers. Preserve layer IDs and saved edits when revising a project.
 
-Keep action sounds separate from music. A bound click follows its button when moved on the timeline. Copy the full animation to include its sound, or adjust volume and delay in the audio panel. See [sound bindings](LAYERS-V1.md#操作与-ui-音效).
+Object groups include separate editable tracks for sound effects and music. Both follow their owner. A shared song continues across shots using source offsets. Request an independent soundtrack for one global track. Copy the full animation to include its sound, or adjust volume and delay in the audio panel. See [sound bindings](LAYERS-V1.md#操作与-ui-音效).
 
-The built-in Stage handles selection, transforms, drafts, and export. Most creative changes belong in the project manifest and `src/art.tsx`. Run `node scripts/package-skill.mjs` to build the [Skill](skills/remotion-studio-refinement/).
+The built-in Stage handles selection, transforms, drafts, and export. Most creative changes belong in the project manifest and `src/art.tsx`. Run `node scripts/package-skill.mjs` to build the [Skill](skills/vidbricks/).
 
 ## Clip duration and animation
 
-In new projects, select **自适应停留** (Adaptive hold) for titles or banners. Extending the out point from frame 62 to 177 moves an 11-frame exit from frame 51 to 166. A sound bound to the start of the exit follows it. Music stays independent. See [animation and sound sync](LAYERS-V1.md#动画与音效同步).
+In new projects, select **自适应停留** (Adaptive hold) for titles or banners. Extending the out point from frame 62 to 177 moves an 11-frame exit from frame 51 to 166. A sound bound to the start of the exit follows it. Bound music follows the subject. See [animation and sound sync](LAYERS-V1.md#动画与音效同步).
 
 [Import older projects](#import-an-older-project) into a separate directory. If the backend reports a version mismatch, save all edits before stopping the old backend. Run `npm run check -- --edits` to simulate timeline changes. For a trusted project, `npm run check -- --frames` samples layers expected to stay visible. The generation command can request one corrective pass for unexpectedly transparent frames.
 
@@ -221,7 +227,7 @@ The following guides are in Simplified Chinese.
 | [Transform API](TRANSFORM-V2.md) | Groups, children, proportional scaling |
 | [Timing API](TIMING-V1.md) | Events and audiovisual synchronization |
 | [Starter](starter/README.md) | Runnable layered project |
-| [Production Skill](skills/remotion-studio-refinement/SKILL.md) | Generating and checking projects |
+| [Production Skill](skills/vidbricks/SKILL.md) | Generating and checking projects |
 | [Client configuration](CHATGPT.md) | External AI, Pi, CLI, MCP |
 
 ## Development
@@ -234,7 +240,7 @@ npm test
 npm pack
 ```
 
-Desktop builds use Node.js 24.22.1 and share an [icon source](assets/remotion-studio-agent-icon.svg). Set `VIDBRICKS_OUTPUT` to a fresh output directory or use the default `releases`.
+Desktop builds use Node.js 24.22.1 and share an [icon source](assets/vidbricks-icon.svg). Set `VIDBRICKS_OUTPUT` to a fresh output directory or use the default `releases`.
 
 - On Apple silicon, run `macos/package-release.sh` to create a DMG and portable ZIP.
 - Windows x64 builds require the system `tar.exe`, the .NET Framework 4.8 compiler and [Inno Setup 6.7.4](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_4). Set `VIDBRICKS_ISCC` to the full path of that version's `ISCC.exe` or put its folder on PATH. Run `.\windows\build.ps1` in PowerShell. It verifies the installer compiler, Node.js distribution, dependencies and notices before building the installer, portable ZIP and CLI archive.

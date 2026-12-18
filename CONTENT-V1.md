@@ -2,7 +2,7 @@
 
 在 VidBricks 组件声明中登记允许修改的内容字段。按对象选择开放文案、颜色和素材，可以与位置、缩放及时间接口一起使用。
 
-在 `remotion-agent-project.json` 顶层声明 `contentVersion: 1`，并在已有的 `objects[]` 条目上增加 `content`。以下为两个对象的 `content` 示例。
+在 `vidbricks-project.json` 顶层声明 `contentVersion: 1`，并在已有的 `objects[]` 条目上增加 `content`。以下为两个对象的 `content` 示例。
 
 ```json
 {"text":"设计展厅","color":"#f5f2ea"}

@@ -14,8 +14,8 @@ internal sealed partial class Library : Form
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        using(var instance=new Mutex(false,@"Local\RemotionStudioAgent.Library"))
-        using(var reopen=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\RemotionStudioAgent.Reopen")) {
+        using(var instance=new Mutex(false,@"Local\VidBricks.Library"))
+        using(var reopen=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\VidBricks.Reopen")) {
             bool owner;
             try { owner=instance.WaitOne(0); } catch(AbandonedMutexException) { owner=true; }
             if(!owner) { reopen.Set(); return; }
@@ -173,7 +173,7 @@ internal sealed partial class Library : Form
             ScheduleUpdates();
             if(!settings.firstRun) return;
             var demo=Path.Combine(Documents,"studio-demo");
-            if(await Task.Run(()=>File.Exists(Path.Combine(demo,"remotion-agent-project.json"))) &&
+            if(await Task.Run(()=>File.Exists(Path.Combine(demo,"vidbricks-project.json"))) &&
                 !IsDisposed && settings.recent.Count==0) {
                 settings.recent.Add(demo);
                 RefreshRows();
@@ -326,8 +326,8 @@ internal sealed partial class Library : Form
                 if(drop && File.Exists(path)) {
                     var name=Path.GetFileName(path);
                     if(!String.Equals(name,"package.json",StringComparison.OrdinalIgnoreCase) &&
-                       !String.Equals(name,"remotion-agent-project.json",StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException(Language.T("请拖入工程文件夹、package.json 或 remotion-agent-project.json。", "Drop a project folder, package.json or remotion-agent-project.json."));
+                       !String.Equals(name,"vidbricks-project.json",StringComparison.OrdinalIgnoreCase) && !name.EndsWith("-agent-project.json",StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException(Language.T("请拖入工程文件夹、package.json 或 vidbricks-project.json。", "Drop a project folder, package.json or vidbricks-project.json."));
                     path=Path.GetDirectoryName(path);
                 }
                 return path.Length>Path.GetPathRoot(path).Length ? path.TrimEnd('\\') : path;

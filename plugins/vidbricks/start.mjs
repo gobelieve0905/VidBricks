@@ -6,9 +6,9 @@ import {homedir} from 'node:os';
 import path from 'node:path';
 
 const windows = process.platform === 'win32';
-const override = process.env.VIDBRICKS_APP_DIR || process.env.REMOTION_STUDIO_AGENT_DIR;
-// An in-place Windows upgrade can keep the original installation directory.
-const roots = override ? [override] : ['VidBricks', 'Remotion Studio Agent'].flatMap(name => windows
+const override = process.env.VIDBRICKS_APP_DIR;
+// Custom and previous installation directories use VIDBRICKS_APP_DIR.
+const roots = override ? [override] : ['VidBricks'].flatMap(name => windows
   ? [path.join(process.env.LOCALAPPDATA || path.join(homedir(), 'AppData', 'Local'), 'Programs', name)]
   : ['/Applications', path.join(homedir(), 'Applications')].map(dir => path.join(dir, name + '.app')));
 const file = name => statSync(name, {throwIfNoEntry:false})?.isFile();

@@ -7,8 +7,8 @@ import {bundle} from '../build.mjs';
 export const root = path.resolve(import.meta.dirname,'..');
 export const starter = path.resolve(root,'test/fixtures/legacy');
 export const read = file => JSON.parse(fs.readFileSync(file,'utf8'));
-export const spec = read(path.join(starter,'remotion-agent-project.json'));
-export const base = read(path.join(starter,'remotion-agent-refine.json'));
+export const spec = read(path.join(starter,'vidbricks-project.json'));
+export const base = read(path.join(starter,'vidbricks-refine.json'));
 export const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
 // Compile the original fixture's JSX without installing the legacy engine.
@@ -16,7 +16,7 @@ export const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const adapter = {name:'starter-only',setup(b) {
   b.onLoad({filter:/\/art\.jsx$/},({path:file})=>{
     assert.equal(file,path.join(starter,'src/art.jsx'));
-    const art = fs.readFileSync(file,'utf8').replace("import {AbsoluteFill, Img, staticFile} from 'remotion';",
+    const art = fs.readFileSync(file,'utf8').replace("import {AbsoluteFill, Img, staticFile} from 'legacy-engine';",
       "const AbsoluteFill=({style})=><div style={{position:'absolute',inset:0,...style}}/>; const Img='img',staticFile=name=>'/'+name;");
     const stage = fs.readFileSync(path.join(starter,'src/Stage.jsx'),'utf8');
     const sound = stage.match(/^function AgentSfx\([\s\S]*?^}/m)?.[0];
@@ -28,7 +28,7 @@ const adapter = {name:'starter-only',setup(b) {
 
 export async function compile(entry,legacy=false) {
   const {script} = await bundle(entry,legacy?{
-    plugins:[adapter],alias:{'remotion-studio-agent/timing':path.resolve(root,'../src/timing.mjs')}
+    plugins:[adapter],alias:{'vidbricks/timing':path.resolve(root,'../src/timing.mjs')}
   }:{});
   return script;
 }

@@ -78,8 +78,8 @@ async function createFromTemplate(folder){
     fs.mkdirSync(folder);
     created=true;
     // Copy only the packaged template. No lifecycle scripts run.
-    for (const name of ['package.json','package-lock.json','remotion-agent-project.json',
-      'remotion-agent-refine.json','src','public','vendor','README.md']) {
+    for (const name of ['package.json','package-lock.json','vidbricks-project.json',
+      'vidbricks-refine.json','src','public','vendor','README.md']) {
       cancellation.signal.throwIfAborted();
       await fs.promises.cp(path.join(base,name),path.join(folder,name),{recursive:true,errorOnExist:true,force:false});
     }
@@ -151,7 +151,7 @@ async function main(){
   const timer=setTimeout(()=>{reason=ui('启动超时。请检查工程后重试。', 'Startup timed out. Check the project and retry.');stopActive();},90000);
   const code=await run(folder,args,line=>{
     if(line.includes('后台版本不同'))reason=ui(' 旧版后台仍在运行。请先保存工作，再运行新版附带的 vidbricks stop，或重新登录系统。', ' An older backend is running. Save your work, then run vidbricks stop with the new CLI or sign out and back in.');
-    const m=line.match(/^VidBricks: (http:\/\/127\.0\.0\.1:\d+\/\?composition=[\w-]+#remotion-agent=[a-f0-9]{64})$/);
+    const m=line.match(/^VidBricks: (http:\/\/127\.0\.0\.1:\d+\/\?composition=[\w-]+#vidbricks=[a-f0-9]{64})$/);
     if(!m||ready)return;
     clearTimeout(timer);ready=true;
     send({ready:m[1]});

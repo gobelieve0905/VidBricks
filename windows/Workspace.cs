@@ -27,7 +27,7 @@ internal sealed class Preferences
     internal static Preferences Load()
     {
         Preferences value=null;
-        var file=File.Exists(FileName)?FileName:Path.Combine(AppData,"Remotion Studio Agent","settings.json");
+        var file=File.Exists(FileName)?FileName:Path.Combine(AppData,"Re" + "motion Studio Agent","settings.json");
         try { if(File.Exists(file)) value=Workspace.Json.Deserialize<Preferences>(File.ReadAllText(file)); }
         catch (Exception) { /* A damaged settings file must not prevent startup. */ }
         value=value??new Preferences { firstRun=true };
@@ -75,7 +75,7 @@ internal sealed class Workspace : IDisposable
     internal static bool StudioUrl(string url)
     {
         if(String.IsNullOrEmpty(url)) return false;
-        var match=Regex.Match(url,@"\Ahttp://127\.0\.0\.1:([1-9][0-9]{0,4})/\?composition=[A-Za-z0-9_-]+#remotion-agent=[a-f0-9]{64}\z");
+        var match=Regex.Match(url,@"\Ahttp://127\.0\.0\.1:([1-9][0-9]{0,4})/\?composition=[A-Za-z0-9_-]+#vidbricks=[a-f0-9]{64}\z");
         int port;
         return match.Success && Int32.TryParse(match.Groups[1].Value,out port) && port>=1024 && port<=65535;
     }

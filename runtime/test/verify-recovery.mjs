@@ -33,11 +33,11 @@ ChildProcess.prototype.spawn=function(options) {
   return result;
 };
 const leftovers=()=>fs.readdirSync(out).filter(file=>file.startsWith('.vidbricks-'));
-const original=fs.readFileSync(path.join(folder,'remotion-agent-refine.json'));
+const original=fs.readFileSync(path.join(folder,'vidbricks-refine.json'));
 const checkClean=()=>{
   assert.deepEqual(leftovers(),[]);
   assert(!fs.existsSync(dest));
-  assert(original.equals(fs.readFileSync(path.join(folder,'remotion-agent-refine.json'))));
+  assert(original.equals(fs.readFileSync(path.join(folder,'vidbricks-refine.json'))));
 };
 const child=spawnSync(process.execPath,[fileURLToPath(import.meta.url),out,'--crash']);
 assert.equal(child.status,71);

@@ -1,3 +1,5 @@
+import {copyLegacyFixture} from '../../runtime/test/legacy-fixture.mjs';
+import {legacyEngine} from '../../src/legacy-identity.mjs';
 // Build the x64 Windows folder in a clean stage. The same steps run on
 // Windows and on a host with a compatible C# 5 compiler for cross-checks.
 import assert from 'node:assert/strict';
@@ -55,7 +57,7 @@ try {
   copy(path.join(stage,cli),path.join(app,'agent.tgz'));
   run(tar,['-xf','agent.tgz','-C','agent','--strip-components=1'],app);
   copy(path.join(root,'package-lock.json'),path.join(agent,'package-lock.json'));
-  for(const item of ['macos/workspace.mjs','assets/remotion-studio-agent-icon.svg','windows/studio-agent.cmd',
+  for(const item of ['macos/workspace.mjs','assets/vidbricks-icon.svg','windows/studio-agent.cmd',
     'windows/Studio.cmd','windows/Studio.ps1','windows/Studio.vbs','windows/Studio.ico'])
     copy(path.join(root,item),path.join(app,path.basename(item)));
   extractLogo(app);
@@ -84,13 +86,11 @@ try {
   // No POSIX symlinks or machine-specific paths inside a portable ZIP.
   const bin=path.join(standard,'node_modules/.bin');
   fs.mkdirSync(bin,{recursive:true});
-  for(const alias of [name,'vidbricks']){
-    const cmd='@echo off\r\nsetlocal\r\nnode.exe "%~dp0..\\'+name+'\\bin.mjs" %*\r\nexit /b %errorlevel%\r\n';
-    fs.writeFileSync(path.join(bin,alias+'.cmd'),cmd,{flag:'wx'});
-  }
+  const cmd='@echo off\r\nsetlocal\r\nnode.exe "%~dp0..\\'+name+'\\bin.mjs" %*\r\nexit /b %errorlevel%\r\n';
+  fs.writeFileSync(path.join(bin,'vidbricks.cmd'),cmd,{flag:'wx'});
   for(const dir of [agent,standard]){
     assert(fs.statSync(path.join(dir,'node_modules/@esbuild/win32-x64/esbuild.exe')).isFile());
-    for(const item of ['remotion','@remotion','@earendil-works/pi-coding-agent'])
+    for(const item of [legacyEngine,'@'+legacyEngine,'@earendil-works/pi-coding-agent'])
       assert(!fs.existsSync(path.join(dir,'node_modules',item)),item);
     const native=fs.readdirSync(path.join(dir,'node_modules/@esbuild'));
     assert.deepEqual(native,['win32-x64']);
@@ -102,7 +102,9 @@ try {
     const worker=path.join(app,'WorkspaceSmoke.exe');
     try {
       build(worker,'/target:exe','/main:WorkspaceSmoke',path.join(root,'test','windows-workspace.cs'));
-      run(worker,[path.join(root,'runtime/test/fixtures/legacy')]);
+      const original=path.join(stage,'previous-project');
+      copyLegacyFixture(original);
+      run(worker,[original]);
     } finally {fs.rmSync(worker,{force:true,maxRetries:3});}
   }
   installerFiles(app,path.join(stage,manifest));

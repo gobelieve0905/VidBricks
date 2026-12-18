@@ -1,5 +1,5 @@
 // Positions in refinement data are composition pixels, not screen or local drawing pixels.
-export const positionAttribute = 'data-remotion-agent-position';
+export const positionAttribute = 'data-vidbricks-position';
 export const isPositionId = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9:_-]{0,79}$/.test(value);
 
 export function positionTarget(id) {
@@ -30,13 +30,13 @@ export function positionPreview({width, height, version = positionContractVersio
     throw new Error('Position preview requires positive composition dimensions');
   }
   if (![1, 2].includes(version)) throw Error('Unsupported position interface version');
-  return {'data-remotion-agent-preview': '', 'data-remotion-agent-refine': JSON.stringify({version, width, height})};
+  return {'data-vidbricks-preview': '', 'data-vidbricks-refine': JSON.stringify({version, width, height})};
 }
 
 // Call only from a Studio component, never from render or Player code.
 export function subscribeToPositionDraft(listener, target = window) {
-  const update = () => listener(target.__remotionAgentRefinement ?? null);
-  target.addEventListener('remotion-agent:refine', update);
+  const update = () => listener(target.__vidbricksRefinement ?? null);
+  target.addEventListener('vidbricks:refine', update);
   update();
-  return () => target.removeEventListener('remotion-agent:refine', update);
+  return () => target.removeEventListener('vidbricks:refine', update);
 }

@@ -9,7 +9,7 @@ npm pack --silent --ignore-scripts --pack-destination "$out"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 app="$stage/VidBricks.app"
-bash macos/build.sh "$app" "$out/remotion-studio-agent-$version.tgz"
+bash macos/build.sh "$app" "$out/vidbricks-$version.tgz"
 /usr/bin/ditto -c -k --keepParent "$app" "$out/VidBricks-$version-mac-arm64.zip"
 ln -s /Applications "$stage/Applications"
 hdiutil create -volname "VidBricks $version" -srcfolder "$stage" -ov -format UDZO "$out/VidBricks-$version-mac-arm64.dmg"

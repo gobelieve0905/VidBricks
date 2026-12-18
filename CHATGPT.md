@@ -8,23 +8,23 @@
 
 ```sh
 codex plugin marketplace add gobelieve0905/VidBricks
-codex plugin add remotion-studio-agent@remotion-studio
+codex plugin add vidbricks@vidbricks
 ```
 
 **插件 ZIP**。从 GitHub Releases 下载 `VidBricks-Codex.zip`，或在 VidBricks 的「插件与工具」中导出。解压到单独的长期保留目录，保留隐藏文件。用 Codex 添加该本地目录并安装插件，或在解压后的目录中运行以下命令。
 
 ```sh
 codex plugin marketplace add .
-codex plugin add remotion-studio-agent@remotion-studio
+codex plugin add vidbricks@vidbricks
 ```
 
-只需选择一种来源。运行 `codex plugin list --marketplace remotion-studio --json`，检查 installed 和 enabled 均为 true。打开 VidBricks 工程和编辑页面，再在 Codex 新对话里要求「调用 studio_projects 列出打开的工程，只读不修改」。若使用便携版或自定义安装目录，请查看[插件说明](plugins/remotion-studio-agent/README.md)。
+只需选择一种来源。运行 `codex plugin list --marketplace vidbricks --json`，检查 installed 和 enabled 均为 true。打开 VidBricks 工程和编辑页面，再在 Codex 新对话里要求「调用 studio_projects 列出打开的工程，只读不修改」。若使用便携版或自定义安装目录，请查看[插件说明](plugins/vidbricks/README.md)。
 
 **仅连接 MCP**。如果无法运行系统 Node 或仅需工具，可在 VidBricks 点击「复制 Codex MCP 配置」，将 TOML 片段合并到 Codex 的 `~/.codex/config.toml`，重载后用 `codex mcp list` 验证。该配置直接调用应用内置 Node，移动应用后需重新复制。已装插件时无需再配置同名服务。VidBricks 不修改用户的插件市场、账号或客户端配置。
 
 ## 应用级连接
 
-1. 桌面端「插件与工具 → 复制应用 MCP 配置」，可导出供其他客户端使用的 JSON。命令为 `mcp --app --stdio`，没有工程路径。旧版固定目录配置须替换一次。支持本地 Pi 的客户端也可以在扩展列表添加「复制 Pi 扩展路径」得到的文件；应用的 Pi 终端启动时自动加载扩展。扩展直接调用本机应用，无须 MCP 服务或项目目录。Node 插件可 `import {studio} from 'remotion-studio-agent/plugin'`。
+1. 桌面端「插件与工具 → 复制应用 MCP 配置」，可导出供其他客户端使用的 JSON。命令为 `mcp --app --stdio`，没有工程路径。旧版固定目录配置须替换一次。支持本地 Pi 的客户端也可以在扩展列表添加「复制 Pi 扩展路径」得到的文件；应用的 Pi 终端启动时自动加载扩展。扩展直接调用本机应用，无须 MCP 服务或项目目录。Node 插件可 `import {studio} from 'vidbricks/plugin'`。
 2. `studio_projects` 列出运行中的工程与在线窗口，`studio_layers` 传 `project`（工程 ID）和 `windowId` 读取实时图层、当前帧、选区、草稿及 `revision`。同一工程开了多个窗口必须明确选择。只有已打开、接入图层协议的编辑窗口能接收修改，关闭后重新打开即可复用同一配置。
 3. `studio_preview` 和 `studio_apply` 使用相同参数，例如 `{"project":"工程ID","windowId":"窗口ID","revision":"读取到的版本","frame":12,"action":"inside","ids":["cards:a:disc"],"target":"cards:b"}`。也可将 action、ids、target 换成 `"operations":[{"op":"move","id":"scene:title","value":[20,0]}]`。预览返回计算结果，确认后应用到草稿；浏览器可撤销、保存。已过期的版本请重新读取。播放时请指定预览时的帧。
 4. Node 插件接口为 `studio.projects()`、`studio.layers(query)`、`studio.preview(query)`、`studio.apply(query)`。CLI 为 `vidbricks app projects` 或 `vidbricks app layers -`、`app preview -`、`app apply -`，从标准输入读取 JSON。旧 `layers` 和指定目录的 MCP 是离线源码工具，不读取实时草稿。
@@ -59,7 +59,7 @@ vidbricks init ./my-video
 vidbricks mcp ./my-video
 ```
 
-默认监听 `127.0.0.1:43924`。MCP 连接信息保存在工程中的 `.remotion-agent-mcp-43924.json`，文件权限为仅本机用户可读写。连接路径含有随机访问凭据，禁止提交、截图或公开分享。停止服务后连接信息文件删除。每次启动会产生新路径，也可使用 `--token-file` 读取预先生成的 64 位十六进制随机凭据，以便自行管理稳定连接。
+默认监听 `127.0.0.1:43924`。MCP 连接信息保存在工程中的 `.vidbricks-mcp-43924.json`，文件权限为仅本机用户可读写。连接路径含有随机访问凭据，禁止提交、截图或公开分享。停止服务后连接信息文件删除。每次启动会产生新路径，也可使用 `--token-file` 读取预先生成的 64 位十六进制随机凭据，以便自行管理稳定连接。
 
 ### 连接 ChatGPT
 

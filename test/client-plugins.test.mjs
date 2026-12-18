@@ -18,9 +18,9 @@ function tempDir(t) {
 }
 function pluginRoot(dir) {
   const catalog = read(path.join(dir,'.agents/plugins/marketplace.json'));
-  assert.equal(catalog.name,'remotion-studio');
+  assert.equal(catalog.name,'vidbricks');
   assert.equal(catalog.interface.displayName,'VidBricks');
-  const entry = catalog.plugins.find(p => p.name === 'remotion-studio-agent');
+  const entry = catalog.plugins.find(p => p.name === 'vidbricks');
   assert.equal(entry.source.source,'local');
   return path.resolve(dir,entry.source.path);
 }
@@ -36,7 +36,7 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
   else execFileSync('unzip',['-q',zip,'-d',dir]);
   assert.equal(pluginRoot(dir),dir);
   const manifest = read(path.join(dir,'.codex-plugin/plugin.json'));
-  assert.equal(manifest.name,'remotion-studio-agent');
+  assert.equal(manifest.name,'vidbricks');
   assert.equal(manifest.interface.displayName,'VidBricks');
   assert.equal(manifest.version,read(path.join(root,'package.json')).version);
   for (const file of ['.codex-plugin/plugin.json',manifest.mcpServers,manifest.skills+'studio-editor/SKILL.md','start.mjs','README.md']) {
@@ -52,7 +52,7 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
   const client = new Client({name:'codex-zip-test',version:'1.0.0'});
   try {
     await client.connect(new StdioClientTransport({...server, cwd:dir,
-      env:{PATH:process.env.PATH,REMOTION_STUDIO_AGENT_DIR:app,REMOTION_AGENT_HOME:temp}}));
+      env:{PATH:process.env.PATH,VIDBRICKS_APP_DIR:app,VIDBRICKS_HOME:temp}}));
     assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name).sort(),
       ['studio_apply','studio_guide','studio_layers','studio_preview','studio_projects']);
     const guide = await client.callTool({name:'studio_guide',arguments:{}});

@@ -37,8 +37,8 @@ configuration.environment = [
     "HOME": temp.path,
     "USERPROFILE": temp.path,
     "TMPDIR": temp.path,
-    "REMOTION_AGENT_HOME": temp.appendingPathComponent("state").path,
-    "REMOTION_AGENT_SYSTEM_PI": "off",
+    "VIDBRICKS_HOME": temp.appendingPathComponent("state").path,
+    "VIDBRICKS_SYSTEM_PI": "off",
 ]
 let app: NSRunningApplication = try await withCheckedThrowingContinuation { continuation in
     NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { application, error in

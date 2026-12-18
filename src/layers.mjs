@@ -78,7 +78,7 @@ export function layerGraph(scene,values){
     const e=edits[id]??{};
     check(!base.has(id)||e.source===undefined||e.source===id,`不能替换原始图层来源 ${id}`);
     check(validId(id)&&src&&!nodes.has(id),`找不到图层来源 ${id}`);
-    if(src.component==='AgentSfx'){
+    if(src.component==='AgentSfx'||(src.component==='Music'&&(src.related||src.anchor!==undefined))){
       const owner=base.get(src.anchor);
       check(src.audio===true&&src.related===true&&validId(src.link)&&owner&&!owner.audio&&owner.link===src.link,
         `音效 ${src.id} 需要关联同一 link 的操作或画面层`);
@@ -174,6 +174,13 @@ export function layerGraph(scene,values){
     if(bound){
       n.removed=!!(n.removed||!anchor||anchor.removed);
       if(anchor){
+        // A loop covering its owner should continue when that owner is
+        // extended. Preserve a manually trimmed end and short accent clips.
+        if(n.component==='Music'&&n.props.loop&&n.sync==='start'&&n.out==null&&
+           n.from===anchor.from&&n.to===anchor.to&&anchor.cutOut>n.end){
+          n.end=anchor.cutOut;
+          n.cutOut=Math.min(parent?.cutOut??duration,n.end);
+        }
         n.cutIn=Math.max(n.cutIn,anchor.cutIn);
         n.cutOut=Math.min(n.cutOut,anchor.cutOut);
         if(scene.animationVersion===1&&n.period){
@@ -239,8 +246,8 @@ export function layerFrame(graph,values,f,solo=[],pivot){
 }
 export function subscribeIsolation(listener){
   const fn=()=>listener(window.__agentIsolation??[]);
-  window.addEventListener('remotion-agent:isolate',fn);fn();
-  return ()=>window.removeEventListener('remotion-agent:isolate',fn);
+  window.addEventListener('vidbricks:isolate',fn);fn();
+  return ()=>window.removeEventListener('vidbricks:isolate',fn);
 }
 export function changePose(values,scene,n,frame,patch){
   const pose={...sampleLayer(n,values,frame),...patch};

@@ -1,6 +1,6 @@
 # VidBricks 精细化编辑协议 v1
 
-精修操作使用 `remotion-agent-refine.json` 图层差量和 `applyRefineOperations` 校验。新增图层、组件与版本信息随工程清单保存。图层、共享组件、动画、事件时间、AI 提议和 VidBricks 手动编辑都提交到草稿；只有用户在 VidBricks 保存后才写入工程。应用级外部调用必须明确指定 project、windowId、composition、frame 和从当前图层快照取得的 revision。
+精修操作使用 `vidbricks-refine.json` 图层差量和 `applyRefineOperations` 校验。新增图层、组件与版本信息随工程清单保存。图层、共享组件、动画、事件时间、AI 提议和 VidBricks 手动编辑都提交到草稿；只有用户在 VidBricks 保存后才写入工程。应用级外部调用必须明确指定 project、windowId、composition、frame 和从当前图层快照取得的 revision。
 
 ## 先读取，再预览，再应用
 

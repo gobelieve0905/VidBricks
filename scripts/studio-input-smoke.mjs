@@ -4,7 +4,7 @@ import path from 'node:path';
 import {desktop} from './desktop/session.mjs';
 
 await desktop(process.argv[2],async({open,directory})=>{
-  const file=path.join(directory,'remotion-agent-refine.json');
+  const file=path.join(directory,'vidbricks-refine.json');
   const original=fs.readFileSync(file);
   await open(async({page,show,ready,panel,shot,drag})=>{
     // No prompts leave the test. Delay model discovery and force a provider

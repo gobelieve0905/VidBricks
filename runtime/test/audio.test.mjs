@@ -78,3 +78,24 @@ test('old videos keep absolute source frames, explicit offsets count from clip s
     assert.equal(first(pcm)[2],expected);
   }
 });
+
+test('按对象切分配乐跨镜头连续播放，独显和静音只影响本镜的音频',async()=>{
+  const {createDocument,storyboard}=await import('../src/story.mjs');
+  const settings={width:320,height:180,seconds:2,count:2,fps:30};
+  const files=[{kind:'audio',name:'乐曲',path:'bed.wav'}];
+  const shots=storyboard([1,2].map(i=>({title:String(i),seconds:1,background:'#eeeeee',ink:'#111111',accent:'#ff0000',sound:'none'})),settings,files);
+  const doc=createDocument({manifest:{runtimeVersion:1,entry:'src/index.tsx',compositions:[{...scene,layerEntry:'src/Stage.tsx'}]},values:base},
+    scene.id,{settings,files,shots,parts:[{},{}],prefix:'ad'});
+  const generated=doc.manifest.compositions[0];
+  const render=async(patch={},solo=[])=>{
+    const values=editLayers(generated,doc.values,patch);
+    const job={scene:{id:scene.id,fps:30,duration:60},manifest:doc.manifest,values};
+    return first(await mixAudio({job,registry,assets:new Map([['/assets/bed.wav',['audio/wav','bed']]])},
+      {solo,decoder:async()=>ramp(19)}));
+  };
+  const expected=Array.from({length:60},(_,i)=>1+i%19);
+  assert.deepEqual(await render(),expected);
+  assert.deepEqual(await render({},['ad:s2:product']),expected.map((v,i)=>i<30?0:v));
+  assert.deepEqual(await render({'ad:s1:group:product':{opacity:0}}),expected.map((v,i)=>i<30?0:v));
+  assert.deepEqual(await render({'ad:s2:product':{shift:3}}),[...expected.slice(0,30),0,0,0,...expected.slice(30,57)]);
+});

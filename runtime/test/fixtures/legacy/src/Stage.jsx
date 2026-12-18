@@ -1,12 +1,12 @@
 import React, {useLayoutEffect, useMemo, useState} from 'react';
-import {AbsoluteFill, Composition, Html5Audio, Sequence, staticFile, useCurrentFrame, useRemotionEnvironment} from 'remotion';
-import {positionPreview, subscribeToPositionDraft} from 'remotion-studio-agent/position';
-import {transformTarget} from 'remotion-studio-agent/transform';
-import {layerGraph, layerFrame, subscribeIsolation} from 'remotion-studio-agent/layers';
-import {timingPreview, timingTarget} from 'remotion-studio-agent/timing';
-import {contentValue} from 'remotion-studio-agent/content';
-import plan from '../remotion-agent-project.json' with {type:'json'};
-import saved from '../remotion-agent-refine.json' with {type:'json'};
+import {AbsoluteFill, Composition, Html5Audio, Sequence, staticFile, useCurrentFrame, useLegacyEnvironment} from 'legacy-engine';
+import {positionPreview, subscribeToPositionDraft} from 'vidbricks/position';
+import {transformTarget} from 'vidbricks/transform';
+import {layerGraph, layerFrame, subscribeIsolation} from 'vidbricks/layers';
+import {timingPreview, timingTarget} from 'vidbricks/timing';
+import {contentValue} from 'vidbricks/content';
+import plan from '../vidbricks-project.json' with {type:'json'};
+import saved from '../vidbricks-refine.json' with {type:'json'};
 
 // Keep the source playhead when a parent, the owner or the clip trims the attack.
 function AgentSfx({row, asset}) {
@@ -20,7 +20,7 @@ function AgentSfx({row, asset}) {
 // Keep the edit surface and export on the same frame, geometry and paint order.
 function Stage({scene, parts, pivot, background, audit}) {
   const {width, height, objects, timing} = scene;
-  const {isStudio, isRendering} = useRemotionEnvironment();
+  const {isStudio, isRendering} = useLegacyEnvironment();
   const editing = isStudio && !isRendering;
   const frame = useCurrentFrame();
   const [draft, setDraft] = useState(null);

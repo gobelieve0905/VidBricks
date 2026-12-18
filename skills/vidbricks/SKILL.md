@@ -1,6 +1,6 @@
 ---
-name: remotion-studio-refinement
-description: 根据需求或素材制作、修改和导出 VidBricks 视频，保留可在 VidBricks 精修的工程。支持快速出片、局部改稿和 L0–L3 分层。
+name: vidbricks
+description: 根据需求或素材制作、修改和导出 VidBricks 视频，保留可在 VidBricks 精修的工程。支持素材分析、按类别或对象分组、局部改稿、L0–L3 分层与可编辑性验收。
 ---
 
 # 快速制作 VidBricks 视频
@@ -8,6 +8,14 @@ description: 根据需求或素材制作、修改和导出 VidBricks 视频，�
 个人非商业使用免费，组织或商业用途需事先取得付费授权。详见 [VidBricks 双授权许可协议 v1.0](https://github.com/gobelieve0905/VidBricks/blob/HEAD/LICENSE)。
 
 按指定素材、时长、画幅、风格和节奏直接制作。仅缺关键素材或方向不明时追问，省去未要求的分镜清单和方案复述。
+
+## 按需读取
+
+有工具时用 `video_guide` 传下列 document 名称，独立安装按链接读文件，单文件版查对应附录。只读本次任务用到的部分。仅生成分镜时遵守调用方的字段和工具范围。
+
+- 有素材时读 [assets](references/assets.md)。先看原件与关键帧，核对主体、透明区域、时段和声音。只有文件名或元数据时不要声称看过或听过。
+- **新工程默认按对象分组（object）**，主体、专属效果、音效、BGM 和对应旁白放在同一父组，音轨绑定所属对象。涉及分组或音频时读 [grouping](references/grouping.md)。明确要求按类别、自动或混合分组时遵循指定范围，旧工程保留已有树。分组独立于分层等级。
+- 要求可替换、独立调参、成组联动或不影响其他对象时读 [editability](references/editability.md)。将真实要求写成 `vidbricks-checks.json` 验收动作，区分模拟结果与实际画面效果。
 
 ## 选择分层等级
 
@@ -26,9 +34,11 @@ description: 根据需求或素材制作、修改和导出 VidBricks 视频，�
 
 画面读取映射后的 `time`，自定义进度读取 `motion.localFrame/duration/progress/remaining/enterProgress/exitProgress`。勿用全局帧或硬编码帧控制整层显隐。组与同长子层共享时间，独立短层保留原有边界。旧工程保留原接口，升级须在副本中进行。详查 layers。
 
-## 音效跟随操作
+## 声音跟随对象
 
-各档都把配乐、旁白与动作音效分开。点击、弹窗、转场等音效跟随具体操作或 UI，不能全塞进 Music。每次触发一层，共用音源。给操作层和音效相同的 `link`，音效用 `audio:true, related:true, anchor:操作层ID`。新样板用内置 `AgentSfx`，按触发时机设置 `sync` 为 action（动作帧）、start（入点）、exit（退场开始）或 end（末尾对齐）。事件偏移只由 action 处理一次，有音效时查 layers 的示例。抽查移时、裁剪和完整复制，确保配乐不动。仅有混音成品且无分轨时说明限制，避免叠放重复声音。
+各档保留独立可调的音轨。对象和所属音轨使用相同的 `parentId` 与 `link`，音轨设 `audio:true, related:true, anchor:对象ID`。动作声用 `AgentSfx`，每次触发一层。`sync` 选 action（动作帧）、start（入点）、exit（退场开始）或 end（末尾对齐）。事件偏移只由 action 处理一次。
+
+按对象分组时，BGM 用 `Music` 随主体入点和时段，`sync:"start"`。同一配乐跨镜头用同一音源和连续的 `trimBefore`，每段只绑定一个所属对象，避免叠音。明确要求全片独立配乐时才保留一条无锚点的全局 BGM。旁白按所属对象或镜头绑定且不循环。仅有混音成品时说明无法独立绑定的部分。验收移时、裁剪、隐藏、独显和完整复制，核对动作声与 BGM 都跟随，其他对象不受影响。
 
 ## 复用与改稿
 
@@ -38,7 +48,7 @@ description: 根据需求或素材制作、修改和导出 VidBricks 视频，�
 
 ## 工程入口
 
-已有工程先看 runtimeVersion。旧工程用 vidbricks scan 只读扫描，vidbricks migrate <新目录> 转换副本。已开窗口用 studio_projects、studio_layers、studio_preview、studio_apply，传相同的窗口、合成、帧、revision 和操作。以最新草稿为准，应用后由设计师保存。新工程选一种入口，不重复初始化或调用模型。
+已有工程先看清单文件名和 runtimeVersion。旧工程用 vidbricks scan 只读扫描，vidbricks migrate <新目录> 转换副本。已开窗口用 studio_projects、studio_layers、studio_preview、studio_apply，传相同的窗口、合成、帧、revision 和操作。以最新草稿为准，应用后由设计师保存。新工程选一种入口，不重复初始化或调用模型。
 
 - CLI 用 `vidbricks init <新目录>`，源码用 `node bin.mjs init <新目录>`，独立 ZIP 完整复制 `assets/project/` 到新目录，勿改原件。
 - `generate` 已初始化，用 `video_write` 写入，`video_check` 检查。
@@ -46,7 +56,7 @@ description: 根据需求或素材制作、修改和导出 VidBricks 视频，�
 
 ## 清单与画面组件
 
-先改 `remotion-agent-project.json`。entry 和 layerEntry 是工具维护的固定入口，保留两个字段。duration 是总帧数，objects 从后向前绘制。id 全工程唯一且稳定，pivot 为画幅内中心，size 为原宽高，默认铺满画幅。from、to 左闭右开。父组用 group:true，子层用 parentId。
+先改 `vidbricks-project.json`。entry 和 layerEntry 是工具维护的固定入口，保留两个字段。duration 是总帧数，objects 从后向前绘制。id 全工程唯一且稳定，pivot 为画幅内中心，size 为原宽高，默认铺满画幅。from、to 左闭右开。父组用 group:true，子层用 parentId。
 
 ```json
 {"runtimeVersion":1,"positionVersion":2,"contentVersion":1,"entry":"src/index.tsx","componentVersions":{"Title":1},"compositions":[{"id":"LayeredScene","layerVersion":1,"animationVersion":1,"layerEntry":"src/Stage.tsx","width":1080,"height":1920,"fps":30,"duration":150,"objects":[{"id":"title","name":"标题","component":"Title","pivot":[540,480],"size":[960,160],"scalable":true,"content":{"text":"晨光","color":"#FFDB85"}}]}]}

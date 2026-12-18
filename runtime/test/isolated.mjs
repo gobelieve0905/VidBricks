@@ -1,3 +1,4 @@
+import {legacyEngine} from '../../src/legacy-identity.mjs';
 // Install the runtime and capture tools offline in a new tree with no starter,
 // root dependencies, legacy adapter or access to the prototype.
 import fs from 'node:fs';
@@ -18,12 +19,12 @@ const env = {...process.env,NODE_PATH:'',NODE_OPTIONS:'',npm_config_offline:'tru
 const run = (cwd,command,args)=>execFileSync(command,args,{cwd,env,stdio:'pipe',encoding:'utf8',timeout:240000});
 const save = (name,content)=>fs.writeFileSync(path.join(output,name),content);
 try {
-  for (const file of ['assets/remotion-studio-agent-icon.svg','runtime/src','runtime/licenses','runtime/public','runtime/test/verify-stage.mjs',
+  for (const file of ['assets/vidbricks-icon.svg','runtime/src','runtime/licenses','runtime/public','runtime/test/verify-stage.mjs',
     ...['audio.test','fixtures','media-demo','verify-media','verify-sync','verify-recovery','verify-delivery'].map(n=>'runtime/test/'+n+'.mjs'),
     'runtime/test/runtime.test.mjs','runtime/test/editor-gestures.test.mjs','runtime/test/types.tsx','runtime/editor.mjs','runtime/test/verify-editor.mjs','runtime/tsconfig.json',
     'runtime/build.mjs','runtime/project-art.mjs','runtime/media-library.mjs','runtime/rights.mjs','runtime/host.mjs','runtime/audio.mjs','runtime/delivery.mjs','runtime/package.json','runtime/package-lock.json',
-    'runtime/remotion-agent-project.json','runtime/remotion-agent-refine.json','scripts/render',
-    ...['animation','content','content-project','files','layers','position','refine-operations','refine-store',
+    'runtime/vidbricks-project.json','runtime/vidbricks-refine.json','scripts/render',
+    ...['legacy-identity','animation','content','content-project','files','layers','position','refine-operations','refine-store',
       'models','changes','typography','live-editor','timing','transform','panel-layout','layer-panel','language'].map(name=>'src/'+name+'.mjs')]) {
     fs.cpSync(path.join(repo,file),path.join(tmp,file),{recursive:true,
       filter:source=>!['.cache','node_modules'].includes(path.basename(source))});
@@ -33,7 +34,7 @@ try {
     const cwd = path.join(tmp,scope);
     run(cwd,'npm',['ci','--offline','--ignore-scripts','--no-audit','--no-fund']);
     const tree = run(cwd,'npm',['ls','--all','--json']);
-    assert(!/"(?:remotion|@remotion\/[^"]+)":/.test(tree));
+    assert(!new RegExp(String.raw`"(?:${legacyEngine}|@${legacyEngine}/[^"]+)":`).test(tree));
     save(path.basename(cwd)+'-tree.json',tree);
   }
   save('tests.log',run(dir,'npm',['test']));

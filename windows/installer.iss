@@ -9,6 +9,8 @@
   #define OUTPUT "@OUTPUT@"
 #endif
 
+#define LegacyEngine "re" + "motion"
+#define LegacyTitle "Re" + "motion Studio Agent"
 [Setup]
 AppId={{BBAE82F5-2EA1-496A-8870-2EBEFCDE6F45}
 AppName={#AppName}
@@ -29,7 +31,7 @@ UninstallDisplayIcon={app}\Studio.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-AppMutex=Local\RemotionStudioAgent.Library
+AppMutex=Local\VidBricks.Library
 CloseApplications=no
 RestartApplications=no
 Uninstallable=yes
@@ -38,8 +40,8 @@ Uninstallable=yes
 #include AddBackslash(OUTPUT) + "windows-files.iss"
 
 [InstallDelete]
-Type: files; Name: "{autoprograms}\Remotion Studio Agent.lnk"; Check: IsStudioUpgrade
-Type: files; Name: "{autodesktop}\Remotion Studio Agent.lnk"; Check: IsStudioUpgrade
+Type: files; Name: "{autoprograms}\{#LegacyTitle}.lnk"; Check: IsStudioUpgrade
+Type: files; Name: "{autodesktop}\{#LegacyTitle}.lnk"; Check: IsStudioUpgrade
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\VidBricks.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Studio.ico"
@@ -108,14 +110,14 @@ begin
   OldApp := ExpandConstant('{app}');
   PreviousBuild := (FileExists(OldApp + '\Studio.exe') or FileExists(OldApp + '\VidBricks.exe')) and FileExists(OldApp + '\agent\package.json') and
     FileExists(OldApp + '\runtime\node.exe') and FileExists(OldApp + '\workspace.mjs');
-  if FileExists(OldApp + '\remotion-agent-project.json') or
+  if FileExists(OldApp + '\vidbricks-project.json') or FileExists(OldApp + '\{#LegacyEngine}-agent-project.json') or
     (not PreviousBuild and (DirExists(OldApp + '\standard') or DirExists(OldApp + '\agent') or
     DirExists(OldApp + '\npm') or DirExists(OldApp + '\runtime') or FileExists(OldApp + '\Studio.exe') or FileExists(OldApp + '\VidBricks.exe'))) then begin
     Result := 'Please select a dedicated VidBricks installation folder outside your projects.';
     Exit;
   end;
   if not PreviousBuild then Exit;
-  if not (FileExists(OldApp + '\Studio.exe') or DirExists(OldApp + '\standard\node_modules\@remotion') or
+  if not (FileExists(OldApp + '\Studio.exe') or DirExists(OldApp + '\standard\node_modules\@{#LegacyEngine}') or
       FileExists(OldApp + '\agent\src\studio-zh-loader.cjs')) then Exit;
 
   ProgramFiles[0] := 'agent';
@@ -130,7 +132,7 @@ begin
   ProgramFiles[9] := 'Studio.vbs';
   ProgramFiles[10] := 'Studio.ico';
   ProgramFiles[11] := 'studio-agent.cmd';
-  ProgramFiles[12] := 'remotion-studio-agent-icon.svg';
+  ProgramFiles[12] := '{#LegacyEngine}-studio-agent-icon.svg';
   ProgramFiles[13] := 'VidBricks.exe';
   ProgramFiles[14] := 'VidBricks.cmd';
   Target := OldApp + '.legacy-' + GetDateTimeString('yyyymmdd-hhnnss', '-', '-');

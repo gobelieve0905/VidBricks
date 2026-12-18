@@ -10,7 +10,7 @@ import {tileB,tint,title,shared} from './fixtures.mjs';
 
 const {default:registry} = await loadArt();
 const [scene] = spec.compositions;
-const plan = 'remotion-agent-project.json', refine = 'remotion-agent-refine.json';
+const plan = 'vidbricks-project.json', refine = 'vidbricks-refine.json';
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'组件验证 '));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

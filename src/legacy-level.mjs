@@ -1,3 +1,4 @@
+import {legacyEngine,legacyPackage} from './legacy-identity.mjs';
 import {layerGraph} from './layers.mjs';
 import {hash} from './files.mjs';
 
@@ -72,14 +73,14 @@ display.pivot=(n,time,scene,values)=>{
 `;
 
 export function adaptLevel(read,original,values,paths){
-  const files=sources.map(name=>read('remotion/level1/'+name).replaceAll('\r\n','\n'));
+  const files=sources.map(name=>read(legacyEngine+'/level1/'+name).replaceAll('\r\n','\n'));
   if(hash(files.join('\0'))!==signature)throw Error('关卡绘制源码已修改，需要单独适配');
   const manifest=structuredClone(original),s=manifest.compositions[0];
   const oldGraph=layerGraph(s,values),frames=s.timing.duration;
   const modules=new Map();
   for(const [i,name] of sources.entries()){
     if(!name.endsWith('.js')||name==='layerScene.js')continue;
-    let text=files[i];
+    let text=files[i].replaceAll(legacyPackage+'/', 'vidbricks/');
     if(name==='paintFrame.js')text=text.replace('new Map(rows.filter(n=>n.batch)','new Map(Array.from(nodes.values()).filter(n=>n.batch)');
     if(name==='assets.js')text=text.replace(/^import .+/, "const staticFile = path => '/assets/'+path;");
     if(name==='settings.js')text=text.split('export const schema=')[0].replace(/^(import \{z|const [ni]=).*\n/gm,'');
