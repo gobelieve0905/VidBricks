@@ -68,3 +68,22 @@ test('component references use live instances in range and the server resolves a
   assert.deepEqual(resolved.references[0].ids,['b']);
   assert.throws(()=>assistantContext('',body,scene,{ids:['other']},objects));
 });
+
+for(const [kind,ext] of [['image','png'],['audio','wav'],['video','mp4']]){
+  test('replace a single '+kind+' track without changing siblings or timing',()=>{
+    const old='original.'+ext,path='new.'+ext;
+    const tracks=['a','b'].map(id=>({id,name:id,component:{image:'Artwork',video:'Video',audio:'Music'}[kind],
+      audio:kind==='audio',from:5,to:55,pivot:[80,90],props:{trimBefore:4,volume:65},
+      ...(kind==='audio'?{}:{animation:{enter:{type:'fadeIn',duration:8}},
+        keys:[5,40].map(f=>({f,x:f,y:0,scale:100,opacity:100,ease:'linear'}))}),
+      content:{asset:{kind,default:old,options:[{path:old,name:old}]}}}));
+    const part={...scene,objects:tracks};
+    const doc={manifest:{compositions:[part]},values:{positions:{},scales:{}}};
+    const result=replaceMedia({current:doc,bound:bind(part,doc.values)},part,['a'],{kind,path});
+    const [a,b]=result.manifest.compositions[0].objects;
+    assert.equal(contentValue(result.values,a,'asset'),path);
+    assert.equal(contentValue(result.values,b,'asset'),old);
+    assert.deepEqual({...a,content:tracks[0].content},tracks[0]);
+    assert.deepEqual(b,tracks[1]);
+  });
+}

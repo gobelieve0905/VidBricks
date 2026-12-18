@@ -333,7 +333,18 @@ internal sealed partial class Library : Form
             });
             if(worker.Stopped) return;
             Workspace live;
-            if(sessions.TryGetValue(dir,out live)) { ShowStudio(live.Url); return; }
+            if(sessions.TryGetValue(dir,out live)) {
+                var handle=await Task.Run(()=>FindEditor(live.Url));
+                Workspace active;
+                if(worker.Stopped || !sessions.TryGetValue(dir,out active) || active!=live) return;
+                if(handle==IntPtr.Zero) ShowStudio(live.Url);
+                else {
+                    if(IsIconic(handle)) ShowWindowAsync(handle,9);
+                    SetForegroundWindow(handle);
+                    Status(Language.T("已回到当前工程。","Returned to the project."));
+                }
+                return;
+            }
             var plan=await worker.Run("inspect",dir);
             if(worker.Stopped) return;
             string title=plan.migrate ? Language.T("将旧工程转换为可编辑副本？","Convert this legacy project to a copy?")
@@ -400,6 +411,61 @@ internal sealed partial class Library : Form
                 if(sessions.TryGetValue(dir,out session) && session==worker) { sessions.Remove(dir); RefreshRows(); }
             }
         }
+    }
+
+    delegate bool WindowVisitor(IntPtr hwnd, IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visit,IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd,int cmd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hwnd,System.Text.StringBuilder buffer,int length);
+    [System.Runtime.InteropServices.DllImport("oleacc.dll")]
+    static extern int AccessibleObjectFromWindow(IntPtr hwnd,uint objectId,ref Guid iid,
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Interface)] out Accessibility.IAccessible root);
+
+    // Search the browser's tab strip without entering page documents.
+    static bool ActivateTab(Accessibility.IAccessible node,string marker,int depth,ref int budget)
+    {
+        if(depth>24 || --budget<0) return false;
+        int role=Convert.ToInt32(node.get_accRole(0));
+        if(role==(int)AccessibleRole.Document) return false;
+        if(role==(int)AccessibleRole.PageTab) {
+            if(!(node.get_accName(0)??"").EndsWith(marker,StringComparison.Ordinal)) return false;
+            if((Convert.ToInt32(node.get_accState(0)) & (int)AccessibleStates.Selected)==0) node.accDoDefaultAction(0);
+            return true;
+        }
+        int count=node.accChildCount;
+        for(int i=1;i<=count && budget>0;i++) {
+            try {
+                var child=node.get_accChild(i) as Accessibility.IAccessible;
+                if(child!=null && ActivateTab(child,marker,depth+1,ref budget)) return true;
+            } catch(Exception) { /* Tab closed during enumeration. */ }
+        }
+        return false;
+    }
+    static IntPtr FindEditor(string url)
+    {
+        string marker=" · VidBricks #"+new Uri(url).Port;
+        IntPtr found=IntPtr.Zero;
+        EnumWindows((hwnd,data)=>{
+            if(!IsWindowVisible(hwnd)) return true;
+            var name=new System.Text.StringBuilder(128);
+            GetClassName(hwnd,name,name.Capacity);
+            if(name.ToString()!="Chrome_WidgetWin_1" && name.ToString()!="MozillaWindowClass") return true;
+            try {
+                var iid=typeof(Accessibility.IAccessible).GUID;
+                Accessibility.IAccessible root;
+                int budget=2000;
+                if(AccessibleObjectFromWindow(hwnd,0xfffffffc,ref iid,out root)==0 && ActivateTab(root,marker,0,ref budget)) {
+                    found=hwnd;
+                    return false;
+                }
+            } catch(Exception) { /* Browser accessibility unavailable. */ }
+            return true;
+        },IntPtr.Zero);
+        return found;
     }
 
     void ShowStudio(string url)

@@ -455,10 +455,44 @@ private final class Library: ObservableObject {
         if NSWorkspace.shared.open(u) {status = ui("编辑器已在默认浏览器打开，可在此切换工程。", "The editor opened in your browser. Switch projects here."); failed = false}
         else {issue(ui("无法打开系统浏览器。请设置默认浏览器后重试。", "Cannot open the browser. Set a default browser and try again."))}
     }
+    private func returnToEditor(_ u:URL) {
+        guard let port=u.port, let app=NSWorkspace.shared.urlForApplication(toOpen:u),
+              let id=Bundle(url:app)?.bundleIdentifier,
+              ["com.google.Chrome","com.apple.Safari","com.microsoft.edgemac","com.brave.Browser"].contains(id),
+              !NSRunningApplication.runningApplications(withBundleIdentifier:id).isEmpty else {show(u);return}
+        let choose=id=="com.apple.Safari" ? "set current tab of w to tab i of w" : "set active tab index of w to i"
+        let script=NSAppleScript(source:"""
+        with timeout of 4 seconds
+            tell application id "\(id)"
+                repeat with w in windows
+                    repeat with i from 1 to (count of tabs of w)
+                        if (URL of tab i of w as text) starts with "http://127.0.0.1:\(port)/" then
+                            \(choose)
+                            try
+                                set miniaturized of w to false
+                            end try
+                            set index of w to 1
+                            activate
+                            return true
+                        end if
+                    end repeat
+                end repeat
+            end tell
+        end timeout
+        return false
+        """)
+        var error:NSDictionary?
+        if script?.executeAndReturnError(&error).booleanValue == true {
+            failed=false
+            status=ui("已回到当前工程。","Returned to the project.")
+        } else if (error?[NSAppleScript.errorNumber] as? Int) == -1743 {
+            issue(ui("请在系统设置的隐私与安全性 → 自动化中允许 VidBricks 切换浏览器标签页。","Allow VidBricks to switch browser tabs in Privacy & Security → Automation."))
+        } else {show(u)}
+    }
     func inspect(_ folder:URL){
         guard busy == nil else {return}
         let path = folder.standardizedFileURL.resolvingSymlinksInPath().path
-        if let worker = sessions[path], worker.process.isRunning, let u = worker.studio {show(u);return}
+        if let worker = sessions[path], worker.process.isRunning, let u = worker.studio {returnToEditor(u);return}
         failed = false; status = ui("正在检查工程…", "Checking project…"); busy = path
         let w = Worker(); current = w
         do {

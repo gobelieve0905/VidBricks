@@ -366,6 +366,10 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 :lang(en) #library.drop-target:after{content:'Drop to import'}
 
 /* Shared editor sheets */
+#replaceTrack{width:min(460px,94vw)}
+#replaceTrack .dialogBody{display:grid;gap:14px}
+#replaceTrack :is(img,video,audio){width:100%;max-height:32vh;object-fit:contain;border-radius:6px;background:#17171b}
+#replaceTrack small{color:#b4b4bf}
 .studioDialog{width:min(820px,94vw);max-height:92vh}
 .studioDialog[open]{display:flex;flex-direction:column}
 .studioDialog header,.studioDialog footer{padding:12px 20px;min-height:54px;display:flex;align-items:center;gap:10px}

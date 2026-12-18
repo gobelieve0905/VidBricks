@@ -21,7 +21,7 @@ const node=(args,cwd,env)=>run(process.execPath,args,cwd,env);
 const copy=(a,b)=>fs.copyFileSync(a,b,fs.constants.COPYFILE_EXCL);
 const build=(output,...args)=>run(cs,['/nologo','/codepage:65001','/langversion:5','/optimize+','/platform:x64','/out:'+output,
   '/win32icon:'+path.join(root,'windows','Studio.ico'),'/win32manifest:'+path.join(root,'windows','Studio.manifest'),'/reference:System.Windows.Forms.dll',
-  '/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.Net.Http.dll',
+  '/reference:Accessibility.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.Net.Http.dll',
   ...args,...['Studio','Theme','Workspace','Dialogs','Updates'].map(n=>path.join(root,'windows',n+'.cs'))]);
 
 // Reuse the original PNG in the ICO. This avoids GDI scaling the wrong

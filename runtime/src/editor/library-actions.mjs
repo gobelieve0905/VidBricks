@@ -5,7 +5,7 @@ import {isMaster} from '../editions.mjs';
 import {ui} from '../../../src/language.mjs';
 import {editResources} from '../../../src/resources.mjs';
 import {copyInstances,editableAsset,usageTargets,replaceMedia} from './library-model.mjs';
-import {button,el,dropdown} from './forms.mjs';
+import {button,el,dropdown,modal} from './forms.mjs';
 
 export function resourceActions({get,scene,pause,select,read,change,commit,error,occupied},catalog){
   const dialog=get('preview'),menu=el('div','resourceMenu');
@@ -198,5 +198,35 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
     menu.style.left=Math.max(0,Math.min(x,innerWidth-menu.offsetWidth-6))+'px';
     menu.style.top=Math.max(0,Math.min(y,innerHeight-menu.offsetHeight-6))+'px';
   }
-  return {popup,actions,preview,folder,replace,copy,guard,refreshReplace};
+  const canReplace=n=>!n.locked&&!!n.content?.asset&&editableAsset(read().bound,n,n.content.asset.kind);
+  const replaceTrack=guard(id=>{
+    const n=read().bound.graph.nodes.get(id);
+    if(!n||!canReplace(n))return;
+    pause();
+    const kind=n.content.asset.kind;
+    const files=[...catalog.assets.values()].filter(f=>f.kind===kind);
+    const {dialog,main,footer,show,warn}=modal('replaceTrack',ui('替换轨道素材','Replace track media')+' · '+n.name);
+    const choice=dropdown([['',ui('选择同类型素材…','Choose matching media…')],...files.map(f=>[f.path,f.name===f.path?f.name:f.name+' · '+f.path])]);
+    choice.setAttribute('aria-label',ui('新素材','New media'));
+    const preview=el(kind==='image'?'img':kind);
+    preview.hidden=true;
+    if(kind!=='image')preview.controls=true;
+    const apply=button(ui('替换','Replace'),()=>{
+      const file=catalog.assets.get(choice.value);
+      if(file){dialog.close();replace([id],file);}
+    },'primary');
+    choice.onchange=()=>{
+      apply.disabled=!choice.value;
+      preview.hidden=apply.disabled;
+      if(choice.value)preview.src=assetUrl(choice.value);
+      else preview.removeAttribute('src');
+    };
+    dialog.onclose=()=>{preview.pause?.();preview.removeAttribute('src');};
+    apply.disabled=true;
+    main.append(choice,preview,el('small','',ui('仅替换此轨道的全部时段，保留位置、时长和动画。','Replace this track across all segments. Keep position, timing and animation.')));
+    footer.append(button(ui('取消','Cancel'),()=>dialog.close()),apply);
+    if(!files.length)warn(ui('请先在素材库导入同类型素材','Import matching media into the library first'));
+    show();
+  });
+  return {canReplace,replaceTrack,popup,actions,preview,folder,replace,copy,guard,refreshReplace};
 }

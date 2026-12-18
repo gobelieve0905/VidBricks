@@ -41,7 +41,7 @@ const resume=JSON.parse(sessionStorage.getItem(resumeKey)??'null');
 const scene=structuredClone(selectScene(manifest,manifest.compositions.find(s=>s.id===resume?.scene)?.id??new URL(location.href).searchParams.get('composition')??job.scene.id));
 let proposalView;
 const {reserveAssistant,get,part,fit,identify,empty,shadow,surface,section,revealText,openCurves}=createUI(job,scene,language,()=>proposalView?.source??scene);
-document.title=scene.id+' · VidBricks';
+document.title=scene.id+' · VidBricks #'+location.port;
 const editionSession='vidbricks.edition.'+scene.id;
 let choice=resume?.choice??JSON.parse(sessionStorage.getItem(editionSession)??'{}');
 let {version,revision}=job;
@@ -319,6 +319,7 @@ get('viewport').addEventListener('pointerdown',e=>{
   if(e.target===get('viewport')&&!e.target.classList.contains('pan'))select([]);
 });
 layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
+  canReplace:updateLibrary.canReplace,replaceTrack:updateLibrary.replaceTrack,
   createPart:updateLibrary.createPart,timeline:get('timeline'),curves,inspector:part('inspector'),surface,identify,empty,controls,selection(ids){plane.selection(ids);updateLibrary(bound,ids);refreshAssistant?.();},
   isolate:ids=>{pause();solo=ids;void paint();},preview:paint,
   section,snapping,alignments(section){

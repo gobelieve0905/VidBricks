@@ -170,12 +170,11 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
     if(files.length)void importBatch({files});
   };
   function dropZone(node,type,handler) {
-    const area=type==='Files'?get('library'):node;
     node.addEventListener('dragover',event=>{
       if (!event.dataTransfer.types.includes(type)) return;
-      event.preventDefault();event.dataTransfer.dropEffect='copy';area.classList.add('drop-target');
+      event.preventDefault();event.dataTransfer.dropEffect='copy';node.classList.add('drop-target');
     });
-    const clear=()=>area.classList.remove('drop-target');
+    const clear=()=>node.classList.remove('drop-target');
     node.addEventListener('dragleave',e=>{if(!node.contains(e.relatedTarget))clear();});
     window.addEventListener('dragend',clear);
     node.addEventListener('drop',event=>{
@@ -207,6 +206,48 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
       change(doc);select(ids,frame);updateLibrary.record(files);hint();
     }catch(err){error(err);}
   }
+  // Timeline rows live inside the layer panel's shadow root.
+  function trackTarget(e){
+    const path=e.composedPath();
+    const row=path.find(el=>el.classList?.contains('row'));
+    if(!row||!path.some(el=>el.matches?.('.bar,.repeat,.tick,.info')))return;
+    const n=read().bound.graph.nodes.get(row.dataset.id);
+    if(n?.content?.asset)return n;
+  }
+  const timelineNode=get('timeline');
+  let highlighted;
+  function highlight(row){
+    if(highlighted===row)return;
+    highlighted?.classList.remove('replaceTarget');
+    highlighted=row;
+    row?.classList.add('replaceTarget');
+  }
+  timelineNode.addEventListener('dragover',e=>{
+    if(![resourceType,dragType,'Files'].some(type=>e.dataTransfer.types.includes(type)))return;
+    const n=trackTarget(e);
+    highlight(n&&updateLibrary.canReplace(n)&&(!e.altKey||e.dataTransfer.types.includes('Files'))?e.composedPath().find(el=>el.classList?.contains('row')):null);
+  });
+  timelineNode.addEventListener('dragleave',e=>{if(!timelineNode.contains(e.relatedTarget))highlight(null);});
+  for(const type of ['drop','dragend'])window.addEventListener(type,()=>highlight(null),true);
+  function swap(n,file){
+    if(!updateLibrary.canReplace(n)||occupied())return hint(ui('此轨道暂不可替换','Track is not editable'));
+    if(!file||file.kind!==n.content.asset.kind)return hint(ui('请拖入一个同类型素材','Drop one matching media file'));
+    hint();
+    updateLibrary.replace([n.id],file);
+  }
+  dropZone(timelineNode,'Files',async e=>{
+    if(e.dataTransfer.types.includes(resourceType)||get('viewport').classList.contains('proposal'))return;
+    const n=trackTarget(e),files=[...e.dataTransfer.files];
+    if(!n)return hint(ui('请拖到要替换的媒体片段上','Drop onto a media clip to replace it'));
+    if(files.length!==1||!updateLibrary.canReplace(n)||occupied())return swap(n);
+    const file=files[0],generation=read().generation;
+    const kind=/\.(m4v|mov|mp4|webm)$/i.test(file.name)?'video':/\.(aac|flac|m4a|mp3|ogg|opus|wav)$/i.test(file.name)?'audio':'image';
+    if(kind!==n.content.asset.kind)return swap(n);
+    const {imported}=await upload(files);
+    if(!imported.length)return;
+    if(read().generation!==generation)return hint(ui('工程已变更，素材已入库，请重新拖入','Project changed. Drag the imported file again.'));
+    swap(n,updateLibrary.file(imported[0].path));
+  });
   for(const name of ['surface','timeline']){
     const place=e=>{
       if(get('viewport').classList.contains('proposal'))return;
@@ -221,6 +262,8 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
       }
       const files=items.length?items.map(t=>t.type==='asset'&&updateLibrary.file(t.key)):[updateLibrary.file(e.dataTransfer.getData(dragType))];
       if(!files.every(Boolean))return;
+      const target=timeline&&!e.altKey&&trackTarget(e);
+      if(target)return swap(target,files.length===1?files[0]:null);
       const hit=!timeline&&!e.altKey&&e.target.closest('[data-hit]')?.dataset.hit;
       if(hit&&files.length===1&&read().bound.graph.nodes.get(hit)?.content?.asset?.kind===files[0].kind){
         updateLibrary.replace([hit],files[0]);return;

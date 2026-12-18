@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import {hotfixStore} from '../hotfix.mjs';
 import {startEditor} from '../editor.mjs';
 import {withPage} from '../../scripts/render/browser.mjs';
 
@@ -17,7 +18,7 @@ if(!game){
   manifest.compositions[0].shots=[{from:0,to:45,name:'开始'},{from:45,to:90,name:'结束'}];
   fs.writeFileSync(file,JSON.stringify(manifest));
 }
-const editor=await startEditor({directory});
+const editor=await startEditor({directory,hotfixes:hotfixStore({home:out})});
 console.log(out);
 try{
   await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1470,height:850}}},async({page})=>{
@@ -102,11 +103,40 @@ try{
         const src=at=>page.evaluate(async f=>{await window.vidbricks.seek(f);return document.querySelector('#art img').getAttribute('src');},at);
         assert.match(await src(12),/night/);assert.match(await src(62),/sunrise/);
         await shot('shot');
+        await page.evaluate(()=>{
+          const root=document.querySelector('#agent-layers').shadowRoot;
+          root.querySelector('[data-id="scene:artwork"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));
+          root.querySelector('.layerMenu button').click();
+        });
+        await page.select('#replaceTrack select','artwork/night.svg');
+        await click('#replaceTrack footer button:last-child');
+        assert.match(await src(62),/night/);
+        await click('#undo');assert.match(await src(62),/sunrise/);
         await click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
         await page.reload();await ready();
         assert.equal(await value('#folderFilter'),'背景图');
         assert.equal(JSON.parse(fs.readFileSync(file)).resources.assets['artwork/night.svg'].folder,'背景图');
         assert.match(await src(12),/night/);assert.match(await src(62),/sunrise/);
+        const dropTrack=external=>page.evaluate(external=>{
+          const row=document.querySelector('#agent-layers').shadowRoot.querySelector('[data-id="scene:artwork"]');
+          const dataTransfer=new DataTransfer();
+          const send=(target,type)=>target.dispatchEvent(new DragEvent(type,{dataTransfer,bubbles:true,cancelable:true,composed:true}));
+          if(external)dataTransfer.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"><circle cx="25" cy="25" r="20"/></svg>'],'swap.svg',{type:'image/svg+xml'}));
+          else send(document.querySelector('#assets button:nth-child(2)'),'dragstart');
+          const bar=row.querySelector('.bar');
+          send(bar,'dragover');
+          const active=row.classList.contains('replaceTarget');
+          send(bar,'drop');
+          return active&&!row.classList.contains('replaceTarget');
+        },external);
+        assert(await dropTrack(false));
+        assert.match(await src(62),/night/);
+        await click('#undo');assert.match(await src(62),/sunrise/);
+        assert(await dropTrack(true));
+        await page.waitForFunction(()=>document.querySelector('#art img')?.src.includes('swap.svg'));
+        assert.match(await src(62),/swap.svg/);
+        await click('#undo');assert.match(await src(62),/sunrise/);
+        await page.select('#folderFilter','背景图');
         await drag('#assets button:nth-child(2)','#hits [data-hit="scene:artwork"]');
         assert.match(await src(62),/night/);
         await click('#undo');assert.match(await src(62),/sunrise/);
@@ -141,4 +171,4 @@ try{
       assert.deepEqual(errors,[]);console.log('PASS');
     }catch(err){await shot('failure');throw err;}
   });
-}finally{await editor.close();}
+}finally{await editor.close();fs.rmSync(out,{recursive:true,force:true});}

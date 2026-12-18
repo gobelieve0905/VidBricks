@@ -337,6 +337,7 @@ export function library(ctx){
   update.record=catalog.hub.record;
   update.createPart=create;
   update.connect=tools=>{catalog.insert=tools.insert;};
+  update.canReplace=actions.canReplace;update.replaceTrack=actions.replaceTrack;
   update.replace=actions.replace;update.copy=actions.copy;
   new ResizeObserver(()=>highlight()).observe(get('studio'));
   return update;
