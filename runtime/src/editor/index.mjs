@@ -164,9 +164,11 @@ function seek(at,previewFrame) {
   frame=Math.min(duration-1,Math.max(0,Math.round(at)));
   if(proposalView)proposalView.frame=Math.min(proposalView.sample.graph.duration-1,
     previewFrame??Math.round(frame*proposalView.source.fps/scene.fps));
+  // Start the decoder before updating synchronous timeline controls.
+  const painting=paint();
   layers.refresh();
   refreshAssistant?.();
-  return paint();
+  return painting;
 }
 function pause() {
   playing=false;playId++;audio.stop();

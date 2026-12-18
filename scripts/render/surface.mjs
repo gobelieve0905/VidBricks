@@ -6,8 +6,13 @@ export async function seekAndCapture({f,width,height,mode,reuseScreen}){
   if(document.body.dataset.frame!==String(f))throw Error('wrong frame '+f);
   if(reuseScreen){
     const stage=document.getElementById('stage');
-    const key=stage&&!stage.querySelector('canvas,video')&&!document.getAnimations().length
-      ?stage.outerHTML:null;
+    // Stretch and hold can map adjacent output frames to the same media
+    // sample. Markup alone cannot distinguish changing video pixels.
+    const videos=[...stage.querySelectorAll('video')].filter(v=>!v.parentElement.hasAttribute('data-vb-ahead'));
+    const stable=videos.every(v=>v.paused&&!v.seeking&&v.readyState>=2&&v.currentSrc&&
+      Number.isFinite(v.currentTime)&&!v.srcObject&&!v.error);
+    const key=stable&&!stage.querySelector('canvas')&&!document.getAnimations().length
+      ?JSON.stringify([stage.outerHTML,videos.map(v=>[v.currentSrc,v.currentTime])]):null;
     const repeat=key!==null&&key===window.seekFrame.lastMarkup;
     window.seekFrame.lastMarkup=key;
     return repeat?'repeat':'screen';

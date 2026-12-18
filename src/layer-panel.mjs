@@ -50,7 +50,8 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   function isolate(){view.isolate([...solo])}
   function apply(next,selection=ids){
     if(locked())throw Error(ui('请先结束预览或当前操作', 'Finish the preview or current action first'));
-    layerGraph(scene,next);commit(next);ids=selection;refresh(true);
+    // commit validates the full draft before installing the new binding.
+    commit(next);ids=selection;refresh(true);
   }
   function patch(rows,fields){
     if(rows.some(n=>n.disabled&&(!Object.hasOwn(fields,'locked')||graph.ancestors(n).some(p=>p.locked))))throw Error(ui('请先解锁图层或其父级', 'Unlock the layer or its parent first'));
@@ -425,17 +426,26 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     const f=Number(s.frame),changed=frame!==f;frame=f;
     if(force||values!==s.draft){
       values=s.draft;
-      graph=layerGraph(scene,values);
+      graph=s.bound.graph;
       ids=ids.filter(id=>graph.nodes.has(id)&&!graph.nodes.get(id).removed);
       if(graph.nodes.get(scope)?.removed||!graph.nodes.has(scope))scope=undefined;
       draw();
     }else{
       const focus=info.getRootNode().activeElement;
       const editing=info.contains(focus)&&focus.matches('input,textarea,select,[contenteditable=true]');
-      if(!dragging&&changed&&ids.length&&!editing)inspect();
+      if(!dragging&&changed&&ids.length&&!editing){
+        // Without keys the sampled transform is constant. Only the toggle
+        // availability depends on the playhead crossing a cut.
+        const n=primary();
+        if(n?.component!=='Video'||n.keys?.length||info.dataset.selected!==n.id)inspect();
+        else{
+          const toggle=info.querySelector('[data-key-action="toggle"]');
+          if(toggle)toggle.disabled=frame<n.cutIn||frame>=n.cutOut;
+        }
+      }
       if(!dragging)paintStatus();
+      view.curves.update(primary(),frame);view.controls.tick(frame);
     }
-    view.curves.update(primary(),frame);view.controls.tick(frame);
     host.style.setProperty('--play',pct(frame));
     host.style.setProperty('--play-opacity',frame>=span()[0]&&frame<span()[1]?'1':'0');
   }

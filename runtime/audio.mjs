@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -33,6 +34,36 @@ async function decode(data,signal,type) {
     if (!stdout.length || stdout.length%8) throw Error('无有效音频采样');
     return new Float32Array(stdout.buffer,stdout.byteOffset,stdout.length/4);
   } finally { await fs.rm(dir,{recursive:true,force:true}); }
+}
+
+// One bounded cache per editor. Only source samples are shared: every mix
+// still evaluates the current timing, solo, volume and mute state in order.
+export function sessionDecoder(read=decode,budget=64*1024*1024){
+  const entries=new Map();
+  let bytes=0;
+  return async (data,signal,type)=>{
+    signal?.throwIfAborted();
+    const key=[process.env.VIDBRICKS_AUDIO,type,createHash('sha256').update(data).digest('hex')].join(':');
+    if(entries.has(key)){
+      const pcm=entries.get(key);
+      entries.delete(key);
+      entries.set(key,pcm);
+      return pcm;
+    }
+    const pcm=await read(data,signal,type);
+    signal?.throwIfAborted();
+    // Concurrent previews can finish decoding the same asset independently.
+    if(!entries.has(key)&&(pcm?.byteLength??0)<=budget){
+      while(entries.size>=128||bytes+(pcm?.byteLength??0)>budget){
+        const oldest=entries.keys().next().value;
+        bytes-=entries.get(oldest)?.byteLength??0;
+        entries.delete(oldest);
+      }
+      entries.set(key,pcm);
+      bytes+=pcm?.byteLength??0;
+    }
+    return pcm;
+  };
 }
 
 // Advance continuously within the same phase as sourceTime(). A held video

@@ -107,3 +107,24 @@ test('就绪超时保留素材上下文，取消后清理监听器',async t=>{
   for(const name of ['seeked','error','loadeddata','canplay','timeupdate'])
     assert.equal(getEventListeners(clip,name).length,0);
 });
+
+test('预读不阻塞当前视频帧，切换后仍须等待指定时间就绪',async()=>{
+  const clip=new Clip();
+  let offset=1;
+  clip.getAttribute=()=> 'video.mp4';
+  clip.parentElement={hasAttribute:()=>offset>0,dataset:{vbAhead:'1'}};
+  const element={querySelectorAll:selector=>selector==='video,audio'?[clip]:[]};
+  const first=new AbortController(),second=new AbortController();
+  inspect(element,10,30,first.signal,()=>assert.fail('预读不可阻塞当前帧'));
+  assert.equal(clip.currentTime,11.25/30);
+  first.abort();
+  offset=0;
+  const {wait,finish}=barriers(second.signal,1000);
+  inspect(element,11,30,second.signal,(name,task)=>wait('video',name,task));
+  assert.equal(getEventListeners(clip,'seeked').length,1);
+  clip.readyState=3;
+  clip.seeking=false;
+  clip.emit('seeked');
+  await finish();
+  assert.equal(getEventListeners(clip,'seeked').length,0);
+});

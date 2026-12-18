@@ -25,7 +25,7 @@ function staticImage([type,data]){
   return /^\s*<svg\s/.test(svg)&&!/<(?!(?:\/)?(?:svg|g|path|rect|circle|ellipse|line|polyline|polygon)(?:\s|\/?>))|style|url\(|&|\x00/i.test(svg);
 }
 
-export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,channels=2}) {
+export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,decoder,channels=2}) {
   audit('scripts/render');
   const {job,assets}=snapshot;
   if (job.mode!=='export' || job.only) throw Error('需要已保存的导出快照');
@@ -35,7 +35,7 @@ export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,c
   const reuseScreen=!canvas&&!job.manifest.art&&[...assets.values()].every(asset=>
     !asset[0].startsWith('image/')||staticImage(asset));
   return renderStream({...snapshot,reuseScreen,raw,signal,onProgress,channels,count:job.scene.duration,mode:canvas?'opaque-canvas':'screen',
-    makeAudio:()=>makeAudio?makeAudio(job,assets):mixAudio(snapshot,{signal})});
+    makeAudio:()=>makeAudio?makeAudio(job,assets):mixAudio(snapshot,{signal,decoder})});
 }
 
 // A crash can leave a staging directory, never a partially published target.
@@ -64,7 +64,7 @@ export function recoverJobs(parent) {
   }
 }
 
-export async function deliver(snapshot,destination,{frame,signal,onProgress}={}) {
+export async function deliver(snapshot,destination,{frame,signal,onProgress,decoder}={}) {
   const {job}=snapshot;
   if (job.mode!=='export' || job.only) throw Error('只能导出已保存版本');
   const png=frame!==undefined;
@@ -86,7 +86,7 @@ export async function deliver(snapshot,destination,{frame,signal,onProgress}={})
       fs.mkdirSync(raw);
       onProgress?.('frames',0,1);
       fs.writeFileSync(file,await still(snapshot,frame));
-    } else record=await renderSnapshot(snapshot,{raw,signal,onProgress});
+    } else record=await renderSnapshot(snapshot,{raw,signal,onProgress,decoder});
     signal?.throwIfAborted();
     // Atomic creation on the same volume. Even a competing writer wins safely.
     fs.linkSync(file,destination);

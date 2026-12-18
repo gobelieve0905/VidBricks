@@ -21,6 +21,9 @@ const save=(key,data)=>{
 };
 try {
   await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1440,height:940}}},async({page})=>{
+    if(process.env.VB_TEST_PLATFORM)await page.evaluateOnNewDocument(platform=>{
+      Object.defineProperty(navigator,'platform',{value:platform});
+    },process.env.VB_TEST_PLATFORM);
     const errors=[];
     page.on('pageerror',err=>errors.push(err.message));
     await page.evaluateOnNewDocument(()=>{
@@ -56,6 +59,20 @@ try {
       await shot('music');
       await layer('sea');
       await shot('video');
+      const seekTimes=await page.evaluate(async()=>{
+        const studio=window.vidbricks;
+        const field=()=>document.querySelector('#panel').shadowRoot.querySelector('[data-field=volume]');
+        const control=field(),samples=[];
+        for(const f of [121,122,123,124,125,126,51,52,120]){
+          await studio.seek(f);
+          const visible=[...document.querySelectorAll('#art video')].filter(v=>v.getClientRects().length);
+          if(visible.length!==1||visible[0].seeking||control!==field())throw Error('视频或属性栏状态异常');
+          samples.push([f,visible[0].currentTime]);
+        }
+        return samples;
+      });
+      for(const [f,time] of seekTimes)assert(Math.abs(time-(Math.floor(f*.75)+.25)/30)<.001);
+      save('seekTimes',seekTimes);
       await page.evaluate(()=>{
         const input=document.querySelector('#panel').shadowRoot.querySelector('[data-field=volume]');
         input.value='0';
@@ -75,19 +92,24 @@ try {
       await shot('export');
       await page.click('#render');
       await page.waitForFunction(()=>document.querySelector('#delivery progress').value>1);
+      await page.click('#export');
       await shot('progress');
       await page.click('#cancelExport');
       await page.waitForFunction(()=>document.querySelector('#delivery output').textContent.includes('已取消'));
       assert.deepEqual(fresh(),[]);
       save('cancel',true);
+      await page.click('#render'); // Reopen settings after cancellation.
       await page.select('#format','png');
       await page.click('#render');
       await page.waitForFunction(()=>document.querySelector('#delivery output').textContent.includes('已保存至'));
       assert(fresh()[0].endsWith('-f120.png'));
       save('still',fresh()[0]);
+      await page.click('#export');
+      await page.click('#render');
       await page.select('#format','mp4');
       await page.click('#render');
       await page.waitForFunction(()=>document.querySelector('#delivery output').textContent.includes('已保存至'),{timeout:90000});
+      await page.click('#export');
       await shot('done');
       const mp4=fresh().find(n=>n.endsWith('.mp4'));
       assert.equal(fresh().length,2);

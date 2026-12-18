@@ -14,7 +14,7 @@ import {buildEditor,hasEditor,hotfixStore} from './hotfix.mjs';
 import {nodeModules} from './node-hotfix.mjs';
 import {projectArt} from './project-art.mjs';
 import {prepare,editionSnapshot} from './host.mjs';
-import {mixAudio} from './audio.mjs';
+import {mixAudio,sessionDecoder} from './audio.mjs';
 import {deliver} from './delivery.mjs';
 import {wave} from '../scripts/render/pcm.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
@@ -95,6 +95,7 @@ async function compile(directory) {
 }
 
 export async function startEditor({directory=root,port=0,executable,language,endpoint,hotfixes=hotfixStore()}={}) {
+  const decoder=sessionDecoder();
   let current=await compile(directory),pending,active,batch,operations=0;
   // Optional local provenance follows the exact saved document across ports.
   const marksFile=()=>path.join(localFolder(directory,'conversation'),'manual.json');
@@ -357,7 +358,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
           }
           if (!Array.isArray(solo)||!solo.every(item=>typeof item==='string')) throw Error('独显参数无效');
           const registry=approvedRegistry(directory,state,currentManifest);
-          const pcm=await mixAudio({...snapshot,assets,job,registry},{signal,solo});
+          const pcm=await mixAudio({...snapshot,assets,job,registry},{signal,solo,decoder});
           return respond(req,res,['audio/wav',wave(pcm,2)]);
         }
         snapshot=editionSnapshot(directory,snapshot,body.choice);
@@ -370,7 +371,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
         const send=event=>{if(!res.destroyed)res.write(JSON.stringify(event)+'\n');};
         try {
           send({stage:'prepare',token:active.token});
-          await deliver({...snapshot,job:{...snapshot.job,mode:'export'}},destination,{frame,signal,
+          await deliver({...snapshot,job:{...snapshot.job,mode:'export'}},destination,{frame,signal,decoder,
             onProgress:(stage,n,total)=>send({stage,n,total})});
           send({stage:'done',destination});
         } catch (err) {

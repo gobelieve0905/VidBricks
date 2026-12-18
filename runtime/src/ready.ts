@@ -32,7 +32,7 @@ async function mediaReady(media:HTMLMediaElement,seconds:number,signal:AbortSign
   if (loop===false && seconds>=media.duration) return;
   if (loop) seconds%=media.duration;
   if (!Number.isFinite(seconds) || seconds<0 || seconds>=media.duration) throw Error('媒体时间越界 '+seconds);
-  if (media.seeking || Math.abs(media.currentTime-seconds)>1e-6) {
+  if (Math.abs(media.currentTime-seconds)>1e-6) {
     media.currentTime = seconds;
   }
   if (media.seeking || media.readyState<2) await waitForMedia(media,signal);
@@ -124,6 +124,12 @@ export function inspect(element:HTMLElement,time:number,fps:number,signal:AbortS
     wait:(name:string,task:Promise<unknown>)=>void) {
   for (const img of element.querySelectorAll('img')) wait(img.getAttribute('src')??'图片',img.decode());
   for (const clip of element.querySelectorAll<HTMLMediaElement>('video,audio')) {
+    // Speculative seeks never unblock the visible element. On promotion
+    // the normal barrier checks the requested timestamp and decoder state.
+    if(clip.parentElement?.hasAttribute('data-vb-ahead')){
+      void mediaReady(clip,(time+Number(clip.parentElement.dataset.vbAhead)+0.25)/fps,signal).catch(()=>{});
+      continue;
+    }
     // Sample just inside the frame to avoid rounding to the preceding timestamp.
     wait(clip.getAttribute('src')??'媒体',mediaReady(clip,(time+0.25)/fps,signal));
   }

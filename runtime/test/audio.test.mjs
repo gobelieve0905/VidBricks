@@ -132,3 +132,54 @@ test('精简混音与完整帧的父组、独奏、锚点和分段音量一致',
     assert.deepEqual(media(audio),media(full));
   }
 });
+
+test('编辑会话按内容和格式复用源采样，保留音量、替换和淘汰行为',async()=>{
+  const {sessionDecoder}=await import('../audio.mjs');
+  let calls=0;
+  const decode=sessionDecoder(async data=>{
+    calls++;
+    return Float32Array.of(data[0],data[0]);
+  },16);
+  const a=Buffer.from([1]);
+  const read=(source,type='video/mp4')=>decode(source,undefined,type);
+  const first=await read(a);
+  assert.equal(await read(Buffer.from(a)),first);
+  await read(a,'audio/wav');
+  assert.equal(calls,2);
+  a[0]=2;
+  assert.equal((await read(a))[0],2);
+  await read(Buffer.from([1]));
+  assert.equal(calls,4);
+  const controller=new AbortController();
+  controller.abort();
+  await assert.rejects(decode(a,controller.signal,'video/mp4'),{name:'AbortError'});
+  let decodes=0;
+  const decoder=sessionDecoder(async()=>{decodes++;return ramp(12)});
+  const project=volume=>{
+    const state=snapshot({...scene,objects:[{...clip,props:{...clip.props,volume}}]});
+    state.assets.set('/assets/a.webm',['video/webm',Buffer.from([4])]);
+    return state;
+  };
+  const original=await mixAudio(project(100),{decoder});
+  const changed=await mixAudio(project(50),{decoder});
+  assert.equal(decodes,1);
+  assert.ok(original[0]!==0);
+  assert.deepEqual(changed,original.map(value=>value/2));
+});
+
+test('失败和取消的媒体解码不进入缓存',async()=>{
+  const {sessionDecoder}=await import('../audio.mjs');
+  const controller=new AbortController();
+  let calls=0;
+  const decoder=sessionDecoder(async()=>{
+    if(++calls===1)throw Error('bad media');
+    if(calls===2)controller.abort();
+    return null;
+  });
+  const data=Buffer.from('silent');
+  await assert.rejects(decoder(data),/bad media/);
+  await assert.rejects(decoder(data,controller.signal),{name:'AbortError'});
+  assert.equal(await decoder(data),null);
+  assert.equal(await decoder(data),null);
+  assert.equal(calls,3);
+});

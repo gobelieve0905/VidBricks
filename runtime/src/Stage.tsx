@@ -23,6 +23,10 @@ export function createStage(container:HTMLElement,config:Config) {
   const families = new Map<string,string>();
   let current:AbortController|undefined;
 
+  // At most one video layer gets speculative decoders. Keep the current
+  // element across edits and random jumps; rotate only on a source advance.
+  type BufferState={id:string,asset?:string,frame:number,time:number,slot:number,next?:HTMLVideoElement};
+  let previous:BufferState|undefined;
   return async (frame:number,evaluate:()=>Frame)=>{
     const {width,height,fps,mode,background,timeoutMs} = config;
     current?.abort(Error('定位已被替代'));
@@ -37,6 +41,9 @@ export function createStage(container:HTMLElement,config:Config) {
     try {
       const {visuals,cues} = evaluate();
       const groups=planes(visuals);
+      const video=groups.find(([l])=>l.input.mediaFrame!==undefined)?.[0];
+      const last=previous;
+      previous=undefined;
       const layers = groups.map(([{row,render:Part,input,canvas}])=>{
         if(canvas)return <canvas key={'canvas/'+row.id} data-layer={row.id} data-frame-surface=""
           width={width} height={height} style={{position:'absolute',inset:0,display:'block'}}/>;
@@ -50,12 +57,32 @@ export function createStage(container:HTMLElement,config:Config) {
         // Keep the stable opacity surface only for pure fades at native size.
         const fadeOnly=row.animation && row.tr.scale===1 && row.animation.enter?.type!=='scaleIn' && row.animation.exit?.type!=='scaleOut';
         const rich=row.typography&&input.text!==undefined?textParts(row.typography,input.text,input.color,props.fontFamily):null;
+        let buffered;
+        if(video?.row===row&&mode!=='check'&&input.mediaFrame!==undefined){
+          const time=input.mediaFrame;
+          const same=last?.id===row.id&&last.asset===input.asset;
+          const step=same?time-last.time:0;
+          const forward=same&&frame===last.frame+1&&(step===0||step===1);
+          const count=mode==='export'?3:2;
+          let slot=same?last.slot:0;
+          const next=last?.next;
+          // Never replace a visible live frame with a decoder still loading.
+          const ready=next&&!next.seeking&&next.readyState>=2&&Math.abs(next.currentTime-(time+0.25)/fps)<1e-6;
+          if(forward&&step===1&&next&&!next.error&&(!live||ready))slot=(slot+1)%count;
+          const state:BufferState={id:row.id,asset:input.asset,frame,time,slot};
+          previous=state;
+          buffered=Array.from({length:forward?count:1},(_,offset)=>
+            <div key={(slot+offset)%count} style={{display:offset?'none':'contents'}} data-vb-ahead={offset||undefined}
+              ref={offset===1?node=>{state.next=node?.querySelector('video')??undefined;}:undefined}>
+              <Part {...props}/>
+            </div>);
+        }
         return <div key={row.id} data-layer={row.id} style={{position:'absolute',width:w,height:h,
           left:x-w/2,top:y-h/2,transform:'scale('+row.tr.scale+')',opacity:row.alpha,
           overflow:input.crop?'hidden':undefined,willChange:fadeOnly?'opacity':undefined}}>
           {rich?<div data-demo-title data-rich data-review={rich.review||undefined} style={textBoxCSS(rich.base,!!row.fitSize) as CSSProperties}>
             {rich.parts.map((part,i)=><span key={i} style={textSpanCSS(part.style,!!row.fitSize) as CSSProperties}>{part.text}</span>)}
-          </div>:<Part {...props}/>}
+          </div>:buffered??<Part {...props}/>}
         </div>;
       });
       renderError=undefined;

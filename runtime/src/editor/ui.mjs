@@ -377,7 +377,7 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
 }
 const names={text:'Text',color:'Color',asset:'Asset',tint:'Fill',trimBefore:'Source offset (frames)',loop:'Loop',volume:'Original audio (%)'};
 export function editFields({registry,job,scene,read,bound,section:group},row,info,apply,safe) {
-  const {draft,frame}=read();
+  const {draft}=read();
   const {controls}=bound.describe(row.id);
   const event=scene.timing?.events?.find(item=>item.id===row.eventId);
   if (!controls.length && !event) return;
@@ -385,7 +385,7 @@ export function editFields({registry,job,scene,read,bound,section:group},row,inf
   section.className='fields';
   group(info,ui('内容','Content')).append(section);
   function change(op,value,id=row.id) {
-    safe(()=>apply(editProject(registry,job.manifest,draft,scene.id,frame,[{op,id,value}]).values));
+    safe(()=>apply(editProject(registry,job.manifest,draft,scene.id,read().frame,[{op,id,value}]).values));
   }
   for (const field of controls) {
     const {key,control,slot,options,range,value}=field;
