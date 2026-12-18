@@ -36,13 +36,14 @@ const {key,language}=initializeLanguage(job.language??'zh','editor');
 const resumeKey='vidbricks.session';
 const resume=JSON.parse(sessionStorage.getItem(resumeKey)??'null');
 const scene=structuredClone(selectScene(manifest,manifest.compositions.find(s=>s.id===resume?.scene)?.id??new URL(location.href).searchParams.get('composition')??job.scene.id));
-const {reserveAssistant,get,part,fit,identify,empty,shadow,surface,section,revealText,openCurves}=createUI(job,scene,language);
+let proposalView;
+const {reserveAssistant,get,part,fit,identify,empty,shadow,surface,section,revealText,openCurves}=createUI(job,scene,language,()=>proposalView?.source??scene);
 document.title=scene.id+' · VidBricks';
 const editionSession='vidbricks.edition.'+scene.id;
 let choice=resume?.choice??JSON.parse(sessionStorage.getItem(editionSession)??'{}');
 let {version,revision}=job;
 let past=[],future=[],dirty=false,busy=false,conflict=false,reloading=false;
-let refreshAssistant,proposalView;
+let refreshAssistant;
 const ownership=new WeakMap();
 ownership.set(master,job.manual??{});
 const manualKey=()=>JSON.stringify([scene.id,editionKey(choice)]);
@@ -65,7 +66,7 @@ const stageConfig={...scene,mode:'preview',live:()=>playing,background:manifest.
 const stage=createStage(get('art'),stageConfig);
 const snapSwitch=get('viewMenu').querySelector('[data-guide="3"]');
 const snapping=()=>snapSwitch.checked;
-const controls=timelineUI(scene,get('timecode'),{snapping,toggleSnap:()=>snapSwitch.click(),
+const controls=timelineUI(scene,get('timecode'),{preview:()=>proposalView,snapping,toggleSnap:()=>snapSwitch.click(),
   keyControl:name=>part('inspector').querySelector('[data-key-action="'+name+'"]')});
 snapSwitch.addEventListener('change',controls.updateSnap);
 shadow.addEventListener('change',e=>{
@@ -122,6 +123,7 @@ function previewProposal(next){
     proposalView={...view,sample,source,frame:Math.min(sample.graph.duration-1,Math.round(frame*source.fps/scene.fps))};
   }else proposalView=null;
   get('viewport').classList.toggle('proposal',!!proposalView);
+  fit();controls.tick(frame);
   void paint();
 }
 async function paint(values=draft) {
@@ -131,9 +133,6 @@ async function paint(values=draft) {
     const sample=active?.sample??(values===draft?bound:bind(values));
     const {width,height,fps}=active?.source??scene;
     const at=active?.frame??frame;
-    const scale=Math.min(scene.width/width,scene.height/height);
-    get('art').style.transformOrigin='0 0';
-    get('art').style.transform=active?`translate(${(scene.width-width*scale)/2}px,${(scene.height-height*scale)/2}px) scale(${scale})`:'';
     Object.assign(stageConfig,{width,height,fps,background:(active?.manifest??manifest).background??options.background});
     const result=sample.frame(at,options,active?[]:solo);
     await stage(at,()=>result);
@@ -332,12 +331,21 @@ get('redo').onclick=redo;
 get('save').onclick=save;
 get('discard').onclick=discard;
 get('play').onclick=()=>playing?pause():play();
-get('start').onclick=()=>{pause();seek(0);};
-get('previous').onclick=()=>{pause();seek(frame-1);};
-get('next').onclick=()=>{pause();seek(frame+1);};
-get('end').onclick=()=>{pause();seek(duration-1);};
+// Transport operates in the preview's clock. Layer edits still use the draft clock.
+const transportFrame=()=>proposalView?.frame??frame;
+function transportSeek(at){
+  pause();
+  if(!Number.isFinite(at))return controls.tick(frame);
+  if(!proposalView)return seek(at);
+  const f=Math.max(0,Math.min(proposalView.sample.graph.duration-1,Math.round(at)));
+  return seek(f*scene.fps/proposalView.source.fps,f);
+}
+get('start').onclick=()=>transportSeek(0);
+get('previous').onclick=()=>transportSeek(transportFrame()-1);
+get('next').onclick=()=>transportSeek(transportFrame()+1);
+get('end').onclick=()=>transportSeek((proposalView?.sample.graph.duration??duration)-1);
 controls.frame.onfocus=()=>{pause();controls.frame.select();};
-controls.frame.onchange=e=>{pause();seek(e.target.valueAsNumber);controls.tick(frame);};
+controls.frame.onchange=e=>transportSeek(e.target.valueAsNumber);
 controls.frame.onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
 window.addEventListener('keydown',e=>{
   if (e.isComposing || e.defaultPrevented || document.querySelector('dialog[open],:popover-open') ||
@@ -383,7 +391,7 @@ window.addEventListener('keydown',e=>{
   if (e.code==='Space') { e.preventDefault();playing?pause():play(); }
   else if (e.key==='ArrowLeft'||e.key==='ArrowRight') {
     if (target.closest?.('#head,.divider,[role=separator]')) return;
-    e.preventDefault();pause();seek(frame+(e.key==='ArrowLeft'?-1:1));
+    e.preventDefault();transportSeek(transportFrame()+(e.key==='ArrowLeft'?-1:1));
   }
 },true);
 

@@ -186,7 +186,7 @@ export function mountAssistant(ctx) {
     }
     function writePrompt(value){
       promptText=value;
-      if(prompt.value!==value)prompt.value=value;
+      if(prompt.value!==value){prompt.value=value;prompt.dispatchEvent(new Event('input'));}
       describe();
     }
     prompt.oninput=()=>{promptText=prompt.value;};
@@ -319,7 +319,7 @@ export function mountAssistant(ctx) {
       }
     }),'primary');
     run.id='aiRequest';
-    const creation=creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear:()=>{clear();render();}});
+    const creation=creationTools({ctx,tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear:()=>{clear();render();}});
     const actionLabel=()=>mode.value==='restore'?ui('预览快照','Preview snapshot'):
       mode.value==='generate'?ui('生成分镜','Plan shots'):fresh()&&latest()?.turn?ui('继续修改','Revise'):ui('生成提议','Preview change');
     function ready(base,result,params){
@@ -438,7 +438,7 @@ export function mountAssistant(ctx) {
     options.append(el('summary','',ui('视频设置与素材','Video settings and media')),creation.setup);
     const strip=el('div','chatSelectors');
     strip.append(modelField,chat.level);
-    composer.append(refs.menu,briefField,strip);
+    composer.append(refs.menu,briefField,creation.spec,strip);
     main.before(chat.box);
     left.prepend(settings,controls,snapshotField,thread,refs.bar,ideas.box,options);
     left.append(chat.history,chat.current);
@@ -454,7 +454,7 @@ export function mountAssistant(ctx) {
       controls.hidden=creation.enabled()||restore;refs.bar.hidden=controls.hidden;refs.hide();
       chat.box.hidden=chat.level.hidden=restore;chat.history.classList.toggle('snapshotMode',restore);chat.info.hidden=restore||!chat.info.textContent;
       keepRow.hidden=!rebuild;modelField.hidden=briefField.hidden=restore;snapshotField.hidden=!restore;
-      composer.hidden=restore;options.hidden=!creation.enabled();
+      creation.spec.hidden=!creation.enabled();composer.hidden=restore;options.hidden=!creation.enabled();
       creation.setup.hidden=!creation.enabled();creation.proceed.hidden=true;
       if(creation.enabled())prompt.placeholder=ui('描述画面、风格、时长和节奏','Describe the product, audience and timing.');
       targets();render();

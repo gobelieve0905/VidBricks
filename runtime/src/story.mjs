@@ -165,17 +165,21 @@ function objectMusic(shot){
 export function createDocument(doc,id,run) {
   const {settings,shots,parts,prefix,files}=run;
   const {width,height,fps,seconds}=settings;
-  const source=selectScene(doc.manifest,id);
   const scene={id,layerVersion:1,animationVersion:1,layerEntry:'src/Stage.tsx',width,height,fps,
     timing:{duration:fps*seconds,events:[]},shots:shots.map(({name,from,to})=>({name,from,to})),objects:[]};
   const bed=files.find(f=>f.kind==='audio');
   const splitBed=bed&&shots.some(objectMusic);
   if(bed&&!splitBed)scene.objects.push({...layerFor(scene,{kind:'audio',file:bed,id:prefix+':music'}),props:{loop:true,trimBefore:0}});
   for (const [index,part] of parts.entries())scene.objects.push(...buildShot(scene,shots[index],index,prefix,files,part.sound,splitBed?bed:undefined));
+  return replaceScene(doc,id,scene);
+}
+
+export function replaceScene(doc,id,scene){
+  const source=selectScene(doc.manifest,id);
   const manifest={...doc.manifest,contentVersion:1,compositions:doc.manifest.compositions.map(c=>c===source?scene:c)};
   if(manifest.componentVersions) {
     manifest.componentVersions={...manifest.componentVersions};
-    for(const row of scene.objects)manifest.componentVersions[row.component]=1;
+    for(const row of scene.objects)manifest.componentVersions[row.component]??=1;
   }
   const values=structuredClone(doc.values);
   if(values.layers)delete values.layers[id];

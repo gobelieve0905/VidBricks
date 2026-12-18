@@ -40,7 +40,10 @@ for await(const line of createInterface({input:process.stdin})){
  send({type:'message_update',assistantMessageEvent:{type:'text_delta',delta:'{"shots":['}});
  if(body.brief==='制作一条夏日主题竖屏广告'||body.brief.endsWith('浅蓝色'))continue;
  const shots=Array.from({length:body.settings.count},(_,i)=>({title:'测试镜头'+(i+1),seconds:5,background:'#111111',ink:'#ffffff',accent:'#228833',sound:'none'}));
- const text=body.brief==='失败'?'{"shots":[':'方案如下：'+JSON.stringify({shots})+'。';
+ const studio=process.argv.some(a=>a.endsWith('studio-generation-tools.mjs'));
+ if(studio)fs.writeFileSync('scene.json',JSON.stringify({name:'夏日广告',objects:[{id:'heading',kind:'text',text:'夏日',motion:{y:'100*t'}}]}));
+ if(studio)send({type:'tool_execution_end',toolName:'video_write',isError:false});
+ const text=studio?'已完成':body.brief==='失败'?'{"shots":[':'方案如下：'+JSON.stringify({shots})+'。';
  send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text}]}});
  send({type:'agent_settled'});
 }
@@ -154,6 +157,13 @@ try{
       await page.click('#aiSend');
       await page.waitForSelector('#aiAccept',{visible:true,timeout:40000});
       assert.equal(await page.$('.shotCard'),null);
+      assert.equal(await page.$eval('#surface',n=>n.style.width),'1080px');
+      assert.equal(await page.$eval('#surface',n=>n.style.height),'1920px');
+      await page.click('#end');
+      assert.equal(await value('#currentFrame'),await page.$eval('#currentFrame',n=>n.max));
+      await page.click('#aiBefore');
+      assert.equal(await page.$eval('#surface',n=>n.style.width),'640px');
+      await page.click('#aiAfter');
       assert.deepEqual(errors,[]);
       console.log('PASS local RPC, streamed progress, effort, immediate updates, rename, delete, 12 shots, failure, isolated sessions and reopen');
     }catch(error){

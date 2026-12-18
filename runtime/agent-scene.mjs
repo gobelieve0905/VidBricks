@@ -1,0 +1,147 @@
+import {parseExpression} from '@babel/parser';
+import {validateLayers} from '../src/layers.mjs';
+import {layerFor} from './src/insert.mjs';
+
+// Interpret a small arithmetic grammar. No property access, JS execution or project imports.
+const math=new Map(['sin','cos','abs','min','max','sqrt','pow','floor','ceil','round'].map(k=>[k,Math[k]]));
+const operators={'+':(a,b)=>a+b,'-':(a,b)=>a-b,'*':(a,b)=>a*b,'/':(a,b)=>a/b,'%':(a,b)=>a%b};
+function formula(source){
+  if(Number.isFinite(source))return ()=>source;
+  if(typeof source!=='string'||source.length>240)throw Error('运动表达式必须为数字或短算式');
+  function compile(n){
+    if(n.type==='NumericLiteral')return ()=>n.value;
+    if(n.type==='Identifier'&&['t','i','pi','w','h'].includes(n.name))return env=>env[n.name];
+    if(n.type==='UnaryExpression'&&['+','-'].includes(n.operator)){
+      const operand=compile(n.argument);
+      return env=>n.operator==='-'?-operand(env):operand(env);
+    }
+    if(n.type==='BinaryExpression'&&Object.hasOwn(operators,n.operator)){
+      const left=compile(n.left),right=compile(n.right);
+      return env=>operators[n.operator](left(env),right(env));
+    }
+    if(n.type==='CallExpression'&&n.callee.type==='Identifier'&&math.has(n.callee.name)){
+      const args=n.arguments.map(compile);
+      return env=>math.get(n.callee.name)(...args.map(f=>f(env)));
+    }
+    throw Error('运动表达式仅支持四则运算、取余、数学函数及 t i pi w h');
+  }
+  const fn=compile(parseExpression(source));
+  return env=>{
+    const value=fn(env);
+    if(!Number.isFinite(value))throw Error('运动表达式结果无效 '+source);
+    return Math.round(value*1000)/1000;
+  };
+}
+const defaults={x:0,y:0,scale:100,opacity:100,ease:'smooth'};
+function expand(row,scene,files,i){
+  const {width:w,height:h,timing:{duration}}=scene,env={w,h,i,pi:Math.PI,t:0};
+  const num=n=>formula(n)(env);
+  const token=s=>s?.replaceAll('{i}',String(i));
+  const {kind,motion,keys}=row,id=token(row.id),name=token(row.name)??id;
+  if(!id||!name)throw Error('每层需独立 id 和名称');
+  const from=num(row.from??0),to=num(row.to??duration);
+  if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to>duration||from>=to)
+    throw Error(id+' 图层起止帧越界，结束帧应 ≤ '+duration);
+  const pivot=(row.pivot??[w/2,h/2]).map(num);
+  const component=kind==='group'?'Group':row.component;
+  const file=files.get(token(row.path));
+  const layer=component?{id,name,component,pivot,from,to,...(component==='Group'?{group:true}:{}),
+    ...(row.audio||['Music','AgentSfx'].includes(component)?{audio:true}:{scalable:true})}:
+    layerFor(scene,{id,name,kind,pivot,frame:from,to,file,text:token(row.text)});
+  if(row.size)layer.size=row.size.map(num);
+  for(const k of ['parentId','family','link','anchor','sync','role'])if(row[k]!=null)layer[k]=token(row[k]);
+  for(const k of ['props','content','animation','related','typography','timeMode','ranges','font','batch'])
+    if(row[k]!=null){
+      const value=structuredClone(row[k]);
+      layer[k]=layer[k]&&['props','content'].includes(k)?{...layer[k],...value}:value;
+    }
+  if(kind==='text'){
+    const text=layer.content.text;
+    if(row.color)layer.content.color=row.color;
+    const [width,height]=layer.size;
+    const fontSize=row.fontSize??Math.max(4,Math.floor(Math.min(height*.76,width/Math.max(1,[...text].length),1024)));
+    layer.typography??={basis:text,style:{fontSize},runs:[]};
+  }
+  if(layer.content?.asset){
+    const {options,kind,default:source}=layer.content.asset;
+    if(!files.has(source)||!options?.length||options.some(opt=>files.get(opt.path)?.kind!==kind))
+      throw Error(id+' 使用了未选中的素材 '+source);
+  }
+  if(keys)layer.keys=keys.map(key=>({...defaults,...key}));
+  if(motion){
+    if(keys)throw Error(id+' 请只用 keys 或 motion 中的一种');
+    const steps=Math.min(motion.steps??32,to-from-1);
+    if(!Number.isInteger(steps)||steps<1||steps>360)throw Error(id+' 运动采样需 1–360 步，至少 2 帧');
+    const fields=['x','y','scale','opacity'].map(k=>[k,formula(motion[k]??defaults[k])]);
+    layer.keys=Array.from({length:steps+1},(_,j)=>{
+      const t=j/steps;
+      return {f:from+Math.round((to-from-1)*t),ease:'linear',...Object.fromEntries(fields.map(([k,fn])=>[k,fn({...env,t})]))};
+    });
+  }
+  if(layer.keys?.some(k=>k.f<from||k.f>=to))throw Error(id+' 关键帧应在图层时间范围内，结束帧不含在内');
+  if(layer.keys||layer.typography)validateLayers({[scene.id]:{components:{},edits:{[id]:{
+    ...(layer.keys?{keys:layer.keys}:{}),...(layer.typography?{typography:layer.typography}:{})}}}});
+  return layer;
+}
+
+// A reusable part expands into an ordinary group and individually editable children.
+// Each instance has independent ids and relative offsets from the group centre.
+function instanceChildren(row,group,parts){
+  if(!row.part)return [];
+  const children=parts?.[row.part];
+  if(!Array.isArray(children)||!children.length||children.length>100)throw Error('请定义组件 '+row.part);
+  return children.map(child=>{
+    if(!child.id||child.part||child.repeat||child.parentId)throw Error('组件内使用独立的非嵌套图层 '+row.part);
+    const [x,y]=child.offset??[0,0];
+    const override=row.overrides?.[child.id]??{};
+    return {...child,...override,id:group.id+':'+child.id,parentId:group.id,
+      family:row.part+':'+child.id,pivot:[group.pivot[0]+x,group.pivot[1]+y],
+      from:child.from??group.from,to:child.to??group.to};
+  });
+}
+export function compileScene(program,{id,settings,files,brief}){
+  const {width,height,fps,seconds}=settings,duration=seconds*fps;
+  for(const [k,v] of Object.entries({width,height,fps,seconds,duration}))
+    if(program[k]!=null&&program[k]!==v)throw Error('输出规格不符，'+k+' 必须为 '+v);
+  const scene={id,layerVersion:1,animationVersion:1,layerEntry:'src/Stage.tsx',width,height,fps,
+    timing:{duration,events:program.events??[]},objects:[],shots:[{name:program.name||id,from:0,to:duration}]};
+  if(typeof scene.shots[0].name!=='string'||!Array.isArray(program.objects)||!program.objects.length)
+    throw Error('请提交含 objects 的分层场景，不能只给广告分镜或文字说明');
+  if(program.references!=null&&(!Array.isArray(program.references)||program.references.length>12||
+    program.references.some(r=>!r||typeof r.path!=='string'||!files.some(f=>f.path===r.path&&f.reference))))
+    throw Error('references 应列出实际引用的素材路径');
+  const assets=new Map(files.map(f=>[f.path,f]));
+  for(const f of files.filter(f=>f.reference&&f.kind==='video')){
+    const analysis=program.references?.find(r=>r.path===f.path);
+    if(!['composition','motion','rhythm'].every(k=>typeof analysis?.[k]==='string'&&analysis[k].trim()))
+      throw Error('需分析引用视频的构图、动作及节奏 '+f.path);
+  }
+  let total=0,bytes=0;
+  function add(row,i){
+    bytes+=Buffer.byteLength(JSON.stringify(row));
+    if(bytes>4_000_000||scene.objects.length>=2000)throw Error('请精简重复图层数据，最多 2000 层');
+    const layer=expand(row,scene,assets,i);
+    total+=layer.keys?.length??0;
+    if(total>40000)throw Error('请减少运动采样点，总关键帧不超过 40000');
+    scene.objects.push(layer);
+    return layer;
+  }
+  for(const row of program.objects){
+    const n=row.repeat??1;
+    if(!Number.isInteger(n)||n<1||n>2000||n>1&&!row.id?.includes('{i}'))throw Error('repeat 需为 1–2000 的整数，重复层的 id 需含 {i}');
+    for(let i=0;i<n;i++){
+      const layer=add(row.part?{...row,kind:'group'}:row,i);
+      for(const child of instanceChildren(row,layer,program.parts))add(child,i);
+    }
+  }
+  const visuals=scene.objects.filter(l=>!l.audio&&!l.group);
+  if(!visuals.length)throw Error('没有可编辑画面');
+  const paths=new Set(scene.objects.map(l=>l.content?.asset?.default).filter(Boolean));
+  for(const f of files)if(f.required&&!paths.has(f.path))throw Error('未使用指定素材 '+f.path);
+  const animated=scene.objects.filter(l=>!l.audio&&(l.keys?.length>1||l.animation||l.component==='Video'));
+  const needsMotion=/动画|旋转|旋出|点击|飞入|弹跳|运动|animation|rotate|bounce/i.test(brief);
+  if(needsMotion&&!animated.length)throw Error('需求包含动作，请添加可编辑关键帧或动画');
+  if(needsMotion&&files.some(f=>f.reference&&f.kind==='video')&&visuals.every(l=>l.component==='Video'))
+    throw Error('请用独立图层实现动作，不能只有参考视频');
+  return {scene,needsMotion,animated: animated.length,assets:[...paths]};
+}

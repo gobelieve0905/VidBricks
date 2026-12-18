@@ -18,7 +18,7 @@ function load(tag,event,signal){
     signal.addEventListener('abort',fail,options);
   });
 }
-export async function sample(item,visual,signal){
+export async function sample(item,visual,signal,reference=false){
   signal.throwIfAborted();
   const {path,kind}=item;
   const row={path,usage:item.rows.slice(0,5).map(n=>n.name)};
@@ -39,15 +39,34 @@ export async function sample(item,visual,signal){
     const w=row.width=node.naturalWidth||node.videoWidth,h=row.height=node.naturalHeight||node.videoHeight;
     const scale=Math.min(1,(video?224:448)/Math.max(w,h));
     const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
-    canvas.width=width*(video?3:1);canvas.height=height;
-    ctx.fillStyle='#808080';ctx.fillRect(0,0,canvas.width,height);
-    if(video)row.duration=node.duration;
-    for(let i=0;i<(video?3:1);i++){
+    const times=video?(reference?[.01,.06,.14,.26,.42,.60,.80,.96]:[.1,.5,.9]):[0];
+    const columns=Math.min(4,times.length);
+    canvas.width=width*columns;canvas.height=height*Math.ceil(times.length/columns);
+    ctx.fillStyle='#808080';ctx.fillRect(0,0,canvas.width,canvas.height);
+    if(video){
+      row.duration=node.duration;
+      row.times=times.map(t=>Number((node.duration*t).toFixed(3)));
+    }
+    let last;
+    for(let i=0;i<times.length;i++){
       if(video){
         const done=load(node,'seeked',signal);
-        node.currentTime=node.duration*[.1,.5,.9][i];await done;
+        node.currentTime=node.duration*times[i];await done;
       }
-      ctx.drawImage(node,width*i,0,width,height);
+      const x=width*(i%columns),y=height*Math.floor(i/columns);
+      ctx.drawImage(node,x,y,width,height);
+      if(video&&reference){
+        const pixels=ctx.getImageData(x,y,width,height).data;
+        if(last){
+          let delta=0,n=0;
+          for(let j=0;j<pixels.length;j+=32){
+            for(let k=0;k<3;k++)delta+=Math.abs(pixels[j+k]-last[j+k]);
+            n+=3;
+          }
+          (row.change??=[]).push(Math.round(delta/n/255*100));
+        }
+        last=pixels;
+      }
     }
     row.image=canvas.toDataURL('image/jpeg',.78).split(',')[1];
     return row;

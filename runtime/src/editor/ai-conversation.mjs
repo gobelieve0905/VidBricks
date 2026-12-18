@@ -205,10 +205,15 @@ export function aiConversation({api,id,store,model,prompt,footer,lifetime,warn,c
     if(e.phase==='interactive'){task=e.task;flush();return;}
     if(['validate','shot','render','redirecting','retry'].includes(e.phase))task=null;
     if(e.model)actual=e.model+' · '+strength(e.thinking);
-    if(e.attempt===2)attempt=ui('第 2 次尝试','Attempt 2');
+    if(e.attempt>1)attempt=ui('第 '+e.attempt+' 次尝试','Attempt '+e.attempt);
     const text={
       preparing:ui('正在连接模型','Connecting'),request:ui('模型已就绪，等待输出','Model ready, awaiting output'),
       redirecting:ui('正在切换到新要求','Switching direction'),redirected:ui('正在按新要求生成','Applying your update'),
+      tool:({video_assets:ui('正在分析素材','Inspecting media'),video_guide:ui('正在查阅制作规范','Reading production guide'),
+        video_read:ui('正在读取工程','Reading project'),video_list:ui('正在查看工程文件','Listing files'),
+        video_write:ui('正在编排图层与动作','Building layers and motion'),video_check:ui('正在检查画面与可编辑性','Checking frames and editability')})[e.tool],
+      compare:ui('正在对照参考画面验收','Comparing with reference images'),
+      inspect:ui('正在抽帧验收并模拟编辑','Inspecting rendered frames and testing edits'),
       receiving:ui('正在接收方案','Receiving proposal'),validate:ui('正在校验方案','Validating'),
       retry:ui('校验未通过，正在自动修正','Validation failed, retrying'),invalid:e.reason,
       shot:ui('正在合成镜头 ','Building shot ')+e.index+' / '+e.total,render:ui('正在渲染预览','Rendering preview')

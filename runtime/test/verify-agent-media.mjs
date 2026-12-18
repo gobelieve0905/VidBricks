@@ -1,0 +1,82 @@
+// Exercise actual video sampling, generation retries, preview, apply and undo on a throwaway project.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {startEditor} from '../editor.mjs';
+import {hotfixStore} from '../hotfix.mjs';
+import {withPage} from '../../scripts/render/browser.mjs';
+
+const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-media-agent-'));
+const directory=path.join(out,'fixture'),executable=path.join(out,'pi.mjs');
+fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+const names=['Style-720 X 1280.webm','Motion.webm'];
+for(const [i,name] of names.entries())execFileSync('ffmpeg',['-v','error','-f','lavfi','-i',
+  'testsrc2=size='+(i?'320x180':'180x320')+':rate=15:duration=2','-c:v','libvpx','-deadline','realtime',path.join(directory,'public',name)]);
+fs.writeFileSync(executable,String.raw`
+import {createInterface} from 'node:readline';
+import fs from 'node:fs';
+if(process.argv.includes('--version')){console.log('1.10.0');process.exit();}
+const model={provider:'local',id:'fixture',name:'Preview',input:['text','image']};
+const send=m=>console.log(JSON.stringify(m));
+for await(const line of createInterface({input:process.stdin})){
+  const {id,type,message,images}=JSON.parse(line);
+  send({type:'response',id,success:true,data:{model,models:[model],disposition:'started'}});
+  if(type!=='prompt')continue;
+  if(message.startsWith('验收生成视频')){
+    if(images.length!==3||images.at(-1).mimeType!=='image/png')throw Error('missing review sheet');
+    const verdict=message.includes('"layers":10')?{pass:true}:{pass:false,issues:['需要三个独立主体']};
+    send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:JSON.stringify(verdict)}]}});
+    send({type:'agent_settled'});continue;
+  }
+  const body=JSON.parse(message.split('\n').find(s=>s.startsWith('{"brief":')));
+  const refs=body.files.filter(f=>f.reference);
+  if(images?.length!==2||images[0].data===images[1].data||refs.length!==2||refs.some(r=>r.times.length!==8||r.change.length!==7||!r.change.some(Boolean)))
+    throw Error('missing sampled motion');
+  const fix=message.includes('需要三个独立主体');
+  const retry=message.includes('width 必须为 1080')||fix;
+  const program={name:'Letter',width:retry?1080:640,
+    references:refs.map(({path})=>({path,composition:'双区布局',motion:'环绕',rhythm:'2s'})),
+    parts:{Badge:[{id:'disc',kind:'ellipse',size:[180,180]},{id:'letter',kind:'text',size:[130,150],text:'A'}]},
+    objects:[{id:'bg',kind:'rectangle',size:['w','h'],props:{tint:'#112455',radius:0}},
+      {id:'bubble-{i}',part:'Badge',repeat:fix?3:2,pivot:['w/2','500+260*i'],motion:{x:'180*sin(2*pi*t)',y:'-200*t'}}]};
+  fs.writeFileSync('scene.json',JSON.stringify(program));
+  send({type:'tool_execution_end',toolName:'video_write',isError:false});
+  send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:'Done'}]}});
+  send({type:'agent_settled'});
+}
+`);
+const editor=await startEditor({directory,executable,hotfixes:hotfixStore({home:out})});
+try{
+  await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1470,height:810}}},async({page})=>{
+    page.on('pageerror',err=>console.error(err.message));
+    await page.goto(editor.url);
+    await page.waitForFunction(()=>window.vidbricks);
+    await page.click('#assistant');
+    await page.waitForSelector('#aiModel option[value="local/fixture"]');
+    await page.select('#aiMode','generate');
+    await page.$eval('#aiPrompt',(n,names)=>{
+      n.value=names.map(s=>'参考@【素材 · '+s+'】').join(' ')+' 字母旋出动画，尺寸1080x1920，时长59s';
+      n.dispatchEvent(new Event('input'));
+    },names);
+    assert.match(await page.$eval('.aiOutputSpec',n=>n.textContent),/1080 × 1920 · 59 s · 30 fps/);
+    await page.click('#aiRequest');
+    try{await page.waitForSelector('#aiAccept',{visible:true,timeout:30000});}
+    catch(error){console.error(await page.$eval('#aiSheet',n=>n.innerText.slice(-600)));throw error;}
+    const frameMax=()=>page.$eval('#currentFrame',n=>n.max);
+    assert.equal(await frameMax(),'1769');
+    await page.click('#end');
+    assert.equal(await page.$eval('#currentFrame',n=>n.value),'1769');
+    assert.equal(await page.$$eval('#art [data-layer]',ns=>ns.length),7);
+    await page.click('#aiBefore');assert.equal(await frameMax(),'89');
+    await page.click('#aiAfter');assert.equal(await frameMax(),'1769');
+    const history=JSON.parse(fs.readFileSync(path.join(directory,'.vidbricks/conversation/history.json')));
+    assert(history.at(-1).retried);
+    await page.click('#aiAccept');
+    assert.equal(await frameMax(),'1769');
+    await page.click('#undo');assert.equal(await frameMax(),'89');
+    assert(!fs.existsSync(path.join(directory,'scene.json')));
+    console.log('PASS two referenced videos, 16 samples, corrected width and missing subject, portrait preview, 1770 frames, apply and undo');
+  });
+}finally{await editor.close();fs.rmSync(out,{recursive:true,force:true});}

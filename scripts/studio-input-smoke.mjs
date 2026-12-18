@@ -68,12 +68,15 @@ await desktop(process.argv[2],async({open,directory})=>{
     assert.equal(await title(),'设计师手改 29');
     await page.click('#assistant');await page.waitForSelector('#aiPrompt');
     const draft='输入测试 abc\n下一行';
-    await page.keyboard.sendCharacter('输入测试 abc');await page.keyboard.press('Enter');await page.keyboard.sendCharacter('下一行');
+    await page.keyboard.sendCharacter('输入测试 abc');
+    await page.keyboard.down('Shift');
+    try{await page.keyboard.press('Enter');}finally{await page.keyboard.up('Shift');}
+    await page.keyboard.sendCharacter('下一行');
     await page.waitForFunction(()=>document.querySelector('#aiSheet output').textContent.includes('模型'));
     assert.equal(await page.evaluate(()=>document.activeElement.id),'aiPrompt');
     assert.equal(await page.$eval('#aiPrompt',n=>n.value),draft);
     assert.equal(await page.evaluate(()=>window.submissions.length),0);
-    await page.click('#aiRequest');
+    await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.querySelector('#aiSheet output').textContent.includes('模拟发送失败'));
     assert.deepEqual(await page.evaluate(()=>window.submissions),[draft]);
     assert.equal(await page.$eval('#aiPrompt',n=>n.value),draft);

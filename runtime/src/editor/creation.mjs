@@ -2,9 +2,9 @@ import {ui} from '../../../src/language.mjs';
 import {button,dropdown,el,field,input} from './forms.mjs';
 import {assetUrl} from '../scene.mjs';
 import {sample} from './asset-analysis.mjs';
-import {format} from '../story.mjs';
+import {briefSettings} from '../brief.mjs';
 
-export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear}) {
+export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear}) {
   const {scene,read,upload,updateLibrary}=ctx;
   const setup=el('div','scopeControls');
   const grid=el('div','twoFields');
@@ -30,6 +30,19 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
   const previews=input(false,'checkbox'),previewLabel=el('label','withImages');
   previewLabel.append(previews,ui('附带图片缩略图和视频抽帧（最多 12 项）','Include thumbnails and video frames (up to 12)'));
   const note=el('small');
+  const spec=el('small','aiOutputSpec');
+  const settingsFor=()=>briefSettings(prompt.value,{...Object.fromEntries(Object.entries(options).map(([k,v])=>[k,v.valueAsNumber])),fps:Number(fps.value)},customCount);
+  function showSettings(){
+    try{
+      const s=settingsFor();
+      spec.textContent=s.width+' × '+s.height+' · '+s.seconds+' s · '+s.fps+' fps';
+      const refs=/@【(?:素材|Media) · /.test(prompt.value);
+      if(flow.value==='direct')spec.textContent+=refs?ui(' · 发送引用和验收画面',' · Shares reference and review frames'):ui(' · 可发送验收画面',' · May share review frames');
+      else if(refs)spec.textContent+=ui(' · 将发送引用画面',' · Includes referenced frames');
+    }catch(error){spec.textContent=error.message;}
+  }
+  prompt.addEventListener('input',showSettings);setup.oninput=showSettings;fps.onchange=showSettings;
+
   const chosen=new Set();
   const files=el('div','briefMedia'),picker=el('input');
   picker.type='file';picker.id='briefFiles';picker.hidden=true;picker.multiple=true;picker.accept='image/*,audio/*,video/*';
@@ -39,7 +52,7 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
   const count=()=>{
     const pool=updateLibrary.files();
     number.textContent=ui('素材','Media')+' · '+(auto()?pool.length:chosen.size);
-    note.textContent=auto()?ui('生成时从当前项目选择画面、配乐和音效。模型接收素材名称、类型、标签及音频时长。','Select visuals, music and effects from this project using names, types, tags and audio durations.'):ui('模型接收勾选素材的名称和类型。最多一条配乐。','Selected names and types only. Up to one music track.');
+    note.textContent=auto()?ui('自动选材。@ 引用会发送缩略图或视频抽帧给所选模型。','Auto-select media. @ references send thumbnails or sampled frames.'):ui('只使用勾选和 @ 引用的素材。引用会发送画面给模型。','Use selected media and @ references. References send sampled frames.');
     files.hidden=auto();
     previewLabel.hidden=!auto();
     const list=right.querySelector('.briefStrip');
@@ -80,19 +93,24 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
   source.onchange=showFiles;
   setup.append(grid,advanced,field('mediaSource',ui('素材来源','Media source'),source),heading,files,note,previewLabel);
   async function libraryInfo(signal){
-    const pool=updateLibrary.files();
-    // Sample across the library instead of taking adjacent, often near-identical frames.
-    const visuals=pool.filter(item=>item.kind!=='audio');
-    const samples=new Set();
-    if(previews.checked)for(const item of visuals){
-      if(samples.size<12 && prompt.value.includes(item.name))samples.add(item);
+    const all=updateLibrary.files();
+    const references=new Set();
+    for(const [token,name] of prompt.value.matchAll(/@【(?:素材|Media) · ([^】]+)】/g)){
+      const path=tokens.get(token)?.path;
+      const matches=all.filter(f=>path?f.path===path:name===f.name||name===f.name+' · '+f.path);
+      if(matches.length!==1)throw Error(ui('请重新选择引用素材：','Reselect referenced media: ')+name);
+      references.add(matches[0]);
     }
-    if(previews.checked)for(let i=0,n=Math.min(12,visuals.length);i<n&&samples.size<12;i++)
+    const pool=all.filter(f=>auto()||chosen.has(f.path)||references.has(f));
+    const visuals=pool.filter(item=>item.kind!=='audio');
+    const samples=new Set(visuals.filter(item=>references.has(item)));
+    if(samples.size>12)throw Error(ui('每次最多引用 12 个画面素材','Reference at most 12 visual assets'));
+    if(auto()&&previews.checked)for(let i=0,n=Math.min(12,visuals.length);i<n&&samples.size<12;i++)
       samples.add(visuals[Math.round(i*(visuals.length-1)/Math.max(1,n-1))]);
     const info=[];
     for(const item of pool){
       signal.throwIfAborted();
-      const row={path:item.path};
+      const row={path:item.path,reference:references.has(item)};
       if(item.kind==='audio'){
         const audio=new Audio();
         try{
@@ -107,9 +125,13 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
         }finally{audio.onloadedmetadata=audio.onerror=null;audio.removeAttribute('src');}
       }else if(samples.has(item)){
         try{
-          const {image}=await sample(item,true,signal);
-          if(image?.length<=380000)row.image=image;
-        }catch{signal.throwIfAborted();}
+          const {image,width,height,duration,times,change}=await sample(item,true,signal,row.reference);
+          if(!image||image.length>380000)throw Error('Image too large');
+          Object.assign(row,{image,width,height,duration,times,change});
+        }catch{
+          signal.throwIfAborted();
+          if(row.reference)throw Error(ui('无法读取引用画面，请检查格式或更换素材：','Cannot read referenced frames: ')+item.name);
+        }
       }
       info.push(row);
     }
@@ -123,7 +145,7 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
   function label() {
     run.textContent=controller?ui('暂停生成','Pause'):flow.value==='review'?ui('生成分镜','Plan shots'):ui('生成整片','Generate full video');
   }
-  flow.onchange=()=>{label();if(progress)display();};
+  flow.onchange=()=>{showSettings();label();if(progress)display();};
   const params=()=>({id:scene.id,doc:read().current,session:chat.session()});
   function display(image) {
     right.replaceChildren();
@@ -142,7 +164,7 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
     const bar=el('progress');bar.max=shots.length;bar.value=done;
     right.append(title,bar,el('small','',[settings.width+' × '+settings.height,settings.seconds+' s',settings.fps+' fps'].join(' · ')));
     if(image){const img=el('img','shotSample');img.alt=shots[done-1].name;img.src=image.src;right.append(img);}
-    if(flow.value!=='review')return;
+    if(progress.agent||flow.value!=='review')return;
     const visuals=progress.files.filter(f=>f.kind!=='audio');
     for(const [i,shot] of shots.entries()) {
       const card=el('article','shotCard');
@@ -170,9 +192,15 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
       grid.append(field('sound',ui('音效','Sound'),sound));card.append(grid);right.append(card);
     }
   }
+  function applySettings(settings){
+    for(const [key,box] of Object.entries(options))box.value=settings[key];
+    const rate=String(settings.fps);
+    if(![...fps.options].some(o=>o.value===rate))fps.add(new Option(rate+' fps',rate));
+    fps.value=rate;showSettings();
+  }
   async function open() {
     const seq=++revision;
-    setup.hidden=!enabled();proceed.hidden=true;
+    showSettings();setup.hidden=!enabled();proceed.hidden=true;
     if(!enabled())return;
     progress=null;label();showFiles();display();
     await chat.loaded;
@@ -181,16 +209,15 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
     if(seq!==revision||!enabled()||controller||lifetime.aborted)return;
     progress=res.progress;
     if(progress&&!progress.stale) {
-      for(const [key,box] of Object.entries(options))box.value=progress.settings[key];
       customCount=progress.settings.count!==shotsFor(progress.settings.seconds);
-      fps.value=progress.settings.fps;
+      applySettings(progress.settings);
       if(progress.done<progress.shots.length){
         if(!prompt.value)prompt.value=progress.prompt;
         label();
       }
       source.value=progress.autoMedia?'auto':'manual';
-      chosen.clear();for(const file of progress.files)chosen.add(file.path);
-      showFiles();
+      chosen.clear();for(const file of progress.files)if(!progress.agent||file.required)chosen.add(file.path);
+      showFiles();showSettings();
     }
     display();
   }
@@ -211,10 +238,10 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
     let planned=resume;
     try {
       if(!resume) {
-        const settings=format({...Object.fromEntries(Object.entries(options).map(([k,v])=>[k,v.valueAsNumber])),fps:Number(fps.value)});
-        count();
-
-        const selection=auto()?{autoMedia:true,library:await libraryInfo(signal)}:{files:[...chosen]};
+        const settings=settingsFor();
+        const library=await libraryInfo(signal);
+        const selection={engine:flow.value==='direct'?'agent':'storyboard',autoMedia:auto(),library,manualCount:customCount,
+          files:auto()?undefined:flow.value==='direct'?[...chosen]:library.map(f=>f.path)};
         signal.throwIfAborted();
         chat.report({phase:ui('正在设计画面与节奏','Planning the video')});
         const response=await api({action:'plan',...body,...chat.params(),model:model.value,prompt:prompt.value,settings,
@@ -222,6 +249,7 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
         if(response.updatedBrief){prompt.value=response.updatedBrief;prompt.dispatchEvent(new Event('input'));}
         planned=true;
         progress=response.progress;
+        applySettings(progress.settings);
         if(flow.value==='review'){warn('');return;}
       }
       while(true) {
@@ -271,5 +299,5 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
     if(!progress||progress.stale)throw Error(ui('没有匹配当前草稿的生成进度，请描述要生成的内容。','No matching progress. Describe the video to generate.'));
     return start(true);
   }
-  return {start,open,resume,enabled,setup,proceed,label};
+  return {start,open,resume,enabled,setup,proceed,label,spec};
 }

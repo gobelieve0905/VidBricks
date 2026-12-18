@@ -4,7 +4,7 @@ import {shortcutText} from './commands.mjs';
 import {splitter} from './splitter.mjs';
 import {trackEdit} from './track-edit.mjs';
 
-export function timelineUI(scene,transport,{snapping,toggleSnap,keyControl}){
+export function timelineUI(scene,transport,{preview,snapping,toggleSnap,keyControl}){
   let magnet,keyTools;
   function updateSnap(){
     if(!magnet)return;
@@ -58,7 +58,7 @@ export function timelineUI(scene,transport,{snapping,toggleSnap,keyControl}){
   counter.title=ui('时间码（分、秒、帧）','Timecode (minutes, seconds, frames)');
   const elapsed=document.createElement('strong');
   const pad=n=>String(n).padStart(2,'0');
-  const time=f=>[Math.floor(f/scene.fps/60),Math.floor(f/scene.fps)%60,f%scene.fps].map(pad).join(':');
+  const time=(f,fps=scene.fps)=>[Math.floor(f/fps/60),Math.floor(f/fps)%60,f%fps].map(pad).join(':');
   const length=document.createElement('span');
   length.textContent='/ '+time(duration);
   counter.append(elapsed,length);
@@ -79,14 +79,15 @@ export function timelineUI(scene,transport,{snapping,toggleSnap,keyControl}){
     return {tree,width,visible:tree.clientWidth-labels,fraction};
   }
   function tick(value){
-    const frames=scene.duration??scene.timing.duration;
+    const view=preview?.(),source=view?.source??scene;
+    const frames=view?.sample.graph.duration??scene.duration??scene.timing.duration;
     if(frame.max!==String(frames-1))frame.max=frames-1;
-    const formatted='/ '+time(frames);
+    const formatted='/ '+time(frames,source.fps);
     if(length.textContent!==formatted)length.textContent=formatted;
     syncKeys(value);
-    frame.value=value;
-    elapsed.textContent=time(value);
-    if(zoom<=1)return;
+    frame.value=view?.frame??value;
+    elapsed.textContent=time(view?.frame??value,source.fps);
+    if(view||zoom<=1)return;
     const box=position();
     if(!box||box.fraction<0||box.fraction>=1)return;
     const {tree,width,visible,fraction}=box;

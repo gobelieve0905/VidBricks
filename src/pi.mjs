@@ -4,6 +4,7 @@ import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 
 const tools = fileURLToPath(new URL('./pi-tools.mjs', import.meta.url));
+const studioTools = fileURLToPath(new URL('./studio-generation-tools.mjs', import.meta.url));
 const generationTools = fileURLToPath(new URL('./generation-tools.mjs', import.meta.url));
 const flags = ['--mode', 'rpc', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files', '--no-prompt-templates', '--offline', '--no-approve'];
 const publicModel = model => model && ({provider: model.provider, id: model.id, name: model.name});
@@ -80,21 +81,22 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) 
   return {call, close, exit};
 }
 
-export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, onSteer, generation = false, onProgress = () => {}}) {
+export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, onSteer, onWrite, studio = false, generation = false, onProgress = () => {}}) {
   signal.throwIfAborted();
-  const args = generation ? ['--session-dir', '.video-agent-sessions', '--no-builtin-tools', '--tools', 'video_list,video_assets,video_read,video_write,video_check,video_guide', '--extension', generationTools] : ['--no-session', '--no-tools'];
+  const args = generation || studio ? [...(studio?['--no-session']:['--session-dir','.video-agent-sessions']), '--no-builtin-tools', '--tools', 'video_list,video_assets,video_read,video_write,video_check,video_guide', '--extension', studio?studioTools:generationTools] : ['--no-session', '--no-tools'];
   if (model) args.push('--model', model);
   if (thinking) {
     if (!['off','minimal','low','medium','high','xhigh','max'].includes(thinking)) throw Error('推理强度无效');
     args.push('--thinking',thinking);
   }
-  let complete,reply,characters=0,lastUpdate=0,finished=false;
+  let complete,reply,characters=0,lastUpdate=0,finished=false,wrote=false;
   const pi = connectPi(executable, cwd, args, undefined, event => {
     if (report && event.type==='message_update' && event.assistantMessageEvent?.type==='text_delta') {
       characters+=event.assistantMessageEvent.delta?.length||0;
       if(Date.now()-lastUpdate>=400){report({phase:'receiving',characters});lastUpdate=Date.now();}
     }
     if (event.type === 'tool_execution_start') onProgress(event.toolName);
+    if (studio && event.type==='tool_execution_end' && event.toolName==='video_write' && !event.isError)wrote=true;
     if (event.type === 'message_end' && event.message?.role === 'assistant') reply = event.message;
     if (event.type === 'agent_settled') {finished=true;complete(event);}
   });
@@ -111,7 +113,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     let message=prompt,first=true;
     for(;;){
       signal.throwIfAborted();
-      finished=false;reply=undefined;characters=lastUpdate=0;
+      finished=wrote=false;reply=undefined;characters=lastUpdate=0;
       const boundary=new Promise(resolve=>{complete=resolve;});
       const started=await pi.call('prompt',{message,...(first&&images?.length?{images}:{})});
       if(started?.disposition!=='started')throw Error('Pi 未启动生成请求');
@@ -130,7 +132,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       report?.({phase:'redirecting'});
       await pi.call('abort');
       first=false;
-      message='用户刚刚调整了本次要求。保留之前未变的要求、素材和输出格式，按以下最新要求直接返回完整 JSON 对象：\n'+result.redirect;
+      message=studio?'用户刚刚调整了要求。沿用之前的素材和未变的要求，更新 scene.json 后用 video_check 验收。\n'+result.redirect:'用户刚刚调整了本次要求。保留之前未变的要求、素材和输出格式，按以下最新要求直接返回完整 JSON 对象：\n'+result.redirect;
     }
     if (reply?.stopReason === 'error') {
       const reason=String(reply.errorMessage??'').replace(/Bearer\s+\S+|sk-[A-Za-z0-9_-]+/gi,'[redacted]').slice(0,600);
@@ -138,6 +140,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     }
     if(reply?.stopReason==='length')throw Error('模型输出达到长度上限，结果被截断。请减少单次镜头数或换用支持更长输出的模型。');
     const answer = reply?.content?.filter(block => block.type === 'text').map(block => block.text).join('\n');
+    if(wrote){onWrite?.();return answer??'';}
     if (!answer?.trim()) throw Error('模型未返回结果，请重试');
     return answer;
   } finally {

@@ -5,7 +5,8 @@ import {hash,saveJson} from '../src/files.mjs';
 import {rate,wave} from '../scripts/render/pcm.mjs';
 import {listMedia,importMedia} from './media-library.mjs';
 import {creationLocks as busy,creationFile,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
-import {format,storyboard,createDocument} from './src/story.mjs';
+import {briefSettings} from './src/brief.mjs';
+import {storyboard,createDocument,replaceScene} from './src/story.mjs';
 
 const guide=[
   '你是广告导演。依据随附制作 Skill 的设计、分层和动效原则，按 brief 和 settings 输出分镜数据。此步骤不使用工具，不输出代码，由编辑器制作独立图层、关键帧、动作音效并验证。',
@@ -72,14 +73,14 @@ export async function creation(ctx,body) {
   const digest=hash(JSON.stringify(doc));
   const existing=readLocal(file);
   const describe=run=>({run:run.run,prompt:run.prompt,settings:run.settings,files:run.files,shots:run.shots,
-    autoMedia:!!run.autoMedia,effects:run.effects,done:run.parts.length,snapshot:run.snapshot,stale:run.digest!==digest});
+    agent:run.agent,report:run.report,autoMedia:!!run.autoMedia,effects:run.effects,done:run.parts.length,snapshot:run.snapshot,stale:run.digest!==digest});
   if(action==='resumeCreation')return {progress:existing&&describe(existing),busy:busy.has(file)};
   if(busy.has(file))throw Error('该合成正在生成，请稍后再试');
   busy.add(file);
   try {
     if(action==='plan') {
       if(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000)throw Error('请填写要求，最多 8000 字');
-      const settings=format(body.settings);
+      const settings=briefSettings(prompt,body.settings,body.manualCount);
       const media=listMedia(directory,doc.manifest).filter(f=>!doc.manifest.resources?.assets?.[f.path]?.removed);
       const prior={};
       if(body.conversation?.length && Array.isArray(body.conversation)){
@@ -88,7 +89,10 @@ export async function creation(ctx,body) {
       if(existing && body.session)prior.previousShots=existing.shots.map(({name,title,seconds,body,layout,background,accent,media})=>
         ({name,title,seconds,body,layout,background,accent,media:existing.files[media]?.name}));
       let plan;
-      if(body.autoMedia===true)plan=await planLibrary(ctx,doc,media,body,settings,prior);
+      if(body.engine==='agent'){
+        const {studioAgent}=await import('./studio-agent.mjs');
+        plan=await studioAgent(ctx,body,media,prior,body.session?existing?.program:undefined);
+      }else if(body.autoMedia===true)plan=await planLibrary(ctx,doc,media,body,settings,prior);
       else{
         if(!Array.isArray(body.files)||body.files.length>100)throw Error('请选择最多 100 个素材');
         const files=[...new Set(body.files)].map(key=>{
@@ -113,6 +117,24 @@ export async function creation(ctx,body) {
     const run=existing;
     const index=run.parts.length;
     if(index!==body.done)throw Error('生成进度已变化，请重新打开任务');
+    if(run.agent){
+      const next=replaceScene(doc,id,run.scene);
+      checkDocument(directory,state,next,id);
+      const {frames,layers,animated,assets,simulated,verified}=run.report;
+      const at=frames[Math.floor(frames.length/2)];
+      ctx.report?.({phase:'render'});
+      const image=await sampleDocument(directory,next,id,at,signal);
+      const original=await sampleDocument(directory,doc,id,at,signal);
+      signal.throwIfAborted();
+      if(!index){
+        run.parts=[{}];
+        saveJson(file,run);
+        remember(directory,{action:'generate',run:run.run,prompt:run.prompt,composition:id,result:[run.scene.shots[0].name]});
+      }
+      return {progress:describe(run),image,next,compare:[original,image],affected:run.scene.objects.map(o=>o.id),
+        changes:[{label:run.shots[0].name,after:layers+' 层 · '+animated+' 个动画层 · '+assets.length+' 个素材 · 抽检 '+frames.length+' 帧 · 模拟编辑 '+simulated+' 次'+(verified?' · 专项验收 '+verified.length+' 项':'')},
+          ...(run.references??[]).map(r=>({label:r.path,after:[r.composition,r.motion,r.rhythm].join(' · ')}))]};
+    }
     if(!index)run.shots=withCues(body.shots??run.shots,run.settings,run.files,run.effects);
 
     let shot,sound;

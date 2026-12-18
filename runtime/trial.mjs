@@ -71,7 +71,7 @@ export function restore(directory,id) {
   return record.doc;
 }
 
-export async function inCopy(directory,doc,run) {
+export async function inCopy(directory,doc,run,extraPaths=[]) {
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks trial '));
   try {
     const {manifest,values}=doc;
@@ -91,6 +91,7 @@ export async function inCopy(directory,doc,run) {
       for(const o of row.content?.asset?.options??[])paths.add(o.path);
       if(row.font)paths.add(row.font);
     }
+    for(const rel of extraPaths)paths.add(rel);
     for (const rel of paths) {
       const name=(manifest.publicDir??'public')+'/'+rel;
       const src=assetFile(directory,name);

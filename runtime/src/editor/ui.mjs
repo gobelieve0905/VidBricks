@@ -15,7 +15,7 @@ const tool=(id,glyph,title,key='')=>{
   return `<button id="${id}" title="${title}${key?'  '+hint:''}" aria-label="${title}"
     ${key?`data-command="${title}" data-key="${hint}"`:''}>${icon(glyph,17)}</button>`;
 };
-export function createUI(job,scene,language) {
+export function createUI(job,scene,language,displayScene=()=>scene) {
   const workspace=document.querySelector('#workspace');
   const get=id=>document.getElementById(id);
   const label=ui('属性','Properties');
@@ -209,12 +209,13 @@ export function createUI(job,scene,language) {
     get('bounds').style.translate=dx+'px '+dy+'px';
   }
   function fit() {
-    const best=Math.max(.01,Math.min((viewport.clientWidth-56)/scene.width,(viewport.clientHeight-56)/scene.height));
+    const {width,height}=displayScene();
+    const best=Math.max(.01,Math.min((viewport.clientWidth-56)/width,(viewport.clientHeight-56)/height));
     const scale=get('zoom').value==='fit'?best:Number(get('zoom').value)/100;
     get('zoom').options[0].textContent=ui('适应','Fit')+' '+Math.round(best*100)+'%';
     dx=dy=0;translate();
-    Object.assign(get('bounds').style,{width:scene.width*scale+'px',height:scene.height*scale+'px'});
-    Object.assign(surface.style,{width:scene.width+'px',height:scene.height+'px',transform:'scale('+scale+')'});
+    Object.assign(get('bounds').style,{width:width*scale+'px',height:height*scale+'px'});
+    Object.assign(surface.style,{width:width+'px',height:height+'px',transform:'scale('+scale+')'});
     surface.style.setProperty('--px',1/scale+'px');
   }
   new ResizeObserver(fit).observe(viewport);
