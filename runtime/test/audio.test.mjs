@@ -99,3 +99,20 @@ test('按对象切分配乐跨镜头连续播放，独显和静音只影响本�
   assert.deepEqual(await render({'ad:s1:group:product':{opacity:0}}),expected.map((v,i)=>i<30?0:v));
   assert.deepEqual(await render({'ad:s2:product':{shift:3}}),[...expected.slice(0,30),0,0,0,...expected.slice(30,57)]);
 });
+
+test('未应用的 AI 绘制预览保留配乐与绑定音效的实际混音',async t=>{
+  const {approvedRegistry,rememberArt,retainArt}=await import('../generated-art.mjs');
+  const root='preview-audio-test';
+  t.after(retainArt(root));
+  const snap=snapshot({...audioScene,objects:[...audioScene.objects,music]});
+  const manifest={...snap.job.manifest,art:'src/ai-test/index.tsx',components:[{name:'Bubble',version:1,props:{},content:{}}]};
+  assert.throws(()=>approvedRegistry(root,snap,manifest),/草稿组件版本/);
+  rememberArt(root,manifest);
+  const preview={...snap,job:{...snap.job,manifest},registry:approvedRegistry(root,snap,manifest)};
+  for(const id of ['music','fx']){
+    const options={decoder:async()=>ramp(12),solo:[id]};
+    const samples=await mixAudio(preview,options);
+    assert(samples.some(v=>v!==0),id);
+    assert.deepEqual(samples,await mixAudio(snap,options));
+  }
+});

@@ -30,7 +30,12 @@ export function approvedRegistry(root,state,manifest){
     if(base[k]!==manifest[k])throw Error('草稿组件版本与工程不符 '+k);
   if(key(base)===key(manifest))return state.registry;
   if(!stagedArt(root,manifest))throw Error('草稿组件版本与工程不符，请重新生成或载入工程');
-  return schema(manifest);
+  // Schema callbacks are inert. Keep host audio cues without loading draft artwork.
+  const registry=new Map(schema(manifest));
+  for(const [name,entry] of state.registry??[]){
+    if(entry.cue&&registry.get(name)?.cue)registry.set(name,entry);
+  }
+  return registry;
 }
 
 // Keep writes in a fresh namespace. The model cannot choose a destination
