@@ -236,7 +236,7 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
       field('zoom',ui('宽度 (%)','Width (%)'),zoom),field('zoomY',ui('高度 (%)','Height (%)'),zoomY),
       field('x',ui('水平焦点','Horizontal focus'),x),field('y',ui('垂直焦点','Vertical focus'),y));
     const crop=()=>({fit:fit.value,zoom:+zoom.value,zoomY:+zoomY.value,x:+x.value,y:+y.value});
-    let media,failed,loading;
+    let media,failed,loading,valid;
     const apply=button(ui('确认替换','Replace'),()=>{
       try{
         if(occupied()||generation!==read().generation)throw Error(ui('工程已变更，请重新替换','Project changed. Try again.'));
@@ -247,7 +247,7 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
       }catch(err){warn(err);}
     },'primary');
     function render(){
-      const valid=[zoom,zoomY].every(i=>i.value!==''&&i.checkValidity());
+      valid=[zoom,zoomY].every(i=>i.value!==''&&i.checkValidity());
       apply.disabled=!media||failed||loading||!valid;
       if(visual&&media&&valid)Object.assign(media.style,mediaStyle(crop()));
       const short=media?.tagName==='VIDEO'&&media.duration*scene.fps<(n.cutOut-n.cutIn)+(n.props.trimBefore??0);
@@ -257,6 +257,12 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
       else warn('');
     }
     grid.oninput=e=>{
+      // Moving the focus doesn't change dimensions, validity or duration.
+      if(valid&&media&&(e.target===x||e.target===y)){
+        const point=x.value+'% '+y.value+'%';
+        media.style.objectPosition=media.style.transformOrigin=point;
+        return;
+      }
       if(linked.checked){
         if(e.target===zoomY)zoom.value=zoomY.value;
         else zoomY.value=zoom.value;

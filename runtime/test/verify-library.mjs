@@ -201,6 +201,9 @@ try{
         await page.select('#replaceTrack [data-field=fit]','contain');
         await page.$eval('#replaceTrack [data-field=zoom]',i=>{i.value=125;i.dispatchEvent(new Event('input',{bubbles:true}));});
         assert.equal(await value('#replaceTrack [data-field=zoomY]'),'125');
+        await page.$eval('#replaceTrack [data-field=x]',i=>{i.value=23;i.dispatchEvent(new Event('input',{bubbles:true}));});
+        assert.deepEqual(await page.$eval('#replaceTrack video',v=>[v.style.objectPosition,v.style.transformOrigin]),
+          ['23% 50%','23% 50%']);
         await click('#replaceTrack .dialogBody button');
         assert.equal(await value('#replaceTrack [data-field=zoomY]'),'100');
         await page.select('#replaceTrack [data-field=fit]','contain');

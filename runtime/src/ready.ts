@@ -124,6 +124,7 @@ export function inspect(element:HTMLElement,time:number,fps:number,signal:AbortS
     wait:(name:string,task:Promise<unknown>)=>void) {
   for (const img of element.querySelectorAll('img')) wait(img.getAttribute('src')??'图片',img.decode());
   for (const clip of element.querySelectorAll<HTMLMediaElement>('video,audio')) {
+    if(clip.parentElement?.hasAttribute('data-vb-held'))continue;
     // Speculative seeks never unblock the visible element. On promotion
     // the normal barrier checks the requested timestamp and decoder state.
     if(clip.parentElement?.hasAttribute('data-vb-ahead')){

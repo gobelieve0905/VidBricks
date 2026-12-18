@@ -112,7 +112,7 @@ test('预读不阻塞当前视频帧，切换后仍须等待指定时间就绪',
   const clip=new Clip();
   let offset=1;
   clip.getAttribute=()=> 'video.mp4';
-  clip.parentElement={hasAttribute:()=>offset>0,dataset:{vbAhead:'1'}};
+  clip.parentElement={hasAttribute:name=>name==='data-vb-ahead'&&offset>0,dataset:{vbAhead:'1'}};
   const element={querySelectorAll:selector=>selector==='video,audio'?[clip]:[]};
   const first=new AbortController(),second=new AbortController();
   inspect(element,10,30,first.signal,()=>assert.fail('预读不可阻塞当前帧'));
@@ -127,4 +127,24 @@ test('预读不阻塞当前视频帧，切换后仍须等待指定时间就绪',
   clip.emit('seeked');
   await finish();
   assert.equal(getEventListeners(clip,'seeked').length,0);
+});
+
+test('暂停回看保留的视频不跟随当前帧定位，重新显示时检查目标时间',async()=>{
+  const clip=new Clip();
+  clip.time=2;
+  clip.getAttribute=()=> 'video.mp4';
+  let held=true;
+  clip.parentElement={hasAttribute:name=>name==='data-vb-held'&&held};
+  const element={querySelectorAll:selector=>selector==='video,audio'?[clip]:[]};
+  const {signal}=new AbortController();
+  inspect(element,30,30,signal,()=>assert.fail('保留帧不可阻塞当前帧'));
+  assert.equal(clip.currentTime,2);
+  held=false;
+  const {wait,finish}=barriers(signal,1000);
+  inspect(element,40,30,signal,(name,task)=>wait('video',name,task));
+  assert.equal(clip.currentTime,40.25/30);
+  clip.readyState=3;
+  clip.seeking=false;
+  clip.emit('seeked');
+  await finish();
 });

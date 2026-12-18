@@ -1,0 +1,68 @@
+#!/bin/sh
+set -eu
+
+message_file=${1:?用法：commit-msg <提交信息文件>}
+
+if [ ! -f "$message_file" ]; then
+  echo "commit-msg：找不到提交信息文件：$message_file" >&2
+  exit 1
+fi
+
+node --input-type=module - "$message_file" <<'NODE'
+import fs from 'node:fs';
+
+const messageFile = process.argv[2];
+const message = fs.readFileSync(messageFile, 'utf8').replace(/\r\n/g, '\n');
+const lines = message.split('\n');
+const title = lines[0] ?? '';
+const allowedTypes = new Set(['feat', 'fix', 'ui', 'chore', 'docs', 'test', 'ci']);
+const errors = [];
+
+const titleMatch = title.match(/^([a-z]+): (.+)$/u);
+if (!titleMatch) {
+  errors.push('标题格式必须是“类型: 简体中文标题”，冒号后恰好一个空格。');
+} else {
+  if (!allowedTypes.has(titleMatch[1])) {
+    errors.push(`标题类型“${titleMatch[1]}”无效；可用类型：${[...allowedTypes].join('、')}。`);
+  }
+  const titleText = titleMatch[2];
+  if (!/[\u3400-\u4dbf\u4e00-\u9fff]/u.test(titleText)) {
+    errors.push('标题必须含简体中文，不能使用全英文标题。');
+  }
+  if (/[\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7af]/u.test(titleText)) {
+    errors.push('标题包含日文假名或韩文字符；请使用简体中文表述。');
+  }
+}
+
+// Git 注释行不属于提交正文；忽略尾部空行，校验实际正文内容。
+const contentLines = lines.filter((line) => !line.startsWith('#'));
+let separator = 1;
+while (separator < contentLines.length && contentLines[separator] === '') separator += 1;
+if (separator === 1 || contentLines[separator - 1] !== '') {
+  errors.push('标题与正文之间必须空一行。');
+}
+const body = contentLines.slice(separator).filter((line) => line.trim() !== '');
+if (body.length === 0) {
+  errors.push('必须填写至少一条简体中文正文条目。');
+} else {
+  for (const line of body) {
+    if (!line.startsWith('- ')) {
+      errors.push(`正文行必须以“- ”开头：${line}`);
+      continue;
+    }
+    if (!/[\u3400-\u4dbf\u4e00-\u9fff]/u.test(line.slice(2))) {
+      errors.push(`正文条目必须含简体中文：${line}`);
+    }
+    if (/[\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7af]/u.test(line)) {
+      errors.push(`正文包含日文假名或韩文字符，请改用简体中文：${line}`);
+    }
+  }
+}
+
+if (errors.length > 0) {
+  console.error('提交信息未通过检查：');
+  for (const error of errors) console.error(`- ${error}`);
+  console.error('\n请按以下格式修正后重试：\n\nfix: 修复中文标题\n\n- 用简体中文说明实际改动\n');
+  process.exit(1);
+}
+NODE

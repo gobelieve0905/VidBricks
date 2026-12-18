@@ -142,3 +142,23 @@ test('screen reuse preserves frame count and invalidates on markup changes and v
     assert.deepEqual(hashes(raw),hashes(control));
     assert.notEqual(hashes(raw)[1],hashes(raw)[2]);
   });
+
+test('rechecking a buffered A-B-A sequence preserves intentional repeated frames',
+  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+    const raw=fs.mkdtempSync(path.join(os.tmpdir(),'render-buffered-'));
+    t.after(()=>fs.rmSync(raw,{recursive:true,force:true}));
+    const record=await renderStream({raw,reuseScreen:true,job:{scene:{width:320,height:180,fps:30}},count:4,
+      makeAudio:()=>new Int16Array(4*1600*2),
+      script:`const stage=document.querySelector('#stage');
+        stage.innerHTML='<div hidden data-vb-ahead="1"></div>';
+        window.seekFrame=async f=>{
+          stage.style.cssText='width:320px;height:180px;background:'+(f===1?'blue':'red');
+          document.body.dataset.frame=String(f);
+        };`});
+    const hashes=JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json')));
+    assert.equal(record.recheckedFrames,1);
+    assert.equal(record.reusedFrames,1);
+    assert.notEqual(hashes[0],hashes[1]);
+    assert.equal(hashes[0],hashes[2]);
+    assert.equal(hashes[2],hashes[3]);
+  });

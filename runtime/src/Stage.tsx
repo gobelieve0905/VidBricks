@@ -23,9 +23,8 @@ export function createStage(container:HTMLElement,config:Config) {
   const families = new Map<string,string>();
   let current:AbortController|undefined;
 
-  // At most one video layer gets speculative decoders. Keep the current
-  // element across edits and random jumps; rotate only on a source advance.
-  type BufferState={id:string,asset?:string,frame:number,time:number,slot:number,next?:HTMLVideoElement};
+  // Keep decoder reuse bounded to the first built-in video layer.
+  type BufferState={id:string,asset?:string,frame:number,time:number,slot:number,next?:HTMLVideoElement,slots:number[],elements:Map<number,HTMLVideoElement>};
   let previous:BufferState|undefined;
   return async (frame:number,evaluate:()=>Frame)=>{
     const {width,height,fps,mode,background,timeoutMs} = config;
@@ -68,12 +67,34 @@ export function createStage(container:HTMLElement,config:Config) {
           const next=last?.next;
           // Never replace a visible live frame with a decoder still loading.
           const ready=next&&!next.seeking&&next.readyState>=2&&Math.abs(next.currentTime-(time+0.25)/fps)<1e-6;
-          if(forward&&step===1&&next&&!next.error&&(!live||ready))slot=(slot+1)%count;
-          const state:BufferState={id:row.id,asset:input.asset,frame,time,slot};
+          if(forward&&step===1&&next&&!next.error&&(!live||ready))slot=last.slots[1];
+          // Paused preview keeps up to three recent source positions on
+          // the first video. A hit still passes the normal readiness barrier.
+          const revisit=mode==='preview'&&!live&&same&&!forward;
+          let slots=forward?[slot,...Array.from({length:count-1},(_,i)=>(slot+i+1)%count)]:[slot];
+          if(revisit){
+            const hit=last.slots.find(key=>{
+              const v=last.elements.get(key);
+              return v&&!v.error&&v.readyState>=2&&!v.seeking&&Math.abs(v.currentTime-(time+0.25)/fps)<1e-6;
+            });
+            // Supersede unfinished seeks in place rather than launching
+            // additional decoders during a fast scrub.
+            const current=last.elements.get(slot);
+            const reuse=current?.seeking||!current||current.readyState<2;
+            const free=[0,1,2].find(key=>!last.slots.includes(key));
+            slot=hit??(reuse?slot:free??last.slots[2]);
+            slots=[slot,...last.slots.filter(key=>key!==slot)];
+          }
+          const state:BufferState={id:row.id,asset:input.asset,frame,time,slot,slots,elements:new Map()};
           previous=state;
-          buffered=Array.from({length:forward?count:1},(_,offset)=>
-            <div key={(slot+offset)%count} style={{display:offset?'none':'contents'}} data-vb-ahead={offset||undefined}
-              ref={offset===1?node=>{state.next=node?.querySelector('video')??undefined;}:undefined}>
+          buffered=slots.map((key,offset)=>
+            <div key={key} style={{display:offset?'none':'contents'}} data-vb-ahead={forward&&offset||undefined}
+              data-vb-held={revisit&&offset||undefined}
+              ref={node=>{
+                const v=node?.querySelector('video');
+                if(v)state.elements.set(key,v);
+                if(forward&&offset===1)state.next=v??undefined;
+              }}>
               <Part {...props}/>
             </div>);
         }

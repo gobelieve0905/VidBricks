@@ -229,7 +229,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   }
   const span=()=>{const n=graph.nodes.get(scope);return n&&n.cutIn<n.cutOut?[n.cutIn,n.cutOut]:[0,graph.duration]};
   const pct=(f,relative=false)=>{const [a,b]=span();return `${100*(f-(relative?0:a))/(b-a)}%`};
-  async function seek(f){await studio.pause();await studio.seek(Math.max(0,Math.min(graph.duration-1,Math.round(f))))}
+  function seek(f){return studio.seek(Math.max(0,Math.min(graph.duration-1,Math.round(f))))}
   function renderTree(){
     const top=tree.scrollTop,frag=document.createDocumentFragment(),matches=new Set();
     const base=graph.nodes.get(scope),query=filter.trim().toLowerCase();
@@ -239,10 +239,36 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     }
     const ruler=el('div',null,'row ruler'),track=el('div',null,'track');
     const [start,end]=span(),offset=base?.offset??0;
-    const point=e=>void seek(start+(e.clientX-e.currentTarget.getBoundingClientRect().left)/e.currentTarget.clientWidth*(end-start));
-    track.onpointerdown=safeScrub;
-    function safeScrub(e){track.setPointerCapture(e.pointerId);point(e)}
-    track.onpointermove=e=>{if(track.hasPointerCapture(e.pointerId))point(e)};
+    // Decode at most one pending move per display refresh. Flush a final
+    // sample synchronously even if the pointer is released between paints.
+    const frameAt=(line,x)=>Math.round(start+(x-line.getBoundingClientRect().left)/line.clientWidth*(end-start));
+    const point=e=>void seek(frameAt(e.currentTarget,e.clientX));
+    let pending,request,pointer,last;
+    function flush(){
+      cancelAnimationFrame(request);
+      request=undefined;
+      if(pending===undefined)return;
+      const x=pending;
+      pending=undefined;
+      if(!track.isConnected)return;
+      const at=frameAt(track,x);
+      if(at!==last){last=at;void seek(at);}
+    }
+    track.onpointerdown=e=>{
+      pointer=e.pointerId;track.setPointerCapture(pointer);
+      last=undefined;pending=e.clientX;flush();
+    };
+    track.onpointermove=e=>{
+      if(e.pointerId!==pointer)return;
+      pending=e.clientX;
+      request??=requestAnimationFrame(flush);
+    };
+    function finishScrub(e){
+      if(e.pointerId!==pointer)return;
+      if(e.type==='pointerup')pending=e.clientX;
+      pointer=undefined;flush();
+    }
+    for(const event of ['pointerup','pointercancel','lostpointercapture'])track.addEventListener(event,finishScrub);
     track.title=base?ui('组的源帧（拖动定位）', 'Group source frame (drag to seek)'):ui('合成帧（拖动定位）', 'Composition frame (drag to seek)');
     view.controls.ruler(track,start,end,offset);
     const columns=el('div',null,'info');

@@ -1,3 +1,4 @@
+import {layerFrame} from '../../../src/layers.mjs';
 import {snapGeometry} from './snapping.mjs';
 import {ui} from '../../../src/language.mjs';
 
@@ -114,21 +115,54 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
     if(!scale&&!dx&&!dy)return base;
     return scale?panel().move(base,id,0,0,ratio):panel().move(base,id,dx,dy);
   }
+  // While dragging one unkeyed built-in video, only its transform changes.
+  // Keep the decoded frame attached. Restore React's committed styles before
+  // every commit/cancellation, including a drag back to the starting point.
+  function previewTransform(next){
+    const {id,base}=drag;
+    const n=graph.nodes.get(id);
+    const state=read();
+    if(selected.length!==1||n?.component!=='Video'||n.keys?.length||n.group||
+       graph.children.get(id)?.length||state.current.manifest.art||scene.regions?.length||
+       state.bound.graph!==graph||state.draft!==base||document.body.dataset.frame!==String(state.frame))return false;
+    const layer=drag.layer??=Array.from(surface.querySelectorAll('#art [data-layer]')).find(el=>el.dataset.layer===id);
+    if(!layer?.isConnected||!layer.querySelector('video'))return false;
+    const tr=layerFrame(graph,next,state.frame).nodes.get(id).tr;
+    const [w,h]=n.size??[scene.width,scene.height];
+    const style={left:tr.pivot[0]-w/2+'px',top:tr.pivot[1]-h/2+'px',transform:'scale('+tr.scale+')'};
+    if(!drag.restore){
+      const old={left:layer.style.left,top:layer.style.top,transform:layer.style.transform};
+      drag.restore=()=>Object.assign(layer.style,old);
+      drag.targets=Array.from(hits.children).filter(hit=>hit.dataset.hit===id);
+    }
+    Object.assign(layer.style,style);
+    const rect=box({tr,size:n.size});
+    for(const hit of drag.targets)for(const [field,value] of Object.entries(rect))hit.style[field]=value+'px';
+    return true;
+  }
   function cancel() {
     if (!drag) return;
     const {base}=drag;
+    drag.restore?.();
     drag=null;guides.hidden=true;
     preview(base);
   }
   surface.onpointermove=e=>{
     if (drag?.pointer!==e.pointerId) return;
-    try { preview(sample(e)); } catch (err) { cancel();error(err); }
+    try {
+      const next=sample(e);
+      if(!previewTransform(next)){
+        drag.restore?.();drag.restore=undefined;
+        preview(next);
+      }
+    } catch (err) { cancel();error(err); }
   };
   surface.onpointerup=e=>{
     if (drag?.pointer!==e.pointerId) return;
     try {
       const next=sample(e);
       const {extend,id,moved,base}=drag;
+      drag.restore?.();
       drag=null;guides.hidden=true;
       if(extend&&!moved)panel().pick({shiftKey:true},id,false);
       if(next!==base)commit(next);

@@ -63,7 +63,7 @@ try {
         const studio=window.vidbricks;
         const field=()=>document.querySelector('#panel').shadowRoot.querySelector('[data-field=volume]');
         const control=field(),samples=[];
-        for(const f of [121,122,123,124,125,126,51,52,120]){
+        for(const f of [121,122,123,124,125,126,51,52,17,198,120,17,198,120]){
           await studio.seek(f);
           const visible=[...document.querySelectorAll('#art video')].filter(v=>v.getClientRects().length);
           if(visible.length!==1||visible[0].seeking||control!==field())throw Error('视频或属性栏状态异常');
@@ -73,6 +73,37 @@ try {
       });
       for(const [f,time] of seekTimes)assert(Math.abs(time-(Math.floor(f*.75)+.25)/30)<.001);
       save('seekTimes',seekTimes);
+      const ruler=await page.evaluate(()=>{
+        const node=document.querySelector('#agent-layers').shadowRoot.querySelector('.ruler .track');
+        const {left,top,height}=node.getBoundingClientRect();
+        return {x:left,y:top+height/2,width:node.clientWidth};
+      });
+      await page.mouse.move(ruler.x+10,ruler.y);
+      await page.mouse.down();
+      await page.mouse.move(ruler.x+ruler.width/4,ruler.y,{steps:8});
+      await page.mouse.up();
+      await page.waitForFunction(()=>document.body.dataset.frame==='60');
+      await page.evaluate(()=>window.vidbricks.seek(120));
+      const layerStyle=()=>page.$eval('#art [data-layer="sea"]',el=>[el.style.left,el.style.top,el.style.transform]);
+      const initial=await layerStyle();
+      const rect=await (await page.$('#hits [data-hit="sea"]')).boundingBox();
+      const x=rect.x+rect.width/3,y=rect.y+rect.height*0.7;
+      for(const cancel of [true,false]){
+        await page.mouse.move(x,y);
+        await page.mouse.down();
+        await page.mouse.move(x+33,y-21,{steps:6});
+        const moving=await layerStyle();
+        assert.notDeepEqual(moving,initial);
+        if(cancel)await page.keyboard.press('Escape');
+        await page.mouse.up();
+        if(!cancel){
+          assert.deepEqual(await layerStyle(),moving);
+          await page.click('#undo');
+        }
+        await page.waitForFunction(()=>document.body.dataset.frame==='120');
+        assert.deepEqual(await layerStyle(),initial);
+      }
+      await layer('sea');
       await page.evaluate(()=>{
         const input=document.querySelector('#panel').shadowRoot.querySelector('[data-field=volume]');
         input.value='0';

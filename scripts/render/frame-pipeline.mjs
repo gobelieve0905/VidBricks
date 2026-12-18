@@ -77,14 +77,29 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
         slot.bytes=previous;
         record.reusedFrames=(record.reusedFrames??0)+1;
       }else if(route==='screen'){
-        const encoded=await page.screenshot({type:'png',optimizeForSpeed:true});
-        slot.bytes=screenshotPixels(encoded,width,height);
+        const capture=async()=>screenshotPixels(await page.screenshot({type:'png',optimizeForSpeed:true}),width,height);
+        slot.bytes=await capture();
+        const {at,buffered}=await page.evaluate(()=>({at:document.body.dataset.frame,
+          buffered:!!document.querySelector('#stage [data-vb-ahead]')}));
+        assert.equal(at,String(i));
+        if(compare&&buffered){
+          // After switching decoders Chromium may briefly composite the
+          // previous texture of that slot. A non-adjacent exact repeat is
+          // suspicious, not proof: repaint the same time, never substitute.
+          slot.checksum=hash(slot.bytes);
+          if(slot.checksum!==hashes[i-1]&&hashes.includes(slot.checksum,Math.max(0,i-8))){
+            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+            slot.bytes=await capture();
+            assert.equal(await page.evaluate(()=>document.body.dataset.frame),String(i));
+            slot.checksum=hash(slot.bytes);
+            record.recheckedFrames=(record.recheckedFrames??0)+1;
+          }
+        }
         if(compare)previous=slot.bytes;
-        assert.equal(await page.evaluate(()=>document.body.dataset.frame),String(i));
       }
       if(routes[i]===undefined)routes[i]=route==='repeat'?'screen':route;
       assert(slot.bytes);
-      return {i,repeat:route==='repeat',bytes:slot.bytes,ms:performance.now()-t};
+      return {i,checksum:slot.checksum,repeat:route==='repeat',bytes:slot.bytes,ms:performance.now()-t};
     }catch(error){captured?.({error});return {error}}
     finally{waiting.delete(i);captured?.();}
   }
@@ -138,7 +153,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
         assert.equal(frame.i,i);
         timings.duration.push(frame.ms);
         const target=expected?.[i];
-        let checksum=frame.repeat?hashes[i-1]:hash(frame.bytes);
+        let checksum=frame.repeat?hashes[i-1]:frame.checksum??hash(frame.bytes);
         if(workers===1&&target)assert.equal(checksum,target,'Sequential render mismatch at '+i);
         if(target&&checksum!==target){
           // Confirm a history-sensitive render on an independent page. Never substitute old pixels.
