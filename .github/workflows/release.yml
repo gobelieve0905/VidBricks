@@ -47,17 +47,17 @@ jobs:
           hdiutil verify releases/*.dmg
           target="$RUNNER_TEMP/解压 测试"
           ditto -x -k releases/*mac-arm64.zip "$target"
-          codesign --verify --deep --strict "$target/Remotion Studio Agent.app"
-          codesign -dv "$target/Remotion Studio Agent.app" 2>&1 | grep -q 'Signature=adhoc'
-          VIDBRICKS_REPORT="$RUNNER_TEMP/desktop" node macos/smoke.mjs "$target/Remotion Studio Agent.app"
+          codesign --verify --deep --strict "$target/VidBricks.app"
+          codesign -dv "$target/VidBricks.app" 2>&1 | grep -q 'Signature=adhoc'
+          VIDBRICKS_REPORT="$RUNNER_TEMP/desktop" node macos/smoke.mjs "$target/VidBricks.app"
           node scripts/package-skill.mjs --package releases/remotion-studio-agent-*.tgz
           npm run package:codex
-          unzip -t releases/remotion-studio-agent-codex.zip
-          unzip -tq releases/*skill*.zip
+          unzip -t releases/VidBricks-Codex.zip
+          unzip -tq releases/VidBricks-Skill-*.zip
       - name: macOS 浏览器输入、焦点和草稿保留
         if: runner.os == 'macOS'
         run: |
-          app="$RUNNER_TEMP/解压 测试/Remotion Studio Agent.app/Contents/Resources"
+          app="$RUNNER_TEMP/解压 测试/VidBricks.app/Contents/Resources"
           test -f "$app/standard/src/art.tsx"
           node scripts/desktop/notices.mjs "$app" darwin-arm64 verify
           "$app/runtime/node" scripts/desktop/audit.mjs "$app" releases "$RUNNER_TEMP/contents.json"
@@ -70,16 +70,16 @@ jobs:
         run: |
           target="$RUNNER_TEMP/解压 测试"
           mount="$RUNNER_TEMP/DMG 安装源"
-          installed="$RUNNER_TEMP/Applications/Remotion Studio Agent.app"
+          installed="$RUNNER_TEMP/Applications/VidBricks.app"
           mkdir -p "$mount" "$(dirname "$installed")"
           hdiutil attach releases/*.dmg -nobrowse -readonly -mountpoint "$mount"
-          ditto "$mount/Remotion Studio Agent.app" "$installed"
+          ditto "$mount/VidBricks.app" "$installed"
           hdiutil detach "$mount"
-          diff -qr "$installed" "$target/Remotion Studio Agent.app"
+          diff -qr "$installed" "$target/VidBricks.app"
           codesign --verify --deep --strict "$installed"
           swiftc scripts/macos-first-launch-smoke.swift -o "$RUNNER_TEMP/mac-first-launch-smoke"
           "$RUNNER_TEMP/mac-first-launch-smoke" "$installed" "$RUNNER_TEMP/mac-library-first-launch.png"
-          "$RUNNER_TEMP/mac-first-launch-smoke" "$target/Remotion Studio Agent.app" "$RUNNER_TEMP/mac-library-portable-first-launch.png"
+          "$RUNNER_TEMP/mac-first-launch-smoke" "$target/VidBricks.app" "$RUNNER_TEMP/mac-library-portable-first-launch.png"
           if [[ "$VIDBRICKS_PREVIEW" == 1 ]]; then
             "$RUNNER_TEMP/mac-first-launch-smoke" "$installed" "$RUNNER_TEMP/mac-library-en.png" en
           fi
@@ -127,7 +127,7 @@ jobs:
         run: |
           ./windows/build.ps1
           $target = Join-Path $env:RUNNER_TEMP '解压 测试'
-          $zip = (Get-Item releases/Studio-*-win-x64-Portable.zip).FullName
+          $zip = (Get-Item releases/VidBricks-*-win-x64-Portable.zip).FullName
           [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $target)
           $env:VIDBRICKS_REPORT = Join-Path $env:RUNNER_TEMP 'desktop'
           node macos/smoke.mjs $target
@@ -176,11 +176,14 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $setup = (Get-Item releases/Studio-*-win-x64-Setup.exe).FullName
-          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Remotion Studio Agent'
+          $setup = (Get-Item releases/VidBricks-*-win-x64-Setup.exe).FullName
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\VidBricks'
           $proc = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Windows installer failed: $($proc.ExitCode)" }
-          if (!(Test-Path "$installed\Studio.exe") -or !(Test-Path "$installed\runtime\node.exe")) { throw 'Installed app files are missing' }
+          if (!(Test-Path "$installed\VidBricks.exe") -or !(Test-Path "$installed\runtime\node.exe")) { throw 'Installed app files are missing' }
+          $info = (Get-Item "$installed\VidBricks.exe").VersionInfo
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($info.ProductName -ne 'VidBricks' -or $info.ProductVersion -ne $version) { throw 'Incorrect application metadata' }
           $portable = Join-Path $env:RUNNER_TEMP '解压 测试'
           node scripts/desktop/installed-windows.mjs $portable $installed
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -189,7 +192,7 @@ jobs:
           $shell = New-Object -ComObject WScript.Shell
           foreach ($folder in 'DesktopDirectory','Programs') {
             $link = Join-Path ([Environment]::GetFolderPath($folder)) 'VidBricks.lnk'
-            if (!(Test-Path -LiteralPath $link) -or $shell.CreateShortcut($link).TargetPath -ne "$installed\Studio.exe") {
+            if (!(Test-Path -LiteralPath $link) -or $shell.CreateShortcut($link).TargetPath -ne "$installed\VidBricks.exe") {
               throw "Missing or incorrect shortcut: $link"
             }
             Write-Host "Verified shortcut: $link"
@@ -197,10 +200,10 @@ jobs:
           }
           $firstRun = Join-Path $env:RUNNER_TEMP 'first-launch-user'
           $launches = @(
-            @{ Entry = "$installed\Studio.exe"; Expected = "$installed\Studio.exe" },
-            @{ Entry = (Join-Path $portable 'Studio.exe'); Expected = (Join-Path $portable 'Studio.exe') },
-            @{ Entry = "$installed\Studio.cmd"; Expected = "$installed\Studio.exe" },
-            @{ Entry = $startMenuLink; Expected = "$installed\Studio.exe" }
+            @{ Entry = "$installed\VidBricks.exe"; Expected = "$installed\VidBricks.exe" },
+            @{ Entry = (Join-Path $portable 'VidBricks.exe'); Expected = (Join-Path $portable 'VidBricks.exe') },
+            @{ Entry = "$installed\VidBricks.cmd"; Expected = "$installed\VidBricks.exe" },
+            @{ Entry = $startMenuLink; Expected = "$installed\VidBricks.exe" }
           )
           foreach ($launch in $launches) {
             $user = Join-Path $firstRun ([guid]::NewGuid().ToString())
@@ -213,7 +216,7 @@ jobs:
             Start-Process -FilePath $launch.Entry
             do {
               Start-Sleep -Milliseconds 500
-              $studio = Get-Process -Name Studio -ErrorAction SilentlyContinue |
+              $studio = Get-Process -Name VidBricks -ErrorAction SilentlyContinue |
                 Where-Object { $_.StartTime -ge $started -and $_.Path -eq $launch.Expected -and $_.MainWindowTitle -eq '工程库' } |
                 Select-Object -First 1
             } until ($studio -or (Get-Date) -gt $started.AddSeconds(30))
@@ -225,7 +228,7 @@ jobs:
             $studio.Refresh()
             if ($studio.HasExited -or !$studio.Responding) { throw "$($launch.Entry) did not stay responsive" }
             Write-Host "$($launch.Entry) opened responsive window '$($studio.MainWindowTitle)' (PID $($studio.Id))"
-            if (!$studio.CloseMainWindow() -or !$studio.WaitForExit(10000) -or $studio.ExitCode -ne 0) { throw 'Studio did not close cleanly' }
+            if (!$studio.CloseMainWindow() -or !$studio.WaitForExit(10000) -or $studio.ExitCode -ne 0) { throw 'VidBricks did not close cleanly' }
           }
           Get-FileHash -Algorithm SHA256 $setup | Format-List
       - name: 保存中英文界面截图
@@ -252,8 +255,8 @@ jobs:
           path: |
             releases/*-mac-arm64.dmg
             releases/*-mac-arm64.zip
-            releases/Studio-*-win-x64-Setup.exe
-            releases/Studio-*-win-x64-Portable.zip
+            releases/VidBricks-*-win-x64-Setup.exe
+            releases/VidBricks-*-win-x64-Portable.zip
       - name: 在运行摘要中添加下载入口
         if: always() && github.event_name == 'workflow_dispatch'
         shell: bash
@@ -278,7 +281,7 @@ jobs:
           name: windows-setup
           compression-level: 0
           if-no-files-found: error
-          path: releases/Studio-*-win-x64-Setup.exe
+          path: releases/VidBricks-*-win-x64-Setup.exe
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         with:
@@ -316,7 +319,7 @@ jobs:
           title=$(head -1 "$notes" | sed 's/^# //')
           tail -n +2 "$notes" > notes.md
           cp windows-assets/* release-assets/
-          test -f release-assets/remotion-studio-agent-codex.zip
+          test -f release-assets/VidBricks-Codex.zip
           test "$(ls -1 release-assets | wc -l)" -eq 8
           (cd release-assets && sha256sum * > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
           gh release create "$TAG" --verify-tag --draft --title "$title" --notes-file notes.md

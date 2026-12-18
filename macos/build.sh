@@ -3,14 +3,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(node -p 'require("./package.json").version')
 archive="${2:-$PWD/releases/remotion-studio-agent-$version.tgz}"
-app="${1:-$PWD/releases/Remotion Studio Agent.app}"
+app="${1:-$PWD/releases/VidBricks.app}"
 if [[ -e "$app" ]]; then echo '目标已存在，请选择新路径。' >&2; exit 1; fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-base="$stage/Remotion Studio Agent.app/Contents"
+base="$stage/VidBricks.app/Contents"
 r="$base/Resources"
 mkdir -p "$base/MacOS" "$r/runtime" "$r/agent"
-swiftc -parse-as-library -O -swift-version 5 -target arm64-apple-macosx13.0 macos/Studio.swift -o "$base/MacOS/StudioAgent"
+swiftc -parse-as-library -O -swift-version 5 -target arm64-apple-macosx13.0 macos/Studio.swift -o "$base/MacOS/VidBricks"
 cp macos/Info.plist "$base/Info.plist"
 cp macos/AppIcon.icns "$r/AppIcon.icns"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$base/Info.plist"
@@ -33,6 +33,6 @@ test ! -d "$r/standard/node_modules/@earendil-works/pi-coding-agent"
 node scripts/desktop/notices.mjs "$r" darwin-arm64
 plutil -lint "$base/Info.plist"
 # Free local ad-hoc signature. This verifies bundle integrity but does not satisfy Gatekeeper notarization.
-codesign --force --deep --sign - "$stage/Remotion Studio Agent.app"
-codesign --verify --deep --strict "$stage/Remotion Studio Agent.app"
-mv "$stage/Remotion Studio Agent.app" "$app"
+codesign --force --deep --sign - "$stage/VidBricks.app"
+codesign --verify --deep --strict "$stage/VidBricks.app"
+mv "$stage/VidBricks.app" "$app"

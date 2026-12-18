@@ -4,6 +4,14 @@ image="$1"
 app_path="$2"
 expected="$3"
 parent="$(dirname "$app_path")"
+destination="$app_path"
+if [[ "$app_path" == */Remotion\ Studio\ Agent.app ]]; then
+  destination="$parent/VidBricks.app"
+  if [[ -e "$destination" || -L "$destination" ]]; then
+    echo "目标应用已存在，未覆盖 ${destination}。" >&2
+    exit 1
+  fi
+fi
 backup="${app_path}.update-backup"
 mount="$(mktemp -d)"
 stage=
@@ -17,7 +25,7 @@ cleanup(){
   if [[ $mounted == 1 ]]; then /usr/bin/hdiutil detach "$mount" -quiet >/dev/null 2>&1 || true; fi
   /bin/rmdir "$mount" 2>/dev/null || true
   if [[ -n "$stage" ]]; then /bin/rm -rf "$stage"; fi
-  case "$image" in */Studio-????????-????-????-????-????????????.dmg) /bin/rm -f "$image";; esac
+  case "$image" in */VidBricks-????????-????-????-????-????????????.dmg) /bin/rm -f "$image";; esac
 }
 trap cleanup EXIT
 actual=$(/usr/bin/shasum -a 256 "$image" | /usr/bin/awk '{print $1}')
@@ -35,24 +43,26 @@ check_identity(){
 }
 check_identity "$app_path" || { echo '原应用路径或标识不符。' >&2; exit 1; }
 stage="$(mktemp -d "$parent/.vidbricks-update.XXXXXX")"
-next="$stage/Remotion Studio Agent.app"
+next="$stage/VidBricks.app"
 /usr/bin/hdiutil attach "$image" -nobrowse -quiet -mountpoint "$mount"
 mounted=1
-/usr/bin/ditto "$mount/Remotion Studio Agent.app" "$next"
+/usr/bin/ditto "$mount/VidBricks.app" "$next"
 check_identity "$next"
 /usr/bin/codesign --verify --deep --strict "$next"
-while /bin/ps -axo comm= | /usr/bin/grep -Fx "$app_path/Contents/MacOS/StudioAgent" >/dev/null; do sleep 1; done
+executable=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app_path/Contents/Info.plist")
+while /bin/ps -axo comm= | /usr/bin/grep -Fx "$app_path/Contents/MacOS/$executable" >/dev/null; do sleep 1; done
 # Stage on the destination volume. Neither the old nor the new application
 # can be partially copied at the installed path.
 [[ ! -e "$backup" && ! -L "$backup" ]]
 /bin/mv "$app_path" "$backup"
 moved=1
-/bin/mv "$next" "$app_path"
-if ! /usr/bin/codesign --verify --deep --strict "$app_path"; then
-  /bin/mv "$app_path" "$next"
+[[ ! -e "$destination" && ! -L "$destination" ]]
+/bin/mv "$next" "$destination"
+if ! /usr/bin/codesign --verify --deep --strict "$destination"; then
+  /bin/mv "$destination" "$next"
   echo '更新安装失败，正在恢复原应用。' >&2
   exit 1
 fi
 installed=1
 /bin/rm -rf "$backup"
-if [[ "${VIDBRICKS_UPDATE_NO_LAUNCH:-}" != 1 ]]; then /usr/bin/open "$app_path"; fi
+if [[ "${VIDBRICKS_UPDATE_NO_LAUNCH:-}" != 1 ]]; then /usr/bin/open "$destination"; fi

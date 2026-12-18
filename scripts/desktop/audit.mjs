@@ -79,7 +79,7 @@ export function examine(base,label,installed=[]) {
         record.checkedText++;
       }
       if(/\.(?:tgz|tar|tar\.gz|zip|mcpb)$/i.test(name))record.embedded.push({name,sha256:digest(p)});
-      if(/\.(?:node|dylib|exe|dll|so)$/i.test(name)||/^(node|esbuild|encode-stream|StudioAgent)$/.test(item.name))
+      if(/\.(?:node|dylib|exe|dll|so)$/i.test(name)||/^(node|esbuild|encode-stream|VidBricks)$/.test(item.name))
         record.native.push({name,sha256:digest(p)});
     }
   }
@@ -115,11 +115,11 @@ if(import.meta.main) {
       report.sourceLocks[name]=checkManifest(path.join(repo,name));
     const desktop=check(resources,'desktop');
     assert.equal(desktop.embedded.length,2);
-    if(fs.existsSync(path.join(resources,'Studio.exe'))) {
+    if(fs.existsSync(path.join(resources,'runtime/node.exe'))) {
       assert.equal(desktop.links,0,'Windows archives should not depend on symlink privileges');
       const binaries=new Map(desktop.native.filter(f=>/\.(?:exe|dll|node|so|dylib)$/i.test(f.name)).map(f=>[f.name,f.sha256]));
       const tools=['agent','standard'].map(name=>name+'/node_modules/@esbuild/win32-x64/esbuild.exe');
-      assert.deepEqual([...binaries.keys()].sort(),['Studio.exe','runtime/node.exe',...tools].sort());
+      assert.deepEqual([...binaries.keys()].sort(),['VidBricks.exe','runtime/node.exe',...tools].sort());
       assert.equal(binaries.get('runtime/node.exe'),platforms['win-x64'].node);
       for(const name of tools)assert.equal(binaries.get(name),'ec02ee9b14ab332416fedd10614dfb80eed5304d94f67745067c011934a8c3c3');
       for(const file of ['vidbricks.cmd',own.name+'.cmd'])
@@ -133,12 +133,12 @@ if(import.meta.main) {
       if(!fs.statSync(file).isFile())continue;
       for(const root of [source,deployed])assert.equal(digest(path.join(root,name)),digest(file),name);
     }
-    const skill=extract(path.join(release,'remotion-studio-refinement-skill-v'+own.version+'.zip'),'Skill');
+    const skill=extract(path.join(release,'VidBricks-Skill-v'+own.version+'.zip'),'Skill');
     assert.equal(skill.record.embedded.length,1);
     const skillRoot=path.join(skill.dir,fs.readdirSync(skill.dir)[0],'skills/remotion-studio-refinement');
     assert.equal(digest(path.join(skillRoot,'SKILL.md')),digest(path.join(source,'skills/remotion-studio-refinement/SKILL.md')));
     assert.equal(json(path.join(skillRoot,'assets/project/remotion-agent-project.json')).runtimeVersion,1);
-    const codex=extract(path.join(release,own.name+'-codex.zip'),'Codex');
+    const codex=extract(path.join(release,'VidBricks-Codex.zip'),'Codex');
     for(const name of ['.mcp.json','.codex-plugin/plugin.json','start.mjs','skills/studio-editor/SKILL.md'])
       assert.equal(digest(path.join(codex.dir,name)),digest(path.join(source,'plugins',own.name,name)),name);
     const {claudeBundle}=await import(pathToFileURL(path.join(source,'src/client-plugins.mjs')).href);

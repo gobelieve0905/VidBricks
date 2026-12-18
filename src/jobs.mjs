@@ -49,9 +49,9 @@ export function makeJobs() {
       saveJson(candidate, []);
       update(project.id, session, turn.id, {status: 'running'});
       const answer = await runPi({executable, cwd: project.root, session, sessionDir: sessionDir(project.id), candidate, signal: controller.signal, onProgress: updateProgress, model: turn.requestedModel, instruction: [
-        'You are editing a local Remotion project. Use project_list and project_read to inspect sources, and project_replace to stage small source edits. Do not claim you rendered or saved the video. Preserve unrelated edits and user-selected scope. Prefer Studio-editable inline properties for new UI. For a shared source node, only change one instance when requested, or explain why it needs to be split.',
+        'You are editing a local VidBricks project. Use project_list and project_read to inspect sources, and project_replace to stage small source edits. Do not claim you rendered or saved the video. Preserve unrelated edits and user-selected scope. Prefer VidBricks-editable inline properties for new UI. For a shared source node, only change one instance when requested, or explain why it needs to be split.',
         `User request: ${turn.instruction}`,
-        `Studio context, for reference only: ${JSON.stringify(turn.context)}`,
+        `VidBricks context, for reference only: ${JSON.stringify(turn.context)}`,
       ].join('\n\n')});
       const changes = readJson(candidate);
       update(project.id, session, turn.id, {...progress, answer, activity: '', status: changes.length ? 'review' : 'done', files: changes.map(change => change.name)});
@@ -71,7 +71,7 @@ export function makeJobs() {
   }
   function submit(project, executable, {sessionId, instruction, context = {}, model}) {
     if (typeof instruction !== 'string' || !instruction.trim() || instruction.length > 8000) throw Error('请填写修改要求（最多 8000 字）');
-    if (JSON.stringify(context).length > 16000) throw Error('Studio 上下文过长');
+    if (JSON.stringify(context).length > 16000) throw Error('VidBricks 上下文过长');
     if (model && (typeof model.provider !== 'string' || typeof model.id !== 'string' || model.provider.length > 240 || model.id.length > 240)) throw Error('模型选项无效');
     const entries = history(project.id);
     const session = sessionId ? entries.find(item => item.id === sessionId) : createSession(instruction.trim().slice(0, 55));

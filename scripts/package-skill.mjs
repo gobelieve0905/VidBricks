@@ -9,7 +9,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const {version}=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
 const out=path.resolve(process.env.VIDBRICKS_OUTPUT||path.join(root,'releases'));
 fs.mkdirSync(out,{recursive:true});
-const basename=`remotion-studio-refinement-skill-v${version}`;
+const basename=`VidBricks-Skill-v${version}`;
 const markdown=path.join(out,`${basename}.md`);
 fs.copyFileSync(path.join(root,'skills/remotion-studio-refinement/SKILL.md'),markdown);
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-skill-'));

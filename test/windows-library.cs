@@ -103,7 +103,7 @@ internal sealed partial class Library
                 Require(window.preparation.Visible && window.preparation.Percent==null,"Initial preparation not visible");
                 window.ProjectProgress(new Reply { progress="正在准备内置依赖",percent=64 });
                 window.checking=true;
-                window.UpdateStatus("正在下载 v0.4.2  38%",false,38);
+                window.UpdateStatus("正在下载 v0.5.0  38%",false,38);
                 Application.DoEvents();
                 Require(window.preparation.Percent==64 && window.downloadBar.Percent==38,"Progress bars not independent");
                 Require(window.preparation.Left==Theme.Px(24) && window.preparation.Right<window.cancel.Left &&
@@ -112,7 +112,7 @@ internal sealed partial class Library
                     window.DrawToBitmap(busy,new Rectangle(Point.Empty,window.Size));
                     busy.Save(Path.Combine(output,"windows-library-progress.png"),System.Drawing.Imaging.ImageFormat.Png);
                 }
-                window.ProjectProgress(new Reply { progress="正在启动 Studio…" });
+                window.ProjectProgress(new Reply { progress="正在启动编辑器…" });
                 Require(window.preparation.Percent==null && window.downloadBar.Visible,"Launch did not reset copy percent");
                 window.cancel.PerformClick();
                 Require(!window.preparation.Visible && window.downloadBar.Visible,"Cancel hid the wrong progress");
@@ -123,7 +123,7 @@ internal sealed partial class Library
                 window.sessions[dir]=worker;
                 window.RefreshRows();
                 var row=window.list.Controls[0];
-                Require(row.Controls[0].Text=="回到 Studio" && row.ContextMenuStrip.Items[1].Text=="停止工程","Running menu missing");
+                Require(row.Controls[0].Text=="回到编辑器" && row.ContextMenuStrip.Items[1].Text=="停止工程","Running menu missing");
                 window.sessions.Clear();
             }
             for(int i=0;i<14;i++) window.settings.recent.Add(dir+" "+i);

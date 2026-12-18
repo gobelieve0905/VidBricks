@@ -8,6 +8,6 @@
 
 ## 工程安全
 
-VidBricks 在预览和渲染时会执行所选 Remotion 工程中的代码。请只打开来源可信的工程。
+VidBricks 在预览和渲染时会执行所选 VidBricks 工程中的代码。请只打开来源可信的工程。
 
 [返回项目首页](../README.md) · [参与贡献](../CONTRIBUTING.md)

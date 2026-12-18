@@ -35,7 +35,7 @@ async function launch(name) {
     for await (const line of createInterface({input:child.stdout})) {
       if (line.startsWith('VidBricks: ')) return line.slice('VidBricks: '.length);
     }
-    throw Error('Studio 未就绪');
+    throw Error('VidBricks 未就绪');
   } finally {clearTimeout(timer);}
 }
 async function waitFor(fn) {

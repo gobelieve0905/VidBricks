@@ -96,7 +96,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, gen
   signal.addEventListener('abort', cancel, {once: true});
   try {
     const state = await requireModel(pi);
-    if (!state.model) throw Error('Pi 未配置模型。请先运行 remotion-studio-agent setup。');
+    if (!state.model) throw Error('Pi 未配置模型。请先运行 vidbricks setup。');
     const started = await pi.call('prompt', {message: prompt});
     if (started?.disposition !== 'started') throw Error('Pi 未启动生成请求');
     const result = await Promise.race([settled, pi.exit]);

@@ -163,10 +163,10 @@ internal sealed partial class Library : Form
             settings.language=Language.English?"en":"zh";
             refreshLanguage();
             RefreshRows();
-            if(!failed) Status(Language.T("新开的 Studio 窗口将使用简体中文。","New Studio windows will open in English."));
+            if(!failed) Status(Language.T("新开的编辑器窗口将使用简体中文。","New editor windows will open in English."));
             Persist();
         };
-        Status(Language.T("选择工程文件夹，Studio 将在默认浏览器中打开。", "Choose a project folder to open Studio in your default browser."));
+        Status(Language.T("选择工程文件夹后，VidBricks 会在默认浏览器中打开编辑器。", "Choose a project folder to open the editor in your default browser."));
         RefreshRows();
         Shown+=async (s,e)=>{
             LayoutFooter();
@@ -280,7 +280,7 @@ internal sealed partial class Library : Form
             };
             hint.SetToolTip(card,dir);
             int w=live?90:46;
-            AddButton(card,live?Language.T("回到 Studio", "Studio"):Language.T("打开", "Open"),()=>Open(dir),614-w,21,w,25).BackColor=Theme.Row;
+            AddButton(card,live?Language.T("回到编辑器", "Editor"):Language.T("打开", "Open"),()=>Open(dir),614-w,21,w,25).BackColor=Theme.Row;
             var menu=new ContextMenuStrip();
             menu.Items.Add(Language.T("在资源管理器中显示", "Show in Explorer"),null,(s,e)=>Reveal(dir));
             if(live) menu.Items.Add(Language.T("停止工程", "Stop project"),null,(s,e)=>Stop(dir));
@@ -372,7 +372,7 @@ internal sealed partial class Library : Form
                     if(msg.progress!=null && current==worker) ProjectProgress(msg);
                     if(msg.ready==null || worker.Url!=null) return;
                     if(!Workspace.StudioUrl(msg.ready))
-                        throw new InvalidDataException(Language.T("Studio 地址无效。", "Invalid Studio URL."));
+                        throw new InvalidDataException(Language.T("编辑器地址无效。", "Invalid editor URL."));
                     worker.Url=msg.ready;
                     sessions[dir]=worker;
                     Busy(null);
@@ -396,7 +396,7 @@ internal sealed partial class Library : Form
 
     void ShowStudio(string url)
     {
-        try { Process.Start(url); Status(Language.T("Studio 已在默认浏览器打开。可随时从这里切换工程。", "Studio opened in your browser. Switch projects here.")); }
+        try { Process.Start(url); Status(Language.T("编辑器已在默认浏览器打开。可随时从这里切换工程。", "The editor opened in your browser. Switch projects here.")); }
         catch(Exception) { Status(Language.T("无法打开系统浏览器。请设置默认浏览器后重试。", "Cannot open the browser. Set a default browser and try again."),true); }
     }
 
@@ -411,7 +411,7 @@ internal sealed partial class Library : Form
     void Stop(string dir)
     {
         Workspace worker;
-        if(!sessions.TryGetValue(dir,out worker) || !Confirm(Language.T("停止此工程的 Studio？", "Stop Studio for this project?"),Language.T("请先在浏览器中保存改动。未保存的草稿可能丢失。", "Save changes in your browser first. Unsaved drafts may be lost."),Language.T("停止", "Stop"))) return;
+        if(!sessions.TryGetValue(dir,out worker) || !Confirm(Language.T("停止此工程的编辑器？", "Stop the editor for this project?"),Language.T("请先在浏览器中保存改动。未保存的草稿可能丢失。", "Save changes in your browser first. Unsaved drafts may be lost."),Language.T("停止", "Stop"))) return;
         sessions.Remove(dir);
         worker.Stop();
         RefreshRows();
@@ -429,7 +429,7 @@ internal sealed partial class Library : Form
     void Quit()
     {
         Restore();
-        if((sessions.Count>0 || current!=null) && !Confirm(Language.T("退出并停止应用正在管理的工程？", "Quit and stop managed projects?"),Language.T("请先保存 Studio 中的草稿。只关闭窗口不会停止工程。", "Save Studio drafts first. Closing the window alone keeps projects running."),Language.T("退出", "Quit"))) return;
+        if((sessions.Count>0 || current!=null) && !Confirm(Language.T("退出并停止应用正在管理的工程？", "Quit and stop managed projects?"),Language.T("请先保存编辑器中的草稿。只关闭窗口不会停止工程。", "Save editor drafts first. Closing the window alone keeps projects running."),Language.T("退出", "Quit"))) return;
         quitting=true;
         Close();
     }

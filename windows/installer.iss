@@ -14,7 +14,7 @@ AppId={{BBAE82F5-2EA1-496A-8870-2EBEFCDE6F45}
 AppName={#AppName}
 AppVersion={#VERSION}
 AppPublisher={#AppName}
-DefaultDirName={localappdata}\Programs\Remotion Studio Agent
+DefaultDirName={localappdata}\Programs\VidBricks
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -22,7 +22,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ArchitecturesAllowed=x64compatible
 MinVersion=10.0
 OutputDir={#OUTPUT}
-OutputBaseFilename=Studio-{#VERSION}-win-x64-Setup
+VersionInfoVersion={#VERSION}.0
+OutputBaseFilename=VidBricks-{#VERSION}-win-x64-Setup
 SetupIconFile={#SOURCE}\Studio.ico
 UninstallDisplayIcon={app}\Studio.ico
 Compression=lzma2/ultra64
@@ -41,16 +42,16 @@ Type: files; Name: "{autoprograms}\Remotion Studio Agent.lnk"; Check: IsStudioUp
 Type: files; Name: "{autodesktop}\Remotion Studio Agent.lnk"; Check: IsStudioUpgrade
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Studio.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Studio.ico"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Studio.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Studio.ico"
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\VidBricks.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Studio.ico"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\VidBricks.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Studio.ico"
 
 [Run]
-Filename: "{app}\Studio.exe"; Description: "启动 {#AppName}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\VidBricks.exe"; Description: "启动 {#AppName}"; Flags: postinstall nowait skipifsilent
 
 [Code]
 var
   OldApp, Backup: String;
-  ProgramFiles: array[0..12] of String;
+  ProgramFiles: array[0..14] of String;
   PreviousBuild, Committed: Boolean;
 
 function IsStudioUpgrade: Boolean;
@@ -99,16 +100,16 @@ begin
     Exit;
   end;
   OldApp := ExpandConstant('{app}');
-  PreviousBuild := FileExists(OldApp + '\Studio.exe') and FileExists(OldApp + '\agent\package.json') and
+  PreviousBuild := (FileExists(OldApp + '\Studio.exe') or FileExists(OldApp + '\VidBricks.exe')) and FileExists(OldApp + '\agent\package.json') and
     FileExists(OldApp + '\runtime\node.exe') and FileExists(OldApp + '\workspace.mjs');
   if FileExists(OldApp + '\remotion-agent-project.json') or
     (not PreviousBuild and (DirExists(OldApp + '\standard') or DirExists(OldApp + '\agent') or
-    DirExists(OldApp + '\npm') or DirExists(OldApp + '\runtime') or FileExists(OldApp + '\Studio.exe'))) then begin
+    DirExists(OldApp + '\npm') or DirExists(OldApp + '\runtime') or FileExists(OldApp + '\Studio.exe') or FileExists(OldApp + '\VidBricks.exe'))) then begin
     Result := 'Please select a dedicated VidBricks installation folder outside your projects.';
     Exit;
   end;
   if not PreviousBuild then Exit;
-  if not (DirExists(OldApp + '\standard\node_modules\@remotion') or
+  if not (FileExists(OldApp + '\Studio.exe') or DirExists(OldApp + '\standard\node_modules\@remotion') or
       FileExists(OldApp + '\agent\src\studio-zh-loader.cjs')) then Exit;
 
   ProgramFiles[0] := 'agent';
@@ -124,6 +125,8 @@ begin
   ProgramFiles[10] := 'Studio.ico';
   ProgramFiles[11] := 'studio-agent.cmd';
   ProgramFiles[12] := 'remotion-studio-agent-icon.svg';
+  ProgramFiles[13] := 'VidBricks.exe';
+  ProgramFiles[14] := 'VidBricks.cmd';
   Target := OldApp + '.legacy-' + GetDateTimeString('yyyymmdd-hhnnss', '-', '-');
   if Exists(Target) or not CreateDir(Target) then begin
     Result := 'Unable to create a backup of the previous app. Check folder access and retry.';

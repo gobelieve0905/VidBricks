@@ -86,7 +86,7 @@ internal sealed partial class Library
             ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
             using(var http=new HttpClient())
             using(var timeout=System.Threading.CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token)) {
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("Remotion-Studio-Agent");
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("VidBricks");
                 const string api="https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest";
                 string data;
                 timeout.CancelAfter(12000);
@@ -107,7 +107,7 @@ internal sealed partial class Library
                 string label=Language.T("正在下载 ", "Downloading ")+release.tag_name;
                 UpdateStatus(label+"…");
                 timeout.CancelAfter(TimeSpan.FromMinutes(5));
-                target=Path.Combine(Path.GetTempPath(),"Studio-"+Guid.NewGuid().ToString("N")+".exe");
+                target=Path.Combine(Path.GetTempPath(),"VidBricks-"+Guid.NewGuid().ToString("N")+".exe");
                 using(var response=await http.GetAsync(asset.browser_download_url,HttpCompletionOption.ResponseHeadersRead,timeout.Token))
                 using(var input=await response.EnsureSuccessStatusCode().Content.ReadAsStreamAsync())
                 using(timeout.Token.Register(input.Dispose))

@@ -29,6 +29,7 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
   const temp = tempDir(t);
   const source = pluginRoot(root);
   const zip = codexBundle(temp);
+  assert.equal(path.basename(zip),'VidBricks-Codex.zip');
   const dir = path.join(temp,'extracted');
   fs.mkdirSync(dir);
   if (process.platform === 'win32') execFileSync('tar.exe',['-xf',path.basename(zip),'-C','extracted'],{cwd:temp});
@@ -44,7 +45,7 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
   const server = read(path.join(dir,manifest.mcpServers)).mcpServers.studio;
   assert.deepEqual(server,{command:'node',args:['./start.mjs'],cwd:'.'});
   // Emulate a portable installation in a non-default directory with spaces.
-  const app = path.join(temp,'Studio App');
+  const app = path.join(temp,'VidBricks App');
   fs.mkdirSync(path.join(app,'runtime'),{recursive:true});
   fs.symlinkSync(root,path.join(app,'agent'),'junction');
   fs.copyFileSync(process.execPath,path.join(app,'runtime',process.platform === 'win32' ? 'node.exe' : 'node'));
@@ -55,7 +56,7 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
     assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name).sort(),
       ['studio_apply','studio_guide','studio_layers','studio_preview','studio_projects']);
     const guide = await client.callTool({name:'studio_guide',arguments:{}});
-    assert.match(guide.content[0].text,/Studio 精细化编辑协议/);
+    assert.match(guide.content[0].text,/VidBricks 精细化编辑协议/);
   } finally {
     // Windows keeps the working directory locked until the plugin exits.
     await client.close();
@@ -74,6 +75,7 @@ test('Codex setup copies a GitHub source or app-scoped TOML and never auto-regis
 
 test('existing desktop extension export remains separate', t => {
   const file = claudeBundle(tempDir(t));
+  assert.equal(path.basename(file),'VidBricks.mcpb');
   const manifest = JSON.parse(process.platform === 'win32'
     ? execFileSync('tar.exe',['-xOf',path.basename(file),'manifest.json'],{cwd:path.dirname(file)})
     : execFileSync('/usr/bin/unzip',['-p',file,'manifest.json']));

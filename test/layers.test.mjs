@@ -93,7 +93,7 @@ test('saved layers, copies and keyframes reopen identically and revision conflic
 test('new projects require the shared runtime and strict layer checks',t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-starter-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  fs.cpSync(new URL('../starter/',import.meta.url),dir,{recursive:true});
- fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'vidbricks render',check:'agent check --layers'},dependencies:{'remotion-studio-agent':'0.4.2'}}));
+ fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'vidbricks render',check:'agent check --layers'},dependencies:{'remotion-studio-agent':'0.5.0'}}));
  assert.equal(checkPositionProject(dir,{requireLayers:true}).count,10);
  const manifest=JSON.parse(fs.readFileSync(path.join(dir,'remotion-agent-project.json')));delete manifest.compositions[0].layerVersion;
  fs.writeFileSync(path.join(dir,'remotion-agent-project.json'),JSON.stringify(manifest));assert.throws(()=>checkPositionProject(dir,{requireLayers:true}),/图层接口/);

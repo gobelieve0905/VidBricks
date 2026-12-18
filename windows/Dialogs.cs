@@ -68,7 +68,7 @@ internal sealed partial class Library
             pi.Width=Theme.Px(480);
             var piActions=new Panel {Bounds=Theme.Box(22,50,566,34)};
             view.Controls.Add(piActions);
-            Caption(view,Language.T("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。发送前在 Studio 面板点「检测 Pi」。无需 AI 也可以编辑和导出。", "Use /login, /model and /logout in the Pi terminal. Select Check Pi before sending. Editing and export work without AI."),88,44);
+            Caption(view,Language.T("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。发送前在编辑器面板点「检测 Pi」。无需 AI 也可以编辑和导出。", "Use /login, /model and /logout in the Pi terminal. Select Check Pi before sending. Editing and export work without AI."),88,44);
             Caption(view,Language.T("Codex 插件", "Codex plugin"),140,25,true);
             Caption(view,Language.T("在 Codex 添加 GitHub 市场或解压后的 ZIP 目录，再安装插件。插件通过 MCP 读取图层和选区，修改进入可撤销草稿。", "Add the GitHub marketplace or extracted ZIP folder in Codex, then install the plugin. MCP reads layers and selections. Edits go into an undoable draft."),168,43);
             Caption(view,Language.T("插件需要 Codex 能运行 node。也可单独使用 MCP 配置，直接调用应用内置运行环境。", "The plugin needs Node.js. Alternatively, use MCP with the bundled runtime."),254,39);

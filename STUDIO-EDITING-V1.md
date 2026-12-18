@@ -1,6 +1,6 @@
-# Studio 精细化编辑协议 v1
+# VidBricks 精细化编辑协议 v1
 
-精修操作使用 `remotion-agent-refine.json` 图层差量和 `applyRefineOperations` 校验。新增图层、组件与版本信息随工程清单保存。图层、共享组件、动画、事件时间、AI 提议和 Studio 手动编辑都提交到草稿；只有用户在 Studio 保存后才写入工程。应用级外部调用必须明确指定 project、windowId、composition、frame 和从当前图层快照取得的 revision。
+精修操作使用 `remotion-agent-refine.json` 图层差量和 `applyRefineOperations` 校验。新增图层、组件与版本信息随工程清单保存。图层、共享组件、动画、事件时间、AI 提议和 VidBricks 手动编辑都提交到草稿；只有用户在 VidBricks 保存后才写入工程。应用级外部调用必须明确指定 project、windowId、composition、frame 和从当前图层快照取得的 revision。
 
 ## 先读取，再预览，再应用
 
@@ -8,7 +8,7 @@
 2. `studio_layers` 读取当前草稿。大型工程先用 limit、query、selectedOnly，随后用 offset 翻页。读取 keys、props、family、parentId、order、当前采样位姿、sourceFrame、裁剪范围、隐藏/锁定状态。
 3. 根据用户表达换算一个到多个原子操作。精确使用读到的 ID、属性名、范围和枚举值。对相对值按当前值计算；多属性坐标变换要按父级再子级的顺序。
 4. `studio_preview` 携带与读取相同的选择器和 revision。检查返回的前后值、目标实例和可见结果，再向用户说明。
-5. 用户确认后，以完全相同参数调用 `studio_apply`。如果 revision 过期，重新读取和预览，不复用旧补丁。应用进入 Studio 撤销历史，不保存文件。保存、撤销、重做和渲染均在 Studio 完成。
+5. 用户确认后，以完全相同参数调用 `studio_apply`。如果 revision 过期，重新读取和预览，不复用旧补丁。应用进入 VidBricks 撤销历史，不保存文件。保存、撤销、重做和渲染均在 VidBricks 完成。
 
 ## 精细操作
 
@@ -23,7 +23,7 @@
 - `duplicate`: visual、full 或 detached。选择模式说明副本是否保留关联事件和是否保持共享 family。
 - 图层排列 action：up、down、front、back、above、below、inside、out、group、delete。inside/out/above/below 使用指定 target；跨组默认保留画面位置、缩放及源帧，可由 inheritTime 选择继承父时间。
 
-尊重 locked 图层、不可编辑素材和引用边界。不要通过直接写文件、源代码替换或工程路径绕过 Studio 草稿。若用户要求的效果不在开放属性中，说明缺少的属性或源码能力；不能声称预览或渲染已经验证。
+尊重 locked 图层、不可编辑素材和引用边界。不要通过直接写文件、源代码替换或工程路径绕过 VidBricks 草稿。若用户要求的效果不在开放属性中，说明缺少的属性或源码能力；不能声称预览或渲染已经验证。
 
 ## 示例
 
@@ -69,13 +69,13 @@ The internal Pi proposal format can express multiple selected IDs as `{\"op\":\"
 
 ## Pi
 
-「AI 创作与改稿」的精修模式通过相同的结构化操作验证器提交提议，工具本身不直接写文件。它接收当前完整图层目录、选择、采样世界位姿、局部偏移、关键帧、共享 family 覆盖、图层父子和堆叠顺序、裁剪及属性约束。Studio 中的 AI 提议经过预览后，再接受到当前草稿；接受后仍可撤销，保存需用户操作。
+「AI 创作与改稿」的精修模式通过相同的结构化操作验证器提交提议，工具本身不直接写文件。它接收当前完整图层目录、选择、采样世界位姿、局部偏移、关键帧、共享 family 覆盖、图层父子和堆叠顺序、裁剪及属性约束。VidBricks 中的 AI 提议经过预览后，再接受到当前草稿；接受后仍可撤销，保存需用户操作。
 
-若用户把本地 Studio 操作授权给独立 Pi 客户端，可安装同一应用级 Studio Pi 扩展；它和应用级 MCP/外部插件使用同一 revision 检查及窗口绑定。
+若用户把本地 VidBricks 操作授权给独立 Pi 客户端，可安装同一应用级 VidBricks Pi 扩展；它和应用级 MCP/外部插件使用同一 revision 检查及窗口绑定。
 
 ## 边界
 
-AI 工具修改编辑器参数和工程源码是两类操作。普通实例位姿、图层时序、层级、共享属性、素材覆盖及声明动画可以走图层协议。改变未声明的绘制逻辑、效果算法、任意表达式或 Remotion 组件代码需要项目源码修改和独立审阅；图层 API 不会伪装成这些源代码修改。
+AI 工具修改编辑器参数和工程源码是两类操作。普通实例位姿、图层时序、层级、共享属性、素材覆盖及声明动画可以走图层协议。改变未声明的绘制逻辑、效果算法、任意表达式或 React 组件代码需要项目源码修改和独立审阅；图层 API 不会伪装成这些源代码修改。
 
 自动化单位/集成覆盖见仓库测试；跨平台渲染、长时父组运动的整段世界轨迹烘焙及外部客户端 UI 必须在对应目标环境实测。
 

@@ -52,7 +52,7 @@ test('Windows installer preserves hidden plugins, CLI launchers and empty folder
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'install-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:3}));
   const app=path.join(root,'解压 测试'),dest=path.join(root,'安装 测试'),file=path.join(root,'windows-files.iss');
-  for(const name of ['agent/.agents/plugins/marketplace.json','agent/.mcp.json','standard/node_modules/.bin/vidbricks.cmd','Studio.exe']) {
+  for(const name of ['agent/.agents/plugins/marketplace.json','agent/.mcp.json','standard/node_modules/.bin/vidbricks.cmd','VidBricks.exe']) {
     const target=path.join(app,name);
     fs.mkdirSync(path.dirname(target),{recursive:true});
     fs.writeFileSync(target,'test');

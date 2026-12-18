@@ -6,7 +6,7 @@
     "": {
       "name": "editable-video",
       "dependencies": {
-        "remotion-studio-agent": "file:vendor/remotion-studio-agent-0.4.2.tgz"
+        "remotion-studio-agent": "file:vendor/remotion-studio-agent-0.5.0.tgz"
       }
     },
     "node_modules/@babel/parser": {
@@ -2076,8 +2076,8 @@
       }
     },
     "node_modules/remotion-studio-agent": {
-      "version": "0.4.2",
-      "resolved": "file:vendor/remotion-studio-agent-0.4.2.tgz",
+      "version": "0.5.0",
+      "resolved": "file:vendor/remotion-studio-agent-0.5.0.tgz",
       "dependencies": {
         "@babel/parser": "7.24.1",
         "@modelcontextprotocol/sdk": "1.32.2",

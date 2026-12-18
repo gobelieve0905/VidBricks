@@ -190,7 +190,7 @@ private final class UpdateManager: ObservableObject {
                 status = ui("正在下载 \(tag)…", "Downloading \(tag)…")
                 let id = UUID()
                 transfer = id
-                let target = fm.temporaryDirectory.appendingPathComponent("Studio-\(id).dmg")
+                let target = fm.temporaryDirectory.appendingPathComponent("VidBricks-\(id).dmg")
                 var handedOff = false
                 defer { if !handedOff { try? fm.removeItem(at:target) } }
                 let meter = DownloadMeter(size:asset.size ?? 0, target:target) { [weak self] value in
@@ -237,7 +237,7 @@ private final class Library: ObservableObject {
     @Published var running = Set<String>()
     @Published var busy: String? { didSet { percent = nil } }
     @Published var percent: Int?
-    @Published var status = ui("选择工程文件夹，Studio 将在默认浏览器中打开。", "Choose a project folder to open Studio in your default browser.")
+    @Published var status = ui("选择工程文件夹后，VidBricks 会在默认浏览器中打开编辑器。", "Choose a project folder to open the editor in your default browser.")
     @Published var failed = false
     private var sessions = [String:Worker]()
     private var current: Worker?
@@ -320,7 +320,7 @@ private final class Library: ObservableObject {
     }
     private func issue(_ text:String){status = text; failed = true; busy = nil; current = nil}
     private func show(_ u:URL) {
-        if NSWorkspace.shared.open(u) {status = ui("Studio 已在默认浏览器打开。可随时从这里切换工程。", "Studio opened in your browser. Switch projects here."); failed = false}
+        if NSWorkspace.shared.open(u) {status = ui("编辑器已在默认浏览器打开。可随时从这里切换工程。", "The editor opened in your browser. Switch projects here."); failed = false}
         else {issue(ui("无法打开系统浏览器。请设置默认浏览器后重试。", "Cannot open the browser. Set a default browser and try again."))}
     }
     func inspect(_ folder:URL){
@@ -382,7 +382,7 @@ private final class Library: ObservableObject {
         current?.stop();current = nil; busy = nil; status = ui("操作已取消。已创建的文件会保留，可重新打开。", "Cancelled. Created files are available to reopen.")
     }
     func close(_ path:String){
-        let a = NSAlert();a.messageText = ui("停止此工程的 Studio？", "Stop Studio for this project?");a.informativeText = ui("请先在浏览器中保存改动。未保存的草稿可能丢失。", "Save changes in your browser first. Unsaved drafts may be lost.")
+        let a = NSAlert();a.messageText = ui("停止此工程的编辑器？", "Stop the editor for this project?");a.informativeText = ui("请先在浏览器中保存改动。未保存的草稿可能丢失。", "Save changes in your browser first. Unsaved drafts may be lost.")
         a.addButton(withTitle:ui("停止", "Stop"));a.addButton(withTitle:ui("取消", "Cancel"))
         if a.runModal() == .alertFirstButtonReturn {sessions.removeValue(forKey:path)?.stop();running.remove(path);status = ui("工程已停止。", "Project stopped.");failed = false}
     }
@@ -437,7 +437,7 @@ private struct Home: View {
                     set: { value in
                         language = value
                         if !library.failed {
-                            library.status = ui("新开的 Studio 窗口将使用简体中文。", "New Studio windows will open in English.")
+                            library.status = ui("新开的编辑器窗口将使用简体中文。", "New editor windows will open in English.")
                         }
                     }
                 )) {
@@ -462,7 +462,7 @@ private struct Home: View {
                                 Image(systemName:live ? "play.circle.fill":"folder.fill").font(.system(size:22)).foregroundStyle(live ? Color.green:accent)
                                 VStack(alignment:.leading,spacing:5){Text(folder.lastPathComponent).font(.headline).lineLimit(1);Text((path as NSString).abbreviatingWithTildeInPath).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)}
                                 Spacer()
-                                Button(live ? ui("回到 Studio", "Return to Studio"):ui("打开", "Open")){library.inspect(folder)}
+                                Button(live ? ui("回到编辑器", "Return to editor"):ui("打开", "Open")){library.inspect(folder)}
                                 Menu {
                                     Button(ui("在访达中显示", "Show in Finder")){NSWorkspace.shared.activateFileViewerSelecting([folder])}
                                     if live {Button(ui("停止工程", "Stop project")){library.close(path)}}
@@ -522,7 +522,7 @@ private struct Home: View {
                     if library.plugin.version != nil {Button(ui("打开 Pi 终端", "Pi terminal")){NSWorkspace.shared.open(resources.appendingPathComponent("Pi.command"))}}
                     Button(ui("检测 Pi", "Check Pi")){library.manage("status")}
                 }.disabled(library.managing)
-                Text(ui("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。可先输入要求，发送前在 Studio 面板点「检测 Pi」。无需 AI 也可以编辑和导出。", "Use /login, /model and /logout in the Pi terminal. Select Check Pi before sending. Editing and export work without AI."))
+                Text(ui("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。可先输入要求，发送前在编辑器面板点「检测 Pi」。无需 AI 也可以编辑和导出。", "Use /login, /model and /logout in the Pi terminal. Select Check Pi before sending. Editing and export work without AI."))
                 Divider()
                 Text(ui("Codex 插件", "Codex plugin")).font(.headline)
                 Text(ui("在 Codex 添加 GitHub 市场或解压后的 ZIP 目录，再安装插件。插件通过 MCP 读取图层和选区，修改进入可撤销草稿。", "Add the GitHub marketplace or extracted ZIP folder in Codex, then install the plugin. MCP reads layers and selections. Edits go into an undoable draft."))
@@ -595,7 +595,7 @@ private class Delegate:NSObject,NSApplicationDelegate {
     }
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
         if Library.shared.busy != nil || !Library.shared.running.isEmpty {
-            let a = NSAlert();a.messageText = ui("退出并停止应用正在管理的工程？", "Quit and stop managed projects?");a.informativeText = ui("请先保存 Studio 中的草稿。只关闭窗口不会停止工程。", "Save Studio drafts first. Closing the window alone keeps projects running.");a.addButton(withTitle:ui("退出", "Quit"));a.addButton(withTitle:ui("取消", "Cancel"))
+            let a = NSAlert();a.messageText = ui("退出并停止应用正在管理的工程？", "Quit and stop managed projects?");a.informativeText = ui("请先保存编辑器中的草稿。只关闭窗口不会停止工程。", "Save editor drafts first. Closing the window alone keeps projects running.");a.addButton(withTitle:ui("退出", "Quit"));a.addButton(withTitle:ui("取消", "Cancel"))
             if a.runModal() != .alertFirstButtonReturn {return .terminateCancel}
         }
         Library.shared.stopAll();return .terminateNow

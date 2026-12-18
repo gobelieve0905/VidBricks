@@ -19,7 +19,7 @@ body:
     attributes:
       label: 电脑环境
       description: 请填写操作系统及版本。如果方便，也请提供芯片或处理器型号、VidBricks 版本。
-      placeholder: 例如，Windows 11，Intel i7-12700，VidBricks 0.4.0
+      placeholder: 例如，Windows 11，Intel i7-12700，VidBricks 0.5.0
     validations:
       required: true
   - type: textarea

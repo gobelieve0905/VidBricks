@@ -9,27 +9,38 @@ target="$base/应用 升级"
 trap 'rm -rf "$base"' EXIT
 mkdir "$target"
 /usr/bin/ditto -x -k "$previous" "$target"
-app="$target/Remotion Studio Agent.app"
+app="$target/VidBricks.app"
+if [[ ! -d "$app" ]]; then app="$target/Remotion Studio Agent.app"; fi
+executable=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
 export VIDBRICKS_UPDATE_NO_LAUNCH=1
 version(){ /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"; }
 expected="$(node -p 'require("./package.json").version')"
 before="$(version)"
-old=$(/usr/bin/shasum -a 256 "$app/Contents/MacOS/StudioAgent")
+old=$(/usr/bin/shasum -a 256 "$app/Contents/MacOS/$executable")
 digest=$(/usr/bin/shasum -a 256 "$image" | /usr/bin/awk '{print $1}')
 if bash macos/update.sh "$image" "$app" rejected; then exit 1; fi
-[[ "$(version)" == "$before" && "$old" == "$(/usr/bin/shasum -a 256 "$app/Contents/MacOS/StudioAgent")" ]]
+[[ "$(version)" == "$before" && "$old" == "$(/usr/bin/shasum -a 256 "$app/Contents/MacOS/$executable")" ]]
 mkdir "$app.update-backup"
 echo "previous" >"$app.update-backup/probe"
 if bash macos/update.sh "$image" "$app" "$digest"; then exit 1; fi
 [[ "$(cat "$app.update-backup/probe")" == previous && "$(version)" == "$before" ]]
 mv "$app.update-backup" "$target/retained"
 # Fault injection in a disposable test helper, after the old app has moved.
-sed 's|^/bin/mv "$next" "$app_path"$|exit 79|' macos/update.sh > "$target/fail.sh"
+sed 's|^/bin/mv "$next" "$destination"$|exit 79|' macos/update.sh > "$target/fail.sh"
 code=0
 bash "$target/fail.sh" "$image" "$app" "$digest" || code=$?
 [[ $code == 79 && "$(version)" == "$before" && ! -e "$app.update-backup" ]]
-[[ "$old" == "$(/usr/bin/shasum -a 256 "$app/Contents/MacOS/StudioAgent")" ]]
+[[ "$old" == "$(/usr/bin/shasum -a 256 "$app/Contents/MacOS/$executable")" ]]
+if [[ "$app" != "$target/VidBricks.app" ]]; then
+  mkdir "$target/VidBricks.app"
+  if bash macos/update.sh "$image" "$app" "$digest" 2>"$base/conflict.log"; then exit 1; fi
+  grep -F "目标应用已存在，未覆盖 $target/VidBricks.app" "$base/conflict.log"
+  rmdir "$target/VidBricks.app"
+fi
 bash macos/update.sh "$image" "$app" "$digest"
+[[ ! -e "$app.update-backup" && ! -e "$target/Remotion Studio Agent.app" ]]
+app="$target/VidBricks.app"
+[[ -x "$app/Contents/MacOS/VidBricks" ]]
 /usr/bin/codesign --verify --deep --strict "$app"
 [[ "$(version)" == "$expected" && ! -e "$app.update-backup" ]]
 [[ ! -e "$app/Contents/Resources/standard/node_modules/@remotion" ]]

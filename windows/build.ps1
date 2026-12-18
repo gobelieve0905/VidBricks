@@ -3,7 +3,7 @@ Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
     $version = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
     $destination = if ($env:VIDBRICKS_OUTPUT) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:VIDBRICKS_OUTPUT) } else { Join-Path $PWD 'releases' }
-    $app = Join-Path $destination "Studio-$version-win-x64"
+    $app = Join-Path $destination "VidBricks-$version-win-x64"
     $setup = "$app-Setup.exe"
     if (Test-Path -LiteralPath $setup) { throw 'Choose a new VIDBRICKS_OUTPUT directory.' }
 

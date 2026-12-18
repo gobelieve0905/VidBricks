@@ -37,7 +37,7 @@ export function codexBundle(dir) {
   const entry = market.plugins.find(plugin => plugin.name === name);
   if (entry?.source?.path !== './plugins/' + name) throw Error('Codex 插件市场路径不匹配');
   const stage = fs.mkdtempSync(path.join(dir, 'codex-'));
-  const output = path.join(dir, name + '-codex.zip');
+  const output = path.join(dir, 'VidBricks-Codex.zip');
   try {
     // The ZIP itself is a plugin and, once extracted, a standalone local marketplace.
     write(path.join(stage, '.agents/plugins/marketplace.json'), {
@@ -58,7 +58,7 @@ export function codexBundle(dir) {
 
 export function claudeBundle(dir){
   const stage=fs.mkdtempSync(path.join(dir,'bundle-'));
-  const output=path.join(dir,'Remotion-Studio-Agent.mcpb');
+  const output=path.join(dir,'VidBricks.mcpb');
   try{
     const server={command:process.execPath,args:[path.join(root,'bin.mjs'),'mcp','--app','--stdio']};
     write(path.join(stage,'manifest.json'),{manifest_version:'0.3',name,version,display_name:'VidBricks',description,author:{name:'VidBricks'},server:{type:'node',entry_point:'server.cjs',mcp_config:{command:'node',args:['${__dirname}/server.cjs']}}});

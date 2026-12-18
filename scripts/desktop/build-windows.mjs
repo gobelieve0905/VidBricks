@@ -13,7 +13,7 @@ const win=process.platform==='win32';
 const cs=process.env.VIDBRICKS_CSC||(win?path.join(process.env.SystemRoot,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'):'csc');
 const tar=win?path.join(process.env.SystemRoot,'System32/tar.exe'):'/usr/bin/tar';
 const dest=path.resolve(process.env.VIDBRICKS_OUTPUT||path.join(root,'releases'));
-const base='Studio-'+version+'-win-x64',portable=base+'-Portable.zip',cli=name+'-'+version+'.tgz';
+const base='VidBricks-'+version+'-win-x64',portable=base+'-Portable.zip',cli=name+'-'+version+'.tgz';
 const run=(command,args,cwd=root,env=process.env)=>execFileSync(command,args,{cwd,env,stdio:'inherit',windowsHide:true});
 const node=(args,cwd,env)=>run(process.execPath,args,cwd,env);
 const copy=(a,b)=>fs.copyFileSync(a,b,fs.constants.COPYFILE_EXCL);
@@ -59,7 +59,16 @@ try {
     'windows/Studio.cmd','windows/Studio.ps1','windows/Studio.vbs','windows/Studio.ico'])
     copy(path.join(root,item),path.join(app,path.basename(item)));
   extractLogo(app);
-  build(path.join(app,'Studio.exe'),'/target:winexe');
+  copy(path.join(root,'windows/Studio.cmd'),path.join(app,'VidBricks.cmd'));
+  const metadata=path.join(stage,'Version.cs');
+  fs.writeFileSync(metadata,`using System.Reflection;
+[assembly: AssemblyTitle("VidBricks")]
+[assembly: AssemblyProduct("VidBricks")]
+[assembly: AssemblyVersion("${version}.0")]
+[assembly: AssemblyFileVersion("${version}.0")]
+[assembly: AssemblyInformationalVersion("${version}")]
+`);
+  build(path.join(app,'VidBricks.exe'),'/target:winexe',metadata);
   if(win&&process.env.GITHUB_ACTIONS==='true'){
     const test=path.join(stage,'tests');
     fs.mkdirSync(test);

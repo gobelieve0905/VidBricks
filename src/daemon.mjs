@@ -46,9 +46,9 @@ async function openProject(project, composition, session) {
         const binding = [...studios.values()].find(studio => studio.project.id === project.id && studio.ready);
         if (binding) { clearInterval(poll); clearTimeout(timeout); resolve(binding); }
       }, 200);
-      const timeout = setTimeout(() => { child.kill(); stop(Error('Studio 启动超时')); }, 20_000);
+      const timeout = setTimeout(() => { child.kill(); stop(Error('VidBricks 启动超时')); }, 20_000);
       child.once('error', stop);
-      child.once('exit', () => stop(Error('无法启动原项目，请在项目目录重新运行 Studio 启动命令')));
+      child.once('exit', () => stop(Error('无法启动原项目，请在项目目录重新运行 VidBricks 启动命令')));
     });
     starting.set(project.id, ready);
     void ready.finally(() => starting.delete(project.id)).catch(() => {});
@@ -91,7 +91,7 @@ const server = http.createServer(async (req, res) => {
       if(req.url==='/admin/app')return send(200,await hub.dispatch(body));
       if (req.url === '/admin/ping') return send(200, {protocol, pid: process.pid});
       if (req.url === '/admin/register') {
-        if (!Number.isInteger(body.port) || body.port < 1024 || body.port > 65535 || !Array.isArray(body.args) || !body.args.every(arg => typeof arg === 'string')) throw Error('Studio 注册参数无效');
+        if (!Number.isInteger(body.port) || body.port < 1024 || body.port > 65535 || !Array.isArray(body.args) || !body.args.every(arg => typeof arg === 'string')) throw Error('VidBricks 注册参数无效');
         const project = registerProject(body.root, body.args);
         const studioToken = randomBytes(32).toString('hex');
         studios.set(studioToken, {token: studioToken, project, port: body.port, executable: body.executable || 'pi', ready: false});
@@ -99,7 +99,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.url === '/admin/ready') {
         const binding = studios.get(body.token);
-        if (!binding) throw Error('Studio 连接已过期');
+        if (!binding) throw Error('VidBricks 连接已过期');
         binding.ready = true;
         return send(200, {ok: true});
       }
@@ -115,7 +115,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
     const binding = studios.get(token);
-    if (!binding || !browserOrigins(binding.port).includes(origin)) return send(401, {error: 'Studio 连接已过期，请从启动命令重新打开'});
+    if (!binding || !browserOrigins(binding.port).includes(origin)) return send(401, {error: 'VidBricks 连接已过期，请从启动命令重新打开'});
     const {project, executable} = binding;
     const body = await readBody(req);
     const index = projects();

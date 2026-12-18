@@ -20,12 +20,12 @@
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><strong>Download VidBricks</strong></a> ·
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip"><strong>Download the standalone Skill</strong></a> ·
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.zip"><strong>Download the standalone Skill</strong></a> ·
   <a href="STUDIO-EDITING-V1.md">Editing protocol</a> ·
   <a href="CHATGPT.md">AI integration</a>
 </p>
 
-## Edit video in Studio
+## Edit video in VidBricks
 
 Start with the layered template or import a VidBricks project made by another AI client and the [production Skill](#standalone-video-production-skill). You can edit, play, save, and export without an AI account.
 
@@ -56,18 +56,18 @@ Open **Versions and production**. Define variables and create alternate openings
 
 ## Downloads and installation
 
-This guide describes the source tree. The [latest release](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest) includes installers, release notes, and checksums. VidBricks was previously called Remotion Studio Agent. Package names, installation paths, commands, and plugin IDs retain the original name for compatibility.
+This guide describes the source tree. The [latest release](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest) includes installers, release notes, and checksums. When upgrading from 0.4.x or earlier on macOS, save your work, quit the old app and install `VidBricks.app` manually. Verify your projects before removing the old app. The Windows installer reuses the existing folder. Extract the portable build into a new folder. Re-export plugins or MCP configurations that reference the old app path. Project dependencies and plugin IDs stay compatible.
 
 | Download | Requirements | Installation |
 |---|---|---|
-| [macOS DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.2-mac-arm64.dmg) | macOS 13+, Apple silicon | Drag the app to Applications. The app is ad hoc signed. If macOS blocks the first launch, review the prompt under System Settings → Privacy & Security. |
-| [macOS ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.2-mac-arm64.zip) | macOS 13+, Apple silicon | Extract and open `Remotion Studio Agent.app`. |
-| [Windows installer](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.2-win-x64-Setup.exe) | Windows 10/11 x64 | Run the installer to create Start menu and desktop shortcuts. Run a newer installer to update in place. |
-| [Windows portable ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.2-win-x64-Portable.zip) | Windows 10/11 x64 | Extract the entire archive and launch `Studio.exe` or `Studio.cmd`. |
-| [Video production Skill](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip) | Agent Skills client | Import the entire `skills/remotion-studio-refinement/` directory, including assets and references. |
-| [SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.md) | Client with project context | Add the file using your client’s Skill installation process. |
+| [macOS DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-mac-arm64.dmg) | macOS 13+, Apple silicon | Drag the app to Applications. The app is ad hoc signed. If macOS blocks the first launch, review the prompt under System Settings → Privacy & Security. |
+| [macOS ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-mac-arm64.zip) | macOS 13+, Apple silicon | Extract and open `VidBricks.app`. |
+| [Windows installer](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-win-x64-Setup.exe) | Windows 10/11 x64 | Run the installer to create Start menu and desktop shortcuts. Run a newer installer to update in place. |
+| [Windows portable ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-win-x64-Portable.zip) | Windows 10/11 x64 | Extract the entire archive and launch `VidBricks.exe` or `VidBricks.cmd`. |
+| [Video production Skill](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.zip) | Agent Skills client | Import the entire `skills/remotion-studio-refinement/` directory, including assets and references. |
+| [SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.md) | Client with project context | Add the file using your client’s Skill installation process. |
 | [SHA-256 checksums](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | All packages | Match the filename and verify the checksum. |
-| [npm CLI package](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.2.tgz) | Node.js 22.19+ | Install with npm. |
+| [npm CLI package](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.5.0.tgz) | Node.js 22.19+ | Install with npm. |
 
 Automatic updates are off by default. Enable automatic updates on the home screen to check for stable releases, verify package checksums, and install updates when no project is running. To update manually, replace the app in Applications on macOS or run the Windows installer. Both preserve settings and project folders.
 
@@ -92,10 +92,10 @@ vidbricks prepare --archive chrome-headless-shell-win64.zip --encoder-archive ff
 
 ### Generate a project from a prompt
 
-The standalone Skill lets your current AI client work directly with the template. The CLI generation command requires Node.js 22.19+, npm, Pi, and a configured model. Run the following from the folder containing the downloaded CLI package. Stop the Studio server before running the final command, or run it in a second terminal.
+The standalone Skill lets your current AI client work directly with the template. The CLI generation command requires Node.js 22.19+, npm, Pi, and a configured model. Run the following from the folder containing the downloaded CLI package. Stop the VidBricks server before running the final command, or run it in a second terminal.
 
 ```sh
-npm install -g ./remotion-studio-agent-0.4.2.tgz
+npm install -g ./remotion-studio-agent-0.5.0.tgz
 vidbricks prepare
 vidbricks setup
 vidbricks generate ./my-video \
@@ -115,12 +115,12 @@ node bin.mjs generate ./coffee \
   --layer-level L1 --layer-override "Scene 2=L0" --layer-override "Scene 2/Cup=L3"
 ```
 
-Repeat `--layer-override` once per scope, using `/` for nested paths. Flags take precedence over instructions for the same scope in `--prompt` or `--brief`. The CLI validates the options and passes them to the model. Use `check --layers` to validate the structure and inspect the actual layers in Studio.
+Repeat `--layer-override` once per scope, using `/` for nested paths. Flags take precedence over instructions for the same scope in `--prompt` or `--brief`. The CLI validates the options and passes them to the model. Use `check --layers` to validate the structure and inspect the actual layers in VidBricks.
 
 You can also start from the template without AI.
 
 ```sh
-remotion-studio-agent init ./my-video
+vidbricks init ./my-video
 cd my-video
 npm ci --ignore-scripts
 npm run studio
@@ -148,7 +148,7 @@ To enable the animation clock in a converted project, run `vidbricks migrate-ani
 With the CLI installed, replace `Intro` with a composition ID from your project. Each invocation exports one video.
 
 ```sh
-remotion-studio-agent render --composition Intro Intro.mp4
+vidbricks render --composition Intro Intro.mp4
 ```
 
 ## Codex plugin
@@ -156,20 +156,20 @@ remotion-studio-agent render --composition Intro Intro.mp4
 Install VidBricks and make Node.js 22.19+ available to Codex. The plugin includes an editing Skill and local MCP configuration. It works with open projects without Pi.
 
 - **GitHub marketplace** — Add `gobelieve0905/remotion-studio-agent` as a marketplace source in Codex and install VidBricks.
-- **Local marketplace** — Download `remotion-studio-agent-codex.zip` from [Releases](https://github.com/gobelieve0905/remotion-studio-agent/releases) or export it from **插件与工具**. Extract it to a permanent folder, including hidden files. Add that folder as a local marketplace and install the plugin.
+- **Local marketplace** — Download `VidBricks-Codex.zip` from [Releases](https://github.com/gobelieve0905/remotion-studio-agent/releases) or export it from **插件与工具**. Extract it to a permanent folder, including hidden files. Add that folder as a local marketplace and install the plugin.
 
-See the [installation and verification guide](plugins/remotion-studio-agent/README.md). For MCP alone, copy the Codex MCP configuration from Studio to use the bundled Node runtime.
+See the [installation and verification guide](plugins/remotion-studio-agent/README.md). For MCP alone, copy the Codex MCP configuration from VidBricks to use the bundled Node runtime.
 
 1. Call `studio_projects` and choose the project and active window with the user.
 2. Read the frame, selection, draft revision, and layer state with `studio_layers`.
 3. Preview the edit with `studio_preview` and explain its scope.
-4. After confirmation, call `studio_apply`. Undo, redo, or save in Studio.
+4. After confirmation, call `studio_apply`. Undo, redo, or save in VidBricks.
 
 The CLI, MCP server, Pi extension, Node plugin, and external clients share layer operations and conflict checks. A cloud ChatGPT session cannot directly access a local stdio process. See [AI and MCP integration](CHATGPT.md).
 
 ## Standalone video production Skill
 
-Import the [full ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip) with its template, lockfile, and local plugin package in `assets/project/`. Rendering requires Node.js, npm, and project dependencies. The [single-file version](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.md) is intended for environments with an existing project or CLI.
+Import the [full ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.zip) with its template, lockfile, and local plugin package in `assets/project/`. Rendering requires Node.js, npm, and project dependencies. The [single-file version](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.md) is intended for environments with an existing project or CLI.
 
 Describe which parts should move independently or specify a layer level. Levels control editability, with the same visual quality requirements throughout.
 

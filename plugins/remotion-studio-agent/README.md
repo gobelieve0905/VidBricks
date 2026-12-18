@@ -1,12 +1,12 @@
 # VidBricks for Codex
 
-在 Codex 中查看 Studio 的实时选区、图层和关键帧。修改先预览，确认后进入可撤销的草稿。保存仍在 Studio 中完成。
+在 Codex 中查看 VidBricks 的实时选区、图层和关键帧。修改先预览，确认后进入可撤销的草稿。保存仍在 VidBricks 中完成。
 
 ## 准备
 
 安装 VidBricks 桌面应用，并确保 Codex 能从 PATH 运行 Node.js 22.19+ 的 `node`。无需 Pi、第三方配置管理器或额外的模型密钥。插件通过本地 stdio 调用应用自带的 MCP 服务。
 
-默认查找 macOS 的 `/Applications/Remotion Studio Agent.app`、`~/Applications/Remotion Studio Agent.app`，或 Windows 的 `%LOCALAPPDATA%\Programs\Remotion Studio Agent`。使用便携版或自定义目录时，在启动 Codex 前将环境变量 `REMOTION_STUDIO_AGENT_DIR` 设为 .app 或包含 runtime 和 agent 的 Windows 应用目录的绝对路径。
+默认查找 macOS 的 `/Applications/VidBricks.app`、`~/Applications/VidBricks.app`，或 Windows 的 `%LOCALAPPDATA%\Programs\VidBricks`。仍兼容旧版安装目录与 `REMOTION_STUDIO_AGENT_DIR`。使用便携版或自定义目录时，在启动 Codex 前将环境变量 `VIDBRICKS_APP_DIR` 设为 .app 或包含 runtime 和 agent 的 Windows 应用目录的绝对路径。
 
 ## 安装方式一 · GitHub 插件市场
 
@@ -19,7 +19,7 @@ codex plugin add remotion-studio-agent@remotion-studio
 
 ## 安装方式二 · ZIP
 
-下载 `remotion-studio-agent-codex.zip`，或在 Studio 中点击「导出 Codex 插件 ZIP」。将压缩包解压到单独的长期保留目录，保留隐藏文件。在 Codex 中添加本地市场时选择含本说明和 `.agents` 的目录，再安装插件。也可以在该目录打开终端，执行以下命令。
+下载 `VidBricks-Codex.zip`，或在 VidBricks 中点击「导出 Codex 插件 ZIP」。将压缩包解压到单独的长期保留目录，保留隐藏文件。在 Codex 中添加本地市场时选择含本说明和 `.agents` 的目录，再安装插件。也可以在该目录打开终端，执行以下命令。
 
 ```sh
 codex plugin marketplace add .
@@ -32,4 +32,4 @@ codex plugin add remotion-studio-agent@remotion-studio
 
 运行 `codex plugin list --marketplace remotion-studio --json`，确认插件的 installed 和 enabled 均为 true。运行 `codex mcp list` 确认 studio 已启用。导入市场本身不会启用插件。
 
-在 Studio 中打开工程并保持浏览器编辑页在线，在 Codex 新对话中输入「调用 studio_projects 列出打开的工程，只读取，不修改」。如需排查启动问题，请检查 Node.js 和应用目录。已用插件连接时无需重复添加同名 MCP。
+在 VidBricks 中打开工程并保持浏览器编辑页在线，在 Codex 新对话中输入「调用 studio_projects 列出打开的工程，只读取，不修改」。如需排查启动问题，请检查 Node.js 和应用目录。已用插件连接时无需重复添加同名 MCP。

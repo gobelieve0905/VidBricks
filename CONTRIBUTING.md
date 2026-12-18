@@ -50,7 +50,7 @@ bash macos/build.sh
 
 在运行摘要中按平台下载文件，保留期为 7 天。
 
-- `preview-*-screens` 包含工程库和 Studio 的简体中文、英文截图。若任务失败，可能只保留部分截图。
+- `preview-*-screens` 包含工程库和 VidBricks 的简体中文、英文截图。若任务失败，可能只保留部分截图。
 - `preview-*-packages` 包含该平台验收通过的安装包和便携版。解压后可自行切换语言，检查布局与偏好保存。
 
 ## 版本发布

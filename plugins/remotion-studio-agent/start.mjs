@@ -6,17 +6,18 @@ import {homedir} from 'node:os';
 import path from 'node:path';
 
 const windows = process.platform === 'win32';
-const override = process.env.REMOTION_STUDIO_AGENT_DIR;
-const roots = override ? [override] : windows
-  ? [path.join(process.env.LOCALAPPDATA || path.join(homedir(), 'AppData', 'Local'), 'Programs', 'Remotion Studio Agent')]
-  : ['/Applications', path.join(homedir(), 'Applications')].map(dir => path.join(dir, 'Remotion Studio Agent.app'));
+const override = process.env.VIDBRICKS_APP_DIR || process.env.REMOTION_STUDIO_AGENT_DIR;
+// An in-place Windows upgrade can keep the original installation directory.
+const roots = override ? [override] : ['VidBricks', 'Remotion Studio Agent'].flatMap(name => windows
+  ? [path.join(process.env.LOCALAPPDATA || path.join(homedir(), 'AppData', 'Local'), 'Programs', name)]
+  : ['/Applications', path.join(homedir(), 'Applications')].map(dir => path.join(dir, name + '.app')));
 const file = name => statSync(name, {throwIfNoEntry:false})?.isFile();
 const runtime = windows ? 'runtime/node.exe' : 'runtime/node';
 const root = roots.filter(dir => path.isAbsolute(dir))
   .map(dir => dir.endsWith('.app') ? path.join(dir, 'Contents/Resources') : dir)
   .find(dir => file(path.join(dir, runtime)) && file(path.join(dir, 'agent/bin.mjs')));
 if (!root) {
-  console.error('找不到 VidBricks。请安装桌面应用，或将 REMOTION_STUDIO_AGENT_DIR 设为 .app 或 Windows 安装目录的绝对路径。');
+  console.error('找不到 VidBricks。请安装桌面应用，或将 VIDBRICKS_APP_DIR 设为 .app 或 Windows 安装目录的绝对路径。');
   process.exit(1);
 }
 

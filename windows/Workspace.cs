@@ -21,13 +21,14 @@ internal sealed class Preferences
     public List<string> recent { get; set; }
     public Dictionary<string,string> entries { get; set; }
 
-    static readonly string FileName=Path.Combine(Environment.GetFolderPath(
-        Environment.SpecialFolder.ApplicationData),"Remotion Studio Agent","settings.json");
+    static readonly string AppData=Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+    static readonly string FileName=Path.Combine(AppData,"VidBricks","settings.json");
 
     internal static Preferences Load()
     {
         Preferences value=null;
-        try { if(File.Exists(FileName)) value=Workspace.Json.Deserialize<Preferences>(File.ReadAllText(FileName)); }
+        var file=File.Exists(FileName)?FileName:Path.Combine(AppData,"Remotion Studio Agent","settings.json");
+        try { if(File.Exists(file)) value=Workspace.Json.Deserialize<Preferences>(File.ReadAllText(file)); }
         catch (Exception) { /* A damaged settings file must not prevent startup. */ }
         value=value??new Preferences { firstRun=true };
         value.recent=value.recent??new List<string>();

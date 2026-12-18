@@ -20,12 +20,12 @@
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><strong>下载 VidBricks</strong></a> ·
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip"><strong>单独下载视频制作 Skill</strong></a> ·
+  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.zip"><strong>单独下载视频制作 Skill</strong></a> ·
   <a href="STUDIO-EDITING-V1.md">精细编辑协议</a> ·
   <a href="CHATGPT.md">AI 接入</a>
 </p>
 
-## 在 Studio 里编辑视频
+## 在 VidBricks 里编辑视频
 
 从「新建工程」打开分层样板，或选择「打开工程」载入外部 AI 和 [制作 Skill](#独立安装视频制作-skill) 生成的 VidBricks 工程。手动编辑、预览、保存和导出不需要 AI 账号。
 
@@ -58,18 +58,18 @@
 
 此文档描述当前源码。已发布版本请从 [最新 Release](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest) 获取应用。每个版本都附带安装文件、更新说明及 SHA-256 校验值。
 
-VidBricks 原名 Remotion Studio Agent。旧版本可能仍显示原名。为兼容现有工程和自动更新，安装路径、发行包文件名、CLI 命令和插件标识沿用原名。旧版工程按下文转换为独立副本。
+从 0.4.x 或更早版本升级时，macOS 请保存工程、退出旧版，手动安装 `VidBricks.app`，确认能打开工程后再移除旧应用。Windows 安装版沿用原安装目录，便携版请解压到新目录。升级后请重新导出使用旧应用路径的插件或 MCP 配置。工程依赖名和插件标识保持兼容。
 
 | 下载项 | 适用平台 | 安装方式 |
 |---|---|---|
-| [macOS 一键安装 DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.2-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications 后双击。免费 ad-hoc 签名不能消除 Gatekeeper 提示；首次启动请到“系统设置 → 隐私与安全性”选择“仍要打开”，或在 Finder 中按住 Control 点 App 并选择“打开”。 |
-| [macOS 便携 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Remotion-Studio-Agent-0.4.2-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `Remotion Studio Agent.app`。 |
-| [Windows 安装版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.2-win-x64-Setup.exe) | Windows 10/11 x64 | 双击安装程序，自动创建开始菜单和桌面快捷方式。再次运行新版安装包可覆盖升级，卸载入口位于系统应用列表。 |
-| [Windows 便携版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/Studio-0.4.2-win-x64-Portable.zip) | Windows 10/11 x64 | 完整解压后双击 `Studio.exe`，也可从 `Studio.cmd` 启动。 |
-| [VidBricks 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip) | 支持 Agent Skills 的 AI 客户端 | 解压后导入整个 `skills/remotion-studio-refinement/` 目录，保留 assets 和 references。 |
-| [单文件 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。 |
+| [macOS 一键安装 DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications 后双击。免费 ad-hoc 签名不能消除 Gatekeeper 提示；首次启动请到“系统设置 → 隐私与安全性”选择“仍要打开”，或在 Finder 中按住 Control 点 App 并选择“打开”。 |
+| [macOS 便携 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `VidBricks.app`。 |
+| [Windows 安装版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-win-x64-Setup.exe) | Windows 10/11 x64 | 双击安装程序，自动创建开始菜单和桌面快捷方式。再次运行新版安装包可覆盖升级，卸载入口位于系统应用列表。 |
+| [Windows 便携版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-win-x64-Portable.zip) | Windows 10/11 x64 | 完整解压后双击 `VidBricks.exe`，也可从 `VidBricks.cmd` 启动。 |
+| [VidBricks 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.zip) | 支持 Agent Skills 的 AI 客户端 | 解压后导入整个 `skills/remotion-studio-refinement/` 目录，保留 assets 和 references。 |
+| [单文件 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。 |
 | [SHA-256 校验和](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | 所有下载包 | 下载后按文件名核对 SHA-256。 |
-| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.4.2.tgz) | Node.js 22.19+ | 下载后用 npm 安装。 |
+| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.5.0.tgz) | Node.js 22.19+ | 下载后用 npm 安装。 |
 
 应用首页的「自动更新」默认关闭。启用后会定期检查 GitHub 正式版本，核对下载包 SHA-256，在没有运行中的工程时安装。手动更新时，macOS 在 Applications 中替换 App，Windows 退出工程库后运行新版安装包。两端都保留设置和工程目录。
 
@@ -79,7 +79,7 @@ Windows 从含旧引擎的安装版升级时，会把旧应用文件移到安装
 
 ### 桌面版
 
-1. 在工程库选择「简体中文」或「English」。新开的 Studio 跟随桌面语言，编辑器顶部也可单独切换。切换前先保存草稿。
+1. 在工程库选择「简体中文」或「English」。新开的 VidBricks 跟随桌面语言，编辑器顶部也可单独切换。切换前先保存草稿。
 2. 选择一个可信工程，编辑器会在默认浏览器中打开。拖动标题、修改文字、播放预览。可将属性面板放在左侧、右侧或设为浮窗。
 3. 在「插件与工具」选择「准备离线渲染」。首次下载和校验独立工具约需 macOS 106 MB、Windows 249 MB。此后可离线抽帧和导出。普通编辑无需准备这些工具。
 4. 保存工程，再点「导出」。导出不会覆盖已有文件。桌面版提供内置运行环境。独立 CLI 需要安装 npm 依赖，macOS 从源码运行 MP4 导出还需要 Swift 编译器。
@@ -97,7 +97,7 @@ vidbricks prepare --archive chrome-headless-shell-win64.zip --encoder-archive ff
 使用制作 Skill 时，当前 AI 可以直接在样板上制作视频，无需再次调用 Pi。使用下方独立的 AI 生成命令需要 Node.js 22.19+、npm、可用 Pi 和已配置的模型。手动编辑不需要这些前置条件。
 
 ```sh
-npm install -g ./remotion-studio-agent-0.4.2.tgz
+npm install -g ./remotion-studio-agent-0.5.0.tgz
 vidbricks prepare
 vidbricks setup
 vidbricks generate ./my-video \
@@ -117,12 +117,12 @@ node bin.mjs generate ./coffee \
   --layer-level L1 --layer-override "第二镜头=L0" --layer-override "第二镜头/杯子=L3"
 ```
 
-`--layer-override` 可重复，路径从外到内用 `/` 隔开。同一范围只传一次。参数与 `--prompt` 或 `--brief` 均可配合使用，同范围的等级以参数为准。CLI 校验参数并把偏好交给模型，`check --layers` 检查工程结构，具体拆分效果仍需在 Studio 核对。
+`--layer-override` 可重复，路径从外到内用 `/` 隔开。同一范围只传一次。参数与 `--prompt` 或 `--brief` 均可配合使用，同范围的等级以参数为准。CLI 校验参数并把偏好交给模型，`check --layers` 检查工程结构，具体拆分效果仍需在 VidBricks 核对。
 
 也可以从样板创建工程。
 
 ```sh
-remotion-studio-agent init ./my-video
+vidbricks init ./my-video
 cd my-video
 npm ci --ignore-scripts
 npm run studio
@@ -150,24 +150,24 @@ npm run studio
 在已安装 CLI 的工程根目录运行以下命令，将 `Intro` 换成工程中的合成 ID。每次调用导出一个视频。
 
 ```sh
-remotion-studio-agent render --composition Intro Intro.mp4
+vidbricks render --composition Intro Intro.mp4
 ```
 
 ## Codex 插件
 
 安装 VidBricks 桌面应用，并确保 Codex 可以运行 Node.js 22.19+ 的 `node`。插件自带编辑 Skill 和本地 MCP 配置，适用于所有已打开的工程，无需 Pi。以下两种安装方式任选一种。
 
-1. **GitHub 插件市场**。在 Codex 中添加市场来源 `gobelieve0905/remotion-studio-agent`，再安装 VidBricks。Studio 的「复制 GitHub 市场地址」可复制仓库链接。
-2. **插件 ZIP**。从 [GitHub Releases](https://github.com/gobelieve0905/remotion-studio-agent/releases) 下载 `remotion-studio-agent-codex.zip`，或在「插件与工具」中导出。将 ZIP 解压到固定目录，保留隐藏文件，在 Codex 添加这个本地市场并安装插件。
+1. **GitHub 插件市场**。在 Codex 中添加市场来源 `gobelieve0905/remotion-studio-agent`，再安装 VidBricks。VidBricks 的「复制 GitHub 市场地址」可复制仓库链接。
+2. **插件 ZIP**。从 [GitHub Releases](https://github.com/gobelieve0905/remotion-studio-agent/releases) 下载 `VidBricks-Codex.zip`，或在「插件与工具」中导出。将 ZIP 解压到固定目录，保留隐藏文件，在 Codex 添加这个本地市场并安装插件。
 
-详见[两种方式的安装命令及验证方法](plugins/remotion-studio-agent/README.md)。如果只需 MCP，可在 Studio 复制 Codex MCP 配置，使用应用内置的 Node，无需另装插件。
+详见[两种方式的安装命令及验证方法](plugins/remotion-studio-agent/README.md)。如果只需 MCP，可在 VidBricks 复制 Codex MCP 配置，使用应用内置的 Node，无需另装插件。
 
 在已打开的工程上按以下流程操作。
 
 1. 读取 `studio_projects`，由用户指定工程和在线窗口。
 2. 用 `studio_layers` 查看当前帧、选区、草稿 revision 和图层状态。
 3. 用 `studio_preview` 预览精确修改；向用户说明影响范围。
-4. 用户确认后调用 `studio_apply`；回到 Studio 撤销、重做或保存。
+4. 用户确认后调用 `studio_apply`；回到 VidBricks 撤销、重做或保存。
 
 CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突保护。普通 ChatGPT 云端会话不能直接调用本机 stdio；VidBricks 不读取其他 App 的 Cookie，也不提供远程模型代理。参阅 [ChatGPT 与 MCP 接入说明](CHATGPT.md)。
 
@@ -188,10 +188,10 @@ CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突
 
 各档都将操作音效与配乐分开。比如拖动确认按钮的时间条，点击声会一起移动，配乐保持原位。用“复制完整动画”带上音效，或在音频面板单独调整音量与延迟。详见[音效绑定示例](LAYERS-V1.md#操作与-ui-音效)。
 
-生成命令按需读取图层、变换、时间和内容协议。内置 Stage 处理 Studio 选择、图层变换、草稿和导出。常规制作只需改工程清单和 `src/art.tsx`。
+生成命令按需读取图层、变换、时间和内容协议。内置 Stage 处理 VidBricks 选择、图层变换、草稿和导出。常规制作只需改工程清单和 `src/art.tsx`。
 
-- [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.zip)
-- [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-refinement-skill-v0.4.2.md)
+- [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.zip)
+- [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.md)
 
 Skill 源码在 [`skills/remotion-studio-refinement/`](skills/remotion-studio-refinement/)，可通过 [`node scripts/package-skill.mjs`](scripts/package-skill.mjs) 单独重新打包。
 
@@ -205,7 +205,7 @@ Skill 源码在 [`skills/remotion-studio-refinement/`](skills/remotion-studio-re
 
 | 文档 | 内容 |
 |---|---|
-| [Studio 精细编辑协议](STUDIO-EDITING-V1.md) | AI 客户端的图层操作、关键帧、共享属性与预览流程 |
+| [VidBricks 精细编辑协议](STUDIO-EDITING-V1.md) | AI 客户端的图层操作、关键帧、共享属性与预览流程 |
 | [图层接口 v1](LAYERS-V1.md) | 工程清单、实例图层、层级与渲染运行时 |
 | [内容接口 v1](CONTENT-V1.md) | 文案、颜色与素材替换 |
 | [位置接口 v1](POSITION-V1.md) | 自绘对象的基础位置编辑 |

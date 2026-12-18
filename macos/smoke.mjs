@@ -104,7 +104,7 @@ async function open(mode,folder=root,source=''){
   const [code,signal]=await closed;
   assert.ok(ready,`${mode} exited before ready: code=${code}, signal=${signal}`);
   assert.equal(code,0,`${mode} shutdown: code=${code}, signal=${signal}`);
-  console.log(mode,'Studio + edit persistence OK');
+  console.log(mode,'VidBricks + edit persistence OK');
 }
 try{
   const setup=(archive=[])=>JSON.parse(execFileSync(node,[agent,'prepare',...archive],{cwd:r,env,encoding:'utf8',timeout:300000}));
@@ -131,10 +131,10 @@ try{
   assert.equal(inspect(root).install,false);
   if(win){
     console.log('Checking portable launcher');
-    const result=execFileSync(env.ComSpec,['/d','/s','/c','""'+path.join(r,'Studio.cmd')+'" -InspectProject "'+root+'""'],
+    const result=execFileSync(env.ComSpec,['/d','/s','/c','""'+path.join(r,'VidBricks.cmd')+'" -InspectProject "'+root+'""'],
       {cwd:path.dirname(temp),env,windowsVerbatimArguments:true,encoding:'utf8',stdio:['ignore','pipe','inherit'],timeout:45000});
     assert.equal(JSON.parse(result.trim().replace(/^\uFEFF/, '')).composition,'LayeredScene');
-    stats.windowsLaunchers=['Studio.cmd','studio-agent.cmd'];
+    stats.windowsLaunchers=['VidBricks.cmd','studio-agent.cmd'];
   }
   const options={cwd:root,env,stdio:'inherit',timeout:60000};
   const launcher=path.join(r,win?'studio-agent.cmd':'studio-agent');

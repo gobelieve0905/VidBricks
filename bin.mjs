@@ -23,7 +23,7 @@ async function probe(allowOlder = false) {
   try {
     const info = readJson(daemonFile);
     const result = await stage(info.token, 'ping');
-    if (!allowOlder && result.protocol !== protocol) throw Error('后台版本不同，请先运行 npx remotion-studio-agent stop，再重新打开 Studio');
+    if (!allowOlder && result.protocol !== protocol) throw Error('后台版本不同，请先运行 npx --no-install vidbricks stop，再重新打开 VidBricks');
     return info.token;
   } catch (error) {
     if (error.message.includes('后台版本')) throw error;
@@ -68,7 +68,7 @@ async function studio(input) {
   const pi=/[\\/]/.test(executable)?path.resolve(root,executable):executable;
   const port=Number(take(args,'--port')??0);
   const composition=take(args,'--composition');
-  if (!Number.isSafeInteger(port)||port!==0&&(port<1024||port>65535)) throw Error('Studio 端口无效');
+  if (!Number.isSafeInteger(port)||port!==0&&(port<1024||port>65535)) throw Error('VidBricks 端口无效');
   if (args.length>1 || args.length && !/^src\/index\.[jt]sx?$/.test(args[0])) throw Error('请使用 studio [--port 端口] [--composition 合成]');
   if (!fs.existsSync(path.join(root,'remotion-agent-project.json'))) throw Error('缺少 VidBricks 工程清单，请选择工程目录');
   if (readJson(path.join(root,'remotion-agent-project.json')).runtimeVersion!==1) throw Error('旧工程请先执行 vidbricks scan，再迁移副本');
@@ -142,13 +142,13 @@ async function inspectFrames(root,layer,required=[],generated=false) {
 
 async function initProject(args) {
   const release = take(args, '--package');
-  if (args.length !== 1) throw Error('用法：remotion-studio-agent init <新目录> [--package <发行包.tgz>]');
+  if (args.length !== 1) throw Error('用法：vidbricks init <新目录> [--package <发行包.tgz>]');
   const root = path.resolve(args[0]);
   await createProject(root,{release,npm});
   console.log(`${root} · 接下来运行 npm ci --ignore-scripts、npm run check、npm run studio`);
 }
 
-const generateUsage = 'remotion-studio-agent generate <新目录> (--prompt "视频需求" | --brief <文件>) [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
+const generateUsage = 'vidbricks generate <新目录> (--prompt "视频需求" | --brief <文件>) [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
 async function generateProject(args) {
   const {requestPiText} = await import('./src/pi.mjs');
   const {checkPositionProject} = await import('./src/position-check.mjs');
@@ -216,7 +216,9 @@ async function generateProject(args) {
 
 const [command, ...args] = process.argv.slice(2);
 try {
-  if(command==='prepare'){
+  if(command==='--version'||command==='-v'){
+    console.log('VidBricks '+readJson(locate('./package.json')).version);
+  }else if(command==='prepare'){
     const {prepareRenderer}=await import('./scripts/render/prepare.mjs');
     const archive=take(args,'--archive'),encoderArchive=take(args,'--encoder-archive');
     if(args.length)throw Error('用法：vidbricks prepare [--archive <chrome-headless-shell.zip>] [--encoder-archive <Windows-FFmpeg.zip>]');
@@ -255,7 +257,7 @@ try {
     const provider = take(args, '--provider');
     const apiKey = args.includes('--api-key');
     if (apiKey) args.splice(args.indexOf('--api-key'),1);
-    if (args.length || (apiKey && !provider)) throw Error('用法：remotion-studio-agent setup [--provider openai|openai-codex] [--api-key]');
+    if (args.length || (apiKey && !provider)) throw Error('用法：vidbricks setup [--provider openai|openai-codex] [--api-key]');
     const {command: pi, prefix} = resolvePi(process.env.REMOTION_AGENT_PI);
     if (provider) await run(pi,[...prefix,'auth','login',provider,...(apiKey?['--api-key']:[])],process.cwd());
     else {
@@ -269,7 +271,7 @@ try {
     if (stdio) args.splice(args.indexOf('--stdio'),1);
     const port = take(args,'--port');
     const tokenFile = take(args,'--token-file');
-    if(args.length>1)throw Error('用法：remotion-studio-agent mcp [工程目录] [--stdio|--port 43924] [--token-file <文件>]');
+    if(args.length>1)throw Error('用法：vidbricks mcp [工程目录] [--stdio|--port 43924] [--token-file <文件>]');
     await serveMcp({root:path.resolve(args[0]??'.'),stdio,port:port===undefined?43924:Number(port),tokenFile});
   }
   else if (command==='scan'||command==='migrate') {
@@ -305,7 +307,7 @@ try {
     const token = await probe(true);
     if (token) await stage(token, 'stop');
     console.log('VidBricks 本地后台已停止');
-  } else console.log('VidBricks · AI 组件化视频设计工具\n\nremotion-studio-agent studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成]\nremotion-studio-agent setup\n' + generateUsage + '\nremotion-studio-agent init <新目录> [--package <发行包.tgz>]\nremotion-studio-agent mcp [工程目录] [--stdio|--port 43924]\nremotion-studio-agent check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nremotion-studio-agent migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nremotion-studio-agent stop');
+  } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成]\nvidbricks setup\n' + generateUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--port 43924]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

@@ -36,14 +36,14 @@ export function createHub(studios){
     const projects=[...new Map([...studios.values()].filter(b=>b.ready).map(b=>[b.project.id,b.project])).values()];
     if(req.method==='projects')return projects.map(({id,name})=>({id,name,windows:open.filter(w=>w.binding.project.id===id).map(({windowId,composition,dirty})=>({windowId,composition,dirty}))}));
     const project=projects.find(p=>p.id===req.project);
-    if(!project)throw Error('指定工程未在 Studio 中打开');
+    if(!project)throw Error('指定工程未在 VidBricks 中打开');
     const candidates=open.filter(w=>w.binding.project.id===project.id).filter(w=>!req.windowId||w.windowId===req.windowId);
     if(candidates.length!==1)throw Error('请列出工程并指定在线编辑窗口 windowId');
     const w=candidates[0];
     const snap=await rpc(w,{type:'snapshot'});
     if(snap.composition!==w.composition||req.composition&&req.composition!==snap.composition)throw Error('合成已切换');
     const root=project.root;
-    if(readRefinement(root)?.revision!==snap.base)throw Error('磁盘已变化，请在 Studio 确认草稿后重新载入');
+    if(readRefinement(root)?.revision!==snap.base)throw Error('磁盘已变化，请在 VidBricks 确认草稿后重新载入');
     const context={values:snap.values,manifest:snap.manifest,stamp:[project.id,w.windowId,snap.base,snap.generation,snap.version,snap.choice]};
     const query={...req,composition:snap.composition,frame:req.frame??snap.frame,apply:req.method==='apply'};
     if(!['layers','preview','apply'].includes(req.method))throw Error('未知应用操作');

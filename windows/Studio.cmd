@@ -1,8 +1,8 @@
 @echo off
 setlocal
 if /i "%~1"=="-InspectProject" goto inspect
-if not exist "%~dp0Studio.exe" goto missing
-start "" "%~dp0Studio.exe"
+if not exist "%~dp0VidBricks.exe" goto missing
+start "" "%~dp0VidBricks.exe"
 exit /b %errorlevel%
 
 :inspect
@@ -10,6 +10,6 @@ exit /b %errorlevel%
 exit /b %errorlevel%
 
 :missing
-echo Studio.exe is missing. Extract the entire ZIP before starting Studio.
+echo VidBricks.exe is missing. Extract the entire ZIP before starting VidBricks.
 pause
 exit /b 1
