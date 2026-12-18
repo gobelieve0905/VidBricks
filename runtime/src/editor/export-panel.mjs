@@ -1,7 +1,7 @@
 import {ui} from '../../../src/language.mjs';
 import {icon} from './icons.mjs';
 
-export function exportPanel({get,pause,request,read}) {
+export function exportPanel({get,pause,request,status,read}) {
   const dialog=document.createElement('dialog');
   dialog.id='delivery';
   dialog.setAttribute('aria-labelledby','deliveryTitle');
@@ -23,15 +23,25 @@ export function exportPanel({get,pause,request,read}) {
   document.body.append(dialog);
   const find=s=>dialog.querySelector(s);
   const progress=find('progress'),message=find('output'),format=get('format'),render=get('render'),stop=get('cancelExport');
-  const close=find('form button');
+  const button=get('export'),label=button.querySelector('span'),original=label.textContent;
   let running=false,token;
-  function lock(value) {
-    running=value;
-    close.disabled=format.disabled=render.disabled=value;
-    stop.hidden=!value;stop.disabled=true;
-    render.hidden=value;
+  function task(state,text=original) {
+    button.dataset.task=state;
+    label.textContent=text;
+    const description=state?original+' · '+text+' · '+find('strong').textContent:original;
+    button.title=description;
+    button.setAttribute('aria-label',description);
   }
-  dialog.oncancel=e=>{if(running)e.preventDefault();};
+  function reset() {
+    task('');
+    status();
+    format.disabled=false;
+    render.hidden=false;
+    stop.hidden=true;
+  }
+  dialog.oncancel=find('form').onsubmit=()=>{
+    if (!running && button.dataset.task) reset();
+  };
   const clear=()=>{
     progress.hidden=true;
     message.textContent='';
@@ -39,7 +49,11 @@ export function exportPanel({get,pause,request,read}) {
     render.textContent=start;
   };
   format.onchange=clear;
-  get('export').onclick=()=>{
+  button.onclick=()=>{
+    if (button.dataset.task) {
+      dialog.showModal();
+      return;
+    }
     pause();clear();
     const {scene,duration,title,dirty,frame}=read();
     find('strong').textContent=scene.id+' · '+title;
@@ -51,17 +65,30 @@ export function exportPanel({get,pause,request,read}) {
     dialog.showModal();
   };
   stop.onclick=async()=>{
+    const current=token;
     stop.disabled=true;
     try {await request('/cancel',{token});}
-    catch(err){if(running){message.textContent=err.message;stop.disabled=false;}}
+    catch(err){if(running && current===token){message.textContent=err.message;stop.disabled=false;}}
   };
   render.onclick=async()=>{
     if (running)return;
-    clear();lock(true);
+    if (button.dataset.task) {
+      reset();
+      dialog.close();
+      if (!button.disabled) button.click();
+      return;
+    }
+    const {scene,choice,version,revision,frame}=read();
+    clear();
+    running=true;
+    token=undefined;
+    format.disabled=stop.disabled=render.hidden=true;
+    stop.hidden=false;
+    task('running',ui('导出中','Running'));
+    dialog.close();
     progress.hidden=false;
     progress.removeAttribute('value');
     message.textContent=ui('正在准备…','Preparing…');
-    const {scene,choice,version,revision,frame}=read();
     try {
       const response=await fetch('/export',{method:'POST',headers:{'content-type':'application/json'},
         body:JSON.stringify({id:scene.id,choice,version,revision,frame:format.value==='png'?frame:undefined})});
@@ -79,24 +106,32 @@ export function exportPanel({get,pause,request,read}) {
           if (event.stage==='mix') message.textContent=ui('正在混音…','Mixing…');
           if (event.stage==='frames') {
             progress.value=event.n/event.total*100;
+            const percent=Math.min(99,Math.floor(progress.value))+'%';
+            if (label.textContent!==percent) task('running',percent);
             message.textContent=ui('正在渲染  ','Rendering  ')+event.n+' / '+event.total;
           }
           if (event.stage==='encode') message.textContent=ui('正在写入并检查音画时长…','Finalizing and checking duration…');
           if (event.stage==='failed') throw Error(event.error);
           if (event.stage==='cancelled') {
+            task('cancelled',ui('已取消','Cancelled'));
             progress.hidden=true;message.textContent=ui('已取消导出','Export cancelled');return;
           }
           if (event.stage==='done') {
+            task('done',ui('已完成','Done'));
             progress.value=100;
             message.textContent=ui('已保存至 ','Saved to ')+event.destination;
-            render.textContent=ui('再次导出','Export again');
             return;
           }
         }
       }
     } catch(err) {
+      task('failed',ui('失败','Failed'));
       progress.hidden=true;message.className='failure';message.textContent=err.message;
-      render.textContent=ui('重试','Retry');
-    } finally {lock(false);}
+    } finally {
+      running=false;
+      stop.hidden=true;
+      render.hidden=false;
+      render.textContent=ui('导出设置','Export settings');
+    }
   };
 }

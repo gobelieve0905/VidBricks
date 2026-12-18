@@ -338,6 +338,9 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #graph svg,#graph i{pointer-events:none}
 
 #tools #export{background:#39393f;color:var(--ink);padding-inline:12px;height:33px}
+#tools #export[data-task="running"]{color:var(--accent);font-variant-numeric:tabular-nums}
+#tools #export[data-task="failed"]{color:#ffa19a}
+#tools #export[data-task="done"]{color:#70dbb2}
 #tools #export:hover{background:#4b4b52}
 #play[aria-busy=true]{opacity:.55;cursor:progress}
 .deliveryBody{padding:20px;font-size:13px}
@@ -352,7 +355,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .deliveryBody .cluster{justify-content:flex-end;margin-top:18px}
 .deliveryBody button{padding:0 14px;border:1px solid #494950}
 #render{background:var(--accent);color:#2a1509;font-weight:600;border:none}
-@media(max-width:1130px){#tools #export{padding:0 6px}#export span{display:none}}
+@media(max-width:1130px){#tools #export{padding:0 6px}#export span{display:none}#export[data-task]:not([data-task=""]) svg{display:none}#export[data-task]:not([data-task=""]) span{display:inline}}
 @media(max-width:520px){#tools #launcher{display:none}}
 #importStatus{font-size:11px;color:var(--muted);margin:6px 15px 0;overflow-wrap:anywhere}
 #addAsset{margin:10px auto 3px;padding:0 14px}

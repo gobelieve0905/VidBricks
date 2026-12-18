@@ -97,8 +97,9 @@ function status() {
   get('undo').disabled=busy||!past.length;
   get('redo').disabled=busy||!future.length;
   const savedVersion=editionKey(sanitizeChoice(saved,scene.id,choice))===editionKey(choice);
-  get('export').disabled=busy||conflict||!savedVersion;
-  get('export').title=savedVersion?ui('导出已保存版本','Export saved version'):ui('先保存新版本','Save the new version first');
+  const task=get('export').dataset.task;
+  get('export').disabled=!task&&(busy||conflict||!savedVersion);
+  get('export').title=task?get('export').getAttribute('aria-label'):savedVersion?ui('导出已保存版本','Export saved version'):ui('先保存新版本','Save the new version first');
   const production=get('production'),title=editionTitle(master,scene.id,choice,ui('母版','Master'));
   production.querySelector('span').textContent=title;
   production.classList.toggle('edition',!isMaster(choice));
@@ -279,8 +280,15 @@ async function save() {
   } catch (err) {error(err);}
   finally {busy=false;status();layers.refresh(true);}
 }
+function exporting() {
+  return get('export').dataset.task==='running';
+}
+function allowReload() {
+  return !exporting() || confirm(ui('重新加载会中断当前导出，仍要继续吗？','Reloading will interrupt the export. Continue?'));
+}
 function discard() {
   if (occupied() || (dirty&&!confirm(ui('放弃所有未保存的修改？','Discard all unsaved changes?')))) return;
+  if (!allowReload()) return;
   reloading=true;
   sessionStorage.removeItem(resumeKey);
   location.reload();
@@ -342,7 +350,7 @@ mountCommands(get,()=>[
   ...shadow.querySelectorAll('[data-command]'),
   ...get('agent-layers').shadowRoot.querySelectorAll('[data-command]')
 ],occupied);
-exportPanel({get,pause,request,read:()=>{
+exportPanel({get,pause,request,status,read:()=>{
   const sceneSaved=selectScene(projectView(saved,scene.id,choice).manifest,scene.id);
   const duration=sceneSaved.duration??sceneSaved.timing.duration;
   return {version,revision,choice,title:editionTitle(saved,scene.id,choice,ui('母版','Master')),dirty,frame:Math.min(frame,duration-1),scene:sceneSaved,duration};
@@ -428,10 +436,16 @@ function reload(sceneId=scene.id) {
     reloading=true;location.reload();
   } catch (err) {error(err);}
 }
-get('scenes').onchange=e=>reload(e.target.value);
-get('locale').onchange=e=>{sessionStorage.setItem(key,e.target.value);reload();};
+get('scenes').onchange=e=>{
+  if (allowReload()) reload(e.target.value);
+  else e.target.value=scene.id;
+};
+get('locale').onchange=e=>{
+  if (!allowReload()) {e.target.value=document.documentElement.lang.startsWith('en')?'en':'zh';return;}
+  sessionStorage.setItem(key,e.target.value);reload();
+};
 window.addEventListener('beforeunload',e=>{
-  if (!reloading && (dirty||busy||refreshAssistant?.running())) {e.preventDefault();e.returnValue=true;}
+  if (!reloading && (exporting()||dirty||busy||refreshAssistant?.running())) {e.preventDefault();e.returnValue=true;}
 });
 const hotfix=Number(document.documentElement.dataset.hotfix);
 const pointers=new Set();
@@ -445,7 +459,7 @@ function patchBusy(){
     document.querySelector(':popover-open');
 }
 async function watch() {
-  const editing=()=>refreshAssistant?.running() || proposalView || shadow.activeElement?.matches('input,textarea') || controls.frame.matches(':focus') || document.querySelector('dialog[open]') || document.activeElement===get('find') || get('aiSheet')?.contains(document.activeElement);
+  const editing=()=>exporting() || refreshAssistant?.running() || proposalView || shadow.activeElement?.matches('input,textarea') || controls.frame.matches(':focus') || document.querySelector('dialog[open]') || document.activeElement===get('find') || get('aiSheet')?.contains(document.activeElement);
   if (occupied() || reloading || editing()) return;
   const before=version;
   try {
