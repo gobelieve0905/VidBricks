@@ -90,7 +90,7 @@ get('loop').onclick=()=>{
   get('loop').setAttribute('aria-pressed',looping);
 };
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-const read=()=>({catalog:manifest.compositions.map(s=>s.id===scene.id?scene:s),composition:scene.id,frame,draft,busy,dirty,
+const read=()=>({catalog:manifest.compositions.map(s=>s.id===scene.id?scene:s),composition:scene.id,frame,draft,busy,dirty,conflict,
   master,current,choice,version,revision,bound,generation});
 const locked=()=>busy || plane.dragging() || curves.dragging();
 const occupied=()=>locked() || layers?.context().dragging;
@@ -360,7 +360,7 @@ refreshAssistant=mountAssistant({...context,reserveAssistant,collisions,previewP
   captureFrame:()=>proposalView?{at:proposalView.frame,doc:{manifest:proposalView.manifest,values:proposalView.values}}:{at:frame,doc:current}});
 mountProduction(context);
 mountCommands(get,()=>[
-  ...document.querySelectorAll('#tools [data-command],#help,#transport [data-command],.controls button,#viewOptions'),
+  ...document.querySelectorAll('#tools [data-command],.resourceMenu [data-command],#help,#transport [data-command],.controls button,#viewOptions'),
   ...document.querySelectorAll('#workspace:not(.focus) #filters button'),
   ...shadow.querySelectorAll('[data-command]'),
   ...get('agent-layers').shadowRoot.querySelectorAll('[data-command]')

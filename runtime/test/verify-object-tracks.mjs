@@ -9,11 +9,13 @@ import {replaceScene} from '../src/story.mjs';
 import {startEditor} from '../editor.mjs';
 import {hotfixStore} from '../hotfix.mjs';
 import {withPage} from '../../scripts/render/browser.mjs';
+import {mixAudio} from '../audio.mjs';
+import {rate} from '../../scripts/render/pcm.mjs';
 import {prepare,still} from '../host.mjs';
 import {saveJson,readJson} from '../../src/files.mjs';
 import {unpack} from '../src/resource-package.mjs';
 
-const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-gel-'));
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-gel-')),directory=path.join(root,'source');
 let editor;
 try{
   const data=fixture(directory,true),program=example(true,100);
@@ -68,10 +70,59 @@ try{
     await page.click('#undo');assert.match(await image(),/gel-1/);
     await page.click('#redo');assert.match(await image(),/gel-2/);
     await page.click('#redo');assert.equal(await effect(),'vb-bounce');
+    const menu=async()=>page.$eval(hit,n=>n.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true})));
+    const open=async mode=>{
+      await menu();await click('.resourceMenu','轨道关联与烘焙…');
+      await page.select('#trackPlan [data-field=mode]',mode);
+    };
+    const apply=()=>page.click('#trackPlan footer .primary');
+    const at=()=>page.evaluate(()=>window.vidbricks.sequences().find(n=>n.id==='sound').cutIn);
+    const speed=async()=>{await open('speed');await page.$eval('#trackPlan [data-field=speed]',input=>{
+      input.value=1.25;input.dispatchEvent(new Event('input'));
+    });};
+    await speed();
+    assert.match(await page.$eval('#trackPlan .trackEvent',el=>el.textContent),/60 → 48.*sound/);
+    await click('#trackPlan','取消');assert.equal(await at(),60);
+    await speed();
+    await page.$eval('#undo',button=>button.click());
+    await apply();
+    assert.match(await page.$eval('#trackPlan .warning',n=>n.textContent),/草稿.*变化/);
+    await click('#trackPlan','取消');await page.click('#redo');
+    await speed();await apply();
+    assert.equal(await at(),48);
+    assert.match(await image(),/gel-2/);assert.equal(await effect(),'vb-bounce');
+    await page.click('#undo');assert.equal(await at(),60);
+    await page.click('#redo');assert.equal(await at(),48);
+    await open('object');
+    assert.match(await page.$eval('#trackPlan .trackPreview',n=>n.textContent),/关键帧.*误差.*效果/);
+    await apply();
+    assert.deepEqual(await page.evaluate(()=>window.vidbricks.composition().trackState.detached),['gel-23']);
+    await page.click(hit);
+    const keyX=()=>page.evaluate(()=>window.vidbricks.sequences().find(n=>n.id==='gel-23').keys[0].x);
+    const beforeX=await keyX();
+    await page.keyboard.down('Alt');await page.keyboard.press('ArrowRight');await page.keyboard.up('Alt');
+    assert.equal(await keyX(),beforeX+1);
+    await page.evaluate(()=>{
+      const send=window.fetch;
+      window.fetch=(url,options)=>{
+        if(url==='/save'){
+          window.fetch=send;
+          return send(url,{...options,body:JSON.stringify({...JSON.parse(options.body),revision:'stale'})});
+        }
+        return send(url,options);
+      };
+    });
+    await page.click('#save');
+    await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('工程已由其他窗口修改'));
+    assert.equal(readJson(file).compositions[0].timing.events[0].base,60);
+    assert.equal(await at(),48);
     await page.click('#save');
     await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
     await page.reload({waitUntil:'domcontentloaded'});await ready();
     assert.match(await image(),/gel-2/);assert.equal(await effect(),'vb-bounce');
+    assert.equal(await at(),48);
+    assert.equal(await keyX(),beforeX+1);
+    assert.deepEqual(await page.evaluate(()=>window.vidbricks.composition().trackState.detached),['gel-23']);
     await page.$eval(hit,n=>n.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true})));
     await click('.resourceMenu','导出选区为组件…');await click('#resourceExport','完成');
     assert.deepEqual(errors,[]);
@@ -85,6 +136,46 @@ try{
   assert.deepEqual(pack.items[0].part.assets,['gel-2.svg']);
   assert.equal(pack.items[0].part.layers.filter(r=>!r.layer.group).length,1);
   const snapshot=await prepare({directory,mode:'export'});
-  for(const f of [0,59,60,61,89])assert((await still(snapshot,f)).length>1000);
-  console.log('PASS',process.platform,'100 hit targets, gel-23 replace, effect, undo/redo, save, reopen, export, frame render');
-}finally{await editor?.close();fs.rmSync(directory,{recursive:true,force:true});}
+  const pcm=await mixAudio(snapshot);
+  const samples=2*rate/snapshot.job.scene.fps;
+  assert.equal(Math.floor(pcm.findIndex(v=>v!==0)/samples),48);
+  assert(pcm.subarray(63*samples).every(v=>v===0));
+  for(const f of [0,47,48,49,59,60,61,89])assert((await still(snapshot,f)).length>1000);
+  await editor.close();editor=null;
+  const part=pack.items[0].part.layers.find(r=>!r.layer.group);
+  assert(part.layer.keys.length>1);
+  const transfer=path.join(root,'baked.vbcomponent');
+  fs.copyFileSync(path.join(dir,fs.readdirSync(dir).find(f=>f.endsWith('.vbcomponent'))),transfer);
+  const dest=path.join(root,'dest');
+  fixture(dest,false);
+  fs.rmSync(path.join(dest,'public','gel-2.svg'));
+  editor=await startEditor({directory:dest,hotfixes:hotfixStore({home:dest})});
+  await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1480,height:980}}},async({page})=>{
+    page.setDefaultTimeout(10000);
+    const click=async(scope,label)=>{
+      await page.waitForFunction((s,l)=>[...document.querySelectorAll(s+' button')].some(n=>n.textContent===l),{},scope,label);
+      await page.evaluate((s,l)=>[...document.querySelectorAll(s+' button')].find(n=>n.textContent===l).click(),scope,label);
+    };
+    await page.goto(editor.url);
+    await page.waitForSelector('[data-filter=effects]');
+    await page.click('[data-filter=effects]');await click('#effectPresets','导入 / 导出');
+    const chooser=page.waitForFileChooser();
+    await click('#resourceHub','导入资源包');await (await chooser).accept([transfer]);
+    await click('#resourceImport','导入当前工程');
+    await page.waitForSelector('#resourceImport',{hidden:true});
+    await click('#resourceHub','插入');
+    await page.waitForSelector('#resourceHub',{hidden:true});
+    fs.rmSync(directory,{recursive:true});fs.unlinkSync(transfer);
+    const verify=async()=>{
+      await page.waitForFunction(()=>window.vidbricks?.sequences().some(n=>n.component==='Artwork'&&n.keys?.length>1&&n.effects?.[0]?.id==='vb-bounce'));
+      await page.evaluate(()=>window.vidbricks.seek(25));
+      await page.waitForFunction(()=>[...document.querySelectorAll('[data-layer] img')].some(img=>img.complete&&img.naturalWidth>0));
+    };
+    await verify();await page.click('#save');
+    await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+    await page.reload();await verify();
+  });
+  const independent=await prepare({directory:dest,mode:'export'});
+  for(const f of [0,25,48])assert((await still(independent,f)).length>1000);
+  console.log('PASS',process.platform,'100 hit targets, gel-23 replace, effect, undo/redo, retime, cancel, stale draft, bake, save failure, reopen, exchange, independent frame render');
+}finally{await editor?.close();fs.rmSync(root,{recursive:true,force:true});}

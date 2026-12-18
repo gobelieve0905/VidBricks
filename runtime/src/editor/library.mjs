@@ -1,3 +1,4 @@
+import {trackDialog,trackLabel} from './track-dialog.mjs';
 import {analyzeSelection} from './asset-analysis.mjs';
 import {mediaCards,sequences} from './media-inspect.mjs';
 import {resourceHub} from './resource-hub.mjs';
@@ -78,6 +79,9 @@ export function library(ctx){
   newPart.id='createPart';newPart.title=ui('将选中的同级图层创建为组件','Create component from selection');
   const popup=el('div','resourceMenu');popup.popover='auto';document.body.append(popup);
   popup.append(button(ui('创建组件','Create component'),()=>{popup.hidePopover();create();}));
+  const tracks=button(trackLabel(),()=>{if(popup.matches(':popover-open'))popup.hidePopover();trackDialog(ctx,catalog.selection);});
+  tracks.dataset.command=trackLabel();
+  popup.append(tracks);
   popup.append(button('导出选区为组件…',()=>{
     popup.hidePopover();
     const rows=catalog.selection.map(id=>bound.graph.nodes.get(id));

@@ -10,6 +10,9 @@ import {creation} from '../creation.mjs';
 import {fixture,example} from './creation-case.mjs';
 import {creationFile} from '../trial.mjs';
 import {saveJson} from '../../src/files.mjs';
+import {compileScene} from '../agent-scene.mjs';
+import {replaceScene} from '../src/story.mjs';
+import {prepare} from '../host.mjs';
 import {creationIssue} from '../creation-context.mjs';
 
 function setup(t){
@@ -104,4 +107,30 @@ test('参考视频分析跨请求复用，内容改变后须重新分析，引�
   const again=await run();assert.equal(cached[0].motion,'平移');assert.deepEqual(again.references,cached);
   fs.writeFileSync(file,'synthetic reference B');
   await run();assert.equal(cached,undefined);
+});
+
+test('已有逻辑轨道重新生成，隔离预览保留覆盖，冲突不替换旧检查点',async t=>{
+  const {directory,body,ctx}=setup(t),{id,media}=body;
+  const base=compileScene(example(false),{...body,files:media,brief:body.prompt}).scene;
+  body.doc=replaceScene(body.doc,id,base);
+  body.doc.values.content={'gel-23':{asset:'gel-2.svg'}};
+  saveJson(path.join(directory,'vidbricks-project.json'),body.doc.manifest);
+  saveJson(path.join(directory,'vidbricks-refine.json'),body.doc.values);
+  ctx.state=await prepare({directory,id});
+  const p=example(false,40,48);
+  ctx.remember=()=>{};
+  ctx.invoke=async({prompt,studio})=>{
+    if(studio)assert.match(prompt,/linked.*gel-23/s);
+    return JSON.stringify(studio?p:{pass:true});
+  };
+  const request={...body,engine:'agent',action:'plan'};
+  const {progress}=await creation(ctx,request);
+  const {next}=await creation(ctx,{...request,action:'createShot',run:progress.run,done:0});
+  assert.equal(next.values.content['gel-23'].asset,'gel-2.svg');
+  assert.equal(next.manifest.compositions[0].timing.events[0].base,48);
+  assert.equal(body.doc.manifest.compositions[0].timing.events[0].base,60);
+  const file=creationFile(directory,id),checkpoint=fs.readFileSync(file);
+  p.objects=p.objects.filter(o=>o.id!=='sky');
+  await assert.rejects(creation(ctx,request),/sky.*删除/);
+  assert.deepEqual(fs.readFileSync(file),checkpoint);
 });

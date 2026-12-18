@@ -1,0 +1,171 @@
+import {layerGraph,layerData,editLayers} from '../../src/layers.mjs';
+import {validateTiming} from '../../src/timing.mjs';
+import {shotAt} from './insert.mjs';
+import {selectScene} from './scene.mjs';
+import {replaceScene} from './story.mjs';
+import {axes,bakeLayer,overlayKeys} from './bake.mjs';
+import {retime,participants,resolveEvents,checkBindings} from './track-events.mjs';
+
+function conflict(list){
+  if(list.length)throw Error('已保留原结果，未应用任何更改。请核对受影响对象后重试\n'+list.join('\n'));
+}
+const index=list=>new Map(list.map(n=>[n.id,n]));
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function stateOf(scene){
+  if(scene.trackState!==undefined&&scene.trackState?.version!==1)conflict([scene.id+' 轨道版本无效']);
+  if(scene.trackIds!==undefined&&(!Array.isArray(scene.trackIds)||scene.trackIds.length>2000))
+    conflict([scene.id+' 关联轨道列表无效']);
+  const {version=1,detached=[],masks={},speed=1,origin}=scene.trackState??{};
+  const rows=index(scene.objects);
+  const valid=Array.isArray(detached)&&new Set(detached).size===detached.length&&detached.every(id=>rows.has(id))&&masks&&typeof masks==='object'&&!Array.isArray(masks)&&
+    Object.entries(masks).every(([id,list])=>rows.has(id)&&Array.isArray(list)&&list.length<=64&&list.every(m=>
+      Array.isArray(m?.fields)&&m.fields.length&&m.fields.every(k=>axes.includes(k))&&Number.isSafeInteger(m.lo)&&Number.isSafeInteger(m.hi)&&m.lo<=m.hi));
+  if(!valid||!Number.isFinite(speed)||speed<0.1||speed>10||speed!==1&&!origin||
+    origin&&(!Array.isArray(origin.events)||!Array.isArray(origin.clips)))conflict([scene.id+' 轨道版本或属性覆盖无效']);
+  if(scene.trackIds){
+    const ids=new Set(scene.trackIds);
+    if(ids.size!==scene.trackIds.length||[...ids].some(id=>!rows.has(id)))conflict([scene.id+' 关联 ID 缺失或重复']);
+    const {duration,events}=validateTiming(scene.timing);
+    const linked=events.filter(e=>e.sources);
+    const resolved=resolveEvents(linked.map(e=>({...e,...(e.after===undefined?{f:e.base}:{})})),duration);
+    if(resolved.some(e=>e.f!==e.base))conflict([scene.id+' 相对事件时间不一致']);
+    checkBindings(resolved,ids,rows,duration);
+  }
+  return {version,detached:[...detached],masks:{...masks},speed,...(origin?{origin}:{})};
+}
+function blocked(graph,targets){
+  const list=[];
+  for(const id of targets){
+    const n=graph.nodes.get(id);
+    if(!n||n.removed)list.push(id+' 已删除或找不到');
+    else if(n.disabled||[n,...graph.ancestors(n)].some(r=>r.protect?.length))list.push(id+' 已锁定或受保护');
+  }
+  return list;
+}
+export function preflight(doc,id){
+  const scene=selectScene(doc.manifest,id);
+  stateOf(scene);
+  if(!scene.trackIds?.length)return false;
+  const graph=layerGraph(scene,doc.values);
+  conflict(blocked(graph,graph.nodes.keys()));
+  return true;
+}
+function dependencies(scene){
+  return new Map(scene.timing.events.filter(e=>e.sources).map(e=>[e.id,
+    [e.type??'hit',e.after,e.result, [...e.sources].sort(),[...e.targets].sort()]]));
+}
+function updatedValues(scene,next,values,state){
+  const data=layerData(scene,values),changes={},old=index(scene.objects),budget={left:120000};
+  for(const row of next.objects){
+    const id=row.id,edit=data.edits[id],source=old.get(id);
+    if(!edit?.keys?.length||state.detached.includes(id)||!source||source===row)continue;
+    changes[id]=overlayKeys(source,row,edit,state.masks[id],values,budget);
+  }
+  return Object.keys(changes).length?editLayers(next,values,changes):values;
+}
+
+export function mergeTracks(doc,id,proposal){
+  const scene=selectScene(doc.manifest,id);
+  if(!preflight(doc,id))return replaceScene(doc,id,proposal);
+  const state=stateOf(scene),detached=new Set(state.detached),issues=[];
+  if(proposal.id!==id||!proposal.trackIds?.length||['layerVersion','animationVersion','fps','width','height'].some(k=>proposal[k]!==scene[k])||
+    proposal.timing?.duration!==scene.timing.duration)conflict([id+' 合成规格、版本或逻辑关联变化，影响 '+scene.trackIds.join('、')]);
+  stateOf(proposal);
+  const incoming=index(proposal.objects),previous=index(scene.objects),ids=new Set(proposal.trackIds);
+  const edits=layerData(scene,doc.values).edits;
+  for(const n of scene.objects){
+    const row=incoming.get(n.id);
+    if(!row){issues.push(n.id+' 对象将被删除');continue;}
+    if(['component','parentId','anchor','link','family','audio','group'].some(k=>row[k]!==n[k])||
+      scene.trackIds.includes(n.id)!==ids.has(n.id))issues.push(n.id+' 图层依赖变化');
+    if(detached.has(n.id)&&(row.from!==n.from||row.to!==n.to)&&scene.timing.events.some(e=>e.sources&&participants(e).includes(n.id)))
+      issues.push(n.id+' 已解除关联，事件范围变化');
+    if([n.from,n.to].some((v,i)=>v!==[row.from,row.to][i])&&['shift','in','out'].some(k=>edits[n.id]?.[k]!==undefined))
+      issues.push(n.id+' 手工时间与新范围冲突');
+  }
+  for(const k of incoming.keys())if(!previous.has(k)&&edits[k])issues.push(k+' 与手工图层 ID 冲突');
+  const before=dependencies(scene),after=dependencies(proposal);
+  for(const key of new Set([...before.keys(),...after.keys()]))if(!same(before.get(key),after.get(key)))
+    issues.push(key+' 事件依赖变化 '+[before.get(key),after.get(key)].flat(2).filter(Boolean).join('、'));
+  conflict(issues);
+  // The dial belongs to the user. A new generation supplies a fresh 1×
+  // clock and must not silently reset an existing playback multiplier.
+  const timed=state.speed===1?proposal:retime(proposal,state.speed,state.detached);
+  const objects=timed.objects.map(n=>{
+    const old=previous.get(n.id);
+    if(detached.has(n.id))return old;
+    const asset=n.content?.asset,path=doc.values.content?.[n.id]?.asset;
+    if(!asset||!path||asset.options.some(o=>o.path===path))return n;
+    const option=old?.content?.asset?.options.find(o=>o.path===path);
+    if(!option)conflict([n.id+' 缺少手工替换素材 '+path]);
+    return {...n,content:{...n.content,asset:{...asset,options:[...asset.options,option]}}};
+  });
+  const next={...scene,...timed,objects,trackState:{...timed.trackState,version:1,detached:state.detached,masks:state.masks}};
+  stateOf(next);
+  const values=updatedValues(scene,next,doc.values,state);
+  layerGraph(next,values);
+  return {...replaceScene(doc,id,next),values};
+}
+
+function draft(doc,scene,values){
+  layerGraph(scene,values);
+  return {values,manifest:{...doc.manifest,compositions:doc.manifest.compositions.map(s=>s.id===scene.id?scene:s)}};
+}
+export function planTracks(doc,id,{action,ids=[],frame=0,field='x',tolerance=0.1,speed}){
+  const scene=selectScene(doc.manifest,id),state=stateOf(scene),graph=layerGraph(scene,doc.values);
+  const detached=new Set(state.detached),budget={left:120000},report=[];
+  if(!Array.isArray(ids)||!Number.isSafeInteger(frame)||frame<0||frame>=graph.duration)throw Error('选区或当前帧无效');
+  if(action==='speed'){
+    if(!scene.trackIds?.length)throw Error('当前合成没有关联的模拟轨道');
+    const events=scene.timing.events.filter(e=>e.sources);
+    const affected=[...new Set([...scene.trackIds,...events.flatMap(participants)])].filter(k=>!detached.has(k));
+    if(!affected.length)throw Error('没有可调速的关联轨道');
+    const issues=blocked(graph,affected);
+    for(const k of affected){
+      const n=graph.nodes.get(k);
+      if(n&&(n.offset||n.in!==undefined||n.out!==undefined))issues.push(k+' 存在手工时间偏移');
+    }
+    conflict(issues);
+    const next=retime(scene,speed,state.detached);
+    const values=updatedValues(scene,next,doc.values,state);
+    return {next:draft(doc,next,values),affected,report};
+  }
+  if(!['property','object','selection','shot','detach'].includes(action)||!Number.isFinite(tolerance)||tolerance<0||tolerance>2||
+    !axes.includes(field))throw Error('请选择有效烘焙方式和 0–2 的误差容限');
+  const full={from:0,to:graph.duration};
+  const range=action==='shot'?shotAt(scene,doc.values,frame):full;
+  if(!Number.isSafeInteger(range.from)||!Number.isSafeInteger(range.to)||range.from<0||range.to>graph.duration||
+    range.from>frame||range.to<=frame)throw Error('当前镜头范围无效');
+  const selected=new Set(action==='shot'?graph.all.filter(n=>!n.audio&&!n.removed&&n.cutIn<range.to&&n.cutOut>range.from).map(n=>n.id):
+    ['object','property'].includes(action)?ids.slice(0,1):ids);
+  if(!selected.size)throw Error('请先选择可烘焙的画面层');
+  if(action==='selection')for(const n of graph.all)if(!n.audio&&!n.removed&&graph.ancestors(n).some(a=>selected.has(a.id)))selected.add(n.id);
+  const issues=blocked(graph,selected);
+  const base=index(scene.objects);
+  for(const k of selected){
+    const n=graph.nodes.get(k);
+    if(n?.audio)issues.push(k+' 音频保留原轨道，请选择画面层');
+    if(action==='detach'&&(!scene.trackIds?.includes(k)||detached.has(k)))issues.push(k+' 没有可解除的逻辑关联');
+  }
+  conflict(issues);
+  const fields=action==='property'?[field]:axes,changes={};
+  for(const k of selected){
+    const n=graph.nodes.get(k);
+    if(action==='detach'){detached.add(k);continue;}
+    const result=bakeLayer(n,doc.values,scene,range,fields,tolerance,budget);
+    const {patch,lo,hi,whole,samples,maxError,boundaries}=result;
+    changes[k]=patch;
+    report.push({id:k,samples,keys:patch.keys.length,maxError,boundaries});
+    if(base.has(k)){
+      if(whole&&action!=='property'){detached.add(k);delete state.masks[k];}
+      else if(!detached.has(k)){
+        const list=state.masks[k]??[];
+        state.masks[k]=[...list.filter(m=>m.lo!==lo||m.hi!==hi||!same(m.fields,fields)),{lo,hi,fields}];
+        if(state.masks[k].length>64)throw Error(k+' 超过 64 段属性覆盖，请改用对象烘焙');
+      }
+    }
+  }
+  const next={...scene,trackState:{...state,detached:[...detached]}};
+  const values=action==='detach'?doc.values:editLayers(scene,doc.values,changes);
+  return {next:draft(doc,next,values),affected:[...selected],report};
+}

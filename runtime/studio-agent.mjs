@@ -19,7 +19,7 @@ const guide={
     'scene.json 格式 {name,objects,editableSets:[{name,count,ids}]}。ids 可用 prefix 代替。组内用 parentId。用 write、edit 或 video_write 写文件。previous.json 存在时已预填 scene.json 和绘制源码。',
   '编辑器已在生成前收齐尺寸与时长，settings 为已确认规格，按 settings 的 width,height,fps,seconds 完整设计，count 为节奏参考。坐标为绝对像素中心，图层从底到顶。from 默认 0，to 默认 fps*seconds 且不包含结束帧。id 英文全局唯一。kind 可用 group,rectangle,ellipse,text,image,video,audio，媒体 path 取素材清单，可用完整 content、props。也可省略 kind，指定工程已注册 component 及对应属性。用 group 组合可复用组件，用 parentId 绑定。避免过小的主体和文字。',
   '文字 kind:text 可设 text、color、fontSize。自定义可复用组件用顶层 parts，如 {"parts":{"Badge":[{"id":"disc","kind":"ellipse","size":[160,160]},{"id":"label","kind":"text","offset":[0,-10],"text":"B","size":[120,130]}]},"objects":[{"part":"Badge","id":"item-{i}","repeat":4,"pivot":["w/2","300+i*220"],"overrides":{"label":{"text":"{i}"}}}]}。组件内 offset 是相对中心的像素，子层不可再嵌套组件或重复。每个实例可独立编辑，子层共享 family。',
-  '动作可用 animation 或 keys:[{"f":0,"x":0,"y":0,"scale":100,"opacity":100,"ease":"smooth"}]。f 绝对帧递增，x/y 相对 pivot 偏移 ±4096，scale 10–400，opacity 0–100，ease 可 smooth/linear/hold/in/out。也可用 motion，x/y/scale/opacity 为数值或公式，steps 1–360。repeat:N 配合 id、parentId、text、path 中 {i}，展开为 N 个独立图层。pivot、size、from、to、motion 允许算式，变量 i 从0开始、w h、pi、t 为该层归一化时间0到1。支持 + - * / % sin cos abs min max sqrt pow floor ceil round。'
+  '动作可用 animation 或 keys:[{"f":0,"x":0,"y":0,"scale":100,"opacity":100,"ease":"smooth"}]。f 绝对帧递增，x/y 相对 pivot 偏移 ±4096，scale 10–400，opacity 0–100，ease 可 smooth/linear/hold/in/out。也可用 motion，x/y/scale/opacity 为数值或公式，steps 1–360。repeat:N 配合 id、parentId、text、path 中 {i}，展开为 N 个独立图层。pivot、size、from、to、motion 允许算式，变量 i 从0开始、w h、pi、t 为该层归一化时间0到1。支持 + - * / % sin cos abs min max sqrt pow floor ceil round。布局 gridX/gridY(i,列数,起点,间距)，插值 lerp(a,b,t)，随机 seeded(32位非负种子,序号)，距离 distance(x,y,u,v)，圆碰撞 touches(x,y,r,u,v,s) 返回 0/1。objectX/objectY("前序层ID",绝对整数帧) 查该层原始中心加本地关键帧位移，查询在编译时展开。'
   ].join('\n'),
   drawing:[
   'drawings/art.tsx 必须默认导出名称到组件的映射。使用严格 TypeScript 类型，允许 React、SVG、Canvas 和同目录树内相对导入。组件接收 width,height,time,fps,frame,motion,props，按 content 声明接收 text、color、assetUrl。time 是局部帧数，frame 是全局帧数。通过 video_guide 查询 component 的类型定义或 canvas 的 CanvasPrepare 接口。直接导出绘制函数，使用 CanvasPrepare 时为该组件声明 renderer: "canvas"。依赖工程帧时钟，使用确定性算法。不能使用外部依赖、网络、系统资源、真实时间或随机数。',
@@ -30,7 +30,7 @@ const guide={
   '检索更多资源用 video_resources。新增可复用动画时优先在 scene.json 根级 effectDefinitions 中声明，例如 [{"id":"rise","name":"上浮","duration":0.5,"program":{"y":["mul",24,["sub",1,"p"]]}}]，再通过 effects 引用 id。program 仅用数值和受限数学表达式。不要覆盖现有效果。',
   '先检查 projectResources，优先复用现有效果和组件。scene.json 对象可用 effects:[{id:"工程效果ID",params:{strength:1},stagger:0.05}]，stagger 为重复实例的间隔秒数。数据组件用 resourceId 指定组件 ID，保留 id、name、pivot、from、to，勿填 component 或 part。不要把效果算法再写进绘制代码。',
   ].join('\n'),
-  tracks:'可集中计算状态，simulation:{unit:"frame",objects:[{id,states:[{f,position:[x,y],offset:[dx,dy]}]}],events:[{id,f,sources:[id],result,targets:[效果或音轨ID]}]}。与 objects 稳定 ID 绑定，绝对帧和绝对逻辑位置，视觉偏移可选，勿同时定义 keys/motion。来源 to 可等于事件帧，结果与联动目标 from 等于事件帧。',
+  tracks:'可集中计算状态，simulation:{unit:"frame",objects:[{id,states:[{f,position:[x,y],offset:[dx,dy]}]}],events:[{id,f,sources:[id],result,targets:[效果或音轨ID]}]}。与 objects 稳定 ID 绑定，绝对帧和绝对逻辑位置，视觉偏移可选，勿同时定义 keys/motion。事件 type 为 contact/hit/arrival/end，可用 after:事件ID 加 offset:整数帧 替代 f。来源 to 可等于事件帧，结果与联动目标 from 等于事件帧。',
   reference:'每个参考视频需 references:[{path,composition,motion,rhythm}]，按附件分析构图、运动与节奏。image 为附件序号，times 单位秒，change 为画面变化百分比。'
 };
 

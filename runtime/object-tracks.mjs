@@ -1,9 +1,9 @@
+import {resolveEvents,checkBindings} from './src/track-events.mjs';
 import {isPositionId} from '../src/position.mjs';
 import {validateTiming} from '../src/timing.mjs';
 import {layerGraph} from '../src/layers.mjs';
 
 const vector=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite);
-const unique=list=>new Set(list).size===list.length;
 const valid=id=>isPositionId(id)&&!Object.hasOwn(Object.prototype,id);
 
 // Logical positions are absolute composition pixels. Offsets affect only the
@@ -35,16 +35,11 @@ export function objectTracks(program,duration){
       return {f,x:position[0]+offset[0]-row.pivot[0],y:position[1]+offset[1]-row.pivot[1],scale,opacity,ease};
     });
   }
-  const events=sim.events.map(e=>{
-    const {id,f,sources,result,targets=[]}=e??{};
-    if(!valid(id)||!Array.isArray(sources)||!sources.length||!unique(sources)||!Array.isArray(targets)||!unique(targets)||
-      !Number.isSafeInteger(f)||f<0||f>=duration||
-      sources.some(k=>!ids.has(k)||f<(rows.get(k).from??0)||f>(rows.get(k).to??duration))||
-      result!==undefined&&(!ids.has(result)||sources.includes(result)||rows.get(result).from!==f)||
-      targets.some(k=>!rows.has(k)||rows.get(k).repeat||rows.get(k).from!==f||sources.includes(k)||k===result))
-      throw Error('事件 '+id+' 第 '+f+' 帧引用无效，请检查来源、结果与效果或音轨的起始帧');
-    return {id,name:e.name??id,base:f,min:f,max:f,sources,result,targets};
-  });
+  const resolved=resolveEvents(sim.events,duration);
+  checkBindings(resolved,ids,rows,duration);
+  const events=resolved.map(({id,name=id,type,f,sources,result,targets=[],after,offset})=>({
+    id,name,type,base:f,min:f,max:f,sources,result,targets,...(after?{after,offset}:{})
+  }));
   const timing=validateTiming({duration,events:[...program.events??[],...events]});
   return {...program,events:timing.events,objects:program.objects.map(row=>rows.get(row.id)),trackIds:[...ids]};
 }

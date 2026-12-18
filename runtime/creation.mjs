@@ -4,9 +4,9 @@ import {videoGuide} from '../src/video-guide.mjs';
 import {hash,saveJson} from '../src/files.mjs';
 import {rate,wave} from '../scripts/render/pcm.mjs';
 import {listMedia,importMedia} from './media-library.mjs';
-import {protectEdits,creationLocks as busy,creationFile,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
+import {protectEdits,preflight,mergeTracks,creationLocks as busy,creationFile,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
 import {briefSettings} from './src/brief.mjs';
-import {storyboard,createDocument,replaceScene} from './src/story.mjs';
+import {storyboard,createDocument} from './src/story.mjs';
 
 const guide=[
   '你是广告导演。依据随附制作 Skill 的设计、分层和动效原则，编辑器已在生成前收齐尺寸与时长，按 brief 和已确认的 settings 输出分镜数据。此步骤不使用工具，不输出代码，由编辑器制作独立图层、关键帧、动作音效并验证。',
@@ -80,11 +80,17 @@ export async function creation(ctx,body) {
   busy.add(file);
   try {
     if(action==='plan') {
-      protectEdits(doc,id);
+      const linked=body.engine==='agent'&&preflight(doc,id);
+      if(!linked)protectEdits(doc,id);
       if(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000)throw Error('请填写要求，最多 8000 字');
       const settings=briefSettings(body.keepSettings?'':prompt,body.settings,body.manualCount);
       const media=listMedia(directory,doc.manifest).filter(f=>!doc.manifest.resources?.assets?.[f.path]?.removed);
       const prior={};
+      if(linked){
+        const current=doc.manifest.compositions.find(c=>c.id===id);
+        prior.linked={objects:current.objects.map(n=>[n.id,n.component,n.parentId]),trackIds:current.trackIds,
+          events:current.timing.events.filter(e=>e.sources),detached:current.trackState?.detached};
+      }
       if(body.conversation?.length && Array.isArray(body.conversation)){
         prior.conversation=body.conversation.slice(-8).map(t=>({prompt:String(t.prompt).slice(0,2000),result:String(t.result).slice(0,1800)}));
       }
@@ -112,6 +118,7 @@ export async function creation(ctx,body) {
         plan={files,shots};
       }
       signal.throwIfAborted();
+      if(linked)mergeTracks(doc,id,plan.scene);
       const run={run:randomUUID(),prefix:'ad-'+randomUUID().slice(0,8),digest,prompt:ctx.brief?.()??prompt,settings,...plan,parts:[],
         snapshot:backUp(directory,doc,'生成前 · '+id)};
       // Only the editor's recent preview branches can be resumed. Keep source
@@ -125,14 +132,14 @@ export async function creation(ctx,body) {
       return {progress:describe(run)};
     }
     if(action!=='createShot'||!existing||existing.run!==body.run||existing.digest!==digest)
-      throw Error('草稿或生成任务已变化，请重新规划');
-    protectEdits(doc,id);
+      throw Error('草稿或生成任务已变化，请重新规划。已保留合成 '+id+' 的原结果 '+(existing?.scene?.objects?.map(n=>n.id).join('、')??''));
+    if(!existing.agent||!preflight(doc,id))protectEdits(doc,id);
     const run=existing;
     const index=run.parts.length;
     if(index!==body.done)throw Error('生成进度已变化，请重新打开任务');
     if(run.agent){
       const {attachDrawings,rememberArt}=await import('./generated-art.mjs');
-      const {next,sources}=attachDrawings(directory,replaceScene(doc,id,run.scene),run.program,run.drawings,id);
+      const {next,sources}=attachDrawings(directory,mergeTracks(doc,id,run.scene),run.program,run.drawings,id);
       if(sources)rememberArt(directory,next.manifest,sources);
       checkDocument(directory,state,next,id);
       const {frames,layers,animated,assets,simulated,verified}=run.report;
@@ -148,6 +155,7 @@ export async function creation(ctx,body) {
       }
       return {progress:describe(run),drawings:run.drawings,image,next,compare:[original,image],affected:run.scene.objects.map(o=>o.id),
         changes:[{label:run.shots[0].name,after:layers+' 层 · '+animated+' 个动画层 · '+assets.length+' 个素材 · 抽检 '+frames.length+' 帧 · 模拟编辑 '+simulated+' 次'+(verified?' · 专项验收 '+verified.length+' 项':'')},
+          ...(doc.manifest.compositions.find(c=>c.id===id)?.trackIds?.length?[{label:'按 ID 合并，保留手工覆盖与独立轨道',after:run.scene.objects.map(n=>n.id).join('、')}]:[]),
           ...(sources?[{label:'TSX · '+next.manifest.art,after:Object.keys(run.drawings).join(' · ')}]:[]),
           ...(run.references??[]).map(r=>({label:r.path,after:[r.composition,r.motion,r.rhythm].join(' · ')}))]};
     }

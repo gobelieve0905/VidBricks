@@ -37,7 +37,8 @@ export function creationPrompt(options,prior,resources,components,previous,targe
     if(!correction)Object.assign(payload,{inferred:intent.inferred});
     sections.push(guide.base);
     if(/组件|自绘|代码|canvas|tsx|svg|绘制|custom/i.test(brief)||previous?.components?.length)sections.push(guide.drawing);
-    if(expectedSubjects||/交互|碰撞|命中|模拟|融合|simulat|event/i.test(brief))sections.push(guide.tracks);
+    if(prior.linked)sections.push('linked 为已有逻辑关联，objects 依次为 ID、组件、父级。保留稳定 ID、类型、父级和事件依赖，使用 simulation。手工覆盖和已独立轨道由宿主保留。');
+    if(prior.linked||expectedSubjects||/交互|碰撞|命中|模拟|融合|simulat|event/i.test(brief))sections.push(guide.tracks);
   }
   const refs=new Set([target?.resourceId,...target?.effects?.map(f=>f.id)??[]]);
   payload.projectResources=resources.filter(r=>!target||refs.has(r.id)||brief.includes(r.name));

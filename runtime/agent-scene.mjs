@@ -1,12 +1,14 @@
+import {motionTools} from './src/motion-tools.mjs';
 import {objectTracks} from './object-tracks.mjs';
 import {importPart} from './src/editor/custom-parts.mjs';
 import {checkEffect,templates} from './src/effects.mjs';
 import {parseExpression} from '@babel/parser';
-import {layerGraph,validateLayers} from '../src/layers.mjs';
+import {layerGraph,validateLayers,sampleLayer} from '../src/layers.mjs';
 import {layerFor} from './src/insert.mjs';
 
 // Interpret a small arithmetic grammar. No property access, JS execution or project imports.
 const math=new Map(['sin','cos','abs','min','max','sqrt','pow','floor','ceil','round'].map(k=>[k,Math[k]]));
+for(const entry of Object.entries(motionTools))math.set(...entry);
 const operators={'+':(a,b)=>a+b,'-':(a,b)=>a-b,'*':(a,b)=>a*b,'/':(a,b)=>a/b,'%':(a,b)=>a%b};
 function formula(source){
   if(Number.isFinite(source))return ()=>source;
@@ -22,6 +24,17 @@ function formula(source){
       const left=compile(n.left),right=compile(n.right);
       return env=>operators[n.operator](left(env),right(env));
     }
+    if(n.type==='CallExpression'&&n.callee.type==='Identifier'&&['objectX','objectY'].includes(n.callee.name)){
+      const [ref,at]=n.arguments;
+      if(n.arguments.length!==2||ref.type!=='StringLiteral')throw Error('对象查询需要 ID 字符串及绝对帧');
+      const frame=compile(at),axis=n.callee.name==='objectX'?0:1;
+      return env=>{
+        const row=env.rows.get(ref.value),f=frame(env);
+        if(!row||row.audio||!Number.isSafeInteger(f)||f<row.from||f>=row.to)
+          throw Error('无法查询 '+ref.value+' 第 '+f+' 帧，请引用前面已定义的有效画面层');
+        return row.pivot[axis]+sampleLayer(row,{},f,f)[axis?'y':'x'];
+      };
+    }
     if(n.type==='CallExpression'&&n.callee.type==='Identifier'&&math.has(n.callee.name)){
       const args=n.arguments.map(compile);
       return env=>math.get(n.callee.name)(...args.map(f=>f(env)));
@@ -36,8 +49,8 @@ function formula(source){
   };
 }
 const defaults={x:0,y:0,scale:100,opacity:100,ease:'smooth'};
-function expand(row,scene,files,i){
-  const {width:w,height:h,timing:{duration}}=scene,env={w,h,i,pi:Math.PI,t:0};
+function expand(row,scene,files,i,rows){
+  const {width:w,height:h,timing:{duration}}=scene,env={w,h,i,rows,pi:Math.PI,t:0};
   const num=n=>formula(n)(env);
   const token=s=>s?.replaceAll('{i}',String(i));
   const {kind,motion,keys}=row,id=token(row.id),name=token(row.name)??id;
@@ -189,11 +202,13 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects},
     if(!['composition','motion','rhythm'].every(k=>typeof analysis?.[k]==='string'&&analysis[k].trim()))
       throw Error('需分析引用视频的构图、动作及节奏 '+f.path);
   }
+  const rows=new Map();
   let total=0,bytes=0;
   function add(row,i){
     bytes+=Buffer.byteLength(JSON.stringify(row));
     if(bytes>4_000_000||scene.objects.length>=2000)throw Error('请精简重复图层数据，最多 2000 层');
-    const layer=expand(row,scene,assets,i);
+    const layer=expand(row,scene,assets,i,rows);
+    rows.set(layer.id,layer);
     if(row.effects){
       if(layer.audio||!Array.isArray(row.effects)||row.effects.length>32)throw Error('无效效果列表');
       layer.effects=row.effects.map(ref=>{

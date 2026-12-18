@@ -8,7 +8,7 @@ import {PNG} from 'pngjs';
 import {checkPositionProject} from '../src/position-check.mjs';
 import {withPage} from '../scripts/render/browser.mjs';
 import {seekAndCapture} from '../scripts/render/surface.mjs';
-import {replaceScene} from './src/story.mjs';
+import {mergeTracks} from './src/linked-tracks.mjs';
 import {prepare} from './host.mjs';
 import {inCopy,readLocal} from './trial.mjs';
 import {compileScene} from './agent-scene.mjs';
@@ -82,8 +82,9 @@ export async function review(folder,config,program,signal){
   // The restricted agent can overwrite files, but cannot delete a previous
   // attempt's drawing tree. An explicit empty declaration retires that tree.
   const files=Array.isArray(program.components)&&!program.components.length?{}:readDrawings(folder);
-  const {next,sources}=attachDrawings(folder,replaceScene(doc,config.id,scene),program,files,config.id);
-  const custom=checkDrawingBindings(scene,next.manifest.components??[],files,config.files);
+  const {next,sources}=attachDrawings(folder,mergeTracks(doc,config.id,scene),program,files,config.id);
+  const preview=next.manifest.compositions.find(s=>s.id===config.id);
+  const custom=checkDrawingBindings(preview,next.manifest.components??[],files,config.files);
   return inCopy(folder,next,async root=>{
     signal?.throwIfAborted();
     if(program.checks!=null){
@@ -94,9 +95,9 @@ export async function review(folder,config,program,signal){
     const {simulated,verified,warnings}=checkPositionProject(root,{requireLayers:true,edits:true});
     if(sources)await checkDrawings(root);
     const snapshot=await prepare({directory:root,id:config.id});
-    const {frames,changed,drawingDetails,image}=await inspect(snapshot,scene,signal,custom);
+    const {frames,changed,drawingDetails,image}=await inspect(snapshot,preview,signal,custom);
     if(needsMotion&&!changed)throw Error('抽检帧没有画面变化，请检查运动曲线与图层遮挡');
-    if(subjects.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,scene,subjects,signal));
+    if(subjects.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,preview,subjects,signal));
     return {scene,image,files,report:{subjects:subjects.length,sources:Object.keys(files),layers:scene.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
   },[],sources);
 }
