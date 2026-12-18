@@ -11,8 +11,9 @@ const assetTypes = {
 export const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isText = value => typeof value === 'string' && value.length <= maxTextLength && !value.includes('\0');
 const isColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+// Paths are literal filesystem names. assetUrl encodes # and % per segment.
 export function isAssetPath(value) {
-  return typeof value === 'string' && value.length <= 512 && !/[\\:%?#\x00-\x1f\x7f]/.test(value) &&
+  return typeof value === 'string' && value.length <= 512 && !/[\\:?\x00-\x1f\x7f]/.test(value) &&
     value.split('/').every(part => part.trim() === part && part.length && !part.startsWith('.'));
 }
 

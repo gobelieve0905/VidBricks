@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {Readable} from 'node:stream';
-import {importMedia,listMedia} from '../media-library.mjs';
+import {assetUrl} from '../src/scene.mjs';
+import {importMedia,listMedia,readMedia} from '../media-library.mjs';
 import {addLayer} from '../src/insert.mjs';
 import {openProject,saveProject} from '../src/project.mjs';
 import {schema} from '../src/schema.mjs';
@@ -83,4 +84,34 @@ test('目录选择仅上传文件名，支持混合媒体和空列表',async()=>
   const files=['同名.mp4','同名.mp4','原声.wav','封面.jpg'].map((name,i)=>({name,webkitRelativePath:i+'/'+name}));
   assert.deepEqual(await collectMedia({files:[...files,{name:'.DS_Store'}]}),{files,failed:[],skipped:1});
   assert.deepEqual(await collectMedia({files:[]}),{files:[],failed:[],skipped:0});
+});
+
+test('保留 # 和 %，同名文件不覆盖，Windows 禁用字符单独处理',async t=>{
+  const {importName}=await import('../src/editor/insert.mjs');
+  const {root,manifest}=fixture(t);
+  const insert=name=>importMedia(root,manifest,importName(name),Readable.from(name));
+  const first=await insert('Excellent#21003.mp3');
+  const next=await insert('Excellent#21003.mp3');
+  assert.equal(first.name,'Excellent#21003.mp3');
+  assert.equal(next.name,'Excellent#21003 (2).mp3');
+  assert.equal(fs.readFileSync(path.join(root,manifest.publicDir??'public',first.path),'utf8'),'Excellent#21003.mp3');
+  assert.equal(importName('音效%20?.wav'),'音效%20_.wav');
+  assert.equal(importName('CON.mp3'),'_CON.mp3');
+  assert.throws(()=>importName('.hidden.mp3'));
+  assert.throws(()=>importName('音'.repeat(75)+'.wav'));
+});
+
+test('含 # 和字面百分号的素材可读取、保存并重新打开',async t=>{
+  const {root,manifest,registry,values,revision,id}=fixture(t);
+  const name='100%#%23.svg';
+  const file=await importMedia(root,manifest,name,Readable.from('<svg/>'));
+  const url=assetUrl(file.path);
+  assert.equal(url,'/assets/Media/100%25%23%2523.svg');
+  assert.equal(readMedia(root,manifest,url)[1].toString(),'<svg/>');
+  assert.equal(readMedia(root,manifest,'/assets/Media/%2e%2e/file.svg'),undefined);
+  const {doc}=addLayer({manifest,values},id,{kind:'image',file,frame:0});
+  saveProject(root,registry,{...doc,expected:manifest,revision});
+  const saved=openProject(root,registry);
+  assert(JSON.stringify(saved.manifest).includes(file.path));
+  assert(listMedia(root,saved.manifest).some(item=>item.name===name));
 });

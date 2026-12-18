@@ -684,3 +684,8 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #importMedia{anchor-name:--import-media}
 #importMenu{position-anchor:--import-media;inset:anchor(bottom) auto auto anchor(left);margin:5px 0 0;padding:4px;background:var(--well);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0006}
 #importMenu button{width:100%;justify-content:flex-start;padding:0 12px;white-space:nowrap}
+#importStatus button{display:inline-flex;height:auto;margin-left:6px;color:var(--accent);font-size:inherit}
+#importReport{width:min(620px,94vw)}
+#importReport .dialogBody{overflow-wrap:anywhere;user-select:text}
+#importReport ol{padding-left:24px}
+#importReport li{padding:6px 0;border-bottom:1px solid var(--line);white-space:pre-wrap}

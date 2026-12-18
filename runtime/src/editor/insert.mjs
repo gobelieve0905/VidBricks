@@ -1,11 +1,37 @@
 import {ui} from '../../../src/language.mjs';
 import {addLayer} from '../insert.mjs';
 import {assetUrl} from '../scene.mjs';
+import {modal,el,button as action} from './forms.mjs';
 import {icon} from './icons.mjs';
 
 export const resourceType='application/x-vidbricks-resources';
 const dragType='application/x-vidbricks-media';
 const mediaName=/\.(?:avif|gif|jpe?g|png|svg|webp|m4v|mov|mp4|webm|aac|flac|m4a|mp3|ogg|opus|wav)$/i;
+const sourcePaths=new WeakMap();
+function sourcePath(file){return file.webkitRelativePath||sourcePaths.get(file)||file.name;}
+
+// Only change the copy sent to /import. Keep the original path for diagnostics.
+export function importName(name){
+  const safe=name.normalize('NFC').trim().replace(/[\\/:?<>"|*\x00-\x1f\x7f]/g,'_');
+  if(safe.startsWith('.'))throw Error(ui('文件名以点开头，请去掉开头的点','Remove the leading dot from the filename'));
+  if(safe.length>150||new TextEncoder().encode(safe).length>225)
+    throw Error(ui('文件名过长，请缩短到 150 个字符且不超过 225 个 UTF-8 字节','Shorten the filename to 150 characters and 225 UTF-8 bytes or fewer'));
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(safe)?'_'+safe:safe;
+}
+
+function showReport(summary,failed,renamed){
+  const view=modal('importReport',ui('导入详情','Import details'),'folder');
+  view.main.append(el('strong','',summary));
+  for(const [title,rows] of [[ui('导入失败','Failed'),failed],[ui('入库时已改名，原文件未变','Renamed copies · originals unchanged'),renamed]]){
+    if(!rows.length)continue;
+    const list=el('ol');
+    for(const row of rows)list.append(el('li','',row));
+    view.main.append(el('h3','',title),list);
+  }
+  view.footer.append(action(ui('关闭','Close'),()=>view.dialog.close()));
+  view.show();
+}
+
 // Capture entries before the drop event ends. Directory readers return batches.
 export async function collectMedia(transfer) {
   const files=[],failed=[];
@@ -23,8 +49,12 @@ export async function collectMedia(transfer) {
           for(const child of batch)await visit(child);
         }
       }else if(!mediaName.test(entry.name))skipped++;
-      else files.push(entry.isFile?await new Promise((resolve,reject)=>entry.file(resolve,reject)):entry);
-    }catch(err){failed.push((entry?.name??'')+' · '+err.message);}
+      else {
+        const file=entry.isFile?await new Promise((resolve,reject)=>entry.file(resolve,reject)):entry;
+        if(entry.fullPath)sourcePaths.set(file,entry.fullPath.replace(/^\//,''));
+        files.push(file);
+      }
+    }catch(err){failed.push((entry?.fullPath||entry?.name||ui('未知文件','Unknown file'))+' · '+err.message);}
   }
   for(const root of roots)await visit(root);
   return {files,failed,skipped};
@@ -94,21 +124,36 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
     const file=updateLibrary.file(add.dataset.path);
     if(file){get('preview').close();void insert([file]);}
   };
-  async function upload(files) {
+  async function upload(files,{failed=[],skipped=0,batch=false}={}) {
     pause();
-    const failed=[],imported=[];
+    const imported=[],renamed=[];
     for (const [index,file] of files.entries()) {
       try {
         if(!mediaName.test(file.name))throw Error(ui('不支持的格式','Unsupported format'));
+        const name=importName(file.name);
+        if(!file.size)throw Error(ui('文件为空，请检查源文件','Empty file. Check the original file'));
+        if(file.size>1024**3)throw Error(ui('文件超过 1 GiB，请压缩后重试','File exceeds 1 GiB. Compress it and retry'));
         hint(ui('正在导入','Importing')+' '+(index+1)+' / '+files.length);
         const response=await fetch('/import',{method:'POST',headers:{'Content-Type':'application/octet-stream',
-          'X-Name':encodeURIComponent(file.name),'X-VidBricks-Version':read().version},body:file});
-        if(!response.ok)throw Error(await response.text());
-        imported.push(await response.json());
-      } catch(err){failed.push(file.name+' · '+err.message);}
+          'X-Name':encodeURIComponent(name),'X-VidBricks-Version':read().version},body:file});
+        if(!response.ok)throw Error((await response.text()).trim()||ui('导入请求失败','Import request failed')+' (HTTP '+response.status+')');
+        const saved=await response.json();
+        imported.push(saved);
+        if(saved.name!==file.name.normalize('NFC'))renamed.push(sourcePath(file)+' → '+saved.name);
+      } catch(err){
+        const reason=err.message==='Failed to fetch'?ui('无法连接编辑器，请确认本地服务正在运行后重试','Cannot reach the editor. Check the local service and retry'):err.message;
+        failed.push(sourcePath(file)+' · '+reason);
+      }
     }
-    if (imported.length)updateLibrary.add(imported);
-    hint(failed.join(' / ')||(imported.length===1?imported[0].name:imported.length+ui(' 个素材',' media files'))+
+    if(imported.length)updateLibrary.add(imported);
+    const summary=ui('已导入 '+imported.length+'，跳过 '+skipped+'，失败 '+failed.length,
+      imported.length+' imported, '+skipped+' skipped, '+failed.length+' failed');
+    if(failed.length||renamed.length){
+      hint(summary);
+      notice.append(action(ui('查看详情','View details'),()=>showReport(summary,failed,renamed)));
+    }else if(!files.length)hint(ui('未找到支持的素材','No supported media')+' · '+summary);
+    else if(batch)hint(summary);
+    else hint((imported.length===1?imported[0].name:imported.length+ui(' 个素材',' media files'))+
       ui(' 已入库，拖到画布或时间轴使用',' added. Drag to the canvas or timeline.'));
     return {imported,failed};
   }
@@ -117,12 +162,7 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
     hint(ui('正在扫描素材…','Scanning media…'));
     try{
       const {files,failed,skipped}=await collectMedia(source);
-      const {imported,failed:errors}=files.length?await upload(files):{imported:[],failed:[]};
-      const count=failed.length+errors.length;
-      const summary=ui('已导入 '+imported.length+'，跳过 '+skipped+'，失败 '+count,
-        imported.length+' imported, '+skipped+' skipped, '+count+' failed');
-      hint([!files.length&&!count?ui('未找到支持的素材','No supported media'):null,
-        summary,failed[0]??errors[0]].filter(Boolean).join(' · '));
+      await upload(files,{failed,skipped,batch:true});
     }catch(err){hint(err.message);}
   }
   folder.onchange=()=>{
