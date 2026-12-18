@@ -5,7 +5,7 @@ import {videoGuide} from '../src/video-guide.mjs';
 import {hash,saveJson} from '../src/files.mjs';
 import {rate,wave} from '../scripts/render/pcm.mjs';
 import {listMedia,importMedia} from './media-library.mjs';
-import {localFolder,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
+import {creationLocks as busy,localFolder,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
 import {format,storyboard,createDocument} from './src/story.mjs';
 
 const guide=[
@@ -29,7 +29,6 @@ export function chime(kind) {
   }
   return wave(samples);
 }
-const busy=new Set();
 export async function creation(ctx,body) {
   const {action,id,doc,model,prompt}=body;
   const {directory,signal,state,ask,remember}=ctx;

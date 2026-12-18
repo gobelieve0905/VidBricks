@@ -6,7 +6,7 @@ import {audit} from './rights.mjs';
 export const root = import.meta.dirname;
 const allowed = new Set(['react','react-dom','scheduler']);
 
-export async function bundle(entry,{plugins=[],alias={}}={}) {
+export async function bundle(entry,{plugins=[],alias={},onInputs}={}) {
   const {notices} = audit('runtime');
   const result = await build({absWorkingDir:root,entryPoints:[entry],bundle:true,format:'esm',
     write:false,logLevel:'silent',metafile:true,jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},
@@ -15,6 +15,7 @@ export async function bundle(entry,{plugins=[],alias={}}={}) {
         throw Error('不支持的运行时依赖 '+args.path);
       });
     }}]});
+  onInputs?.(result.metafile.inputs);
   const used = new Set();
   const inputs = Object.keys(result.metafile.inputs);
   for (const input of inputs) {

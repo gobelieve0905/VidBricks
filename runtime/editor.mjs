@@ -6,6 +6,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {bundle,root} from './build.mjs';
+import {buildEditor,hasEditor,hotfixStore} from './hotfix.mjs';
+import {nodeModules} from './node-hotfix.mjs';
 import {projectArt} from './project-art.mjs';
 import {prepare,editionSnapshot} from './host.mjs';
 import {mixAudio} from './audio.mjs';
@@ -16,10 +18,38 @@ import {importMedia,listMedia,readMedia} from './media-library.mjs';
 import {saveProject} from './src/project.mjs';
 import {respond} from '../scripts/render/serve.mjs';
 
-const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+// Pin the HTML, both stylesheets and JS to one validated build. The bootstrap
+// is outside the patchable entry so even a broken module can be rolled back.
+function html(n,ticket) {
+  return `<!doctype html><html lang="zh-CN" data-hotfix="${n}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VidBricks</title><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="stylesheet" href="/editor.css">
-<body><main id="workspace"></main><script type="module" src="/editor.js"></script></body></html>`;
+<title>VidBricks</title><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="stylesheet" href="/editor.css?p=${n}">
+<body><main id="workspace"></main><script type="module">
+const report=state=>fetch('/hotfix/'+state,{method:'POST',headers:{'Content-Type':'application/json'},body:'${ticket}'});
+const resume=${n} && sessionStorage.getItem('vidbricks.session');
+const retryKey='vidbricks.boot.retry';
+let timer,timedOut=false;
+try {
+  const load=import('/editor.js?p=${n}&boot=${ticket}');
+  if (${n}) await Promise.race([load,new Promise((_,reject)=>{
+    timer=setTimeout(()=>{timedOut=true;reject(Error('Editor initialization timed out'));},60000);
+  })]);
+  else await load;
+  if (!window.vidbricks) throw Error('Editor initialization failed');
+  sessionStorage.removeItem(retryKey);
+  if (${n}) void report('ready').catch(()=>{});
+} catch (err) {
+  if (!${n}) throw err;
+  if (resume) sessionStorage.setItem('vidbricks.session',resume);
+  // Retry transient startup errors once in this tab before rejecting a patch.
+  const retry=!timedOut && sessionStorage.getItem(retryKey)!=='${n}';
+  if (retry) sessionStorage.setItem(retryKey,'${n}');
+  const response=await report(retry?'retry':'failed');
+  if (response.ok) location.reload();
+  else throw err;
+} finally {clearTimeout(timer);}
+</script></body></html>`;
+}
 const files = ['vidbricks-project.json','vidbricks-refine.json'];
 
 // Keep a last good build while a component or manifest is being written.
@@ -59,8 +89,8 @@ async function compile(directory) {
   return {snapshots,registry,job,assets,css,icon,script,version:version.digest('hex'),stamp,initial:stamp()};
 }
 
-export async function startEditor({directory=root,port=0,executable,language,endpoint}={}) {
-  let current=await compile(directory),pending,active,batch;
+export async function startEditor({directory=root,port=0,executable,language,endpoint,hotfixes=hotfixStore()}={}) {
+  let current=await compile(directory),pending,active,batch,operations=0;
   // Optional local provenance follows the exact saved document across ports.
   const marksFile=()=>path.join(localFolder(directory,'conversation'),'manual.json');
   const signature=job=>hash(JSON.stringify([job.revision,job.manifest,job.values]));
@@ -71,6 +101,58 @@ export async function startEditor({directory=root,port=0,executable,language,end
       if(record?.signature===signature(job))return record.marks;
     } catch { /* An unavailable local cache must never prevent opening a project. */ }
     return {};
+  }
+  // Keep project version/revision independent of UI patches. Existing tabs
+  // remain able to save and export while another tab upgrades.
+  const builds=new Map(),boots=new Map(),excluded=new Set();
+  const selected=()=>hotfixes.current(excluded);
+  function rejectPatch(n,reason){
+    // A read-only cache must not leave the editor in a reload loop.
+    excluded.add(n);
+    hotfixes.fallback?.(n,reason);
+    try {if(hotfixes.current()?.sequence===n)hotfixes.rollback(n,reason);}
+    catch(err){console.warn('Could not persist editor fallback:',err.message);}
+  }
+  // Capture one module graph per operation. Only retry loading, never an
+  // operation that may have written a file or contacted the model.
+  async function business(){
+    for(;;){
+      const patch=selected();
+      try {
+        const modules=await nodeModules(patch);
+        // A withdrawal may have arrived while loading the graph.
+        if(selected()?.sequence===patch?.sequence)return modules;
+      }
+      catch(error){
+        if(!patch)throw error;
+        rejectPatch(patch.sequence,'node-init');
+      }
+    }
+  }
+  function page(n,version){
+    if(!n)return html(0,'');
+    const ticket=randomUUID();
+    for(const [key,boot] of boots)if(boot.expires<Date.now())boots.delete(key);
+    if(boots.size>=64)boots.delete(boots.keys().next().value);
+    boots.set(ticket,{n,version,expires:Date.now()+120000,served:false});
+    return html(n,ticket);
+  }
+  async function pageBuild(state) {
+    const patch=selected();
+    if(!hasEditor(patch))return 0;
+    const n=patch.sequence;
+    if(builds.get(n)?.version===state.version)return n;
+    try {
+      const {script}=await buildEditor(patch,projectArt(directory,state.job.manifest));
+      builds.set(n,{script,css:patch.files['editor.css']?.source??state.css,version:state.version});
+      if(builds.size>3)builds.delete(builds.keys().next().value);
+      return n;
+    } catch(err) {
+      console.warn('Editor hotfix p'+n+' failed:',err.message);
+      if(state.stamp()!==state.initial||current!==state)throw err;
+      rejectPatch(n,'editor-build');
+      return pageBuild(state);
+    }
   }
   async function refresh() {
     if (pending) return pending;
@@ -83,6 +165,28 @@ export async function startEditor({directory=root,port=0,executable,language,end
     if (req.headers.host!==host || (req.headers.origin && req.headers.origin!=='http://'+host))
       return res.writeHead(403).end();
     const json = value=>respond(req,res,['application/json',JSON.stringify(value)]);
+    if(req.method==='POST'&&['/hotfix/ready','/hotfix/retry','/hotfix/failed'].includes(req.url)){
+      if(!req.headers.origin||req.headers['content-type']!=='application/json')return res.writeHead(403).end();
+      let ticket='';
+      for await(const data of req){
+        ticket+=data;
+        if(ticket.length>36)return res.writeHead(400).end();
+      }
+      const boot=boots.get(ticket);
+      boots.delete(ticket);
+      if(!boot||boot.expires<Date.now())return res.writeHead(409).end();
+      // A stale tab, interrupted download or a concurrent project write is
+      // not evidence that the current installation is broken.
+      if(req.url==='/hotfix/failed'&&selected()?.sequence===boot.n){
+        if(boot.served&&boot.version===current.version&&!pending&&current.stamp()===current.initial)
+          rejectPatch(boot.n,'editor-boot');
+        else {
+          excluded.add(boot.n);
+          hotfixes.fallback?.(boot.n,'local-boot');
+        }
+      }
+      return json({ok:true});
+    }
     if (req.method==='POST'&&req.url==='/import') {
       if (!req.headers.origin||req.headers['content-type']!=='application/octet-stream') return res.writeHead(403).end();
       const state=await refresh();
@@ -102,14 +206,19 @@ export async function startEditor({directory=root,port=0,executable,language,end
       const body=JSON.parse(Buffer.concat(chunks));
       const {version,revision,values,manifest,id,solo,frame,token}=body;
       if(req.url==='/batch') {
-        const {BatchQueue}=await import('./batch.mjs');
-        batch??=new BatchQueue(directory);
+        const starting=['start','retry'].includes(body.action);
+        if(!starting&&!['status','pause','resume','cancel'].includes(body.action))throw Error('未知队列操作');
+        const state=starting?await refresh():undefined;
+        // Keep an active worker (and its pause/cancel controls) pinned.
+        if(!batch?.busy){
+          const {BatchQueue}=(await business())['batch.mjs']??await import('./batch.mjs');
+          if(!batch?.busy&&!(batch instanceof BatchQueue))batch=new BatchQueue(directory);
+        }
         if(body.action==='status')return json(batch.status());
         if(['pause','resume','cancel'].includes(body.action))return json(batch.command(body.action,token));
-        if(!['start','retry'].includes(body.action))throw Error('未知队列操作');
         if(active)throw Error('请等待单次导出结束');
-        const state=await refresh();
-        if(state.version!==version||state.job.revision!==revision)throw Error('工程已变化，请重新读取');
+        if(batch.busy)throw Error('当前批次仍在导出');
+        if(state!==current||state.version!==version||state.job.revision!==revision)throw Error('工程已变化，请重新读取');
         return json(body.action==='start'?batch.start(state,body):batch.command('retry',token,state,body.keys));
       }
       if (req.url==='/cancel') {
@@ -121,9 +230,11 @@ export async function startEditor({directory=root,port=0,executable,language,end
       if (state.version!==version || state.job.revision!==revision)
         return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
       if (req.url==='/ai') {
-        const {assistant}=await import('./assistant.mjs');
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
+        const {assistant}=(await business())['assistant.mjs']??await import('./assistant.mjs');
+        if(res.destroyed||controller.signal.aborted)return;
+        if(state!==current)throw Error('工程已变化，请重新预览');
         const result=await assistant({directory,executable,state,signal:controller.signal},body);
         if((await refresh()).version!==version)throw Error('工程已变化，请重新预览');
         return json(result);
@@ -177,16 +288,34 @@ export async function startEditor({directory=root,port=0,executable,language,end
       return json({...saved,version:updated.version});
     }
     if (req.method!=='GET') return res.writeHead(405).end();
+    const resource=/^\/editor\.(js|css)\?p=(\d+)(?:&boot=([a-f0-9-]*))?$/.exec(req.url);
+    if(resource){
+      const n=Number(resource[2]),build=n?builds.get(n):current;
+      if(!build||n&&selected()?.sequence!==n)return res.writeHead(409).end();
+      if(n&&resource[1]==='js'){
+        const boot=boots.get(resource[3]);
+        if(!boot||boot.expires<Date.now()||boot.n!==n||boot.version!==build.version)
+          return res.writeHead(409).end();
+        res.once('finish',()=>{boot.served=true;});
+      }
+      return respond(req,res,resource[1]==='js'?['text/javascript',build.script]:['text/css',build.css]);
+    }
     const state=await refresh();
     // Composition and layout options live in the editor URL, not in asset paths.
     switch (req.url.startsWith('/?')?'/':req.url) {
-      case '/': return respond(req,res,['text/html',html]);
+      case '/': return respond(req,res,['text/html',page(await pageBuild(state),state.version)]);
       case '/icon.svg': return respond(req,res,['image/svg+xml',state.icon]);
       case '/editor.js': return respond(req,res,['text/javascript',state.script]);
       case '/editor.css': return respond(req,res,['text/css',state.css]);
       case '/job': return json({...state.job,manual:manualEdits(state.job),version:state.version,language,endpoint,media:listMedia(directory,state.job.manifest)});
       case '/library': return json(listMedia(directory,state.job.manifest));
-      case '/version': return json({version:state.version,revision:state.job.revision});
+      case '/version': {
+        const patch=selected();
+        // A Node-only change needs no browser reload. Dropping a previously
+        // active UI overlay still switches the page back to the built-in UI.
+        return json({version:state.version,revision:state.job.revision,
+          hotfix:hasEditor(patch)?patch.sequence:0,working:Boolean(active||batch?.busy||operations)});
+      }
       default: {
         const data=state.assets.get(req.url)??readMedia(directory,state.job.manifest,req.url);
         if (!data) return res.writeHead(404).end();
@@ -199,7 +328,9 @@ export async function startEditor({directory=root,port=0,executable,language,end
     res.setHeader('X-Frame-Options','DENY');
     res.setHeader('X-Content-Type-Options','nosniff');
     if(req.url.startsWith('/assets/')) res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; sandbox");
-    handle(req,res).catch(error=>{
+    const operation=req.method==='POST';
+    if(operation)operations++;
+    handle(req,res).finally(()=>{if(operation)operations--;}).catch(error=>{
       if (!res.headersSent) res.writeHead(422,{'content-type':'text/plain;charset=utf-8'});
       res.end(error.message);
     });

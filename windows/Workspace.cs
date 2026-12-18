@@ -50,6 +50,7 @@ internal sealed class Reply
     public string progress { get; set; }
     public int? percent { get; set; }
     public string ready { get; set; }
+    public string digest { get; set; }
     public string source { get; set; }
     public string version { get; set; }
     public string message { get; set; }
