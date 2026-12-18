@@ -36,7 +36,7 @@ const guide={
   '检索更多资源用 video_resources。新增可复用动画时优先在 scene.json 根级 effectDefinitions 中声明，例如 [{"id":"rise","name":"上浮","duration":0.5,"program":{"y":["mul",24,["sub",1,"p"]]}}]，再通过 effects 引用 id。program 仅用数值和受限数学表达式。不要覆盖现有效果。',
   '先检查 projectResources，优先复用现有效果和组件。scene.json 对象可用 effects:[{id:"工程效果ID",params:{strength:1},stagger:0.05}]，stagger 为重复实例的间隔秒数。数据组件用 resourceId 指定组件 ID，保留 id、name、pivot、from、to，勿填 component 或 part。不要把效果算法再写进绘制代码。',
   ].join('\n'),
-  tracks:'可集中计算状态，simulation:{unit:"frame",objects:[{id,team,states:[{f,position:[x,y],offset:[dx,dy]}]}],events:[{id,f,sources:[id],result,targets:[效果或音轨ID]}]}。同色、同阵营等要求用 team 记录逻辑阵营，换皮不改变 team。与 objects 稳定 ID 绑定，绝对帧和绝对逻辑位置，视觉偏移可选，勿同时定义 keys/motion。事件 type 为 contact/hit/arrival/end，可用 after:事件ID 加 offset:整数帧 替代 f。来源 to 可等于事件帧，结果与联动目标 from 等于事件帧。',
+  tracks:'可选根级 playback:{version:1,segments:[{level,from,to,seed,state,params,bodies:[{id,position,velocity,radius,team,tag,dormant}],inputs:[{f,id,position}],rules:[{id,op,when,ids,near,count,sameTeam,outputs,targets}],assertions:[{f,test,message}]}]}。每帧一步，位置为像素。op 可为 hit/merge/split/spawn/remove/force/velocity/set。when 和 test 用二元数组如 ["gt","elapsed",10]。每个输出先声明 dormant:true。对象与效果按 ID 另在 objects 声明外观，宿主计算轨道。也可集中计算状态，simulation:{unit:"frame",objects:[{id,team,states:[{f,position:[x,y],offset:[dx,dy]}]}],events:[{id,f,sources:[id],result,targets:[效果或音轨ID]}]}。同色、同阵营等要求用 team 记录逻辑阵营，换皮不改变 team。与 objects 稳定 ID 绑定，绝对帧和绝对逻辑位置，视觉偏移可选，勿同时定义 keys/motion。事件 type 为 contact/hit/arrival/end，可用 after:事件ID 加 offset:整数帧 替代 f。来源 to 可等于事件帧，结果与联动目标 from 等于事件帧。',
   reference:'每个参考视频需 references:[{path,composition,motion,rhythm}]，按附件分析构图、运动与节奏。image 为附件序号，times 单位秒，change 为画面变化百分比。'
 };
 
@@ -75,6 +75,9 @@ function inputs(body,media,intent){
   if(chosen.size||[...info.values()].some(r=>r.reference&&!files.some(f=>f.path===r.path)))throw Error('引用素材已变化，请重新选择');
   return {files,images};
 }
+// At most one transient simulation per open project. The engine checks all
+// rule, seed and input dependencies before reusing a checkpoint.
+const replayCaches=new WeakMap();
 export async function studioAgent(ctx,body,media,prior,previous){
   // A what-if or rejected branch is not the next draft's starting point.
   if(previous?.previewOnly||previous?.intent?.user?.previewOnly){
@@ -82,6 +85,8 @@ export async function studioAgent(ctx,body,media,prior,previous){
     prior={};
   }
   const revisions=[];
+  const replayCache=replayCaches.get(ctx.state)??[];
+  if(ctx.state)replayCaches.set(ctx.state,replayCache);
   for(;;){
     const revision=revisions.length,controller=new AbortController();
     const signal=AbortSignal.any([ctx.signal,controller.signal]);
@@ -98,7 +103,7 @@ export async function studioAgent(ctx,body,media,prior,previous){
     }
     const brief=[body.prompt,...revisions].join('\n');
     try{
-      const result=await generate({...ctx,signal,brief:()=>brief,onSteer:ctx.onSteer?send=>ctx.onSteer(send?message=>{
+      const result=await generate({...ctx,signal,replayCache,brief:()=>brief,onSteer:ctx.onSteer?send=>ctx.onSteer(send?message=>{
         if(revisions.length>=8)throw Error('本轮已调整 8 次，请结束后继续修改');
         briefSettings(brief+'\n'+message,body.settings,body.manualCount);
         revisions.push(message);
@@ -127,6 +132,10 @@ async function generate(ctx,body,media,prior,previous,intent){
   const assertions=expectations(intent,change);
   const sources=instanceScene(scene,doc.values).objects;
   const scoped=['visual','operation','structure','feedback'].includes(change.kind);
+  if(change.kind==='rule'&&change.level){
+    const {rulePlan}=await import('./rule-plan.mjs');
+    return rulePlan(ctx,body,request,change,intent,media);
+  }
   if(change.kind==='rule')throw Error('当前工程没有可推演的永久规则，请指定要调整的一次事件');
   const {files,images}=inputs(body,media,intent);
   const scope=resourceScope(doc,intent,files,body.resources,previous);
@@ -284,7 +293,7 @@ async function generate(ctx,body,media,prior,previous,intent){
         saveJson(target,program);
         report?.({phase:'inspect'});
         if(drawing&&!isDeepStrictEqual(program,previous.program))throw Error('调整绘制颜色时请保持图层、事件和组件接口不变');
-        const checked=await review(folder,current,program,signal,scoped?{directory,doc,request,scope:change,drawing:!!drawing,delta:answerData?.delta?.id}:undefined);
+        const checked=await review(folder,{...current,replayCache:ctx.replayCache},program,signal,scoped?{directory,doc,request,scope:change,drawing:!!drawing,delta:answerData?.delta?.id}:undefined);
         if(edit&&!isDeepStrictEqual(previous.drawings??{},checked.files))
           throw Error('局部修改不能改动共享绘制源码，请只提交目标轨道的 delta');
         const choices=reviewChoices(program,checked.final?.manifest.compositions.find(s=>s.id===id)??checked.scene,intent,scope,checked.report.assets);

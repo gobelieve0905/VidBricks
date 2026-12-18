@@ -30,10 +30,12 @@ const fields = {
 function validProps(p){return record(p)&&Object.entries(p).every(([k,v])=>validId(k)&&(text(v)||typeof v==='boolean'||Number.isFinite(v)))}
 export function validateLayerScene(scene){
   check(record(scene)&&validId(scene.id)&&Array.isArray(scene.objects),'无效图层合成');
+  check(!scene.placeholder&&!scene.prototypeOnly&&!scene.temporary,'临时原型不能保存或导出');
   check(scene.animationVersion===undefined||scene.animationVersion===1,'不支持的动画接口版本');
   if(scene.animationVersion===1&&scene.defaultTimeMode!==undefined)check(isMode(timeModes,scene.defaultTimeMode),'无效的默认时间模式');
   for(const n of scene.objects){
     if(scene.animationVersion===1&&n?.verifyVisible!==undefined)check(typeof n.verifyVisible==='boolean','verifyVisible 应为布尔值');
+    check(!n?.placeholder&&!n?.prototypeOnly&&!n?.temporary,'图层仍为临时占位，请替换 '+n?.id);
     check(record(n)&&validId(n.id)&&text(n.name)&&n.name.trim()&&validId(n.component)&&validId(n.family??n.component),'图层定义无效');
     check(Array.isArray(n.pivot)&&n.pivot.length===2&&n.pivot.every(Number.isFinite),`图层缺少坐标 ${n.id}`);
     check(n.parentId===undefined||validId(n.parentId));

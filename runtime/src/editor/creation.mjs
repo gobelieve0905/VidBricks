@@ -243,7 +243,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
       !confirm(ui('重新规划会替换未完成的生成记录，继续吗？','Replace the unfinished plan?')))return;
     const requested=resume?null:briefSettings(brief,configured,customCount);
     const newVideo=/(?:另做|新做|另起|再做|再生成|再制作|重新做)(?:一条|一个|一部)|(?:新|另一)(?:的)?(?:视频|短片|广告)|\b(?:new|another) (?:video|film|ad)\b/i.test(brief.replace(/@【[^】]*】/g,' '));
-    const local=!resume&&!newVideo&&(['operation','visual','structure','feedback'].includes(requestScope(scene,{prompt:brief,newVideo,frame:entry.frame,selection:entry.scope?.ids},base.current.values).kind)||
+    const local=!resume&&!newVideo&&(['operation','visual','structure','feedback','rule'].includes(requestScope(scene,{prompt:brief,newVideo,frame:entry.frame,selection:entry.scope?.ids},base.current.values).kind)||
       scene.objects?.length&&/(?:第一镜|首镜).*(?:后面|之后|后续|第二镜)|沿用旧玩法/.test(brief));
     const missing=!local&&!resume&&(newVideo||!sourceRun()&&!chat.hasVideo())?missingVideoSpecs(brief):{};
     const settings=resume?null:await question.ask(requested,configured,missing,brief,customCount);

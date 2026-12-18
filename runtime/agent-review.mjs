@@ -101,7 +101,7 @@ async function inspect(snapshot,scene,signal,custom,focus){
 // The Pi extension and the host run the same checks. Always verify the final bytes again.
 export async function review(folder,config,program,signal,host){
   const doc={manifest:readLocal(path.join(folder,'vidbricks-project.json')),values:readLocal(path.join(folder,'vidbricks-refine.json'))};
-  const {scene,subjects,needsMotion,animated,assets}=compileScene(program,config,doc.manifest.resources?.portable);
+  const {scene,metrics,subjects,needsMotion,animated,assets}=compileScene(program,config,doc.manifest.resources?.portable);
   if(config.intent)reviewChoices(program,scene,config.intent,{portable:doc.manifest.resources?.portable??[],explicit:new Set()},assets);
   // The restricted agent can overwrite files, but cannot delete a previous
   // attempt's drawing tree. An explicit empty declaration retires that tree.
@@ -173,7 +173,7 @@ export async function review(folder,config,program,signal,host){
     if(needsMotion&&!changed)throw Object.assign(Error('抽检帧没有画面变化，请检查运动曲线与图层遮挡'),{site:{frames,image}});
     const verifiedIds=[...new Set([...(host?preview.trackIds??[]:subjects),...validation.categories.flatMap(c=>c.ids)])];
     if(verifiedIds.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,preview,verifiedIds,signal));
-    return {scene,image,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
+    return {scene,image,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,metrics,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
   },[],sources);
 }
 export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));

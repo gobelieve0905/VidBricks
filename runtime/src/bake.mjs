@@ -10,7 +10,7 @@ const at=(n,values,t)=>sampleLayer(n,values,t,t);
 
 // Iterative subdivision, bounded even for adversarial zig-zags. After the
 // comparison budget runs out retain dense spans rather than lose precision.
-function compress(samples,pins,tolerance){
+export function compress(samples,pins,tolerance){
   const keep=new Set([0,samples.length-1]);
   samples.forEach((p,i)=>{if(pins.has(p.f))keep.add(i);});
   const cuts=[...keep].sort((a,b)=>a-b);

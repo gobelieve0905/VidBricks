@@ -70,7 +70,7 @@ export function rebaseCreation(root,run,body){
   if(!live||resources(root,doc.manifest,base.paths)!==base.resources)
     throw Error('素材或绘制脚本已变化，请重新预览');
   if(!same(old.timing,live.timing)||!same(old.trackIds,live.trackIds)||!same(old.trackState,live.trackState)||
-     !same(old.effectDefinitions,live.effectDefinitions)||!same(old.lineage,live.lineage))
+     !same(old.playback,live.playback)||!same(old.effectDefinitions,live.effectDefinitions)||!same(old.lineage,live.lineage))
     throw Error('轨道、事件或共享效果依赖已变化，保留本地修改，请重新预览');
   const touched=new Map();
   for(const e of impact.entries)if(e.kind!=='outside'){

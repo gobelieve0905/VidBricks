@@ -35,14 +35,27 @@ export function checkEffect(f){
       if(!finite(k.t,0,1)||(i&&k.t<=f.keys[i-1].t)||!['x','y','scale','opacity'].every(p=>finite(k[p],-1e6,1e6))||
         !(Array.isArray(k.ease)?k.ease.length===4&&k.ease.every(n=>finite(n,0,1)):['hold','linear','smooth','in','out'].includes(k.ease)))throw Error('关键帧无效');
     });
+    if(f.samples!==undefined){
+      if(!Array.isArray(f.samples)||f.samples.length!==3||f.samples.some((test,i)=>{
+        const k=f.keys[[0,Math.floor(f.keys.length/2),f.keys.length-1][i]];
+        return !Array.isArray(test)||test.length!==5||[k.t,k.x,k.y,k.scale,k.opacity].some((v,j)=>v!==test[j]);
+      }))throw Error('动作基准采样与关键帧不一致，请重新提取');
+    }
   }
   return f;
+}
+export function actionVersion(effect){
+  const version=effect.version??'1.0.0';
+  if(effect.type!=='keys'||!/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(version)||version.endsWith('.99999'))throw Error('动作版本无效，请核对版本号');
+  const next=version.replace(/\d+$/,n=>String(Number(n)+1));
+  return checkEffect({...independentEffect(effect),version:next,id:crypto.randomUUID()});
 }
 export function extractKeys(keys,fps,name){
   if(!keys||keys.length<2)throw Error('请选中至少有两个关键帧的图层');
   const a=keys[0],span=keys.at(-1).f-a.f;
-  return checkEffect({...templates[0],program:undefined,type:'keys',id:crypto.randomUUID(),name,duration:span/fps,
-    keys:keys.map(k=>({...k,t:(k.f-a.f)/span,x:k.x-a.x,y:k.y-a.y,scale:k.scale-a.scale,opacity:k.opacity-a.opacity}))});
+  const curve=keys.map(k=>({...k,t:(k.f-a.f)/span,x:k.x-a.x,y:k.y-a.y,scale:k.scale-a.scale,opacity:k.opacity-a.opacity}));
+  const samples=[curve[0],curve[Math.floor(curve.length/2)],curve.at(-1)].map(k=>[k.t,k.x,k.y,k.scale,k.opacity]);
+  return checkEffect({...templates[0],program:undefined,type:'keys',id:crypto.randomUUID(),name,duration:span/fps,keys:curve,samples});
 }
 export function sampleEffects(stack,time,width,height){
   const transforms=[],filters=[],overlays=[];

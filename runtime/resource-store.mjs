@@ -1,3 +1,4 @@
+import {validateModule} from './src/rule-module.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -136,6 +137,7 @@ function validateBundle({items,media}){
     if(part){
       if(!Array.isArray(part.layers)||!part.layers.length||part.layers.length>2000||!Array.isArray(part.assets)||
         ![part.fps,part.width,part.height].every(v=>Number.isFinite(v)&&v>0)||!Number.isFinite(part.start))throw Error('组件结构无效');
+      if(part.logic!==undefined)validateModule(part);
       validateLayerScene({id:'Package',animationVersion:1,objects:part.layers.map(t=>t.layer)});
       if(part.drawing&&(!Array.isArray(part.drawing.components)||!part.drawing.components.length||
         typeof part.drawing.source!=='string'||Buffer.byteLength(part.drawing.source)>240000))throw Error('绘制代码无效');

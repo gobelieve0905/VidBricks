@@ -1,3 +1,4 @@
+import {attachModule} from '../rule-module.mjs';
 import {groupLayers,editLayers,layerData,layerGraph} from '../../../src/layers.mjs';
 import {setContentValue} from '../../../src/content.mjs';
 import {ui} from '../../../src/language.mjs';
@@ -98,6 +99,7 @@ export function editShared({scene,read,commit},item,selection){
 }
 
 export function importPart(doc,scene,frame,{part,files,name},makeId=family){
+  if(part.logic)frame=0;
   const {manifest}=doc,values=structuredClone(doc.values),partId=makeId('part');
   const ids=new Map(part.layers.map(({layer})=>[layer.id,makeId('node')]));
   const paths=new Map(part.assets.map((key,i)=>[key,files[i]])),links=new Map();
@@ -135,7 +137,8 @@ export function importPart(doc,scene,frame,{part,files,name},makeId=family){
     if(scale)(values.scales??={})[n.id]=scale;
     return n;
   });
-  const next={...manifest,compositions:manifest.compositions.map(s=>s.id===scene.id?{...s,objects:[...s.objects,...objects]}:s)};
+  const inserted=part.logic?attachModule(scene,part,ids,objects):{...scene,objects:[...scene.objects,...objects]};
+  const next={...manifest,compositions:manifest.compositions.map(s=>s.id===scene.id?inserted:s)};
   if(manifest.componentVersions)next.componentVersions={...manifest.componentVersions,...Object.fromEntries(objects.map(n=>[n.component,1]))};
   return {doc:{manifest:next,values},root};
 }

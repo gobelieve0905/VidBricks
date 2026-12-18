@@ -16,7 +16,7 @@
   <a href="https://github.com/gobelieve0905/VidBricks/actions/workflows/release.yml"><img alt="Release build" src="https://img.shields.io/github/actions/workflow/status/gobelieve0905/VidBricks/release.yml?label=Release%20build"></a>
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="macOS Apple silicon" src="https://img.shields.io/badge/macOS-Apple%20silicon-111827"></a>
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4"></a>
-  <a href="#commercial"><img alt="Personal noncommercial use free · Paid commercial license" src="https://img.shields.io/badge/Personal%20noncommercial%20use%20free-Paid%20commercial%20license-805AD5"></a>
+  <a href="#commercial"><img alt="AGPL-3.0 · Commercial licensing" src="https://img.shields.io/badge/AGPL--3.0-Commercial%20License-805AD5"></a>
 </p>
 
 <p align="center">
@@ -276,7 +276,7 @@ Desktop builds use Node.js 24.22.1 and share an [icon source](assets/vidbricks-i
 - On Apple silicon, run `macos/package-release.sh` to create a DMG and portable ZIP.
 - Windows x64 builds require the system `tar.exe`, the .NET Framework 4.8 compiler and [Inno Setup 6.7.4](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_4). Set `VIDBRICKS_ISCC` to the full path of that version's `ISCC.exe` or put its folder on PATH. Run `.\windows\build.ps1` in PowerShell. It verifies the installer compiler, Node.js distribution, dependencies and notices before building the installer, portable ZIP and CLI archive.
 
-The release workflow builds both platforms for release tags and generates SHA-256 checksums. Windows checks cover the project library, migration to a copy, browser input, installed and portable file parity, plugins and shortcuts. System drag and drop and display scaling depend on the device. macOS packages are ad hoc signed and unnotarized. The Windows installer is unsigned. This repository declares no OSI-approved license. Public access does not grant redistribution rights.
+The release workflow builds both platforms for release tags and generates SHA-256 checksums. Windows checks cover the project library, migration to a copy, browser input, installed and portable file parity, plugins and shortcuts. System drag and drop and display scaling depend on the device. macOS packages are ad hoc signed and unnotarized. The Windows installer is unsigned.
 
 ## Contributing and support
 
@@ -292,14 +292,10 @@ VidBricks does not read cookies, sessions, or login credentials from other clien
 
 <a id="commercial"></a>
 
-## Dual licensing
+## License
 
-| Use | License |
-|---|---|
-| Personal learning, hobby projects and sharing noncommercial videos or images | Free |
-| Company or other organizational use, including internal testing and deployment | Paid license required in advance |
-| Freelance work, advertising, monetized videos, commercial integrations, resale or SaaS | Paid license required in advance |
+This project is open source under AGPL-3.0. For closed-source use in enterprise environments or commercial support, contact the author for commercial licensing.
 
-You retain your rights to your original work. Obtain a paid license before using a personal render commercially. Redistribution of the software requires explicit permission. Future versions may have different terms and pricing.
+Commercial and enterprise use is also permitted under the terms of AGPL-3.0. Third-party content remains subject to its own licenses.
 
-[Full license](LICENSE) · [Contact the maintainer for paid licensing](https://github.com/gobelieve0905)
+[Full license](LICENSE) · [Contact the maintainer for commercial licensing](https://github.com/gobelieve0905)

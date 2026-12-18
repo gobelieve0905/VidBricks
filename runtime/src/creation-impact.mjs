@@ -41,6 +41,13 @@ export function requestScope(scene,{prompt='',newVideo,frame,selection=[],range:
   if(scene.objects.length&&/更爽|爽一点|增强反馈|加强反馈|more satisfying|punchier/i.test(text)&&!/改.*(?:胜负|结局|玩法)/.test(text))
     return {kind:'feedback'};
   const events=(scene.timing?.events??[]).filter(e=>e.sources);
+  const permanent=text.match(/^(?:请|把|让|改为|改成|这次|\s)*(?:从)?第\s*([一二两三四五六七八九十]|\d+)\s*关(?:起|开始|以后)(?:都|每次|改为|改成|用|要|是|\s)*([一二两三四五六七八九十]|\d+)\s*(?:个|颗)?(?:同色)?球融合[。！!\s]*$/);
+  if(permanent){
+    const level=number(permanent[1]),count=number(permanent[2]);
+    if(!Number.isSafeInteger(level)||level<1||count<2||count>512)fail('请检查起始关卡和参与数量');
+    return {kind:'rule',level,count};
+  }
+  if(!permanent&&/第\s*[一二两三四五六七八九十\d]+\s*关(?:起|开始|以后).*融合/.test(text))fail('未明确授权永久规则修改，请单独说明起始关卡及融合数量');
   if(events.length&&/(永久|以后|从此|每次|规则改|每当|门槛|阈值|always|every time)/i.test(text))return {kind:'rule'};
   const positive=text.split(/[，,。；;\n]/).filter(s=>!/^\s*(?:请\s*)?(?:不要|别|禁止|保持|保留|不改|勿|do not|keep)/i.test(s)).join(' ');
   if(!positive.trim()&&/删除|删掉|移除|拆分|合并|移入|移出/.test(text))fail('未指定允许修改的内容，原对象与结构保持不变');

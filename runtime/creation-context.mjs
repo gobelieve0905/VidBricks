@@ -53,7 +53,7 @@ export function creationPrompt(options,prior,resources,components,previous,targe
     if(prior.structure)sections.push('仅按 structure 指定的 ID 和 action 调整对象。新增对象须用 fresh 中的新 ID。删除时省略被删对象，保留至少一个画面层。移动时明确 parentId，保留原身份。');
     if(prior.operation)sections.push('只重排 operation 指定的这一次事件，sources 数量按 count。未参与对象继续留场，保留结果、时刻、声音和效果。不改变永久规则。可只提交参与轨道和事件，保留原始 ID。');
     else if(prior.linked)sections.push('linked 是已有轨道事实，objects 依次为 ID、组件、父级。沿用未要求改变的关系。手工覆盖和已独立轨道由宿主保留。');
-    if(prior.operation||prior.linked||expectedSubjects||/交互|碰撞|命中|模拟|融合|simulat|event/i.test(brief))sections.push(guide.tracks);
+    if(prior.operation||prior.linked||expectedSubjects||/交互|碰撞|命中|模拟|融合|玩法|规则|simulat|event|gameplay/i.test(brief))sections.push(guide.tracks);
   }
   const refs=new Set((target?[target]:prior.operation?.objects??[]).flatMap(n=>[n.resourceId,...n.effects?.map(f=>f.id)??[]]));
   payload.projectResources=resources.filter(r=>!target&&!prior.operation||refs.has(r.id)||refs.has(r.effectId)||brief.includes(r.name));

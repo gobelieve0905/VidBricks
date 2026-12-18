@@ -306,7 +306,10 @@ function discard() {
 
 const studio={
   selection:()=>layers.context().selection,composition:()=>scene,
-  sequences:()=>bound.graph.all,seek(at){pause();return seek(at);},playback:()=>({frame,playing,duration,fps:scene.fps}),play,pause,
+  sequences:()=>bound.graph.all,seekPreview(at){
+    if(!proposalView)throw Error('预览已关闭，请重新打开');
+    pause();return seek(at*scene.fps/proposalView.source.fps,at);
+  },seek(at){pause();return seek(at);},playback:()=>({frame,playing,duration,fps:scene.fps}),play,pause,
   clear:()=>plane.selection([])
 };
 window.addEventListener('keydown',e=>{

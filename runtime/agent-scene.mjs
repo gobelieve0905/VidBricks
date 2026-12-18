@@ -1,3 +1,4 @@
+import {materialize} from './src/rule-engine.mjs';
 import {motionTools} from './src/motion-tools.mjs';
 import {objectTracks} from './object-tracks.mjs';
 import {importPart} from './src/editor/custom-parts.mjs';
@@ -171,8 +172,11 @@ function checkInstances(scene,sets,repeated,expected){
     throw Error('用户要求 '+expected+' 个可编辑主体，仅绑定 '+independent.length+' 个，请补全 editableSets 或 simulation 并绑定独立图层，禁止整屏代绘');
   return {paths,subjects:[...subjects]};
 }
-export function compileScene(program,{id,settings,files,brief,expectedSubjects},portable=[]){
+export function compileScene(program,{id,settings,files,brief,expectedSubjects,replayCache},portable=[]){
   if(!program||typeof program!=='object'||program.events!==undefined&&!Array.isArray(program.events))throw Error('请提供有效的场景对象和 events 数组');
+  const metrics=program.playback?{}:undefined;
+  if(program.placeholder||program.prototypeOnly||program.temporary)throw Error('请先完成正式画面，原型或占位方案不能交付');
+  program=materialize(program,settings.seconds*settings.fps,{cache:replayCache,stats:metrics});
   const tracked=program.simulation!==undefined;
   program=objectTracks(program,settings.seconds*settings.fps);
   const resources=new Map(portable.map(t=>[t.hash,t]));
@@ -214,6 +218,8 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects},
   function add(row,i){
     bytes+=Buffer.byteLength(JSON.stringify(row));
     if(bytes>4_000_000||scene.objects.length>=2000)throw Error('请精简重复图层数据，最多 2000 层');
+    if(row.placeholder||row.prototypeOnly||row.temporary||/^(?:placeholder|临时占位|待替换)$/i.test(row.text?.trim?.()??''))
+      throw Error('图层 '+row.id+' 仍为临时占位，请换成正式素材或实现');
     const layer=expand(row,scene,assets,i,rows);
     rows.set(layer.id,layer);
     if(row.effects){
@@ -241,7 +247,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects},
       const layer=add(row.part||row.resourceId?{...row,kind:'group'}:row,i);
       if(row.resourceId){
         const item=resources.get(row.resourceId);
-        if(!item?.part||item.part.drawing||row.part)throw Error('请选择已导入的独立数据组件');
+        if(!item?.part||item.part.drawing||item.part.logic||row.part)throw Error('请选择已导入的独立数据组件');
         layer.resourceId=item.hash;
         const deps=item.part.assets.map(k=>assets.get(k));
         if(deps.some(t=>!t))throw Error('请同时选择组件依赖的工程素材');
@@ -268,6 +274,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects},
     if(n>1&&(row.part?program.parts[row.part].some(c=>c.kind!=='audio'&&!c.audio):row.kind!=='audio'&&row.kind!=='group'&&!row.audio))
       repeated.push({name:row.part,count:n,ids});
   }
+  if(program.playback)scene.playback=structuredClone(program.playback);
   if(tracked){
     scene.trackIds=program.trackIds;
     for(const item of program.simulation.objects)if(item.team!==undefined)
@@ -282,5 +289,5 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects},
   if(needsMotion&&!animated.length)throw Error('需求包含动作，请添加可编辑关键帧或动画');
   if(needsMotion&&files.some(f=>f.reference&&f.kind==='video')&&visuals.every(l=>l.component==='Video'))
     throw Error('请用独立图层实现动作，不能只有参考视频');
-  return {scene,subjects,needsMotion,animated: animated.length,assets:[...paths]};
+  return {scene,metrics,subjects,needsMotion,animated: animated.length,assets:[...paths]};
 }

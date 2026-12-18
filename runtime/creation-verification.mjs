@@ -27,12 +27,14 @@ export function verifyEvents(scene,values,expected){
       visual.push(n.id+' 第 '+frame+' 帧主体过小、过淡或中心在画面外，请调整交接位置与可见性');
   }
   for(const e of events){
-    if(expected?.event&&e.id!==expected.event)continue;
+    if(expected?.event&&e.id!==expected.event||expected?.eventIds&&!expected.eventIds.includes(e.id))continue;
     const frame=e.base,prior=Math.max(0,frame-1);
     const where={frame,last:e===events.at(-1),shot:1+(scene.shots?.findIndex(s=>frame>=s.from&&frame<s.to)??0)};
     const participants=new Set([e.id,e.result,...e.sources]);
     const applicable=rules.filter(r=>!r.object||participants.has(r.object)).map(r=>r.object?{...r,object:undefined}:r);
-    const amount=requirementAt(applicable,'sources',where),equal=requirementAt(applicable,'sameTeam',where);
+    const amount=requirementAt(applicable,'sources',where);
+    const equal=requirementAt(applicable,'sameTeam',where)??(expected?.teamIds?.includes(e.id)?
+      {source:'rule',raw:e.id+' · sameTeam',id:e.id}:undefined);
     if(!amount&&!equal)continue;
     const actual=rangeValues(scene,values,prior);
     const graph=layerGraph(scene,actual);

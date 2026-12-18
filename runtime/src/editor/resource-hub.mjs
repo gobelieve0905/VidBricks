@@ -1,5 +1,6 @@
+import {extractModule,previewModule,versionModule} from '../rule-module.mjs';
 import {effectBatch} from './effect-batch.mjs';
-import {batchEffects,independentEffect} from '../effects.mjs';
+import {batchEffects,independentEffect,actionVersion} from '../effects.mjs';
 import {drawingPreview} from './drawing-preview.mjs';
 import {resourceStyle} from './resource-style.mjs';
 import {capturePart} from '../portable-part.mjs';
@@ -104,7 +105,8 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     }
     const files=item.part.assets.map(k=>catalog.assets.get(k)??(/\.(woff2?|otf|ttf)$/i.test(k)?{kind:'font',path:k}:undefined));
     if(!files.every(Boolean))throw Error('找不到组件依赖素材');
-    const {doc,root}=importPart(current,scene,frame,{...item,files});
+    const live=current.manifest.compositions.find(s=>s.id===scene.id);
+    const {doc,root}=importPart(current,live,frame,{...item,files});
     change(doc);select([root],frame);catalog.showParts();
   }
   async function write(entries,copy=false){
@@ -343,10 +345,51 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       for(const n of box.main.querySelectorAll('input[type=number]'))if(!n.reportValidity())return;
       fn(checkEffect(f));box.dialog.close();
     });
+    if(f.type==='keys'){
+      box.main.append(el('small','','动作 v'+(f.version??'1.0.0')+' · 时长控制速度，强度控制位移、缩放与透明度变化。'+(f.samples?'已核对 3 个基准采样。':'')));
+      box.footer.append(button('另存动作版本',done(v=>{
+        const effect=actionVersion(v);
+        store([{name:effect.name+' v'+effect.version,effect,hash:crypto.randomUUID()}]);
+      })));
+    }
     box.footer.append(button('导出',done(v=>void write([{name:v.name,effect:v}]).catch(error))),
       button('另存预设',done(v=>store([{name:v.name,effect:{...v,id:crypto.randomUUID()},hash:crypto.randomUUID()}]))),
       button(save?'确定':'应用',done(save??(v=>apply(v))),'primary'));
     box.show();paint(start);
+  }
+  function inspectLogic(item,save){
+    const part=item.part,box=modal('logicPreview',item.name+' · v'+part.version);
+    const runs=previewModule(part);
+    const canvas=el('canvas'),scale=Math.min(360/part.width,200/part.height);
+    canvas.width=Math.max(1,Math.round(part.width*scale));canvas.height=Math.max(1,Math.round(part.height*scale));
+    const ctx=canvas.getContext('2d'),scrub=input(runs[0].frames[0][0]?.f??0,'range',0,part.logic.duration-1,1);
+    const frame=el('output');
+    function paint(){
+      const f=scrub.valueAsNumber;
+      frame.textContent='第 '+f+' 帧 · 逻辑位置';
+      ctx.fillStyle='#182037';ctx.fillRect(0,0,canvas.width,canvas.height);
+      for(const [i,run] of runs.entries()){
+        const s=part.logic.playback.segments[i];
+        for(const row of run.frames[f-s.from]??[]){
+          ctx.fillStyle='#83e5c6';ctx.beginPath();
+          ctx.arc(row.position[0]*scale,row.position[1]*scale,3,0,Math.PI*2);ctx.fill();
+        }
+      }
+    }
+    scrub.oninput=paint;paint();
+    box.main.append(canvas,scrub,frame,el('p','',part.logic.cases.length+' 个事件已核对 · '+part.assets.length+' 项素材依赖'));
+    const controls=part.logic.parameters.map(p=>{
+      const n=input(p.value,'number');n.step='any';
+      box.main.append(field(p.key,p.description,n));return n;
+    });
+    const version=input(part.version.replace(/\d+$/,n=>String(Number(n)+1)));
+    box.main.append(field('version','另存版本',version));
+    box.footer.append(button('另存版本',box.safe(()=>{
+      const next=versionModule(part,controls.map(n=>n.valueAsNumber),version.value);
+      save({...item,name:item.name+' v'+next.version,part:next,hash:crypto.randomUUID()});
+      box.dialog.close();
+    })),button('完成',()=>box.dialog.close(),'primary'));
+    box.show();
   }
   function open(){
     pause();
@@ -385,8 +428,10 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
         if(!item.name.toLowerCase().includes(search.value.trim().toLowerCase()))continue;
         const {effect:f}=item,row=el('div'),check=input([...picked].some(t=>t.hash===item.hash&&t.name===item.name),'checkbox');
         check.onchange=()=>{if(check.checked)picked.add(item);else for(const t of picked)if(t.hash===item.hash&&t.name===item.name)picked.delete(t);};
-        row.append(check,el('strong','',item.name),el('small','',item.builtin?'模板':f?'效果':'组件'));
+        row.append(check,el('strong','',item.name),el('small','',item.builtin?'模板':f?'效果':item.part?.logic?'逻辑 v'+item.part.version:'组件'));
         if(f)row.append(btn('预览',()=>inspect(f,item.builtin?save:v=>apply(v))),btn('应用',()=>apply(f,catalog.selection,Number(interval.value))));
+        else if(item.part?.logic)row.append(btn('预览与测试',()=>inspectLogic(item,t=>{store([t]);render();})),
+          btn('插入规则',async()=>{if(await insert(item,0)!==false)box.dialog.close();}));
         else if(item.live)row.append(btn('定位',()=>{box.dialog.close();select([item.rows[0].id],item.rows[0].cutIn);}));
         else row.append(btn('插入',async()=>{if(await insert(item)!==false)box.dialog.close();}));
         row.append(btn('导出',()=>write([item])),btn('复制',()=>write([item],true)));
@@ -404,6 +449,18 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       btn('导出选中',()=>exportPicked(false)),btn('分别导出',()=>exportPicked(true)),
       btn('迁移旧资源',legacy));
     const ops=el('div','resourceTools');
+    const live=read().current.manifest.compositions.find(s=>s.id===scene.id);
+    if(live?.playback){
+      const saveRule=level=>{
+        const name=level==='all'?'完整玩法':'第 '+level+' 关逻辑';
+        store([{name,category:'gameplay',hash:crypto.randomUUID(),part:extractModule(live,level)}]);
+      };
+      ops.append(btn('提取当前关卡',()=>{
+        const segments=live.playback.segments.filter(s=>s.from<=read().frame&&s.to>read().frame);
+        if(new Set(segments.map(s=>s.level)).size!==1)throw Error('请将播放头移到唯一关卡内');
+        saveRule(segments[0].level);
+      }),btn('提取完整玩法',()=>saveRule('all')));
+    }
     ops.append(btn('共享参数与批量替换',()=>effectBatch({read,scene,change,selection:catalog.selection,refresh:render})),btn('提取关键帧',()=>inspect(extractKeys(selected()?.keys,scene.fps,selected()?.name+' · 关键帧'),save,null,true)),
       btn('AI 提取',async()=>{
         const node=selected();

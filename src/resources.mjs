@@ -67,7 +67,7 @@ export function searchResources(manifest,{query='',kind,offset=0,limit=20}={}){
 // editor labels are never evidence of isolation or of a missing dependency.
 export function resourceFacts(item){
   const {part,effect}=item;
-  let createsEvents=false,invalid=false,code=false;
+  let createsEvents=!!part?.logic,invalid=false,code=false;
   function list(items){
     if(items===undefined)return [];
     if(Array.isArray(items))return items;

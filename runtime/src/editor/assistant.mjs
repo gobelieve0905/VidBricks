@@ -1,3 +1,4 @@
+import {creationSteps} from './creation-steps.mjs';
 import {requestScope} from '../creation-impact.mjs';
 import {lengthOf} from '../insert.mjs';
 import {icon,decorate} from './icons.mjs';
@@ -633,6 +634,10 @@ export function mountAssistant(ctx) {
         const status=validation.gameplay==='passed'?ui('已发生事件通过','Observed events passed'):ui('玩法未验证','Gameplay unverified');
         details.append(el('p','',ui('结构通过','Structure passed')+' · '+status+' · '+ui('视觉待审','Visual review needed')));
         for(const note of [...validation.missing,...validation.warnings])details.append(el('p','warning',note));
+      }
+      if(live&&result.progress?.agent&&result.progress.report?.frames?.length){
+        right.append(creationSteps({scene:result.next.manifest.compositions.find(c=>c.id===scene.id),
+          values:result.next.values,report:result.progress.report,studio,safe,show:()=>togglePreview(true),details,prompt}));
       }
       if(changes.length||validation)right.append(details);
       if(compare)(result.summary?details:right).append(comparison(compare));

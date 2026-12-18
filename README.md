@@ -16,7 +16,7 @@
   <a href="https://github.com/gobelieve0905/VidBricks/actions/workflows/release.yml"><img alt="发行包构建" src="https://img.shields.io/github/actions/workflow/status/gobelieve0905/VidBricks/release.yml?label=Release%20build"></a>
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="macOS Apple silicon" src="https://img.shields.io/badge/macOS-Apple%20silicon-111827"></a>
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4"></a>
-  <a href="#commercial"><img alt="个人非商业免费 · 企业与商用付费" src="https://img.shields.io/badge/%E4%B8%AA%E4%BA%BA%E9%9D%9E%E5%95%86%E4%B8%9A%E5%85%8D%E8%B4%B9-%E4%BC%81%E4%B8%9A%E4%B8%8E%E5%95%86%E7%94%A8%E4%BB%98%E8%B4%B9-805AD5"></a>
+  <a href="#commercial"><img alt="AGPL-3.0 开源 · 商业授权" src="https://img.shields.io/badge/AGPL--3.0-Commercial%20License-805AD5"></a>
 </p>
 
 <p align="center">
@@ -297,7 +297,7 @@ npm pack
 - 在 Apple 芯片 Mac 上运行 `macos/package-release.sh` 生成 DMG 和便携 ZIP。
 - 在 Windows x64 上使用系统 `tar.exe`、.NET Framework 4.8 编译器与 [Inno Setup 6.7.4](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_4)。将 `VIDBRICKS_ISCC` 设为该版本的 `ISCC.exe` 完整路径，或将其目录加入 PATH，再在 PowerShell 中运行 `.\windows\build.ps1`。脚本核对编译器、Node.js 发行包、依赖和声明后生成安装程序、便携 ZIP 和 CLI 包。
 
-发布工作流按版本标签构建两端并生成 SHA-256 清单。Windows 检查覆盖工程库、迁移副本、浏览器输入、安装与便携文件逐项比对、插件和快捷方式。系统拖放和显示缩放的最终效果取决于设备。macOS 包为本机签名，尚未公证。Windows 安装包未使用 Authenticode 签名。当前公开仓库没有声明 OSI 开源许可证，公开可见不代表获得再分发授权。
+发布工作流按版本标签构建两端并生成 SHA-256 清单。Windows 检查覆盖工程库、迁移副本、浏览器输入、安装与便携文件逐项比对、插件和快捷方式。系统拖放和显示缩放的最终效果取决于设备。macOS 包为本机签名，尚未公证。Windows 安装包未使用 Authenticode 签名。
 
 ## 贡献与支持
 
@@ -313,14 +313,10 @@ VidBricks 不读取其他客户端的 Cookie、会话或登录凭据，也不提
 
 <a id="commercial"></a>
 
-## 双授权模式
+## 许可证
 
-| 使用场景 | 授权要求 |
-|---|---|
-| 个人学习、兴趣创作、分享非商业视频和图片 | 免费 |
-| 企业及其他组织使用，包括内部测试、培训和部署 | 事先取得付费授权 |
-| 个人接单、广告推广、视频变现、商业集成、转售或 SaaS 服务 | 事先取得付费授权 |
+本项目以 AGPL-3.0 开源。如需在企业环境中闭源使用或获取商业支持，请联系作者获取商业授权。
 
-你保留自己原创作品的权利。个人作品转为商用前，需先取得付费授权。软件再分发需明确许可。未来版本可另行定价和授权。
+遵守 AGPL-3.0 条款的企业及商业使用亦可免费进行。第三方内容遵循各自的许可证。
 
-[查看完整许可协议](LICENSE) · [联系维护者洽谈付费授权](https://github.com/gobelieve0905)
+[查看完整许可协议](LICENSE) · [联系维护者洽谈商业授权](https://github.com/gobelieve0905)

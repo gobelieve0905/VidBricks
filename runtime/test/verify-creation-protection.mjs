@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {withPage} from '../../scripts/render/browser.mjs';
+import {levels} from './rule-case.mjs';
 import {fixture,revisionCase} from './creation-case.mjs';
 import {compileScene} from '../agent-scene.mjs';
 import {replaceScene} from '../src/story.mjs';
@@ -82,6 +83,16 @@ try{
     assert.deepEqual(await state(),original);
     assert.match(await page.$eval('.aiDiff',n=>n.textContent),/gel-23/);
     assert.match(await page.$eval('.aiDiff',n=>n.textContent),/结构通过.*玩法未验证.*视觉待审/);
+    await click(page,'.creationSteps','四步预览');
+    await page.waitForSelector('.creationSteps canvas');
+    await click(page,'.creationSteps','2 关键画面');
+    await click(page,'.creationSteps','帧 0');
+    await click(page,'.creationSteps','3 完整动画');
+    await page.waitForFunction(()=>window.vidbricks.playback().playing);
+    await click(page,'.creationSteps','暂停');
+    await click(page,'.creationSteps','4 精修');
+    assert(await page.$eval('.aiDiff',n=>n.open));
+    assert.deepEqual(await state(),original);
     fs.appendFileSync(script,'\n// external edit');
     await page.click('#aiAccept');
     await page.waitForFunction(()=>document.querySelector('#aiSheet').innerText.includes('脚本已变化'));
@@ -164,6 +175,42 @@ try{
   const exported=await prepare({directory:dest,mode:'export'});
   assert(exported.job.manifest.art&&fs.existsSync(path.join(dest,exported.job.manifest.art)));
   assert((await still(exported,20)).length>1000);
+  await server.close();server=null;
+  const game=path.join(home,'game'),data=fixture(game,false);
+  const gameScene=compileScene(levels(),{...data,files:data.media,brief:''}).scene;
+  const gameDoc=replaceScene(data.doc,id,gameScene);
+  const gameFile=path.join(game,'vidbricks-project.json');
+  saveJson(gameFile,gameDoc.manifest);
+  server=await startEditor({directory:game,executable,hotfixes:hotfixStore({home})});
+  await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1480,height:980}}},async({page})=>{
+    page.setDefaultTimeout(15000);
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(server.url);await page.waitForSelector('#assistant');
+    await page.click('#assistant');
+    await page.waitForSelector('#aiModel option[value="local/fixture"]');
+    await page.$eval('#aiPrompt',n=>{n.value='从第二关起都四球融合';n.dispatchEvent(new Event('input'));});
+    await page.click('#aiRequest');
+    try{
+      await page.waitForSelector('#aiAccept:enabled',{visible:true});
+      await page.click('#aiAccept');
+      await page.waitForFunction(()=>window.vidbricks.composition().timing.events[1].sources.length===4);
+      await page.click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+      assert.deepEqual(readJson(gameFile).compositions[0].timing.events.map(e=>e.sources.length),[5,4,4]);
+      await page.reload();await page.waitForSelector('[data-filter=effects]');
+      await page.click('[data-filter=effects]');await click(page,'#effectPresets','导入 / 导出');
+      await click(page,'#resourceHub','提取当前关卡');
+      await click(page,'#resourceHub','预览与测试');
+      await page.waitForSelector('#logicPreview canvas');
+      await click(page,'#logicPreview','另存版本');
+      await page.waitForFunction(()=>document.querySelector('#resourceHub').innerText.includes('1.0.1'));
+      await click(page,'#resourceHub','导出');
+      await page.waitForSelector('#resourceExport');
+      assert.match(await page.$eval('#resourceExport',el=>el.innerText),/vbcomponent/);
+      await click(page,'#resourceExport','完成');
+      assert.deepEqual(errors,[]);
+    }catch(e){console.error(errors,await page.evaluate(()=>document.body.innerText.slice(-800)));throw e;}
+  });
+  console.log('PASS',process.platform,'rule edit, playback, version, module export');
   console.log('PASS',process.platform,'offline fixture, locks, script conflict, refreshed preview, event, undo, save retry, reopen, cross-project TSX export');
 }finally{
   try{await server?.close();}finally{fs.rmSync(home,{recursive:true,force:true});}

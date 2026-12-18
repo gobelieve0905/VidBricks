@@ -1,3 +1,4 @@
+import {validatePlayback} from './rule-engine.mjs';
 import {checkEffect,sampleEffects} from './effects.mjs';
 import {autoSize} from './text-fit.mjs';
 import {patch} from '../../src/changes.mjs';
@@ -103,6 +104,7 @@ export function validateProject(registry,manifest,values) {
   }
   const ids = new Map(), scenes = new Map();
   for (const scene of manifest.compositions) {
+    if(scene.playback!==undefined)validatePlayback(scene.playback,scene.timing?.duration??scene.duration);
     check(!scenes.has(scene.id),scene.id,'合成重复');
     for (const obj of scene.objects) {
       if (versions!==undefined) check(has(versions,obj.component),scene.id+' / '+obj.id,'缺少组件版本 '+obj.component);
