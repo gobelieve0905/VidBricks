@@ -210,7 +210,7 @@ async function execute(ctx,body) {
     const {previews}=await import('./variants.mjs');
     return previews(ctx,body);
   }
-  if(['plan','resumeCreation','createShot'].includes(action)) {
+  if(['plan','resumeCreation','createShot','verifyCreation'].includes(action)) {
     const {creation}=await import('./creation.mjs');
     return creation({...ctx,ask,remember},body);
   }

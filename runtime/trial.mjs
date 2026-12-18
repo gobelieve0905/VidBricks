@@ -1,6 +1,8 @@
 import {generated} from './src/generated.mjs';
 import {approvedRegistry,stagedArt} from './generated-art.mjs';
 export {approvedRegistry};
+export {requestScope,changedLayers} from './src/creation-impact.mjs';
+export {captureBaseline,verifyBaseline,candidateDigest,rebaseCreation} from './creation-baseline.mjs';
 export {preflight,mergeTracks} from './src/linked-tracks.mjs';
 export {protectEdits} from './object-tracks.mjs';
 import {validateResources} from '../src/resources.mjs';
@@ -116,8 +118,13 @@ export async function sampleDocument(directory,doc,id,at,signal,{check=false}={}
     }
     const snapshot=await prepare({directory:folder,id});
     signal?.throwIfAborted();
-    const frame=Math.min(snapshot.job.scene.duration-1,at);
-    const image=await still(snapshot,frame);
-    return {frame,src:'data:image/png;base64,'+image.toString('base64')};
+    const results=[];
+    for(const f of Array.isArray(at)?at:[at]){
+      signal?.throwIfAborted();
+      const frame=Math.min(snapshot.job.scene.duration-1,f);
+      const image=await still(snapshot,frame);
+      results.push({frame,src:'data:image/png;base64,'+image.toString('base64')});
+    }
+    return Array.isArray(at)?results:results[0];
   });
 }

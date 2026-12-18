@@ -7,12 +7,18 @@ import {analysisCache} from '../analysis-cache.mjs';
 import {analyzeAssets} from '../asset-analysis.mjs';
 import {studioAgent} from '../studio-agent.mjs';
 import {creation} from '../creation.mjs';
-import {fixture,example} from './creation-case.mjs';
+import {captureBaseline,verifyBaseline} from '../creation-baseline.mjs';
+import {editLayers} from '../../src/layers.mjs';
+import {fixture,example,revisionCase} from './creation-case.mjs';
 import {creationFile} from '../trial.mjs';
-import {saveJson} from '../../src/files.mjs';
+import {hash,saveJson} from '../../src/files.mjs';
 import {compileScene} from '../agent-scene.mjs';
 import {replaceScene} from '../src/story.mjs';
-import {prepare} from '../host.mjs';
+import {planTracks} from '../src/linked-tracks.mjs';
+import {templates} from '../src/effects.mjs';
+import {mixAudio} from '../audio.mjs';
+import {rate} from '../../scripts/render/pcm.mjs';
+import {prepare,still} from '../host.mjs';
 import {creationIssue} from '../creation-context.mjs';
 
 function setup(t){
@@ -133,4 +139,187 @@ test('已有逻辑轨道重新生成，隔离预览保留覆盖，冲突不替�
   p.objects=p.objects.filter(o=>o.id!=='sky');
   await assert.rejects(creation(ctx,request),/sky.*删除/);
   assert.deepEqual(fs.readFileSync(file),checkpoint);
+});
+
+for(const variant of ['delta','mixed','four'])test('P2-A 模拟生成 · '+variant,async t=>{
+  const {directory,body,ctx}=setup(t),{id,media}=body;
+  const base=compileScene(revisionCase(),{...body,files:media,brief:''}).scene;
+  body.doc=replaceScene(body.doc,id,base);
+  if(variant==='four'){
+    base.objects=base.objects.filter(n=>n.id!=='bgm');
+    body.doc=planTracks(body.doc,id,{action:'speed',speed:1.25}).next;
+    body.doc=planTracks(body.doc,id,{action:'property',field:'x',ids:['gel-24']}).next;
+    body.doc=planTracks(body.doc,id,{action:'object',ids:['gel-25']}).next;
+    body.doc.values=editLayers(base,body.doc.values,{'gel-23':{effects:[templates[0]],pivot:[80,70]},'gel-24':{effects:[templates[0]]}});
+  }
+  body.doc.values=editLayers(base,body.doc.values,{sky:{locked:true}});
+  saveJson(path.join(directory,'vidbricks-project.json'),body.doc.manifest);
+  saveJson(path.join(directory,'vidbricks-refine.json'),body.doc.values);
+  ctx.state=await prepare({directory,id});
+  ctx.remember=()=>{};
+  ctx.invoke=async({studio})=>JSON.stringify(!studio?{pass:true}:variant==='delta'?
+    {delta:{id:'gel-23',changes:{size:[52,52]}}}:revisionCase(variant));
+  const request={...body,prompt:variant==='four'?'这一次五球改四球':'只放大 gel-23 的尺寸',engine:'agent',action:'plan'};
+  const {progress}=await creation(ctx,request);
+  const result=await creation(ctx,{...request,action:'createShot',run:progress.run,done:0});
+  const scene=result.next.manifest.compositions[0];
+  assert.equal(result.compare[0].frame,result.compare[1].frame);
+  if(variant==='delta')assert.deepEqual(result.outside,[]);
+  assert.equal(result.visual.changed,true);
+  const check={...request,action:'verifyCreation',run:progress.run,intentRevision:progress.intent.revision,
+    candidate:result.candidate,resultDigest:hash(JSON.stringify(result.next))};
+  assert((await creation(ctx,check)).verified);
+  for(const bad of [{candidate:'changed'},{intentRevision:'changed'},{resultDigest:'changed'}])
+    await assert.rejects(creation(ctx,{...check,...bad}),/已变化/);
+  const stale=structuredClone(check);
+  stale.doc.values.positions['gel-23']=[12,30];
+  await assert.rejects(creation(ctx,stale),/草稿/);
+  const asset=path.join(directory,'public','gel-0.svg'),bytes=fs.readFileSync(asset);
+  fs.appendFileSync(asset,' ');
+  await assert.rejects(creation(ctx,check),/素材/);
+  fs.writeFileSync(asset,bytes);
+  assert.deepEqual(result.next.values,body.doc.values);
+  assert.deepEqual(scene.objects.find(n=>n.id==='sky'),base.objects.find(n=>n.id==='sky'));
+  assert.equal(scene.objects.some(n=>n.id==='bgm'),variant!=='four');
+  if(variant==='four'){
+    assert.deepEqual(result.adjacent.map(pair=>pair.map(image=>image.frame)),[[47,47],[49,49]]);
+    assert.equal(result.visual.frame,48);
+    assert.equal(scene.trackState.speed,1.25);
+    assert.deepEqual(scene.trackState.detached,['gel-25']);
+    assert.deepEqual(scene.trackState.masks['gel-24'][0].fields,['x']);
+    saveJson(path.join(directory,'vidbricks-project.json'),result.next.manifest);
+    saveJson(path.join(directory,'vidbricks-refine.json'),result.next.values);
+    const exported=await prepare({directory,id,mode:'export'});
+    const pcm=await mixAudio(exported);
+    assert.equal(Math.floor(pcm.findIndex(v=>v!==0)/(2*rate/scene.fps)),48);
+    assert.equal(result.image.src.split(',')[1],(await still(exported,48)).toString('base64'));
+    assert.equal(scene.timing.events[0].sources.length,4);
+    assert.equal(scene.objects.find(n=>n.id==='gel-13').to,90);
+  }else{
+    assert.deepEqual(result.affected,['gel-23']);
+    assert.deepEqual(scene.objects.find(n=>n.id==='gel-23').size,[52,52]);
+  }
+});
+test('P2-A 基线隔离手改、工程版本和媒体内容，拒绝同名替换',t=>{
+  const {body,directory}=setup(t);
+  body.version='v1';body.revision='r1';
+  const baseline=captureBaseline(directory,body,body.media);
+  verifyBaseline(directory,baseline,body);
+  body.doc.values.positions.extra=[1,2];
+  assert(!baseline.doc.values.positions.extra);
+  assert.throws(()=>verifyBaseline(directory,baseline,body),/草稿/);
+  delete body.doc.values.positions.extra;
+  assert.throws(()=>verifyBaseline(directory,baseline,{...body,revision:'r2'}),/版本/);
+  fs.appendFileSync(path.join(directory,'public','gel-0.svg'),' ');
+  assert.throws(()=>verifyBaseline(directory,baseline,body),/素材/);
+});
+
+test('P2-A 仅复用指定效果的新方案不继承事件、旧对象或原稿锁',async t=>{
+  const {directory,ctx}=setup(t),body=fixture(directory,true),{id,media}=body;
+  const base=compileScene(revisionCase(),{...body,files:media,brief:''}).scene;
+  body.doc=replaceScene(body.doc,id,base);
+  body.doc.values=editLayers(base,body.doc.values,{sky:{locked:true}});
+  const original=structuredClone(body.doc);
+  saveJson(path.join(directory,'vidbricks-project.json'),body.doc.manifest);
+  saveJson(path.join(directory,'vidbricks-refine.json'),body.doc.values);
+  ctx.state=await prepare({directory,id});
+  ctx.remember=()=>{};
+  ctx.invoke=async({prompt,studio})=>{
+    if(!studio)return '{"pass":true}';
+    assert.doesNotMatch(prompt,/gel-23|fusion|旧泡泡射击/);
+    assert.match(prompt,/bounce/);
+    return JSON.stringify({name:'自由新方案',objects:[{id:'new-orb',kind:'ellipse',size:[60,60],effects:[{id:'bounce'}],motion:{x:'-120+240*t'}}]});
+  };
+  const request={...body,engine:'agent',action:'plan',prompt:'只复用 Q 弹，玩法重新想'};
+  const {progress}=await creation(ctx,request);
+  const result=await creation(ctx,{...request,action:'createShot',run:progress.run,done:0});
+  assert(result.previewOnly);
+  assert.deepEqual(result.next.manifest.compositions[0].timing.events,[]);
+  assert.equal(result.next.manifest.compositions[0].objects[0].effects[0].id,'vb-bounce');
+  assert.deepEqual(body.doc,original);
+});
+test('P2-A 结局与操作冲突保留独立候选，按原结局局部重做后才可应用',async t=>{
+  const {directory,ctx,body}=setup(t),{id,media}=body;
+  const base=compileScene(revisionCase(),{...body,files:media,brief:''}).scene;
+  body.doc=replaceScene(body.doc,id,base);
+  const file=path.join(directory,'vidbricks-project.json');
+  saveJson(file,body.doc.manifest);
+  ctx.state=await prepare({directory,id});
+  ctx.remember=()=>{};
+  const candidate=revisionCase('four');
+  candidate.simulation.events[0].targets=['spark'];
+  let calls=0;
+  ctx.invoke=async({studio})=>JSON.stringify(!studio?{pass:true}:++calls===1?candidate:revisionCase('four'));
+  const request={...body,prompt:'这次让四个飞进去',engine:'agent',action:'plan'};
+  const run=async req=>{
+    const {progress}=await creation(ctx,req);
+    return creation(ctx,{...req,action:'createShot',run:progress.run,done:0});
+  };
+  const isolated=await run(request);
+  assert(isolated.previewOnly);
+  assert.match(isolated.conflict.reason,/fusion.*声音/);
+  assert.equal(isolated.conflict.options.length,2);
+  assert.equal(calls,1);
+  await assert.rejects(creation(ctx,{...request,action:'verifyCreation',run:isolated.progress.run}),/已变化/);
+  const repaired=await run({...request,prompt:isolated.conflict.options[0].prompt});
+  assert(!repaired.previewOnly);
+  assert.deepEqual(repaired.next.manifest.compositions[0].timing.events[0].targets,['spark','sound']);
+  assert.equal(JSON.parse(fs.readFileSync(file)).compositions[0].timing.events[0].sources.length,5);
+});
+test('P2-A 并发修改仅重算无关属性，复验新预览，同字段和依赖冲突不覆盖',async t=>{
+  const {directory,ctx,body}=setup(t),{id,media}=body;
+  const scene=compileScene(revisionCase(),{...body,files:media,brief:''}).scene;
+  body.doc=replaceScene(body.doc,id,scene);
+  saveJson(path.join(directory,'vidbricks-project.json'),body.doc.manifest);
+  ctx.state=await prepare({directory,id});
+  ctx.remember=()=>{};
+  let calls=0;
+  ctx.invoke=async()=>{calls++;return JSON.stringify(revisionCase('size'));};
+  const request={...body,version:'v1',revision:'r1',engine:'agent',prompt:'放大 gel-23',action:'plan'};
+  const {progress}=await creation(ctx,request);
+  const first=await creation(ctx,{...request,action:'createShot',run:progress.run,done:0});
+  const check={...request,version:'v2',revision:'r2',action:'verifyCreation',allowRebase:true,run:progress.run,
+    candidate:first.candidate,resultDigest:hash(JSON.stringify(first.next)),intentRevision:progress.intent.revision};
+  const overlap=structuredClone(check);
+  overlap.doc.manifest.compositions[0].objects.find(n=>n.id==='gel-23').size=[75,75];
+  await assert.rejects(creation(ctx,overlap),/gel-23.*size.*本地/);
+  const retimed=planTracks(body.doc,id,{action:'speed',speed:1.25});
+  await assert.rejects(creation(ctx,{...check,doc:retimed.next}),/依赖/);
+  check.doc={...body.doc,values:editLayers(scene,body.doc.values,{'gel-23':{pivot:[200,75]},sky:{locked:true}})};
+  const updated=await creation(ctx,check);
+  assert(updated.refreshed&&!updated.verified);
+  assert.notEqual(updated.candidate,first.candidate);
+  assert.notEqual(updated.image.src,first.image.src);
+  assert.deepEqual(updated.next.values,check.doc.values);
+  assert.equal(calls,1);
+  await assert.rejects(creation(ctx,check),/已变化/);
+  assert((await creation(ctx,{...check,candidate:updated.candidate,resultDigest:hash(JSON.stringify(updated.next))})).verified);
+});
+test('P2-A 结构与区间提案通过宿主编译、同帧渲染和摘要复验',async t=>{
+  const {directory,ctx,body}=setup(t),{id,media}=body;
+  const base=compileScene(revisionCase(),{...body,files:media,brief:''}).scene;
+  body.doc=replaceScene(body.doc,id,base);
+  body.doc.values=editLayers(base,body.doc.values,{sky:{locked:true}});
+  saveJson(path.join(directory,'vidbricks-project.json'),body.doc.manifest);
+  saveJson(path.join(directory,'vidbricks-refine.json'),body.doc.values);
+  ctx.state=await prepare({directory,id});
+  ctx.remember=()=>{};
+  for(const [prompt,proposal,target] of [
+    ['新增图层 badge',{name:'徽标',objects:[{id:'badge',kind:'rectangle',size:[45,40],props:{tint:'#119911',radius:8}}]},'badge'],
+    ['第 10 到 19 帧放大 gel-23',{delta:{id:'gel-23',changes:{size:[66,66]}}},'gel-23']
+  ]){
+    ctx.invoke=async()=>JSON.stringify(proposal);
+    const request={...body,prompt,engine:'agent',action:'plan'};
+    const {progress}=await creation(ctx,request);
+    const result=await creation(ctx,{...request,action:'createShot',run:progress.run,done:0});
+    assert(!result.previewOnly);
+    assert.deepEqual(result.affected,[target]);
+    assert(result.visual.changed);
+    if(target==='gel-23'){
+      assert(result.visual.frame>=10&&result.visual.frame<20);
+      assert.deepEqual(result.next.manifest.compositions[0].objects,ctx.state.job.manifest.compositions[0].objects);
+    }
+    assert((await creation(ctx,{...request,action:'verifyCreation',run:progress.run,candidate:result.candidate,
+      resultDigest:hash(JSON.stringify(result.next)),intentRevision:progress.intent.revision})).verified);
+  }
 });

@@ -5,6 +5,7 @@ import {Readable} from 'node:stream';
 import {pack,unpack,digest} from './src/resource-package.mjs';
 import {checkEffect} from './src/effects.mjs';
 import {validateLayerScene,validateLayers} from '../src/layers.mjs';
+import {resourceFacts} from '../src/resources.mjs';
 import {isAssetPath} from '../src/content.mjs';
 import {stateDir} from '../src/state.mjs';
 import {saveJson} from '../src/files.mjs';
@@ -72,7 +73,7 @@ export async function resourceStore(directory,state,body){
       throw err;
     }
     validateBundle(data);
-    if(action==='inspect')return data.items.map(t=>({name:t.name,kind:kind(t),drawing:!!t.part?.drawing,
+    if(action==='inspect')return data.items.map(t=>({name:t.name,kind:kind(t),...resourceFacts(t),drawing:!!t.part?.drawing,
       version:t.effect?.version??t.part?.version??'1.0.0',hash:resourceHash(t,data.media),count:refs(t).length}));
     return installBundle(directory,state.job.manifest,data,body.selected);
   }
@@ -116,7 +117,7 @@ export async function resourceStore(directory,state,body){
 
 const kind=t=>t.part?'component':t.effect?'effect':'asset';
 const refs=t=>t.part?.assets??(t.path?[t.path]:[]);
-const resourceHash=(t,media)=>digest(JSON.stringify([t.name,t.part,t.effect,t.path,...refs(t).map(k=>digest(media.find(m=>m.file===k).bytes))]));
+const resourceHash=(t,media)=>digest(JSON.stringify([t.name,t.part,t.effect,t.path,t.category,t.dependencies,...refs(t).map(k=>digest(media.find(m=>m.file===k).bytes))]));
 function validateBundle({items,media}){
   if(!Array.isArray(items)||!items.length||items.length>512||!Array.isArray(media)||media.length>1024)throw Error('资源数量无效');
   if(Buffer.byteLength(JSON.stringify(items))>3000000)throw Error('资源定义超过 3 MB，请拆分导入');
@@ -125,7 +126,11 @@ function validateBundle({items,media}){
     if(!isAssetPath(file)||!mediaType(file)||paths.has(file)||typeof bytes!=='string')throw Error('无效媒体依赖');
     paths.add(file);
   }
-  for(const {name,part,effect,path:file} of items){
+  for(const item of items){
+    const {name,part,effect,path:file,category,dependencies}=item;
+    if(category!=null&&(typeof category!=='string'||!category.trim()||category.length>160)||
+      dependencies!==undefined&&(!Array.isArray(dependencies)||dependencies.some(d=>typeof d!=='string'||!d||d.length>160)))
+      throw Error('资源分类或依赖标识无效');
     if(typeof name!=='string'||/[\x00-\x1f]/.test(name)||!name.trim()||name.length>160||[part,effect,file].filter(Boolean).length!==1)throw Error('资源描述无效');
     if(effect)checkEffect(effect);
     if(part){
@@ -150,7 +155,7 @@ function validateBundle({items,media}){
         if(layer.keys)validateLayers({Package:{components:{},edits:{node:{keys:layer.keys}}}});
         if(!builtins.has(layer.component)&&!part.drawing?.components?.some(c=>c.name===layer.component)||layer.parentId&&!ids.has(layer.parentId)||layer.anchor&&!ids.has(layer.anchor)||
           layer.font&&(!part.assets.includes(layer.font)||!mediaType(layer.font)?.startsWith('font/'))||
-          layer.content?.asset&&!part.assets.includes(layer.content.asset.default)||effects.length>32)throw Error('组件含不支持的依赖');
+          layer.content?.asset&&(!part.assets.includes(layer.content.asset.default)||layer.content.asset.options?.some(o=>!part.assets.includes(o.path)))||effects.length>32)throw Error('组件含不支持的依赖');
         if(!Array.isArray(effects)||effects.some(f=>f?.shared!==undefined))throw Error('组件效果包含无效的跨工程共享关系，请在原工程重新导出');
         effects.forEach(checkEffect);
       }
@@ -166,7 +171,7 @@ export function exportBundle(directory,manifest,items,name){
     if(size>46*1024*1024)throw Error('媒体超过 46 MiB，请拆分资源包');
     return {file,bytes:fs.readFileSync(source,'base64')};
   });
-  const data={items,media};
+  const data={items:items.map(t=>t.path?t:{...t,category:resourceFacts(t).category,summary:resourceFacts(t)}),media};
   validateBundle(data);
   const bytes=pack(data),dir=exportDirectory(directory);
   const stem=(name||items[0].name).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,60).trim()||'VidBricks';
@@ -195,15 +200,20 @@ export async function installBundle(directory,manifest,data,selected){
     }
     const resources=items.map(t=>{
       const hash=resourceHash(t,data.media);
-      if(!t.part)return {...t,hash,...(t.path?{path:files.get(t.path).path}:{})};
+      if(t.path)return {name:t.name,hash,path:files.get(t.path).path};
+      const metadata={name:t.name,hash,category:resourceFacts(t).category,dependencies:t.dependencies};
+      if(t.effect)return {...metadata,effect:t.effect,summary:resourceFacts(t)};
       const part=structuredClone(t.part);
       for(const {layer} of part.layers){
         const asset=layer.content?.asset;
-        if(asset)asset.default=files.get(asset.default).path;
+        if(asset){
+          asset.default=files.get(asset.default).path;
+          for(const o of asset.options??[])o.path=files.get(o.path).path;
+        }
         if(layer.font)layer.font=files.get(layer.font).path;
       }
       part.assets=part.assets.map(k=>files.get(k).path);
-      return {name:t.name,part,hash};
+      return {...metadata,part,summary:resourceFacts({...metadata,part})};
     });
     const existing=manifest.resources?.portable??[];
     const incoming=resources.filter(r=>!r.path&&!existing.some(t=>t.hash===r.hash));

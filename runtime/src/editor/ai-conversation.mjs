@@ -64,7 +64,7 @@ function response(t){
   if(!t.status&&t.action==='generate'&&t.settings){
     const {width,height,seconds,fps}=t.settings;
     const spec=width+' × '+height+' · '+seconds+' s · '+fps+' fps';
-    answer=(t.answer||ui('已生成视频预览。','Video preview ready.'))+'\n\n'+spec+'\n'+ui('可对比修改前后的画面，确认后再应用到工程。','Compare the preview with the original before applying it.');
+    answer=(t.answer||ui('已生成视频预览。','Video preview ready.'))+'\n\n'+spec+'\n'+ui('可对比修改前后的画面，原稿保持不变。','Compare the preview with the original. Your draft is unchanged.');
   }else if(!t.status&&t.action==='consult')answer=result;
   else if(!t.status&&t.action==='plan')answer=ui('已生成分镜方案。','Storyboard ready.')+'\n'+result;
   content.append(el('div',t.status==='failed'?'failed':'aiAnswer',answer));

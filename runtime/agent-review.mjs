@@ -1,3 +1,4 @@
+import {verifyEvents,verifyCategories} from './creation-verification.mjs';
 import {creationIssue} from './creation-context.mjs';
 import {reviewChoices} from './creation-intent.mjs';
 import {readDrawings,attachDrawings} from './generated-art.mjs';
@@ -8,30 +9,44 @@ import {PNG} from 'pngjs';
 import {checkPositionProject} from '../src/position-check.mjs';
 import {withPage} from '../scripts/render/browser.mjs';
 import {seekAndCapture} from '../scripts/render/surface.mjs';
+import {replaceScene} from './src/story.mjs';
 import {mergeTracks} from './src/linked-tracks.mjs';
 import {prepare} from './host.mjs';
 import {inCopy,readLocal} from './trial.mjs';
 import {compileScene} from './agent-scene.mjs';
 import {verifySubjects,checkDrawingBindings,mediaAudit,traceDrawingMedia} from './agent-bindings.mjs';
 
-function samples(scene){
+function samples(scene,focus){
   const last=scene.timing.duration-1;
-  const frames=new Set([0,.2,.5,.8,1].map(t=>Math.round(last*t)));
+  const around=f=>[f-1,f,f+1].filter(n=>n>=0&&n<=last);
+  if(Number.isSafeInteger(focus))return around(Math.max(0,Math.min(last,focus)));
+  const frames=new Set([0,last]);
+  // Reserve whole triplets, including the final event even in long scenes.
+  const cues=[...new Set(scene.timing.events.map(e=>e.base))].sort((a,b)=>a-b);
+  for(let i=0;i<Math.min(6,cues.length);i++){
+    const at=cues.length<=6?i:Math.round(i*(cues.length-1)/5);
+    for(const f of around(cues[at]))frames.add(f);
+  }
+  for(const t of [.2,.5,.8])frames.add(Math.round(last*t));
   const moving=scene.objects.find(o=>o.keys?.length>1||o.effects?.length||o.animation);
-  if(moving){
-    const {from,to,keys}=moving;
-    frames.add(keys?.[0].f??from);
-    frames.add(keys?.[Math.floor(keys.length/2)].f??Math.min(to-1,from+5));
-    frames.add(keys?.at(-1).f??to-1);
-  }
-  for(const event of scene.timing.events){
-    const key=event.base;
-    for(const f of [key,key-1,key+1])if(f>=0&&f<=last&&frames.size<12)frames.add(f);
-  }
+  if(moving)frames.add(moving.keys?.[Math.floor(moving.keys.length/2)].f??Math.min(moving.to-1,moving.from+5));
   return [...frames].sort((a,b)=>a-b);
 }
-async function inspect(snapshot,scene,signal,custom){
-  const frames=samples(scene),{width,height}=scene;
+function visualEvidence(validation,scene,frames,flat,differences){
+  const events=scene.timing.events.filter(e=>e.sources&&e.result);
+  const observations=events.map(({id,base})=>{
+    const index=frames.indexOf(base);
+    const complete=frames[index-1]===base-1&&frames[index+1]===base+1;
+    const changed=complete&&differences[index]+differences[index+1]>0;
+    return {id,frame:base,readability:!complete?'unverified':changed?'review':'indistinct'};
+  });
+  validation.samples=observations;
+  if(flat.length)validation.warnings.push('第 '+flat.join('、')+' 帧对比度低，请检查主体大小与遮挡');
+  for(const row of observations.filter(r=>r.readability!=='review').slice(0,8))
+    validation.warnings.push(row.id+' 第 '+row.frame+' 帧'+(row.readability==='indistinct'?'操作前后无明显变化，请加强交接反馈':'缺少完整前后帧，操作可读性未验证'));
+}
+async function inspect(snapshot,scene,signal,custom,focus){
+  const frames=samples(scene,focus),{width,height}=scene;
   const audit=custom.length?mediaAudit(scene,custom,snapshot.job.manifest.components):null;
   // Also inspect short-lived objects between the normal contact sheet frames.
   const extra=new Set();
@@ -43,7 +58,8 @@ async function inspect(snapshot,scene,signal,custom){
   const w=Math.max(1,Math.floor(width*scale)),h=Math.max(1,Math.floor(height*scale));
   const columns=Math.min(frames.length,4);
   const sheet=new PNG({width:w*columns,height:h*Math.ceil(frames.length/columns)});
-  let varied=false,changed=false;
+  const flat=[],differences=[];
+  let changed=false;
   await withPage(snapshot,async({page})=>{
     if(audit)await page.evaluate(traceDrawingMedia);
     for(const [i,f] of frames.entries()){
@@ -52,16 +68,22 @@ async function inspect(snapshot,scene,signal,custom){
       await audit?.inspect(page,f);
       const png=PNG.sync.read(await page.screenshot({type:'png',optimizeForSpeed:true}));
       if(png.width!==width||png.height!==height)throw Error('实际渲染尺寸偏离目标规格');
+      let varied=false;
+      differences[i]=0;
       for(let y=0;y<h;y++)for(let x=0;x<w;x++){
         const src=4*(Math.floor(y/scale)*width+Math.floor(x/scale));
         const dest=4*((Math.floor(i/columns)*h+y)*sheet.width+i%columns*w+x);
         for(let c=0;c<3;c++){
           const v=sheet.data[dest+c]=png.data[src+c];
           if(Math.abs(v-png.data[c])>8)varied=true;
-          if(i&&Math.abs(sheet.data[4*(y*sheet.width+x)+c]-v)>4)changed=true;
+          if(i){
+            const previous=4*((Math.floor((i-1)/columns)*h+y)*sheet.width+(i-1)%columns*w+x);
+            if(Math.abs(sheet.data[previous+c]-v)>4){changed=true;differences[i]++;}
+          }
         }
         sheet.data[dest+3]=255;
       }
+      if(!varied)flat.push(f);
     }
     for(const f of extra){
       signal?.throwIfAborted();
@@ -70,22 +92,60 @@ async function inspect(snapshot,scene,signal,custom){
     }
   });
   const drawingDetails=audit?.finish();
-  if(!varied)throw Error('抽检画面均为纯色，请检查主体的大小、时间和遮挡');
-  return {frames,changed,drawingDetails,image:PNG.sync.write(sheet).toString('base64')};
+  const image=PNG.sync.write(sheet).toString('base64');
+  if(focus==null&&flat.length===frames.length)
+    throw Object.assign(Error('抽检画面均为纯色，请检查主体的大小、时间和遮挡'),{site:{frames,image}});
+  return {frames,changed,drawingDetails,image,flat,differences};
 }
 
 // The Pi extension and the host run the same checks. Always verify the final bytes again.
-export async function review(folder,config,program,signal){
+export async function review(folder,config,program,signal,host){
   const doc={manifest:readLocal(path.join(folder,'vidbricks-project.json')),values:readLocal(path.join(folder,'vidbricks-refine.json'))};
   const {scene,subjects,needsMotion,animated,assets}=compileScene(program,config,doc.manifest.resources?.portable);
-  if(config.intent)reviewChoices(program,scene,config.intent,{portable:[],explicit:new Set()},assets);
+  if(config.intent)reviewChoices(program,scene,config.intent,{portable:doc.manifest.resources?.portable??[],explicit:new Set()},assets);
   // The restricted agent can overwrite files, but cannot delete a previous
   // attempt's drawing tree. An explicit empty declaration retires that tree.
   const files=Array.isArray(program.components)&&!program.components.length?{}:readDrawings(folder);
-  const {next,sources}=attachDrawings(folder,mergeTracks(doc,config.id,scene),program,files,config.id);
+  let impact;
+  if(host&&!host.drawing&&(Object.keys(files).length||program.components?.length))
+    throw Error('局部修改不能重写共享绘制源码，请保留组件并只提交目标属性或事件');
+  const base=host?.doc.manifest.compositions.find(s=>s.id===config.id);
+  // An omitted sibling in a one-ID patch is not a requested deletion.
+  let candidate=scene;
+  if(host?.delta){
+    const target=scene.objects.find(o=>o.id===host.delta);
+    if(!target)throw Error('未找到目标实例 '+host.delta);
+    const objects=base.objects.map(n=>n.id===host.delta?target:n);
+    if(!objects.includes(target))objects.push(target);
+    candidate={...base,objects};
+  }
+  let next,sources,conflict;
+  if(host?.drawing){
+    ({next,sources}=attachDrawings(host.directory,host.doc,program,files,config.id));
+    if(next.manifest.art===host.doc.manifest.art)throw Error('绘制颜色未变化，请仅修改目标组件');
+    impact={scope:host.scope,shared:[],entries:[{kind:'direct',id:host.scope.target,path:['drawing'],from:0,to:base.timing.duration,
+      before:host.doc.manifest.art,value:next.manifest.art}]};
+  }else if(host){
+    try{next=mergeTracks(host.doc,config.id,candidate,host.request,r=>{impact=r;});}
+    catch(error){
+      if(!error.scopeConflict||/锁定|受保护/.test(error.message))throw error;
+      // Keep a renderable proposal separate from the protected document.
+      // It must pass the same compilation and sampling steps before display.
+      next=replaceScene(host.doc,config.id,candidate);
+      const event=base.timing?.events?.find(e=>e.id===host.scope.event);
+      const id=event?.id??host.scope.target??host.scope.ids?.join('、');
+      const retry=event?'保留 '+event.id+' 第 '+event.base+' 帧的原结果、声音与效果，仅重排本次来源并让剩余对象留场':
+        '保留原对象身份、结构与其他手调，只重做 '+id+' 指定的修改';
+      conflict={reason:error.message,options:[
+        {label:event?'保留原结局，重做这次操作':'保留原稿，局部重做',prompt:host.request.prompt+'。'+retry},
+        {label:event?'保留操作，另试新结局':'另做独立方案',prompt:'另做一条，'+host.request.prompt+'。'+(event?'沿用本次操作，允许结局随之变化':'独立试做，不覆盖原稿')}
+      ]};
+    }
+  }else ({next,sources}=attachDrawings(folder,mergeTracks(doc,config.id,scene),program,files,config.id));
   const preview=next.manifest.compositions.find(s=>s.id===config.id);
+
   const custom=checkDrawingBindings(preview,next.manifest.components??[],files,config.files);
-  return inCopy(folder,next,async root=>{
+  return inCopy(host?.directory??folder,next,async root=>{
     signal?.throwIfAborted();
     if(program.checks!=null){
       if(!Array.isArray(program.checks)||program.checks.length>100)throw Error('checks 最多 100 项');
@@ -95,10 +155,25 @@ export async function review(folder,config,program,signal){
     const {simulated,verified,warnings}=checkPositionProject(root,{requireLayers:true,edits:true});
     if(sources)await checkDrawings(root);
     const snapshot=await prepare({directory:root,id:config.id});
-    const {frames,changed,drawingDetails,image}=await inspect(snapshot,preview,signal,custom);
-    if(needsMotion&&!changed)throw Error('抽检帧没有画面变化，请检查运动曲线与图层遮挡');
-    if(subjects.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,preview,subjects,signal));
-    return {scene,image,files,report:{subjects:subjects.length,sources:Object.keys(files),layers:scene.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
+    let validation;
+    try{
+      validation=verifyEvents(preview,next.values,config.assertions);
+      validation.categories=verifyCategories(preview,next.values,config.assertions,program.editableSets);
+    }catch(error){
+      if(Number.isSafeInteger(error.issue?.frame)){
+        try{
+          const {frames,image}=await inspect(snapshot,preview,signal,[],error.issue.frame);
+          error.site={frames,image};
+        }catch{signal?.throwIfAborted();} // Preserve the original violation if capture fails.
+      }
+      throw error;
+    }
+    const {frames,changed,drawingDetails,image,flat,differences}=await inspect(snapshot,preview,signal,custom);
+    visualEvidence(validation,preview,frames,flat,differences);
+    if(needsMotion&&!changed)throw Object.assign(Error('抽检帧没有画面变化，请检查运动曲线与图层遮挡'),{site:{frames,image}});
+    const verifiedIds=[...new Set([...(host?preview.trackIds??[]:subjects),...validation.categories.flatMap(c=>c.ids)])];
+    if(verifiedIds.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,preview,verifiedIds,signal));
+    return {scene,image,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
   },[],sources);
 }
 export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));
@@ -113,4 +188,20 @@ export async function checkWorkspace(folder,signal){
   });
   saveJson(path.join(folder,'.inspected.json'),reviewId(config,program,files));
   return {content:[{type:'text',text:JSON.stringify(report)},{type:'image',mimeType:'image/png',data:image}],details:report};
+}
+
+export async function reviewMerged(directory,doc,id,signal,assertions,sets){
+  return inCopy(directory,doc,async root=>{
+    signal.throwIfAborted();
+    checkPositionProject(root,{requireLayers:true,edits:true});
+    const snapshot=await prepare({directory:root,id});
+    const scene=doc.manifest.compositions.find(s=>s.id===id);
+    const validation=verifyEvents(scene,doc.values,assertions);
+    validation.categories=verifyCategories(scene,doc.values,assertions,sets);
+    const {frames,flat,differences}=await inspect(snapshot,scene,signal,[]);
+    visualEvidence(validation,scene,frames,flat,differences);
+    if(scene.trackIds?.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},
+      ({page})=>verifySubjects(page,scene,scene.trackIds,signal));
+    return validation;
+  });
 }

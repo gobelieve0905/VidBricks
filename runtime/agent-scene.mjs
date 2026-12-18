@@ -190,9 +190,16 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects},
     if(program[k]!=null&&program[k]!==v)throw Error('输出规格不符，'+k+' 必须为 '+v);
   const scene={id,layerVersion:1,animationVersion:1,layerEntry:'src/Stage.tsx',width,height,fps,
     timing:{duration,events:program.events??[]},objects:[],shots:[{name:program.name||id,from:0,to:duration}]};
-  if(program.effectDefinitions?.length)scene.effectDefinitions=program.effectDefinitions.map(t=>resources.get(t.id).effect);
   if(typeof scene.shots[0].name!=='string'||!Array.isArray(program.objects)||!program.objects.length)
     throw Error('请提交含 objects 的分层场景，不能只给广告分镜或文字说明');
+  if(program.shots!==undefined){
+    if(!Array.isArray(program.shots)||!program.shots.length||program.shots.length>48||
+      program.shots.some((s,i)=>typeof s?.name!=='string'||!s.name.trim()||s.from!==(i?program.shots[i-1].to:0)||
+      !Number.isSafeInteger(s.to)||s.from>=s.to)||program.shots.at(-1).to!==duration)
+      throw Error('shots 请按顺序提供连续覆盖全片的 name、from、to 帧区间');
+    scene.shots=program.shots.map(({name,from,to})=>({name,from,to}));
+  }
+  if(program.effectDefinitions?.length)scene.effectDefinitions=program.effectDefinitions.map(t=>resources.get(t.id).effect);
   if(program.references!=null&&(!Array.isArray(program.references)||program.references.length>12||
     program.references.some(r=>!r||typeof r.path!=='string'||!files.some(f=>f.path===r.path&&f.reference))))
     throw Error('references 应列出实际引用的素材路径');
@@ -235,6 +242,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects},
       if(row.resourceId){
         const item=resources.get(row.resourceId);
         if(!item?.part||item.part.drawing||row.part)throw Error('请选择已导入的独立数据组件');
+        layer.resourceId=item.hash;
         const deps=item.part.assets.map(k=>assets.get(k));
         if(deps.some(t=>!t))throw Error('请同时选择组件依赖的工程素材');
         let sequence=0;
@@ -260,7 +268,11 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects},
     if(n>1&&(row.part?program.parts[row.part].some(c=>c.kind!=='audio'&&!c.audio):row.kind!=='audio'&&row.kind!=='group'&&!row.audio))
       repeated.push({name:row.part,count:n,ids});
   }
-  if(tracked)scene.trackIds=program.trackIds;
+  if(tracked){
+    scene.trackIds=program.trackIds;
+    for(const item of program.simulation.objects)if(item.team!==undefined)
+      rows.get(item.id).logic={team:item.team.trim()};
+  }
   const {paths,subjects}=checkInstances(scene,program.editableSets??[],repeated,expectedSubjects);
   const visuals=scene.objects.filter(l=>!l.audio&&!l.group);
   if(!visuals.length)throw Error('没有可编辑画面');

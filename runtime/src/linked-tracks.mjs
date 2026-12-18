@@ -1,3 +1,5 @@
+import {editStructure} from './creation-structure.mjs';
+import {requestScope,creationImpact,applyImpact} from './creation-impact.mjs';
 import {layerGraph,layerData,editLayers} from '../../src/layers.mjs';
 import {validateTiming} from '../../src/timing.mjs';
 import {shotAt} from './insert.mjs';
@@ -64,8 +66,63 @@ function updatedValues(scene,next,values,state){
   return Object.keys(changes).length?editLayers(next,values,changes):values;
 }
 
-export function mergeTracks(doc,id,proposal){
+export function mergeTracks(doc,id,proposal,request,onImpact){
   const scene=selectScene(doc.manifest,id);
+  const scope=request&&requestScope(scene,request,doc.values);
+  if(scope?.kind==='new')return replaceScene(doc,id,proposal);
+  if(scope?.kind==='rule')throw Error('当前只有轨迹，不能推断永久规则。请指定这次要调整的事件');
+  if(['structure','visual','operation','feedback'].includes(scope?.kind)){
+    const state=stateOf(scene);
+    if(['layerVersion','animationVersion','width','height','fps'].some(k=>scene[k]!==proposal[k])||
+      (scene.duration??scene.timing.duration)!==(proposal.duration??proposal.timing.duration))conflict([id+' 合成规格或版本变化']);
+    if(scope.kind==='feedback'){
+      const targets=new Set(scene.timing?.events?.flatMap(e=>[...e.targets??[],e.result].filter(Boolean))??[]);
+      const report={scope,entries:[],shared:[]};
+      let next=doc;
+      for(const n of scene.objects){
+        if(n.audio||n.group||targets.size&&!targets.has(n.id))continue;
+        const row=proposal.objects.find(r=>r.id===n.id);
+        if(!row||(!row.effects?.length||same(row.effects,n.effects))&&(!row.animation||same(row.animation,n.animation)))continue;
+        if(row.name!==n.name||row.component!==n.component||row.role!==n.role)continue;
+        const item={...n,...(row.effects?.length?{effects:row.effects}:{}),...(row.animation?{animation:row.animation}:{})};
+        const live=selectScene(next.manifest,id);
+        const candidate={...live,objects:live.objects.map(o=>o.id===n.id?item:o)};
+        const impact=creationImpact(next,id,candidate,{prompt:n.id+' 效果 入场动画'});
+        next=applyImpact(next,id,candidate,impact);
+        report.entries.push(...impact.entries);
+      }
+      if(!report.entries.length)throw Object.assign(Error('没有可分离的反馈增强，请仅为原有结果或反馈图层增加效果，保留胜负'),{scopeConflict:true});
+      onImpact?.(report);
+      return next;
+    }
+    if(scope.kind==='structure'){
+      const {next,impact}=editStructure(doc,id,proposal,scope);
+      stateOf(selectScene(next.manifest,id));
+      onImpact?.(impact);
+      return next;
+    }
+    const reset=scope.kind==='operation'&&state.speed!==1;
+    const original=reset?draft(doc,retime(scene,1,state.detached),doc.values):doc;
+    const impact=creationImpact(original,id,proposal,request);
+    let result=applyImpact(original,id,proposal,impact);
+    let merged=selectScene(result.manifest,id);
+    if(scope.kind==='operation'&&state.origin){
+      const {origin,speed,...rest}=merged.trackState;
+      merged=retime({...merged,trackState:rest},state.speed,state.detached);
+      result=draft(result,merged,result.values);
+    }
+    if(reset)for(const e of impact.entries){
+      if(e.kind==='outside')continue;
+      const n=merged.objects.find(n=>n.id===e.id);
+      const at=merged.timing.events.find(t=>t.id===scope.event).base;
+      e.from=e.event?at:n?.from??e.from;
+      e.to=e.event?at+1:n?.to??e.to;
+      if(!e.event&&n){e.before=scene.objects.find(r=>r.id===n.id)?.[e.path[0]];e.value=n[e.path[0]];}
+    }
+    stateOf(merged);
+    onImpact?.(impact);
+    return result;
+  }
   if(!preflight(doc,id))return replaceScene(doc,id,proposal);
   const state=stateOf(scene),detached=new Set(state.detached),issues=[];
   if(proposal.id!==id||!proposal.trackIds?.length||['layerVersion','animationVersion','fps','width','height'].some(k=>proposal[k]!==scene[k])||
@@ -76,7 +133,7 @@ export function mergeTracks(doc,id,proposal){
   for(const n of scene.objects){
     const row=incoming.get(n.id);
     if(!row){issues.push(n.id+' 对象将被删除');continue;}
-    if(['component','parentId','anchor','link','family','audio','group'].some(k=>row[k]!==n[k])||
+    if(['component','parentId','anchor','link','family','audio','group','name','role'].some(k=>row[k]!==n[k])||
       scene.trackIds.includes(n.id)!==ids.has(n.id))issues.push(n.id+' 图层依赖变化');
     if(detached.has(n.id)&&(row.from!==n.from||row.to!==n.to)&&scene.timing.events.some(e=>e.sources&&participants(e).includes(n.id)))
       issues.push(n.id+' 已解除关联，事件范围变化');

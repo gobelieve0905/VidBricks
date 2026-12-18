@@ -3,7 +3,7 @@ import {generated} from './src/generated.mjs';
 import {rememberArt,approvedRegistry,stagedArt,persistArt,retainArt} from './generated-art.mjs';
 import {recentResources,resourceStore} from './resource-store.mjs';
 import fs from 'node:fs';
-import {readLocal,localFolder} from './trial.mjs';
+import {creationFile,readLocal,localFolder} from './trial.mjs';
 import {saveJson,hash} from '../src/files.mjs';
 import http from 'node:http';
 import path from 'node:path';
@@ -294,8 +294,14 @@ export async function startEditor({directory=root,port=0,executable,language,end
         return json({ok:true});
       }
       const state=await refresh();
-      if (state.version!==version || state.job.revision!==revision)
-        return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
+      const stale=state.version!==version||state.job.revision!==revision;
+      const recheck=req.url==='/ai'&&body.action==='verifyCreation'&&body.allowRebase===true&&!body.live;
+      const preview=stale&&req.url==='/ai'&&body.action==='createShot'&&body.direct===true&&body.live===true&&body.detached===true&&
+        readLocal(creationFile(directory,id,body.session))?.impact;
+      if(stale&&recheck&&body.dirty===false){
+        body.doc={manifest:state.job.manifest,values:state.job.values};
+        body.version=state.version;body.revision=state.job.revision;
+      }else if(stale&&!preview)return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
       if(req.url==='/drawing'){
         approvedRegistry(directory,state,manifest);
         if(!generated(manifest)&&!body.resourcePreview)throw Error('无效的绘制入口');
@@ -315,7 +321,8 @@ export async function startEditor({directory=root,port=0,executable,language,end
             const finish=chats.track(body);
             try{
               const result=await assistant({directory,executable,state,signal,report},body);
-              if((await refresh()).version!==version)throw Error('工程已变化，请重新预览');
+              if((await refresh()).version!==version&&!(result.progress?.scoped&&['plan','createShot'].includes(body.action)))
+                throw Error('工程已变化，请重新预览');
               return result;
             }finally{finish();}
           }));
@@ -328,8 +335,12 @@ export async function startEditor({directory=root,port=0,executable,language,end
         };
         const finish=chats.track(body);
         try {
-          const result=await assistant({directory,executable,state,signal:controller.signal,report},body);
-          if((await refresh()).version!==version)throw Error('工程已变化，请重新预览');
+          const assertCurrent=async()=>{
+            if((await refresh()).version!==body.version)throw Error('工程已变化，请重新预览');
+          };
+          const result=await assistant({directory,executable,state,signal:controller.signal,report,assertCurrent},body);
+          await assertCurrent();
+          if(stale&&recheck&&result.refreshed)result.savedBase={doc:body.doc,version:body.version,revision:body.revision,manual:manualEdits(state.job)};
           if(!stream)return json(result);
           report({result});
         } catch(error) {

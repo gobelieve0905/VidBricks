@@ -1,0 +1,88 @@
+// Only user messages enter this ledger. Old rows remain available for
+// attribution. Range resolution always takes the newest matching row.
+export const cleanBrief=text=>text.replace(/@【[^】]*】|“[^”]*”|「[^」]*」|"[^"]*"|‘[^’]*’|`[^`]*`/g,' ').trim();
+export const hypothetical=text=>/(?:假如|假设|试想|会怎样|会怎么样|只预览|what if|suppose|preview only|(?:如果|要是).{0,60}(?:改|换|呢|[?？]))/i.test(cleanBrief(text));
+const num=s=>/^\d+$/.test(s)?Number(s):'零一二三四五六七八九十'.indexOf(s==='两'?'二':s);
+const terms=/^(?:但(?:是)?|不过|然后|而且|请|就|还是|but\b|then\b)\s*/i;
+const negative=/^(?:别再|别|不要再?|不用|禁止|不得|不许|不能有|不允许|去掉|去除|取消|无(?!需)|no\b|without\b|exclude\b|remove\b|(?:don't|do not|never)\s+(?:use|show|include|add))\s*(?:出现|使用|添加|放入|放|再用|the\s+|any\s+)?\s*(.*)/i;
+const positive=/^(改为允许|允许|恢复|保留|留下|沿用|allow\b|keep\b|restore\b)\s*(?:the\s+)?(.*)/i;
+export function requirements(body,revisions){
+  const scene=body.doc?.manifest.compositions.find(c=>c.id===body.id);
+  const records=[],shots=scene?.shots??[],duration=scene?.timing?.duration??scene?.duration;
+  const messages=[body.prompt,...revisions];
+  if(messages.length>128||messages.some(m=>typeof m!=='string'||m.length>8000))throw Error('创作要求过长，请精简后重试');
+  let previousTerm,previousCount;
+  messages.forEach((message,turn)=>{
+    let shot,afterShot,window;
+    const clauses=cleanBrief(message).replace(/(?=第\s*[一二三四五六七八九十\d]+\s*个?镜|\bshot\s*#?\d+)/gi,'，').split(/[，,。；;！!\n]|\.(?=\s|$)/);
+    for(const raw of clauses){
+      let text=raw.trim().replace(terms,'');
+      if(!text||/^(?:参考|例如|比如|示例|example|reference)/i.test(text))continue;
+      const which=text.match(/^(?:第\s*([一二三四五六七八九十]|\d+)\s*个?镜头?|首镜|开场|shot\s*#?(\d+)|first shot)\s*/i);
+      if(which){
+        shot=num(which[1]??which[2]??'1');afterShot=window=undefined;
+        if(!Number.isInteger(shot)||shot<1||shot>2000)throw Error('镜头编号超出范围');
+        text=text.slice(which[0].length);
+      }
+      const later=text.match(/^(后面|之后|后续|接下来|later|afterwards|subsequent shots)\s*/i);
+      if(later){afterShot=shot??1;shot=window=undefined;text=text.slice(later[0].length);}
+      const span=text.match(/(?:第|frames?\s*)?\s*(\d+)\s*帧?\s*(?:到|至|[-–~]|to)\s*第?\s*(\d+)\s*帧?/i);
+      if(span){
+        window={from:Number(span[1]),to:Number(span[2])+1};
+        if(!Number.isSafeInteger(window.to)||window.from>=window.to)throw Error('帧区间无效，请核对起止帧');
+        text=text.replace(span[0],'').trim();
+      }
+      if(!text)continue;
+      const last=/最后一次|最后一回|last (?:time|event|merge)/i.test(text);
+      const range=window??(shot&&shots[shot-1]?{from:shots[shot-1].from,to:shots[shot-1].to}:
+        afterShot&&shots[afterShot-1]&&shots.length>afterShot?{from:shots[afterShot-1].to,to:duration}:undefined);
+      const words=new Set(text.match(/[a-zA-Z][\w:-]*/g));
+      const target=scene?.objects?.find(n=>words.has(n.id))?.id??(body.selection?.length===1?body.selection[0]:undefined);
+      function add(field,value,object=target){
+        if(records.length>=512)throw Error('要求超过 512 项，请分段调整');
+        const replaces=records.filter(r=>field!=='brief'&&r.field===field&&r.object===object&&(!shot||!r.shot||r.shot===shot)&&
+          (!range||!r.range||r.range.to>range.from&&range.to>r.range.from)).map(r=>r.id);
+        records.push({id:records.length,source:'user',turn,raw:raw.trim(),shot,afterShot,range,object,field,value,last,replaces});
+      }
+      const ban=text.match(negative),allow=text.match(positive);
+      if(ban||allow){
+        const subject=ban?.[1]??allow[2];
+        for(const term of (subject||previousTerm||'').split(/、|以及|和|\s+and\s+/i)){
+          const key=term.replace(/(?:再)?出现$| anymore$| again$/i,'').trim()||previousTerm;
+          if(!key)continue;
+          add('presence',ban?'exclude':/^允许|改为允许|allow/i.test(allow[1])?'allow':'keep',key);
+          previousTerm=key;
+        }
+        continue;
+      }
+      const count=[...text.matchAll(/(\d+|[一二两三四五六七八九十])\s*(?:个|颗)?\s*(?:同色)?(?:球|balls?)|(?:让|只用|改成|改为)\s*(\d+|[一二两三四五六七八九十])个(?:飞|进|参与)/gi)].at(-1);
+      const amount=count?num(count[1]??count[2]):undefined;
+      if(count&&/融合|合并|飞进|参与|改|还是|merge|combine|例外/i.test(raw)){
+        add('sources',amount);
+        previousCount=amount;
+      }else if(last&&/例外|except/i.test(text)){
+        const earlier=records.findLast(r=>r.field==='sources'&&r.value!==previousCount);
+        add('sources',earlier?.value??null);
+      }
+      if(/只吸同色|同色.*(?:融合|合并)|same[- ](?:colour|color|team)/i.test(text))add('sameTeam',true);
+      const property=[[/放大|缩小|大小|尺寸|size|larger|smaller/i,'size'],[/颜色|变色|color/i,'color'],
+        [/位置|移动|position/i,'pivot'],[/特效|效果|更爽|feedback|effects?/i,'effects'],[/关键帧|运动|轨迹|motion/i,'keys']];
+      const fields=property.filter(([re])=>re.test(text));
+      for(const [,field] of fields)add(field,text);
+      if(!fields.length&&!count&&!last)add('brief',text);
+    }
+  });
+  return records;
+}
+
+export function applies(record,{frame,shot,last}={}){
+  if(record.last&&!last)return false;
+  if(record.range&&frame!=null&&(frame<record.range.from||frame>=record.range.to))return false;
+  if(record.range&&frame!=null&&shot==null)return true;
+  if(record.shot)return record.shot===shot;
+  if(record.afterShot)return shot>record.afterShot;
+  return !record.range||frame!=null;
+}
+export function requirementAt(rows,field,where={},object){
+  return rows.findLast(r=>r.field===field&&(!r.object||r.object===object)&&applies(r,where));
+}

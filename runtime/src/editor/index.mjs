@@ -356,7 +356,16 @@ layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
   }
 }});
 const context={upload,get,read,scene,studio,commit,change,choose,occupied,pause,updateLibrary,registry,select};
-refreshAssistant=mountAssistant({...context,reserveAssistant,collisions,previewProposal,undo,canUndo:()=>past.length>0,
+function syncSavedBase(base){
+  if(dirty||conflict||occupied()||!isMaster(choice))throw Error('草稿已变化，保留本地修改，请重新载入');
+  validateProject(catalogFor(base.doc.manifest),base.doc.manifest,base.doc.values);
+  ownership.set(base.doc,base.manual);
+  saved=base.doc;version=base.version;revision=base.revision;
+  past=[];future=[];
+  setDocument(saved,false);
+  layers.refresh(true);
+}
+refreshAssistant=mountAssistant({...context,syncSavedBase,reserveAssistant,collisions,previewProposal,undo,canUndo:()=>past.length>0,
   captureFrame:()=>proposalView?{at:proposalView.frame,doc:{manifest:proposalView.manifest,values:proposalView.values}}:{at:frame,doc:current}});
 mountProduction(context);
 mountCommands(get,()=>[

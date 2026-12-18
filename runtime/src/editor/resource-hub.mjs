@@ -111,8 +111,9 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     const {current}=read();
     let doc=current;
     const items=entries.map(t=>{
-      if(t.effect)return {name:t.name,effect:independentEffect(t.effect)};
-      if(t.part)return {name:t.name,part:t.part};
+      const meta={name:t.name,category:t.category,dependencies:t.dependencies};
+      if(t.effect)return {...meta,effect:independentEffect(t.effect)};
+      if(t.part)return {...meta,part:t.part};
       if(t.path)return {name:t.name,path:t.path};
       const row=t.rows.find(n=>catalog.selection.includes(n.id))??t.rows[0];
       if(custom(row)&&!t.selection)return {name:t.name,instance:row.id};

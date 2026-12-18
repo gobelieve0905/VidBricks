@@ -141,3 +141,27 @@ test('共享参数跨效果联动，锁定时整体拒绝，批量替换保留�
   assert.throws(()=>batchEffects(start,scene.id,refs,{mode:'link',key:'strength',value:Infinity}),/强度/);
   assert.throws(()=>batchEffects(start,scene.id,refs,{mode:'link',key:'count',value:2}),/不支持/);
 });
+test('P2-B 未分类组件结构检查、代码隔离、资源描述及跨工程保留',async t=>{
+  const {creationIntent,resourceScope}=await import('../creation-intent.mjs');
+  const {searchResources}=await import('../../src/resources.mjs');
+  const group=createPart(scene,values,['scene:title'],'标题');
+  const part=capturePart(scene,{manifest,values:group.values},group.id);
+  const row={name:'普通标题',hash:'title',part};
+  const portable=[row,{...row,hash:'code',part:{...part,drawing:{source:'throw Error()'}}},
+    {...row,hash:'broken',part:{...part,root:'absent'}}];
+  const scope=resourceScope({manifest:{...manifest,resources:{version:1,portable}}},creationIntent({prompt:'标题外观'}),[]);
+  assert.deepEqual(scope.portable.map(t=>t.hash),['title']);
+  assert(scope.catalog[1].requiresReview&&!scope.catalog[1].usable);
+  const [found]=searchResources(scope.workspace.manifest).items;
+  assert.equal(found.category,'component');
+  assert.equal(found.createsEvents,false);
+  assert(found.slots.some(s=>s.endsWith('.text')));
+  assert.equal(found.objects.length,2);
+  const output=exportBundle(project(t),manifest,[{...row,category:'generic',dependencies:['ref']}]);
+  const data=unpack(fs.readFileSync(output.location));
+  data.items[0].summary={createsEvents:true};
+  const [copy]=(await installBundle(project(t),manifest,data)).items;
+  assert.equal(copy.category,'generic');
+  assert.deepEqual(copy.summary.dependencies.resources,['ref']);
+  assert.equal(copy.summary.createsEvents,false);
+});

@@ -43,7 +43,7 @@ test('四种策略、未知分类、隐含依赖和查询范围',()=>{
 });
 test('验收回查实际选择及冲突对象',()=>{
   const intent=creationIntent({prompt}),allowed=scope('smart',prompt);
-  const review=name=>reviewChoices({objects:[{effects:[{id:'bounce'}]}]},{objects:[{id:'mag',name}]},intent,allowed,[]);
+  const review=name=>reviewChoices({objects:[{effects:[{id:'bounce'}]}]},{objects:[{id:'mag',name,effects:[templates[0]]}]},intent,allowed,[]);
   assert.equal(review('磁铁')[0].reason,'用户点名复用');
   assert.throws(()=>review('发射器'),/mag.*禁止发射器/);
 });
@@ -80,4 +80,171 @@ test('中途修改使旧副本失效，后续检索和重试均无法越过复�
   assert.equal(result.intent.strategy,'free');
   assert.equal(result.choices[0].id,'bounce');
   assert.equal(round,3);
+});
+
+import {requirementAt} from '../src/creation-requirements.mjs';
+test('P2-B 按镜头、对象、字段和时间覆盖，保留原话、历史和未冲突要求',()=>{
+  const body={id:'A',prompt:'第一镜放大 gel-23 第二镜缩小 gel-23，修改 gel-23 颜色',
+    doc:{manifest:{compositions:[{id:'A',objects:[{id:'gel-23'}],shots:[{from:0,to:30},{from:30,to:90}]}]}}};
+  const intent=creationIntent(body,['第 35 到 40 帧放大 gel-23']);
+  const rows=intent.user.records;
+  const at=(f,field='size')=>requirementAt(rows,field,{frame:f},'gel-23');
+  assert.equal(at(12).shot,1);
+  assert.equal(at(34).shot,2);
+  assert.equal(at(36).raw,'第 35 到 40 帧放大 gel-23');
+  assert.equal(at(40).turn,1);
+  assert.deepEqual(at(40).replaces,[at(41).id]);
+  assert.equal(at(36,'color').turn,0);
+  assert(rows.every(r=>r.source==='user'));
+  assert.equal(intent.user.original,body.prompt);
+});
+import {requestScope} from '../src/creation-impact.mjs';
+import {intent as route} from '../src/editor/intent.mjs';
+import {compileScene} from '../agent-scene.mjs';
+import {replaceScene} from '../src/story.mjs';
+import {revisionCase} from './creation-case.mjs';
+test('P2-B 否定、引语、示例与例外的作用范围',()=>{
+  for(const prompt of ['别再出现发射器','但不要发射器','请去掉发射器'])assert.deepEqual(creationIntent({prompt}).user.prohibited,['发射器']);
+  assert.deepEqual(creationIntent({prompt:"Don't use the launcher, keep the magnet"}).user.prohibited,['launcher']);
+  assert.deepEqual(creationIntent({prompt:'参考“不要棋盘”，例如禁止射击，@【素材 · 不要发射器】'}).user.prohibited,[]);
+  const text='这次改四球\n还是五球，最后一次例外';
+  const intent=creationIntent({prompt:'这次改四球'},['还是五球，最后一次例外']);
+  assert.equal(requirementAt(intent.user.records,'sources',{last:false}).value,5);
+  assert.equal(requirementAt(intent.user.records,'sources',{last:true}).value,4);
+  const scene={objects:[],timing:{events:[{base:50,id:'b',sources:[],result:'y'},{base:10,id:'a',sources:[],result:'x'}]}};
+  assert.deepEqual(requestScope(scene,{prompt:text}),{kind:'operation',event:'b',count:4});
+});
+test('P2-B 试想四球只产生独立预览，单对象 delta 不加请求',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-intent-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const body=fixture(directory,false),base=compileScene(revisionCase(),{...body,brief:'',files:body.media}).scene;
+  body.doc=replaceScene(body.doc,body.id,base);
+  let calls=0;
+  const run=(prompt,proposal,previous)=>studioAgent({directory,state:{registry:new Map()},signal:AbortSignal.timeout(20000),
+    invoke:async()=>{calls++;return JSON.stringify(proposal);}}, {...body,prompt},body.media,{},previous);
+  for(const prompt of ['如果改四球会怎样？','What if we used four balls?']){
+    assert.equal(route(prompt),'generate');
+    assert(creationIntent({prompt}).user.previewOnly);
+  }
+  const trial=await run('如果改四球会怎样？',revisionCase('four'));
+  assert(trial.previewOnly);
+  assert.equal(trial.scene.timing.events[0].sources.length,4);
+  assert.equal(base.timing.events[0].sources.length,5);
+  const normal=await run('只放大 gel-23',{delta:{id:'gel-23',changes:{size:[50,50]}}},trial);
+  assert(!normal.previewOnly);
+  assert.equal(normal.scene.timing.events[0].sources.length,5);
+  assert(!normal.intent.user.records.some(r=>r.field==='sources'));
+  assert.equal(calls,2);
+});
+test('P2-B 从历史中仅取所点名的曲线、动作或外观，不能拆开时说明缺口',()=>{
+  const old={scene:{width:640,height:360,fps:30,objects:[{id:'pawn',name:'棋子',component:'Shape',props:{tint:'#112233'},pivot:[50,40],
+    keys:[0,10].map(f=>({f,x:f,y:0,scale:100,opacity:100,ease:'linear'})),effects:[templates[0]],eventId:'win'},
+    {id:'launch',name:'发射器'}]}};
+  const get=(prompt,previous)=>resourceScope({manifest:{compositions:[]}},creationIntent({prompt}),[],[],previous);
+  for(const [text,field] of [['只取 Q 弹','effect'],['只复用 pawn 的动作','effect'],['仅提取 pawn 的外观','part']]){
+    const limited=get(text,old);
+    assert.equal(limited.portable.length,1);
+    assert(limited.portable[0][field]);
+    assert(!/发射器|win|棋子|launch/.test(JSON.stringify(limited.workspace)));
+    assert(limited.extraction.exact);
+  }
+  assert.match(get('只复用 Q 弹').extraction.note,/近似/);
+  assert.throws(()=>get('只复用 Q 弹，完全一致'),/原件/);
+});
+
+test('P2-B 按分镜检查直接与父组引用，禁用依赖不能通过项目模式或新声明绕过',()=>{
+  const intent=creationIntent({prompt:'第一镜保留发射器，后面别再出现'});
+  assert.equal(route(intent.user.original),'generate');
+  assert.equal(route('沿用旧玩法，但不要发射器'),'generate');
+  const shots=[{name:'开场',from:0,to:30},{name:'后续',from:30,to:90}];
+  const rows=[{id:'base',name:'发射器',from:0,to:30},{id:'body',name:'外壳',from:0,to:30,parentId:'base'}];
+  const events=[];
+  const check=()=>reviewChoices({objects:rows},{shots,objects:rows,timing:{duration:90,events}},intent,{portable:[]},[]);
+  check();
+  rows[1].to=60;assert.throws(check,/body.*30.*禁止发射器/);
+  rows[1].to=30;rows[0].to=60;assert.throws(check,/base.*30.*禁止发射器/);
+  rows[0].to=30;
+  events.push({id:'hiddenEvent',sources:['body'],base:30});
+  assert.throws(check,/hiddenEvent.*30.*禁止发射器/);
+  events.pop();
+  rows[1].dependencies=['hidden'];assert.throws(check,/未授权/);
+  const filtered=scope('project','沿用旧玩法，但不要发射器');
+  assert.deepEqual(filtered.portable.map(t=>t.hash),['fx','bounce']);
+  assert(!JSON.stringify(filtered.workspace).includes('发射器'));
+});
+test('P2-B 更爽一点只合入反馈，保留原事件、失败结局与无关手调',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-intent-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const body=fixture(directory,true);
+  const input=revisionCase();
+  input.objects.push({id:'ending',kind:'text',text:'失败',from:65});
+  const base=compileScene(input,{...body,brief:'',files:body.media}).scene;
+  body.doc=replaceScene(body.doc,body.id,base);
+  body.doc.values.content={'gel-23':{asset:'gel-2.svg'}};
+  const proposal=revisionCase('four');
+  proposal.objects.push({id:'ending',kind:'text',text:'胜利',from:65});
+  proposal.objects.find(n=>n.id==='spark').effects=[{id:'bounce'}];
+  const result=await studioAgent({directory,state:{registry:new Map()},signal:AbortSignal.timeout(18000),
+    invoke:async()=>JSON.stringify(proposal)}, {...body,prompt:'更爽一点'},body.media,{});
+  assert.equal(result.scene.objects.find(n=>n.id==='ending').content.text,'失败');
+  assert.equal(result.scene.objects.find(n=>n.id==='spark').effects[0].id,'vb-bounce');
+  assert.deepEqual(result.scene.timing,base.timing);
+  assert.deepEqual(result.final.values,body.doc.values);
+});
+
+test('P2-B 中途改口后重新定位最后一次融合，首个五球事件保留',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-intent-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const body=fixture(directory,true),program=revisionCase();
+  program.objects.push({id:'early',kind:'ellipse',pivot:[80,300],size:[34,34],from:25,props:{tint:'#24cdc3'}});
+  program.simulation.objects.push({id:'early',states:[{f:25,position:[80,300]}]});
+  program.simulation.events.unshift({id:'first',f:25,sources:[2,5,8,11,14].map(k=>'gel-'+k),result:'early'});
+  const base=compileScene(program,{...body,brief:'',files:body.media}).scene;
+  body.doc=replaceScene(body.doc,body.id,base);
+  let send,round=0,redirects=0;
+  const result=await studioAgent({directory,state:{registry:new Map()},signal:AbortSignal.timeout(20000),
+    onSteer:fn=>send=fn,report:e=>{if(e.phase==='redirected')redirects++;},
+    invoke:async({onSteer,prompt,signal})=>{
+      const {operation}=JSON.parse(prompt.split('\n').at(-1));
+      if(!round++){
+        assert.equal(operation.event.id,'first');
+        onSteer(()=>{});send('还是五球，最后一次例外');
+        assert(signal.aborted);
+        return JSON.stringify(program);
+      }
+      assert.equal(operation.event.id,'fusion');
+      assert.equal(operation.count,4);
+      return JSON.stringify(revisionCase('four'));
+    }},{...body,prompt:'这次让四个飞进去',frame:25},body.media,{});
+  assert.equal(round,2);assert.equal(redirects,1);
+  assert.deepEqual(result.scene.timing.events[0],base.timing.events[0]);
+  assert.equal(result.scene.timing.events[1].sources.length,4);
+  assert.equal(base.timing.events[1].sources.length,5);
+  assert.equal(result.report.validation.gameplay,'passed');
+  assert.equal(result.report.validation.evidence.at(-1).assertions[0].turn,1);
+});
+
+for(const old of [false,true])test('P2-B 跨镜头保留、禁止与资源过滤 · '+(old?'旧玩法':'空库'),async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-intent-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const body=fixture(directory,old);
+  const plan={name:'转场',shots:[{name:'开场',from:0,to:30},{name:'后续',from:30,to:90}],objects:[
+    {id:'launch',name:'发射器',kind:'rectangle',size:[25,90],to:30,props:{tint:'#ffaa44'}},
+    {id:'orb',name:'气球',kind:'ellipse',size:[28,28],from:30,motion:{x:'-80+160*t'},props:{tint:'#0099ff'}}
+  ]};
+  let calls=0;
+  const ctx={directory,state:{registry:new Map()},signal:AbortSignal.timeout(25000),invoke:async({cwd,prompt})=>{
+    calls++;
+    if(calls===1)return JSON.stringify(plan);
+    assert.doesNotMatch(prompt,/旧泡泡射击|launch/);
+    const manifest=JSON.parse(fs.readFileSync(path.join(cwd,'vidbricks-project.json')));
+    assert.deepEqual(searchResources(manifest).items.map(t=>t.id),old?['bounce']:[]);
+    return JSON.stringify({...plan,objects:plan.objects.slice(1)});
+  }};
+  const result=await studioAgent(ctx,{...body,prompt:'第一镜保留发射器，后面别再出现'},body.media,{});
+  assert.equal(result.scene.objects[0].to,30);
+  assert.equal(result.scene.shots.length,2);
+  const clean=await studioAgent(ctx,{...body,prompt:'沿用旧玩法，但不要发射器'},body.media,{linked:{objects:['发射器','launch']}},result);
+  assert.equal(calls,2);
+  assert.deepEqual(clean.scene.objects.map(n=>n.id),['orb']);
 });

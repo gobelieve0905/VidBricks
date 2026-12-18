@@ -63,3 +63,22 @@ export function example(old,count=40,hit=60){
   return {name:'磁力融合',objects,editableSets:[{name:'果冻球',count,ids}],
     simulation:{unit:'frame',objects:tracks,events:[{id:'fusion',f:hit,sources,result:'merged',targets:['spark','sound']}]}};
 }
+
+// Each variant is a complete, compilable scene. The host never gets a list
+// of authorized fields or a rationale from this simulated author.
+export function revisionCase(variant='base'){
+  const p=example(false);
+  if(variant!=='mixed')p.objects.push({id:'bgm',kind:'audio',path:'hit.wav',from:0,to:90});
+  if(['size','mixed'].includes(variant))p.objects.find(n=>n.id==='gel-23').size=[52,52];
+  if(variant==='mixed'){
+    p.objects.find(n=>n.id==='sky').props.tint='#ff0000';
+    p.objects.find(n=>n.id==='gel-23').pivot=[100,100];
+  }
+  if(variant==='four'){
+    const id=p.simulation.events[0].sources.pop();
+    const n=p.objects.find(n=>n.id===id);
+    n.to=90;
+    p.simulation.objects.find(n=>n.id===id).states=[{f:0,position:n.pivot},{f:89,position:[n.pivot[0]+8,n.pivot[1]+15]}];
+  }
+  return p;
+}

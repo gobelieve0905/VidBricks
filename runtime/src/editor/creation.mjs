@@ -1,3 +1,4 @@
+import {requestScope} from '../creation-impact.mjs';
 import {videoQuestion} from './video-question.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,dropdown,el,field,input} from './forms.mjs';
@@ -29,7 +30,7 @@ function stagePreview(viewport){
     viewport.append(layer);
   }
   function show(src,frames,label){
-    if(!Array.isArray(frames)||!frames.length||frames.length>12||!frames.every(Number.isFinite))return;
+    if(!Array.isArray(frames)||!frames.length||frames.length>24||!frames.every(Number.isFinite))return;
     const id=++serial,image=new Image();
     image.onload=()=>{
       if(id!==serial)return;
@@ -60,7 +61,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
   const stage=stagePreview(ctx.get('viewport'));
   function report(event){
     if(event.phase==='stagePreview'){
-      if(controller&&!controller.signal.aborted)stage.show('data:image/png;base64,'+event.image,event.frames,ui('生成中 · 抽检画面','Generating · Sampled frames'));
+      if(controller&&!controller.signal.aborted)stage.show('data:image/png;base64,'+event.image,event.frames,event.problem?ui('验收问题 · ','Check failed · ')+(event.problem.object??event.problem.code):ui('生成中 · 抽检画面','Generating · Sampled frames'));
       return;
     }
     chat.report(event);
@@ -242,7 +243,9 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
       !confirm(ui('重新规划会替换未完成的生成记录，继续吗？','Replace the unfinished plan?')))return;
     const requested=resume?null:briefSettings(brief,configured,customCount);
     const newVideo=/(?:另做|新做|另起|再做|再生成|再制作|重新做)(?:一条|一个|一部)|(?:新|另一)(?:的)?(?:视频|短片|广告)|\b(?:new|another) (?:video|film|ad)\b/i.test(brief.replace(/@【[^】]*】/g,' '));
-    const missing=!resume&&(newVideo||!sourceRun()&&!chat.hasVideo())?missingVideoSpecs(brief):{};
+    const local=!resume&&!newVideo&&(['operation','visual','structure','feedback'].includes(requestScope(scene,{prompt:brief,newVideo,frame:entry.frame,selection:entry.scope?.ids},base.current.values).kind)||
+      scene.objects?.length&&/(?:第一镜|首镜).*(?:后面|之后|后续|第二镜)|沿用旧玩法/.test(brief));
+    const missing=!local&&!resume&&(newVideo||!sourceRun()&&!chat.hasVideo())?missingVideoSpecs(brief):{};
     const settings=resume?null:await question.ask(requested,configured,missing,brief,customCount);
     if(lifetime.aborted||controller||(!resume&&!settings))return;
     const keepSettings=!resume&&requested!==settings;
@@ -250,7 +253,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
       applySettings(settings);
       reviewPlan=/先看分镜|先出分镜|先做分镜|仅生成分镜|只做分镜|storyboard first|review plan/i.test(brief);
     }
-    return execute({entry,base,body:{...body,newVideo},resume,settings,keepSettings});
+    return execute({entry,base,body:{...body,newVideo,selection:entry.scope?.kind==='selection'?entry.scope.ids:[]},resume,settings,keepSettings});
   }
   function reconnect(entry,ticket){
     const resume=ticket.action==='createShot';

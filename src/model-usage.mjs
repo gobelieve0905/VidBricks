@@ -6,7 +6,7 @@ export function modelUsage(clock=()=>performance.now()){
   const sums={input:0,output:0,cacheRead:0,cacheWrite:0,costUSD:0};
   function observe(event){
     if(event.phase==='retry')retries++;
-    if(event.phase==='stagePreview')previewMs??=elapsed();
+    if(event.phase==='stagePreview'&&!event.problem)previewMs??=elapsed();
   }
   function wrap(invoke){
     return async args=>{

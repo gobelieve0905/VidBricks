@@ -16,6 +16,7 @@ const frame = n => Number.isSafeInteger(n) && Math.abs(n)<1e8;
 const text = v => typeof v==='string' && v.length<=500;
 const fields = {
   source:validId,parentId:v=>v===null||validId(v),family:validId,name:v=>text(v)&&v.trim(),
+  size:v=>Array.isArray(v)&&v.length===2&&v.every(x=>Number.isFinite(x)&&x>0),
   group:v=>v===true,pivot:p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite),
   order:Number.isFinite,shift:frame,in:frame,out:frame,opacity:n=>number(n,0,100),
   hidden:v=>typeof v==='boolean',locked:v=>typeof v==='boolean',deleted:v=>v===true,

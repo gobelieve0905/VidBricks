@@ -56,9 +56,59 @@ export function searchResources(manifest,{query='',kind,offset=0,limit=20}={}){
     return (!kind||type===kind)&&[t.hash,t.name,t.effect?.name,t.effect?.type].some(v=>v?.toLowerCase().includes(needle));
   });
   return {total:matches.length,items:matches.slice(offset,offset+Math.min(80,limit)).map(t=>{
-    const {name,hash:id}=t;
-    if(t.part)return {id,name,kind:'component',requiresReview:!!t.part.drawing,assets:t.part.assets.length,version:t.part.version??'1.0.0'};
+    const {name,hash:id}=t,facts=resourceFacts(t);
+    if(t.part)return {id,name,kind:'component',...facts,assets:t.part.assets.length,version:t.part.version??'1.0.0'};
     const {type,version,duration,strength,loop}=t.effect;
-    return {id,name,kind:'effect',type,version,duration,strength,loop};
+    return {id,name,kind:'effect',...facts,type,version,duration,strength,loop};
   })};
+}
+
+// Derive the summary from executable data every time. Imported summaries and
+// editor labels are never evidence of isolation or of a missing dependency.
+export function resourceFacts(item){
+  const {part,effect}=item;
+  let createsEvents=false,invalid=false,code=false;
+  function list(items){
+    if(items===undefined)return [];
+    if(Array.isArray(items))return items;
+    invalid=true;
+    return [];
+  }
+  const refs=new Set(),media=new Set(list(part?.assets)),effects=new Set(),fields=new Set(),slots=new Set(),objects=[];
+  function inspect(row){
+    if(!row)return;
+    if(row.events?.length||row.eventId||row.simulation||row.rules||row.createsEvents)createsEvents=true;
+    if(row.drawing||row.script||row.code||row.sourceCode)code=true;
+    if(row.dependencies!==undefined&&!Array.isArray(row.dependencies))invalid=true;
+    for(const ref of [...Array.isArray(row.dependencies)?row.dependencies:[],...row.resourceId?[row.resourceId]:[]]){
+      if(!title(ref))invalid=true;else refs.add(ref);
+    }
+  }
+  function inspectEffect(fx){
+    inspect(fx);
+    if(fx?.id)effects.add(fx.id);
+    fields.add('effects');
+    for(const key of Object.keys(fx?.program??{}))fields.add(key);
+  }
+  inspect(item);inspect(part);
+  if(effect)inspectEffect(effect);
+  for(const entry of list(part?.layers)){
+    const row=entry?.layer;
+    if(!row){invalid=true;continue;}
+    inspect(entry);inspect(row);
+    objects.push(row.id);
+    if(row.font)media.add(row.font);
+    if(row.content?.asset){
+      media.add(row.content.asset.default);
+      for(const option of list(row.content.asset.options))media.add(option?.path);
+    }
+    for(const k of Object.keys(row.content??{}))slots.add(row.id+'.'+k);
+    for(const k of Object.keys(row.props??{}))slots.add(row.id+'.props.'+k);
+    for(const k of ['keys','props','content','animation','size','pivot','audio'])if(row[k]!=null)fields.add(k);
+    for(const fx of [...list(entry.effects),...list(row.effects)])inspectEffect(fx);
+  }
+  const category=item.category??part?.category??effect?.category??(effect?'effect':createsEvents?'gameplay':'component');
+  return {category,preview:part?{width:part.width,height:part.height,root:part.root,asset:[...media][0]}:
+    {type:effect?.type,duration:effect?.duration},slots:[...slots],objects,fields:[...fields],createsEvents,
+    dependencies:{resources:[...refs],media:[...media],effects:[...effects]},requiresReview:code,invalid};
 }

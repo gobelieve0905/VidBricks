@@ -1,3 +1,4 @@
+import {requestScope} from '../creation-impact.mjs';
 import {lengthOf} from '../insert.mjs';
 import {icon,decorate} from './icons.mjs';
 import {intent,shotScope,chatTitle} from './intent.mjs';
@@ -320,11 +321,31 @@ export function mountAssistant(ctx) {
       controller?.abort();compareBar.remove();refresh=undefined;
       if(page.isConnected){previewProposal(null);pages.clear();}
     });
-    const accept=button(ui('应用到草稿','Apply to draft'),safe(()=>{
+    const accept=button(ui('应用到草稿','Apply to draft'),safe(async()=>{
       if(occupied()||controller||creation.busy())return;
       const current=latest();
-      assertFresh(current,read());
-      if(!current.result.next)return;
+      if(!current?.result.next||current.result.previewOnly)return;
+      const prior=read();
+      if(!current.result.candidate)assertFresh(current,prior);
+      if(current.result.candidate){
+        const {next,candidate,progress}=current.result;
+        const bytes=new TextEncoder().encode(JSON.stringify(next));
+        const resultDigest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(b=>b.toString(16).padStart(2,'0')).join('');
+        const checked=await api({action:'verifyCreation',allowRebase:true,dirty:prior.dirty,id:scene.id,session:chat.session(),doc:prior.current,
+          run:progress.run,candidate,resultDigest,intentRevision:progress.intent.revision},lifetime);
+        if(!visible()||current!==latest()||occupied()||controller||creation.busy())return;
+        assertFresh(prior,read());
+        if(checked.refreshed){
+          togglePreview(false);
+          if(checked.savedBase)ctx.syncSavedBase(checked.savedBase);
+          const {generation,version,revision,choice}=read();
+          Object.assign(current,{result:checked,generation,version,revision,choice});
+          render();
+          warn(ui('已合并最新草稿并刷新预览，请核对后再次应用。','Preview refreshed with current edits. Review and apply again.'));
+          return;
+        }
+        if(!checked.verified||read().conflict)throw Error(ui('草稿已变化，请重新预览','Draft changed. Refresh preview.'));
+      }
       const hits=collisions(current.result.next);
       if(hits.length&&!confirm(ui('确认覆盖以下手调内容？','Overwrite these manual edits?')+'\n\n'+hits.map(conflictText).join('\n\n')))return;
       const history=conversation();
@@ -414,8 +435,12 @@ export function mountAssistant(ctx) {
       }
       if(!text.trim()&&mode.value!=='restore')throw Error(ui('请填写创作要求','Enter a brief first'));
       if(automaticMode&&mode.value!=='restore'){
-        const action=intent(text,{master:!Object.keys(read().choice).length,selected:entry.scope.kind==='selection'&&!!entry.scope.ids.length,
+        let action=intent(text,{master:!Object.keys(read().choice).length,selected:entry.scope.kind==='selection'&&!!entry.scope.ids.length,
           video:latest()?.action==='generate'||!latest()&&chat.hasVideo(),preview:!!steps.length,empty:!scene.objects?.length});
+        if(!Object.keys(read().choice).length&&['refine','rebuild'].includes(action)&&scene.objects?.length){
+          const kind=requestScope(scene,{prompt:text,frame:entry.frame,selection:entry.scope.ids},read().current.values).kind;
+          if(['operation','new','rule','structure','feedback'].includes(kind)||kind==='visual'&&(/第\s*\d+|\d+\s*帧/.test(text)||scene.trackIds?.length))action='generate';
+        }
         if(action==='previous'||action==='undo'){
           entry.handled=true;
           if(steps.length>1&&action==='previous'){writePrompt('');return selectVersion(steps.slice(0,-1));}
@@ -437,7 +462,7 @@ export function mountAssistant(ctx) {
       const base=read(),restore=mode.value==='restore';
       if(restore&&!snapshots.value)throw Error(ui('请先选择快照','Select a snapshot'));
       const references=restore?[]:refs.valid(text);
-      const doc=latest()?.result.next??base.current;
+      const doc=latest()?.result.previewOnly?base.current:latest()?.result.next??base.current;
       const params={action:mode.value,prompt:text,model:model.value,preserve:true,snapshot:snapshots.value,
         id:scene.id,frame:entry.frame,doc,references,...chat.params(),attachment:entry.attachment,conversation:chat.context(conversation())};
       if(!restore){
@@ -531,7 +556,8 @@ export function mountAssistant(ctx) {
       const current=latest(),result=current?.result;
       const live=!!result?.next&&fresh();
       compareBar.hidden=!live;conflict.hidden=true;conflict.replaceChildren();
-      accept.hidden=!result?.next;accept.disabled=!live;discard.hidden=!result;
+      accept.hidden=!result?.next||!!result.previewOnly;accept.disabled=(!live&&!result?.progress?.scoped)||!!result?.previewOnly;
+      accept.textContent=!live&&result?.candidate?ui('重新核对预览','Refresh preview'):ui('应用到草稿','Apply to draft');discard.hidden=!result;
       if(!controller&&!creation.busy())sendLabel();
       right.replaceChildren();card.replaceChildren();card.hidden=!result?.next;
       drawChips();renderThread();
@@ -541,13 +567,13 @@ export function mountAssistant(ctx) {
       try{
         togglePreview(live);
         if(live){
-          const hits=collisions(result.next);
+          const hits=result.previewOnly?[]:collisions(result.next);
           if(hits.length){
             conflict.hidden=false;
             conflict.append(el('strong','',ui('将覆盖手调内容','Manual edits will change')+' · '+hits.length));
             for(const hit of hits)conflict.append(el('div','',conflictText(hit)));
           }
-        }else if(result?.next)warn(ui('草稿已变化，请重新生成提议','Draft changed. Preview again.'));
+        }else if(result?.next)warn(ui('草稿已变化，请重新核对预览','Draft changed. Preview again.'));
       }catch(error){accept.disabled=true;compareBar.hidden=true;warn(error);}
       if(!result) {
         if(mode.value==='restore') {
@@ -587,10 +613,30 @@ export function mountAssistant(ctx) {
         }
 
       }
+      if(result.previewOnly&&!result.conflict)right.append(el('p','',ui('独立方案，仅预览。原稿保持不变。','Independent preview. Your draft is unchanged.')));
+      if(result.conflict){
+        conflict.hidden=false;
+        conflict.append(el('p','',result.conflict.reason));
+        for(const option of result.conflict.options)conflict.append(button(option.label,()=>{
+          togglePreview(false);
+          writePrompt(option.prompt);
+          prompt.focus();
+        }));
+      }
+      if(result.progress?.report?.reuseNotice)right.append(el('p','warning',result.progress.report.reuseNotice));
+      if(result.summary)right.append(el('p','',result.summary));
+      if(result.visual&&!result.visual.changed)right.append(el('small','',ui('此抽检帧未见画面差异，请查看事件前后。','No difference at this frame. Check adjacent frames.')));
       const details=el('details','aiDiff');
       details.append(el('summary','',ui('查看修改','Changes')+' · '+changes.length));
-      if(changes.length)right.append(details);
-      if(compare)right.append(comparison(compare));
+      const validation=result.progress?.report?.validation;
+      if(validation){
+        const status=validation.gameplay==='passed'?ui('已发生事件通过','Observed events passed'):ui('玩法未验证','Gameplay unverified');
+        details.append(el('p','',ui('结构通过','Structure passed')+' · '+status+' · '+ui('视觉待审','Visual review needed')));
+        for(const note of [...validation.missing,...validation.warnings])details.append(el('p','warning',note));
+      }
+      if(changes.length||validation)right.append(details);
+      if(compare)(result.summary?details:right).append(comparison(compare));
+      for(const pair of result.adjacent??[])details.append(comparison(pair));
       if(result.snapshot)right.append(el('small','',ui('已留快照 · ','Snapshot kept · ')+new Date(result.snapshot.date).toLocaleString(document.documentElement.lang)));
 
       if(result.progress?.report?.sources?.length){
@@ -603,12 +649,18 @@ export function mountAssistant(ctx) {
         }
       }
       const summary=el('small','',ui('影响图层 ','Affected layers ')+affected.length+' · '+ui('范围外 ','Out of scope ')+outside.length+' · '+ui('冲突 ','Conflicts ')+conflicts.length);
-      summary.title=affected.join(' / ');right.append(summary);
+      summary.title=affected.join(' / ');(result.summary?details:right).append(summary);
       for(const text of [...conflicts,...outside.map(id=>ui('范围外 · ','Out of scope · ')+id)])
-        right.append(el('p','warning',text));
-      for(const {label,before,after} of changes) {
+        (result.summary?details:right).append(el('p','warning',text));
+      for(const {label,before,after,frame} of changes) {
         const item=el('article','difference');
         item.append(el('strong','',label),el('del','',stringify(before)),el('ins','',stringify(after)));
+        if(result.candidate&&Number.isInteger(frame)){
+          for(const f of [frame-1,frame,frame+1].filter(f=>f>=0&&f<lengthOf(scene)))
+            item.append(button(ui('第 ','Frame ')+f+ui(' 帧',''),safe(async()=>{
+              assertFresh(current,read());await studio.seek(f);
+            })));
+        }
         details.append(item);
       }
     }

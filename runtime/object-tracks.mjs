@@ -25,6 +25,9 @@ export function objectTracks(program,duration){
     if(!valid(id)||ids.has(id)||!row||row.repeat||row.keys||row.motion||row.kind==='audio')
       throw Error('模拟对象 '+id+' 需要唯一且独立的画面层，不可同时设置 repeat、keys 或 motion');
     ids.add(id);
+    if(item.team!==undefined){
+      if(typeof item.team!=='string'||!item.team.trim()||item.team.length>80)throw Error(id+' 逻辑阵营应为非空短文本');
+    }
     if(!Array.isArray(states)||!states.length||(count+=states.length)>40000)throw Error(id+' 状态为空或超出 40000 个采样点');
     row.keys=states.map((state,i)=>{
       const {f,position,offset=[0,0],scale=100,opacity=100,ease='linear'}=state??{};

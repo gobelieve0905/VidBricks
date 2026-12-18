@@ -15,6 +15,7 @@ function snapshot(scene,values,frame){
     if(n.removed)continue;
     const [x,y]=active.positions?.[n.id]??[0,0];
     const fields={x,y,scale:active.scales?.[n.id]??100,opacity:n.opacity??100,
+      size:n.size,pivot:n.pivot,effects:n.effects,role:n.role,family:n.family,
       shift:n.shift??0,in:n.in,out:n.out,from:n.from,to:n.to,order:n.order,parent:n.parentId,
       hidden:!!n.hidden,name:n.name,props:n.props,animation:n.animation,typography:n.typography,
       mode:n.timeMode,sync:n.sync,component:n.component,

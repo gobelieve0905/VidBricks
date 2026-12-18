@@ -4,7 +4,7 @@ import {videoGuide} from '../src/video-guide.mjs';
 import {hash,saveJson} from '../src/files.mjs';
 import {rate,wave} from '../scripts/render/pcm.mjs';
 import {listMedia,importMedia} from './media-library.mjs';
-import {protectEdits,preflight,mergeTracks,creationLocks as busy,creationFile,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
+import {protectEdits,preflight,mergeTracks,requestScope,changedLayers,captureBaseline,verifyBaseline,candidateDigest,rebaseCreation,creationLocks as busy,creationFile,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
 import {briefSettings} from './src/brief.mjs';
 import {storyboard,createDocument} from './src/story.mjs';
 
@@ -74,20 +74,20 @@ export async function creation(ctx,body) {
   const digest=hash(JSON.stringify(doc));
   const existing=readLocal(file);
   const describe=run=>({run:run.run,prompt:run.prompt,settings:run.settings,files:run.files,shots:run.shots,
-    agent:run.agent,intent:run.intent,choices:run.choices,report:run.report,autoMedia:!!run.autoMedia,effects:run.effects,done:run.parts.length,snapshot:run.snapshot,stale:run.digest!==digest});
+    scoped:!!run.proposal&&!!run.impact,agent:run.agent,intent:run.intent,choices:run.choices,report:run.report,autoMedia:!!run.autoMedia,effects:run.effects,done:run.parts.length,snapshot:run.snapshot,stale:run.digest!==digest});
   if(action==='resumeCreation')return {progress:existing&&describe(existing),busy:busy.has(file)};
   if(busy.has(file))throw Error('该合成正在生成，请稍后再试');
   busy.add(file);
   try {
     if(action==='plan') {
-      const linked=body.engine==='agent'&&preflight(doc,id);
-      if(!linked)protectEdits(doc,id);
+      if(body.engine!=='agent')protectEdits(doc,id);
       if(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000)throw Error('请填写要求，最多 8000 字');
       const settings=briefSettings(body.keepSettings?'':prompt,body.settings,body.manualCount);
       const media=listMedia(directory,doc.manifest).filter(f=>!doc.manifest.resources?.assets?.[f.path]?.removed);
-      const prior={};
-      if(linked){
-        const current=doc.manifest.compositions.find(c=>c.id===id);
+      const prior={},current=doc.manifest.compositions.find(c=>c.id===id);
+      const baseline=body.engine==='agent'?captureBaseline(directory,body,media):undefined;
+      const scope=baseline&&requestScope(current,body,doc.values);
+      if(scope?.kind==='legacy'&&current.trackIds?.length){
         prior.linked={objects:current.objects.map(n=>[n.id,n.component,n.parentId]),trackIds:current.trackIds,
           events:current.timing.events.filter(e=>e.sources),detached:current.trackState?.detached};
       }
@@ -118,44 +118,103 @@ export async function creation(ctx,body) {
         plan={files,shots};
       }
       signal.throwIfAborted();
-      if(linked)mergeTracks(doc,id,plan.scene);
+      if(baseline){
+        verifyBaseline(directory,baseline,body);
+        if(!plan.final&&!plan.previewOnly){
+          if(!current.trackIds?.length)protectEdits(doc,id);
+          mergeTracks(doc,id,plan.scene,plan.request);
+        }
+        plan.baseline=baseline;
+      }
       const run={run:randomUUID(),prefix:'ad-'+randomUUID().slice(0,8),digest,prompt:ctx.brief?.()??prompt,settings,...plan,parts:[],
         snapshot:backUp(directory,doc,'生成前 · '+id)};
       // Only the editor's recent preview branches can be resumed. Keep source
       // inside the same private checkpoint so deleting the chat removes it.
       if(existing?.digest===digest&&body.session&&run.agent){
         const {run:key,program,drawings,files,shots}=existing;
-        run.versions=[...(existing.versions??[]),{run:key,digest,program,drawings,files,shots,intent:existing.intent}].slice(-7);
+        run.versions=[...(existing.versions??[]),{run:key,digest,program,drawings,files,shots,intent:existing.intent,previewOnly:existing.previewOnly}].slice(-7);
         while(run.versions.length&&Buffer.byteLength(JSON.stringify(run.versions))>6_000_000)run.versions.shift();
+      }
+      if(baseline){
+        run.candidate=candidateDigest(run);
+        while(run.versions?.length&&Buffer.byteLength(JSON.stringify(run,null,2))>15_900_000)run.versions.shift();
+        if(Buffer.byteLength(JSON.stringify(run,null,2))>15_900_000)throw Error('候选和基线超出本地记录大小，请精简本次范围。原预览已保留');
       }
       saveJson(file,run);
       return {progress:describe(run)};
     }
-    if(action!=='createShot'||!existing||existing.run!==body.run||existing.digest!==digest)
+    const refresh=action==='verifyCreation'&&body.allowRebase===true&&existing?.impact&&existing.proposal&&(
+      existing.digest!==digest||existing.baseline?.version!==body.version||existing.baseline?.revision!==body.revision);
+    if(!['createShot','verifyCreation'].includes(action)||!existing||existing.run!==body.run||!refresh&&existing.digest!==digest)
       throw Error('草稿或生成任务已变化，请重新规划。已保留合成 '+id+' 的原结果 '+(existing?.scene?.objects?.map(n=>n.id).join('、')??''));
-    if(!existing.agent||!preflight(doc,id))protectEdits(doc,id);
-    const run=existing;
+    if(existing.baseline){
+      if(!refresh)verifyBaseline(directory,existing.baseline,body);
+      if(candidateDigest(existing)!==existing.candidate)throw Error('候选或需求修订已变化，请重新预览');
+    }else if(!existing.agent||!preflight(doc,id))protectEdits(doc,id);
+    let run=existing;
+    if(action==='verifyCreation'){
+      if(!run.previewDigest||run.previewOnly||!run.parts.length||run.candidate!==body.candidate||
+        run.intent?.revision!==body.intentRevision||run.previewDigest!==body.resultDigest)
+        throw Error('方案、需求或预览已变化，已保留草稿，请重新预览');
+      if(!refresh){
+        if(run.final)checkDocument(directory,state,run.final,id);
+        return {verified:true};
+      }
+      run=rebaseCreation(directory,run,body);
+      const {reviewMerged}=await import('./studio-agent.mjs');
+      run.report.validation=await reviewMerged(directory,run.final,id,signal,run.assertions,run.report.validation?.categories);
+    }
     const index=run.parts.length;
-    if(index!==body.done)throw Error('生成进度已变化，请重新打开任务');
+    if(!refresh&&index!==body.done)throw Error('生成进度已变化，请重新打开任务');
     if(run.agent){
       const {attachDrawings,rememberArt}=await import('./generated-art.mjs');
-      const {next,sources}=attachDrawings(directory,mergeTracks(doc,id,run.scene),run.program,run.drawings,id);
+      const {next,sources}=run.final&&run.program?attachDrawings(directory,doc,run.program,run.drawings,id):
+        run.final?{next:run.final}:attachDrawings(directory,mergeTracks(doc,id,run.scene,run.request),run.program,run.drawings,id);
+      if(run.final&&next.manifest.art!==run.final.manifest.art)throw Error('绘制版本已变化，请重新预览');
       if(sources)rememberArt(directory,next.manifest,sources);
       checkDocument(directory,state,next,id);
       const {frames,layers,animated,assets,simulated,verified}=run.report;
-      const at=frames[Math.floor(frames.length/2)];
+      const changes=run.impact?.entries.filter(e=>e.kind==='direct'||e.kind==='linked');
+      const event=changes?.find(e=>e.event);
+      const at=event?next.manifest.compositions.find(c=>c.id===id).timing.events.find(e=>e.id===event.id).base:
+        changes?Math.max(changes[0].from,Math.min(changes[0].to-1,run.request.frame??frames[Math.floor(frames.length/2)])):frames[Math.floor(frames.length/2)];
       ctx.report?.({phase:'render'});
-      const image=await sampleDocument(directory,next,id,at,signal);
-      const original=await sampleDocument(directory,doc,id,at,signal);
+      const moments=event?[at,...[at-1,at+1].filter(f=>f>=0&&f<run.scene.timing.duration)]:[at];
+      const [image,...after]=await sampleDocument(directory,next,id,moments,signal);
+      const [original,...before]=await sampleDocument(directory,doc,id,moments,signal);
       signal.throwIfAborted();
+      if(run.baseline)verifyBaseline(directory,run.baseline,body);
+      if(run.baseline){
+        run.previewDigest=hash(JSON.stringify(next));
+        run.candidate=candidateDigest(run);
+      }
+      if(refresh){
+        await ctx.assertCurrent?.();
+        saveJson(file,run);
+      }
       if(!index){
         run.parts=[{}];
         saveJson(file,run);
-        remember(directory,{action:'generate',answer:run.answer,run:run.run,prompt:run.prompt,composition:id,result:[run.scene.shots[0].name]});
+        remember(directory,{action:'generate',answer:run.answer,run:run.run,prompt:run.prompt,composition:id,result:[run.shots[0].name]});
       }
-      return {progress:describe(run),drawings:run.drawings,image,next,compare:[original,image],affected:run.scene.objects.map(o=>o.id),
+      const result={refreshed:!!refresh,candidate:run.previewOnly?undefined:run.candidate,progress:describe(run),drawings:run.drawings,image,next,compare:[original,image],adjacent:before.map((part,i)=>[part,after[i]]),conflict:run.conflict,previewOnly:run.previewOnly};
+      if(changes){
+        const affected=[...new Set(changes.map(e=>e.id))],outside=[...new Set(run.impact.entries.filter(e=>e.kind==='outside').map(e=>e.id))];
+        const direct=changes.filter(e=>e.kind==='direct');
+        const names={drawing:'绘制颜色',size:'尺寸',keys:'运动轨迹',pivot:'位置',effects:'效果',content:'内容',props:'样式',add:'新增',delete:'删除',parentId:'调整分组'};
+        const fields=[...new Set(direct.map(e=>names[e.path[0]]??e.path[0]))];
+        const summary=event?event.id+' 第 '+at+' 帧，参与对象从 '+event.before.length+' 个改为 '+event.value.length+' 个。':
+          run.impact.scope.kind==='structure'?direct.map(e=>names[e.path[0]]+' '+e.id).join('、')+'。':
+          direct[0].id+' 在第 '+direct[0].from+'–'+(direct[0].to-1)+' 帧修改了'+fields.join('、')+'。';
+        return {...result,affected,outside,summary,visual:{frame:at,changed:image.src!==original.src},
+          changes:changes.map(e=>({
+          label:(e.via??[e.id]).join(' → ')+' · '+(e.fields??e.path).join('.')+' · '+(e.event?at:e.from+'–'+(e.to-1)),
+          before:e.before,after:e.value,frame:e.event?at:e.from,id:e.id}))};
+      }
+      const affected=changedLayers(doc,next,id);
+      return {...result,affected,summary:run.previewOnly?'独立方案仅供预览，原稿保持不变。':'本次修改涉及 '+affected.length+' 个图层。',
         changes:[{label:run.shots[0].name,after:layers+' 层 · '+animated+' 个动画层 · '+assets.length+' 个素材 · 抽检 '+frames.length+' 帧 · 模拟编辑 '+simulated+' 次'+(verified?' · 专项验收 '+verified.length+' 项':'')},
-          ...(doc.manifest.compositions.find(c=>c.id===id)?.trackIds?.length?[{label:'按 ID 合并，保留手工覆盖与独立轨道',after:run.scene.objects.map(n=>n.id).join('、')}]:[]),
+          ...(run.previewOnly?[{label:'独立方案',after:'仅预览，原工程未修改'}]:[]),
           ...(sources?[{label:'TSX · '+next.manifest.art,after:Object.keys(run.drawings).join(' · ')}]:[]),
           ...(run.references??[]).map(r=>({label:r.path,after:[r.composition,r.motion,r.rhythm].join(' · ')}))]};
     }

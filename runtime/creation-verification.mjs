@@ -1,0 +1,139 @@
+import {requirementAt,cleanBrief} from './src/creation-requirements.mjs';
+import {layerGraph,layerFrame} from '../src/layers.mjs';
+import {contentValue} from '../src/content.mjs';
+import {rangeValues} from './src/guard.mjs';
+
+// Expectations are derived before invocation. Candidate checks can provide
+// additional observations, never replace these requirements.
+export function expectations(intent,scope){
+  const rules=intent.user.records.filter(r=>['sources','sameTeam'].includes(r.field)).map(r=>({...r}));
+  return {revision:intent.revision,rules,event:rules.some(r=>r.last)?undefined:scope?.event,categories:quantities(intent.user)};
+}
+
+function fail(object,frame,reason,fix,category='RULE'){
+  throw Object.assign(Error(object+' 第 '+frame+' 帧 '+reason+'，'+fix),{
+    issue:{code:category,object,frame,reason,fix,structure:category==='RULE'?'passed':'failed',gameplay:category==='RULE'?'failed':'unverified'}});
+}
+export function verifyEvents(scene,values,expected){
+  const events=(scene.timing?.events??[]).filter(e=>e.sources&&e.result).sort((a,b)=>a.base-b.base);
+  const evidence=[],missing=new Set(),visual=[];
+  const rules=expected?.rules??[];
+  const covered=new Set();
+  const rows=new Map(scene.objects.map(n=>[n.id,n]));
+  function readability(n,frame){
+    const [x,y]=n.tr.pivot;
+    const side=n.size?Math.min(...n.size)*n.tr.scale:Infinity;
+    if(n.alpha<.1||side<4||x<0||y<0||x>=scene.width||y>=scene.height)
+      visual.push(n.id+' 第 '+frame+' 帧主体过小、过淡或中心在画面外，请调整交接位置与可见性');
+  }
+  for(const e of events){
+    if(expected?.event&&e.id!==expected.event)continue;
+    const frame=e.base,prior=Math.max(0,frame-1);
+    const where={frame,last:e===events.at(-1),shot:1+(scene.shots?.findIndex(s=>frame>=s.from&&frame<s.to)??0)};
+    const participants=new Set([e.id,e.result,...e.sources]);
+    const applicable=rules.filter(r=>!r.object||participants.has(r.object)).map(r=>r.object?{...r,object:undefined}:r);
+    const amount=requirementAt(applicable,'sources',where),equal=requirementAt(applicable,'sameTeam',where);
+    if(!amount&&!equal)continue;
+    const actual=rangeValues(scene,values,prior);
+    const graph=layerGraph(scene,actual);
+    const before=layerFrame(graph,actual,prior).nodes;
+    const at=rangeValues(scene,values,frame),next=layerGraph(scene,at);
+    const result=layerFrame(next,at,frame).nodes.get(e.result);
+    if(!result?.visible||result.cutIn!==frame)fail(e.result,frame,'融合结果没有按时出现','在事件帧开始结果轨道');
+    readability(result,frame);
+    if(amount){
+      covered.add(amount.id);
+      if(!amount.value)missing.add('例外数量不明确');
+      else if(amount.value!==e.sources.length)fail(e.id,frame,'参与者应为 '+amount.value+' 个，实际 '+e.sources.length+' 个','只修正本次来源与剩余对象去向');
+    }
+    const teams=[],skins=[];
+    for(const id of e.sources){
+      const n=before.get(id);
+      if(!n?.visible||!rows.has(id))fail(id,prior,'事件来源不可见或缺失','保留独立来源直到交接帧');
+      readability(n,prior);
+      const team=rows.get(id).logic?.team;
+      if(team!=null)teams.push(team);
+      const skin=contentValue(actual,n,'asset')??contentValue(actual,n,'color')??n.props?.tint??n.props?.color;
+      if(skin)skins.push(skin);
+    }
+    if(equal){
+      covered.add(equal.id);
+      if(new Set(teams).size>1){
+        const counts=new Map();
+        for(const team of teams)counts.set(team,(counts.get(team)??0)+1);
+        const main=[...counts].sort((a,b)=>b[1]-a[1])[0][0];
+        const id=e.sources.find(id=>rows.get(id).logic?.team!=null&&rows.get(id).logic.team!==main);
+        fail(id,frame,e.id+' 含异色逻辑阵营，来源 '+e.sources.join('、'),'更换错误参与者，保留其原阵营');
+      }
+      if(teams.length!==e.sources.length)missing.add(e.id+' 缺少来源逻辑阵营，不能用皮肤推断');
+      if(new Set(skins).size>1)visual.push(e.id+' 第 '+prior+' 帧来源外观不同，请核对颜色表达');
+    }
+    evidence.push({event:e.id,frame,sources:e.sources,result:e.result,teams,skins,
+      assertions:[amount,equal].filter(Boolean).map(r=>({turn:r.turn,raw:r.raw,source:r.source}))});
+  }
+  if(rules.length&&!evidence.length)missing.add('没有满足范围的已发生融合事件');
+  for(const rule of rules)if((rule.last||rule.range||rule.shot||rule.afterShot)&&!covered.has(rule.id)&&
+    !rules.some(r=>covered.has(r.id)&&r.replaces?.includes(rule.id)))missing.add('缺少指定范围证据 · '+rule.raw);
+  return {structure:'passed',gameplay:missing.size||!evidence.length?'unverified':'passed',visual:'review',
+    evidence,missing:[...missing],warnings:visual};
+}
+
+// Derive nested counts from classifiers, independently of the author's
+// editableSets. A group and its children may be different categories.
+function quantities(user){
+  const categories=new Map();
+  for(const [turn,message] of [user.original,...user.revisions].entries()){
+    const text=cleanBrief(message);
+    const groups=new Map();
+    const pattern=/(?:每\s*([根条个只组串层排盒])(?:[\u4e00-\u9fff]{0,8})?\s*)?(?<!第)(\d+)\s*([根条个只颗枚件组串层排盒])\s*((?:(?!每)[\u4e00-\u9fff]){1,20})/gu;
+    for(const m of text.matchAll(pattern)){
+      const [,per,num,unit,words]=m;
+      const name=words.split(/以及|及|和|每|各|并|需要|必须|均可|都可|可独立|要能|分别|可以/)[0];
+      if(!name||/粒子|装饰|镜头|分镜|画面|主体|参与|飞进|融合/.test(name))continue;
+      const parent=per&&groups.get(per);
+      const count=Number(num)*(parent?.count??1);
+      if(!Number.isSafeInteger(count)||count<1||count>2000)throw Error(name+' 数量超出独立主体上限');
+      const item={name,count,source:'user',turn,raw:m[0],...(parent?{parent:parent.name,each:Number(num)}:{})};
+      categories.set(name,item);groups.set(unit,item);
+    }
+  }
+  // A single open-ended noun phrase still uses the existing independent
+  // subject check. Do not turn arbitrary prose into a category requirement.
+  return categories.size>=2?[...categories.values()]:[];
+}
+
+export function verifyCategories(scene,values,expected,sets=[]){
+  if(!expected?.categories?.length)return [];
+  const graph=layerGraph(scene,values),owned=new Set(),groups=new Map();
+  const results=new Set(scene.timing.events.filter(e=>e.sources).map(e=>e.result));
+  const reports=[];
+  for(const spec of expected.categories){
+    const named=sets.filter(s=>s.name===spec.name);
+    const declared=new Set(named.flatMap(s=>s.ids??graph.all.filter(n=>s.prefix&&n.id.startsWith(s.prefix)&&
+      !graph.ancestors(n).some(p=>p.id.startsWith(s.prefix))).map(n=>n.id)));
+    const actual=graph.all.filter(n=>(declared.has(n.id)||n.role===spec.name||n.name?.replace(/[-_#\s]*\d+$/,'')===spec.name)&&
+      !results.has(n.id));
+    const ids=new Set(actual.map(n=>n.id));
+    const repair='请用独立 ID 和同名 editableSets 分组，按实际层级绑定，勿重复计数';
+    if(actual.length!==spec.count)fail(spec.name,0,'需要 '+spec.count+' 个独立主体，实际 '+actual.length+' 个',repair,'CATEGORY');
+    const children=new Map();
+    for(const n of actual){
+      const ancestors=graph.ancestors(n);
+      if(owned.has(n.id)||ancestors.some(p=>ids.has(p.id))||n.audio||n.removed||n.disabled||n.invisible||
+        n.cutIn>=n.cutOut||n.role&&expected.categories.some(c=>c.name===n.role)&&n.role!==spec.name)
+        fail(n.id,n.cutIn,spec.name+' 的身份、生命周期或独立性无效',repair,'CATEGORY');
+      if(spec.parent){
+        const owner=ancestors.find(p=>groups.get(spec.parent)?.has(p.id));
+        if(!owner||owner.cutIn>=n.cutOut||owner.cutOut<=n.cutIn)
+          fail(n.id,n.cutIn,'缺少同时在场的父级 '+spec.parent,repair,'CATEGORY');
+        children.set(owner.id,(children.get(owner.id)??0)+1);
+      }
+      owned.add(n.id);
+    }
+    if(spec.parent)for(const key of groups.get(spec.parent))if(children.get(key)!==spec.each)
+      fail(key,graph.nodes.get(key).cutIn,'每个父级需要 '+spec.each+' 个'+spec.name,repair,'CATEGORY');
+    groups.set(spec.name,ids);
+    reports.push({...spec,ids:[...ids]});
+  }
+  return reports;
+}

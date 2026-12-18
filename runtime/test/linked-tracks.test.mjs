@@ -1,7 +1,9 @@
+import {rangeValues} from '../src/guard.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {compileScene} from '../agent-scene.mjs';
-import {example,settings,prompt} from './creation-case.mjs';
+import {creationImpact} from '../src/creation-impact.mjs';
+import {example,settings,prompt,revisionCase} from './creation-case.mjs';
 import {layerGraph,editLayers,layerFrame,sampleLayer,changePose} from '../../src/layers.mjs';
 import {planTracks,mergeTracks} from '../src/linked-tracks.mjs';
 import {retime,resolveEvents} from '../src/track-events.mjs';
@@ -166,4 +168,180 @@ test('调速不重写事件关系之外的手工关键帧',()=>{
   const {next,affected}=plan(doc,'speed',{speed:1.25});
   assert(!affected.includes('magnet'));
   assert.deepEqual(nodes(next).get('magnet').keys,keys);
+});
+
+for(const variant of ['size','mixed','four'])test('P2-A 保护机制 · '+variant,()=>{
+  const doc=document(compile(revisionCase()));
+  if(variant==='size')doc.values=editLayers(first(doc),{}, {sky:{locked:true}});
+  const copy=structuredClone(doc),candidate=compile(revisionCase(variant));
+  const prompt=variant==='four'?'这次让四个飞进去':'只放大第 23 个球';
+  const next=mergeTracks(doc,'A',candidate,{prompt});
+  assert.deepEqual(doc,copy);
+  const final=first(next);
+  assert.deepEqual(row(final,'sky'),row(first(doc),'sky'));
+  assert.deepEqual(row(final,'bgm'),row(first(doc),'bgm'));
+  if(variant==='four'){
+    assert.equal(final.timing.events[0].sources.length,4);
+    assert(layerFrame(layerGraph(final,next.values),next.values,61).nodes.get('gel-13').visible);
+    for(const id of ['spark','sound','merged'])assert.equal(row(final,id).from,60);
+  }else{
+    assert.deepEqual(row(final,'gel-23'),{...row(first(doc),'gel-23'),size:[52,52]});
+    assert.deepEqual(next.values,doc.values);
+  }
+});
+test('P2-A 只改尺寸不能夹带背景变色，即使依赖完全相同',()=>{
+  const doc=document(compile(revisionCase())),candidate=compile(revisionCase('size'));
+  row(candidate,'sky').props.tint='#ff0000';
+  const next=mergeTracks(doc,'A',candidate,{prompt:'放大第23个球'});
+  assert.equal(row(first(next),'sky').props.tint,'#162346');
+});
+test('P2-A 只读差异区分夹带、三方冲突和父组真实影响路径',()=>{
+  const doc=document(compile(revisionCase())),before=structuredClone(doc),p=compile(revisionCase('mixed'));
+  const ask={prompt:'放大第 23 个球'};
+  const report=creationImpact(doc,'A',p,ask);
+  assert.deepEqual(report.entries.filter(e=>e.kind==='direct').map(e=>e.path),[['size']]);
+  assert(report.entries.some(e=>e.id==='bgm'&&e.kind==='outside'&&e.path[0]==='delete'));
+  assert(report.entries.some(e=>e.id==='sky'&&e.kind==='outside'&&e.path.join('.')==='props.tint'));
+  const current=structuredClone(doc);row(first(current),'gel-23').size=[45,45];
+  assert(creationImpact(doc,'A',p,ask,current).entries.some(e=>e.kind==='conflict'));
+  assert.deepEqual(doc,before);
+  const group=compile(revisionCase());
+  row(group,'float').keys=[{f:0,x:30,y:0,scale:100,opacity:100,ease:'linear'}];
+  doc.values=editLayers(first(doc),{},{'gel-23':{locked:true}});
+  const indirect=creationImpact(doc,'A',group,{prompt:'调整 float 关键帧'}).entries;
+  const hit=indirect.find(e=>e.id==='gel-23');
+  assert.deepEqual(hit.via,['float','gel-23']);
+  assert.equal(hit.kind,'conflict');
+  assert.deepEqual([hit.from,hit.to],[0,90]);
+  assert(hit.fields.includes('tr'));
+});
+
+test('P2-A 非关联工程保留锁、同组手改与独立轨道，直接和间接冲突均拒绝',()=>{
+  const doc=document(compile(revisionCase())),candidate=compile(revisionCase('mixed'));
+  const request={prompt:'放大第 23 个球'};
+  doc.values=editLayers(first(doc),{content:{'gel-23':{asset:'gel-2.svg'}}},{sky:{locked:true},'gel-24':{effects:[{id:'shared'}]}});
+  const baked=plan(doc,'object',{ids:['gel-24']}).next;
+  const merged=mergeTracks(baked,'A',candidate,request);
+  assert.deepEqual(merged.values,baked.values);
+  assert.deepEqual(first(merged).trackState,first(baked).trackState);
+  delete first(doc).trackIds;delete candidate.trackIds;
+  const plain=mergeTracks(doc,'A',candidate,request);
+  assert.deepEqual(row(first(plain),'gel-23').size,[52,52]);
+  assert.deepEqual(plain.values,doc.values);
+  doc.values=editLayers(first(doc),doc.values,{'gel-23':{locked:true}});
+  assert.throws(()=>mergeTracks(doc,'A',candidate,request),/gel-23.*第 0 帧.*锁定/);
+  row(candidate,'float').keys=[{f:0,x:10,y:0,scale:100,opacity:100,ease:'linear'}];
+  assert.throws(()=>mergeTracks(doc,'A',candidate,{prompt:'移动 float 的关键帧'}),/float → gel-23.*第 0 帧.*锁定/);
+  row(candidate,'gel-23').component='Title';
+  assert.throws(()=>mergeTracks(doc,'A',candidate,request),/含义变化/);
+});
+test('P2-A 单次来源可增可减，调速后保留时钟，丢失第五个对象、错绑及永久改动不放行',()=>{
+  const base=document(compile(revisionCase())),candidate=compile(revisionCase('four'));
+  const speed=plan(base,'speed',{speed:1.25}).next;
+  const change={prompt:'这次让四个飞进去'};
+  const four=mergeTracks(speed,'A',candidate,change);
+  assert.equal(first(four).timing.events[0].base,48);
+  assert.equal(row(first(four),'sound').from,48);
+  assert.equal(row(first(four),'gel-13').to,90);
+  const five=mergeTracks(four,'A',compile(revisionCase()),{prompt:'这次让五个飞进去'});
+  assert.equal(first(five).timing.events[0].sources.length,5);
+  assert.equal(row(first(five),'gel-13').to,48);
+  assert.throws(()=>mergeTracks(base,'A',candidate,{prompt:'以后每次四个都融合'}),/永久规则/);
+  for(const bad of [
+    p=>row(p,'gel-13').to=60,p=>p.timing.events[0].targets=['sound'],p=>p.timing.events[0].sources.pop(),
+    p=>p.objects=p.objects.filter(n=>n.id!=='gel-13')
+  ]){
+    const copy=structuredClone(candidate);bad(copy);
+    assert.throws(()=>mergeTracks(base,'A',copy,change),/第 60 帧/);
+  }
+  base.values=editLayers(first(base),{}, {'gel-13':{locked:true}});
+  assert.throws(()=>mergeTracks(base,'A',candidate,change),/gel-13.*锁定/);
+});
+test('P2-A 共享定义、跨合成调用者、排序、改组和新增只报告，不传播修改',()=>{
+  const base=document(compile(revisionCase()));
+  const other={...first(base),id:'other',objects:[{...row(first(base),'sky'),id:'elsewhere',effects:[{id:'vb-shared'}]}],timing:{duration:90,events:[]}};
+  delete other.trackIds;
+  base.manifest.compositions.push(other);
+  const proposal=compile(revisionCase('size'));
+  proposal.effectDefinitions=[{id:'shared'}];
+  row(proposal,'gel-24').parentId=undefined;
+  proposal.objects.reverse();
+  proposal.objects.push({...row(proposal,'sky'),id:'extra'});
+  const request={prompt:'放大第 23 个球'};
+  const {entries,shared}=creationImpact(base,'A',proposal,request);
+  for(const key of ['parentId','order','add','effectDefinitions'])assert(entries.some(e=>e.path[0]===key&&e.kind==='outside'));
+  assert(shared.some(e=>e.id==='elsewhere'&&e.composition==='other'));
+  const result=mergeTracks(base,'A',proposal,request);
+  assert.deepEqual(result.manifest.compositions[1],other);
+  assert.equal(row(first(result),'gel-24').parentId,'float');
+  assert(!row(first(result),'extra'));
+});
+
+const local=(doc,prompt,change)=>{
+  const s=structuredClone(first(doc));
+  change(s);
+  return mergeTracks(doc,'A',s,{prompt});
+};
+const remove=(s,id)=>{s.objects=s.objects.filter(n=>n.id!==id);};
+test('P2-A 局部增删、重组按指定 ID，保护锁、引用和事件',()=>{
+  const doc=document();
+  doc.values=editLayers(first(doc),{}, {sky:{locked:true}});
+  const created=local(doc,'新增图层 badge',s=>s.objects.push({...row(s,'sky'),id:'badge'},{...row(s,'sky'),id:'extra'}));
+  assert(!row(first(created),'extra'));
+  const moved=local(created,'把 badge 移入 float 组',s=>row(s,'badge').parentId='float');
+  assert.equal(nodes(moved).get('badge').parentId,'float');
+  const deleted=local(moved,'删除对象 badge',s=>remove(s,'badge'));
+  assert.deepEqual(first(deleted).objects,first(doc).objects);
+  assert(!nodes(deleted).has('badge'));
+  for(const [id,reason] of [['sky',/锁定/],['sound',/fusion/],['float',/引用/],['gel-1',/fusion/]])
+    assert.throws(()=>local(doc,'删除 '+id,s=>remove(s,id)),reason);
+  assert(nodes(doc).get('sky').disabled);
+});
+test('P2-A 只覆盖指定帧和通道，烘焙、独立轨道及副本不受外溢影响',()=>{
+  const doc=document();
+  doc.values=editLayers(first(doc),{}, {copy23:{source:'gel-23'},'gel-23':{keys:row(first(doc),'gel-23').keys.map(k=>({...k,y:25}))}});
+  for(const action of ['object','property']){
+    const baked=plan(doc,action,{field:'x'}).next;
+    const next=local(baked,'第 10 到 19 帧改 gel-23 的 X轴关键帧',s=>row(s,'gel-23').keys.forEach(k=>{k.x=50;k.y=70;}));
+    assert.deepEqual(first(next).trackState,first(baked).trackState);
+    for(let f=0;f<90;f++){
+      const v=rangeValues(first(next),next.values,f),view={...next,values:v};
+      assert.equal(sample(view,f).x,f>=10&&f<20?50:sample(baked,f).x);
+      assert.equal(sample(view,f).y,25);
+      assert.deepEqual(sample(view,f,'copy23'),sample(baked,f,'copy23'));
+    }
+  }
+  const sized=local(doc,'放大 gel-23',s=>row(s,'gel-23').size=[60,60]);
+  assert.deepEqual(nodes(sized).get('gel-23').size,[60,60]);
+  assert.deepEqual(nodes(sized).get('copy23').size,[36,36]);
+  assert.throws(()=>local(sized,'放大 gel-23',s=>row(s,'gel-23').size=[50,50]),/尺寸与要求不符/);
+  const reset=local(sized,'缩小 gel-23',s=>row(s,'gel-23').size=[36,36]);
+  assert.deepEqual(nodes(reset).get('gel-23').size,[36,36]);
+  assert.throws(()=>local(doc,'第 99 帧放大 gel-23',()=>{}),/越界/);
+});
+test('P2-A 复制、拆分、合并记录来源并迁移同义精修，拒绝混合不同手调',()=>{
+  const doc=plan(document(),'property',{field:'x'}).next;
+  doc.values.content={'gel-23':{asset:'gel-2.svg'}};
+  const create=(s,id)=>s.objects.push({...row(s,'gel-23'),id});
+  const copy=local(doc,'复制 gel-23 为 twin',s=>create(s,'twin'));
+  assert.deepEqual(first(copy).lineage.twin.sources,['gel-23']);
+  assert.deepEqual(first(copy).trackState.masks.twin,first(doc).trackState.masks['gel-23']);
+  const split=local(doc,'拆分 gel-23 为 left、right',s=>{create(s,'left');create(s,'right');remove(s,'gel-23');});
+  assert.deepEqual(split.values.content.left,doc.values.content['gel-23']);
+  const join=()=>local(split,'合并 left、right 为 both',s=>{
+    s.objects.push({...row(s,'left'),id:'both'});remove(s,'left');remove(s,'right');
+  });
+  const joined=join();
+  assert.deepEqual(first(joined).lineage.both.sources,['left','right']);
+  assert.deepEqual(joined.values.content,{both:{asset:'gel-2.svg'}});
+  split.values.content.left.asset='gel-1.svg';
+  assert.throws(join,/精修/);
+});
+test('P2-A 直接点名手工副本时只覆盖实例',()=>{
+  const doc=document();
+  doc.values=editLayers(first(doc),{}, {twin:{source:'gel-23',name:'独立副本'},'gel-23':{locked:true}});
+  const next=local(doc,'放大 twin',s=>s.objects.push({...row(s,'gel-23'),id:'twin',name:'独立副本',size:[56,56]}));
+  assert.deepEqual(nodes(next).get('twin').size,[56,56]);
+  assert.deepEqual(nodes(next).get('gel-23').size,[36,36]);
+  assert.deepEqual(first(next),first(doc));
 });

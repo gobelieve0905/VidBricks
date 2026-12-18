@@ -1,4 +1,10 @@
+import {expectations} from './creation-verification.mjs';
 import {analysisCache} from './analysis-cache.mjs';
+import {resourceFacts} from '../src/resources.mjs';
+import {layerGraph} from '../src/layers.mjs';
+import {retime} from './src/track-events.mjs';
+export {reviewMerged} from './agent-review.mjs';
+import {requestScope,instanceScene} from './src/creation-impact.mjs';
 import {creationIntent,conflict,resourceScope,reviewChoices} from './creation-intent.mjs';
 import {builtins} from './src/portable-part.mjs';
 import {isDeepStrictEqual} from 'node:util';
@@ -30,7 +36,7 @@ const guide={
   '检索更多资源用 video_resources。新增可复用动画时优先在 scene.json 根级 effectDefinitions 中声明，例如 [{"id":"rise","name":"上浮","duration":0.5,"program":{"y":["mul",24,["sub",1,"p"]]}}]，再通过 effects 引用 id。program 仅用数值和受限数学表达式。不要覆盖现有效果。',
   '先检查 projectResources，优先复用现有效果和组件。scene.json 对象可用 effects:[{id:"工程效果ID",params:{strength:1},stagger:0.05}]，stagger 为重复实例的间隔秒数。数据组件用 resourceId 指定组件 ID，保留 id、name、pivot、from、to，勿填 component 或 part。不要把效果算法再写进绘制代码。',
   ].join('\n'),
-  tracks:'可集中计算状态，simulation:{unit:"frame",objects:[{id,states:[{f,position:[x,y],offset:[dx,dy]}]}],events:[{id,f,sources:[id],result,targets:[效果或音轨ID]}]}。与 objects 稳定 ID 绑定，绝对帧和绝对逻辑位置，视觉偏移可选，勿同时定义 keys/motion。事件 type 为 contact/hit/arrival/end，可用 after:事件ID 加 offset:整数帧 替代 f。来源 to 可等于事件帧，结果与联动目标 from 等于事件帧。',
+  tracks:'可集中计算状态，simulation:{unit:"frame",objects:[{id,team,states:[{f,position:[x,y],offset:[dx,dy]}]}],events:[{id,f,sources:[id],result,targets:[效果或音轨ID]}]}。同色、同阵营等要求用 team 记录逻辑阵营，换皮不改变 team。与 objects 稳定 ID 绑定，绝对帧和绝对逻辑位置，视觉偏移可选，勿同时定义 keys/motion。事件 type 为 contact/hit/arrival/end，可用 after:事件ID 加 offset:整数帧 替代 f。来源 to 可等于事件帧，结果与联动目标 from 等于事件帧。',
   reference:'每个参考视频需 references:[{path,composition,motion,rhythm}]，按附件分析构图、运动与节奏。image 为附件序号，times 单位秒，change 为画面变化百分比。'
 };
 
@@ -48,8 +54,12 @@ function inputs(body,media,intent){
     const row=info.get(file.path);
     if(!body.autoMedia&&!chosen.has(file.path)&&!row?.reference)continue;
     const meta=body.doc.manifest.resources?.assets?.[file.path];
-    if(!row?.reference&&!chosen.has(file.path)&&intent.strategy!=='project'&&
-      (conflict(intent,[file.path,meta?.name,meta?.usage])||['gameplay','template'].includes(meta?.category)&&intent.strategy!=='gameplay'))continue;
+    if(conflict(intent,[file.path,meta?.name,meta?.usage])){
+      if(row?.reference||chosen.has(file.path))throw Error('已选素材与当前排除要求冲突 '+file.path);
+      continue;
+    }
+    if(!row?.reference&&!chosen.has(file.path)&&!['project','gameplay'].includes(intent.strategy)&&
+      ['gameplay','template'].includes(meta?.category))continue;
     const item={...file,reference:!!row?.reference,required:chosen.has(file.path),
       label:meta?.name,tags:meta?.tags,usage:meta?.usage};
     if(row){
@@ -66,11 +76,19 @@ function inputs(body,media,intent){
   return {files,images};
 }
 export async function studioAgent(ctx,body,media,prior,previous){
+  // A what-if or rejected branch is not the next draft's starting point.
+  if(previous?.previewOnly||previous?.intent?.user?.previewOnly){
+    previous=undefined;
+    prior={};
+  }
   const revisions=[];
   for(;;){
     const revision=revisions.length,controller=new AbortController();
     const signal=AbortSignal.any([ctx.signal,controller.signal]);
-    const local=!body.newVideo&&changeTarget(body.prompt,previous?.program);
+    const current=body.doc.manifest.compositions.find(c=>c.id===body.id);
+    const kind=previous?.intent&&current?requestScope(current,body,body.doc.values).kind:'legacy';
+    const local=!body.newVideo&&previous?.intent&&(changeTarget(body.prompt,previous.program)||
+      ['operation','visual','structure','feedback'].includes(kind));
     const intent=creationIntent(local&&previous.intent?{...body,strategy:body.strategy??previous.intent.strategy}:body,revisions);
     if(local&&previous.intent?.user){
       const before=previous.intent.user;
@@ -98,24 +116,93 @@ export async function studioAgent(ctx,body,media,prior,previous){
 async function generate(ctx,body,media,prior,previous,intent){
   const {directory,signal,report,executable,thinking,onSteer,invoke=requestPiText}=ctx;
   const {id,doc,model}=body;
+  const scene=doc.manifest.compositions.find(c=>c.id===id);
+  const request={prompt:ctx.brief?.()??body.prompt,frame:body.frame,newVideo:body.newVideo,selection:body.selection};
+  const latest=intent.user.revisions.at(-1);
+  if(latest&&!/最后一次|last event/i.test(latest)){
+    const update=requestScope(scene,{...request,prompt:latest},doc.values);
+    if(update.kind!=='legacy')request.prompt=latest;
+  }
+  const change=requestScope(scene,request,doc.values);
+  const assertions=expectations(intent,change);
+  const sources=instanceScene(scene,doc.values).objects;
+  const scoped=['visual','operation','structure','feedback'].includes(change.kind);
+  if(change.kind==='rule')throw Error('当前工程没有可推演的永久规则，请指定要调整的一次事件');
   const {files,images}=inputs(body,media,intent);
-  const scope=resourceScope(doc,intent,files,body.resources);
+  const scope=resourceScope(doc,intent,files,body.resources,previous);
   if(intent.strategy!=='project')scope.workspace.manifest.compositions=scope.workspace.manifest.compositions.filter(c=>c.id===id);
-  if(previous?.intent?.strategy!==undefined&&previous.intent.strategy!==intent.strategy||body.newVideo){
+  if(scope.extraction||intent.user.records.some(r=>r.value==='exclude'&&conflict(intent,[JSON.stringify(previous?.program??{})]))||previous?.intent?.strategy!==undefined&&previous.intent.strategy!==intent.strategy||change.kind==='new'){
     previous=undefined;
     prior={};
   }
+  if(intent.user.records.some(r=>r.value==='exclude')){
+    // Old event names, conversation summaries and shots may reintroduce a
+    // prohibited resource even after the catalog has been filtered.
+    for(const key of ['previousShots','conversation','linked'])
+      if(prior[key]&&conflict(intent,[JSON.stringify(prior[key])]))delete prior[key];
+  }
+  if(scope.extraction?.note)prior.reuseNotice=scope.extraction.note;
   if(ctx.images?.length)prior.currentFrame={frame:body.attachment?.at,image:images.push(...ctx.images)};
-  const localTarget=changeTarget(body.prompt,previous?.program);
-  if(localTarget){
-    const relevant=new Set([localTarget.path,...localTarget.paths??[],localTarget.content?.asset?.default]);
+  // A generated drawing may implement colour entirely in its TSX module.
+  // Keep its reviewed source tree only for a single unshared caller.
+  const targetRow=sources.find(n=>n.id===change.target);
+  const drawing=change.kind==='visual'&&!change.window&&change.fields.every(k=>k.endsWith('color')||k.endsWith('tint'))&&
+    !targetRow.props?.color&&!targetRow.props?.tint&&!targetRow.content?.color&&
+    doc.manifest.agentComponents?.includes(targetRow.component)&&previous?.program&&previous.drawings?.['drawings/art.tsx'];
+  if(drawing){
+    const graph=layerGraph(scene,doc.values);
+    const callers=graph.all.filter(n=>n.component===targetRow.component);
+    if(callers.length!==1||callers[0].disabled||[callers[0],...graph.ancestors(callers[0])].some(n=>n.protect?.length))
+      throw Error('绘制组件已锁定或被多个实例引用，请先创建独立组件 '+targetRow.id);
+    prior={drawingTarget:targetRow.id};
+  }else if(scoped&&previous?.drawings&&Object.keys(previous.drawings).length)previous=undefined;
+  if(change.kind==='feedback'){
+    previous=undefined;
+    const targets=scene.timing?.events?.flatMap(e=>[e.result,...e.targets??[]].filter(Boolean))??[];
+    prior={feedback:scene.objects.filter(n=>!n.audio&&!n.group&&(!targets.length||targets.includes(n.id)))
+      .map(({id,name,component,effects,from,to})=>({id,name,component,effects,from,to}))};
+  }
+  if(change.kind==='structure'){
+    previous=undefined;
+    prior={structure:{...change,objects:scene.objects.filter(n=>change.ids.includes(n.id)||n.id===change.parent).map(({id,name,parentId,component})=>({id,name,parentId,component}))}};
+  }
+  if(change.kind==='operation'){
+    previous=undefined;
+    const base=scene.trackState?.origin?retime(scene,1,scene.trackState.detached??[]):scene;
+    const event=base.timing.events.find(e=>e.id===change.event);
+    const related=new Set([...event.sources,event.result,...event.targets]);
+    const rows=new Map(base.objects.map(n=>[n.id,n]));
+    for(const id of related){
+      const parent=rows.get(id)?.parentId;
+      if(parent)related.add(parent);
+    }
+    prior={operation:{...change,event,objects:base.objects.filter(n=>related.has(n.id))}};
+  }
+  // A reopened project may not have an earlier scene.json. Reconstruct a
+  // minimal editable input from native layers, never from model assertions.
+  if(change.kind==='visual'&&!previous?.program?.objects?.some(n=>n.id===change.target)){
+    const objects=[];
+    let node=targetRow;
+    while(node){
+      if(objects.length>=100)throw Error('父组关系循环或嵌套过深');
+      const {id,name,component,group,size,pivot,from,to,parentId,props,content,family,role,keys}=node;
+      objects.unshift({id,name,component,group,size,pivot,from,to,parentId,props,content,family,role,keys});
+      node=sources.find(n=>n.id===parentId);
+    }
+    previous={program:{name:scene.id,objects}};
+  }
+  const localTarget=drawing?undefined:change.kind==='visual'?previous.program.objects.find(n=>n.id===change.target):
+    scoped?undefined:changeTarget(body.prompt,previous?.program);
+  if(localTarget||prior.operation){
+    const relevant=new Set((localTarget?[localTarget]:prior.operation.objects).flatMap(n=>
+      [n.path,...n.paths??[],n.font,n.content?.asset?.default,...n.content?.asset?.options?.map(o=>o.path)??[]]));
     const filtered=[];
     for(const file of files)if(file.image){
       if(file.reference||file.required||relevant.has(file.path)||body.prompt.includes(file.name))
         file.image=filtered.push(images[file.image-1]);
       else delete file.image;
     }
-    if(ctx.images?.length)prior.currentFrame.image=filtered.push(...ctx.images);
+    if(ctx.images?.length)prior.currentFrame={frame:body.attachment?.at,image:filtered.push(...ctx.images)};
     images.splice(0,images.length,...filtered);
   }
   const families=mediaFamilies(files);
@@ -135,7 +222,7 @@ async function generate(ctx,body,media,prior,previous,intent){
       .filter(m=>!/(装饰|粒子|镜头|分镜|画面)/.test(m[2])).at(-1);
     const expectedSubjects=body.expectedSubjects??(explicit&&/独立编辑|逐个|可操作主体/.test(brief)&&
       !/合层|合并为一层/.test(brief)?Number(explicit[1]):undefined);
-    return {brief,id,intent,referenceAnalysis:cached,expectedSubjects,mediaFamilies:families,settings:briefSettings(body.keepSettings?brief.slice(body.prompt.length):brief,body.settings,body.manualCount),files};
+    return {brief,id,intent,assertions,referenceAnalysis:cached,expectedSubjects,mediaFamilies:families,settings:briefSettings(body.keepSettings?brief.slice(body.prompt.length):brief,body.settings,body.manualCount),files};
   };
   report?.({phase:'preparing'});
   report?.({phase:'brief',references:visualRefs.length,samples:visualRefs.reduce((n,f)=>n+(f.times?.length??0),0),settings:config().settings});
@@ -162,7 +249,11 @@ async function generate(ctx,body,media,prior,previous,intent){
       const projectResources=[...scope.portable]
         .sort((a,b)=>Number(scope.explicit.has(b.hash))-Number(scope.explicit.has(a.hash)))
         .filter((t,i)=>i<32||scope.explicit.has(t.hash))
-        .map(t=>({id:t.hash,name:t.name,kind:t.part?'component':'effect',duration:t.effect?.duration}));
+        .map(t=>{
+          const {category,slots,preview,fields,createsEvents,dependencies}=resourceFacts(t);
+          return {id:t.hash,name:t.name,kind:t.part?'component':'effect',effectId:t.effect?.id,duration:t.effect?.duration,
+            category,slots:slots.slice(0,8),preview,fields,createsEvents,dependencies:dependencies.resources};
+        });
       const components=[...ctx.state.registry.keys()].filter(k=>intent.strategy==='project'||builtins.has(k));
       const edit=localTarget;
       const prompt=creationPrompt(options,prior,projectResources,components,previous?.program,edit,correction,guide);
@@ -182,7 +273,7 @@ async function generate(ctx,body,media,prior,previous,intent){
       try{
         const answerData=wrote?readLocal(target):parseAnswer(text);
         program=answerData?.delta?applyDelta(previous?.program,edit,answerData.delta):answerData;
-        if(edit&&program){
+        if(edit&&program&&!scoped){
           const rest=p=>({...p,objects:p.objects?.map(n=>n.id===edit.id?edit.id:n)});
           if(JSON.stringify(rest(program))!==JSON.stringify(rest(previous.program)))
             throw Error('局部修改超出 '+edit.id+'，请保留其他对象并仅提交 delta');
@@ -192,10 +283,11 @@ async function generate(ctx,body,media,prior,previous,intent){
         if(Buffer.byteLength(JSON.stringify(program))>2_000_000)throw Error('场景超过 2 MB，请使用重复图层及运动公式');
         saveJson(target,program);
         report?.({phase:'inspect'});
-        const checked=await review(folder,current,program,signal);
+        if(drawing&&!isDeepStrictEqual(program,previous.program))throw Error('调整绘制颜色时请保持图层、事件和组件接口不变');
+        const checked=await review(folder,current,program,signal,scoped?{directory,doc,request,scope:change,drawing:!!drawing,delta:answerData?.delta?.id}:undefined);
         if(edit&&!isDeepStrictEqual(previous.drawings??{},checked.files))
           throw Error('局部修改不能改动共享绘制源码，请只提交目标轨道的 delta');
-        const choices=reviewChoices(program,checked.scene,intent,scope,checked.report.assets);
+        const choices=reviewChoices(program,checked.final?.manifest.compositions.find(s=>s.id===id)??checked.scene,intent,scope,checked.report.assets);
         report?.({phase:'stagePreview',image:checked.image,frames:checked.report.frames});
         // Custom drawings can hide many subjects behind one editable layer. Compare
         // the actual image and layer tree even on briefs without reference media.
@@ -218,15 +310,20 @@ async function generate(ctx,body,media,prior,previous,intent){
         }
         const {layers,animated,frames}=checked.report;
         report?.({phase:'verified',layers,animated,frames:frames.length,assets:checked.report.assets.length});
-        const answer=wrote&&typeof text==='string'&&!/^[{`[<]/.test(text.trim())?text.trim().slice(0,2400):'';
+        checked.report.reuseNotice=scope.extraction?.note;
+        const answer=scope.extraction?.note??(wrote&&typeof text==='string'&&!/^[{`[<]/.test(text.trim())?text.trim().slice(0,2400):'');
         if(cache)cache.write(program.references.map(({path,composition,motion,rhythm})=>({path,composition,motion,rhythm})));
-        return {agent:true,intent,choices,answer,drawings:checked.files,settings:current.settings,scene:checked.scene,shots:checked.scene.shots,files,
-          autoMedia:body.autoMedia,report:checked.report,references:program.references,program};
+        const accepted=checked.final?.manifest.compositions.find(s=>s.id===id)??checked.scene;
+        return {agent:true,intent,choices,answer,drawings:checked.files,settings:current.settings,scene:accepted,shots:accepted.shots??[{name:id,from:0,to:accepted.duration??accepted.timing.duration}],files,
+          request,assertions,impact:checked.impact,proposal:checked.proposal,conflict:checked.conflict,final:checked.final,previewOnly:intent.user.previewOnly||!!checked.conflict||change.kind==='new',
+          autoMedia:body.autoMedia,report:checked.report,references:program.references,program:scoped&&!drawing?undefined:program};
       }catch(error){
         signal.throwIfAborted();
-        if(checkingVisuals)throw error;
+        if(checkingVisuals||error.scopeConflict)throw error;
         const issue=creationIssue(error,current,program,folder);
-        const reason='['+issue.code+'] '+issue.reason+'。'+issue.fix;
+        if(error.site)report?.({phase:'stagePreview',...error.site,problem:issue});
+        const at=[issue.object,issue.frame==null?'':'第 '+issue.frame+' 帧'].filter(Boolean).join(' ');
+        const reason='['+issue.code+'] '+(at?at+' ':'')+issue.reason+'。'+issue.fix;
         if(attempt===3){
           report?.({phase:'invalid',reason,issue});
           throw Object.assign(Error('场景验收未通过，已自动修正两次，保留原草稿。'+reason,{cause:error}),{issue});

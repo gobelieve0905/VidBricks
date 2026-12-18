@@ -86,6 +86,7 @@ try{
         await checkFrame('#ff2244');
       }
       await page.click('#aiAccept');
+      await page.waitForFunction(()=>document.querySelector('#status').classList.contains('dirty'));
       await checkFrame(color);
     }
     const initial=await (await fetch(editor.url+'/job')).json();
