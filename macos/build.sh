@@ -14,7 +14,7 @@ swiftc -parse-as-library -O -swift-version 5 -target arm64-apple-macosx13.0 maco
 cp macos/Info.plist "$base/Info.plist"
 cp macos/AppIcon.icns "$r/AppIcon.icns"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$base/Info.plist"
-cp macos/workspace.mjs "$r/"
+cp macos/workspace.mjs macos/project-cli.mjs "$r/"
 cp "$archive" "$r/agent.tgz"
 node scripts/desktop/distribution.mjs "$r" darwin-arm64
 ln -s ../npm/bin/npm-cli.js "$r/runtime/npm"

@@ -78,7 +78,7 @@ test('switch capture on overlay and transparency without changing the final pixe
         };`
     };
     const raw=path.join(base,'auto');
-    const auto=await renderStream({...options,raw,mode:'opaque-canvas'});
+    const auto=await renderStream({...options,job:{...options.job,mode:'export'},raw,mode:'opaque-canvas'});
     assert.deepEqual(auto.routesByFrame,['canvas','screen','canvas','screen','screen','canvas']);
     assert.equal(auto.checkedFrames,0);
     assert.equal(fs.existsSync(path.join(raw,'output.mp4')),true);
@@ -106,3 +106,18 @@ test('switch capture on overlay and transparency without changing the final pixe
     assert.equal(done.encoder,process.platform==='win32'?'FFmpeg 9.1':'AVFoundation');
     assert.deepEqual(hashes(retry),hashes(control));
   });
+
+test('截图快速解码和通用解码逐字节一致，校验失败时拒绝损坏数据',async()=>{
+  const {screenshotPixels}=await import('./screenshot.mjs');
+  const {PNG}=await import('pngjs');
+  const width=107,height=71;
+  const data=Buffer.from(Array.from({length:width*height*4},(_,i)=>(i*173+(i>>3))%256));
+  for(const colorType of [2,6])for(const filterType of [0,1,2,3,4]){
+    const buffer=PNG.sync.write({width,height,data},{colorType,filterType});
+    const view=Buffer.concat([Buffer.alloc(3),buffer]).subarray(3);
+    assert.deepEqual(screenshotPixels(view,width,height),PNG.sync.read(buffer).data);
+    assert.throws(()=>screenshotPixels(view,width+1,height));
+    view[view.indexOf('IDAT')+5]^=1;
+    assert.throws(()=>screenshotPixels(view,width,height));
+  }
+});

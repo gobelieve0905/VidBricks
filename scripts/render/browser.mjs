@@ -38,7 +38,7 @@ export async function openPage(browser,url){
   return page;
 }
 
-export async function withPage({script,job,assets=new Map(),receive},run){
+export async function withPage({script,job,assets=new Map(),receive,offlineFrames=false},run){
   const shell=shellPath();
   if(!shell||!/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell))||!fs.statSync(shell,{throwIfNoEntry:false})?.isFile())
     throw Error('请在工程库的「插件与工具」里准备离线渲染，或运行 vidbricks prepare');
@@ -50,6 +50,8 @@ export async function withPage({script,job,assets=new Map(),receive},run){
     // Avoid duplicating large pixel uploads in DevTools network events.
     browser=await puppeteer.launch({...(job.manifest?.art?.startsWith('src/ai-')?{protocolTimeout:30000}:{}),executablePath:shell,headless:'shell',networkEnabled:false,
       defaultViewport:{width,height,deviceScaleFactor:1},args:['--force-color-profile=srgb',
+        // Offline frames are driven by seekFrame, never by monitor refresh.
+        ...(offlineFrames?['--disable-frame-rate-limit']:[]),
         ...(job.manifest?.art?.startsWith('src/ai-')?['--proxy-server=http://127.0.0.1:0','--proxy-bypass-list=<-loopback>;'+server.url]:[])]});
     const page=await openPage(browser,server.url);
     const info={browser:await browser.version(),readyMs:Math.round(performance.now()-start)};

@@ -63,6 +63,7 @@ Drag media or components into the AI prompt or use **Send to AI**. For specific 
 
 - **Create components.** Right-click selected sibling layers or choose **Create**. Duplicate instances and edit shared properties for all or selected instances. Detach an instance to edit it independently.
 - **Preview media.** Play audio from the waveform or hover over a video for muted playback. Hover over consecutive numbered images or expand a sequence to pick a frame.
+- **Project storage.** Import reuses files of the same format and content in the project's Media folder. Choose **Import separate copies** to keep separate files and metadata. Shared library imports remain independent. New and migrated desktop projects carry compressed offline CLI dependencies. Desktop editing and export leave them compressed. The first local CLI command verifies and expands them, requiring extra disk space. Existing projects are unchanged.
 - **Reuse across projects.** In Favorites, choose Recent or Shared. Right-click media or a custom component to add an independent copy to the local library. Bundles can include built-in layers and attached sounds. Project drawing code, fonts and event dependencies cannot transfer.
 - **Organize with AI.** Select 1–12 media files. Optionally include image thumbnails and video samples. Audio uses amplitude summaries, filenames and layer names. Review each name, folder and tag suggestion before applying. Source filenames stay unchanged.
 

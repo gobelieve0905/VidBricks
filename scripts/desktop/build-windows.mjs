@@ -57,7 +57,7 @@ try {
   copy(path.join(stage,cli),path.join(app,'agent.tgz'));
   run(tar,['-xf','agent.tgz','-C','agent','--strip-components=1'],app);
   copy(path.join(root,'package-lock.json'),path.join(agent,'package-lock.json'));
-  for(const item of ['macos/workspace.mjs','assets/vidbricks-icon.svg','windows/studio-agent.cmd',
+  for(const item of ['macos/workspace.mjs','macos/project-cli.mjs','assets/vidbricks-icon.svg','windows/studio-agent.cmd',
     'windows/Studio.cmd','windows/Studio.ps1','windows/Studio.vbs','windows/Studio.ico'])
     copy(path.join(root,item),path.join(app,path.basename(item)));
   extractLogo(app);

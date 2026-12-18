@@ -113,7 +113,7 @@ export async function resourceStore(directory,state,body){
   const files=[];
   for(const [i,file] of record.files.entries()){
     const src=assetFile(shelf,id+'/'+i);
-    files.push(await importMedia(directory,manifest,file.name,fs.createReadStream(src)));
+    files.push(await importMedia(directory,manifest,file.name,fs.createReadStream(src),{reuse:false}));
   }
   return {files,part:record.part,name:record.name,meta:record.meta};
 }

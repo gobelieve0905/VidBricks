@@ -116,3 +116,19 @@ test('未应用的 AI 绘制预览保留配乐与绑定音效的实际混音',as
     assert.deepEqual(samples,await mixAudio(snap,options));
   }
 });
+
+test('精简混音与完整帧的父组、独奏、锚点和分段音量一致',async()=>{
+  const {validateProject}=await import('../src/contract.mjs');
+  const plan={...audioScene,objects:[...audioScene.objects,clip,music,
+    {id:'extra',component:'Disc',name:'装饰',pivot:[30,30]}],
+    regions:[{from:52,to:55,changes:[{path:['layers',audioScene.id,'edits','challenge','opacity'],value:35}]}]};
+  const values=editLayers(plan,base,{challenge:{opacity:80}});
+  const bound=validateProject(registry,{compositions:[plan]},values).get(plan.id);
+  const media=frame=>frame.visuals.filter(v=>v.input.mediaFrame!==undefined).map(v=>v.input);
+  for(const at of [0,4,51,52,54,55,56])for(const solo of [[],['extra'],['challenge'],['music'],['clip']]){
+    const full=bound.frame(at,{},solo),audio=bound.audioFrame(at,solo);
+    assert(!audio.rows.some(row=>row.id==='extra'));
+    assert.deepEqual(audio.cues,full.cues);
+    assert.deepEqual(media(audio),media(full));
+  }
+});

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {pipeline} from 'node:stream/promises';
 import {assetFile} from '../src/content-project.mjs';
 import {isAssetPath} from '../src/content.mjs';
@@ -52,23 +52,64 @@ export function listMedia(root,manifest) {
   return result;
 }
 
-export async function importMedia(root,manifest,name,stream) {
+// Index only imported media, never drawings, linked files or stock assets.
+// Key cached digests by file identity and change time, not just a filename.
+const digests=new Map(),publishing=new Map();
+async function duplicate(dir,manifest,file,size,digest){
+  const type=mediaType(file);
+  for(const entry of await fs.promises.readdir(dir,{withFileTypes:true})){
+    const relative='Media/'+entry.name;
+    if(!entry.isFile()||!item(relative)||mediaType(entry.name)!==type||
+      manifest.resources?.assets?.[relative]?.removed)continue;
+    const target=path.join(dir,entry.name);
+    try{
+      const stat=await fs.promises.lstat(target,{bigint:true});
+      if(!stat.isFile()||Number(stat.size)!==size)continue;
+      const key=[target,stat.dev,stat.ino,stat.ctimeNs,stat.mtimeNs,stat.size].join('|');
+      let value=digests.get(key);
+      if(!value){
+        const hash=createHash('sha256');
+        for await(const chunk of fs.createReadStream(target,{flags:fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)}))hash.update(chunk);
+        value=hash.digest('hex');
+        const after=await fs.promises.lstat(target,{bigint:true});
+        if(after.ino!==stat.ino||after.ctimeNs!==stat.ctimeNs||after.mtimeNs!==stat.mtimeNs||
+          after.size!==stat.size||!after.isFile())continue;
+        if(digests.size>=2048)digests.delete(digests.keys().next().value);
+        digests.set(key,value);
+      }
+      if(value===digest)return item(relative);
+    }catch(error){
+      if(!['ENOENT','EACCES','EBUSY','EPERM','ELOOP'].includes(error.code))throw error;
+    }
+  }
+}
+export async function importMedia(root,manifest,name,stream,{reuse=true}={}) {
   const file=name.normalize('NFC');
   if (!item(file)||file.length>150||Buffer.byteLength(file)>225||/[\/<>"|*]/.test(file)||
       /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(file)) throw Error('请使用有效的图片、视频或音频文件名');
   const dir=folder(root,publicPath(manifest)+'/Media',true);
   const temp=path.join(dir,'.'+randomUUID()+'.part');
   const extension=path.extname(file),base=file.slice(0,-extension.length);
-  let size=0;
+  const hash=reuse&&createHash('sha256');
+  let size=0,lock,release;
   try {
     await pipeline(stream,async function*(source){
       for await (const chunk of source) {
         size+=chunk.length;
         if(size>1024**3)throw Error('单个素材不能超过 1 GiB');
+        if(hash)hash.update(chunk);
         yield chunk;
       }
     },fs.createWriteStream(temp,{flags:'wx',mode:0o600}));
     if (!size) throw Error('不能导入空文件');
+    if(hash){
+      const digest=hash.digest('hex');
+      lock=dir+'|'+digest;
+      while(publishing.has(lock))await publishing.get(lock);
+      publishing.set(lock,new Promise(done=>{release=done;}));
+      const match=await duplicate(dir,manifest,file,size,digest);
+      if(match)return {...match,reused:true};
+    }
     for (let i=1;i<=9999;i++) {
       const filename=base+(i===1?'':' ('+i+')')+extension;
       try {
@@ -77,7 +118,10 @@ export async function importMedia(root,manifest,name,stream) {
       } catch(error){if(error.code!=='EEXIST')throw error;}
     }
     throw Error('同名素材过多，请重命名');
-  } finally {fs.rmSync(temp,{force:true});}
+  } finally {
+    if(release){publishing.delete(lock);release();}
+    fs.rmSync(temp,{force:true});
+  }
 }
 
 export function readMedia(root,manifest,url) {

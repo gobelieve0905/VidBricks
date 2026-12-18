@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
+import {spawn,execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline';
@@ -88,13 +90,42 @@ async function createFromTemplate(folder){
     fail(ui(`创建工程失败：${error.message}`, `Cannot create project: ${error.message}`));
   }
 }
-// New, independent projects retain their own CLI for offline use. Imported
-// projects use the app runtime without writing to their dependencies.
+// Carry an independent, compressed offline CLI. The desktop uses its own
+// installation, so opening or rendering a project never expands this copy.
+export async function compactRuntime(template,to,signal){
+  const tar=process.platform==='win32'?path.join(process.env.SystemRoot,'System32/tar.exe'):'/usr/bin/tar';
+  const cli=path.join(to,'vidbricks'),archive=path.join(cli,'runtime.tar.gz');
+  await fs.promises.mkdir(cli,{recursive:true});
+  await promisify(execFile)(tar,['-czf','runtime.tar.gz','-C',path.resolve(template),'node_modules'],{
+    cwd:cli,signal,windowsHide:true,env:{...process.env,COPYFILE_DISABLE:'1'}
+  });
+  const digest=createHash('sha256').update(await fs.promises.readFile(archive)).digest('hex');
+  const loader=await fs.promises.readFile(path.join(resources,'project-cli.mjs'),'utf8');
+  await fs.promises.writeFile(path.join(cli,'bin.mjs'),loader.replace('__RUNTIME_SHA256__',digest),{mode:0o755});
+  const bin=path.join(to,'.bin');
+  await fs.promises.mkdir(bin);
+  const shim=process.platform==='win32'?'vidbricks.cmd':'vidbricks';
+  await fs.promises.cp(path.join(template,'node_modules/.bin',shim),path.join(bin,shim),{verbatimSymlinks:true});
+}
 async function prepareCopy(folder) {
   send({progress:ui('正在准备内置依赖…','Preparing bundled dependencies…')});
   const stage=fs.mkdtempSync(path.join(folder,'.vidbricks-runtime-'));
   try {
     const from=path.join(base,'node_modules'),to=path.join(stage,'node_modules');
+    if(process.env.VIDBRICKS_FULL_PROJECT_CLI!=='1'){
+      try{
+        await compactRuntime(base,to,cancellation.signal);
+        cancellation.signal.throwIfAborted();
+        fs.renameSync(to,path.join(folder,'node_modules'));
+        send({progress:ui('离线命令行已就绪','Offline CLI ready'),percent:100});
+        return;
+      }catch(error){
+        cancellation.signal.throwIfAborted();
+        // A missing or incompatible system tar must not block project creation.
+        if(!Number.isInteger(error.code)&&!['ENOENT','EACCES','EPERM','ENOSYS'].includes(error.code))throw error;
+        await fs.promises.rm(to,{recursive:true,force:true});
+      }
+    }
     if(process.platform==='win32'){
       await copyWindowsRuntime(from,to,percent=>send({progress:ui('正在准备内置依赖','Preparing bundled dependencies'),percent}),cancellation.signal);
     } else {

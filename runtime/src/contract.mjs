@@ -250,12 +250,31 @@ export function bindScene(registry,scene,values) {
   const dynamic=new Map();
   for(const item of registry.values())if(item.renderer==='canvas'&&typeof item.render.pivot==='function')
     dynamic.set(item.name,item.render.pivot);
-  function frame(at,options={},only=[]) {
+  // Keep the full lookup map for isolation. Only sample the ordered audio
+  // dependencies when mixing. Legacy cues can inspect every visual node.
+  let mixGraph;
+  function audioGraph(){
+    if(mixGraph)return mixGraph;
+    const needed=new Set();
+    function include(row){
+      if(!row||needed.has(row))return;
+      needed.add(row);
+      include(graph.nodes.get(row.parentId));
+      include(graph.nodes.get(row.anchorId));
+    }
+    for(const row of graph.all){
+      const entry=registry.get(row.component);
+      if(entry.cue&&entry.legacy)return mixGraph=graph;
+      if(entry.cue||row.component==='Video')include(row);
+    }
+    return mixGraph={...graph,all:graph.all.filter(n=>needed.has(n))};
+  }
+  function frame(at,options={},only=[],mix=false) {
     check(Number.isSafeInteger(at) && at>=0 && at<graph.duration,scene.id,'帧越界');
     const interval=intervals.find(slice=>at>=slice.from&&at<slice.to);
-    if(interval)return interval.bound.frame(at,options,only);
+    if(interval)return interval.bound.frame(at,options,only,mix);
     const pivot=dynamic.size?(row,time)=>dynamic.get(row.component)?.(row,time,scene,values)??options.pivot?.(row,time):options.pivot;
-    const {rows,nodes} = layerFrame(graph,values,at,only,pivot);
+    const {rows,nodes} = layerFrame(mix?audioGraph():graph,values,at,only,pivot);
     const visuals = [], cues = [];
     for (const row of rows) {
       if (!row.visible || (row.group && !row.size)) continue;
@@ -287,5 +306,5 @@ export function bindScene(registry,scene,values) {
     }
     return {rows,visuals,cues};
   }
-  return {graph,describe,shared,validateOperation,frame};
+  return {graph,describe,shared,validateOperation,frame,audioFrame:(at,solo)=>frame(at,{},solo,true)};
 }

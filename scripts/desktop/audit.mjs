@@ -88,6 +88,27 @@ export function examine(base,label,installed=[]) {
   return record;
 }
 
+// A project may carry a compressed copy of the reviewed offline CLI.
+// Compare every entry with the installed template before accepting it.
+export function checkOfflineCopy(template,unpacked){
+  function entries(root){
+    const result=[];
+    function walk(dir){
+      for(const file of fs.readdirSync(dir,{withFileTypes:true})){
+        const name=path.join(dir,file.name),relative=normalized(path.relative(root,name));
+        if(file.isDirectory()){result.push([relative,'directory']);walk(name);}
+        else if(file.isSymbolicLink())result.push([relative,'link',fs.readlinkSync(name)]);
+        else {assert(file.isFile(),name);result.push([relative,'file',digest(name)]);}
+      }
+    }
+    walk(root);
+    return result.sort(([a],[b])=>a<b?-1:a>b?1:0);
+  }
+  assert.deepEqual(fs.readdirSync(unpacked),['node_modules']);
+  assert(fs.lstatSync(path.join(unpacked,'node_modules')).isDirectory());
+  assert.deepEqual(entries(path.join(unpacked,'node_modules')),entries(template));
+}
+
 if(import.meta.main) {
   const [resources,release,out,...projects]=process.argv.slice(2).map(p=>path.resolve(p));
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-audit-'));
@@ -96,9 +117,17 @@ if(import.meta.main) {
   const archive=path.join(release,own.name+'-'+own.version+'.tgz');
   const expected=digest(archive);
   const report={version:own.version,sha256:expected,items:[],legacy:0};
-  function check(root,label) {
+  function check(root,label,project=false) {
     const entry=examine(root,label,[process.execPath,path.join(source,'bin.mjs')]);
-    for(const nested of entry.embedded)assert.equal(nested.sha256,expected,'未知的嵌套发行包 '+nested.name);
+    for(const nested of entry.embedded){
+      if(project&&nested.name==='node_modules/vidbricks/runtime.tar.gz'){
+        const loader=fs.readFileSync(path.join(resources,'project-cli.mjs'),'utf8');
+        assert.equal(fs.readFileSync(path.join(root,'node_modules/vidbricks/bin.mjs'),'utf8'),
+          loader.replace('__RUNTIME_SHA256__',nested.sha256));
+        const copy=extract(path.join(root,nested.name),'Offline CLI');
+        checkOfflineCopy(path.dirname(deployed),copy.dir);
+      }else assert.equal(nested.sha256,expected,'未知的嵌套发行包 '+nested.name);
+    }
     report.items.push(entry);
     return entry;
   }
@@ -146,7 +175,7 @@ if(import.meta.main) {
     const {claudeBundle}=await import(pathToFileURL(path.join(source,'src/client-plugins.mjs')).href);
     const claude=extract(claudeBundle(temp),'Claude');
     assert.equal(json(path.join(claude.dir,'manifest.json')).version,own.version);
-    for(const folder of projects)check(folder,path.basename(folder));
+    for(const folder of projects)check(folder,path.basename(folder),true);
     fs.mkdirSync(path.dirname(out),{recursive:true});
     fs.writeFileSync(out,JSON.stringify(report,null,2)+'\n');
     console.table(report.items.map(({label,files,manifests,checkedText,locked,embedded})=>

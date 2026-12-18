@@ -246,7 +246,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       if (!req.headers.origin||req.headers['content-type']!=='application/octet-stream') return res.writeHead(403).end();
       const state=await refresh();
       if(req.headers['x-vidbricks-version']!==state.version)throw Error('工程已变化，请先重新载入');
-      const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req);
+      const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req,{reuse:req.headers['x-vidbricks-copy']!=='1'});
       return json(file);
     }
     if (req.method==='POST' && ['/ai-job','/chats','/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {

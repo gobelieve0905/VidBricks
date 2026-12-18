@@ -77,7 +77,7 @@ export async function mixAudio({job,registry,assets},{signal,solo=[],decoder=dec
   let bytes=0;
   for (let at=0;at<duration;at++) {
     if (at%60===0) await setImmediate(undefined,{signal});
-    const {cues,visuals}=bound.frame(at,{},solo);
+    const {cues,visuals}=bound.audioFrame(at,solo);
     const tracks=cues.map(c=>({id:c.id,asset:c.asset,position:at-c.start+c.trimBefore,gain:c.volume,loop:c.loop}));
     for (const {row,input} of visuals) {
       if (input.mediaFrame===undefined || !input.props.volume) continue;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {hotfixStore} from '../hotfix.mjs';
 import {startEditor} from '../editor.mjs';
 import {prepare,still} from '../host.mjs';
 import {demo} from './media-demo.mjs';
@@ -10,7 +11,9 @@ import {PNG} from 'pngjs';
 const repo=path.resolve(import.meta.dirname,'../..');
 const parent=path.join(repo,'qa/vidbricks-final');
 fs.mkdirSync(parent,{recursive:true});
-const out=fs.mkdtempSync(path.join(parent,'insert-'));
+const out=path.join(parent,'insert-check');
+fs.mkdirSync(out);
+try{
 const directory=path.join(out,'素材测试'),media=path.join(out,'输入');
 console.log(out);
 const from=path.resolve(process.argv[2]??path.join(repo,'starter'));
@@ -20,7 +23,7 @@ demo(media);
 const packageFile=path.join(directory,'vidbricks-project.json');
 const before=JSON.parse(fs.readFileSync(packageFile));
 const scene=before.compositions[0],frame=scene.duration===450?185:28;
-const editor=await startEditor({directory});
+const editor=await startEditor({directory,hotfixes:hotfixStore({home:out})});
 const report={before:scene.objects.length,frame,errors:[]};
 try {
   await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1500,height:960}}},async({page})=>{
@@ -60,7 +63,10 @@ try {
       await page.goto(editor.url);await ready();
       const img=path.join(directory,'public/artwork/night.svg');
       await importFiles(img,path.join(media,'public/sea.webm'),path.join(media,'public/bed.wav'));
-      await importFiles(img);
+      await (await page.$('#importFiles')).uploadFile(img);
+      await page.waitForFunction(()=>document.body.textContent.includes('相同素材已复用'));
+      await (await page.$('#importCopy')).uploadFile(img);
+      await page.waitForSelector('#assets [data-path="Media/night (2).svg"]');
       const inventory=()=>page.$$eval('#assets button',cards=>cards.map(c=>c.dataset.path));
       assert((await inventory()).includes('Media/night (2).svg'));
       assert.equal(await length(),report.before);
@@ -119,3 +125,4 @@ try {
   fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));
   console.log(report);
 } finally {await editor.close();}
+}finally{fs.rmSync(out,{recursive:true,force:true});}

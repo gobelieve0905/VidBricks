@@ -103,10 +103,12 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
   }
   const folder=picker.cloneNode();
   folder.id='importFolder';folder.removeAttribute('accept');folder.webkitdirectory=true;
-  actions.append(folder);
+  const independent=picker.cloneNode();
+  independent.id='importCopy';
+  actions.append(folder,independent);
   const menu=document.createElement('div');
   menu.id='importMenu';menu.popover='auto';
-  for(const [target,label] of [[picker,ui('导入文件','Import files')],[folder,ui('导入文件夹','Import folder')]]){
+  for(const [target,label] of [[picker,ui('导入文件','Import files')],[folder,ui('导入文件夹','Import folder')],[independent,ui('导入独立副本','Import separate copies')]]){
     const option=document.createElement('button');
     option.textContent=label;
     option.onclick=()=>{menu.hidePopover();target.click();};
@@ -125,9 +127,10 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
     const file=updateLibrary.file(add.dataset.path);
     if(file){get('preview').close();void insert([file]);}
   };
-  async function upload(files,{failed=[],skipped=0,batch=false}={}) {
+  async function upload(files,{failed=[],skipped=0,batch=false,copy=false}={}) {
     pause();
-    const imported=[],renamed=[];
+    const imported=[],renamed=[],seen=new Set();
+    let reused=0,added=0;
     for (const [index,file] of files.entries()) {
       try {
         if(!mediaName.test(file.name))throw Error(ui('不支持的格式','Unsupported format'));
@@ -136,28 +139,31 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
         if(file.size>1024**3)throw Error(ui('文件超过 1 GiB，请压缩后重试','File exceeds 1 GiB. Compress it and retry'));
         hint(ui('正在导入','Importing')+' '+(index+1)+' / '+files.length);
         const response=await fetch('/import',{method:'POST',headers:{'Content-Type':'application/octet-stream',
-          'X-Name':encodeURIComponent(name),'X-VidBricks-Version':read().version},body:file});
+          ...(copy?{'X-VidBricks-Copy':'1'}:{}),'X-Name':encodeURIComponent(name),'X-VidBricks-Version':read().version},body:file});
         if(!response.ok)throw Error((await response.text()).trim()||ui('导入请求失败','Import request failed')+' (HTTP '+response.status+')');
         const saved=await response.json();
-        imported.push(saved);
-        if(saved.name!==file.name.normalize('NFC'))renamed.push(sourcePath(file)+' → '+saved.name);
+        if(saved.reused)reused++;else added++;
+        if(!seen.has(saved.path)){seen.add(saved.path);imported.push(saved);}
+        if(!saved.reused&&saved.name!==file.name.normalize('NFC'))renamed.push(sourcePath(file)+' → '+saved.name);
       } catch(err){
         const reason=err.message==='Failed to fetch'?ui('无法连接编辑器，请确认本地服务正在运行后重试','Cannot reach the editor. Check the local service and retry'):err.message;
         failed.push(sourcePath(file)+' · '+reason);
       }
     }
     if(imported.length)updateLibrary.add(imported);
-    const summary=ui('已导入 '+imported.length+'，跳过 '+skipped+'，失败 '+failed.length,
-      imported.length+' imported, '+skipped+' skipped, '+failed.length+' failed');
+    const summary=ui('已导入 '+added+'，跳过 '+skipped+'，失败 '+failed.length,
+      added+' imported, '+skipped+' skipped, '+failed.length+' failed')+
+      (reused?ui('，相同素材已复用 '+reused,', identical media reused '+reused):'');
     if(failed.length||renamed.length){
       hint(summary);
       notice.append(action(ui('查看详情','View details'),()=>showReport(summary,failed,renamed)));
     }else if(!files.length)hint(ui('未找到支持的素材','No supported media')+' · '+summary);
-    else if(batch)hint(summary);
+    else if(batch||reused)hint(summary);
     else hint((imported.length===1?imported[0].name:imported.length+ui(' 个素材',' media files'))+
       ui(' 已入库，拖到画布或时间轴使用',' added. Drag to the canvas or timeline.'));
     return {imported,failed};
   }
+  independent.onchange=()=>{const list=[...independent.files];independent.value='';if(list.length)void upload(list,{copy:true});};
   picker.onchange=()=>{const list=[...picker.files];picker.value='';if(list.length)void upload(list);};
   async function importBatch(source){
     hint(ui('正在扫描素材…','Scanning media…'));

@@ -73,3 +73,27 @@ test('Studio startup needs no AI or MCP modules before inspecting the project',t
   assert.equal(result.status,1);
   assert.match(result.stderr,/缺少 VidBricks 工程清单/);
 });
+
+test('独立命令行离线按需还原，校验失败不会发布不完整的依赖',async t=>{
+  const {compactRuntime}=await import('../macos/workspace.mjs');
+  const root=fixture(t),template=path.join(root,'source'),modules=path.join(template,'node_modules');
+  const dest=path.join(root,'project','node_modules'),cli=path.join(dest,'vidbricks');
+  fs.mkdirSync(path.join(modules,'vidbricks'),{recursive:true});
+  fs.mkdirSync(path.join(modules,'.bin'));
+  fs.writeFileSync(path.join(modules,'.bin',process.platform==='win32'?'vidbricks.cmd':'vidbricks'),'shim');
+  fs.writeFileSync(path.join(modules,'vidbricks/bin.mjs'),"console.log(process.argv[2])");
+  await compactRuntime(template,dest,new AbortController().signal);
+  const archive=path.join(cli,'runtime.tar.gz'),bytes=fs.readFileSync(archive);
+  const run=()=>spawnSync(process.execPath,[path.join(cli,'bin.mjs'),'ok'],{encoding:'utf8'});
+  fs.writeFileSync(archive,bytes.subarray(0,12));
+  assert.notEqual(run().status,0);
+  assert(!fs.existsSync(path.join(cli,'offline')));
+  fs.writeFileSync(archive,bytes);
+  assert.equal(run().stdout.trim(),'ok');
+  assert(!fs.existsSync(archive));
+  assert.equal(run().stdout.trim(),'ok');
+  const {checkOfflineCopy}=await import('../scripts/desktop/audit.mjs');
+  checkOfflineCopy(modules,path.join(cli,'offline'));
+  fs.appendFileSync(path.join(cli,'offline/node_modules/vidbricks/bin.mjs'),'//changed');
+  assert.throws(()=>checkOfflineCopy(modules,path.join(cli,'offline')));
+});

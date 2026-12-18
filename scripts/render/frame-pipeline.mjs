@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {PNG} from 'pngjs';
+import {screenshotPixels} from './screenshot.mjs';
 import {openPage,withPage,sampleTree} from './browser.mjs';
 import {wave,rate} from './pcm.mjs';
 import {streamEncoder} from './encoder.mjs';
@@ -52,6 +52,9 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     assert(pending&&!pending.receiving);
     pending.receiving=true;
     assert.equal(Number(req.headers['content-length']),bytes);
+    // The browser has already copied this frame with getImageData. Its
+    // upload no longer reads the canvas, so the next seek can safely start.
+    pending.captured?.();
     const buf=Buffer.allocUnsafe(bytes);
     let offset=0;
     for await(const chunk of req){
@@ -62,23 +65,30 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     pending.bytes=buf;
     res.writeHead(204);res.end();
   }
-  async function render(page,i){
-    const t=performance.now(),slot={};
+  async function render(page,i,captured){
+    const t=performance.now(),slot={captured};
     waiting.set(i,slot);
     try{
       const route=await page.evaluate(seekAndCapture,{f:i,width,height,mode});
       if(route==='screen'){
         const encoded=await page.screenshot({type:'png',optimizeForSpeed:true});
-        const image=PNG.sync.read(Buffer.from(encoded));
-        assert.deepEqual([image.width,image.height],[width,height]);
-        slot.bytes=image.data;
+        slot.bytes=screenshotPixels(encoded,width,height);
         assert.equal(await page.evaluate(()=>document.body.dataset.frame),String(i));
       }
       if(routes[i]===undefined)routes[i]=route;
       assert(slot.bytes);
       return {i,bytes:slot.bytes,ms:performance.now()-t};
-    }catch(error){return {error}}
-    finally{waiting.delete(i)}
+    }catch(error){captured?.({error});return {error}}
+    finally{waiting.delete(i);captured?.();}
+  }
+  function schedule(page,i){
+    if(i>=count)return null;
+    if(mode!=='opaque-canvas'||workers!==1||process.env.VIDBRICKS_RENDER_PACING==='display'){
+      const done=render(page,i);
+      return {captured:done,done};
+    }
+    const {promise:captured,resolve}=Promise.withResolvers();
+    return {captured,done:render(page,i,resolve)};
   }
   let child,closed,deadline,stderr='';
   const stop=()=>{child?.stdin.destroy();child?.kill();};
@@ -90,7 +100,8 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
   };
   signal?.addEventListener('abort',stop,{once:true});
   try{
-    await withPage({job,assets,script,receive},async({page,info})=>{
+    const offlineFrames=mode==='screen'&&job.mode==='export'&&process.env.VIDBRICKS_RENDER_PACING!=='display';
+    await withPage({job,assets,script,receive,offlineFrames},async({page,info})=>{
       signal?.throwIfAborted();
       const newPage=()=>openPage(page.browser(),page.url());
       const pages=[page,...await Promise.all(Array.from({length:workers-1},newPage))];
@@ -106,14 +117,18 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
       const t=performance.now();
       timings.startupMs=t-launch;
       // One outstanding slot per page plus the frame being written. No unbounded reordering queue.
-      const slots=pages.map((p,i)=>i<count?render(p,i):null);
+      const slots=pages.map(schedule);
       for(let i=0;i<count;i++){
         const k=i%workers;
-        let frame=await slots[k];
+        const current=slots[k];
+        const ready=await current.captured;
+        signal?.throwIfAborted();
+        if(ready?.error)throw ready.error;
+        slots[k]=schedule(pages[k],i+workers);
+        let frame=await current.done;
         signal?.throwIfAborted();
         if(frame.error)throw frame.error;
         assert.equal(frame.i,i);
-        slots[k]=i+workers<count?render(pages[k],i+workers):null;
         timings.duration.push(frame.ms);
         const target=expected?.[i];
         let checksum=hash(frame.bytes);

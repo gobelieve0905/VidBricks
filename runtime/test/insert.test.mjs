@@ -93,7 +93,10 @@ test('保留 # 和 %，同名文件不覆盖，Windows 禁用字符单独处理'
   const first=await insert('Excellent#21003.mp3');
   const next=await insert('Excellent#21003.mp3');
   assert.equal(first.name,'Excellent#21003.mp3');
-  assert.equal(next.name,'Excellent#21003 (2).mp3');
+  assert.equal(next.path,first.path);
+  assert.equal(next.reused,true);
+  const separate=await importMedia(root,manifest,first.name,Readable.from(first.name),{reuse:false});
+  assert.equal(separate.name,'Excellent#21003 (2).mp3');
   assert.equal(fs.readFileSync(path.join(root,manifest.publicDir??'public',first.path),'utf8'),'Excellent#21003.mp3');
   assert.equal(importName('音效%20?.wav'),'音效%20_.wav');
   assert.equal(importName('CON.mp3'),'_CON.mp3');
@@ -114,4 +117,20 @@ test('含 # 和字面百分号的素材可读取、保存并重新打开',async 
   const saved=openProject(root,registry);
   assert(JSON.stringify(saved.manifest).includes(file.path));
   assert(listMedia(root,saved.manifest).some(item=>item.name===name));
+});
+
+test('相同内容并发导入只占一份，不复用不同格式、已移除或已修改的素材',async t=>{
+  const {root,manifest}=fixture(t);
+  const put=(name,bytes='abc')=>importMedia(root,manifest,name,Readable.from(bytes));
+  const both=await Promise.all([put('一.wav'),put('二.wav')]);
+  assert.equal(both[0].path,both[1].path);
+  assert.equal(both.filter(file=>file.reused).length,1);
+  const original=both[0].path;
+  assert.notEqual((await put('三.mp3')).path,original);
+  fs.writeFileSync(path.join(root,'public',original),'xyz');
+  const next=await put('四.wav');
+  assert.notEqual(next.path,original);
+  manifest.resources={assets:{[next.path]:{removed:true}}};
+  assert.notEqual((await put('五.wav')).path,next.path);
+  assert.equal(fs.readFileSync(path.join(root,'public',original),'utf8'),'xyz');
 });
