@@ -47,6 +47,21 @@ internal sealed partial class Library
         }
     }
 
+    DialogResult LegacyChoice(Reply msg)
+    {
+        using(var box=Sheet(Language.T("检测到旧版后台","Older service detected"),500,184)) {
+            Caption(box,msg.message,14,98);
+            var cancel=AddButton(box,Language.T("取消","Cancel"),()=>box.DialogResult=DialogResult.Cancel,22,131,78,32);
+            box.CancelButton=cancel;
+            box.ActiveControl=cancel;
+            if(msg.canStop) AddButton(box,Language.T("停止旧版并继续","Stop and continue"),()=>box.DialogResult=DialogResult.No,139,131,164,32);
+            if(msg.canKeep) {
+                box.AcceptButton=AddButton(box,Language.T("保留旧版并继续","Keep and continue"),()=>box.DialogResult=DialogResult.Yes,313,131,165,32,"primary");
+            }
+            return box.ShowDialog(this);
+        }
+    }
+
     void Reveal(string path)
     {
         try { Process.Start("explorer.exe","/select,"+Workspace.Quote(path)); }

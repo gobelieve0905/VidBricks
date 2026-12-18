@@ -1,11 +1,15 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {once} from 'node:events';
+import {legacyPackage} from './legacy-identity.mjs';
 import {createHub} from './app-hub.mjs';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
 import {randomBytes, timingSafeEqual} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {saveJson, readJson} from './files.mjs';
-import {daemonFile, history, port, projects, protocol, recover, registerProject, stateDir} from './state.mjs';
+import {daemonFile, history, liveDaemon, port, projects, protocol, recover, registerProject, stateDir} from './state.mjs';
 import {makeJobs} from './jobs.mjs';
 import {inspectPi} from './pi.mjs';
 import {readRefinement, saveRefinement} from './refine-store.mjs';
@@ -79,7 +83,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors, ...headers});
     res.end(data === undefined ? undefined : JSON.stringify(data));
   };
-  if (req.headers.host !== `127.0.0.1:${port}`) return send(403, {error: '本机连接无效'});
+  if (req.headers.host !== `127.0.0.1:${bound}`) return send(403, {error: '本机连接无效'});
   if (req.method === 'OPTIONS' && cors['Access-Control-Allow-Origin']) {
     return send(204, undefined, {'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST'});
   }
@@ -168,14 +172,36 @@ const server = http.createServer(async (req, res) => {
 });
 
 fs.mkdirSync(stateDir, {recursive: true, mode: 0o700});
-server.listen(port, '127.0.0.1', () => {
-  recover();
-  saveJson(daemonFile, {pid: process.pid, token: adminToken, protocol});
-});
-server.on('error', error => {
-  if (error.code !== 'EADDRINUSE') console.error(error.message);
-  process.exitCode = 1;
-});
+async function listen(requested) {
+  server.listen(requested,'127.0.0.1');
+  await once(server,'listening');
+}
+
+function conflictType() {
+  // Read the old marker only for diagnostics. Never send its credentials to
+  // whoever occupies the port, or interfere with a running legacy project.
+  try {
+    const old=liveDaemon(path.join(os.homedir(),'.'+legacyPackage,'daemon.json'));
+    if (old && (old.port ?? 43823)===port && old.protocol<protocol) return 'legacy';
+  } catch { /* A legacy directory may be inaccessible. */ }
+  return 'occupied';
+}
+
+let conflict;
+try {
+  await listen(port);
+} catch (error) {
+  if (!['EADDRINUSE','EACCES'].includes(error.code)) throw error;
+  conflict=conflictType();
+  console.error('VidBricks',error.code,port,conflict);
+  // Let the OS allocate and bind atomically, on loopback only.
+  try { await listen(0); }
+  catch (fallback) { console.error(fallback.message); process.exit(2); }
+}
+const bound=server.address().port;
+if (conflict) console.error('VidBricks fallback port',bound);
+recover();
+saveJson(daemonFile,{pid:process.pid,token:adminToken,protocol,port:bound,preferredPort:port,conflict});
 server.on('close', () => {
   try { if (readJson(daemonFile).pid === process.pid) fs.rmSync(daemonFile, {force: true}); }
   catch { /* Startup may not have reached registration. */ }

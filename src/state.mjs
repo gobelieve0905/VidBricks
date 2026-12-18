@@ -9,7 +9,21 @@ export const port = Number(process.env.VIDBRICKS_PORT || 43823);
 // The fragment and project filenames changed together. Never register a new editor with an old daemon.
 export const protocol = 12;
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('VIDBRICKS_PORT 无效');
-export const endpoint = `http://127.0.0.1:${port}`;
+export function daemonEndpoint(info) {
+  const actual=info.port ?? port; // 0.5.1 and earlier did not record the bound port.
+  if (!Number.isInteger(actual) || actual<1024 || actual>65535) throw Error('无效的后台端口');
+  return 'http://127.0.0.1:'+actual;
+}
+
+export function liveDaemon(file) {
+  let info;
+  try { info=readJson(file); }
+  catch (error) { if (error.code==='ENOENT' || error instanceof SyntaxError) return null; throw error; }
+  if (!Number.isSafeInteger(info?.pid) || info.pid<=0 || !/^[a-f0-9]{64}$/.test(info.token)) return null;
+  try { process.kill(info.pid,0); } // Liveness check only. Never terminate another process.
+  catch (error) { if (error.code!=='EPERM') return null; }
+  return info;
+}
 export const daemonFile = path.join(stateDir, 'daemon.json');
 const indexFile = path.join(stateDir, 'projects.json');
 export const idPattern = /^[a-f0-9-]{36}$/;

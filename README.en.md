@@ -231,7 +231,7 @@ The built-in Stage handles selection, transforms, drafts, and export. Most creat
 
 In new projects, select **自适应停留** (Adaptive hold) for titles or banners. Extending the out point from frame 62 to 177 moves an 11-frame exit from frame 51 to 166. A sound bound to the start of the exit follows it. Bound music follows the subject. See [animation and sound sync](LAYERS-V1.md#动画与音效同步).
 
-[Import older projects](#import-an-older-project) into a separate directory. If the backend reports a version mismatch, save all edits before stopping the old backend. Run `npm run check -- --edits` to simulate timeline changes. For a trusted project, `npm run check -- --frames` samples layers expected to stay visible. The generation command can request one corrective pass for unexpectedly transparent frames.
+[Import older projects](#import-an-older-project) into a separate directory. The local service prefers port 43823 on 127.0.0.1. If the library detects an older service, keep it on a separate port, stop it, or cancel. Save work before stopping the service as this disconnects old editors. If it refuses to stop, cancel any tasks in the old app or wait for completion. Incompatible services cannot share a data folder. An unrelated listener triggers an automatic port change. Run `npm run check -- --edits` to simulate timeline changes. For a trusted project, `npm run check -- --frames` samples layers expected to stay visible. The generation command can request one corrective pass for unexpectedly transparent frames.
 
 ## Documentation
 

@@ -27,6 +27,9 @@ private struct Message: Decodable {
     var version: String?
     var installed: Bool?
     var disabled: Bool?
+    var legacyChoice: Bool?
+    var canKeep: Bool?
+    var canStop: Bool?
     var migrate: Bool?
     var layers: Int?
 }
@@ -467,6 +470,30 @@ private final class Library: ObservableObject {
                     self.running.remove(path);self.sessions[path] = nil
                     if self.current === w { self.issue(msg?.error ?? ui("打开失败，请检查工程是否完整。", "Cannot open project. Check the project files.")) }
                     else if self.busy == nil {self.issue(msg?.error ?? ui("工程已关闭。", "Project closed."))}
+                    return
+                }
+                if let msg, msg.legacyChoice == true, self.current === w {
+                    let alert = NSAlert()
+                    alert.messageText = ui("检测到旧版后台", "Older service detected")
+                    alert.informativeText = msg.message ?? ""
+                    if msg.canKeep == true { alert.addButton(withTitle:ui("保留旧版并继续", "Keep and continue")) }
+                    let cancel = alert.addButton(withTitle:ui("取消", "Cancel"))
+                    cancel.keyEquivalent = "\u{1b}"
+                    if msg.canStop == true {
+                        let stop = alert.addButton(withTitle:ui("停止旧版并继续", "Stop and continue"))
+                        stop.hasDestructiveAction = true
+                    }
+                    let index = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+                    guard self.current === w else { return }
+                    let keep = msg.canKeep == true && index == 0
+                    let stop = msg.canStop == true && index == alert.buttons.count - 1
+                    guard keep || stop else {
+                        w.stop(); self.current = nil; self.busy = nil
+                        self.status = ui("已取消，未打开工程。", "Cancelled. Project was not opened.")
+                        return
+                    }
+                    do { try w.input.fileHandleForWriting.write(contentsOf:Data((keep ? "keep\n" : "stop\n").utf8)) }
+                    catch { w.stop(); self.issue(ui("无法处理选择，请重试。", "Could not apply your choice. Please retry.")) }
                     return
                 }
                 if let progress = msg?.progress, self.current === w {self.status = progress; self.percent = msg?.percent}

@@ -58,6 +58,9 @@ internal sealed class Reply
     public string directory { get; set; }
     public bool installed { get; set; }
     public bool disabled { get; set; }
+    public bool legacyChoice { get; set; }
+    public bool canKeep { get; set; }
+    public bool canStop { get; set; }
     public bool migrate { get; set; }
     public int layers { get; set; }
 }
@@ -114,6 +117,12 @@ internal sealed class Workspace : IDisposable
         if(!Stopped) await Task.Run(()=>process.WaitForExit());
         if(!Stopped && (last==null || process.ExitCode!=0)) throw new InvalidOperationException(Language.T("操作未完成，请确认工程和应用文件完整。", "Check the project and app files and try again."));
         return last;
+    }
+
+    internal void ChooseLegacy(bool keep)
+    {
+        process.StandardInput.WriteLine(keep?"keep":"stop");
+        process.StandardInput.Flush();
     }
 
     internal void Stop()

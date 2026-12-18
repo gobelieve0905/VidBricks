@@ -1,0 +1,108 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {daemonFile, daemonEndpoint, liveDaemon, protocol, stateDir} from './state.mjs';
+
+const logFile = path.join(stateDir,'daemon.log');
+const ui = (zh,en) => process.env.VIDBRICKS_LANGUAGE==='en' ? en : zh;
+function failure(zh,en) {
+  return Object.assign(Error(ui(zh,en)), {startup:true});
+}
+
+function reportStartup(message) {
+  if (process.connected) process.send({startup:message},()=>{});
+  else console.error(message);
+}
+
+export async function stage(info,action,body={}) {
+  const res = await fetch(daemonEndpoint(info)+'/admin/'+action, {
+    method:'POST', redirect:'error', headers:{Authorization:'Bearer '+info.token,'Content-Type':'application/json'},
+    body:JSON.stringify(body),signal:AbortSignal.timeout(2500)
+  });
+  const data=await res.json();
+  if (!res.ok) throw Error(data.error);
+  return data;
+}
+
+export async function probe(allowOlder=false) {
+  const info=liveDaemon(daemonFile);
+  if (!info) return null;
+  let reply;
+  try {
+    reply=await stage(info,'ping');
+  } catch (error) {
+    if (error.cause?.code==='ECONNREFUSED') return null;
+    throw failure('本机后台未正常响应。请保存工作后重启 VidBricks。','The local service is unresponsive. Save your work and restart VidBricks.');
+  }
+  if (reply.pid!==info.pid) throw failure('后台进程与记录不符，请重新登录系统后再试。','Local service identity mismatch. Sign out and back in, then retry.');
+  if (!allowOlder && reply.protocol!==protocol) throw failure(
+    '旧版后台正在使用同一数据目录。请保存所有工程后运行 vidbricks stop，或重新登录系统。',
+    'An older service is using the same data folder. Save all projects and run vidbricks stop, or sign out and back in.');
+  return info;
+}
+
+function announce(info) {
+  if (info.conflict) {
+    const legacy=info.conflict==='legacy';
+    reportStartup(ui(
+      (legacy?'检测到旧版后台':'本机端口 '+info.preferredPort+' 不可用')+'，已自动改用端口 '+info.port+'。',
+      (legacy?'Older service detected':'Local port '+info.preferredPort+' unavailable')+'. Switched to port '+info.port+'.'));
+  }
+  return info;
+}
+
+// Serialize first launch per data directory. Two apps racing for the preferred
+// port must not both recover jobs and publish different fallback addresses.
+async function connect() {
+  const existing=await probe();
+  if (existing) return existing;
+  fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
+  const lock=path.join(stateDir,'daemon.start');
+  const deadline=Date.now()+15000;
+  for (;;) {
+    try { fs.mkdirSync(lock,{mode:0o700}); break; }
+    catch (error) {
+      if (error.code!=='EEXIST') throw error;
+      const stat=fs.statSync(lock,{throwIfNoEntry:false});
+      if (stat?.isDirectory() && Date.now()-stat.mtimeMs>30000) {
+        try { fs.rmdirSync(lock); } catch (e) { if (e.code!=='ENOENT') throw e; }
+        continue;
+      }
+      if (Date.now()>deadline) throw failure('后台正在启动，请稍后重试。','The local service is starting. Retry shortly.');
+      await delay(100);
+    }
+  }
+  try {
+    const running=await probe();
+    if (running) return running;
+    const log=fs.openSync(logFile,'a',0o600);
+    let child,failed=false;
+    try {
+      child=spawn(process.execPath,[fileURLToPath(new URL('./daemon.mjs',import.meta.url))],
+        {detached:true,stdio:['ignore',log,log],windowsHide:true});
+      child.once('error',()=>{failed=true;});
+      child.unref();
+    } finally { fs.closeSync(log); }
+    for (let i=0;i<100;i++) {
+      await delay(100);
+      if (failed || child.exitCode!==null || child.signalCode) break;
+      const info=await probe();
+      if (info) return announce(info);
+    }
+    if (child.exitCode===2) throw failure(
+      '无法绑定本机端口，自动切换端口也失败。请检查本机网络权限。\n'+logFile,
+      'Could not bind the preferred or fallback port. Check local network permissions.\n'+logFile);
+    throw failure('本机后台启动失败，请查看日志。\n'+logFile,'Local service failed to start. Check the log.\n'+logFile);
+  } finally { fs.rmdirSync(lock); }
+}
+
+export async function daemon() {
+  try { return await connect(); }
+  catch (e) {
+    if (e.startup) throw e;
+    throw failure('无法启动本机后台，请检查数据目录及读写权限。\n'+stateDir,
+      'Cannot start local service. Check the data folder and permissions.\n'+stateDir);
+  }
+}

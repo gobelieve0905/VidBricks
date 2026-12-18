@@ -368,6 +368,15 @@ internal sealed partial class Library : Form
             Status(mode=="new"?Language.T("正在创建分层样板…", "Creating layered project…"):Language.T("正在准备工程…", "Preparing project…"));
             try {
                 await worker.Run(mode,dir,entry,msg=>{
+                    if(msg.legacyChoice && current==worker) {
+                        var choice=LegacyChoice(msg);
+                        if(choice==DialogResult.Yes || choice==DialogResult.No) worker.ChooseLegacy(choice==DialogResult.Yes);
+                        else {
+                            worker.Stop();
+                            Status(Language.T("已取消，未打开工程。","Cancelled. Project was not opened."));
+                        }
+                        return;
+                    }
                     if(msg.progress!=null && current==worker) ProjectProgress(msg);
                     if(msg.ready==null || worker.Url!=null) return;
                     if(!Workspace.StudioUrl(msg.ready))

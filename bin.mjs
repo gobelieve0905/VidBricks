@@ -5,48 +5,10 @@ async function createProject(...args) {return (await import('./src/scaffold.mjs'
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
-import {setTimeout as delay} from 'node:timers/promises';
-import {daemonFile, endpoint, protocol, stateDir} from './src/state.mjs';
+import {daemonEndpoint} from './src/state.mjs';
 import {readJson} from './src/files.mjs';
 
 const locate = name => fileURLToPath(new URL(name, import.meta.url));
-const stage = async (token, action, body = {}) => {
-  const res = await fetch(`${endpoint}/admin/${action}`, {
-    method: 'POST', headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'},
-    body: JSON.stringify(body), signal: AbortSignal.timeout(2500),
-  });
-  const result = await res.json();
-  if (!res.ok) throw Error(result.error);
-  return result;
-};
-async function probe(allowOlder = false) {
-  try {
-    const info = readJson(daemonFile);
-    const result = await stage(info.token, 'ping');
-    if (!allowOlder && result.protocol !== protocol) throw Error('后台版本不同，请先运行 npx --no-install vidbricks stop，再重新打开 VidBricks');
-    return info.token;
-  } catch (error) {
-    if (error.message.includes('后台版本')) throw error;
-    return null;
-  }
-}
-async function daemon() {
-  const existing = await probe();
-  if (existing) return existing;
-  fs.mkdirSync(stateDir, {recursive: true, mode: 0o700});
-  const log = fs.openSync(path.join(stateDir, 'daemon.log'), 'a', 0o600);
-  try {
-    const child = spawn(process.execPath, [locate('./src/daemon.mjs')], {detached: true, stdio: ['ignore', log, log], windowsHide: true});
-    child.on('error', () => {});
-    child.unref();
-  } finally { fs.closeSync(log); }
-  for (let i = 0; i < 50; i++) {
-    await delay(100);
-    const token = await probe();
-    if (token) return token;
-  }
-  throw Error(`本机后台未启动，请检查 ${path.join(stateDir, 'daemon.log')}`);
-}
 function take(args, name) {
   const i = args.findIndex(arg => arg === name || arg.startsWith(`${name}=`));
   if (i < 0) return undefined;
@@ -73,16 +35,22 @@ async function studio(input) {
   if (!fs.existsSync(path.join(root,'vidbricks-project.json'))) throw Error('缺少 VidBricks 工程清单，请选择工程目录');
   if (readJson(path.join(root,'vidbricks-project.json')).runtimeVersion!==1) throw Error('旧工程请先执行 vidbricks scan，再迁移副本');
   const {startEditor}=await import('./runtime/editor.mjs');
+  const {daemon,stage}=await import('./src/daemon-client.mjs');
+  if (process.stdin.isTTY && !process.send && !input.includes('--no-open')) {
+    const {promptLegacy}=await import('./src/legacy-daemon.mjs');
+    if (!await promptLegacy()) return;
+  }
+  const service=await daemon();
+  const endpoint=daemonEndpoint(service);
   const editor=await startEditor({directory:root,port,executable:pi,endpoint,language:process.env.VIDBRICKS_LANGUAGE});
-  let token,studioToken;
+  let studioToken;
   try {
-    token=await daemon();
-    const binding=await stage(token,'register',{root,args:pi==='pi'?[]:['--pi',pi],
+    const binding=await stage(service,'register',{root,args:pi==='pi'?[]:['--pi',pi],
       port:Number(new URL(editor.url).port),executable:pi});
     const url=new URL(binding.url);
     studioToken=new URLSearchParams(url.hash.slice(1)).get('vidbricks');
     if (composition) url.searchParams.set('composition',composition);
-    await stage(token,'ready',{token:studioToken});
+    await stage(service,'ready',{token:studioToken});
     console.log('VidBricks: '+url.href);
     if (!input.includes('--no-open')) open(url.href);
     await new Promise(resolve=>{
@@ -91,7 +59,7 @@ async function studio(input) {
     });
   } finally {
     await editor.close();
-    if (studioToken) await stage(token,'unregister',{token:studioToken}).catch(()=>{});
+    if (studioToken) await stage(service,'unregister',{token:studioToken}).catch(()=>{});
     if (process.connected) process.disconnect();
   }
 }
@@ -333,11 +301,13 @@ try {
     if(frames&&(await inspectFrames(process.cwd(),take(args,'--layer'))).length)process.exitCode=1;
     console.log(`位置接口 v${result.version}：${result.count} 个位置对象，${result.events} 个时间事件${result.content === undefined ? '' : `，${result.content} 个内容对象`}，${result.entry}`);
   } else if (command === 'stop') {
-    const token = await probe(true);
-    if (token) await stage(token, 'stop');
+    const {probe,stage}=await import('./src/daemon-client.mjs');
+    const service = await probe(true);
+    if (service) await stage(service, 'stop');
     console.log('VidBricks 本地后台已停止');
   } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks hotfix status | diagnose | check | update | install <file> | rollback\nvidbricks studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成]\nvidbricks setup\n' + generateUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--port 43924]\nvidbricks assets [--offset 0] [--limit 30]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
 } catch (error) {
-  console.error(error.message);
+  if (error.startup && process.connected) process.send({startupError:error.message},()=>{});
+  else console.error(error.message);
   process.exitCode = 1;
 }

@@ -111,8 +111,9 @@ function stopActive(){
   if (active.connected) active.disconnect();
   else active.kill();
 }
-function run(root,args,output){
+function run(root,args,output,notice){
   active=spawn(process.execPath,args,{cwd:root,windowsHide:true,stdio:output?['ignore','pipe','inherit','ipc']:['ignore','ignore','inherit'],env:{...process.env,PATH:[path.dirname(process.execPath),process.env.PATH].filter(Boolean).join(path.delimiter)}});
+  if(notice)active.on('message',notice);
   if(output)createInterface({input:active.stdout}).on('line',output);
   return once(active,'exit').then(([code])=>{active=null;return code;});
 }
@@ -138,6 +139,19 @@ async function main(){
     return send({message:ui('离线渲染已就绪','Offline renderer ready'),...info});
   }
   if(!['new','open','migrate'].includes(mode))fail(ui('无法识别的操作。','Unknown action.'));
+  const {resolveLegacy}=await import(new URL(source+'src/legacy-daemon.mjs',import.meta.url));
+  const proceed=await resolveLegacy(async prompt=>{
+    const input=createInterface({input:process.stdin});
+    try {
+      const answer=once(input,'line',{signal:cancellation.signal});
+      send(prompt);
+      return (await answer)[0].trim();
+    } catch(error) {
+      if(cancellation.signal.aborted)return 'cancel';
+      throw error;
+    } finally { input.close(); process.stdin.resume(); }
+  });
+  if(!proceed || cancellation.signal.aborted)return;
   if(mode==='new')await createFromTemplate(folder);
   if(mode==='migrate') {
     send({progress:ui('正在检查原件并转换独立副本…','Checking the original and creating a copy…')});
@@ -151,14 +165,17 @@ async function main(){
   cancellation.signal.throwIfAborted();
   send({progress:ui('正在启动 VidBricks…','Starting VidBricks…')});
   const args=[agent,'studio','--no-open','--composition',plan.composition];
-  let ready=false,reason=ui('无法启动编辑器，请检查工程清单和画面组件。','Cannot start the editor. Check the manifest and drawing components.');
+  let ready=false,reason=ui('编辑器启动失败，请重试。','Editor failed to start. Please retry.');
   const timer=setTimeout(()=>{reason=ui('启动超时。请检查工程后重试。', 'Startup timed out. Check the project and retry.');stopActive();},90000);
   const code=await run(folder,args,line=>{
-    if(line.includes('后台版本不同'))reason=ui(' 旧版后台仍在运行。请先保存工作，再运行新版附带的 vidbricks stop，或重新登录系统。', ' An older backend is running. Save your work, then run vidbricks stop with the new CLI or sign out and back in.');
     const m=line.match(/^VidBricks: (http:\/\/127\.0\.0\.1:\d+\/\?composition=[\w-]+#vidbricks=[a-f0-9]{64})$/);
     if(!m||ready)return;
     clearTimeout(timer);ready=true;
     send({ready:m[1]});
+  },message=>{
+    if(ready)return;
+    if(typeof message?.startupError==='string')reason=message.startupError;
+    if(typeof message?.startup==='string')send({progress:message.startup});
   });
   clearTimeout(timer);
   if(!ready||code!==0)fail(`${reason}${ui('（退出码：',' (exit code: ')}${code ?? ui('已停止', 'stopped')}${ui('）',')')}`);

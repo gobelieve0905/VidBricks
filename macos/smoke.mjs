@@ -18,7 +18,9 @@ const audit=path.join(out,'loads');
 fs.mkdirSync(audit,{recursive:true});
 const stats={platform:process.platform,arch:process.arch,sessions:[],version:process.version};
 const root=path.join(temp,'测试 工程');
-const server=net.createServer().listen(0,'127.0.0.1');
+// Keep the preferred port occupied across new, open and migration on both platforms.
+const server=net.createServer(socket=>socket.destroy()).listen(0,'127.0.0.1');
+server.unref();
 await once(server,'listening');
 const env={HOME:temp,USERPROFILE:temp,TEMP:temp,TMP:temp,TMPDIR:temp,
   PATH:win?path.join(process.env.SystemRoot,'System32'):'/usr/bin:/bin',
@@ -32,7 +34,7 @@ if(win){
   env.APPDATA=path.join(temp,'Roaming');env.LOCALAPPDATA=path.join(temp,'Local');
   for(const p of [env.APPDATA,env.LOCALAPPDATA])fs.mkdirSync(p);
 }
-await new Promise(done=>server.close(done));
+let servicePort;
 const node=path.join(r,win?'runtime/node.exe':'runtime/node');
 const agent=path.join(r,'agent/bin.mjs');
 const inspect=folder=>JSON.parse(execFileSync(node,['workspace.mjs','inspect',folder],{cwd:r,env,encoding:'utf8',timeout:15000}));
@@ -66,11 +68,15 @@ async function open(mode,folder=root,source=''){
       assert.equal(response.status,200);
       assert.match(await response.text(),/id="workspace"/);
       const job=await (await fetch(u.origin+'/job')).json();
+      const service=JSON.parse(fs.readFileSync(path.join(env.VIDBRICKS_HOME,'daemon.json'),'utf8'));
+      assert.notEqual(service.port,server.address().port);
+      servicePort??=service.port;
+      assert.equal(job.endpoint,'http://127.0.0.1:'+servicePort);
       assert.equal(job.language,language);assert.equal(job.manifest.runtimeVersion,1);
       const launch={mode,folder:path.basename(folder),language,ms:Math.round(performance.now()-start),layers:job.manifest.compositions[0].objects.length};
       const token=new URLSearchParams(u.hash.slice(1)).get('vidbricks');
       async function post(route,body={}){
-        const res=await fetch('http://127.0.0.1:'+env.VIDBRICKS_PORT+'/refine/'+route,{
+        const res=await fetch(job.endpoint+'/refine/'+route,{
           method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(15000),
           headers:{'content-type':'application/json',origin:u.origin,authorization:'Bearer '+token}});
         const data=await res.json();
@@ -210,6 +216,7 @@ try{
 }finally{
   try{execFileSync(node,[agent,'stop'],{cwd:r,env,stdio:'ignore',timeout:10000});}
   finally{
+    server.close();
     try {await fs.promises.rm(temp,{recursive:true,force:true,maxRetries:10,retryDelay:300});}
     catch (error) {console.error('Temporary directory cleanup failed:',error.message);process.exitCode=1;}
   }
