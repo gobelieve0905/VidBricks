@@ -35,7 +35,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     button,select,input{background:#252c34;border:1px solid var(--line);color:inherit;padding:3px 6px;border-radius:4px;font:inherit;min-height:23px}button{cursor:pointer}button:hover,button.on{background:#294769;color:#badeff;border-color:#4977a8}input{width:118px}input[type=number]{width:62px}input[type=color]{width:40px;padding:0}button:disabled{opacity:.5}strong{color:#90c4ff}small{color:#a4b2c2}.error{color:#ffae84}
     .layerMenu{position:fixed;z-index:3;background:#202831;border:1px solid #526779;box-shadow:0 4px 15px #0008;border-radius:7px;display:grid;min-width:116px;padding:5px}.layerMenu button{text-align:left;border:none}
     [data-place=above]{box-shadow:inset 0 2px #79c6ff}[data-place=below]{box-shadow:inset 0 -2px #79c6ff}[data-place=inside]{background:#245f89;outline:1px solid #79c6ff;outline-offset:-1px}
-    main{display:flex;flex:1;min-height:0}.tree{flex:1;overflow:auto;min-width:0;position:relative;scrollbar-width:thin}.row{gap:0;height:26px;border-bottom:1px solid #292f37}.row:hover{background:#222b35}.row.selected{background:#244262}.row.dim .name{opacity:.5}.row button{border:none;background:transparent;padding:0 4px;min-width:20px}.row button:hover{background:#455366}.info{width:var(--label);flex:none;overflow:hidden;gap:0;border-right:1px solid #444e59}.name{flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left}.track{position:relative;flex:1;height:100%;cursor:crosshair;background:repeating-linear-gradient(90deg,#8392a21c 0 1px,transparent 1px 10%)}.track:after{content:'';position:absolute;left:var(--play);height:100%;width:1px;background:#ff9975;opacity:var(--play-opacity,1);pointer-events:none}.bar{position:absolute;top:4px;height:17px;min-width:2px;background:#3978ae;border-radius:3px;cursor:grab;touch-action:none}.bar.group{background:#565884}.repeat{position:absolute;top:4px;height:17px;pointer-events:none;background:linear-gradient(90deg,#287963aa var(--pulse),transparent var(--pulse))}.bar.audio{background:#287963}.selected .bar{outline:1px solid #abdcff}.bar i{position:absolute;width:6px;height:100%;cursor:ew-resize;background:#ffffff26}.bar i:last-child{right:0}.tick{position:absolute;top:5px;color:#ffd779;pointer-events:none}.ruler{position:sticky;top:0;background:#1c2229;z-index:1}.ruler .track{display:flex;align-items:center;justify-content:space-between;color:#9daebf}
+    main{display:flex;flex:1;min-height:0}.tree{flex:1;overflow:auto;min-width:0;position:relative;scrollbar-width:thin}.row{gap:0;height:26px;border-bottom:1px solid #292f37}.row:hover{background:#222b35}.row.selected{background:#244262}.row.dim .name{opacity:.5}.row button{border:none;background:transparent;padding:0 4px;min-width:20px}.row button:hover{background:#455366}.info{width:var(--label);flex:none;overflow:hidden;gap:0;border-right:1px solid #444e59}.name{flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left}.track{position:relative;flex:1;height:100%;cursor:crosshair;background:repeating-linear-gradient(90deg,#8392a21c 0 1px,transparent 1px 10%)}.ruler .track:after,.track>.playline{content:'';position:absolute;left:var(--play);height:100%;width:1px;background:#ff9975;opacity:var(--play-opacity,1);pointer-events:none}.bar{position:absolute;top:4px;height:17px;min-width:2px;background:#3978ae;border-radius:3px;cursor:grab;touch-action:none}.bar.group{background:#565884}.repeat{position:absolute;top:4px;height:17px;pointer-events:none;background:linear-gradient(90deg,#287963aa var(--pulse),transparent var(--pulse))}.bar.audio{background:#287963}.selected .bar{outline:1px solid #abdcff}.bar i{position:absolute;width:6px;height:100%;cursor:ew-resize;background:#ffffff26}.bar i:last-child{right:0}.tick{position:absolute;top:5px;color:#ffd779;pointer-events:none}.ruler{position:sticky;top:0;background:#1c2229;z-index:1}.ruler .track{display:flex;align-items:center;justify-content:space-between;color:#9daebf}
     aside{width:clamp(230px,22cqw,340px);border-left:1px solid var(--line);padding:8px;overflow:auto;background:#1c2229}aside div{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:6px}aside label{display:inline-flex;gap:4px;align-items:center}aside .long{width:100%}aside canvas{background:#131820;border-radius:4px}footer{border-top:1px solid var(--line);padding-right:120px}.handle{height:4px;cursor:ns-resize;background:#364251;flex:none}.handle:hover{background:#709ac1}@container (max-width:760px){.info{--label:186px}aside{width:196px}}
   `));
   root.append(el('style',view.controls.styles));
@@ -230,6 +230,16 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   const span=()=>{const n=graph.nodes.get(scope);return n&&n.cutIn<n.cutOut?[n.cutIn,n.cutOut]:[0,graph.duration]};
   const pct=(f,relative=false)=>{const [a,b]=span();return `${100*(f-(relative?0:a))/(b-a)}%`};
   function seek(f){return studio.seek(Math.max(0,Math.min(graph.duration-1,Math.round(f))))}
+  // Keep changing playhead variables off the shadow host: inheriting
+  // them through every keyframe button forces a full timeline restyle.
+  let playheads=[];
+  function positionPlayheads(){
+    const left=pct(frame),[start,end]=span(),opacity=frame>=start&&frame<end?'1':'0';
+    for(const marker of playheads){
+      marker.style.setProperty('--play',left);
+      marker.style.setProperty('--play-opacity',opacity);
+    }
+  }
   function renderTree(){
     const top=tree.scrollTop,frag=document.createDocumentFragment(),matches=new Set();
     const base=graph.nodes.get(scope),query=filter.trim().toLowerCase();
@@ -271,6 +281,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     for(const event of ['pointerup','pointercancel','lostpointercapture'])track.addEventListener(event,finishScrub);
     track.title=base?ui('组的源帧（拖动定位）', 'Group source frame (drag to seek)'):ui('合成帧（拖动定位）', 'Composition frame (drag to seek)');
     view.controls.ruler(track,start,end,offset);
+    playheads=[track];
     const columns=el('div',null,'info');
     view.controls.columns(columns,base?base.name:scene.id);
     ruler.append(columns,track);frag.append(ruler);
@@ -325,11 +336,15 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         line.append(dot);
       }
       view.controls.decorateRow(n,label,line.querySelector('.bar'),opened,solo.includes(n.id));
+      const marker=el('i',null,'playline');
+      line.append(marker);
+      playheads.push(marker);
       item.append(label,line);frag.append(item);
       if(opened||mode==='audio')for(const c of [...(graph.children.get(n.id)??[])].reverse())row(c,depth+1);
     }
     for(const n of [...(graph.children.get(base?.id)??[])].reverse())row(n,0);
     if(frag.childElementCount===1)frag.append(el('div',mode==='audio'?ui('当前范围没有音频图层','No audio layers in this view'):ui('未找到图层','No matching layers'),'empty'));
+    positionPlayheads();
     tree.replaceChildren(frag);tree.scrollTop=top;
     if(focusRow){tree.querySelector(`[data-id="${focusRow}"]`)?.scrollIntoView({block:'nearest'});focusRow=null}
   }
@@ -472,8 +487,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       if(!dragging)paintStatus();
       view.curves.update(primary(),frame);view.controls.tick(frame);
     }
-    host.style.setProperty('--play',pct(frame));
-    host.style.setProperty('--play-opacity',frame>=span()[0]&&frame<span()[1]?'1':'0');
+    if(changed)positionPlayheads();
   }
   window.addEventListener('pointerdown',e=>{
     active=e.composedPath().includes(host)||e.composedPath().includes(view.surface);

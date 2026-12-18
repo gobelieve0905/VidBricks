@@ -376,7 +376,7 @@ nav .back{background:var(--wash);color:var(--accent)}
 .ruler .track{font:11px ui-monospace,monospace;color:#b4b4c1;touch-action:none;overflow:clip;background:repeating-linear-gradient(to right,#44444b 0 1px,transparent 1px var(--minor)) left bottom/100% 5px no-repeat}
 .ruler .track span{position:absolute;top:4px;padding-left:8px;pointer-events:none}
 .track{background:repeating-linear-gradient(90deg,#ffffff0c 0 1px,transparent 1px var(--step))}
-.track:after{background:var(--accent);width:1.5px;top:0;bottom:-1px;height:auto;z-index:1}
+.ruler .track:after,.track>.playline{background:var(--accent);width:1.5px;top:0;bottom:-1px;height:auto;z-index:1}
 .ruler .track span[data-start]{padding-left:13px}
 .ruler .track output{position:absolute;z-index:2;top:2px;pointer-events:none;background:#44444e;color:#fff;border-radius:4px;padding:2px 6px;font-size:11px}
 .ruler .track:has(output:not([hidden])):before{content:"";position:absolute;left:var(--hover);top:0;bottom:0;width:1px;background:#fffa;pointer-events:none}

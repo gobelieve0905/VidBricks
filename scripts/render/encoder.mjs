@@ -32,12 +32,12 @@ const inspect=promisify(execFile);
 
 // Both backends consume tightly packed RGBA frames and the exact same PCM mix.
 // The Windows backend is an external process. Never search a project's PATH.
-export function streamEncoder({raw,temp,width,height,count,fps,channels}) {
+export function streamEncoder({raw,temp,width,height,count,fps,channels,tagged=false}) {
   let command,args,probe,probeArgs,name;
   if(process.platform==='darwin') {
     name='AVFoundation';
     command=probe=macEncoder();
-    args=[raw,temp,width,height,count,fps,'--rgba'].map(String);
+    args=[raw,temp,width,height,count,fps,tagged?'--rgba-tagged':'--rgba'].map(String);
     probeArgs=['--inspect',temp];
   } else if(process.platform==='win32') {
     const tools=windowsEncoder();

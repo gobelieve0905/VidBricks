@@ -134,6 +134,9 @@ test('RGB screenshot decoding handles single pixels, odd tails and independent c
     for(const filterType of [0,2]){
       const bytes=PNG.sync.write({width,height,data},{colorType:2,filterType});
       assert.deepEqual(screenshotPixels(bytes,width,height),data);
+      const spare=Buffer.alloc(data.length,127);
+      assert.equal(screenshotPixels(bytes,width,height,spare),spare);
+      assert.deepEqual(spare,data);
     }
   }
 });

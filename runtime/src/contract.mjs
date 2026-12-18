@@ -1,7 +1,7 @@
 import {autoSize} from './text-fit.mjs';
 import {patch} from '../../src/changes.mjs';
 import {contentValue,record,validateContentDefinition,validateContentOverrides} from '../../src/content.mjs';
-import {layerData,layerFrame,layerGraph} from '../../src/layers.mjs';
+import {layerData,layerFrame,layerGraph,sourceTime} from '../../src/layers.mjs';
 import {isPositionId} from '../../src/position.mjs';
 import {eventFrame} from '../../src/timing.mjs';
 
@@ -269,6 +269,24 @@ export function bindScene(registry,scene,values) {
     }
     return mixGraph={...graph,all:graph.all.filter(n=>needed.has(n))};
   }
+  function videoFrame(row,time,props){
+    const frame=has(row.props,'trimBefore')?time-(row.from??0)+props.trimBefore:time;
+    if(row.holdAfter&&frame+.25>=row.holdAfter*scene.fps){
+      props.volume=0;
+      return Math.max(0,Math.ceil(row.holdAfter*scene.fps-.25)-1);
+    }
+    return frame;
+  }
+  // Resolve only the source clock before evaluating the entire layer tree.
+  // Repeated cues and custom components still use the full evaluation.
+  function videoSample(id,at){
+    const interval=intervals.find(slice=>at>=slice.from&&at<slice.to);
+    if(interval)return interval.bound.videoSample(id,at);
+    const row=graph.nodes.get(id);
+    if(row?.component!=='Video'||row.repeatOut!==undefined||row.invisible||
+      at<row.cutIn||at>=row.cutOut||registry.get(row.component)?.legacy)return;
+    return {asset:contentValue(values,row,'asset'),mediaFrame:videoFrame(row,sourceTime(row,at),{...row.props})};
+  }
   function frame(at,options={},only=[],mix=false) {
     check(Number.isSafeInteger(at) && at>=0 && at<graph.duration,scene.id,'帧越界');
     const interval=intervals.find(slice=>at>=slice.from&&at<slice.to);
@@ -287,11 +305,7 @@ export function bindScene(registry,scene,values) {
       if(row.crop)input.crop=row.crop;
       if (row.component==='Video' && !entry.legacy) {
         // Existing manifests without an explicit source offset use absolute source frames.
-        input.mediaFrame=has(row.props,'trimBefore')?row.time-(row.from??0)+props.trimBefore:row.time;
-        if(row.holdAfter&&input.mediaFrame+.25>=row.holdAfter*scene.fps){
-          input.mediaFrame=Math.max(0,Math.ceil(row.holdAfter*scene.fps-.25)-1);
-          props.volume=0;
-        }
+        input.mediaFrame=videoFrame(row,row.time,props);
       }
       if (entry.legacy||entry.renderer==='canvas') Object.assign(input,{row,nodes,scene,values});
       const event = events.get(row.eventId);
@@ -306,5 +320,5 @@ export function bindScene(registry,scene,values) {
     }
     return {rows,visuals,cues};
   }
-  return {graph,describe,shared,validateOperation,frame,audioFrame:(at,solo)=>frame(at,{},solo,true)};
+  return {graph,describe,shared,validateOperation,frame,videoSample,audioFrame:(at,solo)=>frame(at,{},solo,true)};
 }

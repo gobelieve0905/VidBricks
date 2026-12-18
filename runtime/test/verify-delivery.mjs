@@ -73,6 +73,14 @@ try {
       });
       for(const [f,time] of seekTimes)assert(Math.abs(time-(Math.floor(f*.75)+.25)/30)<.001);
       save('seekTimes',seekTimes);
+      const aligned=await page.evaluate(()=>{
+        const root=document.querySelector('#agent-layers').shadowRoot;
+        const ruler=root.querySelector('.ruler .track');
+        const x=ruler.getBoundingClientRect().left+parseFloat(getComputedStyle(ruler,'::after').left);
+        const lines=[...root.querySelectorAll('.track>.playline')];
+        return lines.length>0&&lines.every(line=>Math.abs(line.getBoundingClientRect().left-x)<1);
+      });
+      assert(aligned,'播放头与各轨道标线应对齐');
       const ruler=await page.evaluate(()=>{
         const node=document.querySelector('#agent-layers').shadowRoot.querySelector('.ruler .track');
         const {left,top,height}=node.getBoundingClientRect();

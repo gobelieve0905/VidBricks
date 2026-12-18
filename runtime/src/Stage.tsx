@@ -28,10 +28,14 @@ export function createStage(container:HTMLElement,config:Config) {
   let previous:BufferState|undefined;
   // Warm a paused decoder without changing the displayed frame or its audio.
   // Never touch the active element. Promotion still goes through inspect().
-  function preseek(evaluate:()=>Frame){
+  function preseek(evaluate:(id:string)=>{mediaFrame:number,asset?:string}|undefined,jump?:number){
     const state=previous;
     if(config.mode!=='preview'||config.live?.()||!state||state.slots.length<2)return;
-    const target=evaluate().visuals.find(v=>v.row.id===state.id)?.input;
+    // On direct jumps follow the same eviction policy as render(). A free
+    // slot, a sequential step or an unfinished scrub must not evict a hit.
+    if(jump!==undefined&&(state.slots.length<3||jump===state.frame+1||
+      state.elements.get(state.slot)?.seeking))return;
+    const target=evaluate(state.id);
     if(target?.mediaFrame===undefined||target.asset!==state.asset)return;
     const seconds=(target.mediaFrame+0.25)/config.fps;
     const spare=state.elements.get(state.slots.at(-1)!);

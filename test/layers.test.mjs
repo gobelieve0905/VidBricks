@@ -244,3 +244,13 @@ test('a grouped cue with an external owner keeps its audible position without co
  assert(!cue.removed);
  assert.equal(graph.all.filter(n=>n.source==='button').length,1);
 });
+
+test('随机定位按有序关键帧插值并保留首尾姿态',()=>{
+  const keys=Array.from({length:500},(_,i)=>({f:i*3+2,x:i,y:-i,opacity:50,scale:100,ease:'linear'}));
+  const node={id:'moving',keys,offset:0};
+  for(const f of [1503,0,23,1002,5,2,1499,454,77]){
+    const pose=sampleLayer(node,empty(),f);
+    assert.equal(pose.x,Math.max(0,Math.min(499,(f-2)/3)));
+    assert.equal(pose.y,-pose.x);
+  }
+});

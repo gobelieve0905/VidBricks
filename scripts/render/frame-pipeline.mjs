@@ -29,7 +29,10 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
   assert.equal(fs.readdirSync(raw).length,0,'Expected an empty render directory');
   const bytes=width*height*4,routes=[];
   const temp=path.join(raw,'partial.mp4'),out=path.join(raw,'output.mp4');
-  const encoder=streamEncoder({raw,temp,width,height,count,fps,channels});
+  const compare=reuseScreen&&mode==='screen'&&workers===1;
+  const tagged=compare&&process.platform==='darwin';
+  const freshTag=Buffer.of(0),repeatTag=Buffer.of(1);
+  const encoder=streamEncoder({raw,temp,width,height,count,fps,channels,tagged});
   record.encoder=encoder.name;
   const mixedAt=performance.now();
   await onProgress('mix',0,count);
@@ -65,8 +68,10 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     pending.bytes=buf;
     res.writeHead(204);res.end();
   }
-  const compare=reuseScreen&&mode==='screen'&&workers===1;
   let previous;
+  // Only recycle the older of two frames. The adjacent frame may still be
+  // in the encoder pipe, or be needed for a run of identical samples.
+  let spare;
   // A mismatch in a few pixels rules out equality. A match still requires
   // the full SHA-256 comparison before deciding to repaint.
   const probes=new Array(8);
@@ -94,7 +99,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
         const [state,pixels]=await Promise.all([
           page.evaluate(()=>({at:document.body.dataset.frame,
             buffered:!!document.querySelector('#stage [data-vb-ahead]')})),
-          Promise.resolve().then(()=>screenshotPixels(encoded,width,height))
+          Promise.resolve().then(()=>screenshotPixels(encoded,width,height,spare))
         ]);
         slot.bytes=pixels;
         assert.equal(state.at,String(i));
@@ -114,7 +119,10 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
           }
           probes[i%8]=sample;
         }
-        if(compare)previous=slot.bytes;
+        if(compare){
+          spare=previous;
+          previous=slot.bytes;
+        }
       }
       if(routes[i]===undefined)routes[i]=route==='repeat'?'screen':route;
       assert(slot.bytes);
@@ -198,7 +206,11 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
         if(record.actualSamples.includes(i))record.shots[i]=checksum;
         if(failed)throw failed;
         const writing=performance.now();
-        await new Promise((ok,bad)=>child.stdin.write(frame.bytes,e=>e?bad(e):ok()));
+        // The macOS encoder retains the prior RGBA input. Only reuse an
+        // explicit repeat, never a probe match. FFmpeg requires full frames.
+        if(tagged&&!frame.repeat)child.stdin.write(freshTag);
+        const payload=tagged&&frame.repeat?repeatTag:frame.bytes;
+        await new Promise((ok,bad)=>child.stdin.write(payload,e=>e?bad(e):ok()));
         timings.writeMs+=performance.now()-writing;
         clearTimeout(deadline);
         await onProgress('frames',i+1,count);

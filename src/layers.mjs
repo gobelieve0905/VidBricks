@@ -220,20 +220,28 @@ export function interpolateCurve(t,ease){
   }
   return ease==='hold'?0:ease==='smooth'?t*t*(3-2*t):ease==='in'?t*t:ease==='out'?t*(2-t):t;
 }
-export function sampleLayer(n,values,f){
+export function sampleLayer(n,values,f,time=undefined){
   const [x,y]=positionOffset(values.positions,n.id);
   if(!n.keys?.length)return {x,y,scale:scalePercent(values,n.id),opacity:n.opacity??100};
-  const time=sourceTime(n,f),i=n.keys.findIndex(k=>k.f>time);
-  if(i<=0)return n.keys.at(i===0?0:-1);
+  time??=sourceTime(n,f);
+  // Validated keys are strictly increasing. Random seeks need no cursor.
+  let i=0,end=n.keys.length;
+  while(i<end){
+    const mid=(i+end)>>>1;
+    if(n.keys[mid].f>time)end=mid;
+    else i=mid+1;
+  }
+  if(i===0||i===n.keys.length)return n.keys[i===0?0:i-1];
   const a=n.keys[i-1],b=n.keys[i],u=interpolateCurve((time-a.f)/(b.f-a.f),a.ease);
-  return Object.fromEntries(Object.keys(limits).map(k=>[k,a[k]+(b[k]-a[k])*u]));
+  return {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,scale:a.scale+(b.scale-a.scale)*u,
+    opacity:a.opacity+(b.opacity-a.opacity)*u};
 }
 // Optional dynamic pivots are evaluated at each instance's source frame.
 export function layerFrame(graph,values,f,solo=[],pivot){
   const positions={},scales={},active=new Set(solo.filter(id=>graph.nodes.has(id)));
   const rows=graph.all.map(original=>{
     const n=graph.animationVersion===1&&original.repeatOut!==undefined?cueAt(original,f):original;
-    const time=sourceTime(n,f),s=sampleLayer(n,values,f);
+    const time=sourceTime(n,f),s=sampleLayer(n,values,f,time);
     const motion=hasClock(n)?animationState(n,f,time):null;
     positions[n.id]=[s.x,s.y]; scales[n.id]=s.scale*(motion?.scale??1);
     const row={...n,time,alpha:s.opacity/100*(motion?.opacity??1)};

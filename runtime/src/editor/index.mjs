@@ -73,7 +73,7 @@ const snapping=()=>snapSwitch.checked;
 const controls=timelineUI(scene,get('timecode'),{
   preseek(at){
     if(playing||proposalView||occupied()||manifest.art||at===frame||at<0||at>=duration)return;
-    stage.preseek(()=>bound.frame(at,options,solo));
+    stage.preseek(id=>bound.videoSample(id,at));
   },
   preview:()=>proposalView,snapping,toggleSnap:()=>snapSwitch.click(),
   keyControl:name=>part('inspector').querySelector('[data-key-action="'+name+'"]')});
@@ -169,6 +169,9 @@ function seek(at,previewFrame) {
   frame=Math.min(duration-1,Math.max(0,Math.round(at)));
   if(proposalView)proposalView.frame=Math.min(proposalView.sample.graph.duration-1,
     previewFrame??Math.round(frame*proposalView.source.fps/scene.fps));
+  // Start a cold jump from the actual requested time, before sampling
+  // transforms, keyframes and text for all other layers.
+  if(!playing&&!proposalView&&!manifest.art&&!solo.length)stage.preseek(id=>bound.videoSample(id,frame),frame);
   // Start the decoder before updating synchronous timeline controls.
   const painting=paint();
   layers.refresh();

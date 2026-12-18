@@ -10,7 +10,7 @@ const end=Buffer.from('0000000049454e44ae426082','hex');
 // Chromium's fast screenshot path emits non-interlaced RGB8 with the Up
 // filter. Fuse unfiltering and RGBA expansion, preserving modulo-256 sums.
 // Never use this shortcut for imported media or PNGs with ancillary chunks.
-function opaqueScreenshot(bytes,width,height){
+function opaqueScreenshot(bytes,width,height,reusable){
   if(!littleEndian||bytes.length<57||!bytes.subarray(0,16).equals(signature)||
     bytes.readUInt32BE(16)!==width||bytes.readUInt32BE(20)!==height||
     !bytes.subarray(24,29).equals(rgb8)||crc32(bytes.subarray(12,29))!==bytes.readUInt32BE(29))return;
@@ -25,9 +25,10 @@ function opaqueScreenshot(bytes,width,height){
   }
   if(!chunks.length||!bytes.subarray(pos).equals(end))return;
   const length=(3*width+1)*height;
-  const data=inflateSync(chunks.length===1?chunks[0]:Buffer.concat(chunks),{maxOutputLength:length,chunkSize:Math.max(64,Math.min(length,8*1024*1024))});
+  const data=inflateSync(chunks.length===1?chunks[0]:Buffer.concat(chunks),{maxOutputLength:length,chunkSize:Math.max(64,Math.min(length+1,8*1024*1024))});
   if(data.length!==length)return;
-  const rgba=Buffer.allocUnsafe(width*height*4);
+  const rgba=reusable?.length===width*height*4&&reusable.byteOffset%4===0
+    ?reusable:Buffer.allocUnsafe(width*height*4);
   const pixels=new Uint32Array(rgba.buffer,rgba.byteOffset,width*height);
   const input=new DataView(data.buffer,data.byteOffset,data.byteLength);
   let src=0,dst=0;
@@ -56,9 +57,9 @@ function opaqueScreenshot(bytes,width,height){
   return rgba;
 }
 
-export function screenshotPixels(encoded,width,height){
+export function screenshotPixels(encoded,width,height,reusable){
   const bytes=Buffer.from(encoded.buffer,encoded.byteOffset,encoded.byteLength);
-  const fast=opaqueScreenshot(bytes,width,height);
+  const fast=opaqueScreenshot(bytes,width,height,reusable);
   if(fast)return fast;
   const image=PNG.sync.read(bytes);
   if(image.width!==width||image.height!==height)throw Error('截图尺寸与合成不一致');

@@ -183,3 +183,13 @@ test('失败和取消的媒体解码不进入缓存',async()=>{
   assert.equal(await decoder(data),null);
   assert.equal(calls,3);
 });
+
+test('直接跳转的源帧与完整时间轴一致，包含裁切、变速和越界',async()=>{
+  const {validateProject}=await import('../src/contract.mjs');
+  const plan={...scene,animationVersion:1,objects:[{...clip,timeMode:'stretch',props:{trimBefore:2,volume:50}}]};
+  const bound=validateProject(registry,{compositions:[plan]},editLayers(plan,base,{clip:{out:10}})).get(plan.id);
+  for(const at of [9,1,6,0,11,3,7]){
+    const input=bound.frame(at).visuals[0]?.input;
+    assert.deepEqual(bound.videoSample('clip',at),input&&{asset:input.asset,mediaFrame:input.mediaFrame});
+  }
+});

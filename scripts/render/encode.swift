@@ -6,9 +6,19 @@ import Accelerate
 import Darwin
 
 // One reusable input buffer. Short reads are normal on a pipe.
-func readRGBA(_ source: inout [UInt8], into pixel: CVPixelBuffer, width: Int, height: Int, frame: Int) throws {
+func readRGBA(_ source: inout [UInt8], into pixel: CVPixelBuffer, width: Int, height: Int, frame: Int, tagged: Bool) throws {
+    // A repeat retains the preceding input bytes. Always create and append
+    // the normal pixel buffer, including the original presentation time.
+    var repeatFrame = false
+    if tagged {
+        var tag: UInt8 = 0
+        var n: Int
+        repeat { n = Darwin.read(STDIN_FILENO, &tag, 1) } while n < 0 && errno == EINTR
+        guard n == 1 && (tag == 0 || (tag == 1 && frame > 0)) else { throw Failure("Invalid RGBA frame tag") }
+        repeatFrame = tag == 1
+    }
     try source.withUnsafeMutableBytes { bytes in
-        var offset = 0
+        var offset = repeatFrame ? bytes.count : 0
         while offset < bytes.count {
             let n = Darwin.read(STDIN_FILENO, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
             if n < 0 && errno == EINTR { continue }
@@ -28,7 +38,7 @@ struct Failure: Error, CustomStringConvertible {
     let description: String
     init(_ message: String) { description = message }
 }
-func encode(_ dir: URL, _ output: URL, _ width: Int, _ height: Int, _ count: Int, _ fps: Int32, stream: Bool) async throws {
+func encode(_ dir: URL, _ output: URL, _ width: Int, _ height: Int, _ count: Int, _ fps: Int32, stream: Bool, tagged: Bool) async throws {
     var rgba = [UInt8](repeating: 0, count: stream ? width * height * 4 : 0)
     let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
     let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -87,7 +97,7 @@ func encode(_ dir: URL, _ output: URL, _ width: Int, _ height: Int, _ count: Int
                 guard CVPixelBufferLockBaseAddress(pixel, []) == kCVReturnSuccess else { throw Failure("Pixel lock") }
                 if stream {
                     defer { CVPixelBufferUnlockBaseAddress(pixel, []) }
-                    try readRGBA(&rgba, into: pixel, width: width, height: height, frame: i)
+                    try readRGBA(&rgba, into: pixel, width: width, height: height, frame: i, tagged: tagged)
                 } else {
                     defer { CVPixelBufferUnlockBaseAddress(pixel, []) }
                     let url = dir.appendingPathComponent(String(format:"%04d.png",i))
@@ -158,9 +168,9 @@ do {
         try await inspect(URL(fileURLWithPath:args[2]))
         exit(0)
     }
-    guard (args.count == 7 || (args.count == 8 && args[7] == "--rgba")), let w = Int(args[3]), let h = Int(args[4]), let n = Int(args[5]),
+    guard (args.count == 7 || (args.count == 8 && ["--rgba", "--rgba-tagged"].contains(args[7]))), let w = Int(args[3]), let h = Int(args[4]), let n = Int(args[5]),
           let fps = Int32(args[6]), min(w,h,n,Int(fps)) > 0 else { throw Failure("dir output width height count fps") }
-    try await encode(URL(fileURLWithPath:args[1]), URL(fileURLWithPath:args[2]), w,h,n,fps,stream: args.count == 8)
+    try await encode(URL(fileURLWithPath:args[1]), URL(fileURLWithPath:args[2]), w,h,n,fps,stream: args.count == 8, tagged: args.last == "--rgba-tagged")
 } catch {
     FileHandle.standardError.write(Data("\(error)\n".utf8))
     exit(1)
