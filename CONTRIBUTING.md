@@ -55,6 +55,8 @@ bash macos/build.sh
 
 ## 版本发布
 
-发布标签采用 `vX.Y.Z` 格式。GitHub Actions 构建 macOS arm64 和 Windows x64 安装包及便携版，打包独立 Skill，并生成 SHA-256 校验清单。确认 Windows 运行效果前仍需实机验证。
+按[默认更新策略](docs/hotfix.md#默认更新策略)选择发布方式。热更新使用签名累积补丁，无需发布标签。
+
+完整升级的发布标签采用 `vX.Y.Z` 格式。GitHub Actions 构建 macOS arm64 和 Windows x64 安装包及便携版，打包独立 Skill，并生成 SHA-256 校验清单。确认 Windows 运行效果前仍需实机验证。
 
 [返回项目首页](README.md)
