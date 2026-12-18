@@ -84,7 +84,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}) 
 
 export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, onSteer, onWrite, studio = false, generation = false, onProgress = () => {}}) {
   signal.throwIfAborted();
-  const videoTools='video_list,video_assets,video_read,video_write,video_check,video_guide';
+  const videoTools='video_list,video_assets,video_resources,video_read,video_write,video_check,video_guide';
   const args = generation || studio ? [
     ...(studio?['--no-session','--skill',productionSkill]:['--session-dir','.video-agent-sessions']),
     '--no-builtin-tools','--tools',studio?videoTools+',read,write,edit,ls,find,grep':videoTools,

@@ -97,15 +97,16 @@ export function editShared({scene,read,commit},item,selection){
   box.show();
 }
 
-export function importPart(doc,scene,frame,{part,files,name}){
-  const {manifest}=doc,values=structuredClone(doc.values),partId=family('part');
-  const ids=new Map(part.layers.map(({layer})=>[layer.id,family('node')]));
+export function importPart(doc,scene,frame,{part,files,name},makeId=family){
+  const {manifest}=doc,values=structuredClone(doc.values),partId=makeId('part');
+  const ids=new Map(part.layers.map(({layer})=>[layer.id,makeId('node')]));
   const paths=new Map(part.assets.map((key,i)=>[key,files[i]])),links=new Map();
   const root=ids.get(part.root);
-  const objects=part.layers.map(({layer,position,scale})=>{
-    if(manifest.components?.some(c=>c.name===layer.component))throw Error('目标工程使用同名自绘组件 · '+layer.component);
+  const objects=part.layers.map(({layer,position,scale,effects})=>{
+    if(manifest.components?.some(c=>c.name===layer.component)&&!(part.drawing&&/^Portable[a-f0-9]{16}_\d+$/.test(layer.component)))throw Error('目标工程使用同名自绘组件 · '+layer.component);
     const n=structuredClone(layer);
     n.id=ids.get(layer.id);
+    if(effects?.length)n.effects=effects;
     if(part.fps!==scene.fps){
       const convert=f=>Math.round(f*scene.fps/part.fps);
       for(const key of ['from','to','in','out','shift'])if(n[key]!==undefined)n[key]=convert(n[key]);
@@ -117,14 +118,14 @@ export function importPart(doc,scene,frame,{part,files,name}){
     if(n.parentId)n.parentId=ids.get(n.parentId);
     if(n.anchor)n.anchor=ids.get(n.anchor);
     if(n.link){
-      if(!links.has(n.link))links.set(n.link,family('link'));
+      if(!links.has(n.link))links.set(n.link,makeId('link'));
       n.link=links.get(n.link);
     }
     if(n.content?.asset){
       const file=paths.get(n.content.asset.default);
       n.content.asset={kind:file.kind,default:file.path,options:[{path:file.path,name:file.name}]};
     }
-    n.family=n.id===root?partId:family('slot');
+    n.family=n.id===root?partId:makeId('slot');
     if(n.id===root){
       n.order=1+Math.max(0,...scene.objects.map(o=>o.order??0));
       n.name=name;n.shift=(n.shift??0)+frame-Math.round(part.start*scene.fps/part.fps);

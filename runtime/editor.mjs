@@ -256,7 +256,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       let bytes=0;
       for await (const chunk of req) {
         bytes+=chunk.length;
-        if (bytes>8_100_000) throw Error('工程数据过大');
+        if (bytes>(req.url==='/resources'?92_000_000:8_100_000)) throw Error('工程数据过大');
         chunks.push(chunk);
       }
       const body=JSON.parse(Buffer.concat(chunks));
@@ -298,7 +298,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
         return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
       if(req.url==='/drawing'){
         approvedRegistry(directory,state,manifest);
-        if(!generated(manifest))throw Error('无效的绘制入口');
+        if(!generated(manifest)&&!body.resourcePreview)throw Error('无效的绘制入口');
         const art=projectArt(directory,manifest,stagedArt(directory,manifest));
         const {script}=await bundle('src/isolated-stage.mjs',art);
         return json({script});

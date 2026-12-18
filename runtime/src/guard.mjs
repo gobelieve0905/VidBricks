@@ -14,7 +14,7 @@ const all=Object.keys(properties);
 const classes={
   move:['position'],position:['position'],scale:['scale'],color:['style'],text:['text'],asset:['asset'],
   component:['style'],frame:['timing'],duplicate:['structure'],arrange:['structure','position','timing'],
-  hidden:['style','structure'],locked:['structure'],opacity:['style'],animation:['animation'],
+  hidden:['style','structure'],locked:['structure'],opacity:['style'],effects:['animation'],effect:['animation'],animation:['animation'],
   keys:['animation','position','scale','style'],props:['style'],typography:['style'],
   shift:['timing'],in:['timing'],out:['timing'],timeMode:['timing','animation'],sync:['timing'],order:['structure'],name:['structure']
 };
@@ -104,7 +104,7 @@ export function describeScope(scene,values,scope,frame) {
     return {id,name:n.name,component:n.component,parent:n.parentId,group:n.group,family:n.family,
       locked:n.disabled,protect:scene.translationLocks?.includes(id)?[...new Set([...(n.protect??[]),'text'])]:n.protect,from:n.cutIn,to:n.cutOut,shift:n.shift??0,pivot:n.tr.pivot,size:n.size,
       scale:n.scalable?active.scales?.[id]??100:undefined,offset:active.positions?.[id]??[0,0],opacity:n.opacity??100,
-      animation:n.animation,keys:n.keys,props:n.props,anchor:n.anchorId,mode:n.timeMode,
+      effects:n.effects?.map(({id,name})=>({id,name})),animation:n.animation,keys:n.keys,props:n.props,anchor:n.anchorId,mode:n.timeMode,
       typography:n.typography,content:Object.fromEntries(Object.keys(n.content??{}).map(k=>[k,contentValue(active,n,k)])),
       assets:n.content?.asset?.options?.map(option=>option.path)};
   });

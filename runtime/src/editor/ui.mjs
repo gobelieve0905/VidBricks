@@ -28,7 +28,7 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
     {id:'components',glyph:'component',name:ui('组件','Parts'),title:ui('组件库','Components')},
     {id:'texts',glyph:'text',name:ui('文字','Text'),title:ui('文字图层','Text layers')},
     {id:'shapes',glyph:'shape',name:ui('图形','Shapes'),title:ui('基础图形','Shapes')},
-    {id:'effects',glyph:'spark',name:ui('特效','Effects'),title:ui('入场与退场','Enter and exit')},
+    {id:'effects',glyph:'spark',name:ui('效果','Effects'),title:ui('效果库','Effects')},
     {id:'audio',glyph:'music',name:ui('音频','Audio'),title:ui('项目音频','Audio')},
     {id:'favorites',glyph:'star',name:ui('收藏','Saved'),title:ui('项目收藏','Favorites')}
   ];

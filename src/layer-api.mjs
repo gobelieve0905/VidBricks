@@ -61,5 +61,6 @@ export function layerRequest(root,request={},workspace,live){
     visit(id);
   }}
   visit(undefined);
-  return {revision,composition:scene.id,...(scene.animationVersion?{animationVersion:scene.animationVersion}:{}),frame,preview:!!(action||operations),rows};
+  const resources=spec.resources?.portable?.slice(0,80).map(t=>({id:t.hash,name:t.name,kind:t.effect?'effect':'component'}));
+  return {revision,...(resources?.length?{resources}:{}),composition:scene.id,...(scene.animationVersion?{animationVersion:scene.animationVersion}:{}),frame,preview:!!(action||operations),rows};
 }

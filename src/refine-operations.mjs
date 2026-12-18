@@ -74,10 +74,10 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
       if (object.removed||object.disabled&&!(op==='layer'&&value?.locked===false&&Object.keys(value).length===1))throw Error(`图层不可编辑 ${id}`);
       if (scene && op==='duplicate') {
         if(!['visual','full','detached'].includes(value))throw Error('无效的复制方式');
-        const result=duplicateLayers(scene,values,[id],{full:value==='full',detached:value==='detached',subtree:value!=='visual'});
+        const result=duplicateLayers(scene,values,[id],{full:value==='full',detached:value==='detached',subtree:value==='full'||value==='detached'&&object.family.startsWith('vb-part-')});
         label=`${object.name} · 复制`;before=id;after=result.ids[0];values=result.values;
       } else if(scene&&op==='layer'){
-        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','props','typography','keys','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
+        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','props','typography','keys','effects','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
         const old=layerData(scene,values).edits[id]??{};
         const patch=value.props?{...value,props:mergeProps(old.props,value.props,allowPropReset)}:value;
         values=editLayers(scene,values,{[id]:patch});validateLayers(values.layers);

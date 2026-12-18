@@ -54,3 +54,5 @@ export function assistantContext(directory,body,scene,scope,objects){
     result:String(t.result).slice(0,1800),status:t.status==='accepted'?'accepted':'preview'}));
   return {references:refs,conversation:turns,withMedia};
 }
+
+export {extractEffect} from './src/extract-effect.mjs';

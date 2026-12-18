@@ -22,7 +22,7 @@ const fields = {
   visual:v=>typeof v==='boolean',link:v=>v===null||validId(v),batch:validId,
   crop:c=>record(c)&&['cover','contain','fill'].includes(c.fit)&&number(c.x,0,100)&&number(c.y,0,100)&&
     number(c.zoom,10,400)&&number(c.zoomY,10,400)&&Object.keys(c).every(k=>['fit','x','y','zoom','zoomY'].includes(k)),
-  props:validProps,keys:validKeys,typography:validTypography,
+  effects:v=>Array.isArray(v)&&v.length<=32&&v.every(record),props:validProps,keys:validKeys,typography:validTypography,
   protect:keys=>Array.isArray(keys)&&keys.length<=8&&keys.every(k=>['position','scale','style','text','asset','timing','animation','structure'].includes(k)),
   animation:validAnimation,timeMode:v=>isMode(timeModes,v),sync:v=>isMode(syncModes,v),
 };

@@ -1,3 +1,5 @@
+import {importPart} from './src/editor/custom-parts.mjs';
+import {checkEffect,templates} from './src/effects.mjs';
 import {parseExpression} from '@babel/parser';
 import {layerGraph,validateLayers} from '../src/layers.mjs';
 import {layerFor} from './src/insert.mjs';
@@ -147,12 +149,23 @@ function checkInstances(scene,sets,repeated){
   }
   return paths;
 }
-export function compileScene(program,{id,settings,files,brief}){
+export function compileScene(program,{id,settings,files,brief},portable=[]){
+  const resources=new Map(portable.map(t=>[t.hash,t]));
+  if(program.effectDefinitions!==undefined){
+    if(!Array.isArray(program.effectDefinitions)||program.effectDefinitions.length>64)throw Error('效果定义不能超过 64 个');
+    for(const definition of program.effectDefinitions){
+      if(!definition?.id)throw Error('请提供效果标识');
+      const effect=checkEffect({...templates[0],type:'program',program:undefined,...definition});
+      if(resources.has(effect.id)&&JSON.stringify(resources.get(effect.id).effect)!==JSON.stringify(effect))throw Error('请使用新的效果标识');
+      resources.set(effect.id,{effect});
+    }
+  }
   const {width,height,fps,seconds}=settings,duration=seconds*fps;
   for(const [k,v] of Object.entries({width,height,fps,seconds,duration}))
     if(program[k]!=null&&program[k]!==v)throw Error('输出规格不符，'+k+' 必须为 '+v);
   const scene={id,layerVersion:1,animationVersion:1,layerEntry:'src/Stage.tsx',width,height,fps,
     timing:{duration,events:program.events??[]},objects:[],shots:[{name:program.name||id,from:0,to:duration}]};
+  if(program.effectDefinitions?.length)scene.effectDefinitions=program.effectDefinitions.map(t=>resources.get(t.id).effect);
   if(typeof scene.shots[0].name!=='string'||!Array.isArray(program.objects)||!program.objects.length)
     throw Error('请提交含 objects 的分层场景，不能只给广告分镜或文字说明');
   if(program.references!=null&&(!Array.isArray(program.references)||program.references.length>12||
@@ -169,6 +182,16 @@ export function compileScene(program,{id,settings,files,brief}){
     bytes+=Buffer.byteLength(JSON.stringify(row));
     if(bytes>4_000_000||scene.objects.length>=2000)throw Error('请精简重复图层数据，最多 2000 层');
     const layer=expand(row,scene,assets,i);
+    if(row.effects){
+      if(layer.audio||!Array.isArray(row.effects)||row.effects.length>32)throw Error('无效效果列表');
+      layer.effects=row.effects.map(ref=>{
+        const fx=resources.get(ref.id)?.effect;
+        if(!fx)throw Error('未找到工程效果 '+ref.id);
+        const params=ref.params??{};
+        if(Object.keys(params).some(k=>!['duration','strength','loop','color','seed','count','delay','squash','cycles'].includes(k)))throw Error('效果参数不支持');
+        return checkEffect({...fx,...params,delay:(params.delay??fx.delay)+i*(ref.stagger??0)});
+      });
+    }
     total+=layer.keys?.length??0;
     if(total>40000)throw Error('请减少运动采样点，总关键帧不超过 40000');
     scene.objects.push(layer);
@@ -180,7 +203,29 @@ export function compileScene(program,{id,settings,files,brief}){
     if(!Number.isInteger(n)||n<1||n>2000||n>1&&!row.id?.includes('{i}'))throw Error('repeat 需为 1–2000 的整数，重复层的 id 需含 {i}');
     const ids=[];
     for(let i=0;i<n;i++){
-      const layer=add(row.part?{...row,kind:'group'}:row,i);
+      const layer=add(row.part||row.resourceId?{...row,kind:'group'}:row,i);
+      if(row.resourceId){
+        const item=resources.get(row.resourceId);
+        if(!item?.part||item.part.drawing||row.part)throw Error('请选择已导入的独立数据组件');
+        const deps=item.part.assets.map(k=>assets.get(k));
+        if(deps.some(t=>!t))throw Error('请同时选择组件依赖的工程素材');
+        let sequence=0;
+        const empty={...scene,objects:[]};
+        const {doc,root}=importPart({manifest:{compositions:[empty]},values:{}},empty,layer.from,
+          {...item,files:deps},kind=>'vb-'+kind+'-'+layer.id+'-'+(++sequence));
+        const children=doc.manifest.compositions[0].objects;
+        const base=children.find(n=>n.id===root);
+        const delta=base.pivot.map((v,k)=>layer.pivot[k]-v);
+        for(const child of children){
+          if(child===base)child.parentId=layer.id;
+          child.pivot=child.pivot.map((v,k)=>v+delta[k]);
+          const offset=doc.values.positions?.[child.id],scale=doc.values.scales?.[child.id];
+          if(!child.keys&&(offset||scale))child.keys=[{f:0,x:offset?.[0]??0,y:offset?.[1]??0,scale:scale??100,opacity:child.opacity??100,ease:'linear'}];
+          bytes+=Buffer.byteLength(JSON.stringify(child));
+          if(bytes>4000000||scene.objects.length>=2000)throw Error('展开组件后超出合成限制');
+          scene.objects.push(child);
+        }
+      }
       ids.push(layer.id);
       for(const child of instanceChildren(row,layer,program.parts))add(child,i);
     }
@@ -191,7 +236,7 @@ export function compileScene(program,{id,settings,files,brief}){
   const visuals=scene.objects.filter(l=>!l.audio&&!l.group);
   if(!visuals.length)throw Error('没有可编辑画面');
   for(const f of files)if(f.required&&!paths.has(f.path))throw Error('未使用指定素材 '+f.path);
-  const animated=scene.objects.filter(l=>!l.audio&&(l.keys?.length>1||l.animation||l.component==='Video'||program.components?.some(c=>c.name===l.component)));
+  const animated=scene.objects.filter(l=>!l.audio&&(l.keys?.length>1||l.effects?.length||l.animation||l.component==='Video'||program.components?.some(c=>c.name===l.component)));
   const needsMotion=/动画|旋转|旋出|点击|飞入|弹跳|运动|animation|rotate|bounce/i.test(brief);
   if(needsMotion&&!animated.length)throw Error('需求包含动作，请添加可编辑关键帧或动画');
   if(needsMotion&&files.some(f=>f.reference&&f.kind==='video')&&visuals.every(l=>l.component==='Video'))

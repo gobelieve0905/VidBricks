@@ -30,3 +30,17 @@
 验收时运行工程检查，核对所有路径和描述。抽查一个多实例组件和一个素材，验证名称或标签可检索、引用数对应实际使用、单实例替换不改变其他实例及关键帧。无法进入编辑器时说明尚未核对界面。
 
 整理时保留已有的布尔字段 `favorite`。未指定文件夹的素材沿用物理目录，显式空字符串表示未分类。组件名称按用户语言写，稳定键保留原文。预览图使用工程中存在的图片，视频与音频不能直接作为预览图。多个合成共用一份目录，引用数与替换范围按当前合成计算。旧工程中尚未描述的绘制依赖要先核实再补录，不能仅凭引用数为零删除文件。
+
+## 组件和效果的离线交换
+
+有 `video_resources` 时传入 query 和 kind 搜索工程资源。工具仅返回摘要，按 offset 分页。工程清单的 `resources.portable` 为可复用快照数组。每项有 `hash`、`name` 和 `effect` 或 `part`。保留已有记录。导入 `.vbcomponent`、`.vbeffect`、`.vbpack` 后使用工程自己的 ID。先检索摘要，日常改稿只提供 ID 和实例参数。
+
+- App 生成的 `scene.json` 可在普通对象上写 `"effects":[{"id":"效果ID","params":{"strength":1.2},"stagger":0.05}]`。每次重复递增 0.05 秒。内置图层组成的数据组件可写 `{"id":"cta","resourceId":"组件ID","pivot":[320,180]}`。必须选择相关素材。
+- 上述短 ID 语法由生成编译器展开。独立制作完整工程时，直接将效果定义作为 `objects[].effects` 的一个元素，保持定义和实例参数独立。秒数按对象入点计算，随机粒子固定种子，跨画幅优先用对象宽高比例。
+- 新效果可使用版本 1 的受限表达式。例如下方效果让目标先放大再恢复。声明可复用效果时在 `resources.portable` 中加上唯一的 `hash` 和名称，将下方对象作为 `effect`。输出只计算数值，禁止访问网络、系统、DOM 或外部工程。
+
+```json
+{"id":"pulse-small","name":"轻微弹跳","version":"1.0.0","type":"program","duration":0.5,"delay":0,"loop":false,"strength":1,"cycles":1,"squash":0.2,"seed":17,"count":16,"color":"#ffcf47","program":{"scaleX":["add",1,["mul",0.1,["mul","strength",["sin",["mul","pi","p"]]]]],"scaleY":["add",1,["mul",0.1,["mul","strength",["sin",["mul","pi","p"]]]]]}}
+```
+
+输入变量为 p、t、width、height、pi、strength、cycles、squash。可用二元 add、sub、mul、div、min、max、pow 和一元 sin、cos、abs、sqrt、exp。输出可包含 x、y、scaleX、scaleY、rotate、opacity、glow、blur。以秒表示时间，以度表示角度，透明度为 0 到 1。
