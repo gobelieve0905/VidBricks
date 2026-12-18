@@ -18,10 +18,15 @@ export const templates=[
   strength:1,color:'#ffcf47',count:16,seed:17,loop:['glow','pulse'].includes(type),squash:.25,cycles:2,...(programs[type]?{program:programs[type]}:{})}));
 const finite=(v,a,b)=>Number.isFinite(v)&&v>=a&&v<=b;
 export function checkEffect(f){
-  if(!f||typeof f.loop!=='boolean'||typeof f.color!=='string'||!Number.isInteger(f.count)||!Number.isInteger(f.seed)||typeof f.name!=='string'||!f.name.trim()||f.name.length>160||typeof f.id!=='string'||!/^[\w-]{1,100}$/.test(f.id)||
-    !finite(f.duration,.001,86400)||!finite(f.delay,-86400,86400)||!finite(f.strength,0,10)||
-    !/^#[\da-f]{6}$/i.test(f.color)||!finite(f.count,1,128)||!finite(f.seed,0,1e9)||!finite(f.cycles,1,30)||!finite(f.squash,0,1))
+  if(!f||typeof f!=='object')throw Error('缺少可用的效果定义');
+  for(const [key,min,max] of [['duration',.001,86400],['delay',-86400,86400],['strength',0,10],['count',1,128],['seed',0,1e9],['cycles',1,30],['squash',0,1]]){
+    if(!finite(f[key],min,max))throw Error(sharedFields[key]+'应在 '+min+' 至 '+max+' 之间');
+  }
+  if(typeof f.loop!=='boolean'||typeof f.color!=='string'||!Number.isInteger(f.count)||!Number.isInteger(f.seed)||typeof f.name!=='string'||!f.name.trim()||f.name.length>160||typeof f.id!=='string'||!/^[\w-]{1,100}$/.test(f.id)||
+    !/^#[\da-f]{6}$/i.test(f.color))
     throw Error('效果参数无效');
+  if(f.shared!==undefined&&(!f.shared||typeof f.shared!=='object'||Array.isArray(f.shared)||
+    Object.entries(f.shared).some(([k,v])=>!supportsField(f,k)||typeof v!=='string'||!/^[0-9a-f-]{36}$/.test(v))))throw Error('效果共享参数记录损坏，请重新导入');
   if(f.type!=='program'&&f.type!=='keys'&&!templates.some(t=>t.type===f.type))throw Error('此版本不支持该效果');
   if(f.program!==undefined||f.type==='program')validateProgram(f.program);
   else if(f.type==='keys'){
@@ -99,4 +104,63 @@ export function patchStack(doc,id,targets,edit){
     return [target,{effects:next.map(checkEffect)}];
   }));
   return {...doc,values:editLayers(scene,doc.values,changes)};
+}
+
+export const sharedFields={duration:'时长',delay:'延迟',strength:'强度',loop:'循环',color:'颜色',cycles:'振荡次数',squash:'挤压',count:'粒子数',seed:'随机种子'};
+export function supportsField(f,key){
+  if(!Object.hasOwn(sharedFields,key))return false;
+  const kinds={color:['shine','glow','burst','program'],cycles:['bounce','shake','glow','program'],
+    squash:['bounce','program'],count:['burst'],seed:['burst']};
+  return !kinds[key]||kinds[key].includes(f.type);
+}
+export function independentEffect(f){
+  const copy=structuredClone(f);
+  delete copy.shared;
+  return copy;
+}
+
+// Resolve the complete write set before publishing one undoable edit.
+export function batchEffects(doc,id,targets,{mode,key,value,replacement,keepTiming=true}){
+  const scene=doc.manifest.compositions.find(s=>s.id===id);
+  if(!scene)throw Error('合成已变化，请重新打开效果库');
+  const graph=layerGraph(scene,doc.values),changes=new Map(),seen=new Set();
+  if(!targets.length)throw Error('请至少勾选一个效果实例');
+  if(mode==='link'&&targets.length<2)throw Error('共享参数需要至少两个效果实例');
+  if(mode==='replace')checkEffect(replacement);
+  const group=mode==='link'?crypto.randomUUID():null;
+  function write(row,index,f){
+    if(row.disabled||row.audio||row.removed)throw Error('图层「'+row.name+'」不可编辑，请先解除锁定或取消勾选。未应用任何更改');
+    if(!changes.has(row.id))changes.set(row.id,structuredClone(row.effects));
+    changes.get(row.id)[index]=checkEffect(f);
+  }
+  for(const {layer,index} of targets){
+    const row=graph.nodes.get(layer),old=row?.effects?.[index];
+    const ref=JSON.stringify([layer,index]);
+    if(!Number.isInteger(index)||!old||seen.has(ref))throw Error('效果不存在或重复，请刷新后重新选择');
+    seen.add(ref);
+    if(mode==='replace'){
+      const next=independentEffect(replacement);
+      if(keepTiming)for(const k of ['duration','delay','loop'])next[k]=old[k];
+      next.disabled=!!old.disabled;
+      write(row,index,next);
+    }else if(mode==='edit'){
+      const next={...value,shared:old.shared};
+      write(row,index,next);
+      for(const [k,token] of Object.entries(old.shared??{})){
+        if(old[k]===next[k])continue;
+        for(const peer of graph.all)if(!peer.removed)peer.effects?.forEach((f,i)=>{
+          if(f.shared?.[k]===token){
+            const current=changes.get(peer.id)?.[i]??f;
+            write(peer,i,{...current,[k]:next[k]});
+          }
+        });
+      }
+    }else{
+      if(!supportsField(old,key)||!['link','unlink'].includes(mode))throw Error('所选效果不支持这个参数');
+      const shared={...old.shared};
+      if(group)shared[key]=group;else delete shared[key];
+      write(row,index,{...old,shared,...(group?{[key]:value}:{})});
+    }
+  }
+  return {...doc,values:editLayers(scene,doc.values,Object.fromEntries([...changes].map(([k,effects])=>[k,{effects}])))};
 }

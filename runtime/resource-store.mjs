@@ -64,7 +64,13 @@ export async function resourceStore(directory,state,body){
     return exportBundle(directory,state.job.manifest,items,body.name);
   }
   if(action==='inspect'||action==='import'){
-    const data=unpack(Buffer.from(body.bytes,'base64'));
+    let data;
+    try{data=unpack(Buffer.from(body.bytes,'base64'));}
+    catch(err){
+      if(err instanceof SyntaxError||err instanceof RangeError||err.code)
+        throw Error('资源包损坏或解压后超过 64 MiB，请重新导出或拆分后重试');
+      throw err;
+    }
     validateBundle(data);
     if(action==='inspect')return data.items.map(t=>({name:t.name,kind:kind(t),drawing:!!t.part?.drawing,
       version:t.effect?.version??t.part?.version??'1.0.0',hash:resourceHash(t,data.media),count:refs(t).length}));
@@ -145,6 +151,7 @@ function validateBundle({items,media}){
         if(!builtins.has(layer.component)&&!part.drawing?.components?.some(c=>c.name===layer.component)||layer.parentId&&!ids.has(layer.parentId)||layer.anchor&&!ids.has(layer.anchor)||
           layer.font&&(!part.assets.includes(layer.font)||!mediaType(layer.font)?.startsWith('font/'))||
           layer.content?.asset&&!part.assets.includes(layer.content.asset.default)||effects.length>32)throw Error('组件含不支持的依赖');
+        if(!Array.isArray(effects)||effects.some(f=>f?.shared!==undefined))throw Error('组件效果包含无效的跨工程共享关系，请在原工程重新导出');
         effects.forEach(checkEffect);
       }
     }

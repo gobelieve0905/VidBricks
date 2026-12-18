@@ -1,3 +1,5 @@
+import {effectBatch} from './effect-batch.mjs';
+import {batchEffects,independentEffect} from '../effects.mjs';
 import {drawingPreview} from './drawing-preview.mjs';
 import {resourceStyle} from './resource-style.mjs';
 import {capturePart} from '../portable-part.mjs';
@@ -68,9 +70,9 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     change(editResources(read().current,data=>fn(data.portable??=[])));
   }
   function store(items){
-    const incoming=items.filter(t=>t.part||t.effect);
+    const incoming=items.filter(t=>t.part||t.effect).map(t=>t.effect?{...t,effect:independentEffect(t.effect)}:t);
     for(const t of items)for(const row of t.part?.layers??[])for(const f of row.effects??[])
-      incoming.push({name:f.name,effect:f,hash:crypto.randomUUID()});
+      incoming.push({name:f.name,effect:independentEffect(f),hash:crypto.randomUUID()});
     if(!incoming.length)return;
     update(list=>{
       for(const item of incoming){
@@ -83,6 +85,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
   }
   function apply(f,ids=catalog.selection,interval=0){
     if(!ids.length)throw Error('请先选择画面图层');
+    if(!Number.isFinite(interval)||interval<0||interval>60)throw Error('批量间隔应在 0 至 60 秒之间');
     change(patchStack(read().current,scene.id,ids,(stack,i)=>[...stack,{...f,delay:f.delay+i*interval}]));
   }
   async function insert(item,frame=read().frame){
@@ -108,7 +111,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     const {current}=read();
     let doc=current;
     const items=entries.map(t=>{
-      if(t.effect)return {name:t.name,effect:t.effect};
+      if(t.effect)return {name:t.name,effect:independentEffect(t.effect)};
       if(t.part)return {name:t.name,part:t.part};
       if(t.path)return {name:t.name,path:t.path};
       const row=t.rows.find(n=>catalog.selection.includes(n.id))??t.rows[0];
@@ -255,7 +258,11 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     pick.click();
   }
   const selected=()=>read().bound.graph.nodes.get(catalog.selection[0]);
+  function editInstance(layer,index,value){
+    change(batchEffects(read().current,scene.id,[{layer,index}],{mode:'edit',value}));
+  }
   function inspect(f,save,original,compare=false){
+    const generation=read().generation;
     f=structuredClone(f);
     const box=modal('resourceEffect','效果参数 · '+f.name);
     const preview=el('div','fxPreview');
@@ -312,6 +319,8 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     for(const [key,label,type,...bounds] of fields){
       const control=input(f[key],type,...bounds),row=field(key,label,control);
       const output=el('output','',f[key]);
+      if(type==='number'){control.required=true;control.step='any';}
+      if(f.shared?.[key])row.append(el('small','','共享 · 修改将同步'));
       if(type==='range')row.append(output);
       control.oninput=()=>{
         const value=type==='checkbox'?control.checked:['range','number'].includes(type)?control.valueAsNumber:control.value;
@@ -328,8 +337,12 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       f.program=next.program;box.warn('');
     })));
     box.main.append(code);
-    const done=fn=>box.safe(()=>{fn(checkEffect(f));box.dialog.close();});
-    box.footer.append(button('导出',box.safe(()=>write([{name:f.name,effect:checkEffect(f)}]))),
+    const done=fn=>box.safe(()=>{
+      if(read().generation!==generation)throw Error('工程已变化，请重新打开效果参数');
+      for(const n of box.main.querySelectorAll('input[type=number]'))if(!n.reportValidity())return;
+      fn(checkEffect(f));box.dialog.close();
+    });
+    box.footer.append(button('导出',done(v=>void write([{name:v.name,effect:v}]).catch(error))),
       button('另存预设',done(v=>store([{name:v.name,effect:{...v,id:crypto.randomUUID()},hash:crypto.randomUUID()}]))),
       button(save?'确定':'应用',done(save??(v=>apply(v))),'primary'));
     box.show();paint(start);
@@ -358,7 +371,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       for(const [i,f] of (target?.effects??[]).entries()){
         const row=el('div'),enabled=input(!f.disabled,'checkbox');
         enabled.onchange=act(()=>edit(i,a=>a[i].disabled=!enabled.checked));
-        row.append(enabled,el('strong','',f.name),btn('参数',()=>inspect(f,v=>edit(i,a=>a[i]=v),f)),
+        row.append(enabled,el('strong','',f.name),btn('参数',()=>inspect(f,v=>{editInstance(target.id,i,v);render();},f)),
           btn('↑',()=>{if(i)edit(i,a=>a.splice(i-1,0,...a.splice(i,1)));}),
           btn('↓',()=>edit(i,a=>a.splice(i+1,0,...a.splice(i,1)))),
           btn('提取',()=>save(f)),btn('移除',()=>edit(i,a=>a.splice(i,1))));
@@ -390,7 +403,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       btn('导出选中',()=>exportPicked(false)),btn('分别导出',()=>exportPicked(true)),
       btn('迁移旧资源',legacy));
     const ops=el('div','resourceTools');
-    ops.append(btn('提取关键帧',()=>inspect(extractKeys(selected()?.keys,scene.fps,selected()?.name+' · 关键帧'),save,null,true)),
+    ops.append(btn('共享参数与批量替换',()=>effectBatch({read,scene,change,selection:catalog.selection,refresh:render})),btn('提取关键帧',()=>inspect(extractKeys(selected()?.keys,scene.fps,selected()?.name+' · 关键帧'),save,null,true)),
       btn('AI 提取',async()=>{
         const node=selected();
         if(!node)throw Error('请选中一个图层');
@@ -477,7 +490,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       const line=el('div'),enabled=input(!f.disabled,'checkbox');
       line.style.cssText='display:flex;gap:6px;align-items:center;margin:6px 0';
       enabled.onchange=()=>modify(items=>items[index].disabled=!enabled.checked);
-      const edit=button(f.name,()=>inspect(f,v=>modify(items=>items[index]=v),f));
+      const edit=button(f.name,()=>inspect(f,v=>editInstance(row.id,index,v),f));
       edit.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis';
       line.append(enabled,edit,button('↑',()=>modify(items=>{if(index)items.splice(index-1,0,...items.splice(index,1));})),
         button('×',()=>modify(items=>items.splice(index,1))));

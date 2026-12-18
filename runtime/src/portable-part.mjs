@@ -1,3 +1,4 @@
+import {independentEffect} from './effects.mjs';
 import {layerGraph} from '../../src/layers.mjs';
 import {contentValue} from '../../src/content.mjs';
 export const builtins=new Set(['Artwork','Video','Music','AgentSfx','Title','Tile','Shape','Disc','Group','Backdrop','Platform']);
@@ -35,7 +36,7 @@ export function capturePart(scene,doc,id,source=false){
         }else layer.content[k]=value;
       }
     }
-    layers.push({layer,effects:n.effects,position:doc.values.positions?.[n.id],scale:doc.values.scales?.[n.id]});
+    layers.push({layer,effects:n.effects?.map(independentEffect),position:doc.values.positions?.[n.id],scale:doc.values.scales?.[n.id]});
   }
   return {version:'1.0.0',layers,root:id,start:root.cutIn-root.offset+(root.shift??0),width:scene.width,height:scene.height,fps:scene.fps,assets:[...assets]};
 }

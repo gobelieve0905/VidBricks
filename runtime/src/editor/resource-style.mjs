@@ -1,5 +1,11 @@
 // Kept with the panel so older theme patches cannot remove its layout.
-export const resourceStyle=`#resourceHub{width:min(680px,94vw)}
+export const resourceStyle=`#effectBatch{width:min(560px,94vw)}
+#effectBatch .dialogBody{display:grid;gap:10px;overflow:auto}
+#effectBatch .publicList{max-height:30vh;overflow:auto}
+#effectBatch .publicList span{flex:1;overflow-wrap:anywhere}
+#effectBatch .formField{display:grid;grid-template-columns:150px 1fr;align-items:center}
+#effectBatch p{color:var(--muted);line-height:1.6}
+#resourceHub{width:min(680px,94vw)}
 #resourceHub .dialogBody,#resourceEffect .dialogBody,#resourceImport .dialogBody{display:grid;gap:12px;max-height:70vh;overflow:auto}
 #resourceHub .resourceTools{display:flex;flex-wrap:wrap;gap:6px}
 #resourceHub .publicList{margin:0;gap:4px}

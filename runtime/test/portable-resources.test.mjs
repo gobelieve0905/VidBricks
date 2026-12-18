@@ -119,3 +119,25 @@ test('创建时声明的效果进入当前工程，分页检索不传源码，�
     assert.match(frame.visuals[0].row.fx.transform,/-10px/);
   }
 });
+
+test('共享参数跨效果联动，锁定时整体拒绝，批量替换保留时序并断开共享',async()=>{
+  const {batchEffects}=await import('../src/effects.mjs');
+  const {layerGraph,editLayers}=await import('../../src/layers.mjs');
+  const ids=['scene:title','scene:artwork'],refs=ids.map(layer=>({layer,index:0}));
+  const start=patchStack(doc,scene.id,ids,(_,i)=>[{...templates[i+1],delay:i}]);
+  const effect=(d,i)=>layerGraph(scene,d.values).nodes.get(ids[i]).effects[0];
+  const linked=batchEffects(start,scene.id,refs,{mode:'link',key:'color',value:'#123456'});
+  const edit={mode:'edit',value:{...effect(linked,0),color:'#ff0000'}};
+  const changed=batchEffects(linked,scene.id,[refs[0]],edit);
+  assert.equal(effect(changed,1).color,'#ff0000');
+  assert.equal(effect(linked,1).color,'#123456');
+  const locked={...linked,values:editLayers(scene,linked.values,{[ids[1]]:{locked:true}})};
+  assert.throws(()=>batchEffects(locked,scene.id,[refs[0]],edit),/锁定/);
+  assert.equal(effect(locked,0).color,'#123456');
+  const replaced=batchEffects(changed,scene.id,refs,{mode:'replace',replacement:templates[3]});
+  assert.equal(effect(replaced,1).delay,1);
+  assert.equal(effect(replaced,0).shared,undefined);
+  assert.equal(effect(replaced,1).type,'burst');
+  assert.throws(()=>batchEffects(start,scene.id,refs,{mode:'link',key:'strength',value:Infinity}),/强度/);
+  assert.throws(()=>batchEffects(start,scene.id,refs,{mode:'link',key:'count',value:2}),/不支持/);
+});
