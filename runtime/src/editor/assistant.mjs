@@ -269,6 +269,13 @@ export function mountAssistant(ctx) {
       pause();
       await chat.loaded;
       if(lifetime.aborted||controller||chat.busy())return;
+      if(mode.value!=='restore'&&chat.hasVideo()&&!Object.keys(read().choice).length&&
+        /^(?:请|帮我)?(?:继续生成|继续制作|恢复生成|查看成片|继续上次生成)(?:(?:这个|该|上次的)?(?:视频|影片|成片))?[。！!？?]?$|^(?:resume|continue)(?: generating)?(?: (?:the |this )?video)?$/i.test(prompt.value.trim())){
+        if(!creation.enabled()){mode.value='generate';clear();setup(false);}
+        await creation.resume();
+        if(latest()?.result.next)writePrompt('');
+        return;
+      }
       if(creation.enabled())return creation.start();
       const base=read(),restore=mode.value==='restore';
       const text=prompt.value.trim();
@@ -312,9 +319,6 @@ export function mountAssistant(ctx) {
       }
     }),'primary');
     run.id='aiRequest';
-    prompt.onkeydown=e=>{
-      if((e.metaKey||e.ctrlKey)&&e.key==='Enter'&&!e.isComposing&&!e.repeat){e.preventDefault();run.click();}
-    };
     const creation=creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear:()=>{clear();render();}});
     const actionLabel=()=>mode.value==='restore'?ui('预览快照','Preview snapshot'):
       mode.value==='generate'?ui('生成分镜','Plan shots'):fresh()&&latest()?.turn?ui('继续修改','Revise'):ui('生成提议','Preview change');
@@ -347,13 +351,7 @@ export function mountAssistant(ctx) {
       rollback.id='aiBack';
       rollback.hidden=!steps.length&&lastApply?.master!==read().master;
       bar.append(rollback);
-      const rows=el('div','aiMessages');
-      for(const turn of list){
-        const line=el('div');
-        line.append(el('small','',turn.status==='accepted'?ui('已应用','Applied'):ui('预览','Preview')),el('span','',turn.prompt));
-        rows.append(line);
-      }
-      thread.append(bar,rows);rows.scrollTop=rows.scrollHeight;
+      thread.append(bar);
     }
     function render(){
       const current=latest(),result=current?.result;
@@ -436,17 +434,31 @@ export function mountAssistant(ctx) {
     const settings=el('div','twoFields');
     settings.append(field('mode',ui('操作','Action'),mode),chat.level);
     settings.classList.add('aiSettings');
-    left.prepend(chat.box,settings,modelField,chat.info,controls,snapshotField,thread,briefField,refs.menu,refs.bar,ideas.box);
+    const composer=el('div','chatComposer'),options=el('details','chatOptions');
+    options.append(el('summary','',ui('视频设置与素材','Video settings and media')),creation.setup);
+    const strip=el('div','chatSelectors');
+    strip.append(modelField,chat.level);
+    composer.append(refs.menu,briefField,strip);
+    main.before(chat.box);
+    left.prepend(settings,controls,snapshotField,thread,refs.bar,ideas.box,options);
+    left.append(chat.history,chat.current);
+    footer.prepend(composer);
+    chat.info.remove();
+    briefField.firstChild.remove();
+    prompt.onkeydown=e=>{
+      if(!e.defaultPrevented&&refs.menu.hidden&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.repeat){e.preventDefault();run.click();}
+    };
     creation.proceed.before(run,discard,accept);
-    function setup(){
+    function setup(load=true){
       const restore=mode.value==='restore',rebuild=mode.value==='rebuild';
       controls.hidden=creation.enabled()||restore;refs.bar.hidden=controls.hidden;refs.hide();
-      chat.box.hidden=chat.level.hidden=restore;chat.info.hidden=restore||!chat.info.textContent;
+      chat.box.hidden=chat.level.hidden=restore;chat.history.classList.toggle('snapshotMode',restore);chat.info.hidden=restore||!chat.info.textContent;
       keepRow.hidden=!rebuild;modelField.hidden=briefField.hidden=restore;snapshotField.hidden=!restore;
+      composer.hidden=restore;options.hidden=!creation.enabled();
       creation.setup.hidden=!creation.enabled();creation.proceed.hidden=true;
       if(creation.enabled())prompt.placeholder=ui('描述画面、风格、时长和节奏','Describe the product, audience and timing.');
       targets();render();
-      if(!latest())void creation.open().catch(warn);
+      if(load&&!latest())void creation.open().catch(warn);
     }
     mode.onchange=()=>{clear();warn('');setup();};
     refresh=()=>{

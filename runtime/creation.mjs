@@ -80,7 +80,7 @@ export async function creation(ctx,body) {
     if(action==='plan') {
       if(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000)throw Error('请填写要求，最多 8000 字');
       const settings=format(body.settings);
-      const media=listMedia(directory,doc.manifest);
+      const media=listMedia(directory,doc.manifest).filter(f=>!doc.manifest.resources?.assets?.[f.path]?.removed);
       const prior={};
       if(body.conversation?.length && Array.isArray(body.conversation)){
         prior.conversation=body.conversation.slice(-8).map(t=>({prompt:String(t.prompt).slice(0,2000),result:String(t.result).slice(0,1800)}));

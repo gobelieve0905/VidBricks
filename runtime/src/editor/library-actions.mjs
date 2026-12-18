@@ -134,6 +134,15 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
     const favorite=!items.every(t=>t.meta.favorite);
     add(context?(favorite?ui('收藏','Favorite'):ui('取消收藏','Unfavorite')):favorite?'☆':'★',
       ()=>metadata(items,{favorite})).title=ui('切换收藏','Toggle favorite');
+    if(assets){
+      const remove=add(ui('删除','Remove'),guard(()=>{
+        const used=items.filter(t=>t.rows.length);
+        if(used.length)throw Error(ui('请先替换或解除引用：','Replace or unlink first: ')+used.map(t=>t.name).join('、'));
+        if(confirm(ui('从项目素材库删除选中的素材？可撤销，保留磁盘文件。','Remove from the project library? Undo is available. Files stay on disk.')+'\n'+items.slice(0,4).map(t=>t.name).join('、')+' ('+items.length+')'))
+          metadata(items,{removed:true,favorite:false});
+      }));
+      remove.dataset.removeMedia='';
+    }
     if(single&&!assets){
       add(ui('编辑共享','Edit shared'),guard(()=>editShared({scene,read,commit},item,catalog.selection))).dataset.shared='';
       add(ui('解除关联','Detach'),guard(()=>{

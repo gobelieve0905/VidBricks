@@ -270,7 +270,10 @@ export function library(ctx){
       const list=[...cards.values()].filter(c=>c.box===box).map(c=>c.item);
       const resolve=t=>list.find(v=>v.key===t.key&&v.type===t.type);
       picked.set(box,(picked.get(box)??[]).map(resolve).filter(Boolean));
-      if(anchors.has(box))anchors.set(box,resolve(anchors.get(box)));
+      if(anchors.has(box)){
+        const anchor=resolve(anchors.get(box));
+        if(anchor)anchors.set(box,anchor);else anchors.delete(box);
+      }
       info(box);
     }
     size();highlight();layout();

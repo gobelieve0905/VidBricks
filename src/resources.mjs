@@ -15,6 +15,7 @@ export function validateResources(data){
       if(!(media?isAssetPath(key):title(key))||!record(item)||
         [item.name,item.usage,item.category].some(v=>v!==undefined&&!title(v))||
         item.folder!==undefined&&item.folder!==''&&!isAssetPath(item.folder)||
+        item.removed!==undefined&&(!media||typeof item.removed!=='boolean')||
         item.favorite!==undefined&&typeof item.favorite!=='boolean'||
         !list(item.tags??[],title)||!list(item.assets??[],isAssetPath)||
         !list(item.layers??[],title)||item.preview!==undefined&&(!isAssetPath(item.preview)||!/[.](avif|gif|jpe?g|png|svg|webp)$/i.test(item.preview)))

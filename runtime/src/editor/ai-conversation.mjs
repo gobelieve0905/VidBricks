@@ -19,6 +19,7 @@ export function aiConversation({api,id,store,model,prompt,footer,lifetime,warn,c
   manage.id='aiManage';manage.disabled=true;
   manage.title=ui('管理会话','Manage chat');manage.setAttribute('aria-label',manage.title);
   bar.append(manage);
+  const current=el('div','aiPending');current.hidden=true;
   const history=el('details','aiLog'),heading=el('summary'),rows=el('div');
   history.append(heading,rows);box.append(bar,tools,history);
   const thinking=dropdown([['',ui('跟随模型','Model default')],...levels.map(([v])=>[v,strength(v)])]);
@@ -101,6 +102,7 @@ export function aiConversation({api,id,store,model,prompt,footer,lifetime,warn,c
     }
     picker.value=selected;picker.title=picker.selectedOptions[0]?.title||'';
     const messages=list();
+    if(history.hidden||!heading.textContent)history.open=true;
     history.hidden=manage.disabled=!messages.length;
     heading.textContent=ui('会话记录','Messages')+' · '+messages.length+(messages.length?' · '+title(messages.at(-1)):'');
     rows.replaceChildren();
@@ -111,10 +113,11 @@ export function aiConversation({api,id,store,model,prompt,footer,lifetime,warn,c
       const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
         t.characters&&t.characters+ui(' 字符',' characters'),t.durationMs!=null&&(t.durationMs/1000).toFixed(1)+'s'];
       row.append(el('small','',details.filter(Boolean).join(' · ')),use,
-        el('div',t.status==='failed'?'failed':'',title(t)+' · '+summary(t)));
+        el('div',t.status==='failed'?'failed':'',[title(t),summary(t)].filter(Boolean).join(' · ')));
       rows.append(row);
     }
-    rows.scrollTop=rows.scrollHeight;
+    if(history.open&&messages.length&&!active&&messages.length>1&&rows.closest('.dialogBody')?.scrollTop===0)
+      rows.lastElementChild.scrollIntoView({block:'nearest'});
   }
   function choose(key){
     if(!key||saving||active||!change()){picker.value=store.id;return;}
@@ -215,11 +218,14 @@ export function aiConversation({api,id,store,model,prompt,footer,lifetime,warn,c
     tick();
   }
   function begin(text){
+    current.textContent=prompt.value.trim()||text;current.hidden=false;
+    current.scrollIntoView({block:'nearest'});
     active=true;box.inert=true;level.inert=true;live.hidden=false;
     menu('');task=null;queued=[];sent.textContent='';note.value=store.unsent||'';store.unsent='';start=Date.now();actual=model.title;attempt='';
     report({phase:text});timer=setInterval(tick,1000);
   }
   function end(generated=false){
+    current.hidden=true;
     store.unsent=[...queued,note.value].filter(Boolean).join('\n');task=null;
     clearInterval(timer);active=false;box.inert=false;level.inert=false;live.hidden=true;
     if(!lifetime.aborted){
@@ -228,7 +234,8 @@ export function aiConversation({api,id,store,model,prompt,footer,lifetime,warn,c
     }
   }
   lifetime.addEventListener('abort',()=>clearInterval(timer));
-  return {box,level,info,report,loaded,begin,end,follow,busy:()=>saving,
+  return {box,history,current,level,info,report,loaded,begin,end,follow,busy:()=>saving,
+    hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
     session:()=>store.id,params:()=>({session:store.id,thinking:thinking.value||undefined}),
     context:local=>local?[...store.baseline,...local].slice(-8):context()};
 }

@@ -715,3 +715,32 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .aiActivity .aiSent{max-height:3.2em;overflow:auto;color:var(--text);white-space:pre-wrap;line-height:1.5}
 .aiAdvanced>summary{font-size:12px;color:var(--muted);cursor:pointer}
 .aiAdvanced[open]>summary{margin-bottom:9px}
+
+/* Chat navigation and composer stay in place while messages scroll. */
+#aiSheet>.aiSessions{flex:none;padding:10px 14px;border-bottom:1px solid var(--line)}
+#aiSheet .aiSettings{grid-template-columns:1fr}
+#aiSheet .aiSettings label,.chatComposer label{font-size:0;gap:0}
+#aiSheet .aiSettings select{font-size:12px;height:30px}
+#aiSheet .aiLog{background:none;margin-bottom:16px}
+#aiSheet .aiLog summary{color:var(--muted);padding:0 0 8px}
+#aiSheet .aiLog>div{max-height:none;overflow:visible}
+#aiSheet .aiLog article{border:0;padding:7px 0 15px;display:flex;flex-direction:column;align-items:start;gap:8px}
+#aiSheet .aiLog article small{order:2;font-size:10px;color:var(--muted)}
+#aiSheet .aiPending,#aiSheet .aiLog article button{align-self:end;background:#35353e;border-radius:16px 16px 4px 16px;max-width:92%;padding:9px 13px;line-height:1.6}
+#aiSheet .aiLog article div{line-height:1.65;white-space:pre-wrap}
+#aiSheet .chatOptions summary{cursor:pointer;color:#ffb482;font-size:12px;padding:6px 0}
+#aiSheet .chatComposer{min-width:0;flex:1 1 100%;background:#292930;border:1px solid #42424e;border-radius:16px;padding:8px;display:grid;gap:5px}
+#aiSheet .chatComposer:focus-within{border-color:#867266}
+#aiSheet .chatComposer #aiPrompt{height:76px;background:none;border:none;box-shadow:none;outline:none;padding:5px 7px;resize:vertical;max-height:24vh}
+.chatSelectors{display:grid;grid-template-columns:minmax(0,1fr) minmax(85px,32%);gap:5px}
+#aiSheet .chatSelectors select{height:28px;font-size:11px;border:none;background:#35353d;border-radius:9px;padding-inline:7px}
+#aiSheet footer:has(.aiActivity:not([hidden])) .chatComposer{display:none}
+#aiSheet footer{max-height:53%;overflow:auto}
+#aiSheet footer button.primary{border-radius:12px}
+.resourceTools{flex-wrap:wrap}
+.resourceTools [data-remove-media]{color:#ff9a92}
+
+#aiSheet .aiPending{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+#aiSheet .aiLog.snapshotMode{display:none}
+#aiSheet .chatComposer .formField{gap:3px}
+#aiSheet .chatComposer .chatSelectors .formField{font-size:0;gap:0}

@@ -138,6 +138,13 @@ try{
       assert.equal(checkpoints().length,1);assert.deepEqual(snapshots(),saved);
       await open();await page.waitForFunction(id=>document.querySelector('#aiSession').value===id,{},second);
       assert.equal(await page.$$eval('#aiSession option',ns=>ns.length),1);
+      await page.select('#aiMode','refine');
+      const before=fs.readFileSync(path.join(directory,'queries.jsonl'),'utf8');
+      await send('继续生成这个视频');
+      await page.waitForSelector('#aiAccept',{visible:true,timeout:30000});
+      assert.equal(await value('#aiMode'),'generate');
+      assert.equal(fs.readFileSync(path.join(directory,'queries.jsonl'),'utf8'),before);
+      await shot('resume');
       await page.click('#aiNewChat');
       await send('制作一条夏日主题竖屏广告');
       await page.waitForFunction(()=>document.querySelector('.aiActivity').innerText.includes('10 字符'));

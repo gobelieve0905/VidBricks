@@ -265,5 +265,11 @@ export function creationTools({ctx,api,chat,left,right,footer,prompt,model,mode,
     }
   }
   lifetime.addEventListener('abort',()=>controller?.abort());
-  return {start,open,enabled,setup,proceed,label};
+  async function resume(){
+    await open();
+    if(!enabled()||lifetime.aborted||controller)return;
+    if(!progress||progress.stale)throw Error(ui('没有匹配当前草稿的生成进度，请描述要生成的内容。','No matching progress. Describe the video to generate.'));
+    return start(true);
+  }
+  return {start,open,resume,enabled,setup,proceed,label};
 }

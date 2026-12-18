@@ -21,6 +21,7 @@ export function indexLibrary(scene,bound,values,files,resources={}){
   const declared=new Map();
   for(const file of files.values()){
     const meta=resources.assets?.[file.path]??{};
+    if(meta.removed)continue;
     const folder=meta.folder??file.path.split('/').slice(0,-1).join('/');
     const item={...file,name:meta.name??file.name??file.path,key:file.path,folder,meta,rows:[],type:'asset'};
     assets.set(file.path,item);

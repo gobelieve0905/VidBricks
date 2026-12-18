@@ -23,7 +23,7 @@ try{
   await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1470,height:850}}},async({page})=>{
     const errors=[];
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
-    page.on('dialog',d=>d.accept('背景图'));
+    page.on('dialog',d=>d.type()==='prompt'?d.accept('背景图'):d.accept());
     page.setDefaultTimeout(12000);
     const shot=name=>page.screenshot({path:path.join(out,name+'.png')});
     const value=sel=>page.$eval(sel,n=>n.value);
@@ -73,6 +73,20 @@ try{
         await page.type('#find','晨曦');
         assert.equal(await count('#assets button'),1);
         await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+        await click('#assets button:nth-child(2)');
+        await shot('remove');
+        await click('#libraryInfo [data-remove-media]');
+        assert.equal(await count('#assets button'),1);
+        await click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+        await page.reload();await ready();
+        assert.equal(await count('#assets button'),1);
+        const saved=JSON.parse(fs.readFileSync(file));
+        assert.equal(saved.resources.assets['artwork/night.svg'].removed,true);
+        fs.writeFileSync(file,JSON.stringify(manifest));
+        await page.reload();await ready();
+        await click('#assets button:nth-child(2)');await click('#libraryInfo [data-remove-media]');
+        await click('#undo');
+        assert.equal(await count('#assets button'),2);
         await click('#assets button');await page.keyboard.press('Space');
         assert(await page.$eval('#preview',n=>n.open));await page.keyboard.press('Escape');
         await click('#assets button');
