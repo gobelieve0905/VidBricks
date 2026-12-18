@@ -1,3 +1,4 @@
+import {contentValue} from './content.mjs';
 import {validTypography} from './typography.mjs';
 import {isPositionId,positionOffset} from './position.mjs';
 import {resolveTransforms,scalePercent} from './transform.mjs';
@@ -19,6 +20,8 @@ const fields = {
   order:Number.isFinite,shift:frame,in:frame,out:frame,opacity:n=>number(n,0,100),
   hidden:v=>typeof v==='boolean',locked:v=>typeof v==='boolean',deleted:v=>v===true,
   visual:v=>typeof v==='boolean',link:v=>v===null||validId(v),batch:validId,
+  crop:c=>record(c)&&['cover','contain','fill'].includes(c.fit)&&number(c.x,0,100)&&number(c.y,0,100)&&
+    number(c.zoom,10,400)&&number(c.zoomY,10,400)&&Object.keys(c).every(k=>['fit','x','y','zoom','zoomY'].includes(k)),
   props:validProps,keys:validKeys,typography:validTypography,
   protect:keys=>Array.isArray(keys)&&keys.length<=8&&keys.every(k=>['position','scale','style','text','asset','timing','animation','structure'].includes(k)),
   animation:validAnimation,timeMode:v=>isMode(timeModes,v),sync:v=>isMode(syncModes,v),
@@ -94,6 +97,17 @@ export function layerGraph(scene,values){
       check(typeof v===typeof def&&(!src.options?.[k]||src.options[k].includes(v))&&(!['color','tint'].includes(k)||typeof def!=='string'||/^#[\da-f]{6}$/i.test(v)),`图层属性无效 ${id} / ${k}`);
     }
     const n={...src,...e,id,source:src.id,family,props,order:e.order??src.order??order,parentId:e.parentId===null?undefined:e.parentId??src.parentId};
+    if(e.crop)check(['Artwork','Video'].includes(src.component),'此图层不支持裁剪');
+    // Each instance (including region overrides) selects its own renderer.
+    if(['Artwork','Video'].includes(src.component)&&src.content?.asset){
+      const path=contentValue(values,n,'asset');
+      const option=src.content.asset.options.find(o=>o.path===path);
+      n.mediaKind=option?.kind??src.content.asset.kind;
+      n.component=n.mediaKind==='video'?'Video':'Artwork';
+      if(option?.duration||path!==src.content.asset.default)n.mediaDuration=option?.duration;
+      if(n.mediaKind==='video'&&option?.duration)n.holdAfter=option.duration;
+      if(n.component==='Video'&&(src.component==='Artwork'||n.holdAfter))props.trimBefore??=0;
+    }
     for(const key of ['animation','timeMode','sync']){
       if(Object.hasOwn(e,key))check(scene.animationVersion===1,'请先迁移工程以启用动画接口');
       if(scene.animationVersion===1 && n[key]!==undefined){

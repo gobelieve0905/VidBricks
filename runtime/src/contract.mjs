@@ -127,7 +127,7 @@ function fieldsFor(entry,source,where) {
     fields.set(key,{...field,default:value,slot:'props'});
   }
   if (source.content!==undefined) {
-    try { validateContentDefinition(source.content); }
+    try { validateContentDefinition(source.content,!entry.legacy&&['Artwork','Video'].includes(source.component)); }
     catch (error) { throw Error(where+' / content · '+error.message,{cause:error}); }
   }
   for (const [key,value] of Object.entries(source.content??{})) {
@@ -168,6 +168,7 @@ export function bindScene(registry,scene,values) {
   catch (error) { throw Error(scene.id+' / '+error.message,{cause:error}); }
   const families = new Map();
   for (const row of graph.all) {
+    check(registry.has(row.component),scene.id+' / '+row.id,'缺少组件 '+row.component);
     const size=autoSize(scene,row);
     if(size)row.fitSize=size;
     const fields = definitions.get(row.source)??new Map();
@@ -268,6 +269,10 @@ export function bindScene(registry,scene,values) {
       if (row.component==='Video' && !entry.legacy) {
         // Existing manifests without an explicit source offset use absolute source frames.
         input.mediaFrame=has(row.props,'trimBefore')?row.time-(row.from??0)+props.trimBefore:row.time;
+        if(row.holdAfter&&input.mediaFrame+.25>=row.holdAfter*scene.fps){
+          input.mediaFrame=Math.max(0,Math.ceil(row.holdAfter*scene.fps-.25)-1);
+          props.volume=0;
+        }
       }
       if (entry.legacy||entry.renderer==='canvas') Object.assign(input,{row,nodes,scene,values});
       const event = events.get(row.eventId);

@@ -55,7 +55,7 @@ export function previews(scene,options){
       canvas.getContext('2d').drawImage(scratch,left,top,width,height,0,0,canvas.width,canvas.height);
       box.replaceChildren(canvas);
     }else if(!group&&v.input.asset){
-      display(box,v.input.asset,row.content?.asset?.kind);
+      display(box,v.input.asset,v.row.mediaKind??row.content?.asset?.kind);
     }else{
       const host=el('div'),mount=el('div');
       const rects=(group?visuals:[v]).map(part=>{

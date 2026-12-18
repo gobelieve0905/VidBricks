@@ -21,3 +21,11 @@ export function selectScene(manifest,id) {
   if (!scene) throw Error('找不到合成 '+id);
   return scene;
 }
+
+// Use identical framing in the replacement dialog, live stage and export.
+export function mediaStyle(crop){
+  const point=(crop?.x??50)+'% '+(crop?.y??50)+'%';
+  const x=crop?.zoom??100,y=crop?.zoomY??x;
+  return {width:'100%',height:'100%',objectFit:crop?.fit??'cover',objectPosition:point,
+    transform:x===100&&y===100?'none':'scale('+x/100+','+y/100+')',transformOrigin:point};
+}

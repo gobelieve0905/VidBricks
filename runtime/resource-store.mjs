@@ -46,7 +46,8 @@ export function capturePart(scene,doc,id){
       for(const k of Object.keys(n.content)){
         const value=contentValue(doc.values,n,k);
         if(k==='asset'){
-          assets.add(value);layer.content.asset={kind:n.content.asset.kind,default:value};
+          assets.add(value);layer.content.asset={kind:n.mediaKind??n.content.asset.kind,default:value};
+          if(n.component==='Artwork')delete layer.props;
         }else layer.content[k]=value;
       }
     }

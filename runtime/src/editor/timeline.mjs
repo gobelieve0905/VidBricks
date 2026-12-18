@@ -376,10 +376,11 @@ nav .back{background:var(--wash);color:var(--accent)}
 .bar span{display:flex;align-items:center;gap:6px;pointer-events:none;padding:0 10px;height:100%;font-size:12px;font-weight:500}
 .bar svg{flex:none}
 .bar i{background:transparent;top:0;width:8px;z-index:1}
+.row.replaceTarget .track{background-color:#493020;box-shadow:inset 0 0 0 1px #ff934e}
 .row.replaceTarget .bar{outline:2px solid #ff934e;outline-offset:-2px;background:#743f24}
 .row.replaceTarget .info{background:#493020}
-.row.replaceTarget .bar::after{content:'松开替换';display:grid;place-items:center;position:absolute;inset:0;background:#492813ed;color:#ffbb88;pointer-events:none;white-space:nowrap}
-:host(:lang(en)) .row.replaceTarget .bar::after{content:'Drop to replace'}
+.row.replaceTarget .bar::after{content:'松开预览替换';display:grid;place-items:center;position:absolute;inset:0;background:#492813ed;color:#ffbb88;pointer-events:none;white-space:nowrap}
+:host(:lang(en)) .row.replaceTarget .bar::after{content:'Drop to preview replacement'}
 .bar i[data-edge=end]{right:0}
 .bar:hover i,.selected .bar i{background:#ffffff24}
 .selected .bar{outline:1.5px solid var(--ink);outline-offset:-1px}

@@ -33,7 +33,7 @@ export function mediaWarnings(row,scene) {
   const available=row.mediaDuration-(row.props?.trimBefore??0)/scene.fps;
   const active=(row.cutOut-row.cutIn)/scene.fps;
   const excess=row.role==='voice'&&available>(duration-row.cutIn+1)/scene.fps;
-  const short=!row.props?.loop&&row.component==='Video'&&available+1/scene.fps<active;
+  const short=!row.holdAfter&&!row.props?.loop&&row.component==='Video'&&available+1/scene.fps<active;
   if(excess||short)return [{kind:'duration',message:(excess?ui('配音超出画面','Voice exceeds picture'):ui('视频素材过短','Video is too short'))+
     ' · '+available.toFixed(2)+' s / '+active.toFixed(2)+' s'}];
   return [];

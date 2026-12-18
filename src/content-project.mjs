@@ -41,7 +41,7 @@ export function checkProjectContent(root, manifest) {
     for (const object of composition.objects ?? []) {
       if (object.content === undefined) continue;
       if (manifest.contentVersion !== contentVersion) throw Error('请声明内容接口版本');
-      validateContentDefinition(object.content);
+      validateContentDefinition(object.content,['Artwork','Video'].includes(object.component));
       definitions.set(object.id, object);
       for (const option of object.content.asset?.options ?? []) {
         try { assetFile(publicRoot,option.path); }

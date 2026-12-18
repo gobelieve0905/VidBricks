@@ -1,11 +1,14 @@
 import {custom,detachParts,editShared} from './custom-parts.mjs';
-import {assetUrl} from '../scene.mjs';
+import {contentValue} from '../../../src/content.mjs';
+import {assetUrl,mediaStyle} from '../scene.mjs';
+import {dimensions} from './insert.mjs';
+import {rangeValues} from '../guard.mjs';
 import {shotAt} from '../insert.mjs';
 import {isMaster} from '../editions.mjs';
 import {ui} from '../../../src/language.mjs';
 import {editResources} from '../../../src/resources.mjs';
-import {copyInstances,editableAsset,usageTargets,replaceMedia} from './library-model.mjs';
-import {button,el,dropdown,modal} from './forms.mjs';
+import {copyInstances,compatibleMedia,editableAsset,usageTargets,replaceMedia} from './library-model.mjs';
+import {button,el,dropdown,modal,field,input} from './forms.mjs';
 
 export function resourceActions({get,scene,pause,select,read,change,commit,error,occupied},catalog){
   const dialog=get('preview'),menu=el('div','resourceMenu');
@@ -35,11 +38,18 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
   }
   const replace=guard((ids,file,old,scope)=>{
     if(!ids.length)return;
+    if(ids.length===1&&!old)return replaceTrack(ids[0],file);
     const shot=scope==='shot'&&shotAt(scene,read().draft,read().frame);
     const prefix=shot?(shot.name??ui('本镜头','Shot'))+' · '+shot.from+'–'+(shot.to-1)+'\n':'';
     if((old||ids.length>1)&&!confirm(prefix+ui('确认替换 ','Replace ')+ids.length+ui(' 层的素材为 ',' layer(s) with ')+file.name+'?'))return;
-    change(replaceMedia(read(),scene,ids,file,old,scope));
-    select(ids);catalog.hub.record([file]);
+    const state=read(),targets=[...ids];
+    async function apply(){
+      const media=file.kind==='video'?{...file,...await dimensions(file)}:file;
+      if(occupied()||read().generation!==state.generation)throw Error(ui('工程已变更，请重新替换','Project changed. Try again.'));
+      change(replaceMedia(state,scene,targets,media,old,scope));
+      select(targets);catalog.hub.record([file]);
+    }
+    void apply().catch(error);
   });
   const copy=guard((items,frame,pivot)=>{
     const ids=items.map(t=>t.rows.find(n=>catalog.selection.includes(n.id))?.id??t.rows.find(n=>!n.disabled)?.id);
@@ -175,7 +185,7 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
       const targets=usageTargets(read(),scene,item,'all');
       if(targets.length){
         const selectFile=dropdown([['',ui('替换为…','Replace with…')],...[...catalog.assets.values()]
-          .filter(f=>f.kind===item.kind&&f.key!==item.key).map(f=>[f.key,f.name])]);
+          .filter(f=>f.key!==item.key&&targets.every(n=>compatibleMedia(n,f.kind))).map(f=>[f.key,f.name])]);
         selectFile.setAttribute('aria-label',ui('选择新素材','New media'));
         const row=el('div','resourceTools');row.append(selectFile);
         for(const [scope,label] of [['shot',ui('本镜头','Shot')],['all',ui('全部','All')]]){
@@ -199,33 +209,92 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
     menu.style.top=Math.max(0,Math.min(y,innerHeight-menu.offsetHeight-6))+'px';
   }
   const canReplace=n=>!n.locked&&!!n.content?.asset&&editableAsset(read().bound,n,n.content.asset.kind);
-  const replaceTrack=guard(id=>{
-    const n=read().bound.graph.nodes.get(id);
+  const replaceTrack=guard((id,initial)=>{
+    const {bound,generation,draft,frame}=read();
+    const n=bound.graph.nodes.get(id);
     if(!n||!canReplace(n))return;
-    pause();
-    const kind=n.content.asset.kind;
-    const files=[...catalog.assets.values()].filter(f=>f.kind===kind);
+    pause();catalog.stop();
+    const files=[...catalog.assets.values()].filter(f=>compatibleMedia(n,f.kind));
     const {dialog,main,footer,show,warn}=modal('replaceTrack',ui('替换轨道素材','Replace track media')+' · '+n.name);
-    const choice=dropdown([['',ui('选择同类型素材…','Choose matching media…')],...files.map(f=>[f.path,f.name===f.path?f.name:f.name+' · '+f.path])]);
+    const choice=dropdown([['',ui('选择素材…','Choose media…')],...files.map(f=>[f.path,f.name===f.path?f.name:f.name+' · '+f.path])],initial?.path);
     choice.setAttribute('aria-label',ui('新素材','New media'));
-    const preview=el(kind==='image'?'img':kind);
-    preview.hidden=true;
-    if(kind!=='image')preview.controls=true;
-    const apply=button(ui('替换','Replace'),()=>{
-      const file=catalog.assets.get(choice.value);
-      if(file){dialog.close();replace([id],file);}
+    const visual=['Artwork','Video'].includes(n.component);
+    const [w,h]=n.size??[scene.width,scene.height];
+    const box=el('div','mediaFrame'),grid=el('div','cropGrid');
+    if(visual){
+      box.style.aspectRatio=w+' / '+h;
+      box.style.width='min(100%, '+(28*w/h)+'vh)';
+    }
+    const original=n.crop??{};
+    const fit=dropdown([['cover',ui('等比填满并裁剪','Cover')],['contain',ui('等比完整显示','Contain')],
+      ['fill',ui('拉伸至画框','Stretch')]],original.fit??'cover');
+    const zoom=input(original.zoom??100,'number',10,400,1);
+    const zoomY=input(original.zoomY??zoom.value,'number',10,400,1);
+    const linked=input(zoom.value===zoomY.value,'checkbox');
+    const x=input(original.x??50,'range',0,100,1),y=input(original.y??50,'range',0,100,1);
+    grid.append(field('fit',ui('画面适配','Fit'),fit),field('linked',ui('锁定宽高比','Lock aspect ratio'),linked),
+      field('zoom',ui('宽度 (%)','Width (%)'),zoom),field('zoomY',ui('高度 (%)','Height (%)'),zoomY),
+      field('x',ui('水平焦点','Horizontal focus'),x),field('y',ui('垂直焦点','Vertical focus'),y));
+    const crop=()=>({fit:fit.value,zoom:+zoom.value,zoomY:+zoomY.value,x:+x.value,y:+y.value});
+    let media,failed,loading;
+    const apply=button(ui('确认替换','Replace'),()=>{
+      try{
+        if(occupied()||generation!==read().generation)throw Error(ui('工程已变更，请重新替换','Project changed. Try again.'));
+        const file=catalog.assets.get(choice.value);
+        if(!file||failed)return;
+        const next=replaceMedia(read(),scene,[id],{...file,duration:media.duration},null,null,visual?crop():undefined);
+        change(next);dialog.close();select([id]);catalog.hub.record([file]);
+      }catch(err){warn(err);}
     },'primary');
-    choice.onchange=()=>{
-      apply.disabled=!choice.value;
-      preview.hidden=apply.disabled;
-      if(choice.value)preview.src=assetUrl(choice.value);
-      else preview.removeAttribute('src');
+    function render(){
+      const valid=[zoom,zoomY].every(i=>i.value!==''&&i.checkValidity());
+      apply.disabled=!media||failed||loading||!valid;
+      if(visual&&media&&valid)Object.assign(media.style,mediaStyle(crop()));
+      const short=media?.tagName==='VIDEO'&&media.duration*scene.fps<(n.cutOut-n.cutIn)+(n.props.trimBefore??0);
+      if(failed)warn(ui('素材无法加载，请更换文件','Unable to load media'));
+      else if(!valid)warn(ui('缩放范围为 10–400%','Scale must be 10–400%'));
+      else if(short)warn(ui('视频较短，末帧将保持至轨道结束','Short video. Hold last frame until track end.'));
+      else warn('');
+    }
+    grid.oninput=e=>{
+      if(linked.checked){
+        if(e.target===zoomY)zoom.value=zoomY.value;
+        else zoomY.value=zoom.value;
+      }
+      render();
     };
-    dialog.onclose=()=>{preview.pause?.();preview.removeAttribute('src');};
-    apply.disabled=true;
-    main.append(choice,preview,el('small','',ui('仅替换此轨道的全部时段，保留位置、时长和动画。','Replace this track across all segments. Keep position, timing and animation.')));
+    const reset=button(ui('重置裁剪','Reset crop'),()=>{
+      fit.value='cover';linked.checked=true;zoom.value=zoomY.value=100;x.value=y.value=50;render();
+    });
+    function clear(){
+      if(!media)return;
+      media.onerror=media.onload=media.onloadedmetadata=null;media.pause?.();media.removeAttribute('src');media.remove();media=null;
+    }
+    choice.onchange=()=>{
+      clear();failed=false;
+      const file=catalog.assets.get(choice.value);
+      grid.hidden=reset.hidden=!visual||!file;box.hidden=!file;
+      if(file){
+        media=el(file.kind==='image'?'img':file.kind);
+        if(file.kind!=='image')media.controls=true;
+        loading=true;
+        const ready=()=>{loading=false;render();};
+        if(file.kind==='image')media.onload=ready;
+        else{
+          media.preload='auto';
+          media.onloadedmetadata=ready;
+        }
+        media.onerror=()=>{failed=true;render();};
+        box.append(media);media.src=assetUrl(file.path);
+      }
+      render();
+    };
+    dialog.onclose=clear;
+    main.append(el('small','',ui('原素材 · ','Original · ')+contentValue(rangeValues(scene,draft,frame),n,'asset')),choice,box,grid,reset,
+      el('small','',ui('替换此轨道全部时段，保留位置、时长和动画。','Replace all segments. Keep position, timing and animation.')));
     footer.append(button(ui('取消','Cancel'),()=>dialog.close()),apply);
-    if(!files.length)warn(ui('请先在素材库导入同类型素材','Import matching media into the library first'));
+    choice.onchange();
+    if(!files.length)warn(ui('请先导入兼容素材','Import compatible media first'));
     show();
   });
   return {canReplace,replaceTrack,popup,actions,preview,folder,replace,copy,guard,refreshReplace};

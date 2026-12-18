@@ -1,3 +1,4 @@
+import {compatibleMedia} from './library-model.mjs';
 import {ui} from '../../../src/language.mjs';
 import {addLayer} from '../insert.mjs';
 import {assetUrl} from '../scene.mjs';
@@ -210,7 +211,7 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
   function trackTarget(e){
     const path=e.composedPath();
     const row=path.find(el=>el.classList?.contains('row'));
-    if(!row||!path.some(el=>el.matches?.('.bar,.repeat,.tick,.info')))return;
+    if(!row?.dataset.id)return;
     const n=read().bound.graph.nodes.get(row.dataset.id);
     if(n?.content?.asset)return n;
   }
@@ -231,7 +232,7 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
   for(const type of ['drop','dragend'])window.addEventListener(type,()=>highlight(null),true);
   function swap(n,file){
     if(!updateLibrary.canReplace(n)||occupied())return hint(ui('此轨道暂不可替换','Track is not editable'));
-    if(!file||file.kind!==n.content.asset.kind)return hint(ui('请拖入一个同类型素材','Drop one matching media file'));
+    if(!file||!compatibleMedia(n,file.kind))return hint(ui('请拖入一个兼容素材，音轨仅支持音频','Drop one compatible file. Audio tracks require audio.'));
     hint();
     updateLibrary.replace([n.id],file);
   }
@@ -242,7 +243,7 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
     if(files.length!==1||!updateLibrary.canReplace(n)||occupied())return swap(n);
     const file=files[0],generation=read().generation;
     const kind=/\.(m4v|mov|mp4|webm)$/i.test(file.name)?'video':/\.(aac|flac|m4a|mp3|ogg|opus|wav)$/i.test(file.name)?'audio':'image';
-    if(kind!==n.content.asset.kind)return swap(n);
+    if(!compatibleMedia(n,kind))return swap(n);
     const {imported}=await upload(files);
     if(!imported.length)return;
     if(read().generation!==generation)return hint(ui('工程已变更，素材已入库，请重新拖入','Project changed. Drag the imported file again.'));
@@ -265,7 +266,7 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
       const target=timeline&&!e.altKey&&trackTarget(e);
       if(target)return swap(target,files.length===1?files[0]:null);
       const hit=!timeline&&!e.altKey&&e.target.closest('[data-hit]')?.dataset.hit;
-      if(hit&&files.length===1&&read().bound.graph.nodes.get(hit)?.content?.asset?.kind===files[0].kind){
+      if(hit&&files.length===1&&compatibleMedia(read().bound.graph.nodes.get(hit),files[0].kind)){
         updateLibrary.replace([hit],files[0]);return;
       }
       void insert(files,timeline?{frame}:{pivot});

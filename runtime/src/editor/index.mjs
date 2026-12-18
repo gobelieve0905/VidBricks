@@ -77,7 +77,7 @@ shadow.addEventListener('change',e=>{
   if(e.target.dataset.guide===snapSwitch.dataset.guide)controls.updateSnap();
 });
 const audio=soundtrack();
-const audible=source=>source.objects.some(n=>n.audio||n.component==='Video');
+const audible=source=>source.objects.some(n=>n.audio||n.component==='Video'||n.content?.asset?.options.some(o=>o.kind==='video'));
 let looping=false,playId=0;
 get('loop').setAttribute('aria-pressed',false);
 get('loop').onclick=()=>{

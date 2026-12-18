@@ -72,7 +72,7 @@ export async function mixAudio({job,registry,assets},{signal,solo=[],decoder=dec
   const length=2*Math.round(rate*duration/fps);
   if (length*4>limit) throw Error('当前合成超过本机混音缓冲区上限（256 MiB）');
   const out=new Float32Array(length);
-  if (!bound.graph.all.some(n=>n.audio||n.component==='Video')) return out;
+  if (!bound.graph.all.some(n=>n.audio||n.component==='Video'||n.content?.asset?.options.some(o=>o.kind==='video'))) return out;
   const decoded=new Map();
   let bytes=0;
   for (let at=0;at<duration;at++) {

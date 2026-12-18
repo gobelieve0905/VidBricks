@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
 import {hotfixStore} from '../hotfix.mjs';
+import {prepare,still} from '../host.mjs';
+import {PNG} from 'pngjs';
 import {startEditor} from '../editor.mjs';
 import {withPage} from '../../scripts/render/browser.mjs';
 
@@ -23,6 +26,9 @@ console.log(out);
 try{
   await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1470,height:850}}},async({page})=>{
     const errors=[];
+    if(process.env.VB_TEST_PLATFORM)await page.evaluateOnNewDocument(platform=>{
+      Object.defineProperty(navigator,'platform',{value:platform});
+    },process.env.VB_TEST_PLATFORM);
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
     page.on('dialog',d=>d.type()==='prompt'?d.accept('背景图'):d.accept());
     page.setDefaultTimeout(12000);
@@ -129,15 +135,27 @@ try{
           send(bar,'drop');
           return active&&!row.classList.contains('replaceTarget');
         },external);
+        const confirmSwap=async()=>{
+          await page.waitForSelector('#replaceTrack[open] footer button.primary:enabled');
+          await click('#replaceTrack[open] footer button.primary');
+          await page.waitForSelector('#replaceTrack',{hidden:true});
+        };
         assert(await dropTrack(false));
+        assert.equal(await value('#replaceTrack select'),'artwork/night.svg');
+        await click('#replaceTrack .close');await page.waitForSelector('#replaceTrack',{hidden:true});
+        assert.match(await src(62),/sunrise/);
+        assert(await dropTrack(false));
+        await confirmSwap();
         assert.match(await src(62),/night/);
         await click('#undo');assert.match(await src(62),/sunrise/);
         assert(await dropTrack(true));
+        await confirmSwap();
         await page.waitForFunction(()=>document.querySelector('#art img')?.src.includes('swap.svg'));
         assert.match(await src(62),/swap.svg/);
         await click('#undo');assert.match(await src(62),/sunrise/);
         await page.select('#folderFilter','背景图');
         await drag('#assets button:nth-child(2)','#hits [data-hit="scene:artwork"]');
+        await confirmSwap();
         assert.match(await src(62),/night/);
         await click('#undo');assert.match(await src(62),/sunrise/);
         await click('#assets button');
@@ -167,6 +185,48 @@ try{
         await click('#customRail');await click('.resourceMenu:popover-open > button');
         assert.equal(await value('#libraryDock'),'left');
         assert.equal(await count('#filters button[hidden]'),0);
+        const clip=path.join(out,'swap.webm');
+        execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i','color=red:s=160x90:r=30:d=1','-c:v','libvpx-vp9',clip]);
+        await (await page.$('#importFiles')).uploadFile(clip);
+        const video='#assets [data-path$="swap.webm"]';
+        await page.waitForSelector(video);
+        await page.evaluate(selector=>{
+          const dataTransfer=new DataTransfer();
+          const send=(node,type)=>node.dispatchEvent(new DragEvent(type,{dataTransfer,bubbles:true,cancelable:true,composed:true}));
+          send(document.querySelector(selector),'dragstart');
+          const track=document.querySelector('#agent-layers').shadowRoot.querySelector('[data-id="scene:artwork"] .track');
+          send(track,'dragover');send(track,'drop');
+        },video);
+        await page.waitForSelector('#replaceTrack[open] video');
+        await page.select('#replaceTrack [data-field=fit]','contain');
+        await page.$eval('#replaceTrack [data-field=zoom]',i=>{i.value=125;i.dispatchEvent(new Event('input',{bubbles:true}));});
+        assert.equal(await value('#replaceTrack [data-field=zoomY]'),'125');
+        await click('#replaceTrack .dialogBody button');
+        assert.equal(await value('#replaceTrack [data-field=zoomY]'),'100');
+        await page.select('#replaceTrack [data-field=fit]','contain');
+        await click('#replaceTrack [data-field=linked]');
+        await page.$eval('#replaceTrack [data-field=zoom]',i=>{i.value=150;i.dispatchEvent(new Event('input',{bubbles:true}));});
+        await confirmSwap();
+        const checkVideo=async()=>{
+          await page.evaluate(()=>window.vidbricks.seek(62));
+          await page.waitForSelector('#art video');
+          assert.deepEqual(await page.$eval('#art video',v=>[v.style.objectFit,v.style.transform,v.readyState>=2]),['contain','scale(1.5, 1)',true]);
+        };
+        await checkVideo();
+        await click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+        await page.reload();await ready();await checkVideo();
+        const exported=await still(await prepare({directory,mode:'export'}),62);
+        const preview=await still(await prepare({directory}),62);
+        assert(PNG.sync.read(exported).data.equals(PNG.sync.read(preview).data));
+        await page.evaluate(()=>{
+          const root=document.querySelector('#agent-layers').shadowRoot;
+          root.querySelector('[data-id="scene:artwork"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true}));
+          root.querySelector('.layerMenu button').click();
+        });
+        await page.select('#replaceTrack select','artwork/night.svg');
+        await confirmSwap();
+        assert.match(await src(62),/night/);
+        await click('#undo');await checkVideo();
       }
       assert.deepEqual(errors,[]);console.log('PASS');
     }catch(err){await shot('failure');throw err;}

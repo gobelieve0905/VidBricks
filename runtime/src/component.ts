@@ -1,3 +1,4 @@
+import {mediaStyle} from './scene.mjs';
 import type {ReactNode} from 'react';
 
 type Label = {label:string, editable:boolean};
@@ -40,9 +41,7 @@ export function sound<const D extends Data & {content:{asset:{type:'audio'}}}>(
   return {name,version,...data,cue};
 }
 
-type Crop = {fit:'cover'|'contain',x:number,y:number,zoom:number};
+type Crop = {fit:'cover'|'contain'|'fill',x:number,y:number,zoom:number,zoomY?:number};
 export function cropStyle(crop?:Crop) {
-  const point=(crop?.x??50)+'% '+(crop?.y??50)+'%';
-  return {width:'100%',height:'100%',objectFit:crop?.fit??'cover',objectPosition:point,
-    transform:crop?.zoom&&crop.zoom!==100?'scale('+crop.zoom/100+')':undefined,transformOrigin:point} as const;
+  return mediaStyle(crop);
 }

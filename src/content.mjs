@@ -17,7 +17,7 @@ export function isAssetPath(value) {
     value.split('/').every(part => part.trim() === part && part.length && !part.startsWith('.'));
 }
 
-export function validateContentDefinition(fields) {
+export function validateContentDefinition(fields,allowVisualMix=false) {
   if (!record(fields) || !Object.keys(fields).length || Object.keys(fields).some(field => !contentFields.includes(field))) throw Error('内容接口字段无效');
   if (Object.hasOwn(fields, 'text') && !isText(fields.text)) throw Error('文案默认值无效');
   if (Object.hasOwn(fields, 'color') && !isColor(fields.color)) throw Error('颜色默认值需要 #RRGGBB');
@@ -26,7 +26,11 @@ export function validateContentDefinition(fields) {
     if (!Object.hasOwn(assetTypes, kind) || !Array.isArray(options) || !options.length) throw Error('素材需要声明类型与工程素材选项');
     const paths = new Set();
     for (const item of options) {
-      if (!isAssetPath(item?.path) || !assetTypes[kind].test(item.path) || paths.has(item.path) ||
+      const type=item?.kind??kind;
+      if(item?.duration!==undefined&&(!Number.isFinite(item.duration)||item.duration<=0))throw Error('素材时长无效');
+      if (type!==kind && !(allowVisualMix && kind!=='audio' && ['image','video'].includes(type) && item.path!==path))
+        throw Error('素材选项类型无效');
+      if (!isAssetPath(item?.path) || !assetTypes[type].test(item.path) || paths.has(item.path) ||
           typeof item.name !== 'string' || !item.name.trim() || item.name.length > 160) throw Error('素材选项无效或重复');
       paths.add(item.path);
     }

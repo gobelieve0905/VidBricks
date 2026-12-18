@@ -1,9 +1,10 @@
+import {extendCatalog} from '../src/catalog.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {validateResources,editResources} from '../../src/resources.mjs';
 import {contentValue} from '../../src/content.mjs';
-import {layerGraph} from '../../src/layers.mjs';
+import {layerGraph,editLayers} from '../../src/layers.mjs';
 import {rangeValues} from '../src/guard.mjs';
 import {assistantContext} from '../assistant-context.mjs';
 import {copyInstances,indexLibrary,replaceMedia,usageTargets} from '../src/editor/library-model.mjs';
@@ -87,3 +88,42 @@ for(const [kind,ext] of [['image','png'],['audio','wav'],['video','mp4']]){
     assert.deepEqual(b,tracks[1]);
   });
 }
+
+test('visual replacements follow each instance and preserve the original media and timing',async()=>{
+  const {loadArt}=await import('./build.mjs');
+  const {validateProject}=await import('../src/contract.mjs');
+  const {default:registry}=await loadArt();
+  const bindDoc=doc=>validateProject(extendCatalog(registry,doc.manifest),doc.manifest,doc.values).get(scene.id);
+  const copied=copyInstances(scene,current.values,[id]);
+  const duplicate=copied.ids[0];
+  const doc={...current,values:copied.values};
+  const crop={fit:'cover',x:20,y:70,zoom:120,zoomY:150};
+  const video={kind:'video',path:'clip.webm',duration:1};
+  const next=replaceMedia({current:doc,bound:bindDoc(doc)},scene,[duplicate],video,null,null,crop);
+  const live=bindDoc(next);
+  const frame=(at,key)=>live.frame(at).visuals.find(v=>v.row.id===key);
+  assert.equal(frame(12,id).input.asset,sunrise);
+  assert.equal(frame(12,id).input.crop,undefined);
+  assert.equal(frame(12,duplicate).row.component,'Video');
+  assert.equal(frame(12,duplicate).input.asset,video.path);
+  assert.deepEqual(frame(12,duplicate).input.crop,crop);
+  assert.equal(frame(62,duplicate).input.mediaFrame,29);
+  assert.equal(frame(62,duplicate).input.props.volume,0);
+  assert.throws(()=>bindDoc({...next,values:editLayers(scene,next.values,{[duplicate]:{crop:{...crop,zoom:0}}})}));
+});
+
+test('native video can be replaced with an image without playing its original audio',async()=>{
+  const {loadArt}=await import('./build.mjs');
+  const {validateProject}=await import('../src/contract.mjs');
+  const {default:registry}=await loadArt();
+  const part={...scene,objects:[{id:'film',component:'Video',name:'电影',pivot:[50,50],from:5,to:70,
+    props:{trimBefore:4,volume:65},content:{asset:{kind:'video',default:'old.mp4',options:[{name:'old',path:'old.mp4'}]}}}]};
+  const doc={manifest:{compositions:[part]},values:{positions:{},scales:{}}};
+  const bindDoc=doc=>validateProject(registry,doc.manifest,doc.values).get(part.id);
+  const next=replaceMedia({current:doc,bound:bindDoc(doc)},part,['film'],files.get(night));
+  const visual=bindDoc(next).frame(12).visuals[0];
+  assert.equal(visual.row.component,'Artwork');
+  assert.equal(visual.input.mediaFrame,undefined);
+  assert.equal(visual.input.asset,night);
+  assert.deepEqual([visual.row.cutIn,visual.row.cutOut],[5,70]);
+});

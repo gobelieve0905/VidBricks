@@ -307,7 +307,7 @@ export function library(ctx){
   }
   function index(){
     const sources=new Map();
-    for(const n of scene.objects)for(const f of n.content?.asset?.options??[])sources.set(f.path,{...f,kind:n.content.asset.kind});
+    for(const n of scene.objects)for(const f of n.content?.asset?.options??[])sources.set(f.path,{...f,kind:f.kind??n.content.asset.kind});
     for(const [path,file] of files)if(!sources.has(path))sources.set(path,file);
     Object.assign(catalog,indexLibrary(scene,bound,read().draft,sources,read().current.manifest.resources));
     render();

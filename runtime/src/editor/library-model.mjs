@@ -48,8 +48,13 @@ export function indexLibrary(scene,bound,values,files,resources={}){
   return {assets,components,texts,byLayer};
 }
 
+export function compatibleMedia(n,kind){
+  const original=n?.content?.asset?.kind;
+  return original===kind||(['Artwork','Video'].includes(n?.component)&&
+    ['image','video'].includes(original)&&['image','video'].includes(kind));
+}
 export function editableAsset(bound,n,kind){
-  return n&&!n.disabled&&!n.removed&&n.content?.asset?.kind===kind&&
+  return n&&!n.locked&&!n.disabled&&!n.removed&&compatibleMedia(n,kind)&&
     bound.describe(n.id).controls.some(c=>c.key==='asset');
 }
 // Resolve the last active region for each span, including resets to defaults.
@@ -77,16 +82,21 @@ export function usageTargets(state,scene,item,scope){
 
 // Extend only the target slot's compatible media options. The instance override
 // stays keyed by layer ID even when several instances share one definition.
-export function replaceMedia({current,bound,frame},scene,ids,file,old,scope){
+export function replaceMedia({current,bound,frame},scene,ids,file,old,scope,crop){
   const rows=[...new Set(ids)].map(id=>bound.graph.nodes.get(id));
-  if(!rows.length||!rows.every(n=>editableAsset(bound,n,file.kind)))throw Error(ui('请选择可替换的同类型图层','Choose editable layers of the same media type'));
+  if(!rows.length||!rows.every(n=>editableAsset(bound,n,file.kind)))throw Error(ui('请选择兼容且未锁定的图层','Choose compatible unlocked layers'));
   const sources=new Set(rows.map(n=>n.source));
   const part=current.manifest.compositions.find(s=>s.id===scene.id);
   const objects=part.objects.map(n=>{
     const slot=n.content?.asset;
-    if(!sources.has(n.id)||!slot||slot.options.some(o=>o.path===file.path))return n;
-    const option={path:file.path,name:(file.name||file.path).slice(0,160)};
-    return {...n,content:{...n.content,asset:{...slot,options:[...slot.options,option]}}};
+    if(!sources.has(n.id)||!slot)return n;
+    const existing=slot.options.find(o=>o.path===file.path);
+    if(existing&&!(file.kind==='video'&&file.duration>0))return n;
+    const option=existing?{...existing}:{path:file.path,name:(file.name||file.path).slice(0,160)};
+    if(slot.kind!==file.kind)option.kind=file.kind;
+    if(file.kind==='video'&&Number.isFinite(file.duration)&&file.duration>0)option.duration=file.duration;
+    const options=existing?slot.options.map(o=>o===existing?option:o):[...slot.options,option];
+    return {...n,content:{...n.content,asset:{...slot,options}}};
   });
   let values=current.values;
   const range=scope==='shot'?shotAt(scene,values,frame):{};
@@ -97,6 +107,7 @@ export function replaceMedia({current,bound,frame},scene,ids,file,old,scope){
     const global=matched.length===all.length&&matched.length&&matched[0].from===n.cutIn&&matched.at(-1).to===n.cutOut;
     if(global){
       values=setContentValue(values,n,'asset',file.path);
+      if(crop)values=editLayers(scene,values,{[n.id]:{crop}});
       globalIds.add(n.id);
       continue;
     }
@@ -113,6 +124,9 @@ export function replaceMedia({current,bound,frame},scene,ids,file,old,scope){
     next.regions=[...regions,...windows.values()];
   }
   const manifest={...current.manifest,compositions:current.manifest.compositions.map(s=>s===part?next:s)};
+  if(manifest.componentVersions&&rows.some(n=>n.content.asset.kind!==file.kind)){
+    manifest.componentVersions={...manifest.componentVersions,[file.kind==='video'?'Video':'Artwork']:1};
+  }
   return {manifest,values};
 }
 

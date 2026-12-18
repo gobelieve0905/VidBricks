@@ -60,7 +60,7 @@ export function icon(name,size=16){
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${solid?'currentColor':'none'}" stroke="currentColor" stroke-width="${name==='more'?3.3:1.7}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
 }
 export function kind(n){
-  return n.group?'group':n.audio?'music':n.content?.asset?.kind==='video'?'play':n.content?.asset?'image':n.content?.text!==undefined?'text':
+  return n.group?'group':n.audio?'music':(n.mediaKind??n.content?.asset?.kind)==='video'?'play':n.content?.asset?'image':n.content?.text!==undefined?'text':
     n.component==='Disc'?'circle':n.component==='Backdrop'?'layers':'shape';
 }
 export function decorate(button,name){

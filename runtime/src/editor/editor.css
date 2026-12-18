@@ -366,10 +366,14 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 :lang(en) #library.drop-target:after{content:'Drop to import'}
 
 /* Shared editor sheets */
-#replaceTrack{width:min(460px,94vw)}
-#replaceTrack .dialogBody{display:grid;gap:14px}
-#replaceTrack :is(img,video,audio){width:100%;max-height:32vh;object-fit:contain;border-radius:6px;background:#17171b}
-#replaceTrack small{color:#b4b4bf}
+#replaceTrack{width:min(540px,94vw)}
+#replaceTrack .dialogBody{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#replaceTrack .mediaFrame{justify-self:center;width:100%;overflow:hidden;background:repeating-conic-gradient(#24242b 0 25%,#19191e 0 50%) 0 0/18px 18px}
+#replaceTrack .cropGrid:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:10px 16px}
+#replaceTrack :is(select,input){min-width:0;width:100%;accent-color:var(--accent)}
+#replaceTrack input[type=checkbox]{width:18px}
+#replaceTrack :is(img,video,audio){display:block;width:100%;max-height:32vh;object-fit:contain}
+#replaceTrack small{color:#b4b4bf;overflow-wrap:anywhere}
 .studioDialog{width:min(820px,94vw);max-height:92vh}
 .studioDialog[open]{display:flex;flex-direction:column}
 .studioDialog header,.studioDialog footer{padding:12px 20px;min-height:54px;display:flex;align-items:center;gap:10px}
