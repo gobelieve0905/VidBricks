@@ -187,7 +187,7 @@ try{
   for(const file of ['.pi','.agents','.claude','.codex','state/plugins','state/client-plugins','测试 工程/node_modules/@earendil-works/pi-coding-agent'])assert.ok(!fs.existsSync(path.join(temp,file)),file);
   console.log('PASS independent editing, PNG and MP4 without AI');
   const client = action => JSON.parse(execFileSync(node,['workspace.mjs','clients',action],{cwd:r,env,encoding:'utf8'}));
-  assert.match(client('marketplace').clipboard,/github\.com\/gobelieve0905\/remotion-studio-agent/);
+  assert.match(client('marketplace').clipboard,/github\.com\/gobelieve0905\/VidBricks/);
   assert.match(client('mcp').clipboard,/^\[mcp_servers\.studio\]/);
   const {directory} = client('codex');
   const files = execFileSync(win?'tar.exe':'/usr/bin/unzip',win?['-tf',path.basename(directory)]:['-Z1',directory],{cwd:path.dirname(directory),encoding:'utf8'}).trim().split(/\r?\n/);

@@ -129,6 +129,7 @@ private final class UpdateManager: ObservableObject {
             let size: Int64?
         }
         let tag_name: String
+        let html_url: URL
         let assets: [Asset]
     }
     @Published var status = ""
@@ -165,7 +166,7 @@ private final class UpdateManager: ObservableObject {
             var stage = ui("检查更新", "Updates")
             defer { transfer = nil; percent = nil; checking = false }
             do {
-                let url = URL(string:"https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest")!
+                let url = URL(string:"https://api.github.com/repositories/1498777289/releases/latest")!
                 // System proxy discovery can take over 20 seconds before GitHub responds.
                 var request = URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:60)
                 request.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
@@ -186,9 +187,13 @@ private final class UpdateManager: ObservableObject {
                     available = true; status = ui("发现新版本 \(tag)", "Update available · \(tag)"); return
                 }
                 guard idle else { available = true; status = ui("请先完成当前任务并停止工程。", "Finish current tasks and stop all projects first."); return }
+                // The repository ID is stable across renames. Derive the download path from this release.
+                let project = release.html_url.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
                 let name = "VidBricks-\(version)-mac-arm64.dmg"
                 guard let asset = release.assets.first(where:{$0.name == name}),
-                      asset.browser_download_url.absoluteString == "https://github.com/gobelieve0905/remotion-studio-agent/releases/download/\(tag)/\(name)",
+                      project.scheme == "https", project.host == "github.com", project.pathComponents.count == 3,
+                      release.html_url.absoluteString == "https://github.com\(project.path)/releases/tag/\(tag)",
+                      asset.browser_download_url.absoluteString == "https://github.com\(project.path)/releases/download/\(tag)/\(name)",
                       let digest = asset.digest, digest.range(of:#"^sha256:[0-9a-fA-F]{64}$"#, options:.regularExpression) != nil else {
                     status = ui("缺少 macOS 安装包或 SHA-256。", "Missing macOS installer or SHA-256 checksum."); return
                 }

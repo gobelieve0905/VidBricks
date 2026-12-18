@@ -39,3 +39,16 @@ test('command line reports the current product and uses its public command in he
   assert.match(help,/vidbricks studio/);
   assert.ok(!help.includes(name));
 });
+
+test('desktop updaters follow the same repository across GitHub renames',()=>{
+  for(const file of ['macos/Studio.swift','windows/Updates.cs']){
+    const source=read(file);
+    assert.ok(source.includes('https://api.github.com/repositories/1498777289/releases/latest'),file);
+    assert.ok(source.includes('release.html_url') && source.includes('/releases/download/'),file);
+    assert.doesNotMatch(source,/github\.com\/gobelieve0905\//i,file);
+  }
+  for(const file of ['src/client-plugins.mjs','README.md','README.en.md','plugins/'+name+'/.codex-plugin/plugin.json']){
+    assert.ok(read(file).includes('https://github.com/gobelieve0905/VidBricks'),file);
+    assert.ok(!read(file).includes('gobelieve0905/'+name),file);
+  }
+});

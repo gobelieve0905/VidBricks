@@ -64,7 +64,7 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
 });
 
 test('Codex setup copies a GitHub source or app-scoped TOML and never auto-registers', () => {
-  assert.equal(prepareClients('marketplace').clipboard,'https://github.com/gobelieve0905/remotion-studio-agent.git');
+  assert.equal(prepareClients('marketplace').clipboard,'https://github.com/gobelieve0905/VidBricks.git');
   const {clipboard} = prepareClients('mcp');
   const [table, command, args] = clipboard.trim().split('\n');
   assert.equal(table,'[mcp_servers.studio]');

@@ -264,6 +264,10 @@ jobs:
           path: |
             releases/*-mac-arm64.dmg
             releases/*-mac-arm64.zip
+            releases/VidBricks-Codex.zip
+            releases/VidBricks-Skill-*.zip
+            releases/VidBricks-Skill-*.md
+            releases/remotion-studio-agent-*.tgz
             releases/VidBricks-*-win-x64-Setup.exe
             releases/VidBricks-*-win-x64-Portable.zip
       - name: 在运行摘要中添加下载入口

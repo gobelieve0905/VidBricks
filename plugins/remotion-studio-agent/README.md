@@ -10,10 +10,10 @@
 
 ## 安装方式一 · GitHub 插件市场
 
-在 Codex 的插件市场添加 GitHub 来源 `gobelieve0905/remotion-studio-agent`。选中 VidBricks 市场，再安装同名插件。也可以在终端运行以下命令。
+在 Codex 的插件市场添加 GitHub 来源 `gobelieve0905/VidBricks`。选中 VidBricks 市场，再安装同名插件。也可以在终端运行以下命令。
 
 ```sh
-codex plugin marketplace add gobelieve0905/remotion-studio-agent
+codex plugin marketplace add gobelieve0905/VidBricks
 codex plugin add remotion-studio-agent@remotion-studio
 ```
 

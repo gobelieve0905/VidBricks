@@ -70,7 +70,7 @@ export function claudeBundle(dir){
 }
 export function prepareClients(action){
   if (action === 'marketplace') return {
-    clipboard:'https://github.com/gobelieve0905/remotion-studio-agent.git',
+    clipboard:'https://github.com/gobelieve0905/VidBricks.git',
     message:'已复制 GitHub 地址。请在 Codex 添加此市场，再安装 VidBricks。',
   };
   if (action === 'mcp') {

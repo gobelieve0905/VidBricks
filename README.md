@@ -11,16 +11,16 @@
 <p align="center">把提示词、可编辑组件和本地素材做成视频，再从同一母版交付多种创意、尺寸和语言。</p>
 
 <p align="center">
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/gobelieve0905/remotion-studio-agent?display_name=tag&label=release"></a>
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/gobelieve0905/remotion-studio-agent?style=flat"></a>
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/actions/workflows/release.yml"><img alt="发行包构建" src="https://img.shields.io/github/actions/workflow/status/gobelieve0905/remotion-studio-agent/release.yml?label=Release%20build"></a>
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="macOS Apple silicon" src="https://img.shields.io/badge/macOS-Apple%20silicon-111827"></a>
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4"></a>
+  <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/gobelieve0905/VidBricks?display_name=tag&label=release"></a>
+  <a href="https://github.com/gobelieve0905/VidBricks/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/gobelieve0905/VidBricks?style=flat"></a>
+  <a href="https://github.com/gobelieve0905/VidBricks/actions/workflows/release.yml"><img alt="发行包构建" src="https://img.shields.io/github/actions/workflow/status/gobelieve0905/VidBricks/release.yml?label=Release%20build"></a>
+  <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="macOS Apple silicon" src="https://img.shields.io/badge/macOS-Apple%20silicon-111827"></a>
+  <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest"><strong>下载 VidBricks</strong></a> ·
-  <a href="https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.zip"><strong>单独下载视频制作 Skill</strong></a> ·
+  <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><strong>下载 VidBricks</strong></a> ·
+  <a href="https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.0.zip"><strong>单独下载视频制作 Skill</strong></a> ·
   <a href="STUDIO-EDITING-V1.md">精细编辑协议</a> ·
   <a href="CHATGPT.md">AI 接入</a>
 </p>
@@ -56,20 +56,20 @@
 
 ## 下载与安装
 
-此文档描述当前源码。已发布版本请从 [最新 Release](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest) 获取应用。每个版本都附带安装文件、更新说明及 SHA-256 校验值。
+此文档描述当前源码。已发布版本请从 [最新 Release](https://github.com/gobelieve0905/VidBricks/releases/latest) 获取应用。每个版本都附带安装文件、更新说明及 SHA-256 校验值。
 
 从 0.4.x 或更早版本升级时，macOS 请保存工程、退出旧版，手动安装 `VidBricks.app`，确认能打开工程后再移除旧应用。Windows 安装版沿用原安装目录，便携版请解压到新目录。升级后请重新导出使用旧应用路径的插件或 MCP 配置。工程依赖名和插件标识保持兼容。
 
 | 下载项 | 适用平台 | 安装方式 |
 |---|---|---|
-| [macOS 一键安装 DMG](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications 后双击。免费 ad-hoc 签名不能消除 Gatekeeper 提示；首次启动请到“系统设置 → 隐私与安全性”选择“仍要打开”，或在 Finder 中按住 Control 点 App 并选择“打开”。 |
-| [macOS 便携 ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `VidBricks.app`。 |
-| [Windows 安装版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-win-x64-Setup.exe) | Windows 10/11 x64 | 双击安装程序，自动创建开始菜单和桌面快捷方式。再次运行新版安装包可覆盖升级，卸载入口位于系统应用列表。 |
-| [Windows 便携版](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-0.5.0-win-x64-Portable.zip) | Windows 10/11 x64 | 完整解压后双击 `VidBricks.exe`，也可从 `VidBricks.cmd` 启动。 |
-| [VidBricks 视频制作 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.zip) | 支持 Agent Skills 的 AI 客户端 | 解压后导入整个 `skills/remotion-studio-refinement/` 目录，保留 assets 和 references。 |
-| [单文件 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。 |
-| [SHA-256 校验和](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/SHA256SUMS.txt) | 所有下载包 | 下载后按文件名核对 SHA-256。 |
-| [npm CLI 包](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/remotion-studio-agent-0.5.0.tgz) | Node.js 22.19+ | 下载后用 npm 安装。 |
+| [macOS 一键安装 DMG](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.0-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications 后双击。免费 ad-hoc 签名不能消除 Gatekeeper 提示；首次启动请到“系统设置 → 隐私与安全性”选择“仍要打开”，或在 Finder 中按住 Control 点 App 并选择“打开”。 |
+| [macOS 便携 ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.0-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `VidBricks.app`。 |
+| [Windows 安装版](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.0-win-x64-Setup.exe) | Windows 10/11 x64 | 双击安装程序，自动创建开始菜单和桌面快捷方式。再次运行新版安装包可覆盖升级，卸载入口位于系统应用列表。 |
+| [Windows 便携版](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.0-win-x64-Portable.zip) | Windows 10/11 x64 | 完整解压后双击 `VidBricks.exe`，也可从 `VidBricks.cmd` 启动。 |
+| [VidBricks 视频制作 Skill ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.0.zip) | 支持 Agent Skills 的 AI 客户端 | 解压后导入整个 `skills/remotion-studio-refinement/` 目录，保留 assets 和 references。 |
+| [单文件 SKILL.md](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.0.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。 |
+| [SHA-256 校验和](https://github.com/gobelieve0905/VidBricks/releases/latest/download/SHA256SUMS.txt) | 所有下载包 | 下载后按文件名核对 SHA-256。 |
+| [npm CLI 包](https://github.com/gobelieve0905/VidBricks/releases/latest/download/remotion-studio-agent-0.5.0.tgz) | Node.js 22.19+ | 下载后用 npm 安装。 |
 
 应用首页的「自动更新」默认关闭。启用后会定期检查 GitHub 正式版本，核对下载包 SHA-256，在没有运行中的工程时安装。手动更新时，macOS 在 Applications 中替换 App，Windows 退出工程库后运行新版安装包。两端都保留设置和工程目录。
 
@@ -157,8 +157,8 @@ vidbricks render --composition Intro Intro.mp4
 
 安装 VidBricks 桌面应用，并确保 Codex 可以运行 Node.js 22.19+ 的 `node`。插件自带编辑 Skill 和本地 MCP 配置，适用于所有已打开的工程，无需 Pi。以下两种安装方式任选一种。
 
-1. **GitHub 插件市场**。在 Codex 中添加市场来源 `gobelieve0905/remotion-studio-agent`，再安装 VidBricks。VidBricks 的「复制 GitHub 市场地址」可复制仓库链接。
-2. **插件 ZIP**。从 [GitHub Releases](https://github.com/gobelieve0905/remotion-studio-agent/releases) 下载 `VidBricks-Codex.zip`，或在「插件与工具」中导出。将 ZIP 解压到固定目录，保留隐藏文件，在 Codex 添加这个本地市场并安装插件。
+1. **GitHub 插件市场**。在 Codex 中添加市场来源 `gobelieve0905/VidBricks`，再安装 VidBricks。VidBricks 的「复制 GitHub 市场地址」可复制仓库链接。
+2. **插件 ZIP**。从 [GitHub Releases](https://github.com/gobelieve0905/VidBricks/releases) 下载 `VidBricks-Codex.zip`，或在「插件与工具」中导出。将 ZIP 解压到固定目录，保留隐藏文件，在 Codex 添加这个本地市场并安装插件。
 
 详见[两种方式的安装命令及验证方法](plugins/remotion-studio-agent/README.md)。如果只需 MCP，可在 VidBricks 复制 Codex MCP 配置，使用应用内置的 Node，无需另装插件。
 
@@ -190,8 +190,8 @@ CLI、MCP、Pi 扩展、Node 插件和外部客户端共用图层操作与冲突
 
 生成命令按需读取图层、变换、时间和内容协议。内置 Stage 处理 VidBricks 选择、图层变换、草稿和导出。常规制作只需改工程清单和 `src/art.tsx`。
 
-- [下载完整 Skill ZIP](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.zip)
-- [只下载 SKILL.md](https://github.com/gobelieve0905/remotion-studio-agent/releases/latest/download/VidBricks-Skill-v0.5.0.md)
+- [下载完整 Skill ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.0.zip)
+- [只下载 SKILL.md](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.0.md)
 
 Skill 源码在 [`skills/remotion-studio-refinement/`](skills/remotion-studio-refinement/)，可通过 [`node scripts/package-skill.mjs`](scripts/package-skill.mjs) 单独重新打包。
 
@@ -235,10 +235,10 @@ npm pack
 ## 贡献与支持
 
 - [参与贡献](CONTRIBUTING.md)
-- [报告问题](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=bug_report.yml)
-- [提出功能建议](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=feature_request.yml)
-- [提交其他反馈](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=other.yml)
-- [安全政策](.github/SECURITY.md) · [私下报告安全问题](https://github.com/gobelieve0905/remotion-studio-agent/security/advisories/new)
+- [报告问题](https://github.com/gobelieve0905/VidBricks/issues/new?template=bug_report.yml)
+- [提出功能建议](https://github.com/gobelieve0905/VidBricks/issues/new?template=feature_request.yml)
+- [提交其他反馈](https://github.com/gobelieve0905/VidBricks/issues/new?template=other.yml)
+- [安全政策](.github/SECURITY.md) · [私下报告安全问题](https://github.com/gobelieve0905/VidBricks/security/advisories/new)
 
 ## 隐私
 

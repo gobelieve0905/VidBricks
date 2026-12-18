@@ -1,12 +1,12 @@
 # 参与贡献
 
-感谢你帮助改进 VidBricks。若改动会影响工程格式、编辑行为或多个平台，请先[发起讨论](https://github.com/gobelieve0905/remotion-studio-agent/issues/new/choose)，说明使用场景和兼容性要求。
+感谢你帮助改进 VidBricks。若改动会影响工程格式、编辑行为或多个平台，请先[发起讨论](https://github.com/gobelieve0905/VidBricks/issues/new/choose)，说明使用场景和兼容性要求。
 
 ## 提交反馈
 
-- [报告问题](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=bug_report.yml)时，请描述实际现象，注明操作系统及版本。复现步骤、截图和应用版本有助于定位问题。
-- [提出功能建议](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=feature_request.yml)时，说明你希望实现的效果即可。
-- 使用疑问和文档纠错请选[其他反馈](https://github.com/gobelieve0905/remotion-studio-agent/issues/new?template=other.yml)。
+- [报告问题](https://github.com/gobelieve0905/VidBricks/issues/new?template=bug_report.yml)时，请描述实际现象，注明操作系统及版本。复现步骤、截图和应用版本有助于定位问题。
+- [提出功能建议](https://github.com/gobelieve0905/VidBricks/issues/new?template=feature_request.yml)时，说明你希望实现的效果即可。
+- 使用疑问和文档纠错请选[其他反馈](https://github.com/gobelieve0905/VidBricks/issues/new?template=other.yml)。
 - 安全问题请按[安全政策](.github/SECURITY.md)私下报告。
 
 公开反馈前，请遮挡私人项目名称、本地路径、账号、令牌和私人素材。请勿上传真实用户的精修文件或凭据。
@@ -46,7 +46,7 @@ bash macos/build.sh
 
 ## 在 GitHub Actions 预览中英文界面
 
-打开[独立编辑验收与发布](https://github.com/gobelieve0905/remotion-studio-agent/actions/workflows/release.yml)，点击 **Run workflow**，选择包含改动的分支并运行。手动运行只做验收和打包，不会发布 Release。
+打开[独立编辑验收与发布](https://github.com/gobelieve0905/VidBricks/actions/workflows/release.yml)，点击 **Run workflow**，选择包含改动的分支并运行。手动运行只做验收和打包，不会发布 Release。
 
 在运行摘要中按平台下载文件，保留期为 7 天。
 

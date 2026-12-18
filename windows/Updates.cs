@@ -13,6 +13,7 @@ internal sealed partial class Library
     sealed class Release
     {
         public string tag_name { get; set; }
+        public string html_url { get; set; }
         public Asset[] assets { get; set; }
     }
     sealed class Asset
@@ -87,7 +88,7 @@ internal sealed partial class Library
             using(var http=new HttpClient())
             using(var timeout=System.Threading.CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token)) {
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("VidBricks");
-                const string api="https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest";
+                const string api="https://api.github.com/repositories/1498777289/releases/latest";
                 string data;
                 timeout.CancelAfter(TimeSpan.FromSeconds(60));
                 using(var response=await http.GetAsync(api,timeout.Token))
@@ -105,7 +106,10 @@ internal sealed partial class Library
                 if(current!=null || sessions.Count!=0 || managing) { UpdateStatus(Language.T("请先完成当前任务并停止工程。", "Finish current tasks and stop all projects first."),true); return; }
                 var name="VidBricks-"+version+"-win-x64-Setup.exe";
                 var asset=release.assets.FirstOrDefault(a=>a.name==name);
-                if(asset==null || asset.browser_download_url!="https://github.com/gobelieve0905/remotion-studio-agent/releases/download/"+release.tag_name+"/"+name ||
+                // Match the canonical repository returned for the fixed GitHub repository ID.
+                var project=System.Text.RegularExpressions.Regex.Match(release.html_url??"",
+                    @"\A(https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+)/releases/tag/"+System.Text.RegularExpressions.Regex.Escape(release.tag_name)+@"\z");
+                if(asset==null || !project.Success || asset.browser_download_url!=project.Groups[1].Value+"/releases/download/"+release.tag_name+"/"+name ||
                     asset.digest==null || !System.Text.RegularExpressions.Regex.IsMatch(asset.digest,@"\Asha256:[0-9a-fA-F]{64}\z"))
                     throw new InvalidDataException(Language.T("缺少 Windows 安装包或 SHA-256。", "Missing Windows installer or SHA-256 checksum."));
                 stage=Language.T("下载更新", "Download update");
