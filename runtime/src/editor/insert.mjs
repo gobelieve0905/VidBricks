@@ -6,6 +6,30 @@ import {icon} from './icons.mjs';
 export const resourceType='application/x-vidbricks-resources';
 const dragType='application/x-vidbricks-media';
 const mediaName=/\.(?:avif|gif|jpe?g|png|svg|webp|m4v|mov|mp4|webm|aac|flac|m4a|mp3|ogg|opus|wav)$/i;
+// Capture entries before the drop event ends. Directory readers return batches.
+export async function collectMedia(transfer) {
+  const files=[],failed=[];
+  let skipped=0;
+  const items=[...(transfer.items??[])].filter(item=>item.kind==='file');
+  const roots=items.length?items.map(item=>item.webkitGetAsEntry?.()??item.getAsFile()):[...transfer.files];
+  async function visit(entry) {
+    try {
+      if(!entry)throw Error(ui('无法读取素材','Unreadable item'));
+      if(entry.isDirectory){
+        const reader=entry.createReader();
+        while(true){
+          const batch=await new Promise((resolve,reject)=>reader.readEntries(resolve,reject));
+          if(!batch.length)break;
+          for(const child of batch)await visit(child);
+        }
+      }else if(!mediaName.test(entry.name))skipped++;
+      else files.push(entry.isFile?await new Promise((resolve,reject)=>entry.file(resolve,reject)):entry);
+    }catch(err){failed.push((entry?.name??'')+' · '+err.message);}
+  }
+  for(const root of roots)await visit(root);
+  return {files,failed,skipped};
+}
+
 export async function dimensions(file) {
   const tag=document.createElement(file.kind==='image'?'img':file.kind);
   const event=file.kind==='image'?'load':'loadedmetadata';
@@ -46,8 +70,22 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
       hint();
     }catch(err){error(err);}
   }
-  button('importMedia',ui('导入','Import'),'folder',()=>picker.click());
-  get('importSlot').append(get('importMedia'));
+  const folder=picker.cloneNode();
+  folder.id='importFolder';folder.removeAttribute('accept');folder.webkitdirectory=true;
+  actions.append(folder);
+  const menu=document.createElement('div');
+  menu.id='importMenu';menu.popover='auto';
+  for(const [target,label] of [[picker,ui('导入文件','Import files')],[folder,ui('导入文件夹','Import folder')]]){
+    const option=document.createElement('button');
+    option.textContent=label;
+    option.onclick=()=>{menu.hidePopover();target.click();};
+    menu.append(option);
+  }
+  button('importMedia',ui('导入','Import'),'folder',null);
+  const trigger=get('importMedia');
+  trigger.popoverTargetElement=menu;
+  get('importSlot').append(trigger);
+  document.body.append(menu);
   button('insertText',ui('文字','Text'),'text',()=>create('text'));
   button('insertRect',ui('矩形','Rect'),'shape',()=>create('rectangle'));
   button('insertDisc',ui('椭圆','Oval'),'circle',()=>create('ellipse'));
@@ -75,6 +113,22 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
     return {imported,failed};
   }
   picker.onchange=()=>{const list=[...picker.files];picker.value='';if(list.length)void upload(list);};
+  async function importBatch(source){
+    hint(ui('正在扫描素材…','Scanning media…'));
+    try{
+      const {files,failed,skipped}=await collectMedia(source);
+      const {imported,failed:errors}=files.length?await upload(files):{imported:[],failed:[]};
+      const count=failed.length+errors.length;
+      const summary=ui('已导入 '+imported.length+'，跳过 '+skipped+'，失败 '+count,
+        imported.length+' imported, '+skipped+' skipped, '+count+' failed');
+      hint([!files.length&&!count?ui('未找到支持的素材','No supported media'):null,
+        summary,failed[0]??errors[0]].filter(Boolean).join(' · '));
+    }catch(err){hint(err.message);}
+  }
+  folder.onchange=()=>{
+    const files=[...folder.files];folder.value='';
+    if(files.length)void importBatch({files});
+  };
   function dropZone(node,type,handler) {
     const area=type==='Files'?get('library'):node;
     node.addEventListener('dragover',event=>{
@@ -90,7 +144,7 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
       event.preventDefault();handler(event);
     });
   }
-  dropZone(get('library'),'Files',e=>void upload([...e.dataTransfer.files]));
+  dropZone(get('library'),'Files',e=>void importBatch(e.dataTransfer));
   for(const name of ['dragover','drop'])window.addEventListener(name,e=>{
     if(e.dataTransfer.types.includes('Files')) {
       if(!e.defaultPrevented&&name==='drop') hint(ui('请先拖入素材库','Drop files into the library first'));

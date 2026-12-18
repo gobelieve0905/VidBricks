@@ -61,3 +61,26 @@ test('add, rename, move, retime, duplicate and delete instances without touching
   assert.equal(listMedia(root,saved.manifest).length,2);
   assert.throws(()=>saveProject(root,registry,{...data,revision:saved.revision}),/清单已被其他窗口/);
 });
+
+test('文件夹拖入会读完所有批次，跳过非媒体，单项失败不影响后续目录',async()=>{
+  const {collectMedia}=await import('../src/editor/insert.mjs');
+  const directory=(...batches)=>({isDirectory:true,createReader:()=>({
+    readEntries:resolve=>resolve(batches.shift()??[])
+  })});
+  const image={name:'同名.PNG'};
+  const nested=directory([{isFile:true,name:image.name,file:resolve=>resolve(image)}]);
+  const root=directory(Array.from({length:100},()=>({name:'skip.txt'})),
+    [{isFile:true,name:'bad.wav',file:(_,reject)=>reject(Error('denied'))},nested]);
+  const items=[{kind:'file',webkitGetAsEntry:()=>root},{kind:'file',getAsFile:()=>image}];
+  const result=await collectMedia({items});
+  assert.deepEqual(result.files,[image,image]);
+  assert.deepEqual(result.failed,['bad.wav · denied']);
+  assert.equal(result.skipped,100);
+});
+
+test('目录选择仅上传文件名，支持混合媒体和空列表',async()=>{
+  const {collectMedia}=await import('../src/editor/insert.mjs');
+  const files=['同名.mp4','同名.mp4','原声.wav','封面.jpg'].map((name,i)=>({name,webkitRelativePath:i+'/'+name}));
+  assert.deepEqual(await collectMedia({files:[...files,{name:'.DS_Store'}]}),{files,failed:[],skipped:1});
+  assert.deepEqual(await collectMedia({files:[]}),{files:[],failed:[],skipped:0});
+});

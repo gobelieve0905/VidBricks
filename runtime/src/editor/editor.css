@@ -681,3 +681,6 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .assetReview{display:grid;gap:7px}
 .assetReview>div{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 0 10px;border-top:1px solid var(--line)}
 .assetReview>div :is(.withImages,small){grid-column:1/-1}
+#importMedia{anchor-name:--import-media}
+#importMenu{position-anchor:--import-media;inset:anchor(bottom) auto auto anchor(left);margin:5px 0 0;padding:4px;background:var(--well);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0006}
+#importMenu button{width:100%;justify-content:flex-start;padding:0 12px;white-space:nowrap}
