@@ -37,3 +37,31 @@ node runtime/host.mjs export "$project/tide.png" Tide 120 "$project"
 `npm --prefix runtime run verify:media` 在临时目录离线安装锁定依赖，验证三组绑定音效、视频变速、混音、浏览器播放与草稿隔离、PNG 和 MP4、取消、模拟磁盘写满、进程异常退出、重试和 60 秒连续导出。需要 npm 缓存完整。样片、截图及 JSON 记录保存在 qa/vidbricks-p3 下。异常测试会刻意中断帧输入，终端会打印一次 Truncated RGBA frame。
 
 运行 `npm --prefix runtime test` 验证类型与单元测试，`npm --prefix runtime run verify:runtime` 和 `npm --prefix runtime run verify:editor` 分别复验独立运行时与编辑器。
+
+## 导出时复用静态画面
+
+使用内置组件的工程会自动检查相邻帧。画面结构、文字、样式和素材相同，且没有视频、动画或无法确认静态的图片时，可以复用上一次截图。每一帧仍会完成时间轴求值、素材就绪检查和编码。自定义画面组件不使用这项推断。
+
+Canvas 组件的绘制计划可在完整的 `draw(canvas)` 之外提供 `staticBase`。适合底层绘制开销大、前景持续变化的合成。
+
+```js
+return {
+  draw(canvas) {
+    drawBackground(canvas.getContext('2d'));
+    drawForeground(canvas.getContext('2d'), frame);
+  },
+  staticBase: {
+    key: JSON.stringify([imageId, x, y, scale]),
+    draw(canvas) {
+      drawBackground(canvas.getContext('2d'));
+    },
+    overlay(canvas, restore) {
+      const ctx = canvas.getContext('2d');
+      restore(ctx);
+      drawForeground(ctx, frame);
+    }
+  }
+};
+```
+
+底层必须完全不透明，绘制前后要恢复上下文状态。键需包含影响底层像素的全部输入，包括素材版本、变换、样式和图层顺序。无法保证时请省略 `staticBase`。前景每帧都要重绘，且应在任何清屏操作后、绘制前景前调用一次 `restore(ctx)`。缓存仅在导出时使用，保存在当前画布的内存中，不写入工程。

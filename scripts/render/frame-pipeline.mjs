@@ -14,7 +14,7 @@ const hash=buf=>createHash('sha256').update(buf).digest('hex');
 
 // The caller owns an isolated job directory and provides only finalized scene inputs.
 // No previous output, fixture path or project-specific layers are consulted here.
-export async function renderStream({raw,job,assets,script,count,makeAudio,mode='screen',
+export async function renderStream({raw,job,assets,script,count,makeAudio,mode='screen',reuseScreen=false,
   signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
   signal?.throwIfAborted();
   const {width,height,fps}=job.scene;
@@ -65,19 +65,26 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     pending.bytes=buf;
     res.writeHead(204);res.end();
   }
+  const compare=reuseScreen&&mode==='screen'&&workers===1;
+  let previous;
   async function render(page,i,captured){
     const t=performance.now(),slot={captured};
     waiting.set(i,slot);
     try{
-      const route=await page.evaluate(seekAndCapture,{f:i,width,height,mode});
-      if(route==='screen'){
+      const route=await page.evaluate(seekAndCapture,{f:i,width,height,mode,reuseScreen:compare});
+      if(route==='repeat'){
+        assert(compare&&previous);
+        slot.bytes=previous;
+        record.reusedFrames=(record.reusedFrames??0)+1;
+      }else if(route==='screen'){
         const encoded=await page.screenshot({type:'png',optimizeForSpeed:true});
         slot.bytes=screenshotPixels(encoded,width,height);
+        if(compare)previous=slot.bytes;
         assert.equal(await page.evaluate(()=>document.body.dataset.frame),String(i));
       }
-      if(routes[i]===undefined)routes[i]=route;
+      if(routes[i]===undefined)routes[i]=route==='repeat'?'screen':route;
       assert(slot.bytes);
-      return {i,bytes:slot.bytes,ms:performance.now()-t};
+      return {i,repeat:route==='repeat',bytes:slot.bytes,ms:performance.now()-t};
     }catch(error){captured?.({error});return {error}}
     finally{waiting.delete(i);captured?.();}
   }
@@ -131,7 +138,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
         assert.equal(frame.i,i);
         timings.duration.push(frame.ms);
         const target=expected?.[i];
-        let checksum=hash(frame.bytes);
+        let checksum=frame.repeat?hashes[i-1]:hash(frame.bytes);
         if(workers===1&&target)assert.equal(checksum,target,'Sequential render mismatch at '+i);
         if(target&&checksum!==target){
           // Confirm a history-sensitive render on an independent page. Never substitute old pixels.

@@ -72,6 +72,31 @@ display.pivot=(n,time,scene,values)=>{
 };
 `;
 
+// Older imports have a single draw pass. Add the optional runtime split
+// only for the reviewed painter sources. Keep the project files untouched.
+export function levelDrawingModules(modules){
+  const scene=modules?.get('src/scene.jsx');
+  if(!scene?.replaceAll('\r\n','\n').startsWith(bridge))return;
+  const sources=new Map(modules);
+  const timeline=sources.get('src/timeline-level1.js');
+  if(!timeline?.startsWith('export default ')||!timeline.endsWith(';'))return;
+  try{JSON.parse(timeline.slice(15,-1));}catch{return;}
+  sources.delete('src/timeline-level1.js');
+  const code=[...sources].sort().map(([name,text])=>[name,text.replaceAll('\r\n','\n')]);
+  if(hash(JSON.stringify(code))!=='16e90e071508c3ae2c3762870e50a4973b186296d25ffc2a6cb8dc1a302861af')return;
+  const staged=new Map(modules);
+  staged.set('src/scene.jsx',scene.replace('return {bounds,draw:canvas=>paintFrame(canvas,items)};',`
+  const [background,lane]=items;
+  const fixed=background?.n.component==='IslandBackground'&&lane?.n.component==='SwimLane'&&
+    background.n.alpha===1&&lane.n.alpha===1;
+  return {bounds,draw:canvas=>paintFrame(canvas,items),staticBase:fixed?{
+    key:JSON.stringify([background.tr,lane.tr]),
+    draw:canvas=>paintFrame(canvas,items.slice(0,2)),
+    overlay:(canvas,restore)=>paintFrame(canvas,[{n:{alpha:1},draw:restore},...items.slice(2)])
+  }:undefined};`));
+  return staged;
+}
+
 export function adaptLevel(read,original,values,paths){
   const files=sources.map(name=>read(legacyEngine+'/level1/'+name).replaceAll('\r\n','\n'));
   if(hash(files.join('\0'))!==signature)throw Error('关卡绘制源码已修改，需要单独适配');

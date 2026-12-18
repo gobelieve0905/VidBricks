@@ -14,6 +14,17 @@ export async function still(snapshot,frame) {
   return image;
 }
 
+// Limit DOM equality to the built-in components and immutable still images.
+// Custom components can paint outside the DOM, and GIF/APNG/SVG can animate
+// without a markup change.
+function staticImage([type,data]){
+  if(type==='image/jpeg')return data[0]===255&&data[1]===216;
+  if(type==='image/png')return data.toString('hex',0,8)==='89504e470d0a1a0a'&&!data.includes('acTL');
+  if(type!=='image/svg+xml'||data.length>1024*1024)return false;
+  const svg=data.toString('utf8');
+  return /^\s*<svg\s/.test(svg)&&!/<(?!(?:\/)?(?:svg|g|path|rect|circle|ellipse|line|polyline|polygon)(?:\s|\/?>))|style|url\(|&|\x00/i.test(svg);
+}
+
 export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,channels=2}) {
   audit('scripts/render');
   const {job,assets}=snapshot;
@@ -21,7 +32,9 @@ export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,c
   if (!makeAudio && channels!==2) throw Error('工程混音需要双声道');
   const {renderStream}=await import('../scripts/render/frame-pipeline.mjs');
   const canvas=job.manifest.compositions.find(s=>s.id===job.scene.id)?.capture==='opaque-canvas';
-  return renderStream({...snapshot,raw,signal,onProgress,channels,count:job.scene.duration,mode:canvas?'opaque-canvas':'screen',
+  const reuseScreen=!canvas&&!job.manifest.art&&[...assets.values()].every(asset=>
+    !asset[0].startsWith('image/')||staticImage(asset));
+  return renderStream({...snapshot,reuseScreen,raw,signal,onProgress,channels,count:job.scene.duration,mode:canvas?'opaque-canvas':'screen',
     makeAudio:()=>makeAudio?makeAudio(job,assets):mixAudio(snapshot,{signal})});
 }
 

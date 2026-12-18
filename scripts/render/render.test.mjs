@@ -121,3 +121,24 @@ test('截图快速解码和通用解码逐字节一致，校验失败时拒绝�
     assert.throws(()=>screenshotPixels(view,width,height));
   }
 });
+
+test('screen reuse preserves frame count and invalidates on markup changes and video',
+  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+    const base=fs.mkdtempSync(path.join(os.tmpdir(),'render-repeat-'));
+    t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+    const options={job:{scene:{width:320,height:180,fps:30}},count:6,
+      makeAudio:()=>new Int16Array(6*1600*2),
+      script:`const stage=document.querySelector('#stage');
+        window.seekFrame=async f=>{
+          stage.style.cssText='width:320px;height:180px';
+          stage.innerHTML=f<4?'<div style="height:100%;background:'+(f<2?'red':'blue')+'"></div>':'<video></video>';
+          document.body.dataset.frame=String(f);
+        };`};
+    const raw=path.join(base,'auto'),control=path.join(base,'control');
+    const record=await renderStream({...options,raw,reuseScreen:true});
+    assert.equal(record.reusedFrames,2);
+    await renderStream({...options,raw:control});
+    const hashes=dir=>JSON.parse(fs.readFileSync(path.join(dir,'rgba-hashes.json')));
+    assert.deepEqual(hashes(raw),hashes(control));
+    assert.notEqual(hashes(raw)[1],hashes(raw)[2]);
+  });

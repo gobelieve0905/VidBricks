@@ -7,6 +7,7 @@ import {deliver,still,renderSnapshot} from './delivery.mjs';
 import {assetUrl,selectScene} from './src/scene.mjs';
 import {readProjectManifest} from '../src/content-project.mjs';
 import {extendCatalog} from './src/catalog.mjs';
+import {levelDrawingModules} from '../src/legacy-level.mjs';
 import {projectArt} from './project-art.mjs';
 import {openProject} from './src/project.mjs';
 import {validateProject} from './src/contract.mjs';
@@ -52,7 +53,10 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
         }
       } catch (error) { throw Error(scene.id+' / '+obj.id+' / '+error.message,{cause:error}); }
     }
-    const {script,inputs} = await bundle(manifest.entry,projectArt(directory,manifest));
+    const drawing=projectArt(directory,manifest);
+    let {script,inputs}=await bundle(manifest.entry,drawing);
+    const staged=levelDrawingModules(drawing.sources);
+    if(staged)({script,inputs}=await bundle(manifest.entry,projectArt(directory,manifest,staged)));
     const job = {project,revision,manifest,values,mode,only,timeoutMs,scene:{id:scene.id,
       width:scene.width,height:scene.height,fps:scene.fps,duration:selected.graph.duration}};
     return {script,inputs,assets,job,registry};

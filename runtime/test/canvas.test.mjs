@@ -59,3 +59,26 @@ test('custom painters have per-frame pivots, retained anchors and audio groups w
   manifest.components[0].renderer='unknown';
   assert.throws(()=>schema(manifest),/绘制方式/);
 });
+
+test('export reuses only explicitly keyed opaque bases and always draws the overlay',async()=>{
+  let full=0,base=0,overlay=0,restored=0,key='still',alpha=255;
+  const ctx={reset(){},getImageData:(x,y,width,height)=>({width,height,data:[1,2,3,alpha]}),
+    putImageData(){restored++;}};
+  const target={width:1,height:1,getContext:()=>ctx};
+  const prepare=()=>({draw(){full++;},staticBase:{key,draw(){base++;},
+    overlay(canvas,restore){restore(canvas.getContext('2d'));overlay++;}}});
+  const paint=(cache=true,painter=prepare)=>paintLayers(target,painter,[sample()],0,30,new AbortController().signal,cache);
+  await paint(false);
+  await paint();await paint();await paint();
+  assert.deepEqual([full,base,overlay,restored],[2,1,2,2]);
+  target.width=2;
+  await paint();await paint();
+  assert.equal(base,2);
+  key='changed';
+  await paint();
+  alpha=128;
+  await paint();
+  assert.deepEqual([full,base,overlay,restored],[5,3,3,3]);
+  await paint(true,()=>prepare());
+  assert.equal(full,6);
+});

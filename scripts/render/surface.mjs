@@ -1,9 +1,17 @@
 // Runs in the isolated renderer page. Only an explicitly opted-in plain surface can bypass composition.
-export async function seekAndCapture({f,width,height,mode}){
+export async function seekAndCapture({f,width,height,mode,reuseScreen}){
   await window.seekFrame(f);
   await document.fonts.ready;
   await Promise.all([...document.images].map(image=>image.decode()));
   if(document.body.dataset.frame!==String(f))throw Error('wrong frame '+f);
+  if(reuseScreen){
+    const stage=document.getElementById('stage');
+    const key=stage&&!stage.querySelector('canvas,video')&&!document.getAnimations().length
+      ?stage.outerHTML:null;
+    const repeat=key!==null&&key===window.seekFrame.lastMarkup;
+    window.seekFrame.lastMarkup=key;
+    return repeat?'repeat':'screen';
+  }
   if(mode!=='opaque-canvas')return 'screen';
   const canvas=document.querySelector('#stage > canvas[data-frame-surface],#stage > div > canvas[data-frame-surface]');
   if(!canvas||canvas.width!==width||canvas.height!==height||devicePixelRatio!==1)return 'screen';

@@ -69,7 +69,7 @@ export function createStage(container:HTMLElement,config:Config) {
         const {row,input,render,canvas}=group[0];
         if(canvas){
           if(!(element instanceof HTMLCanvasElement))throw Error('缺少 Canvas 绘制面');
-          wait(row.id,'Canvas',paintLayers(element,render,group,frame,fps,signal));
+          wait(row.id,'Canvas',paintLayers(element,render,group,frame,fps,signal,mode==='export'));
           return;
         }
         inspect(element,input.mediaFrame??row.time,fps,signal,(name,task)=>wait(row.id,name,task));

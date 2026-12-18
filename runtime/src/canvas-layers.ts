@@ -2,7 +2,45 @@ import {assetUrl} from './scene.mjs';
 
 type Bounds={left:number,top:number,width:number,height:number};
 type Input={row:{id:string,hitBox?:Bounds|null},input:object};
-type Plan={draw:(canvas:HTMLCanvasElement)=>void,bounds?:Record<string,Bounds|null>};
+type Draw=(canvas:HTMLCanvasElement)=>void;
+// A painter may split a complete, opaque bottom pass from its foreground.
+// Its key must include every changing input of that pass. Never infer
+// stability from layer IDs: arbitrary painters can use time or other layers.
+type Base={key:string,draw:Draw,overlay:(canvas:HTMLCanvasElement,restore:(ctx:CanvasRenderingContext2D)=>void)=>void};
+type Plan={draw:Draw,bounds?:Record<string,Bounds|null>,staticBase?:Base};
+const bases=new WeakMap<HTMLCanvasElement,{prepare:CanvasPrepare,key:string,width:number,height:number,pixels?:ImageData|null}>();
+
+function drawPlan(canvas:HTMLCanvasElement,context:CanvasRenderingContext2D,prepare:CanvasPrepare,plan:Plan,cache:boolean){
+  const base=cache&&plan.staticBase;
+  const {width,height}=canvas;
+  if(!base||!width||!height||width*height>4096*2160){
+    bases.delete(canvas);
+    return plan.draw(canvas);
+  }
+  let entry=bases.get(canvas);
+  if(!entry||entry.prepare!==prepare||entry.key!==base.key||entry.width!==width||entry.height!==height){
+    // Wait for a repeated key before paying for a readback.
+    bases.set(canvas,{prepare,key:base.key,width,height});
+    return plan.draw(canvas);
+  }
+  if(entry.pixels===null)return plan.draw(canvas);
+  if(!entry.pixels){
+    const result:unknown=base.draw(canvas);
+    if(result instanceof Promise)return result;
+    let pixels:ImageData|null=null;
+    try{pixels=context.getImageData(0,0,width,height);}catch{ /* Fall back to the full painter. */ }
+    if(pixels){
+      for(let i=3;i<pixels.data.length;i+=4){
+        if(pixels.data[i]!==255){pixels=null;break;}
+      }
+    }
+    entry.pixels=pixels;
+    context.reset();
+  }
+  const pixels=entry.pixels;
+  if(!pixels)return plan.draw(canvas);
+  return base.overlay(canvas,ctx=>ctx.putImageData(pixels,0,0));
+}
 export type CanvasPrepare=(args:{frame:number,fps:number,width:number,height:number,signal:AbortSignal,
   layers:object[],assetUrl:typeof assetUrl})=>Plan|Promise<Plan>;
 
@@ -19,7 +57,7 @@ export function planes<T extends {canvas?:boolean,render:unknown}>(layers:T[]):T
 }
 
 export async function paintLayers(canvas:HTMLCanvasElement,prepare:CanvasPrepare,group:Input[],
-    frame:number,fps:number,signal:AbortSignal) {
+    frame:number,fps:number,signal:AbortSignal,cache=false) {
   // Load resources before taking ownership of the canvas. An old asynchronous
   // seek must not be able to draw on the newly selected frame.
   const {width,height}=canvas;
@@ -37,7 +75,7 @@ export async function paintLayers(canvas:HTMLCanvasElement,prepare:CanvasPrepare
   const context=canvas.getContext('2d');
   if(!context)throw Error('无法创建 Canvas 2D 绘制面');
   context.reset();
-  const result:unknown=plan.draw(canvas);
+  const result:unknown=drawPlan(canvas,context,prepare,plan,cache);
   if(result instanceof Promise){
     void result.catch(()=>{});
     throw Error('请在准备阶段等待素材，draw 必须同步完成');

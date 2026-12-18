@@ -125,4 +125,8 @@ test('reviewed Canvas project preserves edits and renders from a separate copy',
     const snapshot=await prepare({directory:copy,mode:'export'});
     assert.deepEqual(snapshot.job.manifest.resources.components.LetterBubble.assets,['level1/bubble.png']);
     assert.ok((await still(snapshot,380)).length>1000);
+    assert.match(snapshot.script,/staticBase:/);
+    const painter=path.join(copy,'src/paintFrame.js');
+    fs.appendFileSync(painter,'\n// customized painter\n');
+    assert.doesNotMatch((await prepare({directory:copy})).script,/staticBase:/);
   });
