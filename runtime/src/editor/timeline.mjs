@@ -67,7 +67,13 @@ export function timelineUI(scene,transport,{preview,snapping,toggleSnap,keyContr
   entry.className='frame';
   entry.append(frame,ui('帧','f'));
   transport.append(entry);
-  let zoom=1,searching=false;
+  let level=0,searching=false;
+  function scale({tree,visible}){
+    if(visible<=0)return;
+    // Preserve the old 6× range for short clips and spread adjacent keys apart.
+    const maxZoom=Math.max(6,24*(to-from)/visible);
+    tree.style.setProperty('--zoom',maxZoom**(level/100));
+  }
   // Scale just the track area. The labels remain pinned when the tree scrolls.
   let rulerTrack,from,to;
   function position(){
@@ -87,7 +93,7 @@ export function timelineUI(scene,transport,{preview,snapping,toggleSnap,keyContr
     syncKeys(value);
     frame.value=view?.frame??value;
     elapsed.textContent=time(view?.frame??value,source.fps);
-    if(view||zoom<=1)return;
+    if(view||level===0)return;
     const box=position();
     if(!box||box.fraction<0||box.fraction>=1)return;
     const {tree,width,visible,fraction}=box;
@@ -159,7 +165,7 @@ export function timelineUI(scene,transport,{preview,snapping,toggleSnap,keyContr
     audio.setAttribute('aria-pressed',mode==='audio');
     nav.append(magnet,audio);
     const slider=document.createElement('input');
-    slider.type='range';slider.min=1;slider.max=6;slider.step=.25;slider.value=zoom;
+    slider.type='range';slider.min=0;slider.max=100;slider.step=1;slider.value=level;
     slider.setAttribute('aria-label',ui('时间轴缩放','Timeline zoom'));
     function update(value,pointer){
       slider.value=value;
@@ -169,22 +175,28 @@ export function timelineUI(scene,transport,{preview,snapping,toggleSnap,keyContr
       const x=fraction*width-tree.scrollLeft;
       const anchor=pointer??(x>=0&&x<=visible?x:visible/2);
       const at=(tree.scrollLeft+anchor)/width;
-      zoom=+slider.value;
-      tree.style.setProperty('--zoom',zoom);
+      level=+slider.value;
+      scale(box);
       tree.scrollLeft=at*position().width-anchor;
     }
+    let scrollLeft=tree.scrollLeft;
+    tree.onscroll=()=>{
+      if(scrollLeft===tree.scrollLeft)return;
+      scrollLeft=tree.scrollLeft;
+      drawDivisions();
+    };
     tree.onwheel=e=>{
       if((!e.ctrlKey&&!e.metaKey)||!e.deltaY)return;
       e.preventDefault();
       if(tree.querySelector('.bar:active,.tick:active'))return;
       const left=tree.querySelector('.ruler .info').getBoundingClientRect().right;
-      update(zoom-Math.sign(e.deltaY)*.5,Math.max(0,e.clientX-left));
+      update(level-Math.sign(e.deltaY)*5,Math.max(0,e.clientX-left));
     };
     slider.oninput=()=>update(slider.value);
-    slider.ondblclick=()=>update(1);
-    nav.append(spacer,item(ui('缩小','Zoom out'),'minus',()=>update(zoom-.5)),slider,
-      item(ui('放大','Zoom in'),'plus',()=>update(zoom+.5)),
-      command(ui('适应时间轴','Fit timeline'),'fit',()=>update(1)));
+    slider.ondblclick=()=>update(0);
+    nav.append(spacer,item(ui('缩小','Zoom out'),'minus',()=>update(level-5)),slider,
+      item(ui('放大','Zoom in'),'plus',()=>update(level+5)),
+      command(ui('适应时间轴','Fit timeline'),'fit',()=>update(0)));
   }
   function decorateRow(n,label,bar,opened,solo){
     const type=kind(n);
@@ -218,28 +230,47 @@ export function timelineUI(scene,transport,{preview,snapping,toggleSnap,keyContr
   }
   // Choose frame-aligned divisions based on actual track width and zoom.
   const divisions=new ResizeObserver(()=>{
+    const box=position();
+    if(!box)return;
+    scale(box);
+    drawDivisions();
+  });
+  function drawDivisions(){
     const track=rulerTrack;
-    const width=track.clientWidth;
+    const tree=track.closest('.tree');
+    if(!tree)return;
+    const width=track.getBoundingClientRect().width;
     if(!width)return;
     const span=to-from;
     const minStep=span*(to>=scene.fps*60?96:70)/width;
     const seconds=[1,2,5,10,15,30,60,120,300,600,1200,1800,3600];
     const frames=[1,2,3,4,5,6,8,10,12,15,20,24,25,30].filter(n=>scene.fps%n===0);
     const step=[...frames,...seconds.map(n=>n*scene.fps)].find(n=>n>=minStep)??Math.ceil(minStep);
-    const interval=100*step/span+'%';
-    track.closest('.tree').style.setProperty('--step',interval);
+    const unit=width/span;
+    const minor=unit>=8?1:step/[5,4,3,2,1].find(n=>step%n===0);
+    tree.style.setProperty('--minor',minor*unit+'px');
+    tree.style.setProperty('--step',(unit>=8?1:step)*unit+'px');
+    // Keep timecode labels bounded by the viewport even for long compositions.
+    const stride=step*unit;
+    const first=Math.max(0,Math.floor(tree.scrollLeft/stride)-1)*step;
+    const limit=Math.min(span,(tree.scrollLeft+tree.clientWidth)/unit+step);
+    const marks=track.querySelector('.marks');
+    const range=[first,Math.ceil(limit/step),step].join('/');
+    if(marks.dataset.range===range)return;
+    marks.dataset.range=range;
     const ticks=document.createDocumentFragment();
-    for(let i=0;i<span;i+=step){
+    for(let i=first;i<limit;i+=step){
       const f=from+i-origin;
       if(width*(1-i/span)<(Math.abs(f)<scene.fps*60?46:68))break;
       const mark=document.createElement('span');
+      if(i===0)mark.dataset.start='';
       mark.textContent=time(Math.abs(f)).slice(Math.abs(f)<scene.fps*60?3:0);
       if(f<0)mark.prepend('−');
       mark.style.left=100*i/span+'%';
       ticks.append(mark);
     }
-    track.querySelector('.marks').replaceChildren(ticks);
-  });
+    marks.replaceChildren(ticks);
+  }
   let origin;
   function ruler(track,start,end,offset){
     divisions.disconnect();
@@ -327,11 +358,11 @@ nav .back{background:var(--wash);color:var(--accent)}
 .ruler .info{padding-left:18px;color:#898995;font-size:11px;font-weight:450}
 .ruler .info div{font-weight:500;overflow:hidden;text-overflow:ellipsis;margin-right:auto}
 .ruler .info span{display:grid;place-content:center;flex-basis:22px}
-.ruler .track{font:11px ui-monospace,monospace;color:#b4b4c1;touch-action:none;overflow:clip;background:repeating-linear-gradient(to right,#44444b 0 1px,transparent 1px calc(var(--step) / 5)) left bottom/100% 5px no-repeat}
+.ruler .track{font:11px ui-monospace,monospace;color:#b4b4c1;touch-action:none;overflow:clip;background:repeating-linear-gradient(to right,#44444b 0 1px,transparent 1px var(--minor)) left bottom/100% 5px no-repeat}
 .ruler .track span{position:absolute;top:4px;padding-left:8px;pointer-events:none}
 .track{background:repeating-linear-gradient(90deg,#ffffff0c 0 1px,transparent 1px var(--step))}
 .track:after{background:var(--accent);width:1.5px;top:0;bottom:-1px;height:auto;z-index:1}
-.ruler .track span:first-child{padding-left:13px}
+.ruler .track span[data-start]{padding-left:13px}
 .ruler .track output{position:absolute;z-index:2;top:2px;pointer-events:none;background:#44444e;color:#fff;border-radius:4px;padding:2px 6px;font-size:11px}
 .ruler .track:has(output:not([hidden])):before{content:"";position:absolute;left:var(--hover);top:0;bottom:0;width:1px;background:#fffa;pointer-events:none}
 .ruler .track b{position:absolute;left:clamp(5px,var(--play),100% - 6px);top:1px;background:var(--accent);width:11px;height:15px;transform:translateX(-44%);clip-path:polygon(0 0,100% 0,100% 68%,50% 100%,0 68%);opacity:var(--play-opacity);pointer-events:none}
