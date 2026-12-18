@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {getEventListeners} from 'node:events';
+import {barriers,inspect,soundReady} from '../src/ready.ts';
+
+class Clip extends EventTarget {
+  duration=120;
+  readyState=4;
+  seeking=false;
+  time=0;
+  pause(){}
+  get currentTime(){return this.time;}
+  set currentTime(value){
+    this.time=value;
+    this.readyState=1;
+    this.seeking=true;
+  }
+  emit(name){this.dispatchEvent(new Event(name));}
+}
+
+function fixture(t) {
+  const clip=new Clip();
+  const previous=globalThis.Audio;
+  globalThis.Audio=class {constructor(){return clip;}};
+  t.after(()=>{if(previous) globalThis.Audio=previous; else delete globalThis.Audio;});
+  return {clip,seek:(seconds,signal=new AbortController().signal,loop=false)=>
+    soundReady(t.name,'music.mp3',seconds,signal,loop)};
+}
+
+test('旧 seeked 不能提前完成第 10 秒的定位',async t=>{
+  const {clip,seek}=fixture(t);
+  const pending=seek(10);
+  clip.emit('seeked');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(clip.currentTime,10);
+  assert.equal(getEventListeners(clip,'seeked').length,1);
+  clip.readyState=4;
+  clip.emit('canplay');
+  assert.equal(getEventListeners(clip,'seeked').length,1);
+  clip.seeking=false;
+  clip.emit('seeked');
+  await pending;
+  assert.equal(getEventListeners(clip,'canplay').length,0);
+});
+
+test('取消后复用音频，无须再次触发 loadeddata',async t=>{
+  const {clip,seek}=fixture(t);
+  const controller=new AbortController();
+  const first=seek(5,controller.signal);
+  controller.abort(Error('定位已被替代'));
+  await assert.rejects(first,/定位已被替代/);
+  assert.equal(getEventListeners(clip,'seeked').length,0);
+  const next=seek(10);
+  assert.equal(clip.currentTime,10);
+  clip.seeking=false;
+  clip.emit('seeked');
+  clip.readyState=3;
+  clip.emit('canplay');
+  await next;
+});
+
+test('保留音频结束、循环、定位偏差与读取错误处理',async t=>{
+  const {clip,seek}=fixture(t);
+  await seek(120);
+  assert.equal(clip.currentTime,0);
+  const pending=seek(130,undefined,true);
+  assert.equal(clip.currentTime,10);
+  clip.time=11;
+  clip.seeking=false;
+  clip.readyState=4;
+  clip.emit('seeked');
+  await assert.rejects(pending,/媒体定位未完成/);
+  const failed=seek(12);
+  clip.error={message:'解码失败'};
+  clip.emit('error');
+  await assert.rejects(failed,/解码失败/);
+  assert.equal(getEventListeners(clip,'seeked').length,0);
+});
+
+test('视频首次加载后等待目标帧，旧事件不能解除等待',async ()=>{
+  const clip=new Clip();
+  clip.readyState=0;
+  clip.getAttribute=()=> 'video.mp4';
+  const element={querySelectorAll:selector=>selector==='video,audio'?[clip]:[]};
+  const controller=new AbortController();
+  const {wait,finish}=barriers(controller.signal,1000);
+  inspect(element,30,30,controller.signal,(name,task)=>wait('video',name,task));
+  clip.readyState=1;
+  clip.emit('loadedmetadata');
+  await Promise.resolve();
+  assert.equal(clip.currentTime,30.25/30);
+  clip.emit('seeked');
+  await Promise.resolve();
+  clip.seeking=false;
+  clip.readyState=2;
+  clip.emit('loadeddata');
+  await finish();
+});
+
+test('就绪超时保留素材上下文，取消后清理监听器',async t=>{
+  const {clip,seek}=fixture(t);
+  const controller=new AbortController();
+  const {wait,finish}=barriers(controller.signal,10);
+  wait('audio:bgm','music.mp3',seek(10,controller.signal));
+  await assert.rejects(finish(),/audio:bgm .*music\.mp3 .*就绪超时/);
+  controller.abort();
+  for(const name of ['seeked','error','loadeddata','canplay','timeupdate'])
+    assert.equal(getEventListeners(clip,name).length,0);
+});

@@ -1,24 +1,31 @@
 import {assetUrl} from './scene.mjs';
 
-function event(media:HTMLMediaElement,name:string,signal:AbortSignal) {
+function waitForMedia(media:HTMLMediaElement,signal:AbortSignal,metadataOnly=false) {
   return new Promise<void>((resolve,reject)=>{
+    const events = metadataOnly ? ['loadedmetadata'] : ['loadeddata','seeked','canplay','timeupdate'];
     const cleanup = ()=>{
-      media.removeEventListener(name,ok);
+      for (const name of events) media.removeEventListener(name,check);
       media.removeEventListener('error',fail);
       signal.removeEventListener('abort',fail);
     };
-    const ok = ()=>{ cleanup(); resolve(); };
+    // A queued seeked event can belong to a canceled request on this element.
+    const check = ()=>{
+      if (metadataOnly ? media.readyState<1 : media.seeking || media.readyState<2) return;
+      cleanup();
+      resolve();
+    };
     const fail = ()=>{ cleanup(); reject(signal.reason??Error(media.error?.message||'媒体读取失败')); };
-    media.addEventListener(name,ok);
+    for (const name of events) media.addEventListener(name,check);
     media.addEventListener('error',fail);
     signal.addEventListener('abort',fail);
     if (media.error || signal.aborted) fail();
+    else check();
   });
 }
 
 async function mediaReady(media:HTMLMediaElement,seconds:number,signal:AbortSignal,loop?:boolean) {
   media.pause();
-  if (media.readyState<2) await event(media,'loadeddata',signal);
+  if (media.readyState<1) await waitForMedia(media,signal,true);
   signal.throwIfAborted();
   // A one-shot music bed can finish before its layer. Video and anchored
   // effects still treat out-of-range seeks as a project error.
@@ -26,10 +33,10 @@ async function mediaReady(media:HTMLMediaElement,seconds:number,signal:AbortSign
   if (loop) seconds%=media.duration;
   if (!Number.isFinite(seconds) || seconds<0 || seconds>=media.duration) throw Error('媒体时间越界 '+seconds);
   if (media.seeking || Math.abs(media.currentTime-seconds)>1e-6) {
-    const seeked = event(media,'seeked',signal);
     media.currentTime = seconds;
-    await seeked;
   }
+  if (media.seeking || media.readyState<2) await waitForMedia(media,signal);
+  signal.throwIfAborted();
   if (media.readyState<2 || Math.abs(media.currentTime-seconds)>0.001) throw Error('媒体定位未完成 '+media.currentTime+' / '+seconds+' readyState='+media.readyState);
 }
 
