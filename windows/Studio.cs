@@ -340,7 +340,14 @@ internal sealed partial class Library : Form
                 if(handle==IntPtr.Zero) ShowStudio(live.Url);
                 else {
                     if(IsIconic(handle)) ShowWindowAsync(handle,9);
+                    for(int i=0;i<20 && IsIconic(handle);i++) await Task.Delay(50);
+                    if(worker.Stopped || !sessions.TryGetValue(dir,out active) || active!=live) return;
                     SetForegroundWindow(handle);
+                    await Task.Delay(100);
+                    if(IsIconic(handle) || GetForegroundWindow()!=handle || await Task.Run(()=>FindEditor(live.Url,true))!=handle) {
+                        Status(Language.T("未能切回工程，请重试。","Could not focus the editor. Please retry."),true);
+                        return;
+                    }
                     Status(Language.T("已回到当前工程。","Returned to the project."));
                 }
                 return;
@@ -413,6 +420,7 @@ internal sealed partial class Library : Form
         }
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     delegate bool WindowVisitor(IntPtr hwnd, IntPtr data);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visit,IntPtr data);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
@@ -426,26 +434,28 @@ internal sealed partial class Library : Form
         [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Interface)] out Accessibility.IAccessible root);
 
     // Search the browser's tab strip without entering page documents.
-    static bool ActivateTab(Accessibility.IAccessible node,string marker,int depth,ref int budget)
+    static bool ActivateTab(Accessibility.IAccessible node,string marker,int depth,ref int budget,bool verify)
     {
         if(depth>24 || --budget<0) return false;
         int role=Convert.ToInt32(node.get_accRole(0));
         if(role==(int)AccessibleRole.Document) return false;
         if(role==(int)AccessibleRole.PageTab) {
             if(!(node.get_accName(0)??"").EndsWith(marker,StringComparison.Ordinal)) return false;
-            if((Convert.ToInt32(node.get_accState(0)) & (int)AccessibleStates.Selected)==0) node.accDoDefaultAction(0);
+            bool selected=(Convert.ToInt32(node.get_accState(0)) & (int)AccessibleStates.Selected)!=0;
+            if(verify) return selected;
+            if(!selected) node.accDoDefaultAction(0);
             return true;
         }
         int count=node.accChildCount;
         for(int i=1;i<=count && budget>0;i++) {
             try {
                 var child=node.get_accChild(i) as Accessibility.IAccessible;
-                if(child!=null && ActivateTab(child,marker,depth+1,ref budget)) return true;
+                if(child!=null && ActivateTab(child,marker,depth+1,ref budget,verify)) return true;
             } catch(Exception) { /* Tab closed during enumeration. */ }
         }
         return false;
     }
-    static IntPtr FindEditor(string url)
+    static IntPtr FindEditor(string url,bool verify=false)
     {
         string marker=" · VidBricks #"+new Uri(url).Port;
         IntPtr found=IntPtr.Zero;
@@ -458,7 +468,7 @@ internal sealed partial class Library : Form
                 var iid=typeof(Accessibility.IAccessible).GUID;
                 Accessibility.IAccessible root;
                 int budget=2000;
-                if(AccessibleObjectFromWindow(hwnd,0xfffffffc,ref iid,out root)==0 && ActivateTab(root,marker,0,ref budget)) {
+                if(AccessibleObjectFromWindow(hwnd,0xfffffffc,ref iid,out root)==0 && ActivateTab(root,marker,0,ref budget,verify)) {
                     found=hwnd;
                     return false;
                 }

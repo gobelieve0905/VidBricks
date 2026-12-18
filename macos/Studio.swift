@@ -460,20 +460,33 @@ private final class Library: ObservableObject {
               let id=Bundle(url:app)?.bundleIdentifier,
               ["com.google.Chrome","com.apple.Safari","com.microsoft.edgemac","com.brave.Browser"].contains(id),
               !NSRunningApplication.runningApplications(withBundleIdentifier:id).isEmpty else {show(u);return}
-        let choose=id=="com.apple.Safari" ? "set current tab of w to tab i of w" : "set active tab index of w to i"
+        let safari=id=="com.apple.Safari"
+        let choose=safari ? "set current tab of w to tab i of w" : "set active tab index of w to i"
+        let minimized=safari ? "miniaturized" : "minimized"
+        let selected=safari ? "current tab" : "active tab"
+        // Keep a stable window ID while restoring it changes the window order.
         let script=NSAppleScript(source:"""
-        with timeout of 4 seconds
+        with timeout of 8 seconds
             tell application id "\(id)"
-                repeat with w in windows
-                    repeat with i from 1 to (count of tabs of w)
-                        if (URL of tab i of w as text) starts with "http://127.0.0.1:\(port)/" then
+                set origin to "http://127.0.0.1:\(port)/"
+                repeat with candidate in windows
+                    set i to 0
+                    repeat with address in (get URL of tabs of candidate)
+                        set i to i + 1
+                        if (address as text) starts with origin then
+                            set targetID to id of candidate
+                            set w to window id targetID
+                            if \(minimized) of w then set \(minimized) of w to false
                             \(choose)
-                            try
-                                set miniaturized of w to false
-                            end try
                             set index of w to 1
                             activate
-                            return true
+                            repeat 20 times
+                                if frontmost and not (\(minimized) of w) and (id of front window is targetID) then
+                                    if (URL of \(selected) of front window as text) starts with origin then return true
+                                end if
+                                delay 0.05
+                            end repeat
+                            error "Editor not foreground" number -2700
                         end if
                     end repeat
                 end repeat
@@ -487,6 +500,8 @@ private final class Library: ObservableObject {
             status=ui("已回到当前工程。","Returned to the project.")
         } else if (error?[NSAppleScript.errorNumber] as? Int) == -1743 {
             issue(ui("请在系统设置的隐私与安全性 → 自动化中允许 VidBricks 切换浏览器标签页。","Allow VidBricks to switch browser tabs in Privacy & Security → Automation."))
+        } else if error != nil || script == nil {
+            issue(ui("未能切回工程，请重试。","Could not focus the editor. Please retry."))
         } else {show(u)}
     }
     func inspect(_ folder:URL){
