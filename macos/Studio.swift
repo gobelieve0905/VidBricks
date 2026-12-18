@@ -166,14 +166,18 @@ private final class UpdateManager: ObservableObject {
             defer { transfer = nil; percent = nil; checking = false }
             do {
                 let url = URL(string:"https://api.github.com/repos/gobelieve0905/remotion-studio-agent/releases/latest")!
-                var request = URLRequest(url:url, timeoutInterval:12)
+                var request = URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:12)
                 request.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
                 let (data, response) = try await URLSession.shared.data(for:request)
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 let release = try JSONDecoder().decode(Release.self, from:data)
                 let tag = release.tag_name
                 let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
-                guard tag.trimmingCharacters(in:CharacterSet(charactersIn:"v")).compare(current, options:.numeric) == .orderedDescending else {
+                guard tag.range(of:#"^v[0-9]+\.[0-9]+\.[0-9]+$"#, options:.regularExpression) != nil else {
+                    throw URLError(.cannotParseResponse)
+                }
+                let version = String(tag.dropFirst())
+                guard version.compare(current, options:.numeric) == .orderedDescending else {
                     status = ui("当前已是最新版 v\(current)", "Up to date · v\(current)")
                     return
                 }
@@ -181,8 +185,10 @@ private final class UpdateManager: ObservableObject {
                     available = true; status = ui("发现新版本 \(tag)", "Update available · \(tag)"); return
                 }
                 guard idle else { available = true; status = ui("请先完成当前任务并停止工程。", "Finish current tasks and stop all projects first."); return }
-                guard let asset = release.assets.first(where:{$0.name.hasSuffix("mac-arm64.dmg")}),
-                      let digest = asset.digest, digest.hasPrefix("sha256:") else {
+                let name = "VidBricks-\(version)-mac-arm64.dmg"
+                guard let asset = release.assets.first(where:{$0.name == name}),
+                      asset.browser_download_url.absoluteString == "https://github.com/gobelieve0905/remotion-studio-agent/releases/download/\(tag)/\(name)",
+                      let digest = asset.digest, digest.range(of:#"^sha256:[0-9a-fA-F]{64}$"#, options:.regularExpression) != nil else {
                     status = ui("缺少 macOS 安装包或 SHA-256。", "Missing macOS installer or SHA-256 checksum."); return
                 }
                 let expected = String(digest.dropFirst(7)).lowercased()
@@ -217,10 +223,10 @@ private final class UpdateManager: ObservableObject {
                 let process = Process()
                 if fm.isWritableFile(atPath:Bundle.main.bundleURL.deletingLastPathComponent().path) {
                     process.executableURL=URL(fileURLWithPath:"/bin/bash")
-                    process.arguments=[helper.path,target.path,appPath,expected]
+                    process.arguments=[helper.path,target.path,appPath,expected,version]
                 } else {
                     process.executableURL=URL(fileURLWithPath:"/usr/bin/osascript")
-                    process.arguments=["-e","on run argv","-e","do shell script (quoted form of item 1 of argv) & \" \" & (quoted form of item 2 of argv) & \" \" & (quoted form of item 3 of argv) & \" \" & (quoted form of item 4 of argv) with administrator privileges","-e","end run",helper.path,target.path,appPath,expected]
+                    process.arguments=["-e","on run argv","-e","do shell script (quoted form of item 1 of argv) & \" \" & (quoted form of item 2 of argv) & \" \" & (quoted form of item 3 of argv) & \" \" & (quoted form of item 4 of argv) & \" \" & (quoted form of item 5 of argv) with administrator privileges","-e","end run",helper.path,target.path,appPath,expected,version]
                 }
                 try process.run()
                 handedOff = true

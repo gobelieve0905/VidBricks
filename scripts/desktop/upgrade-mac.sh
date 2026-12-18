@@ -18,26 +18,29 @@ expected="$(node -p 'require("./package.json").version')"
 before="$(version)"
 old=$(/usr/bin/shasum -a 256 "$app/Contents/MacOS/$executable")
 digest=$(/usr/bin/shasum -a 256 "$image" | /usr/bin/awk '{print $1}')
-if bash macos/update.sh "$image" "$app" rejected; then exit 1; fi
+if bash macos/update.sh "$image" "$app" rejected "$expected"; then exit 1; fi
 [[ "$(version)" == "$before" && "$old" == "$(/usr/bin/shasum -a 256 "$app/Contents/MacOS/$executable")" ]]
 mkdir "$app.update-backup"
 echo "previous" >"$app.update-backup/probe"
-if bash macos/update.sh "$image" "$app" "$digest"; then exit 1; fi
+if bash macos/update.sh "$image" "$app" "$digest" "$expected"; then exit 1; fi
 [[ "$(cat "$app.update-backup/probe")" == previous && "$(version)" == "$before" ]]
 mv "$app.update-backup" "$target/retained"
+if bash macos/update.sh "$image" "$app" "$digest" 0.0.0 2>"$base/wrong-version.log"; then exit 1; fi
+grep -F '安装包版本与发布版本不符' "$base/wrong-version.log"
+[[ "$(version)" == "$before" && ! -e "$app.update-backup" ]]
 # Fault injection in a disposable test helper, after the old app has moved.
 sed 's|^/bin/mv "$next" "$destination"$|exit 79|' macos/update.sh > "$target/fail.sh"
 code=0
-bash "$target/fail.sh" "$image" "$app" "$digest" || code=$?
+bash "$target/fail.sh" "$image" "$app" "$digest" "$expected" || code=$?
 [[ $code == 79 && "$(version)" == "$before" && ! -e "$app.update-backup" ]]
 [[ "$old" == "$(/usr/bin/shasum -a 256 "$app/Contents/MacOS/$executable")" ]]
 if [[ "$app" != "$target/VidBricks.app" ]]; then
   mkdir "$target/VidBricks.app"
-  if bash macos/update.sh "$image" "$app" "$digest" 2>"$base/conflict.log"; then exit 1; fi
+  if bash macos/update.sh "$image" "$app" "$digest" "$expected" 2>"$base/conflict.log"; then exit 1; fi
   grep -F "目标应用已存在，未覆盖 $target/VidBricks.app" "$base/conflict.log"
   rmdir "$target/VidBricks.app"
 fi
-bash macos/update.sh "$image" "$app" "$digest"
+bash macos/update.sh "$image" "$app" "$digest" "$expected"
 [[ ! -e "$app.update-backup" && ! -e "$target/Remotion Studio Agent.app" ]]
 app="$target/VidBricks.app"
 [[ -x "$app/Contents/MacOS/VidBricks" ]]

@@ -45,6 +45,7 @@ jobs:
         run: |
           ./macos/package-release.sh
           hdiutil verify releases/*.dmg
+          bash scripts/desktop/upgrade-mac.sh releases/*-mac-arm64.zip releases/*-mac-arm64.dmg
           target="$RUNNER_TEMP/解压 测试"
           ditto -x -k releases/*mac-arm64.zip "$target"
           codesign --verify --deep --strict "$target/VidBricks.app"
@@ -181,8 +182,10 @@ jobs:
           $proc = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "Windows installer failed: $($proc.ExitCode)" }
           if (!(Test-Path "$installed\VidBricks.exe") -or !(Test-Path "$installed\runtime\node.exe")) { throw 'Installed app files are missing' }
+          $setupInfo = (Get-Item $setup).VersionInfo
           $info = (Get-Item "$installed\VidBricks.exe").VersionInfo
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($setupInfo.ProductName.Trim() -ne 'VidBricks' -or $setupInfo.ProductVersion.Trim() -ne $version) { throw 'Incorrect installer metadata' }
           if ($info.ProductName -ne 'VidBricks' -or $info.ProductVersion -ne $version) { throw 'Incorrect application metadata' }
           $portable = Join-Path $env:RUNNER_TEMP '解压 测试'
           node scripts/desktop/installed-windows.mjs $portable $installed
@@ -203,7 +206,8 @@ jobs:
             @{ Entry = "$installed\VidBricks.exe"; Expected = "$installed\VidBricks.exe" },
             @{ Entry = (Join-Path $portable 'VidBricks.exe'); Expected = (Join-Path $portable 'VidBricks.exe') },
             @{ Entry = "$installed\VidBricks.cmd"; Expected = "$installed\VidBricks.exe" },
-            @{ Entry = $startMenuLink; Expected = "$installed\VidBricks.exe" }
+            @{ Entry = $startMenuLink; Expected = "$installed\VidBricks.exe" },
+            @{ Entry = $setup; Expected = "$installed\VidBricks.exe" }
           )
           foreach ($launch in $launches) {
             $user = Join-Path $firstRun ([guid]::NewGuid().ToString())
@@ -213,7 +217,12 @@ jobs:
             $env:HOME = $user
             New-Item -ItemType Directory -Force $env:APPDATA,$env:LOCALAPPDATA | Out-Null
             $started = Get-Date
-            Start-Process -FilePath $launch.Entry
+            if ($launch.Entry -eq $setup) {
+              $proc = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/VIDBRICKSUPDATE=1',('/DIR="' + $installed + '"') -PassThru
+              if (!$proc.WaitForExit(180000) -or $proc.ExitCode -ne 0) { throw "Windows update failed: $($proc.ExitCode)" }
+            } else {
+              Start-Process -FilePath $launch.Entry
+            }
             do {
               Start-Sleep -Milliseconds 500
               $studio = Get-Process -Name VidBricks -ErrorAction SilentlyContinue |
@@ -318,7 +327,10 @@ jobs:
           notes="docs/releases/$TAG.md"
           title=$(head -1 "$notes" | sed 's/^# //')
           tail -n +2 "$notes" > notes.md
-          cp windows-assets/* release-assets/
+          # Keep the CLI archive that was audited against the published Skill.
+          cp windows-assets/*-win-x64-Setup.exe windows-assets/*-win-x64-Portable.zip release-assets/
+          test -s "release-assets/VidBricks-${TAG#v}-mac-arm64.dmg"
+          test -s "release-assets/VidBricks-${TAG#v}-win-x64-Setup.exe"
           test -f release-assets/VidBricks-Codex.zip
           test "$(ls -1 release-assets | wc -l)" -eq 8
           (cd release-assets && sha256sum * > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)

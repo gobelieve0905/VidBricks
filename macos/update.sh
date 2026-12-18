@@ -3,6 +3,7 @@ set -euo pipefail
 image="$1"
 app_path="$2"
 expected="$3"
+version="${4:?缺少目标版本号}"
 parent="$(dirname "$app_path")"
 destination="$app_path"
 if [[ "$app_path" == */Remotion\ Studio\ Agent.app ]]; then
@@ -46,7 +47,13 @@ stage="$(mktemp -d "$parent/.vidbricks-update.XXXXXX")"
 next="$stage/VidBricks.app"
 /usr/bin/hdiutil attach "$image" -nobrowse -quiet -mountpoint "$mount"
 mounted=1
-/usr/bin/ditto "$mount/VidBricks.app" "$next"
+source_app="$mount/VidBricks.app"
+check_identity "$source_app"
+[[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$source_app/Contents/Info.plist")" == "$version" ]] || {
+  echo '安装包版本与发布版本不符，未安装。' >&2
+  exit 1
+}
+/usr/bin/ditto "$source_app" "$next"
 check_identity "$next"
 /usr/bin/codesign --verify --deep --strict "$next"
 executable=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app_path/Contents/Info.plist")

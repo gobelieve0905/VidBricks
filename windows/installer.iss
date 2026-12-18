@@ -46,6 +46,7 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\VidBricks.exe"; WorkingDir: 
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\VidBricks.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Studio.ico"
 
 [Run]
+Filename: "{app}\VidBricks.exe"; Flags: nowait skipifnotsilent; Check: IsAutomaticUpdate
 Filename: "{app}\VidBricks.exe"; Description: "启动 {#AppName}"; Flags: postinstall nowait skipifsilent
 
 [Code]
@@ -53,6 +54,11 @@ var
   OldApp, Backup: String;
   ProgramFiles: array[0..14] of String;
   PreviousBuild, Committed: Boolean;
+
+function IsAutomaticUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:VIDBRICKSUPDATE|0}') = '1';
+end;
 
 function IsStudioUpgrade: Boolean;
 begin

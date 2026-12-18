@@ -18,9 +18,9 @@ const run=(command,args,cwd=root,env=process.env)=>execFileSync(command,args,{cw
 const node=(args,cwd,env)=>run(process.execPath,args,cwd,env);
 const copy=(a,b)=>fs.copyFileSync(a,b,fs.constants.COPYFILE_EXCL);
 const build=(output,...args)=>run(cs,['/nologo','/codepage:65001','/langversion:5','/optimize+','/platform:x64','/out:'+output,
-  '/win32icon:windows/Studio.ico','/win32manifest:windows/Studio.manifest','/reference:System.Windows.Forms.dll',
+  '/win32icon:'+path.join(root,'windows','Studio.ico'),'/win32manifest:'+path.join(root,'windows','Studio.manifest'),'/reference:System.Windows.Forms.dll',
   '/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.Net.Http.dll',
-  ...args,...['Studio','Theme','Workspace','Dialogs','Updates'].map(n=>'windows/'+n+'.cs')]);
+  ...args,...['Studio','Theme','Workspace','Dialogs','Updates'].map(n=>path.join(root,'windows',n+'.cs'))]);
 
 // Reuse the original PNG in the ICO. This avoids GDI scaling the wrong
 // icon representation at fractional DPI.
@@ -74,7 +74,7 @@ try {
     fs.mkdirSync(test);
     for(const item of ['Studio.ico','Studio.png'])copy(path.join(app,item),path.join(test,item));
     const smoke=path.join(test,'LibrarySmoke.exe');
-    build(smoke,'/target:exe','/main:LibrarySmoke','test/windows-library.cs');
+    build(smoke,'/target:exe','/main:LibrarySmoke',path.join(root,'test','windows-library.cs'));
     run(smoke,[process.env.RUNNER_TEMP]);
   }
   const install=folder=>npm(['ci','--prefer-offline','--os=win32','--cpu=x64','--bin-links=false'],folder);
@@ -101,7 +101,7 @@ try {
   if(win&&process.env.GITHUB_ACTIONS==='true'){
     const worker=path.join(app,'WorkspaceSmoke.exe');
     try {
-      build(worker,'/target:exe','/main:WorkspaceSmoke','test/windows-workspace.cs');
+      build(worker,'/target:exe','/main:WorkspaceSmoke',path.join(root,'test','windows-workspace.cs'));
       run(worker,[path.join(root,'runtime/test/fixtures/legacy')]);
     } finally {fs.rmSync(worker,{force:true,maxRetries:3});}
   }

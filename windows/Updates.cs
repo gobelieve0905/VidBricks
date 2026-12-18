@@ -94,14 +94,19 @@ internal sealed partial class Library
                     data=await response.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
                 var release=Workspace.Json.Deserialize<Release>(data);
                 var currentVersion=Workspace.Json.Deserialize<Reply>(File.ReadAllText(Path.Combine(Workspace.Root,@"agent\package.json"))).version;
-                if(new Version(release.tag_name.TrimStart('v'))<=new Version(currentVersion)) {
+                if(!System.Text.RegularExpressions.Regex.IsMatch(release.tag_name,@"\Av[0-9]+\.[0-9]+\.[0-9]+\z"))
+                    throw new InvalidDataException(Language.T("发布版本号无效。","Invalid release version."));
+                string version=release.tag_name.Substring(1);
+                if(new Version(version)<=new Version(currentVersion)) {
                     UpdateStatus(Language.T("当前已是最新版 v", "Up to date · v")+currentVersion); return;
                 }
                 string available=Language.T("发现新版本 ", "Update available · ")+release.tag_name;
                 if(!download || (!explicitInstall && !automatic.Checked)) { UpdateStatus(available,true); return; }
                 if(current!=null || sessions.Count!=0 || managing) { UpdateStatus(Language.T("请先完成当前任务并停止工程。", "Finish current tasks and stop all projects first."),true); return; }
-                var asset=release.assets.FirstOrDefault(a=>a.name.EndsWith("-win-x64-Setup.exe",StringComparison.OrdinalIgnoreCase));
-                if(asset==null || asset.digest==null || !asset.digest.StartsWith("sha256:"))
+                var name="VidBricks-"+version+"-win-x64-Setup.exe";
+                var asset=release.assets.FirstOrDefault(a=>a.name==name);
+                if(asset==null || asset.browser_download_url!="https://github.com/gobelieve0905/remotion-studio-agent/releases/download/"+release.tag_name+"/"+name ||
+                    asset.digest==null || !System.Text.RegularExpressions.Regex.IsMatch(asset.digest,@"\Asha256:[0-9a-fA-F]{64}\z"))
                     throw new InvalidDataException(Language.T("缺少 Windows 安装包或 SHA-256。", "Missing Windows installer or SHA-256 checksum."));
                 stage=Language.T("下载更新", "Download update");
                 string label=Language.T("正在下载 ", "Downloading ")+release.tag_name;
@@ -132,7 +137,10 @@ internal sealed partial class Library
                 }
                 stage=Language.T("安装更新", "Install update");
                 UpdateStatus(Language.T("正在启动安装程序…", "Starting installer…"));
-                Process.Start(target,"/SILENT /SUPPRESSMSGBOXES /NORESTART");
+                var info=FileVersionInfo.GetVersionInfo(target);
+                if((info.ProductName??"").Trim()!="VidBricks" || (info.ProductVersion??"").Trim()!=version)
+                    throw new InvalidDataException(Language.T("安装包与发布版本不符。","Installer does not match the release."));
+                Process.Start(target,"/SILENT /SUPPRESSMSGBOXES /NORESTART /VIDBRICKSUPDATE=1");
                 target=null;
                 quitting=true;
                 Close();
