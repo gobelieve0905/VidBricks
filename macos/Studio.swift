@@ -182,6 +182,43 @@ private final class UpdateManager: ObservableObject {
         status = ui("已安装补丁 · ", "Hotfix installed · ") + (result.version ?? "")
     }
 
+    @MainActor private func latestRelease() async throws -> Release {
+        let url = URL(string:"https://api.github.com/repositories/1498777289/releases/latest")!
+        // System proxy discovery can take over 20 seconds before GitHub responds.
+        var request = URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:60)
+        request.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
+        let result: (Data, URLResponse)
+        do {
+            result = try await URLSession.shared.data(for:request)
+        } catch let error as URLError where [.timedOut, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed].contains(error.code) {
+            status = ui("正在重连 GitHub…", "Reconnecting to GitHub…")
+            try await Task.sleep(nanoseconds:1_000_000_000)
+            result = try await URLSession.shared.data(for:request)
+        }
+        guard let http = result.1 as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 else {
+            throw NSError(domain:"VidBricks", code:http.statusCode,
+                userInfo:[NSLocalizedDescriptionKey:"GitHub HTTP \(http.statusCode)"])
+        }
+        return try JSONDecoder().decode(Release.self, from:result.0)
+    }
+
+    private func failureReason(_ error: Error) -> String {
+        guard let network = error as? URLError else { return error.localizedDescription }
+        switch network.code {
+        case .timedOut:
+            return ui("连接超时，请检查网络或系统代理后重试。", "Connection timed out. Check your network or proxy and retry.")
+        case .notConnectedToInternet:
+            return ui("网络已断开，请联网后重试。", "Offline. Reconnect and retry.")
+        case .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+            return ui("连接失败，请检查网络或系统代理后重试。", "Connection failed. Check your network or proxy and retry.")
+        case .cannotParseResponse, .badServerResponse:
+            return ui("服务器响应异常，请稍后重试。", "Invalid server response. Try again later.")
+        default:
+            return ui("网络请求失败（错误 \(network.errorCode)）。", "Network request failed (error \(network.errorCode)).")
+        }
+    }
+
     func check(install: Bool = false, background: Bool = false) {
         guard !checking, !background || automatic else { return }
         let selected = install ? pendingHotfix : nil
@@ -200,13 +237,7 @@ private final class UpdateManager: ObservableObject {
                     try await activateHotfix(digest)
                     return
                 }
-                let url = URL(string:"https://api.github.com/repositories/1498777289/releases/latest")!
-                // System proxy discovery can take over 20 seconds before GitHub responds.
-                var request = URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:60)
-                request.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
-                let (data, response) = try await URLSession.shared.data(for:request)
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-                let release = try JSONDecoder().decode(Release.self, from:data)
+                let release = try await latestRelease()
                 let tag = release.tag_name
                 let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
                 guard tag.range(of:#"^v[0-9]+\.[0-9]+\.[0-9]+$"#, options:.regularExpression) != nil else {
@@ -290,7 +321,10 @@ private final class UpdateManager: ObservableObject {
                 try process.run()
                 handedOff = true
                 NSApp.terminate(nil)
-            } catch { status = ui("\(stage)失败：\(error.localizedDescription)", "\(stage) failed: \(error.localizedDescription)") }
+            } catch {
+                let reason = failureReason(error)
+                status = ui("\(stage)失败：\(reason)", "\(stage) failed: \(reason)")
+            }
         }
     }
 }
@@ -385,7 +419,7 @@ private final class Library: ObservableObject {
     }
     private func issue(_ text:String){status = text; failed = true; busy = nil; current = nil}
     private func show(_ u:URL) {
-        if NSWorkspace.shared.open(u) {status = ui("编辑器已在默认浏览器打开。可随时从这里切换工程。", "The editor opened in your browser. Switch projects here."); failed = false}
+        if NSWorkspace.shared.open(u) {status = ui("编辑器已在默认浏览器打开，可在此切换工程。", "The editor opened in your browser. Switch projects here."); failed = false}
         else {issue(ui("无法打开系统浏览器。请设置默认浏览器后重试。", "Cannot open the browser. Set a default browser and try again."))}
     }
     func inspect(_ folder:URL){
@@ -476,7 +510,7 @@ private struct UpdateStatus: View {
         if updates.checking {
             TaskProgress(title:updates.status,percent:updates.percent).frame(width:180)
         } else if !updates.status.isEmpty {
-            Text(updates.status).foregroundStyle(.secondary).lineLimit(2).help(updates.status).textSelection(.enabled)
+            Text(updates.status).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true).help(updates.status).textSelection(.enabled)
         }
     }
 }
@@ -541,36 +575,40 @@ private struct Home: View {
             }
             Divider()
             HStack(spacing:10){
-                if library.busy != nil {
-                    TaskProgress(title:library.status,percent:library.percent).font(.callout).frame(minWidth:175,maxWidth:320)
-                    Button(ui("取消", "Cancel")){library.cancel()}
-                } else {
-                    Image(systemName:library.failed ? "exclamationmark.triangle.fill":"info.circle").foregroundStyle(library.failed ? Color.orange:accent)
-                    Text(String(library.status.prefix { !$0.isNewline }))
-                        .font(.callout).lineLimit(1).truncationMode(.tail).help(library.status)
-                    if library.failed || library.status.contains(where: { $0.isNewline }) {
-                        Button(ui("详情", "Details")) { showingDetails=true }
-                            .fixedSize()
-                            .popover(isPresented:$showingDetails,arrowEdge:.top) {
-                                VStack(alignment:.leading,spacing:12) {
-                                    HStack {
-                                        Text(ui("工程详情", "Project details")).font(.headline)
-                                        Spacer()
-                                        Button(ui("复制", "Copy")) {
-                                            NSPasteboard.general.clearContents()
-                                            NSPasteboard.general.setString(library.status,forType:.string)
-                                        }
+                VStack(alignment:.leading,spacing:5) {
+                    HStack(spacing:8) {
+                        if library.busy != nil {
+                            TaskProgress(title:library.status,percent:library.percent).font(.callout).frame(minWidth:175,maxWidth:320)
+                            Button(ui("取消", "Cancel")){library.cancel()}
+                        } else {
+                            Image(systemName:library.failed ? "exclamationmark.triangle.fill":"info.circle").foregroundStyle(library.failed ? Color.orange:accent)
+                            Text(String(library.status.prefix { !$0.isNewline }))
+                                .font(.callout).lineLimit(2).fixedSize(horizontal:false,vertical:true).help(library.status)
+                            if library.failed || library.status.contains(where: { $0.isNewline }) {
+                                Button(ui("详情", "Details")) { showingDetails=true }
+                                    .fixedSize()
+                                    .popover(isPresented:$showingDetails,arrowEdge:.top) {
+                                        VStack(alignment:.leading,spacing:12) {
+                                            HStack {
+                                                Text(ui("工程详情", "Project details")).font(.headline)
+                                                Spacer()
+                                                Button(ui("复制", "Copy")) {
+                                                    NSPasteboard.general.clearContents()
+                                                    NSPasteboard.general.setString(library.status,forType:.string)
+                                                }
+                                            }
+                                            ScrollView {
+                                                Text(library.status).textSelection(.enabled)
+                                                    .frame(maxWidth:.infinity,alignment:.leading)
+                                            }.frame(maxHeight:240)
+                                        }.padding(16).frame(width:440)
                                     }
-                                    ScrollView {
-                                        Text(library.status).textSelection(.enabled)
-                                            .frame(maxWidth:.infinity,alignment:.leading)
-                                    }.frame(maxHeight:240)
-                                }.padding(16).frame(width:440)
                             }
+                        }
                     }
+                    UpdateStatus(updates:updates).font(.caption)
                 }
                 Spacer(minLength:0)
-                UpdateStatus(updates:updates).font(.caption).frame(maxWidth:updates.status.isEmpty ? 0 : 185, alignment:.trailing)
                 if updates.available { Button(ui("立即下载并安装", "Install update")){updates.check(install:true)} }
                 Toggle(ui("自动更新", "Auto-update"),isOn:$updates.automatic).toggleStyle(.switch).font(.callout).fixedSize().help(ui("自动检查并安装 GitHub 最新稳定版", "Automatically install stable updates from GitHub"))
                 Button(ui("检查更新", "Updates")){updates.check()}.disabled(updates.checking)

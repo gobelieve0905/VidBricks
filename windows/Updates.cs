@@ -45,6 +45,13 @@ internal sealed partial class Library
     void UpdateStatus(string text,bool available=false,int? percent=null)
     {
         if(IsDisposed) return;
+        bool hasUpdate=!String.IsNullOrEmpty(text);
+        updateText.Visible=hasUpdate;
+        int height=Theme.Px(hasUpdate?88:56);
+        if(footer.Height!=height) {
+            footer.SetBounds(0,ClientSize.Height-height,ClientSize.Width,height);
+            list.Height=footer.Top-list.Top;
+        }
         updateText.Text=text;
         hint.SetToolTip(updateText,text);
         downloadBar.ShowProgress(checking,percent);
@@ -57,9 +64,36 @@ internal sealed partial class Library
     void SyncDialogUpdate()
     {
         if(updateLabel==null) return;
+        updateLabel.Height=Theme.Px(checking?27:40);
         updateLabel.Text=updateText.Text;
         dialogDownload.ShowProgress(checking,downloadBar.Percent);
         dialogCheck.Enabled=dialogInstall.Enabled=!checking && !managing;
+    }
+
+    internal static async Task<string> LatestRelease(HttpClient http,System.Threading.CancellationToken token,Action retry)
+    {
+        const string api="https://api.github.com/repositories/1498777289/releases/latest";
+        for(int attempt=0;;attempt++) {
+            using(var timeout=System.Threading.CancellationTokenSource.CreateLinkedTokenSource(token)) {
+                timeout.CancelAfter(TimeSpan.FromSeconds(60));
+                try {
+                    using(var response=await http.GetAsync(api,timeout.Token)) {
+                        if(!response.IsSuccessStatusCode)
+                            throw new InvalidDataException("GitHub HTTP "+(int)response.StatusCode);
+                        return await response.Content.ReadAsStringAsync();
+                    }
+                } catch(OperationCanceledException) {
+                    if(token.IsCancellationRequested || attempt!=0) throw;
+                } catch(HttpRequestException ex) {
+                    var cause=ex.InnerException as WebException;
+                    if(attempt!=0 || (cause!=null && (cause.Status==WebExceptionStatus.TrustFailure ||
+                        cause.Status==WebExceptionStatus.SecureChannelFailure))) throw;
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            retry();
+            await Task.Delay(1000,token);
+        }
     }
 
     internal static async Task CopyDownload(Stream input,Stream output,long size,Action<int> report,System.Threading.CancellationToken token)
@@ -106,11 +140,8 @@ internal sealed partial class Library
             using(var http=new HttpClient())
             using(var timeout=System.Threading.CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token)) {
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("VidBricks");
-                const string api="https://api.github.com/repositories/1498777289/releases/latest";
-                string data;
-                timeout.CancelAfter(TimeSpan.FromSeconds(60));
-                using(var response=await http.GetAsync(api,timeout.Token))
-                    data=await response.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
+                string data=await LatestRelease(http,updateCancellation.Token,
+                    ()=>UpdateStatus(Language.T("正在重连 GitHub…","Reconnecting to GitHub…")));
                 var release=Workspace.Json.Deserialize<Release>(data);
                 var currentVersion=Workspace.Json.Deserialize<Reply>(File.ReadAllText(Path.Combine(Workspace.Root,@"agent\package.json"))).version;
                 if(!System.Text.RegularExpressions.Regex.IsMatch(release.tag_name,@"\Av[0-9]+\.[0-9]+\.[0-9]+\z"))
@@ -188,7 +219,12 @@ internal sealed partial class Library
                 quitting=true;
                 Close();
             }
-        } catch(OperationCanceledException) { UpdateStatus(stage+Language.T("超时，请重试。", " timed out. Try again.")); }
+        } catch(OperationCanceledException) {
+            if(!updateCancellation.IsCancellationRequested)
+                UpdateStatus(stage+Language.T("超时，请检查网络或系统代理后重试。", " timed out. Check your network or proxy and retry."));
+        } catch(HttpRequestException) {
+            UpdateStatus(stage+Language.T("失败，请检查网络或系统代理后重试。", " failed. Check your network or proxy and retry."));
+        }
         catch(Exception ex) { UpdateStatus(stage+Language.T("失败：", " failed: ")+ex.Message); }
         finally {
             checking=false;

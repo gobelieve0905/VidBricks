@@ -38,7 +38,7 @@ internal sealed partial class Library : Form
     readonly ToolTip hint=new ToolTip();
     readonly NotifyIcon tray=new NotifyIcon();
     readonly ProgressStrip preparation=new ProgressStrip(Language.T("工程准备进度", "Project progress")), downloadBar=new ProgressStrip(Language.T("应用更新进度", "Update progress"));
-    readonly Label updateText=new Label { TextAlign=ContentAlignment.MiddleRight,AutoEllipsis=true,UseMnemonic=false,ForeColor=Theme.Muted };
+    readonly Label updateText=new Label { Visible=false,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,UseMnemonic=false,ForeColor=Theme.Muted };
     readonly UpdateSwitch automatic=new UpdateSwitch();
     readonly ActionButton check,install,cancel;
     readonly TextBox status=new TextBox();
@@ -208,10 +208,9 @@ internal sealed partial class Library : Form
         automatic.Bounds=Theme.Box(right-81-switchWidth,14,switchWidth,28);
         right-=93+switchWidth;
         if(install.Visible) { install.Left=Theme.Px(right-113); right-=121; }
-        int updateWidth=String.IsNullOrEmpty(updateText.Text)?0:Math.Max(0,Math.Min(184,right-260));
-        updateText.Bounds=Theme.Box(right-updateWidth,checking?7:10,updateWidth,checking?24:35);
-        downloadBar.Bounds=Theme.Box(right-updateWidth,35,updateWidth,6);
-        right-=updateWidth+12;
+        // Keep the project and update messages on independent rows.
+        updateText.Bounds=Theme.Box(24,49,LogicalWidth-48,checking?22:36);
+        downloadBar.Bounds=Theme.Box(24,73,LogicalWidth-48,6);
         if(busy) { cancel.Left=Theme.Px(right-52); right-=62; }
         if(busy) {
             status.Bounds=Theme.Box(24,9,right-24,22);
@@ -396,7 +395,7 @@ internal sealed partial class Library : Form
 
     void ShowStudio(string url)
     {
-        try { Process.Start(url); Status(Language.T("编辑器已在默认浏览器打开。可随时从这里切换工程。", "The editor opened in your browser. Switch projects here.")); }
+        try { Process.Start(url); Status(Language.T("编辑器已在默认浏览器打开，可在此切换工程。", "The editor opened in your browser. Switch projects here.")); }
         catch(Exception) { Status(Language.T("无法打开系统浏览器。请设置默认浏览器后重试。", "Cannot open the browser. Set a default browser and try again."),true); }
     }
 

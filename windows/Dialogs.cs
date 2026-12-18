@@ -78,7 +78,7 @@ internal sealed partial class Library
             view.Controls.Add(toggle);
             dialogCheck=AddButton(view,Language.T("检查更新", "Updates"),()=>CheckUpdate(false),22,359,84,28);
             dialogInstall=AddButton(view,Language.T("下载并安装", "Install update"),()=>CheckUpdate(true,true),116,359,100,28);
-            updateLabel=Caption(view,updateText.Text,352,27);
+            updateLabel=Caption(view,updateText.Text,352,40);
             updateLabel.Left=Theme.Px(225);
             updateLabel.Width=Theme.Px(360);
             dialogDownload=new ProgressStrip(Language.T("应用更新进度", "Update progress")) { Bounds=Theme.Box(227,381,354,6) };

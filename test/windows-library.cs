@@ -4,6 +4,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 internal sealed partial class Library
@@ -24,6 +27,35 @@ internal sealed partial class Library
         Require(Workspace.Quote(@"C:\中文 路径\A&B")=="\"C:\\中文 路径\\A&B\"","Project path quoting");
         var plan=Workspace.Json.Deserialize<Reply>("{\"migrate\":true,\"layers\":8}");
         Require(plan.migrate && plan.layers==8,"Migration reply was lost");
+    }
+
+    sealed class ReleaseHandler : HttpMessageHandler
+    {
+        internal int calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            calls++;
+            if(calls==1) throw new TaskCanceledException();
+            return Task.FromResult(new HttpResponseMessage(calls==2 ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.Forbidden) {
+                Content=new StringContent("release")
+            });
+        }
+    }
+
+    internal static async Task TestRelease()
+    {
+        var handler=new ReleaseHandler();
+        using(var http=new HttpClient(handler)) {
+            int retries=0;
+            var data=await LatestRelease(http,CancellationToken.None,()=>retries++);
+            Require(data=="release" && retries==1 && handler.calls==2,"Timeout retry failed");
+            try {
+                await LatestRelease(http,CancellationToken.None,()=>retries++);
+                throw new Exception("HTTP error ignored");
+            } catch(InvalidDataException ex) {
+                Require(ex.Message.Contains("403") && retries==1 && handler.calls==3,"Unexpected HTTP retry");
+            }
+        }
     }
 
     internal static void TestDownload()
@@ -87,6 +119,12 @@ internal sealed partial class Library
             foreach(int width in new[]{710,960,720}) {
                 window.ClientSize=Theme.Box(0,0,width,452).Size;
                 Application.DoEvents();
+                window.Status("编辑器已在默认浏览器打开，可在此切换工程。");
+                window.UpdateStatus("检查更新超时，请检查网络或系统代理后重试。");
+                Require(window.status.Bottom<=window.updateText.Top && window.footer.ClientRectangle.Contains(window.updateText.Bounds),
+                    "Project and update messages overlap");
+                Require(window.updateText.PreferredSize.Width<=window.updateText.Width &&
+                    window.status.GetLineFromCharIndex(window.status.TextLength)==0,"Footer message clipped");
                 Require(actions.All(b=>b.Visible && window.header.ClientRectangle.Contains(b.Bounds)),"Header button clipped");
                 Require(actions[0].Right<actions[1].Left && actions[1].Right<actions[2].Left,"Header buttons overlap");
                 Require(window.list.Bottom<=window.footer.Top+1 && window.status.Right<window.automatic.Left,"Footer overlaps");
@@ -107,7 +145,8 @@ internal sealed partial class Library
                 Application.DoEvents();
                 Require(window.preparation.Percent==64 && window.downloadBar.Percent==38,"Progress bars not independent");
                 Require(window.preparation.Left==Theme.Px(24) && window.preparation.Right<window.cancel.Left &&
-                    window.cancel.Right<window.downloadBar.Left && window.downloadBar.Right<window.automatic.Left,"Progress overlaps controls");
+                    window.cancel.Right<window.automatic.Left && window.preparation.Bottom<window.updateText.Top &&
+                    window.updateText.Bottom<window.downloadBar.Top && window.footer.ClientRectangle.Contains(window.downloadBar.Bounds),"Progress overlaps controls");
                 using(var busy=new Bitmap(window.Width,window.Height)) {
                     window.DrawToBitmap(busy,new Rectangle(Point.Empty,window.Size));
                     busy.Save(Path.Combine(output,"windows-library-progress.png"),System.Drawing.Imaging.ImageFormat.Png);
@@ -133,6 +172,11 @@ internal sealed partial class Library
             bool toolsChecked=false;
             window.BeginInvoke(new Action(()=>{
                 var dialog=Application.OpenForms.Cast<Form>().Single(form=>form.Text=="插件与外部工具");
+                window.UpdateStatus("检查更新超时，请检查网络或系统代理后重试。");
+                var label=window.updateLabel;
+                Require(label.Text==window.updateText.Text &&
+                    TextRenderer.MeasureText(label.Text,label.Font,new Size(label.Width,Int32.MaxValue),
+                        TextFormatFlags.WordBreak).Height<=label.Height,"Tools update message clipped");
                 var panels=dialog.Controls.OfType<Panel>().ToArray();
                 var buttons=panels.SelectMany(p=>p.Controls.OfType<Button>()).Select(b=>b.Text).ToList();
                 var renderer=panels.Single(p=>p.Dock==DockStyle.Top);
@@ -162,6 +206,7 @@ internal static class LibrarySmoke
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Library.TestWorkspace();
         Library.TestDownload();
+        Task.Run(Library.TestRelease).GetAwaiter().GetResult();
         Library.TestLibrary(args[0]);
         Console.WriteLine("Windows library layout and interactions OK");
     }
