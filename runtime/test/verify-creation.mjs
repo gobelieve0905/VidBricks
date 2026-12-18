@@ -9,6 +9,9 @@ const existing=process.argv[2];
 await exercise('creation',path.join(root,'starter'),async({out,directory,report,page,openAI,send,set,shot,edit,seek,ready,save})=>{
   await openAI('generate');
   if(!existing) {
+    await page.select('[data-field=flow]','review');
+    await page.select('[data-field=mediaSource]','manual');
+    await set('[data-field=seconds]',15);
     const images=products(out);
     await (await page.$('#briefFiles')).uploadFile(...images);
     await page.waitForFunction(()=>document.querySelectorAll('.briefMedia input:checked').length===3);

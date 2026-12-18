@@ -203,7 +203,11 @@ export function mountAssistant(ctx) {
       clear();warn('');
       if(!current.turn){
         accepted=[];lastApply=null;rememberTurns();
-        if(current.action==='generate'){studio.clear();void studio.seek(0);}
+        if(current.action==='generate'){
+          studio.clear();
+          const first=current.result.next.manifest.compositions.find(c=>c.id===scene.id)?.shots?.[0];
+          void studio.seek(first?Math.min(Math.floor(first.to/2),Math.round(scene.fps*.75)):0);
+        }
         promptText='';close();return;
       }
       if(current.scope?.kind==='selection'&&!sameSelection(current.scope.ids)){
@@ -325,7 +329,7 @@ export function mountAssistant(ctx) {
       compareBar.hidden=!live;conflict.hidden=true;conflict.replaceChildren();
       accept.hidden=!result?.next;accept.disabled=!live;discard.hidden=!result;
       run.classList.toggle('primary',!live);
-      run.textContent=actionLabel();
+      if(creation.enabled())creation.label();else run.textContent=actionLabel();
       right.replaceChildren();
       describe();renderThread();
       ideas.box.hidden=!!current?.turn||locks.hidden;

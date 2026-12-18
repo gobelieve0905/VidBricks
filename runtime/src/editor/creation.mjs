@@ -1,19 +1,32 @@
 import {ui} from '../../../src/language.mjs';
 import {button,dropdown,el,field,input} from './forms.mjs';
 import {assetUrl} from '../scene.mjs';
+import {sample} from './asset-analysis.mjs';
 import {format} from '../story.mjs';
 
 export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear}) {
   const {scene,read,upload,updateLibrary}=ctx;
   const setup=el('div','scopeControls');
   const grid=el('div','twoFields');
+  const seconds=Math.min(600,Math.max(1,Math.round(read().bound.graph.duration/scene.fps)));
+  const shotsFor=n=>Math.min(48,Math.max(Math.min(3,n),Math.ceil(n/5)));
   const options={width:input(scene.width,'number',128,4096,2),height:input(scene.height,'number',128,4096,2),
-    seconds:input(15,'number',1,600),count:input(3,'number',1,48)};
+    seconds:input(seconds,'number',1,600),count:input(shotsFor(seconds),'number',1,48)};
   for(const [key,label] of [['width',ui('宽度','Width')],['height',ui('高度','Height')],['seconds',ui('时长（秒）','Seconds')],['count',ui('镜头数','Shots')]])
     grid.append(field(key,label,options[key]));
+  let customCount=false;
+  options.count.oninput=()=>{customCount=true;};
+  options.seconds.oninput=()=>{
+    if(!customCount&&options.seconds.value&&options.seconds.validity.valid)options.count.value=shotsFor(options.seconds.valueAsNumber);
+  };
   const fps=dropdown([...new Set([24,25,30,50,60,scene.fps])].map(n=>[String(n),n+' fps']),String(scene.fps));
-  const flow=dropdown([['review',ui('先看分镜','Review plan')],['direct',ui('直接生成','Direct')]]);
+  const flow=dropdown([['direct',ui('生成整片','Full video')],['review',ui('先看分镜','Review plan')]]);
   grid.append(field('fps',ui('帧率','FPS'),fps),field('flow',ui('生成方式','Workflow'),flow));
+  const source=dropdown([['auto',ui('AI 自动选材','Auto-select')],['manual',ui('手动指定','Choose manually')]]);
+  const auto=()=>source.value==='auto';
+  const previews=input(false,'checkbox'),previewLabel=el('label','withImages');
+  previewLabel.append(previews,ui('附带图片缩略图和视频抽帧（最多 12 项）','Include thumbnails and video frames (up to 12)'));
+  const note=el('small');
   const chosen=new Set();
   const files=el('div','briefMedia'),picker=el('input');
   picker.type='file';picker.id='briefFiles';picker.hidden=true;picker.multiple=true;picker.accept='image/*,audio/*,video/*';
@@ -21,11 +34,15 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
   const heading=el('div','buttonRow'),number=el('strong');
   heading.append(number,add,picker);
   const count=()=>{
-    number.textContent=ui('素材','Media')+' · '+chosen.size;
+    const pool=updateLibrary.files();
+    number.textContent=ui('素材','Media')+' · '+(auto()?pool.length:chosen.size);
+    note.textContent=auto()?ui('生成时从当前项目选择画面、配乐和音效。模型接收素材名称、类型、标签及音频时长。','Select visuals, music and effects from this project using names, types, tags and audio durations.'):ui('模型接收勾选素材的名称和类型。最多一条配乐。','Selected names and types only. Up to one music track.');
+    files.hidden=auto();
+    previewLabel.hidden=!auto();
     const list=right.querySelector('.briefStrip');
     if(!list)return;
     list.replaceChildren();
-    for(const key of chosen) {
+    for(const key of auto()?pool.slice(0,8).map(f=>f.path):chosen) {
       const file=updateLibrary.file(key);
       if(!file)continue;
       const fig=el('figure'),thumb=file.kind==='image'?el('img'):el('span','',file.kind==='audio'?'♫':'▶');
@@ -35,6 +52,7 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
   };
   function showFiles() {
     files.replaceChildren();
+    if(auto()){count();return;}
     for(const file of updateLibrary.files()) {
       const row=el('label'),box=input(chosen.has(file.path),'checkbox');
       box.value=file.path;
@@ -52,18 +70,52 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
     add.disabled=run.disabled=true;
     try {
       const {imported,failed}=await upload(list);
-      for(const file of imported)chosen.add(file.path);
+      if(!auto())for(const file of imported)chosen.add(file.path);
       showFiles();warn(failed.join(' · '));
     } finally {add.disabled=run.disabled=false;}
   });
-  setup.append(grid,heading,files,el('small','',ui('模型仅接收选中素材的名称和类型。可选一条背景音乐。','Only names and media types are sent. Pick up to one music track.')));
+  source.onchange=showFiles;
+  setup.append(grid,field('mediaSource',ui('素材来源','Media source'),source),heading,files,note,previewLabel);
+  async function libraryInfo(signal){
+    const pool=updateLibrary.files();
+    // Sample across the library instead of taking adjacent, often near-identical frames.
+    const visuals=pool.filter(item=>item.kind!=='audio');
+    const samples=new Set();
+    if(previews.checked)for(let i=0,n=Math.min(12,visuals.length);i<n;i++)
+      samples.add(visuals[Math.round(i*(visuals.length-1)/Math.max(1,n-1))]);
+    const info=[];
+    for(const item of pool){
+      signal.throwIfAborted();
+      const row={path:item.path};
+      if(item.kind==='audio'){
+        const audio=new Audio();
+        try{
+          await new Promise(resolve=>{
+            const done=()=>{clearTimeout(timer);signal.removeEventListener('abort',done);resolve();};
+            const timer=setTimeout(done,3000);
+            signal.addEventListener('abort',done,{once:true});
+            audio.onloadedmetadata=audio.onerror=done;
+            audio.preload='metadata';audio.src=assetUrl(item.path);
+          });
+          if(Number.isFinite(audio.duration))row.duration=Math.round(audio.duration*10)/10;
+        }finally{audio.onloadedmetadata=audio.onerror=null;audio.removeAttribute('src');}
+      }else if(samples.has(item)){
+        try{
+          const {image}=await sample(item,true,signal);
+          if(image?.length<=380000)row.image=image;
+        }catch{signal.throwIfAborted();}
+      }
+      info.push(row);
+    }
+    return info;
+  }
   left.append(setup);
   const proceed=button('',safe(()=>start(true)),'primary');
   proceed.id='continueCreation';footer.append(proceed);
   let progress,controller,revision=0;
   const enabled=()=>mode.value==='generate';
   function label() {
-    run.textContent=controller?ui('暂停生成','Pause'):flow.value==='review'?ui('生成分镜','Plan shots'):ui('直接生成','Generate now');
+    run.textContent=controller?ui('暂停生成','Pause'):flow.value==='review'?ui('生成分镜','Plan shots'):ui('生成整片','Generate full video');
   }
   flow.onchange=label;
   const params=()=>({id:scene.id,doc:read().current});
@@ -72,7 +124,7 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
     proceed.hidden=!progress||progress.stale||!!controller;
     if(!progress||progress.stale) {
       right.append(el('h3','',ui('从提示词生成','Generate from a brief')),
-        el('p','',ui('选择素材，描述画面、风格和节奏。完成后先预览，采用时替换当前合成并保留快照。','Pick media and describe the pace and look. Preview before replacing this composition. A snapshot is retained.')));
+        el('p','',ui('描述画面、风格和节奏，默认从项目素材库自动选材。完成后先预览，采用时替换当前合成并保留快照。','Describe the pace and look. Project media is selected automatically. Preview before replacing this composition. A snapshot is retained.')));
       right.append(el('div','briefStrip'));count();
       if(progress?.stale)right.append(el('small','',ui('上次任务的草稿已变动，请重新规划。','The source has changed. Generate a new plan.')));
       return;
@@ -102,8 +154,12 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
         select.onchange=()=>shot.media=Number(select.value);
         grid.append(field('visual',ui('画面','Image'),select));
       }
-      const sound=dropdown([['bell',ui('铃声','Bell')],['pop',ui('轻弹','Pop')],['rise',ui('上扬','Rise')],['none',ui('静音','None')]],shot.sound);
-      sound.disabled=!!controller||done>0;sound.onchange=()=>shot.sound=sound.value;
+      const sound=dropdown([['bell',ui('铃声','Bell')],['pop',ui('轻弹','Pop')],['rise',ui('上扬','Rise')],['none',ui('静音','None')],
+        ...(progress.effects??[]).map((f,j)=>['cue:'+j,f.name])],shot.cue==null?shot.sound:'cue:'+shot.cue);
+      sound.disabled=!!controller||done>0;sound.onchange=()=>{
+        if(sound.value.startsWith('cue:'))shot.cue=Number(sound.value.slice(4));
+        else{delete shot.cue;shot.sound=sound.value;}
+      };
       grid.append(field('sound',ui('音效','Sound'),sound));card.append(grid);right.append(card);
     }
   }
@@ -115,10 +171,11 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
     const res=await api({action:'resumeCreation',...params()});
     if(seq!==revision||!enabled()||controller||lifetime.aborted)return;
     progress=res.progress;
-    if(progress&&!progress.stale) {
+    if(progress&&!progress.stale&&progress.done<progress.shots.length) {
       for(const [key,box] of Object.entries(options))box.value=progress.settings[key];
       fps.value=progress.settings.fps;
       if(!prompt.value)prompt.value=progress.prompt;
+      flow.value='review';label();
       chosen.clear();for(const file of progress.files)chosen.add(file.path);
       showFiles();
     }
@@ -140,18 +197,23 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
     try {
       if(!resume) {
         const settings=format({...Object.fromEntries(Object.entries(options).map(([k,v])=>[k,v.valueAsNumber])),fps:Number(fps.value)});
+        count();
+        warn(ui('正在读取项目素材…','Reading project media…'));
+        const selection=auto()?{autoMedia:true,library:await libraryInfo(signal)}:{files:[...chosen]};
+        signal.throwIfAborted();
         warn(ui('正在按制作规范编排分镜…','Planning shots…'));
-        const response=await api({action:'plan',...body,model:model.value,prompt:prompt.value,settings,files:[...chosen]},signal);
+        const response=await api({action:'plan',...body,model:model.value,prompt:prompt.value,settings,...selection},signal);
         progress=response.progress;
         if(flow.value==='review'){warn('');return;}
       }
       while(true) {
         signal.throwIfAborted();
         const {done,shots,run}=progress;
-        warn(ui('正在试渲染镜头 ','Rendering shot ')+Math.min(done+1,shots.length)+' / '+shots.length);
-        const response=await api({action:'createShot',...body,run,shots,done},signal);
+        warn(flow.value==='direct'?ui('正在合成整片…','Building full video…'):ui('正在试渲染镜头 ','Rendering shot ')+Math.min(done+1,shots.length)+' / '+shots.length);
+        const response=await api({action:'createShot',...body,run,shots,done,direct:flow.value==='direct'},signal);
         progress=response.progress;
-        if(response.sound)updateLibrary.add([response.sound]);
+        if(response.sounds?.length)updateLibrary.add(response.sounds);
+        else if(response.sound)updateLibrary.add([response.sound]);
         if(response.next) {
           warn('');ready(base,response);progress=null;return;
         }
@@ -159,15 +221,16 @@ export function creationTools({ctx,api,left,right,footer,prompt,model,mode,lifet
         await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
       }
     } catch(error) {
-      if(signal.aborted) {
-        warn(ui('已暂停。已完成的镜头已保留。','Paused. Finished shots retained.'));
-        if(!lifetime.aborted)progress=(await api({action:'resumeCreation',...body})).progress;
-      } else warn(error);
+      warn(signal.aborted?ui('已暂停。已完成的镜头已保留。','Paused. Finished shots retained.'):error);
+      if(!lifetime.aborted&&(signal.aborted||progress)){
+        try{progress=(await api({action:'resumeCreation',...body})).progress;}
+        catch{/* Retain the last known checkpoint and original error. */}
+      }
     } finally {
       controller=undefined;lock(false);
       if(progress)display();
     }
   }
   lifetime.addEventListener('abort',()=>controller?.abort());
-  return {start,open,enabled,setup,proceed};
+  return {start,open,enabled,setup,proceed,label};
 }

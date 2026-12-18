@@ -18,7 +18,7 @@ function load(tag,event,signal){
     signal.addEventListener('abort',fail,options);
   });
 }
-async function sample(item,visual,signal){
+export async function sample(item,visual,signal){
   signal.throwIfAborted();
   const {path,kind}=item;
   const row={path,usage:item.rows.slice(0,5).map(n=>n.name)};

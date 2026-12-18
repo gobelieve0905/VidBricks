@@ -116,3 +116,34 @@ test('默认按主体绑定 BGM 和音效，移时只计算一次，裁剪、隐
     assert.equal(beds[0].anchor,undefined);
   }
 });
+
+test('自动选材在规划时读取最新项目素材，配乐、分镜音效和画面可续做',async t=>{
+  const directory=mkdtempSync(path.join(tmpdir(),'VidBricks Auto '));
+  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+  const state=await prepare({directory});
+  const {manifest,values,scene:{id}}=state.job,doc={manifest,values};
+  const {importMedia}=await import('../media-library.mjs');
+  const {Readable}=await import('node:stream');
+  const put=(name,data)=>importMedia(directory,manifest,name,Readable.from(data));
+  const game=await put('游戏.svg','<svg/>');
+  const bgm=await put('背景.wav',chime('rise'));
+  const fx=await put('点击.wav',chime('pop'));
+  const context={directory,state,signal:new AbortController().signal,invoke:async({prompt,images})=>{
+    const {visuals,audio}=JSON.parse(prompt.split('\n').at(-1));
+    assert.equal(images,undefined);
+    assert(!visuals.some(row=>row.path));
+    assert.equal(audio.length,2);
+    assert.equal(audio.find(row=>row.name===bgm.name).seconds,30);
+    const media=visuals.findIndex(row=>row.name===game.name);
+    assert(media>=0);
+    return JSON.stringify({track:audio.findIndex(row=>row.name===bgm.name),
+      shots:plan.map(s=>({...s,media,cue:audio.findIndex(row=>row.name===fx.name)}))});
+  }};
+  const {progress}=await assistant(context,{action:'plan',autoMedia:true,library:[{path:bgm.path,duration:30}],
+    id,doc,settings,prompt:'从项目里选画面和音乐'});
+  assert.deepEqual(progress.files.filter(f=>f.kind==='audio'),[bgm]);
+  assert.equal(progress.files[progress.shots[0].media].path,game.path);
+  assert.equal(progress.effects[progress.shots[0].cue].path,fx.path);
+  assert.deepEqual((await assistant(context,{action:'resumeCreation',id,doc})).progress,progress);
+});
