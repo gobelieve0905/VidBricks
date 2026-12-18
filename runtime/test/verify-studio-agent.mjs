@@ -25,7 +25,7 @@ const steps=[['video_assets',{}],['video_guide',{document:'grouping'}],['video_l
   ['edit',{path:'drawings/star.ts',oldText:'pink',newText:'gold'}],
   ['ls',{}],['find',{pattern:'star.ts'}],['grep',{pattern:'gold'}],['read',{path:'drawings/star.ts'}],
   ['video_write',{path:'scene.json',content:JSON.stringify(program)}],['video_check',{}]];
-const queries=[],events=[];
+const queries=[],events=[],previews=[];
 const server=http.createServer(async(req,res)=>{
   let body='';
   for await(const chunk of req)body+=chunk;
@@ -50,10 +50,12 @@ try{
     models:[{id:'vb-local',name:'Fixture',input:['text','image'],contextWindow:100000,maxTokens:8192}]
   }}}));
   const result=await studioAgent({directory,executable,signal:AbortSignal.timeout(60000),state:{registry:new Map()},
-    report:e=>{if(e.tool)events.push(e.tool);}},
+    report:e=>{if(e.tool)events.push(e.tool);if(e.phase==='stagePreview')previews.push(e);}},
   {doc,id:'LayeredScene',model:'vbtest/vb-local',prompt:'字母运动动画，尺寸1080x1920，时长59s',
     settings:{width:640,height:360,seconds:3,fps:30,count:3},autoMedia:true},[],{});
   assert.deepEqual(events,steps.map(s=>s[0]));
+  assert(previews.length>=2,'Expected both Pi video_check and final review previews, got '+previews.length);
+  assert(previews.every(p=>p.image.startsWith('iVBOR')&&p.frames.length>=5));
   assert.equal(result.drawings['drawings/star.ts'],"export const color='gold';");
   assert(queries[0].messages.some(m=>m.role==='system'&&JSON.stringify(m.content).includes('vidbricks')));
   assert(!queries[0].tools.some(t=>t.function.name==='bash'));

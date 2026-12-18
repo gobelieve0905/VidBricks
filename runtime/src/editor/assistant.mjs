@@ -679,8 +679,8 @@ export function mountAssistant(ctx) {
     setup();refresh();
     current={store,id:chat.session,dispose,
       retain:()=>!!(prompt.value||store.attachment||steps.length||lastApply||controller||creation.busy()||chat.recorded()),
-      hide(){chat.pause();store.touched=Date.now();compareBar.remove();previewProposal(null);},
-      show(){attach();get('studio').append(compareBar);chat.resume();refresh();if(latest())render();prompt.focus();},
+      hide(){creation.hideStage();chat.pause();store.touched=Date.now();compareBar.remove();previewProposal(null);},
+      show(){attach();creation.showStage();get('studio').append(compareBar);chat.resume();refresh();if(latest())render();prompt.focus();},
       busy:()=>!!controller||creation.busy(),
       draft:()=>prompt.value.trim()&&store.id?{composition:scene.id,session:store.id,title:chatTitle(prompt.value),
         draft:true,running:!!controller||creation.busy(),at:store.touched}:null,

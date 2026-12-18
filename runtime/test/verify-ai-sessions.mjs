@@ -83,10 +83,12 @@ try{
       await shot('activity');
       const liveID=await value('#aiSession');
       await page.click('#aiNewChat');
+      assert(!await page.$('.stagePreview'));
       await fill('#aiPrompt','仅保留在新会话');
       const original='.chatRow[data-session="'+liveID+'"]';
       await page.waitForSelector(original);await page.click(original);
       assert.equal(await value('#aiSession'),liveID);
+      assert(await page.$('.stagePreview'));
       assert.notEqual(await value('#aiPrompt'),'仅保留在新会话');
       assert(await page.$eval('.aiActivity',n=>!n.hidden));
       assert(await page.$eval('.aiPending + .aiTrace',n=>n.open));
@@ -198,6 +200,7 @@ try{
       assert.equal(await value('.aiActivity input'),'改成时长59s');
       await page.click('#aiRequest');
       await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('已停止')&&!document.querySelector('.chatRow .running'));
+      assert(!await page.$('.stagePreview'));
       assert.deepEqual(errors,[]);
       console.log('PASS local RPC, streamed progress, effort, immediate updates, rename, delete, 12 shots, failure, isolated sessions and reopen');
     }catch(error){

@@ -102,6 +102,7 @@ export async function studioAgent(ctx,body,media,prior,previous){
         saveJson(target,program);
         report?.({phase:'inspect'});
         const checked=await review(folder,current,program,signal);
+        report?.({phase:'stagePreview',image:checked.image,frames:checked.report.frames});
         // A model can return JSON directly or change the file after its last tool call.
         // In that case it hasn't seen the actual output alongside the references yet.
         if(visualRefs.length&&readLocal(path.join(folder,'.inspected.json'))!==reviewId(current,program,checked.files)){

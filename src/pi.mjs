@@ -107,6 +107,12 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       if(Date.now()-lastUpdate>=400){report({phase:'receiving',characters});lastUpdate=Date.now();}
     }
     if (event.type === 'tool_execution_start') onProgress(event.toolName);
+    if(studio&&report&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&!event.isError){
+      const {content,details}=event.result??{};
+      const image=Array.isArray(content)&&content.find(b=>b?.type==='image'&&b.mimeType==='image/png')?.data;
+      if(typeof image==='string'&&image.length<4000000&&Array.isArray(details?.frames)&&details.frames.length)
+        report({phase:'stagePreview',image,frames:details.frames});
+    }
     if (studio && event.type==='tool_execution_end' && ['write','edit','video_write'].includes(event.toolName) && !event.isError)wrote=true;
     if (event.type === 'message_end' && event.message?.role === 'assistant') {
       reply=event.message;

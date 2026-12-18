@@ -27,6 +27,7 @@ for await(const line of createInterface({input:process.stdin})){
   if(type!=='prompt')continue;
   if(message.startsWith('验收生成视频')){
     if(images.length!==3||images.at(-1).mimeType!=='image/png')throw Error('missing review sheet');
+    await new Promise(resolve=>setTimeout(resolve,1800));
     const verdict=message.includes('"layers":10')?{pass:true}:{pass:false,issues:['需要三个独立主体']};
     send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:JSON.stringify(verdict)}]}});
     send({type:'agent_settled'});continue;
@@ -81,9 +82,18 @@ try{
     await page.click('#aiRequest');
     await page.waitForSelector('.aiSettingsConflict .primary');
     await page.click('.aiSettingsConflict .primary');
+    await page.waitForFunction(()=>document.querySelector('#viewport .stagePreview.showFrames')?.innerText.includes('参考素材'));
+    await page.waitForFunction(()=>document.querySelector('#viewport .stagePreview.showFrames')?.innerText.includes('抽检画面'),{timeout:process.env.VB_LONG_TEST?150000:30000});
+    assert(await page.$eval('.stagePreview canvas',c=>c.width>0&&c.width<c.height&&c.getContext('2d').getImageData(0,0,1,1).data[3]>0));
+    assert.equal(await page.$eval('#currentFrame',n=>n.max),'89');
+    await page.click('.stagePreview button');
+    assert(!await page.$('.stagePreview.showFrames'));
+    await page.click('.stagePreview button');
+    assert(await page.$('.stagePreview.showFrames'));
     try{await page.waitForSelector('#aiAccept',{visible:true,timeout:process.env.VB_LONG_TEST?160000:30000});}
     catch(error){console.error(await page.$eval('#aiSheet',n=>n.innerText.slice(-600)));throw error;}
     await page.waitForFunction(()=>!document.querySelector('.chatRow .running'));
+    assert(!await page.$('.stagePreview'));
     await page.waitForSelector('.aiLog article .aiTrace + .aiAnswer');
     assert.equal(await page.$eval('.aiLog .aiTrace',n=>n.open),false);
     assert.match(await page.$eval('.aiLog .aiAnswer',n=>n.innerText),/已完成字母泡泡动画/);

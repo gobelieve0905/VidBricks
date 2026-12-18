@@ -189,6 +189,11 @@ export async function startEditor({directory=root,port=0,executable,language,end
     expire();
     operations++;
     void work(controller.signal,event=>{
+      // A contact sheet can be large. Only the newest one is useful on reconnect.
+      if(event.phase==='stagePreview'){
+        const previous=events.findIndex(item=>item.event.phase==='stagePreview');
+        if(previous>=0)events.splice(previous,1);
+      }
       events.push({index:++cursor,event});
       if(events.length>128)events.shift();
     }).then(result=>{terminal={result};},error=>{terminal={error:error.message||String(error)};})

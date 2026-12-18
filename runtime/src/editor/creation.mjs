@@ -4,8 +4,65 @@ import {assetUrl} from '../scene.mjs';
 import {sample} from './asset-analysis.mjs';
 import {briefSettings} from '../brief.mjs';
 
+// The overlay belongs to a single chat. Never mount generated code in the editor
+// or replace the editable document before the full proposal is ready.
+function stagePreview(viewport){
+  const layer=el('div','stagePreview'),canvas=el('canvas'),caption=el('span');
+  const bar=el('div','stagePreviewBar');
+  let timer,serial=0,original=false;
+  const toggle=button('',()=>{original=!original;sync();});
+  function sync(){
+    toggle.hidden=!canvas.width;
+    toggle.textContent=original?ui('查看进度','Show progress'):ui('查看原稿','Show original');
+    layer.classList.toggle('showFrames',!!canvas.width&&!original);
+  }
+  bar.append(caption,toggle);layer.append(canvas,bar);
+  layer.onpointerdown=e=>e.stopPropagation();
+  function clear(){
+    serial++;clearInterval(timer);layer.remove();canvas.width=0;original=false;
+  }
+  function start(){
+    clear();sync();
+    caption.textContent=ui('正在准备素材，等待首版画面','Preparing media · Waiting for first preview');
+    viewport.append(layer);
+  }
+  function show(src,frames,label){
+    if(!Array.isArray(frames)||!frames.length||frames.length>12||!frames.every(Number.isFinite))return;
+    const id=++serial,image=new Image();
+    image.onload=()=>{
+      if(id!==serial)return;
+      const cols=Math.min(4,frames.length),rows=Math.ceil(frames.length/cols);
+      const w=image.width/cols,h=image.height/rows;
+      if(!Number.isInteger(w)||!Number.isInteger(h)||!w||!h)return;
+      clearInterval(timer);
+      canvas.width=w;canvas.height=h;sync();
+      const context=canvas.getContext('2d');
+      let i=Math.floor(frames.length/2);
+      function draw(){
+        context.clearRect(0,0,w,h);
+        context.drawImage(image,(i%cols)*w,Math.floor(i/cols)*h,w,h,0,0,w,h);
+        caption.textContent=label+(frames.length>1?' · '+(i+1)+' / '+frames.length:'');
+        i=(i+1)%frames.length;
+      }
+      draw();
+      if(frames.length>1&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        timer=setInterval(()=>{if(layer.isConnected&&!original&&!document.hidden)draw();},1400);
+    };
+    image.src=src;
+  }
+  return {start,show,clear,hide:()=>layer.remove(),resume:()=>viewport.append(layer)};
+}
+
 export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,sourceRun,refreshPreview}) {
   const {scene,read,upload,updateLibrary}=ctx;
+  const stage=stagePreview(ctx.get('viewport'));
+  function report(event){
+    if(event.phase==='stagePreview'){
+      if(controller&&!controller.signal.aborted)stage.show('data:image/png;base64,'+event.image,event.frames,ui('生成中 · 抽检画面','Generating · Sampled frames'));
+      return;
+    }
+    chat.report(event);
+  }
   const setup=el('div','scopeControls');
   const grid=el('div','twoFields');
   const seconds=Math.min(600,Math.max(1,Math.round(read().bound.graph.duration/scene.fps)));
@@ -144,6 +201,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
           const {image,width,height,duration,times,change}=await sample(item,true,signal,row.reference);
           if(!image||image.length>380000)throw Error('Image too large');
           Object.assign(row,{image,width,height,duration,times,change});
+          if(row.reference&&!signal.aborted)stage.show('data:image/jpeg;base64,'+image,times??[0],ui('参考素材 · 等待首版','Reference · Waiting for preview'));
         }catch{
           signal.throwIfAborted();
           if(row.reference)throw Error(ui('无法读取引用画面，请检查格式或更换素材：','Cannot read referenced frames: ')+item.name);
@@ -255,6 +313,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     revision++;display();controller=new AbortController();
     const {signal}=controller;
     lock(true);proceed.hidden=true;warn('');
+    stage.start();
     chat.begin(ui('正在读取项目素材','Reading project media'));
     let planned=resume;
     try {
@@ -265,7 +324,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
         signal.throwIfAborted();
         chat.report({phase:ui('正在设计画面与节奏','Planning the video')});
         const response=await api({action:'plan',...body,...chat.params(),sourceRun:sourceRun(),frame:base.frame,model:model.value,prompt:prompt.value,settings,
-          conversation:chat.fromVersion(sourceRun()),...selection},signal,chat.report);
+          conversation:chat.fromVersion(sourceRun()),...selection},signal,report);
         if(response.updatedBrief){prompt.value=response.updatedBrief;prompt.dispatchEvent(new Event('input'));}
         planned=true;
         progress=response.progress;
@@ -276,7 +335,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
         signal.throwIfAborted();
         const {done,shots,run}=progress;
         chat.report({phase:'shot',index:Math.min(done+1,shots.length),total:shots.length});
-        const response=await api({action:'createShot',...body,run,shots,done,direct:flow.value==='direct'},signal,chat.report);
+        const response=await api({action:'createShot',...body,run,shots,done,direct:flow.value==='direct'},signal,report);
         progress=response.progress;
         if(response.sounds?.length)updateLibrary.add(response.sounds);
         else if(response.sound)updateLibrary.add([response.sound]);
@@ -287,6 +346,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
           if(result.updateError)warn(result.updateError);
           return;
         }
+        if(response.image?.src)stage.show(response.image.src,[response.image.frame],ui('镜头 ','Shot ')+progress.done+' / '+progress.shots.length);
         display(response.image);
         await new Promise(resolve=>requestAnimationFrame(()=>resolve()));
       }
@@ -308,11 +368,11 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
         catch{/* Retain the last known checkpoint and original error. */}
       }
     } finally {
-      controller=undefined;lock(false);chat.end(planned);
+      stage.clear();controller=undefined;lock(false);chat.end(planned);
       if(progress)display();else if(sourceRun())refreshPreview();
     }
   }
-  lifetime.addEventListener('abort',()=>controller?.abort());
+  lifetime.addEventListener('abort',()=>{stage.clear();controller?.abort();});
   async function resume(){
     await open();
     if(!enabled()||lifetime.aborted||controller)return;
@@ -328,5 +388,5 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     if(choice===next){applySettings(next);return text;}
     return text+'\n'+ui('最终规格 ','Final settings ')+current.width+'x'+current.height+', duration '+current.seconds+'s, '+current.fps+' fps, '+current.count+' shots';
   }
-  return {confirmUpdate,start,open,resume,enabled,setup,proceed,label,spec,applySettings,busy:()=>!!controller,upload:()=>picker.click()};
+  return {hideStage:stage.hide,showStage:()=>{if(controller)stage.resume();},confirmUpdate,start,open,resume,enabled,setup,proceed,label,spec,applySettings,busy:()=>!!controller,upload:()=>picker.click()};
 }
