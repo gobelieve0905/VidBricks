@@ -179,7 +179,7 @@ private final class UpdateManager: ObservableObject {
 
     private func activateHotfix(_ digest: String) async throws {
         let result = try await hotfix("activate", digest)
-        status = ui("编辑器空闲后生效 · ", "Applies when idle · ") + (result.version ?? "")
+        status = ui("已安装补丁 · ", "Hotfix installed · ") + (result.version ?? "")
     }
 
     func check(install: Bool = false, background: Bool = false) {
@@ -195,7 +195,7 @@ private final class UpdateManager: ObservableObject {
             do {
                 // Install the exact candidate the user saw, even when offline.
                 if let digest = selected {
-                    stage = ui("安装编辑器补丁", "Installing editor hotfix")
+                    stage = ui("安装应用补丁", "Installing hotfix")
                     status = stage + "…"
                     try await activateHotfix(digest)
                     return
@@ -214,7 +214,7 @@ private final class UpdateManager: ObservableObject {
                 }
                 let version = String(tag.dropFirst())
                 guard version.compare(current, options:.numeric) == .orderedDescending else {
-                    stage = ui("检查编辑器补丁", "Checking editor hotfixes")
+                    stage = ui("检查应用补丁", "Checking hotfixes")
                     status = stage + "…"
                     let patch = try await hotfix("check")
                     let label = patch.version ?? current
@@ -222,17 +222,20 @@ private final class UpdateManager: ObservableObject {
                         status = patch.message ?? (ui("当前已是最新版 v", "Up to date · v") + label)
                         return
                     }
-                    guard install || (background && automatic) else {
+                    guard background && automatic else {
                         pendingHotfix = digest
                         available = true
-                        status = ui("发现编辑器补丁 ", "Editor hotfix available · ") + label
+                        status = patch.message ?? (ui("发现编辑器补丁 ", "Editor hotfix available · ") + label)
                         return
                     }
-                    stage = ui("安装编辑器补丁", "Installing editor hotfix")
+                    stage = ui("安装应用补丁", "Installing hotfix")
                     status = stage + "…"
                     try await activateHotfix(digest)
                     return
                 }
+                // An open project can defer the full upgrade indefinitely.
+                // Check signed withdrawals without staging any new code.
+                _ = try? await hotfix("revocations")
                 guard install || (background && automatic) else {
                     available = true; status = ui("发现新版本 \(tag)", "Update available · \(tag)"); return
                 }
@@ -603,7 +606,7 @@ private struct Home: View {
                     Button(ui("下载并安装", "Install update")){updates.check(install:true)}.disabled(updates.checking || library.managing)
                     UpdateStatus(updates:updates).font(.callout)
                 }
-                Text(ui("编辑器补丁在保存并空闲后生效。完整升级会替换应用，保留工程和设置。首次安装的 macOS 安全提示取决于 Apple 开发者签名与公证。", "Editor hotfixes apply when saved and idle. Full upgrades preserve projects and settings. First-launch warnings depend on Apple signing and notarization."))
+                Text(ui("保存并空闲后刷新编辑器，新任务使用最新业务补丁。完整升级会替换应用，保留工程和设置。首次安装的 macOS 安全提示取决于 Apple 开发者签名与公证。", "Editors reload when saved and idle. New tasks use updated logic. Full upgrades preserve projects and settings. First-launch warnings depend on Apple signing and notarization."))
                     .font(.caption).foregroundStyle(.secondary)
                 Divider()
                 HStack{

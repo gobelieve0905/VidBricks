@@ -78,7 +78,16 @@ try {
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('retry.probe')),'yes');
     assert.equal(store.status().sequence,4);
     assert.deepEqual(fs.readFileSync(path.join(directory,'remotion-agent-project.json')),saved);
-    console.log('PASS editor hotfix: draft, save, JS/CSS, frame, selection, history, startup rollback, open dialog, restore, nested input, multiple pointers, transient startup retry');
+    const nodePatch=n=>signed(n,{'node/translation.mjs':'export async function translate(){return {count:'+n+'}}'},
+      {format:'vidbricks-hotfix-v2'});
+    await store.install(nodePatch(5));
+    await ready(0);
+    await page.evaluate(()=>window.nodeOnlyProbe=true);
+    await store.install(nodePatch(6));
+    await new Promise(resolve=>setTimeout(resolve,1700));
+    assert.equal(await page.evaluate(()=>window.nodeOnlyProbe),true);
+    assert.deepEqual(fs.readFileSync(path.join(directory,'remotion-agent-project.json')),saved);
+    console.log('PASS editor hotfix: Node-only update without reload, draft, save, JS/CSS, frame, selection, history, startup rollback, open dialog, restore, nested input, multiple pointers, transient startup retry');
   });
 }finally{
   await server?.close();

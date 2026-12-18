@@ -11,6 +11,8 @@ import {projectArt} from './project-art.mjs';
 import {bundle} from './build.mjs';
 import {prepare,still} from './host.mjs';
 
+// Survive module upgrades while a creation request is in flight.
+export const creationLocks=new Set();
 const plan='remotion-agent-project.json',refine='remotion-agent-refine.json';
 export function localFolder(root,name) {
   const dir=path.join(root,'.vidbricks');

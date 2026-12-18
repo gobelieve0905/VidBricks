@@ -89,7 +89,7 @@
 
 应用首页的「自动更新」默认关闭。启用后会定期检查 GitHub 正式版本，核对下载包 SHA-256，在没有运行中的工程时安装。手动更新时，macOS 在 Applications 中替换 App，Windows 退出工程库后运行新版安装包。两端都保留设置和工程目录。
 
-包含[编辑器热更新框架](docs/hotfix.md)的版本还会在没有新版安装包时检查签名补丁。手动检查只暂存候选补丁，选择安装后，各编辑器窗口在保存并空闲时自动刷新，无需退出桌面应用。运行 `vidbricks hotfix status` 查看补丁版本，运行 `vidbricks hotfix rollback` 回退一版。此前发布的安装包需先完整升级一次。
+包含[编辑器、Node 和 AI 热更新框架](docs/hotfix.md)的版本还会在没有新版安装包时检查签名补丁。手动检查会处理签名撤回，暂存符合灰度条件的候选补丁。安装后，新任务使用更新后的业务逻辑，界面变更在保存并空闲时自动刷新。用 `vidbricks hotfix status` 查看版本，`vidbricks hotfix diagnose` 诊断更新，`vidbricks hotfix rollback` 回退一版。此前发布的安装包需先完整升级一次。
 
 Windows 从含旧引擎的安装版升级时，会把旧应用文件移到安装目录旁的 `.legacy-日期-时间` 备份目录。文件被其他程序占用时会尝试还原并停止升级。请使用独立安装目录，便携版每次解压到新文件夹。需要使用命令行时，在工程目录运行应用目录内的 `studio-agent.cmd check --layers` 即可使用随包的 Node.js。
 

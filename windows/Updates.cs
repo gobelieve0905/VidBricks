@@ -83,7 +83,7 @@ internal sealed partial class Library
         using(var worker=new Workspace()) {
             var patch=await worker.Run("hotfix","activate",digest);
             if(!IsDisposed && !updateCancellation.IsCancellationRequested)
-                UpdateStatus(Language.T("编辑器空闲后生效 · ","Applies when idle · ")+patch.version);
+                UpdateStatus(Language.T("已安装补丁 · ","Hotfix installed · ")+patch.version);
         }
     }
 
@@ -97,7 +97,7 @@ internal sealed partial class Library
         string target=null,stage=Language.T("检查更新", "Updates");
         try {
             if(selected!=null) {
-                stage=Language.T("安装编辑器补丁","Installing editor hotfix");
+                stage=Language.T("安装应用补丁","Installing hotfix");
                 UpdateStatus(stage+"…");
                 await ActivateHotfix(selected);
                 return;
@@ -117,7 +117,7 @@ internal sealed partial class Library
                     throw new InvalidDataException(Language.T("发布版本号无效。","Invalid release version."));
                 string version=release.tag_name.Substring(1);
                 if(new Version(version)<=new Version(currentVersion)) {
-                    stage=Language.T("检查编辑器补丁","Checking editor hotfixes");
+                    stage=Language.T("检查应用补丁","Checking hotfixes");
                     UpdateStatus(stage+"…");
                     Reply patch;
                     using(var worker=new Workspace()) patch=await worker.Run("hotfix","check");
@@ -125,15 +125,21 @@ internal sealed partial class Library
                     if(String.IsNullOrEmpty(patch.digest)) {
                         UpdateStatus(patch.message??(Language.T("当前已是最新版 v","Up to date · v")+patch.version)); return;
                     }
-                    if(!download || (!explicitInstall && !automatic.Checked)) {
+                    if(!download || explicitInstall || !automatic.Checked) {
                         pendingHotfix=patch.digest;
-                        UpdateStatus(Language.T("发现编辑器补丁 ","Editor hotfix available · ")+patch.version,true); return;
+                        UpdateStatus(patch.message??(Language.T("发现编辑器补丁 ","Editor hotfix available · ")+patch.version),true); return;
                     }
-                    stage=Language.T("安装编辑器补丁","Installing editor hotfix");
+                    stage=Language.T("安装应用补丁","Installing hotfix");
                     UpdateStatus(stage+"…");
                     await ActivateHotfix(patch.digest);
                     return;
                 }
+                // A full upgrade may be deferred while projects are open.
+                // Failure to refresh withdrawals must not block the upgrade.
+                try {
+                    using(var worker=new Workspace()) await worker.Run("hotfix","revocations");
+                } catch(Exception) { /* Recorded by hotfix diagnose. */ }
+                if(IsDisposed || updateCancellation.IsCancellationRequested) return;
                 string available=Language.T("发现新版本 ", "Update available · ")+release.tag_name;
                 if(!download || (!explicitInstall && !automatic.Checked)) { UpdateStatus(available,true); return; }
                 if(current!=null || sessions.Count!=0 || managing) { UpdateStatus(Language.T("请先完成当前任务并停止工程。", "Finish current tasks and stop all projects first."),true); return; }
