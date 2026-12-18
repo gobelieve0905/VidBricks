@@ -1,3 +1,4 @@
+import {adaptLevel} from './legacy-level.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
 import {parse} from '@babel/parser';
@@ -152,6 +153,26 @@ function inspect(source) {
       return {root,report,manifest:original,publicDir};
     }
     report.kind='legacy';
+    if(original.entry==='remotion/level1/index.jsx'&&publicDir==='remotion/public'&&
+       original.compositions.length===1&&original.compositions[0].id==='BubbleWordDropLevel1'&&
+       original.compositions[0].layerEntry==='remotion/level1/Video.jsx'){
+      report.kind='legacy-canvas';
+      const paths=[];
+      for(const name of fs.readdirSync(assetDirectory(root,publicDir),{recursive:true}).sort()){
+        if(!/\.png$/i.test(name))continue;
+        const key=publicDir+'/'+name.split(path.sep).join('/');
+        report.files[key]=hash(fs.readFileSync(assetFile(root,key)));
+        paths.push({name:path.basename(name),path:key.slice(publicDir.length+1)});
+      }
+      ({manifest,modules}=adaptLevel(read,original,values,paths));
+      for(const row of manifest.compositions[0].objects)if(row.audio&&row.file){
+        const key=publicDir+'/'+row.content.asset.default;
+        report.files[key]??=hash(fs.readFileSync(assetFile(root,key)));
+      }
+      validateProject(schema(manifest),manifest,values);
+      if(!issues.length)report.status='convertible';
+      return {root,report,manifest,modules,publicDir};
+    }
     const entry=read(original.entry);
     if(normalized(entry)!==known.entry) {
       issues.push({file:original.entry,message:'手写入口需要单独适配'});
@@ -207,7 +228,7 @@ export async function upgradeCopy(source,destination,options,upgrade) {
   return writeCopy(input,destination,options);
 }
 
-function copyFolder(root,stage,name) {
+function assetDirectory(root,name) {
   let from=root;
   for(const part of name.split('/')){
     from=path.join(from,part);
@@ -215,7 +236,12 @@ function copyFolder(root,stage,name) {
     if(!stat)return;
     if(!stat.isDirectory())throw Error('目录含符号链接或类型错误 '+name);
   }
-  fs.cpSync(from,path.join(stage,name),{recursive:true,filter:file=>{
+  return from;
+}
+function copyFolder(root,stage,name,dest=name){
+  const from=assetDirectory(root,name);
+  if(!from)return;
+  fs.cpSync(from,path.join(stage,dest),{recursive:true,filter:file=>{
     const stat=fs.lstatSync(file);
     if(!stat.isDirectory()&&!stat.isFile())throw Error('工程含符号链接或特殊文件 '+file);
     const base=path.basename(file);
@@ -232,7 +258,7 @@ async function writeCopy({root,report,manifest,modules,publicDir},destination,op
   try {
     await createProject(stage,options);
     for(const name of ['public','src'])fs.rmSync(path.join(stage,name),{recursive:true,force:true});
-    copyFolder(root,stage,publicDir);
+    copyFolder(root,stage,publicDir,manifest.publicDir??publicDir);
     if(!modules)copyFolder(root,stage,'src');
     for(const [name,text] of modules??[]) {
       const file=path.join(stage,name);

@@ -22,7 +22,7 @@ export function inspect(folder){
     fail(ui('找不到工程文件夹，可能已移动。请重新选择。','Project folder not found. Select it again.'));
   const report=scanProject(folder);
   if(report.status==='blocked') {
-    const details=report.issues.slice(0,6).map(i=>[i.file,i.line,i.scene,i.object,i.message].filter(Boolean).join(' · '));
+    const details=report.issues.map(i=>[i.file,i.line,i.scene,i.object,i.message].filter(Boolean).join(' · '));
     fail(ui('无法打开工程，请检查工程清单和素材。','Cannot open project. Check the manifest and assets.')+'\n'+details.join('\n'));
   }
   return {composition:report.compositions[0].id,editable:true,install:false,

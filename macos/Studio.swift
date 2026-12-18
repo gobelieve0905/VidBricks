@@ -433,6 +433,7 @@ private struct Home: View {
     @ObservedObject var updates = Library.shared.updates
     @AppStorage(languageKey) private var language = "zh"
     @State private var targeted=false
+    @State private var showingDetails=false
     @State private var plugins=false
     var body: some View {
         VStack(alignment:.leading,spacing:0){
@@ -492,7 +493,28 @@ private struct Home: View {
                     Button(ui("取消", "Cancel")){library.cancel()}
                 } else {
                     Image(systemName:library.failed ? "exclamationmark.triangle.fill":"info.circle").foregroundStyle(library.failed ? Color.orange:accent)
-                    Text(library.status).font(.callout).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                    Text(String(library.status.prefix { !$0.isNewline }))
+                        .font(.callout).lineLimit(1).truncationMode(.tail).help(library.status)
+                    if library.failed || library.status.contains(where: { $0.isNewline }) {
+                        Button(ui("详情", "Details")) { showingDetails=true }
+                            .fixedSize()
+                            .popover(isPresented:$showingDetails,arrowEdge:.top) {
+                                VStack(alignment:.leading,spacing:12) {
+                                    HStack {
+                                        Text(ui("工程详情", "Project details")).font(.headline)
+                                        Spacer()
+                                        Button(ui("复制", "Copy")) {
+                                            NSPasteboard.general.clearContents()
+                                            NSPasteboard.general.setString(library.status,forType:.string)
+                                        }
+                                    }
+                                    ScrollView {
+                                        Text(library.status).textSelection(.enabled)
+                                            .frame(maxWidth:.infinity,alignment:.leading)
+                                    }.frame(maxHeight:240)
+                                }.padding(16).frame(width:440)
+                            }
+                    }
                 }
                 Spacer(minLength:0)
                 UpdateStatus(updates:updates).font(.caption).frame(maxWidth:updates.status.isEmpty ? 0 : 185, alignment:.trailing)

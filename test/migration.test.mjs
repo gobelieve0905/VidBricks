@@ -87,3 +87,39 @@ test('migration rejects links in subfolders and never publishes a changing sourc
   }}),/原件变化/);
   assert(!fs.existsSync(copy));
 });
+
+test('a matching Canvas entry name cannot bypass source verification',t=>{
+  const {root}=fixture(t);
+  const file=path.join(root,'remotion-agent-project.json');
+  const manifest=JSON.parse(fs.readFileSync(file));
+  manifest.entry='remotion/level1/index.jsx';
+  manifest.publicDir='remotion/public';
+  manifest.compositions=manifest.compositions.slice(0,1);
+  Object.assign(manifest.compositions[0],{id:'BubbleWordDropLevel1',layerEntry:'remotion/level1/Video.jsx'});
+  fs.mkdirSync(path.join(root,manifest.publicDir),{recursive:true});
+  fs.mkdirSync(path.dirname(path.join(root,manifest.entry)),{recursive:true});
+  fs.writeFileSync(path.join(root,manifest.entry),'throw Error("untrusted")');
+  fs.writeFileSync(file,JSON.stringify(manifest));
+  const result=scanProject(root);
+  assert.equal(result.status,'blocked');
+  assert.equal(result.kind,'legacy-canvas');
+  assert.match(result.issues.at(-1).message,/缺少文件/);
+});
+
+test('reviewed Canvas project preserves edits and renders from a separate copy',
+  {skip:!process.env.VIDBRICKS_LEVEL_FIXTURE},async t=>{
+    const {copy,options}=fixture(t);
+    const source=path.resolve(process.env.VIDBRICKS_LEVEL_FIXTURE);
+    const before=scanProject(source);
+    assert.equal(before.kind,'legacy-canvas');
+    assert.equal(before.status,'convertible');
+    await migrateProject(source,copy,options);
+    assert.deepEqual(scanProject(source).files,before.files);
+    const after=scanProject(copy);
+    assert.equal(after.status,'current');
+    assert.deepEqual(after.compositions[0].ids,before.compositions[0].ids);
+    assert.equal(after.files['remotion-agent-refine.json'],before.files['remotion-agent-refine.json']);
+    const {still}=await import('../runtime/host.mjs');
+    const snapshot=await prepare({directory:copy,mode:'export'});
+    assert.ok((await still(snapshot,380)).length>1000);
+  });
