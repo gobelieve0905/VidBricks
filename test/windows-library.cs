@@ -206,7 +206,7 @@ internal static class LibrarySmoke
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         Library.TestWorkspace();
         Library.TestDownload();
-        Task.Run(Library.TestRelease).GetAwaiter().GetResult();
+        Task.Run(new System.Func<Task>(Library.TestRelease)).GetAwaiter().GetResult();
         Library.TestLibrary(args[0]);
         Console.WriteLine("Windows library layout and interactions OK");
     }
