@@ -169,7 +169,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     right.replaceChildren();
     proceed.hidden=!progress||progress.stale||!!controller;
     if(!progress||progress.stale) {
-      if(progress?.stale)right.append(el('small','',ui('上次任务的草稿已变动，请重新规划。','The source has changed. Generate a new plan.')));
+      if(progress?.stale&&!controller)right.append(el('small','',ui('上次任务的草稿已变动，请重新规划。','The source has changed. Generate a new plan.')));
       return;
     }
     const {done,shots,settings}=progress;
@@ -250,7 +250,19 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
       applySettings(settings);
       reviewPlan=/先看分镜|先出分镜|先做分镜|仅生成分镜|只做分镜|storyboard first|review plan/i.test(brief);
     }
-    revision++;display();controller=new AbortController();
+    return execute({entry,base,body,resume,settings,keepSettings});
+  }
+  function reconnect(entry,ticket){
+    const resume=ticket.action==='createShot';
+    reviewPlan=resume?!ticket.direct:ticket.engine==='storyboard';
+    if(ticket.settings)applySettings(ticket.settings);
+    return execute({entry,base:read(),body:params(),resume,ticket});
+  }
+  async function execute({entry,base,body,resume,settings,keepSettings,ticket}){
+    const brief=entry.text;
+    revision++;controller=new AbortController();
+    if(!resume||ticket)progress=null;
+    display();
     const {signal}=controller;
     lock(true);proceed.hidden=true;warn('');
     stage.start();
@@ -258,12 +270,16 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     let planned=resume,completed=false;
     try {
       if(!resume) {
-        const library=await libraryInfo(signal,brief,entry);
-        const selection={engine:!reviewPlan?'agent':'storyboard',autoMedia:true,library,keepSettings,manualCount:customCount,files:entry.files};
-        signal.throwIfAborted();
-        chat.report({phase:ui('正在设计画面与节奏','Planning the video')});
-        const response=await api({action:'plan',...body,...chat.params(),attachment:entry.attachment,sourceRun:sourceRun(),frame:entry.frame??base.frame,model:model.value,prompt:brief,settings,
-          conversation:chat.fromVersion(sourceRun()),...selection},signal,report);
+        let response;
+        if(ticket)response=await api(null,signal,report,ticket);
+        else{
+          const library=await libraryInfo(signal,brief,entry);
+          const selection={engine:!reviewPlan?'agent':'storyboard',autoMedia:true,library,keepSettings,manualCount:customCount,files:entry.files};
+          signal.throwIfAborted();
+          chat.report({phase:ui('正在设计画面与节奏','Planning the video')});
+          response=await api({action:'plan',...body,...chat.params(),attachment:entry.attachment,sourceRun:sourceRun(),frame:entry.frame??base.frame,model:model.value,prompt:brief,settings,
+            conversation:chat.fromVersion(sourceRun()),...selection},signal,report);
+        }
         planned=true;
         progress=response.progress;
         applySettings(progress.settings);
@@ -271,9 +287,16 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
       }
       while(true) {
         signal.throwIfAborted();
-        const {done,shots,run}=progress;
-        chat.report({phase:'shot',index:Math.min(done+1,shots.length),total:shots.length});
-        const response=await api({action:'createShot',...body,run,shots,done,direct:!reviewPlan},signal,report);
+        let response;
+        if(ticket?.action==='createShot'){
+          response=await api(null,signal,report,ticket);
+          ticket=null;
+        }else{
+          const {done,shots,run}=progress;
+          chat.report({phase:'shot',index:Math.min(done+1,shots.length),total:shots.length});
+          response=await api({action:'createShot',...body,run,shots,done,direct:!reviewPlan,
+            prompt:progress.prompt,settings:progress.settings},signal,report);
+        }
         progress=response.progress;
         if(response.sounds?.length)updateLibrary.add(response.sounds);
         else if(response.sound)updateLibrary.add([response.sound]);
@@ -326,7 +349,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     if(choice===next)return text;
     return text+'\n'+ui('最终规格 ','Final settings ')+choice.width+'x'+choice.height+', duration '+choice.seconds+'s, '+choice.fps+' fps, '+choice.count+' shots';
   }
-  return {question,hideStage:stage.hide,showStage:()=>{if(controller)stage.resume();},confirmUpdate,start,open,resume,enabled,
+  return {question,reconnect,hideStage:stage.hide,showStage:()=>{if(controller)stage.resume();},confirmUpdate,start,open,resume,enabled,
     media,showFiles,proceed,applySettings,busy:()=>!!controller,upload:()=>picker.click(),
     required:()=>[...chosen],removeRequired:path=>{chosen.delete(path);showFiles();mediaChanged();},
     selection:()=>({files:[...chosen],previews:previews.checked}),

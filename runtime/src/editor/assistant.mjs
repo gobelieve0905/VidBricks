@@ -11,49 +11,69 @@ import {formatModel} from '../../../src/models.mjs';
 import {properties,scopeFor,protection,assertFresh} from '../guard.mjs';
 import {button,dropdown,el,field,input} from './forms.mjs';
 
-export function aiService(read) {
-  return async (payload,signal,onEvent)=>{
-    const {version,revision}=read();
+// The tab key survives a reload. Only the local editor service owns the
+// request, progress events and result. Reconnecting never sends a new prompt.
+async function draftKey(state){
+  if(!state.dirty)return '';
+  const bytes=new TextEncoder().encode(JSON.stringify(state.current));
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.');
+}
+export function aiService(read,viewer) {
+  async function watch(job,signal,onEvent,resuming=false){
+    let after=0,disconnectedAt;
+    const poll=command=>fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({job,after,command}),signal:AbortSignal.timeout(10000)});
+    const stop=()=>{void poll('stop').catch(()=>{});};
+    signal?.addEventListener('abort',stop,{once:true});
+    try{
+      if(signal?.aborted)stop();
+      for(;;){
+        signal?.throwIfAborted();
+        let result;
+        try{
+          const response=await poll();
+          if(response.status===410)throw new RangeError(await response.text());
+          if(!response.ok)throw Error(await response.text());
+          result=await response.json();
+          disconnectedAt=undefined;
+        }catch(error){
+          disconnectedAt??=Date.now();
+          if(error instanceof RangeError||Date.now()-disconnectedAt>180000)throw error;
+          onEvent({phase:'reconnecting'});
+          await new Promise(resolve=>setTimeout(resolve,1000));
+          continue;
+        }
+        signal?.throwIfAborted();
+        if(resuming){
+          onEvent({phase:ui('已重新连接原任务','Reconnected to the original task')});
+          resuming=false;
+        }
+        for(const item of result.events)onEvent(item.event);
+        after=result.cursor;
+        if(result.terminal){
+          void poll('release').catch(()=>{});
+          if(result.terminal.error)throw Error(result.terminal.error);
+          return result.terminal.result;
+        }
+        await new Promise(resolve=>setTimeout(resolve,350));
+      }
+    }finally{signal?.removeEventListener('abort',stop);}
+  }
+  return async (payload,signal,onEvent,reconnect)=>{
+    const state=read(),{version,revision}=state;
+    if(reconnect){
+      const result=await watch(reconnect.job,signal,onEvent,true);
+      if(version!==reconnect.version||revision!==reconnect.revision||await draftKey(state)!==reconnect.draftKey)
+        throw Error(ui('工程已变化，未加载旧任务的结果。','Project changed. Previous result not loaded.'));
+      return result;
+    }
+    const ticket=viewer&&onEvent?{viewer,draftKey:await draftKey(state)}:{};
     const res=await fetch('/ai',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...payload,version,revision,live:!!onEvent,detached:!!onEvent}),signal});
+      body:JSON.stringify({...payload,...ticket,version,revision,live:!!onEvent,detached:!!onEvent}),signal});
     if(!res.ok)throw Error(await res.text());
     if(!res.headers.get('content-type')?.includes('application/x-ndjson')){
       const data=await res.json();
-      if(!onEvent||!data.job)return data;
-      let after=0,disconnectedAt;
-      const poll=command=>fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({job:data.job,after,command}),signal:AbortSignal.timeout(10000)});
-      const stop=()=>{void poll('stop').catch(()=>{});};
-      signal?.addEventListener('abort',stop,{once:true});
-      try{
-        if(signal?.aborted)stop();
-        for(;;){
-          signal?.throwIfAborted();
-          let result;
-          try{
-            const response=await poll();
-            if(response.status===410)throw new RangeError(await response.text());
-            if(!response.ok)throw Error(await response.text());
-            result=await response.json();
-            disconnectedAt=undefined;
-          }catch(error){
-            disconnectedAt??=Date.now();
-            if(error instanceof RangeError||Date.now()-disconnectedAt>180000)throw error;
-            onEvent({phase:'reconnecting'});
-            await new Promise(resolve=>setTimeout(resolve,1000));
-            continue;
-          }
-          signal?.throwIfAborted();
-          for(const item of result.events)onEvent(item.event);
-          after=result.cursor;
-          if(result.terminal){
-            void poll('release').catch(()=>{});
-            if(result.terminal.error)throw Error(result.terminal.error);
-            return result.terminal.result;
-          }
-          await new Promise(resolve=>setTimeout(resolve,350));
-        }
-      }finally{signal?.removeEventListener('abort',stop);}
+      return onEvent&&data.job?watch(data.job,signal,onEvent):data;
     }
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
     let partial='';
@@ -140,7 +160,11 @@ function conflictText(c){
 
 export function mountAssistant(ctx) {
   const {get,read,scene,studio,change,occupied,pause,previewProposal,collisions}=ctx;
-  const api=aiService(read),panel=assistantPanel(ctx,()=>running());
+  const storageKey='vidbricks.ai.viewer.'+scene.id;
+  const previousViewer=sessionStorage.getItem(storageKey);
+  const viewer=previousViewer||crypto.randomUUID();
+  sessionStorage.setItem(storageKey,viewer);
+  const api=aiService(read,viewer),panel=assistantPanel(ctx,()=>running());
   const pages=new Map(),sessions=new Map();
   let current,edition;
   const running=()=>current?.busy()||[...pages.values()].some(page=>page.busy());
@@ -171,7 +195,32 @@ export function mountAssistant(ctx) {
     initial=undefined;
     sessions.set(edition,current.store);
   };
-  if(initial)queueMicrotask(()=>get('assistant').click());
+  async function reconnect(){
+    if(previousViewer){
+      let pending;
+      for(let attempt=0;attempt<3;attempt++){
+        try{
+          const res=await fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({command:'pending',viewer,id:scene.id}),signal:AbortSignal.timeout(3000)});
+          if(res.status===410)break; // Earlier editor services have no discovery endpoint.
+          if(!res.ok)throw Error(await res.text());
+          pending=(await res.json()).pending;
+          if(!Array.isArray(pending))throw Error(ui('无法恢复任务','Cannot recover tasks'));
+          break;
+        }catch(err){
+          if(attempt>=2)throw err;
+          await new Promise(resolve=>setTimeout(resolve,350));
+        }
+      }
+      for(const ticket of pending??[]){
+        if(!panel.visible()){
+          initial=ticket.session;get('assistant').click();
+        }else switchChat(ticket.session);
+        if(current?.id()===ticket.session&&!current.busy())current.reconnect(ticket);
+      }
+    }
+    if(initial&&!panel.visible())get('assistant').click();
+  }
   function openChat(store){
     const tokens=store.tokens??=new Map();
 
@@ -400,6 +449,10 @@ export function mountAssistant(ctx) {
         }
         scopeFor(target,doc.values,params.scope,entry.frame);
       }
+      return execute(entry,params,base);
+    }
+    async function execute(entry,params,base,ticket){
+      const restore=params.action==='restore';
       const sentScope={baseScope:entry.scope};
       let completed=false;
       refs.hide();main.inert=true;
@@ -408,7 +461,7 @@ export function mountAssistant(ctx) {
       run.textContent='■';run.ariaLabel=run.title=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading draft and rendering…'));
       try{
         if(!restore){warn('');chat.begin(ui('正在读取草稿','Reading draft'),entry);}
-        let result=await api(params,controller.signal,restore?undefined:chat.report);
+        let result=await api(params,controller.signal,restore?undefined:chat.report,ticket);
         if(!restore)result=await chat.follow(result,params,controller.signal);
         if(result.updatedBrief)params.prompt=result.updatedBrief;
         controller.signal.throwIfAborted();
@@ -656,6 +709,15 @@ export function mountAssistant(ctx) {
     };
     setup();refresh();
     current={store,id:chat.session,dispose,
+      reconnect:safe(async ticket=>{
+        const generate=['plan','createShot'].includes(ticket.action);
+        mode.value=generate?'generate':ticket.action;
+        setup(false);
+        const entry={text:ticket.prompt||ui('继续生成','Continue video'),scope:ticket.scope,
+          started:ticket.started,files:[],preserve:true};
+        if(generate)return creation.reconnect(entry,ticket);
+        return execute(entry,{...ticket,conversation:[]},read(),ticket);
+      }),
       retain:()=>!!(creation.question.active()||store.queue?.length||prompt.value||store.attachment||steps.length||lastApply||controller||creation.busy()||chat.recorded()),
       hide(){creation.hideStage();chat.pause();store.touched=Date.now();compareBar.remove();previewProposal(null);},
       show(){attach();creation.showStage();get('studio').append(compareBar);chat.resume();refresh();if(latest())render();prompt.focus();},
@@ -682,5 +744,5 @@ export function mountAssistant(ctx) {
       if(panel.visible())refresh?.();
     }
   }
-  return Object.assign(()=>{if(panel.visible())current?.update();},{running});
+  return Object.assign(()=>{if(panel.visible())current?.update();},{running,reconnect});
 }

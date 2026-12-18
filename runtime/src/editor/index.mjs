@@ -425,15 +425,18 @@ window.addEventListener('keydown',e=>{
   }
 },true);
 
-function reload(sceneId=scene.id) {
-  if (occupied() || reloading) return;
+function saveTabState(sceneId) {
   const same=sceneId===scene.id;
   const context=layers.context();
   const state={scene:sceneId,choice:same?choice:undefined,frame:same?frame:0,zoom:get('zoom').value,selection:same?context.selection:[],
     manual:[master,...past,...future].map(doc=>ownership.get(doc)),
     solo:same?solo:[],revision,baseManifest:saved.manifest,master,past,future,dirty};
+  sessionStorage.setItem(resumeKey,JSON.stringify(state));
+}
+function reload(sceneId=scene.id) {
+  if (occupied() || reloading) return;
   try {
-    sessionStorage.setItem(resumeKey,JSON.stringify(state));
+    saveTabState(sceneId);
     reloading=true;location.reload();
   } catch (err) {error(err);}
 }
@@ -445,6 +448,13 @@ get('locale').onchange=e=>{
   if (!allowReload()) {e.target.value=document.documentElement.lang.startsWith('en')?'en':'zh';return;}
   sessionStorage.setItem(key,e.target.value);reload();
 };
+// Browser reloads bypass reload(). Keep the draft against which Pi started,
+// including the current composition, without saving anything to the project.
+window.addEventListener('pagehide',e=>{
+  if(!reloading&&!e.persisted&&!conflict&&refreshAssistant?.running()){
+    try{saveTabState(scene.id);}catch{/* The reconnect check rejects mismatched drafts. */}
+  }
+});
 window.addEventListener('beforeunload',e=>{
   if (!reloading && (exporting()||dirty||busy||refreshAssistant?.running())) {e.preventDefault();e.returnValue=true;}
 });
@@ -512,6 +522,7 @@ catch(err){setDocument(master,false,{});error(err);}
 fit();pause();status();layers.refresh(true);
 layers.restore(resume?.selection??[],resume?.solo??[]);
 await seek(resume?.frame??0);
+await refreshAssistant.reconnect().catch(error);
 window.vidbricks=studio;
 const token=new URLSearchParams(location.hash.slice(1)).get('vidbricks');
 if (token&&job.endpoint) connectEditor(async (route,data)=>{

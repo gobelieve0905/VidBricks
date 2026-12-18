@@ -269,15 +269,17 @@ export function groupLayers(scene,values,ids){
   for(const n of rows)edits[n.id]={parentId:id};
   return {values:editLayers(scene,values,edits),ids:[id]};
 }
-export function duplicateLayers(scene,values,ids,{full=false,detached=false,source=values}={}){
+export function duplicateLayers(scene,values,ids,{full=false,detached=false,source=values,subtree}={}){
   const graph=layerGraph(scene,source),root=graph.roots(ids);
   check(root.length&&root.every(n=>!n.removed&&!n.disabled),'请选择未锁定的图层');
   const selected=new Set(root.map(n=>n.id));
+  // A component owns its nested cues. A visual-only request can opt out,
+  // and only a full animation copy reaches outside for linked siblings.
+  const complete=full||(subtree??(detached||root.some(n=>n.group&&n.family.startsWith('vb-part-'))));
   const owners=new Set();
+  for(const n of graph.all)if(!n.removed&&(selected.has(n.id)||owners.has(n.parentId)))owners.add(n.id);
   if(full){
-    const originals=graph.all.filter(n=>selected.has(n.id)||graph.ancestors(n).some(p=>selected.has(p.id)));
-    const links=new Set(originals.filter(n=>n.link).map(n=>`${n.batch??''}/${n.link}`));
-    for(const n of originals)owners.add(n.id);
+    const links=new Set(graph.all.filter(n=>owners.has(n.id)&&n.link).map(n=>`${n.batch??''}/${n.link}`));
     for(const n of graph.all)if(!n.removed&&n.related&&links.has(`${n.batch??''}/${n.link}`)&&
       (!n.audio||!n.anchor||owners.has(n.anchorId)))selected.add(n.id);
   }
@@ -285,7 +287,8 @@ export function duplicateLayers(scene,values,ids,{full=false,detached=false,sour
   const next={...values,positions:{...values.positions},scales:{...values.scales},content:{...values.content}};
   const data=layerData(scene,source),components={...layerData(scene,values).components};
   for(const n of graph.all){
-    if(n.removed||(!selected.has(n.id)&&!mapping.has(n.parentId))||(!full&&n.related&&n.audio&&!selected.has(n.id)&&!root.some(p=>p.audio)))continue;
+    if(n.removed||(!selected.has(n.id)&&!mapping.has(n.parentId)))continue;
+    if(!complete&&n.related&&n.audio&&!selected.has(n.id))continue;
     const id=uid(),parent=mapping.get(n.parentId),e=data.edits[n.id]??{};
     mapping.set(n.id,id);
     // A selection can contain both the original and a prior full copy.
@@ -293,11 +296,12 @@ export function duplicateLayers(scene,values,ids,{full=false,detached=false,sour
     const batch=batches.get(n.batch);
     const family=detached?(families.get(n.family)??uid()):n.family;
     if(detached){families.set(n.family,family);components[family]={...data.components[n.family]}}
+    const linked=full||complete&&!!parent;
     changes[id]={...e,...(n.component==='Group'&&e.group&&!e.source?{group:true,pivot:n.pivot}:{source:n.source}),family,
       name:parent?n.name:`${n.name} 副本`,parentId:parent??n.parentId??null,order:n.order+(parent?0:0.001),batch,
-      visual:full?false:!!(n.visual||n.link),link:full?n.link??null:null,locked:false};
+      visual:linked?!!n.visual:!!(n.visual||n.link),link:linked?n.link??null:null,locked:parent?!!n.locked:false};
     // Copying a cue on its own keeps its current playhead without a missing owner.
-    if(n.audio&&n.anchorId&&!owners.has(n.anchorId)){
+    if(n.anchorId&&(!linked||!owners.has(n.anchorId))){
       changes[id].link=null;
       changes[id].shift=n.offset-(graph.nodes.get(n.parentId)?.offset??0);
     }

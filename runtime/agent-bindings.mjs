@@ -1,0 +1,228 @@
+import {parse} from '@babel/parser';
+import {layerFrame,layerGraph} from '../src/layers.mjs';
+
+const repair='。请把每个素材实例拆为独立的 kind:image 或 video 图层，用 path/paths 绑定原件，复合对象用 parts + repeat 分组。全部改用原生层时设 components:[]，单对象特效组件只用可编辑的 content.asset 和传入的 assetUrl。';
+
+// Look at literals, not comments or JSX text. This also catches helper modules
+// and branches that are not active on any of the sampled frames.
+function embeddedPath(value,paths){
+  let file=value.trim().replace(/^url\(\s*['"]?(.*?)['"]?\s*\)$/i,'$1');
+  if(paths.has(file))return file;
+  file=file.split(/[?#]/)[0];
+  try{file=decodeURIComponent(file)}catch{}
+  file=file.replace(/^\.?\//,'');
+  if(paths.has(file))return file;
+  file=file.replace(/^assets\//,'');
+  if(paths.has(file))return file;
+  if(file.includes('\0')&&/\.[a-z0-9]{2,5}$/i.test(file)){
+    const [prefix,...rest]=file.split('\0');
+    const suffix=rest.pop();
+    if(prefix||rest.length){
+      for(const path of paths){
+        if(!path.startsWith(prefix)||!path.endsWith(suffix))continue;
+        let at=prefix.length;
+        for(const part of rest){
+          const index=path.indexOf(part,at);
+          if(index<0){at=Infinity;break}
+          at=index+part.length;
+        }
+        if(at<=path.length-suffix.length)return path;
+      }
+    }
+  }
+}
+export function checkDrawingBindings(scene,components,files,inventory){
+  const custom=new Map(components.map(c=>[c.name,c]));
+  const layers=scene.objects.filter(n=>custom.has(n.component)&&!n.group&&!n.audio);
+  if(!layers.length)return [];
+  const paths=new Set(inventory.map(f=>f.path));
+  function check(value,where){
+    if(typeof value!=='string')return;
+    const path=embeddedPath(value,paths);
+    if(path)throw Error(where+' 内嵌了素材路径 '+path+repair);
+  }
+  for(const n of layers){
+    const c=custom.get(n.component);
+    if(n.content?.asset&&!c.content?.asset?.editable)
+      throw Error(n.id+' 的素材槽未开放替换'+repair);
+    for(const [k,v] of Object.entries(c.props??{}))check(n.props?.[k]??v.default,n.id+'.props.'+k);
+  }
+  if(!paths.size)return layers;
+  for(const [file,source] of Object.entries(files)){
+    const tree=parse(source,{sourceType:'module',plugins:file.endsWith('.ts')?['typescript']:['jsx','typescript']});
+    function visit(node){
+      if(!node?.type||node.type==='ImportDeclaration'||node.type==='TSLiteralType')return;
+      if(node.type==='StringLiteral'||node.type==='TemplateLiteral'){
+        check(node.type==='StringLiteral'?node.value:node.quasis.map(q=>q.value.cooked).join('\0'),file+':'+node.loc.start.line);
+      }
+      for(const key of Object.keys(node)){
+        const child=node[key];
+        if(Array.isArray(child))child.forEach(visit);
+        else if(child?.type)visit(child);
+      }
+    }
+    visit(tree.program);
+  }
+  return layers;
+}
+
+// Runs only in the disposable review page. Retain source URLs per canvas,
+// including offscreen buffers, without changing playback or exported pixels.
+export function traceDrawingMedia(){
+  const draws=new WeakMap(),labels=new WeakMap(),centers=new WeakMap();
+  const proto=CanvasRenderingContext2D.prototype;
+  const {reset,drawImage,fillText}=proto;
+  proto.reset=function(){
+    draws.delete(this.canvas);
+    labels.delete(this.canvas);
+    centers.delete(this.canvas);
+    return reset.call(this);
+  };
+  // Count distinct labelled shapes, not individual paths or glyphs. A
+  // particle field or a paragraph alone says nothing about editability.
+  const position=(ctx,x,y)=>{
+    const p=ctx.getTransform().transformPoint({x,y});
+    return Math.round(p.x)+','+Math.round(p.y);
+  };
+  for(const name of ['arc','ellipse','rect','roundRect','fillRect']){
+    const method=proto[name];
+    proto[name]=function(x,y,w,h,...args){
+      const result=method.call(this,x,y,w,h,...args);
+      const points=centers.get(this.canvas)??new Set();
+      const round=name==='arc'||name==='ellipse';
+      if(points.size<2048&&this.globalAlpha>0){
+        points.add(position(this,round?x:x+w/2,round?y:y+h/2));
+        centers.set(this.canvas,points);
+      }
+      return result;
+    };
+  }
+  proto.fillText=function(text,x,y,...rest){
+    const result=fillText.call(this,text,x,y,...rest);
+    if(this.globalAlpha>0&&String(text).trim()){
+      const positions=labels.get(this.canvas)??new Set();
+      if(positions.size<2048){
+        positions.add(position(this,x,y));
+        labels.set(this.canvas,positions);
+      }
+    }
+    return result;
+  };
+  proto.drawImage=function(source,...args){
+    const result=drawImage.call(this,source,...args);
+    const urls=draws.get(this.canvas)??[];
+    if(this.globalAlpha>0&&urls.length<2048){
+      const src=source.currentSrc||source.src;
+      if(src)urls.push(src);
+      else if(draws.has(source))urls.push(...draws.get(source).slice(0,2048-urls.length));
+      draws.set(this.canvas,urls);
+    }
+    return result;
+  };
+  window.vidbricksDrawingMedia=canvas=>{
+    const marks=labels.get(canvas)??new Set();
+    const items=[...marks].filter(p=>centers.get(canvas)?.has(p)).length;
+    return {urls:draws.get(canvas)??[],labels:marks.size,items};
+  };
+}
+
+export function renderedMedia(ids){
+  const active=new Set(ids),result=[];
+  for(const root of document.querySelectorAll('#stage > div > [data-layer]')){
+    const id=root.dataset.layer;
+    if(!active.has(id))continue;
+    const paths=[];
+    const styled=!!root.querySelector('style');
+    let labels=0,items=0;
+    function record(url){
+      if(!url||url.startsWith('#'))return;
+      const path=new URL(url,location.href).pathname;
+      if(path.startsWith('/assets/'))paths.push(decodeURIComponent(path.slice(8)));
+      else if(/^(data|blob):/.test(url))labels++;
+    }
+    function collect(node){
+      if(node instanceof HTMLCanvasElement){
+        const media=window.vidbricksDrawingMedia(node);
+        for(const url of media.urls)record(url);
+        labels+=media.labels;
+        items+=media.items;
+      }else if(node.matches('img,video'))record(node.currentSrc||node.src);
+      else if(node.matches('image,feImage'))record(node.href.baseVal);
+      else if(node.matches('use')){
+        const ref=document.getElementById(node.href.baseVal.slice(1));
+        if(ref?.matches('image'))record(ref.href.baseVal);
+        for(const image of ref?.querySelectorAll('image')??[])record(image.href.baseVal);
+      }
+      if(styled||node.hasAttribute('style')||node.hasAttribute('class')){
+        const css=getComputedStyle(node);
+        for(const field of [css.backgroundImage,css.maskImage])
+          for(const match of field.matchAll(/url\("([^"]+)"\)/g))record(match[1]);
+      }
+    }
+    if(root.matches('canvas'))collect(root);
+    for(const node of root.querySelectorAll(styled?'*':'img,video,image,feImage,use,canvas,[style],[class]')){
+      if(!node.closest('defs,symbol')&&node.checkVisibility({opacityProperty:true,visibilityProperty:true}))collect(node);
+    }
+    // Text inside repeated, separately positioned graphical containers is
+    // stronger evidence than the number of glyphs, lines or path primitives.
+    const siblings=new Map();
+    for(const node of root.querySelectorAll('g,div,li')){
+      if(!node.textContent.trim()||!node.checkVisibility({opacityProperty:true,visibilityProperty:true}))continue;
+      const svg=node.localName==='g';
+      if(svg&&!node.querySelector(':scope > text'))continue;
+      if(!svg&&node.children.length>1)continue;
+      if(!node.querySelector(':scope > :is(path,rect,circle,ellipse,polygon,svg,use)')&&
+        (svg||getComputedStyle(node).backgroundColor==='rgba(0, 0, 0, 0)'))continue;
+      const {x,y,width,height}=node.getBoundingClientRect();
+      if(width===0||height===0)continue;
+      const positions=siblings.get(node.parentNode)??new Set();
+      positions.add(Math.round(x)+','+Math.round(y));
+      siblings.set(node.parentNode,positions);
+    }
+    for(const positions of siblings.values())items=Math.max(items,positions.size);
+    result.push({id,paths,labels,items});
+  }
+  return result;
+}
+
+// A canvas plane may batch consecutive editable layers. Check its actual
+// bindings as a multiset, so sharing a renderer or a file remains legal.
+export function mediaAudit(scene,layers,components){
+  const custom=new Set(layers.map(n=>n.id));
+  const canvas=new Set(components.filter(c=>c.renderer==='canvas').map(c=>c.name));
+  const graph=layerGraph(scene,{});
+  const pending=new Set(),seen=new Set(),details=new Map();
+  return {
+    async inspect(page,frame){
+      const planes=new Map();
+      let last;
+      for(const row of layerFrame(graph,{},frame).rows){
+        if(!row.visible||row.audio||(row.group&&!row.size))continue;
+        if(!canvas.has(row.component)||row.component!==last?.component){
+          last={id:row.id,component:row.component,assets:[],count:0};
+          if(custom.has(row.id))planes.set(row.id,last);
+        }
+        last.count++;
+        if(row.content?.asset)last.assets.push(row);
+      }
+      if(!planes.size)return;
+      for(const {id,paths,items,labels} of await page.evaluate(renderedMedia,[...planes.keys()])){
+        const {component,assets,count}=planes.get(id);
+        if(items>=3&&items>count)throw Error('第 '+frame+' 帧，图层 '+id+'（'+component+'）包含 '+items+' 个分开定位的图文单元，只有 '+count+' 层，请用独立组和可编辑文字层重建'+repair);
+        if(labels>count&&labels>(details.get(id)?.marks??0))details.set(id,{id,frame,layers:count,marks:labels});
+        for(const n of assets)pending.add(n.id);
+        for(const path of paths){
+          const index=assets.findIndex(n=>n.content.asset.default===path);
+          if(index<0)throw Error('第 '+frame+' 帧，图层 '+id+'（'+component+'）绘制了 '+paths.length+' 处素材，'+path+' 没有对应的独立绑定'+repair);
+          const [n]=assets.splice(index,1);
+          seen.add(n.id);
+        }
+      }
+    },
+    finish(){
+      for(const id of pending)if(!seen.has(id))
+        throw Error('图层 '+id+' 声明了素材，但抽检未绘制对应原件'+repair);
+      return [...details.values()].slice(0,24);
+    }
+  };
+}

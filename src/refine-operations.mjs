@@ -74,7 +74,7 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
       if (object.removed||object.disabled&&!(op==='layer'&&value?.locked===false&&Object.keys(value).length===1))throw Error(`图层不可编辑 ${id}`);
       if (scene && op==='duplicate') {
         if(!['visual','full','detached'].includes(value))throw Error('无效的复制方式');
-        const result=duplicateLayers(scene,values,[id],{full:value==='full',detached:value==='detached'});
+        const result=duplicateLayers(scene,values,[id],{full:value==='full',detached:value==='detached',subtree:value!=='visual'});
         label=`${object.name} · 复制`;before=id;after=result.ids[0];values=result.values;
       } else if(scene&&op==='layer'){
         if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','props','typography','keys','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');

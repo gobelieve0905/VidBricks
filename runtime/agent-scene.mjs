@@ -47,6 +47,8 @@ function expand(row,scene,files,i){
   if(row.paths!==undefined&&(!Array.isArray(row.paths)||!row.paths.length||row.paths.some(p=>typeof p!=='string')))
     throw Error(id+' 的 paths 应为非空素材路径数组');
   if(row.paths&&row.path!=null)throw Error(id+' 请只使用 path 或 paths 中的一种');
+  if(component&&(row.path!=null||row.paths))
+    throw Error(id+' 的 path/paths 只适用于原生素材层，请改用 kind:image、video 或 audio，组件使用 content.asset');
   const source=row.paths?row.paths[i%row.paths.length]:row.path;
   const file=files.get(token(source));
   const layer=component?{id,name,component,pivot,from,to,...(component==='Group'?{group:true}:{}),
@@ -77,7 +79,8 @@ function expand(row,scene,files,i){
   }
   if(layer.content?.asset){
     const {options,kind,default:source}=layer.content.asset;
-    if(!files.has(source)||!options?.length||options.some(opt=>files.get(opt.path)?.kind!==kind))
+    if(!kind||files.get(source)?.kind!==kind||!Array.isArray(options)||!options.some(opt=>opt?.path===source)||
+      options.some(opt=>files.get(opt?.path)?.kind!==kind))
       throw Error(id+' 使用了未选中的素材 '+source);
   }
   if(keys)layer.keys=keys.map(key=>({...defaults,...key}));

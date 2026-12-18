@@ -168,7 +168,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
   // Keep inference independent of individual HTTP connections. A cursor makes
   // polling idempotent even if the response containing the result is lost.
   const jobs=new Map();
-  function launch(work){
+  function launch(body,work){
     const job=randomUUID(),controller=new AbortController(),events=[];
     let timer,cursor=0,terminal;
     const expire=()=>{
@@ -176,16 +176,26 @@ export async function startEditor({directory=root,port=0,executable,language,end
       timer=setTimeout(()=>{
         jobs.delete(job);
         if(!terminal)controller.abort(Error('编辑器连接已中断'));
-      },terminal?30000:180000);
+      },180000);
       timer.unref();
     };
     const release=()=>{clearTimeout(timer);jobs.delete(job);};
     jobs.set(job,({after=0,command})=>{
-      if(command==='stop'||command==='shutdown')controller.abort(Error('已请求停止'));
+      if(command==='stop'||command==='shutdown'){
+        delete jobs.get(job).ticket;
+        controller.abort(Error('已请求停止'));
+      }
       if(command==='shutdown'||command==='release'&&terminal)release();
       else expire();
       return {cursor,events:events.filter(item=>item.index>after),terminal};
     });
+    // Reattach only from the submitting tab. Keep metadata, never retain
+    // the full request (draft, image samples and attachments) for discovery.
+    const {viewer,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,version,revision,draftKey}=body;
+    if(typeof viewer==='string'&&typeof session==='string'){
+      jobs.get(job).ticket={viewer,job,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,
+        version,revision,draftKey,started:Date.now()};
+    }
     expire();
     operations++;
     void work(controller.signal,event=>{
@@ -250,6 +260,10 @@ export async function startEditor({directory=root,port=0,executable,language,end
       }
       const body=JSON.parse(Buffer.concat(chunks));
       if(req.url==='/ai-job'){
+        if(body.command==='pending'&&typeof body.viewer==='string'){
+          const pending=[...jobs.values()].map(p=>p.ticket).filter(t=>t&&t.viewer===body.viewer&&t.id===body.id);
+          return json({pending});
+        }
         const poll=jobs.get(body.job);
         if(!poll)return res.writeHead(410).end('任务已结束或连接过期，请查看会话记录');
         if(body.command&&!['stop','release'].includes(body.command))return res.writeHead(400).end();
@@ -293,10 +307,10 @@ export async function startEditor({directory=root,port=0,executable,language,end
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const {assistant}=(await business())['assistant.mjs']??await import('./assistant.mjs');
-        if(res.destroyed||controller.signal.aborted)return;
+        if((res.destroyed||controller.signal.aborted)&&!(body.live===true&&body.detached===true))return;
         if(state!==current)throw Error('工程已变化，请重新预览');
         if(body.live===true&&body.detached===true){
-          return json(launch(async(signal,report)=>{
+          return json(launch(body,async(signal,report)=>{
             const finish=chats.track(body);
             try{
               const result=await assistant({directory,executable,state,signal,report},body);

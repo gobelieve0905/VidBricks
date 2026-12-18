@@ -312,8 +312,8 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
     if(!entry.preserve)clearDraft();
     current.scrollIntoView({block:'nearest'});
     active=true;manage.disabled=true;level.inert=true;live.hidden=false;
-    menu('');task=null;queued=[];sent.textContent='';start=Date.now();actual=model.title;attempt='';
-    report({phase:text});timer=setInterval(tick,1000);
+    menu('');task=null;queued=[];sent.textContent='';start=entry.started??Date.now();actual=model.title;attempt='';
+    report({phase:entry.started?ui('正在恢复任务进度','Restoring task progress'):text});timer=setInterval(tick,1000);
   }
   function end(generated=false,completed=false){
     prompt.placeholder=placeholder;

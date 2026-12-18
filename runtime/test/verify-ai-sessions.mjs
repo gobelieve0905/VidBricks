@@ -27,6 +27,8 @@ for await(const line of createInterface({input:process.stdin})){
  if(type!=='prompt')continue;
  if(message.includes('"instruction":')){
    const input=JSON.parse(message.split('\\n').find(s=>s.startsWith('{"')&&s.includes('"instruction":')));
+   fs.appendFileSync('refine-count.txt','1');
+   await new Promise(resolve=>setTimeout(resolve,2500));
    const target=input.objects.find(o=>o.content?.text==='测试镜头1');
    const text=JSON.stringify({operations:[{op:'text',id:target.id,value:input.instruction}]});
    send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text}]}});
@@ -68,6 +70,16 @@ try{
     const send=async text=>{await fill('#aiPrompt',text);await page.click('#aiRequest');};
     const value=sel=>page.$eval(sel,n=>n.value);
     const wait=()=>page.waitForFunction(()=>!document.querySelector('#aiMode').disabled);
+    const reconnect=async()=>{
+      const id=await value('#aiSession');
+      const before=fs.readFileSync(path.join(directory,'queries.jsonl'),'utf8');
+      await page.reload();
+      await page.waitForFunction(()=>window.vidbricks&&document.querySelector('#aiMode')?.disabled);
+      assert.equal(await value('#aiSession'),id);
+      await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace[open]')?.innerText.includes('已重新连接原任务'));
+      assert.equal(fs.readFileSync(path.join(directory,'queries.jsonl'),'utf8'),before);
+      assert.equal(await page.$eval('#aiRequest',n=>n.textContent),'■');
+    };
     const shot=name=>page.screenshot({path:path.join(out,name+'.png')});
     try{
       await open();
@@ -89,6 +101,7 @@ try{
       assert.equal(await value('[data-field=askHeight]'),'1920');
       await fill('#aiPrompt','1080x1920，60秒');await page.focus('#aiPrompt');await page.keyboard.press('Enter');
       await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace').innerText.includes('正在接收方案'));
+      await reconnect();
       await page.click('#viewport',{offset:{x:5,y:5}});
       assert(await page.$eval('#aiMode',n=>n.disabled&&n.value==='generate'));
       await page.type('#aiPrompt','下一轮改配色');
@@ -156,8 +169,13 @@ try{
       assert(!requests.at(-1).conversation.some(r=>r.prompt==='另一个项目'));
       await page.click('#continueCreation');
       await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace').innerText.includes('正在渲染预览'));
+      await reconnect();
       await fill('#aiPrompt','夏日特惠');await page.click('#aiSendOptions');await page.click('#aiSend');
+      await page.waitForFunction(()=>document.querySelector('.aiSent')?.textContent.includes('正在调整预览'));
+      await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace')?.innerText.includes('模型已就绪'));
+      await reconnect();
       await page.waitForSelector('#aiAccept',{visible:true,timeout:40000});
+      assert.equal(fs.readFileSync(path.join(directory,'refine-count.txt'),'utf8'),'1');
       await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('夏日特惠'));
       assert.equal(await page.$eval('#aiSheet footer output',n=>n.textContent),'');
       const log=JSON.parse(fs.readFileSync(path.join(directory,'.vidbricks/conversation/history.json')));
@@ -189,6 +207,7 @@ try{
       assert.equal(await value('[data-field=askHeight]'),'1920');
       await page.click('.aiSettingsConflict .primary');
       await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace').innerText.includes('正在接收方案'));
+      await reconnect();
       await fill('#aiPrompt','改成浅蓝色');await page.click('#aiSendOptions');await page.click('#aiSend');
       await page.waitForFunction(()=>document.querySelector('.aiSent').textContent.includes('已发送'));
       await fill('#aiPrompt','保留标题');await shot('direct');
@@ -208,6 +227,7 @@ try{
       assert.equal(await value('[data-field=askHeight]'),'1920');
       await page.click('.aiSettingsConflict .primary');
       await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace').innerText.includes('正在接收方案'));
+      await reconnect();
       await page.waitForSelector('.chatRow .running');
       await fill('#aiPrompt','改成时长59s');await page.click('#aiSendOptions');await page.click('#aiSend');
       await page.waitForSelector('.aiSettingsConflict');

@@ -212,3 +212,35 @@ test('built-in cues require a matching visual anchor, time range and audio asset
   assert.throws(()=>layerGraph({...clickScene,objects},empty()),/音效 sound/);
  }
 });
+
+test('group copies retain nested cues, their own anchors, timing, locks and content overrides',()=>{
+ const inner=groupLayers(clickScene,empty(),['panel','sound']);
+ const outer=groupLayers(clickScene,inner.values,inner.ids);
+ const source=editLayers(clickScene,{...outer.values,content:{sound:{asset:'custom.wav'}}},
+   {panel:{shift:4},sound:{opacity:42,locked:true},[outer.ids[0]]:{shift:5,family:'vb-part-test'}});
+ for(const options of [{},{subtree:true},{full:true},{detached:true},{source}]){
+   const copy=duplicateLayers(clickScene,options.source?empty():source,outer.ids,options);
+   const graph=layerGraph(clickScene,copy.values);
+   const children=graph.all.filter(n=>graph.ancestors(n).some(p=>p.id===copy.ids[0]));
+   assert.equal(children.length,4);
+   const cue=children.find(n=>n.source==='sound'),visual=children.find(n=>n.source==='button');
+   assert.equal(cue.anchorId,visual.id);
+   assert.equal(cue.start,29);
+   assert.equal(cue.opacity,42);
+   assert(cue.locked&&!cue.removed);
+   assert.equal(copy.values.content[cue.id].asset,'custom.wav');
+   assert.equal(graph.all.filter(n=>n.source==='second-sound').length,1);
+ }
+});
+
+test('a grouped cue with an external owner keeps its audible position without copying the owner',()=>{
+ const grouped=groupLayers(clickScene,empty(),['sound','music']);
+ const source=editLayers(clickScene,grouped.values,{button:{shift:8}});
+ const copy=duplicateLayers(clickScene,source,grouped.ids,{subtree:true});
+ const graph=layerGraph(clickScene,copy.values);
+ const cue=graph.children.get(copy.ids[0]).find(n=>n.audio&&n.source==='sound');
+ assert.equal(cue.start,28);
+ assert.equal(cue.link,null);
+ assert(!cue.removed);
+ assert.equal(graph.all.filter(n=>n.source==='button').length,1);
+});

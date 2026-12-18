@@ -76,7 +76,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     apply(result.values,result.ids);
   }
   function paste(options={}){
-    revealCreated(duplicateLayers(scene,values,options.ids??ids,options));
+    revealCreated(duplicateLayers(scene,values,options.ids??ids,{...options,subtree:true}));
   }
   function copy(){
     if(!scene||!ids.length)return;

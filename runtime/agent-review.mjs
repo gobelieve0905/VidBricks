@@ -10,6 +10,7 @@ import {replaceScene} from './src/story.mjs';
 import {prepare} from './host.mjs';
 import {inCopy,readLocal} from './trial.mjs';
 import {compileScene} from './agent-scene.mjs';
+import {checkDrawingBindings,mediaAudit,traceDrawingMedia} from './agent-bindings.mjs';
 
 function samples(scene){
   const last=scene.timing.duration-1;
@@ -23,17 +24,26 @@ function samples(scene){
   }
   return [...frames].sort((a,b)=>a-b);
 }
-async function inspect(snapshot,scene,signal){
+async function inspect(snapshot,scene,signal,custom){
   const frames=samples(scene),{width,height}=scene;
+  const audit=custom.length?mediaAudit(scene,custom,snapshot.job.manifest.components):null;
+  // Also inspect short-lived objects between the normal contact sheet frames.
+  const extra=new Set();
+  for(const n of custom){
+    if(extra.size>=8)break;
+    if(!frames.some(f=>f>=n.from&&f<n.to))extra.add(Math.floor((n.from+n.to-1)/2));
+  }
   const scale=Math.min(1,280/Math.max(width,height));
   const w=Math.max(1,Math.floor(width*scale)),h=Math.max(1,Math.floor(height*scale));
   const columns=Math.min(frames.length,4);
   const sheet=new PNG({width:w*columns,height:h*Math.ceil(frames.length/columns)});
   let varied=false,changed=false;
   await withPage(snapshot,async({page})=>{
+    if(audit)await page.evaluate(traceDrawingMedia);
     for(const [i,f] of frames.entries()){
       signal?.throwIfAborted();
       await page.evaluate(seekAndCapture,{f,width,height});
+      await audit?.inspect(page,f);
       const png=PNG.sync.read(await page.screenshot({type:'png',optimizeForSpeed:true}));
       if(png.width!==width||png.height!==height)throw Error('实际渲染尺寸偏离目标规格');
       for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -47,17 +57,26 @@ async function inspect(snapshot,scene,signal){
         sheet.data[dest+3]=255;
       }
     }
+    for(const f of extra){
+      signal?.throwIfAborted();
+      await page.evaluate(seekAndCapture,{f,width,height});
+      await audit.inspect(page,f);
+    }
   });
+  const drawingDetails=audit?.finish();
   if(!varied)throw Error('抽检画面均为纯色，请检查主体的大小、时间和遮挡');
-  return {frames,changed,image:PNG.sync.write(sheet).toString('base64')};
+  return {frames,changed,drawingDetails,image:PNG.sync.write(sheet).toString('base64')};
 }
 
 // The Pi extension and the host run the same checks. Always verify the final bytes again.
 export async function review(folder,config,program,signal){
   const {scene,needsMotion,animated,assets}=compileScene(program,config);
   const doc={manifest:readLocal(path.join(folder,'vidbricks-project.json')),values:readLocal(path.join(folder,'vidbricks-refine.json'))};
-  const files=readDrawings(folder);
+  // The restricted agent can overwrite files, but cannot delete a previous
+  // attempt's drawing tree. An explicit empty declaration retires that tree.
+  const files=Array.isArray(program.components)&&!program.components.length?{}:readDrawings(folder);
   const {next,sources}=attachDrawings(folder,replaceScene(doc,config.id,scene),program,files,config.id);
+  const custom=checkDrawingBindings(scene,next.manifest.components??[],files,config.files);
   return inCopy(folder,next,async root=>{
     signal?.throwIfAborted();
     if(program.checks!=null){
@@ -68,9 +87,9 @@ export async function review(folder,config,program,signal){
     const {simulated,verified,warnings}=checkPositionProject(root,{requireLayers:true,edits:true});
     if(sources)await checkDrawings(root);
     const snapshot=await prepare({directory:root,id:config.id});
-    const {frames,changed,image}=await inspect(snapshot,scene,signal);
+    const {frames,changed,drawingDetails,image}=await inspect(snapshot,scene,signal,custom);
     if(needsMotion&&!changed)throw Error('抽检帧没有画面变化，请检查运动曲线与图层遮挡');
-    return {scene,image,files,report:{sources:Object.keys(files),layers:scene.objects.length,animated,assets,frames,changed,simulated,verified,warnings}};
+    return {scene,image,files,report:{sources:Object.keys(files),layers:scene.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
   },[],sources);
 }
 export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));
