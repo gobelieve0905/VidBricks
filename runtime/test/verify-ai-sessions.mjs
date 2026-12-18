@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {startEditor} from '../editor.mjs';
-import {hotfixStore} from '../hotfix.mjs';
-import {withPage} from '../../scripts/render/browser.mjs';
 
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-sessions-'));
 console.log(out);
+process.env.VIDBRICKS_HOME=out;
+const {withPage}=await import('../../scripts/render/browser.mjs');
+const {hotfixStore}=await import('../hotfix.mjs');
+const {startEditor}=await import('../editor.mjs');
 const directory=path.join(out,'fixture'),executable=path.join(out,'pi.mjs');
 fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
 fs.writeFileSync(executable,`
@@ -62,7 +63,6 @@ try{
       await page.waitForSelector('#aiModel option[value="local/fixture"]');
       await page.select('#aiMode','generate');
       assert.equal(await page.$eval('.aiAdvanced',n=>n.open),false);
-      assert.equal(await page.$eval('[data-field=flow]',n=>n.value),'direct');
 
     };
     const fill=(sel,v)=>page.$eval(sel,(el,v)=>{el.value=v;el.dispatchEvent(new Event('input'));},v);
@@ -72,6 +72,7 @@ try{
     const shot=name=>page.screenshot({path:path.join(out,name+'.png')});
     try{
       await open();
+      assert.equal(await value('[data-field=flow]'),'direct');
       await page.select('[data-field=flow]','review');
       await page.select('#aiModel','local/fixture');await page.select('#aiThinking','high');
       await fill('[data-field=width]',1080);await fill('[data-field=height]',1920);
@@ -80,6 +81,16 @@ try{
       await send('制作一条夏日主题竖屏广告');
       await page.waitForFunction(()=>document.querySelector('.aiActivity').innerText.includes('10 字符'));
       await shot('activity');
+      const liveID=await value('#aiSession');
+      await page.click('#aiNewChat');
+      await fill('#aiPrompt','仅保留在新会话');
+      const original='.chatRow[data-session="'+liveID+'"]';
+      await page.waitForSelector(original);await page.click(original);
+      assert.equal(await value('#aiSession'),liveID);
+      assert.notEqual(await value('#aiPrompt'),'仅保留在新会话');
+      assert(await page.$eval('.aiActivity',n=>!n.hidden));
+      await page.click('.aiActivity summary');
+      assert(await page.$eval('.aiActivity .aiTrace>div',n=>n.childElementCount>1));
       await fill('.aiActivity input','改成浅蓝色');
       await page.click('#aiSend');
       await page.waitForFunction(()=>document.querySelector('.aiSent').textContent.includes('已发送'));
@@ -94,18 +105,28 @@ try{
       await fill('#aiChatTitle','夏日主题广告');await shot('rename');await page.keyboard.press('Enter');
       await page.waitForFunction(()=>document.querySelector('#aiSession').title==='夏日主题广告');
       await send('失败');await wait();
-      await page.waitForFunction(()=>document.querySelector('.aiLog summary').textContent.includes('失败'));
+      await page.waitForFunction(()=>document.querySelector('.aiLog').textContent.includes('失败'));
       assert.equal(await page.$('#shotProgress'),null);
       assert.match(await page.$eval('#aiSheet footer output',n=>n.textContent),/不完整/);
       await shot('error');
       await page.click('#aiNewChat');
       const second=await value('#aiSession');assert.notEqual(first,second);
-      await send('另一个项目');await wait();
-      await page.waitForFunction(()=>document.querySelector('#aiSession option').textContent.includes('另一个'));
-      await open();
-      await page.waitForFunction(id=>[...document.querySelector('#aiSession').options].some(o=>o.value===id),{},first);
+      assert.equal(await value('[data-field=flow]'),'direct');
+      await page.select('#aiMode','generate');
       await page.select('[data-field=flow]','review');
-      await page.select('#aiSession',first);
+      await fill('#aiPrompt','另一个项目，尺寸1080x1920，时长59s');
+      await page.click('#aiRequest');
+      await page.waitForSelector('.aiSettingsConflict');
+      await page.click('.aiSettingsConflict button:nth-child(2)');
+      await page.waitForFunction(()=>document.querySelector('.aiLog').textContent.includes('另一个项目'));
+      await wait();
+      assert.equal(await value('[data-field=width]'),'640');
+      assert.equal(await value('.scopeControls [data-field=seconds]'),'3');
+      await page.waitForFunction(()=>document.querySelector('#aiSession').textContent.includes('另一个'));
+      await open();
+      await page.waitForFunction(id=>[...document.querySelectorAll('.chatRow')].some(o=>o.dataset.session===id),{},first);
+      await page.select('[data-field=flow]','review');
+      await page.click('.chatRow[data-session="'+first+'"]');
       await page.waitForSelector('#shotProgress');
       assert.equal(await page.$eval('#aiSession',n=>n.title),'夏日主题广告');
       await page.waitForFunction(()=>document.querySelector('.aiLog').textContent.includes('高'));
@@ -114,7 +135,7 @@ try{
       const requests=fs.readFileSync(path.join(directory,'queries.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
       assert.equal(requests[2].brief,'制作一条夏日主题竖屏广告\n改成浅蓝色\n保留标题');
       assert.equal(requests.filter(r=>r.brief==='失败').length,2);
-      assert.equal(requests.find(r=>r.brief==='另一个项目').previousShots,undefined);
+      assert.equal(requests.find(r=>r.brief.startsWith('另一个项目')).previousShots,undefined);
       assert.equal(requests.at(-1).previousShots.length,12);
       assert(requests.at(-1).conversation.some(r=>r.prompt.includes('浅蓝色')));
       assert(!requests.at(-1).conversation.some(r=>r.prompt==='另一个项目'));
@@ -140,7 +161,7 @@ try{
       await page.waitForFunction(id=>document.querySelector('#aiSession').value===id,{},second);
       assert.equal(checkpoints().length,1);assert.deepEqual(snapshots(),saved);
       await open();await page.waitForFunction(id=>document.querySelector('#aiSession').value===id,{},second);
-      assert.equal(await page.$$eval('#aiSession option',ns=>ns.length),1);
+      await page.waitForFunction(()=>document.querySelectorAll('.chatRow').length===1);
       await page.select('#aiMode','refine');
       const before=fs.readFileSync(path.join(directory,'queries.jsonl'),'utf8');
       await send('继续生成这个视频');
@@ -149,6 +170,7 @@ try{
       assert.equal(fs.readFileSync(path.join(directory,'queries.jsonl'),'utf8'),before);
       await shot('resume');
       await page.click('#aiNewChat');
+      await fill('[data-field=width]',1080);await fill('[data-field=height]',1920);
       await send('制作一条夏日主题竖屏广告');
       await page.waitForFunction(()=>document.querySelector('.aiActivity').innerText.includes('10 字符'));
       await fill('.aiActivity input','改成浅蓝色');await page.click('#aiSend');
@@ -164,10 +186,22 @@ try{
       await page.click('#aiBefore');
       assert.equal(await page.$eval('#surface',n=>n.style.width),'640px');
       await page.click('#aiAfter');
+      await page.click('#aiNewChat');
+      await fill('[data-field=width]',1080);await fill('[data-field=height]',1920);
+      await send('制作一条夏日主题竖屏广告');
+      await page.waitForFunction(()=>document.querySelector('.aiActivity').innerText.includes('10 字符'));
+      await page.waitForSelector('.chatRow .running');
+      await fill('.aiActivity input','改成时长59s');await page.click('#aiSend');
+      await page.waitForSelector('.aiSettingsConflict');
+      await page.click('.aiSettingsConflict button:first-child');
+      await page.waitForSelector('.aiSettingsConflict',{hidden:true});
+      assert.equal(await value('.aiActivity input'),'改成时长59s');
+      await page.click('#aiRequest');
+      await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('已停止')&&!document.querySelector('.chatRow .running'));
       assert.deepEqual(errors,[]);
       console.log('PASS local RPC, streamed progress, effort, immediate updates, rename, delete, 12 shots, failure, isolated sessions and reopen');
     }catch(error){
       await shot('failure');console.log(errors,await page.$eval('#aiSheet',n=>n.innerText.slice(-300)));throw error;
     }
   });
-}finally{await editor.close();}
+}finally{await editor.close();fs.rmSync(out,{recursive:true,force:true});}

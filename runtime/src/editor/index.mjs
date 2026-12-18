@@ -333,7 +333,8 @@ layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
   fields:(...args)=>editFields({registry,job:{...job,manifest},scene,read,bound,section},...args)
 }});
 const context={upload,get,read,scene,studio,commit,change,choose,occupied,pause,updateLibrary,registry,select};
-refreshAssistant=mountAssistant({...context,reserveAssistant,collisions,previewProposal,undo,canUndo:()=>past.length>0});
+refreshAssistant=mountAssistant({...context,reserveAssistant,collisions,previewProposal,undo,canUndo:()=>past.length>0,
+  captureFrame:()=>proposalView?{at:proposalView.frame,doc:{manifest:proposalView.manifest,values:proposalView.values}}:{at:frame,doc:current}});
 mountProduction(context);
 mountCommands(get,()=>[
   ...document.querySelectorAll('#tools [data-command],#help,#transport [data-command],.controls button,#viewOptions'),
@@ -430,7 +431,7 @@ function reload(sceneId=scene.id) {
 get('scenes').onchange=e=>reload(e.target.value);
 get('locale').onchange=e=>{sessionStorage.setItem(key,e.target.value);reload();};
 window.addEventListener('beforeunload',e=>{
-  if (!reloading && (dirty||busy)) {e.preventDefault();e.returnValue=true;}
+  if (!reloading && (dirty||busy||refreshAssistant?.running())) {e.preventDefault();e.returnValue=true;}
 });
 const hotfix=Number(document.documentElement.dataset.hotfix);
 const pointers=new Set();
@@ -444,7 +445,7 @@ function patchBusy(){
     document.querySelector(':popover-open');
 }
 async function watch() {
-  const editing=()=>shadow.activeElement?.matches('input,textarea') || controls.frame.matches(':focus') || document.querySelector('dialog[open]') || document.activeElement===get('find') || get('aiSheet')?.contains(document.activeElement);
+  const editing=()=>refreshAssistant?.running() || proposalView || shadow.activeElement?.matches('input,textarea') || controls.frame.matches(':focus') || document.querySelector('dialog[open]') || document.activeElement===get('find') || get('aiSheet')?.contains(document.activeElement);
   if (occupied() || reloading || editing()) return;
   const before=version;
   try {

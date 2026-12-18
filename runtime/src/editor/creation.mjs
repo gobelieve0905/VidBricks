@@ -4,7 +4,7 @@ import {assetUrl} from '../scene.mjs';
 import {sample} from './asset-analysis.mjs';
 import {briefSettings} from '../brief.mjs';
 
-export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear}) {
+export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,sourceRun,refreshPreview}) {
   const {scene,read,upload,updateLibrary}=ctx;
   const setup=el('div','scopeControls');
   const grid=el('div','twoFields');
@@ -31,11 +31,36 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
   previewLabel.append(previews,ui('附带图片缩略图和视频抽帧（最多 12 项）','Include thumbnails and video frames (up to 12)'));
   const note=el('small');
   const spec=el('small','aiOutputSpec');
-  const settingsFor=()=>briefSettings(prompt.value,{...Object.fromEntries(Object.entries(options).map(([k,v])=>[k,v.valueAsNumber])),fps:Number(fps.value)},customCount);
+  const configured=()=>({...Object.fromEntries(Object.entries(options).map(([k,v])=>[k,v.valueAsNumber])),fps:Number(fps.value)});
+  const settingsFor=()=>briefSettings(prompt.value,configured(),customCount);
+  const describe=s=>s.width+' × '+s.height+' · '+s.seconds+' s · '+s.fps+' fps · '+s.count+ui(' 个镜头',' shots');
+  function resolveSettings(settings){
+    const current=configured();
+    if(describe(current)===describe(settings))return Promise.resolve(settings);
+    const dialog=el('dialog','aiSettingsConflict');
+    const actions=el('div','buttonRow');
+    dialog.append(el('strong','',ui('创作要求与视频设置不一致','Video settings differ from your request')),
+      el('p','',ui('会话要求　','Request  ')+describe(settings)),
+      el('p','',ui('当前设置　','Settings  ')+describe(current)),actions);
+    document.body.append(dialog);
+    return new Promise(resolve=>{
+      actions.append(button(ui('取消','Cancel'),()=>dialog.close()),
+        button(ui('使用当前设置','Use settings'),()=>dialog.close('current')),
+        button(ui('使用会话要求','Use request'),()=>dialog.close('brief'),'primary'));
+      const cancel=()=>dialog.close();
+      lifetime.addEventListener('abort',cancel,{once:true});
+      dialog.onclose=()=>{
+        lifetime.removeEventListener('abort',cancel);dialog.remove();
+        resolve(dialog.returnValue==='brief'?settings:dialog.returnValue==='current'?current:null);
+      };
+      dialog.showModal();
+    });
+  }
   function showSettings(){
     try{
-      const s=settingsFor();
+      const s=configured();
       spec.textContent=s.width+' × '+s.height+' · '+s.seconds+' s · '+s.fps+' fps';
+      if(describe(s)!==describe(settingsFor()))spec.textContent+=ui(' · 发送前确认差异',' · Confirm before sending');
       const refs=/@【(?:素材|Media) · /.test(prompt.value);
       if(flow.value==='direct')spec.textContent+=refs?ui(' · 发送引用和验收画面',' · Shares reference and review frames'):ui(' · 可发送验收画面',' · May share review frames');
       else if(refs)spec.textContent+=ui(' · 将发送引用画面',' · Includes referenced frames');
@@ -55,16 +80,6 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     note.textContent=auto()?ui('自动选材。@ 引用会发送缩略图或视频抽帧给所选模型。','Auto-select media. @ references send thumbnails or sampled frames.'):ui('只使用勾选和 @ 引用的素材。引用会发送画面给模型。','Use selected media and @ references. References send sampled frames.');
     files.hidden=auto();
     previewLabel.hidden=!auto();
-    const list=right.querySelector('.briefStrip');
-    if(!list)return;
-    list.replaceChildren();
-    for(const key of auto()?pool.slice(0,8).map(f=>f.path):chosen) {
-      const file=updateLibrary.file(key);
-      if(!file)continue;
-      const fig=el('figure'),thumb=file.kind==='image'?el('img'):el('span','',file.kind==='audio'?'♫':'▶');
-      if(file.kind==='image'){thumb.src=assetUrl(key);thumb.alt=file.name;}
-      fig.append(thumb,el('figcaption','',file.name));list.append(fig);
-    }
   };
   function showFiles() {
     files.replaceChildren();
@@ -87,6 +102,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     try {
       const {imported,failed}=await upload(list);
       if(!auto())for(const file of imported)chosen.add(file.path);
+      prompt.dispatchEvent(new CustomEvent('resources',{detail:imported.map(file=>({type:'asset',key:file.path}))}));
       showFiles();warn(failed.join(' · '));
     } finally {add.disabled=run.disabled=false;}
   });
@@ -143,7 +159,8 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
   let progress,controller,revision=0;
   const enabled=()=>mode.value==='generate';
   function label() {
-    run.textContent=controller?ui('暂停生成','Pause'):flow.value==='review'?ui('生成分镜','Plan shots'):ui('生成整片','Generate full video');
+    run.textContent=controller?'■':'↑';
+    run.ariaLabel=run.title=controller?ui('停止','Stop'):ui('发送','Send');
   }
   flow.onchange=()=>{showSettings();label();if(progress)display();};
   const params=()=>({id:scene.id,doc:read().current,session:chat.session()});
@@ -151,9 +168,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     right.replaceChildren();
     proceed.hidden=!progress||progress.stale||!!controller;
     if(!progress||progress.stale) {
-      right.append(el('h3','',ui('Agent 创作','Agent creation')),
-        el('p','',ui('Agent 可读取工程和素材信息，编写 TSX 组件并渲染验收。应用时替换当前合成并保留快照。','The agent can read project sources and media metadata, write TSX and review rendered frames. Applying replaces this composition and keeps a snapshot.')));
-      right.append(el('div','briefStrip'));count();
+      count();
       if(progress?.stale)right.append(el('small','',ui('上次任务的草稿已变动，请重新规划。','The source has changed. Generate a new plan.')));
       return;
     }
@@ -200,7 +215,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
   }
   async function open() {
     const seq=++revision;
-    showSettings();setup.hidden=!enabled();proceed.hidden=true;
+    showSettings();proceed.hidden=true;
     if(!enabled())return;
     progress=null;label();showFiles();display();
     await chat.loaded;
@@ -209,6 +224,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     if(seq!==revision||!enabled()||controller||lifetime.aborted)return;
     progress=res.progress;
     if(progress&&!progress.stale) {
+      if(!progress.agent)flow.value='review';
       customCount=progress.settings.count!==shotsFor(progress.settings.seconds);
       applySettings(progress.settings);
       if(progress.done<progress.shots.length){
@@ -231,21 +247,25 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     if(!resume&&!prompt.value.trim())throw Error(ui('请填写创作要求','Enter a brief first'));
     if(!resume&&progress&&!progress.stale&&progress.done<progress.shots.length&&
       !confirm(ui('重新规划会替换未完成的生成记录，继续吗？','Replace the unfinished plan?')))return;
-    revision++;clear();display();controller=new AbortController();
+    const requested=resume?null:settingsFor();
+    const settings=resume?null:await resolveSettings(requested);
+    if(lifetime.aborted||controller||(!resume&&!settings))return;
+    const keepSettings=!resume&&requested!==settings;
+    if(!resume)applySettings(briefSettings('',settings));
+    revision++;display();controller=new AbortController();
     const {signal}=controller;
     lock(true);proceed.hidden=true;warn('');
     chat.begin(ui('正在读取项目素材','Reading project media'));
     let planned=resume;
     try {
       if(!resume) {
-        const settings=settingsFor();
         const library=await libraryInfo(signal);
-        const selection={engine:flow.value==='direct'?'agent':'storyboard',autoMedia:auto(),library,manualCount:customCount,
+        const selection={engine:flow.value==='direct'?'agent':'storyboard',autoMedia:auto(),library,keepSettings,manualCount:customCount,
           files:auto()?undefined:flow.value==='direct'?[...chosen]:library.map(f=>f.path)};
         signal.throwIfAborted();
         chat.report({phase:ui('正在设计画面与节奏','Planning the video')});
-        const response=await api({action:'plan',...body,...chat.params(),model:model.value,prompt:prompt.value,settings,
-          conversation:chat.context(),...selection},signal,chat.report);
+        const response=await api({action:'plan',...body,...chat.params(),sourceRun:sourceRun(),frame:base.frame,model:model.value,prompt:prompt.value,settings,
+          conversation:chat.fromVersion(sourceRun()),...selection},signal,chat.report);
         if(response.updatedBrief){prompt.value=response.updatedBrief;prompt.dispatchEvent(new Event('input'));}
         planned=true;
         progress=response.progress;
@@ -289,7 +309,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
       }
     } finally {
       controller=undefined;lock(false);chat.end(planned);
-      if(progress)display();
+      if(progress)display();else if(sourceRun())refreshPreview();
     }
   }
   lifetime.addEventListener('abort',()=>controller?.abort());
@@ -299,5 +319,14 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     if(!progress||progress.stale)throw Error(ui('没有匹配当前草稿的生成进度，请描述要生成的内容。','No matching progress. Describe the video to generate.'));
     return start(true);
   }
-  return {start,open,resume,enabled,setup,proceed,label,spec};
+  async function confirmUpdate(text){
+    if(!enabled())return text;
+    const current=configured(),next=briefSettings(text,current,customCount);
+    if(describe(next)===describe(current))return text;
+    const choice=await resolveSettings(next);
+    if(!choice)return;
+    if(choice===next){applySettings(next);return text;}
+    return text+'\n'+ui('最终规格 ','Final settings ')+current.width+'x'+current.height+', duration '+current.seconds+'s, '+current.fps+' fps, '+current.count+' shots';
+  }
+  return {confirmUpdate,start,open,resume,enabled,setup,proceed,label,spec,applySettings,busy:()=>!!controller,upload:()=>picker.click()};
 }

@@ -13,6 +13,12 @@ function manageSession(directory,body,file){
   if(activeChats.has(file)||creationLocks.has(file))throw Error('请在当前任务结束后管理会话');
   const turns=history(directory),matches=t=>belongs(t,id,session);
   if(!turns.some(matches))throw Error('会话不存在或已删除');
+  if(action==='pinSession'||action==='archiveSession'){
+    const prop=action==='pinSession'?'pinned':'archived';
+    for(const turn of turns)if(matches(turn))turn[prop]=body.enabled===true;
+    saveJson(logFile(directory),turns);
+    return {ok:true};
+  }
   if(action==='renameSession'){
     const title=typeof body.title==='string'?body.title.trim():'';
     if(!title||title.length>80||/[\x00-\x1F]/.test(title))throw Error('会话标题应为 1 到 80 个字符');
@@ -29,8 +35,8 @@ function manageSession(directory,body,file){
 export function remember(directory,turn) {
   const turns=history(directory);
   const record={...turn,at:Date.now()};
-  const previous=turns.find(t=>t.sessionTitle&&belongs(t,turn.composition,turn.session??'legacy'));
-  if(previous)record.sessionTitle=previous.sessionTitle;
+  const previous=turns.find(t=>belongs(t,turn.composition,turn.session??'legacy'));
+  if(previous)for(const field of ['sessionTitle','pinned','archived'])if(previous[field]!=null)record[field]=previous[field];
   const index=turn.run?turns.findIndex(t=>t.run===turn.run):-1;
   if(index>=0)turns.push({...turns.splice(index,1)[0],...record});
   else turns.push(record);
@@ -99,8 +105,8 @@ export async function assistant(ctx,body) {
   const {session,thinking,action,id,prompt,model}=body;
   if(session!==undefined && (typeof session!=='string'||!/^(legacy|[a-f0-9-]{36})$/.test(session)))throw Error('会话标识无效');
   if(thinking && !['off','minimal','low','medium','high','xhigh','max'].includes(thinking))throw Error('推理强度无效');
-  const tracked=['plan','refine','rebuild'].includes(action)&&typeof prompt==='string'&&prompt.trim()&&prompt.length<=8000;
-  const command=['steer','renameSession','deleteSession'].includes(action);
+  const tracked=['plan','refine','rebuild','consult'].includes(action)&&typeof prompt==='string'&&prompt.trim()&&prompt.length<=8000;
+  const command=['steer','renameSession','deleteSession','pinSession','archiveSession'].includes(action);
   if(command&&(!session||typeof id!=='string'||!id||id.length>180))throw Error('请选择会话');
   const file=command||tracked?creationFile(ctx.directory,id,session):null;
   if(action==='steer'){
@@ -124,6 +130,7 @@ export async function assistant(ctx,body) {
     if(event.model){meta.model=event.model;meta.thinking=event.thinking;}
     if(event.phase==='retry')meta.retried=true;
     if(event.characters)meta.characters=event.characters;
+    if(event.reasoning)meta.reasoning=event.reasoning;
     ctx.report?.(event);
   };
   const onSteer=tracked?send=>{
@@ -143,14 +150,14 @@ export async function assistant(ctx,body) {
     const result=await execute({...ctx,thinking,report,record,onSteer,updates,brief},body);
     if(action==='plan'){
       const {run,settings,shots}=result.progress;
-      record(ctx.directory,{action,prompt,composition:id,run,settings,result:shots.map(s=>s.name)});
+      record(ctx.directory,{action,prompt,composition:id,run,settings,sourceRun:body.sourceRun,result:shots.map(s=>s.name)});
     }
     return updates.length?{...result,updatedBrief:brief()}:result;
   } catch(error) {
     if(tracked && typeof id==='string' && id.length<=180){
       const stopped=ctx.signal.aborted;
       record(ctx.directory,{action,composition:id,prompt,status:stopped?'paused':'failed',
-        result:stopped?'':String(error.message).replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,500)});
+        result:stopped?(ctx.signal.reason?.message==='编辑器连接已中断'?'编辑器连接已中断':''):String(error.message).replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,500)});
     }
     throw error;
   } finally {
@@ -167,6 +174,13 @@ async function execute(ctx,body) {
   const scene=checkDocument(directory,ctx.state,doc,id);
   const state={...ctx.state,registry:approvedRegistry(directory,ctx.state,doc.manifest)};
   ctx={...ctx,state};
+  if(body.attachment&&['plan','refine','consult','rebuild'].includes(action)){
+    const {at,doc:source}=body.attachment;
+    const target=checkDocument(directory,state,source,id);
+    if(!Number.isSafeInteger(at)||at<0||at>=(target.duration??target.timing.duration))throw Error('预览帧越界');
+    const {src}=await sampleDocument(directory,source,id,at,signal);
+    ctx.images=[{type:'image',mimeType:'image/png',data:src.split(',')[1]}];
+  }
   if(action==='translate') {
     const {translate}=await import('./translation.mjs');
     return translate({...ctx,model,ask},body);
@@ -212,8 +226,16 @@ async function execute(ctx,body) {
   const at=Math.max(scope.from,Math.min(scope.to-1,frame));
   const objects=describeScope(scene,doc.values,scope,at);
   const {conversation,references,withMedia}=assistantContext(directory,body,scene,scope,objects);
-  const payload={instruction:prompt,conversation,references,frame:at,composition:id,scope,
+  const payload={instruction:prompt,conversation,references,attachedFrame:body.attachment?.at,frame:at,composition:id,scope,
     width:scene.width,height:scene.height,fps:scene.fps,objects};
+  if(action==='consult'){
+    const answer=await ask(context,'只回答用户问题，根据工程数据给出具体建议。请勿生成修改操作。返回 {"answer":"回答"}。',payload,value=>{
+      if(typeof value?.answer!=='string'||!value.answer.trim())throw Error('缺少回答');
+      return value.answer.slice(0,8000);
+    });
+    remember(directory,{action,composition:id,prompt,result:answer});
+    return {answer};
+  }
   if(action==='variants') {
     const {variants}=await import('./variants.mjs');
     return variants({...context,ask,remember},body,payload,operations);

@@ -51,9 +51,10 @@ export async function studioAgent(ctx,body,media,prior,previous){
   const {directory,signal,report,executable,thinking,onSteer,invoke=requestPiText}=ctx;
   const {id,doc,model}=body;
   const {files,images}=inputs(body,media);
+  if(ctx.images?.length)prior.currentFrame={frame:body.attachment?.at,image:images.push(...ctx.images)};
   const visualRefs=files.filter(f=>f.reference&&f.image);
   const config=(brief=ctx.brief?.()??body.prompt)=>{
-    return {brief,id,settings:briefSettings(brief,body.settings,body.manualCount),files};
+    return {brief,id,settings:briefSettings(body.keepSettings?brief.slice(body.prompt.length):brief,body.settings,body.manualCount),files};
   };
   report?.({phase:'preparing'});
   return inCopy(directory,doc,async folder=>{

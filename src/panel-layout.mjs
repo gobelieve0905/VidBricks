@@ -58,11 +58,15 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle, w
   function render(next = preferences) {
     const outer = insets();
     bounds = panelBounds(next, innerWidth - outer.left - outer.right, innerHeight - topInset);
+    if(host.dataset.expanded==='true'){
+      const width=Math.min(innerWidth,Math.max(550,Math.round(innerWidth*.56)));
+      bounds={mode:innerWidth>=1080?'right':'float',width,height:innerHeight-topInset,x:innerWidth-width,y:0,maxWidth:width,dockable:false};
+    }
     const {mode, width, height, x, y, dockable} = bounds;
     const docked = !shell.hidden && mode !== 'float';
     host.dataset.mode = mode;
     if (toggle) toggle.hidden = !shell.hidden;
-    divider.hidden = !docked;
+    divider.hidden = !docked||host.dataset.expanded==='true';
     left.disabled = right.disabled = !dockable;
     picker.value = mode;
     picker.title = dockable ? ui('面板位置', 'Panel position') : ui('窗口较窄，暂时使用浮窗。加宽窗口后可停靠。', 'Window too narrow to dock. Widen it to restore docking.');
@@ -111,7 +115,7 @@ export function setupPanelLayout({host, shell, head, headings, picker, toggle, w
   for (const handle of [head, divider]) {
     const resize = handle === divider;
     handle.onpointerdown = event => {
-      if (drag || event.button !== 0 || !event.isPrimary || event.target.closest('button,select')) return;
+      if (host.dataset.expanded==='true'||drag || event.button !== 0 || !event.isPrimary || event.target.closest('button,select')) return;
       handle.setPointerCapture(event.pointerId);
       drag = {handle, id: event.pointerId, base: bounds, x: event.clientX, y: event.clientY};
     };

@@ -95,8 +95,13 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     if (!['off','minimal','low','medium','high','xhigh','max'].includes(thinking)) throw Error('推理强度无效');
     args.push('--thinking',thinking);
   }
-  let complete,reply,characters=0,lastUpdate=0,finished=false,wrote=false;
+  let complete,reply,reasoning=0,characters=0,lastUpdate=0,finished=false,wrote=false;
   const pi = connectPi(executable, cwd, args, undefined, event => {
+    if(report&&event.type==='message_update'&&event.assistantMessageEvent?.type==='thinking_delta'){
+      const first=reasoning===0;
+      reasoning+=event.assistantMessageEvent.delta?.length||0;
+      if(first||Date.now()-lastUpdate>=400){report({phase:'reasoning',reasoning});lastUpdate=Date.now();}
+    }
     if (report && event.type==='message_update' && event.assistantMessageEvent?.type==='text_delta') {
       characters+=event.assistantMessageEvent.delta?.length||0;
       if(Date.now()-lastUpdate>=400){report({phase:'receiving',characters});lastUpdate=Date.now();}

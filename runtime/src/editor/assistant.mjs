@@ -1,3 +1,4 @@
+import {intent,shotScope,chatTitle} from './intent.mjs';
 import {aiConversation} from './ai-conversation.mjs';
 import {referencePicker,referenceScope} from './assistant-references.mjs';
 import {assistantPanel} from './assistant-panel.mjs';
@@ -13,9 +14,46 @@ export function aiService(read) {
   return async (payload,signal,onEvent)=>{
     const {version,revision}=read();
     const res=await fetch('/ai',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...payload,version,revision,live:!!onEvent}),signal});
+      body:JSON.stringify({...payload,version,revision,live:!!onEvent,detached:!!onEvent}),signal});
     if(!res.ok)throw Error(await res.text());
-    if(!res.headers.get('content-type')?.includes('application/x-ndjson'))return res.json();
+    if(!res.headers.get('content-type')?.includes('application/x-ndjson')){
+      const data=await res.json();
+      if(!onEvent||!data.job)return data;
+      let after=0,disconnectedAt;
+      const poll=command=>fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({job:data.job,after,command}),signal:AbortSignal.timeout(10000)});
+      const stop=()=>{void poll('stop').catch(()=>{});};
+      signal?.addEventListener('abort',stop,{once:true});
+      try{
+        if(signal?.aborted)stop();
+        for(;;){
+          signal?.throwIfAborted();
+          let result;
+          try{
+            const response=await poll();
+            if(response.status===410)throw new RangeError(await response.text());
+            if(!response.ok)throw Error(await response.text());
+            result=await response.json();
+            disconnectedAt=undefined;
+          }catch(error){
+            disconnectedAt??=Date.now();
+            if(error instanceof RangeError||Date.now()-disconnectedAt>180000)throw error;
+            onEvent({phase:'reconnecting'});
+            await new Promise(resolve=>setTimeout(resolve,1000));
+            continue;
+          }
+          signal?.throwIfAborted();
+          for(const item of result.events)onEvent(item.event);
+          after=result.cursor;
+          if(result.terminal){
+            void poll('release').catch(()=>{});
+            if(result.terminal.error)throw Error(result.terminal.error);
+            return result.terminal.result;
+          }
+          await new Promise(resolve=>setTimeout(resolve,350));
+        }
+      }finally{signal?.removeEventListener('abort',stop);}
+    }
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
     let partial='';
     for(;;){
@@ -34,7 +72,7 @@ export function aiService(read) {
 
 const modelKey='vidbricks.ai.model';
 export const chosenModel=()=>sessionStorage.getItem(modelKey)??'';
-export function modelPicker(api,warn) {
+export function modelPicker(api,warn,compact=false) {
   const select=dropdown([['',ui('Pi 默认模型','Default Pi model')]]);
   select.id=document.getElementById('aiModel')?'editionModel':'aiModel';
   const previous=chosenModel();
@@ -43,7 +81,11 @@ export function modelPicker(api,warn) {
   void api({action:'models'}).then(({selected,models,thinking})=>{
     const initial=select.value;
     select.replaceChildren(new Option(ui('默认','Default')+(selected?' · '+selected.id:''),''));
-    for (const model of models)select.add(new Option(formatModel(model),model.provider+'/'+model.id));
+    for (const model of models){
+      const unique=compact&&!models.some(m=>m!==model&&m.id===model.id);
+      const option=new Option(unique?model.id:formatModel(model),model.provider+'/'+model.id);
+      option.title=formatModel(model);select.add(option);
+    }
     if(initial&&[...select.options].some(o=>o.value===initial))select.value=initial;
     select.models={models,selected,thinking};
     select.dispatchEvent(new Event('modelsready'));
@@ -99,35 +141,64 @@ function conflictText(c){
 
 export function mountAssistant(ctx) {
   const {get,read,scene,studio,commit,change,occupied,pause,previewProposal,collisions}=ctx;
-  const api=aiService(read),panel=assistantPanel(ctx),tokens=new Map();
-  const compareBar=el('div','aiCompare');
-  compareBar.hidden=true;get('studio').append(compareBar);
-  const sessions=new Map();
-  let steps=[],accepted=[],promptText='',refresh,edition,lastApply;
-  // Associate accepted turns with the same immutable documents as Undo/Redo.
-  // Manual edits inherit context, but never become the target of Undo AI.
-  let log=new WeakMap(),lastDoc=read().master;
-  function rememberTurns(){
-    lastDoc=read().master;
-    log.set(lastDoc,{accepted,lastApply});
-  }
-  function clear(){
-    steps=[];compareBar.hidden=true;previewProposal(null);
+  const api=aiService(read),panel=assistantPanel(ctx,()=>running());
+  const pages=new Map(),sessions=new Map();
+  let current,edition;
+  const running=()=>current?.busy()||[...pages.values()].some(page=>page.busy());
+  const jump=new URL(location.href).searchParams.get('chat');
+  let initial=/^(legacy|[a-f0-9-]{36})$/.test(jump)?jump:undefined;
+  function switchChat(key){
+    if(!key||key===current?.id())return;
+    const prior=current;
+    if(prior){
+      prior.hide();
+      if(prior.id()&&!prior.store.deleted&&prior.retain())pages.set(prior.id(),prior);
+      else prior.dispose();
+    }
+    const existing=pages.get(key);
+    pages.delete(key);
+    if(existing){
+      current=existing;
+      existing.show();
+    }else openChat({id:key,thinking:prior?.store.thinking,collapsed:prior?.store.collapsed});
+    sessions.set(edition,current.store);
   }
   get('assistant').onclick=()=>{
     if(occupied())return;
     if(panel.visible()){panel.close();return;}
-    pause();
-    const {main,footer,warn,safe,lifetime,close}=panel.open();
-    const activeEdition=JSON.stringify(read().choice);
-    if(edition!==activeEdition){
-      clear();tokens.clear();accepted=[];lastApply=null;promptText='';edition=activeEdition;log=new WeakMap();rememberTurns();
+    edition=JSON.stringify(read().choice);
+    pages.clear();
+    openChat(sessions.get(edition)??{id:initial});
+    initial=undefined;
+    sessions.set(edition,current.store);
+  };
+  if(initial)queueMicrotask(()=>get('assistant').click());
+  function openChat(store){
+    const tokens=store.tokens??=new Map();
+
+    const compareBar=el('div','aiCompare');
+    compareBar.hidden=true;get('studio').append(compareBar);
+    let steps=store.steps??[],accepted=store.accepted??[],refresh,lastApply=store.lastApply;
+    let versions=store.versions??[],versionNumber=store.versionNumber??0;
+    // Associate accepted turns with the same immutable documents as Undo/Redo.
+    // Manual edits inherit context, but never become the target of Undo AI.
+    let log=new WeakMap(),lastDoc=read().master;
+    function rememberTurns(){
+      lastDoc=read().master;
+      log.set(lastDoc,{accepted,lastApply});
     }
+    function clear(){
+      steps=[];versions=[];compareBar.hidden=true;if(visible())previewProposal(null);
+    }
+    pause();
+    const {page,attach,main,footer,warn,safe,lifetime,close,dispose}=panel.open();
+    const visible=()=>page.isConnected&&!lifetime.aborted;
     const left=el('div','aiForm'),right=el('div','aiResult');
     const thread=el('section','aiThread'),conflict=el('section','aiConflict');
+    const card=el('section','aiVersions');
     conflict.setAttribute('role','alert');
     main.append(left,right);main.after(conflict);
-    let selected=[...studio.selection()],explicitScope=!!steps.length,controller,locks;
+    let selected=[...studio.selection()],explicitScope=false,controller,locks;
     let generation=read().generation,revision=read().revision,frame=read().frame;
     const latest=()=>steps.at(-1);
     const fresh=()=>{
@@ -135,11 +206,11 @@ export function mountAssistant(ctx) {
       try{assertFresh(latest(),read());return true;}catch{return false;}
     };
     const previous=latest();
-    const mode=dropdown([['refine',ui('精修草稿','Refine draft')],['rebuild',ui('重构画面','Rebuild')],['generate',ui('Agent 创作 · VidBricks Skill','Agent · VidBricks Skill')],['restore',ui('恢复快照','Restore snapshot')]],previous?.action??(selected.length||Object.keys(read().choice).length?'refine':'generate'));
+    const mode=dropdown([['refine',ui('精修草稿','Refine draft')],['rebuild',ui('重构画面','Rebuild')],['generate',ui('制作视频','Create video')],['consult',ui('只提建议','Ask only')],['restore',ui('恢复快照','Restore snapshot')]],previous?.action??(selected.length||Object.keys(read().choice).length?'refine':'generate'));
     mode.id='aiMode';
     if(Object.keys(read().choice).length)for(const option of mode.options)
       if(['generate','restore'].includes(option.value)){option.disabled=true;option.textContent+=ui('（切回母版）',' (master only)');}
-    const model=modelPicker(api,warn);
+    const model=modelPicker(api,warn,true);
     const scope=dropdown([['selection',ui('选中图层','Selection')],['shot',ui('当前镜头','Current shot')],
       ['range',ui('时间区间','Frame range')],['all',ui('整个合成','Whole composition')]],previous?.baseScope?.kind??(selected.length?'selection':'all'));
     const controls=el('div','scopeControls');
@@ -160,14 +231,33 @@ export function mountAssistant(ctx) {
     if(mismatch)clear();
     span.append(field('from',ui('入点（帧）','In frame'),from),field('to',ui('出点（不含）','End, exclusive'),to));
     const baseScope=()=>({kind:scope.value,ids:scope.value==='selection'?selected:[],from:from.valueAsNumber,to:to.valueAsNumber});
-    const prompt=el('textarea');prompt.maxLength=8000;prompt.id='aiPrompt';prompt.value=promptText;
+    const prompt=el('textarea');prompt.maxLength=8000;prompt.id='aiPrompt';prompt.value=store.text??'';
     const refs=referencePicker(ctx,prompt,tokens,()=>describe());
     const inputScope=references=>{
-      const newTarget=references.some(r=>r.type!=='asset');
+      const newTarget=explicitScope||references.some(r=>r.type!=='asset');
       const base=!newTarget&&fresh()&&latest().scope||baseScope();
       return referenceScope(base,references,ctx);
     };
+    const chips=el('div','aiChips');
+    function drawChips(){
+      chips.replaceChildren();
+      const add=(label,fn)=>{
+        const chip=button(label+' ×',fn);
+        chip.title=ui('移除 ','Remove ')+label;chips.append(chip);
+      };
+      if(scope.value==='selection'&&selected.length&&!controls.hidden){
+        const name=read().bound.graph.nodes.get(selected[0])?.name||ui('图层','Layer');
+        add(name+(selected.length>1?' +'+(selected.length-1):''),()=>{
+          scope.value='all';explicitScope=true;targets();describe();
+        });
+      }
+      if(store.attachment)add(ui('附加帧 ','Frame ')+store.attachment.at,()=>{delete store.attachment;drawChips();});
+      for(const ref of refs.refs())add(ref.name,()=>writePrompt(prompt.value.replaceAll(ref.token,'').trim()));
+      if(!automaticMode)add(mode.selectedOptions[0].textContent,auto);
+      chips.hidden=!chips.childElementCount;
+    }
     function describe(){
+      drawChips();
       shot=scope.value==='shot'?shotKey():undefined;
       span.hidden=scope.value!=='range';summary.title='';
       try{
@@ -176,7 +266,9 @@ export function mountAssistant(ctx) {
           summary.textContent=ui('在画布或时间轴选层，也可以用 @ 引用','Select layers or type @ to reference them');
           return;
         }
-        const {ids,from,to}=scopeFor(scene,read().draft,options,read().frame);
+        const source=fresh()?latest().result.next:null;
+        const target=source?.manifest.compositions.find(s=>s.id===scene.id)??scene;
+        const {ids,from,to}=scopeFor(target,source?.values??read().draft,options,read().frame);
         const names=ids.map(id=>read().bound.graph.nodes.get(id)?.name);
         const prefix=options.targets||options.kind!==scope.value||options.ids?.length&&!sameSelection(options.ids)?
           ui('引用范围 · ','References · '):'';
@@ -185,11 +277,9 @@ export function mountAssistant(ctx) {
       }catch(err){summary.textContent=err.message;}
     }
     function writePrompt(value){
-      promptText=value;
       if(prompt.value!==value){prompt.value=value;prompt.dispatchEvent(new Event('input'));}
       describe();
     }
-    prompt.oninput=()=>{promptText=prompt.value;};
     const ideas=assistantIdeas({api,read,model,scene,lifetime,append:text=>{
       const next=[prompt.value,text].filter(Boolean).join('\n');
       if(next.length>prompt.maxLength){warn(ui('创作要求最多 8000 字','Maximum brief length is 8,000 characters'));return;}
@@ -197,6 +287,7 @@ export function mountAssistant(ctx) {
     }});
     const conversation=()=>[...accepted,...steps.filter(s=>s.turn).map(s=>s.turn)].slice(-8);
     function togglePreview(on){
+      if(!visible())return;
       if(on)assertFresh(latest(),read());
       previewProposal(on?latest().result.next:null);
       for(const button of compareBar.children)button.setAttribute('aria-pressed',String(button.id===(on?'aiAfter':'aiBefore')));
@@ -205,10 +296,12 @@ export function mountAssistant(ctx) {
     const after=button(ui('AI 预览','AI preview'),safe(()=>togglePreview(true)));
     before.id='aiBefore';after.id='aiAfter';compareBar.replaceChildren(before,after);
     lifetime.addEventListener('abort',()=>{
-      controller?.abort();previewProposal(null);compareBar.hidden=true;refresh=undefined;
+      Object.assign(store,{steps,versions,versionNumber,accepted,text:prompt.value,lastApply});
+      controller?.abort();compareBar.remove();refresh=undefined;
+      if(page.isConnected){previewProposal(null);pages.clear();}
     });
     const accept=button(ui('应用到草稿','Apply to draft'),safe(()=>{
-      if(occupied()||controller)return;
+      if(occupied()||controller||creation.busy())return;
       const current=latest();
       assertFresh(current,read());
       if(!current.result.next)return;
@@ -225,7 +318,7 @@ export function mountAssistant(ctx) {
           const first=current.result.next.manifest.compositions.find(c=>c.id===scene.id)?.shots?.[0];
           void studio.seek(first?Math.min(Math.floor(first.to/2),Math.round(scene.fps*.75)):0);
         }
-        promptText='';close();return;
+        writePrompt('');if(![...pages.values()].some(p=>p.busy()))close();else render();return;
       }
       if(current.scope?.kind==='selection'&&!sameSelection(current.scope.ids)){
         scope.value='selection';ctx.select(current.scope.ids);
@@ -236,34 +329,43 @@ export function mountAssistant(ctx) {
     }),'primary');
     accept.id='aiAccept';
     function back(){
-      if(controller||occupied())return;
+      if(controller||creation.busy()||occupied())return;
       if(steps.length){
         const last=steps.pop();
-        writePrompt(last.turn?.prompt??prompt.value);
+        if(latest())selectVersion(steps);
+        writePrompt(last.turn?.prompt??last.result.progress?.prompt??'');
       }else if(lastApply?.master===read().master&&ctx.canUndo()){
         ctx.undo();writePrompt('');
       }else throw Error(ui('没有可撤回的 AI 修改','No AI edit to undo'));
       warn('');render();prompt.focus();
     }
     const discard=button(ui('放弃方案','Discard'),safe(async()=>{
+      if(controller||creation.busy())return;
       const last=latest();
       clear();warn('');
       if(!prompt.value&&last?.turn)writePrompt(last.turn.prompt);
       render();main.scrollTop=0;if(creation.enabled())await creation.open();
     }));
     discard.id='aiDiscard';
-    if(!sessions.has(edition))sessions.set(edition,{});
-    const chat=aiConversation({api,id:scene.id,store:sessions.get(edition),model,prompt,footer,lifetime,warn,
+    const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,
+      confirmUpdate:text=>creation.confirmUpdate(text),
+      drafts:()=>[...pages.values()].map(p=>p.draft()).filter(Boolean),
       change:()=>{
         accepted=[];lastApply=null;log=new WeakMap();rememberTurns();clear();tokens.clear();warn('');return true;
       },
-      reuse:(text,switched)=>{
-        writePrompt(text);
-        if(switched){render();void creation.open().catch(warn);}
-        prompt.focus();
-      }
+      reuse:text=>{writePrompt(text);prompt.focus();}
     });
+    function selectVersion(branch){
+      if(controller||creation.busy())return;
+      const step=branch.at(-1);
+      assertFresh(step,read());
+      steps=branch.slice();
+      mode.value=step.action;
+      if(step.result.progress?.settings)creation.applySettings(step.result.progress.settings);
+      warn('');setup(false);prompt.focus();
+    }
     const run=button('',safe(async()=>{
+      if(creation.busy())return creation.start();
       if(controller){controller.abort();return;}
       if(occupied())return;
       pause();
@@ -271,30 +373,50 @@ export function mountAssistant(ctx) {
       if(lifetime.aborted||controller||chat.busy())return;
       if(mode.value!=='restore'&&chat.hasVideo()&&!Object.keys(read().choice).length&&
         /^(?:请|帮我)?(?:继续生成|继续制作|恢复生成|查看成片|继续上次生成)(?:(?:这个|该|上次的)?(?:视频|影片|成片))?[。！!？?]?$|^(?:resume|continue)(?: generating)?(?: (?:the |this )?video)?$/i.test(prompt.value.trim())){
+        if(latest()?.result.progress?.run&&fresh()){
+          writePrompt('');togglePreview(true);return;
+        }
         if(!creation.enabled()){mode.value='generate';clear();setup(false);}
         await creation.resume();
         if(latest()?.result.next)writePrompt('');
         return;
       }
+      if(!prompt.value.trim()&&mode.value!=='restore')throw Error(ui('请填写创作要求','Enter a brief first'));
+      if(automaticMode&&mode.value!=='restore'){
+        const action=intent(prompt.value,{master:!Object.keys(read().choice).length,selected:scope.value==='selection'&&!!selected.length,
+          video:latest()?.action==='generate'||!latest()&&chat.hasVideo(),preview:!!steps.length,empty:!scene.objects?.length});
+        if(action==='previous'||action==='undo'){
+          if(steps.length>1&&action==='previous'){writePrompt('');return selectVersion(steps.slice(0,-1));}
+          return back();
+        }
+        if(action!==mode.value){
+          if(action==='restore'&&Object.keys(read().choice).length)throw Error(ui('请在母版中恢复快照','Restore snapshots from the master.'));
+          mode.value=action;setup(false);
+          if(action==='restore'){automaticMode=false;writePrompt('');return;}
+        }
+      }
+      closeMenu();
+      if(steps.length&&!fresh()){clear();render();}
       if(creation.enabled())return creation.start();
       const base=read(),restore=mode.value==='restore';
-      const text=prompt.value.trim();
-      if(!restore&&/^(撤回上一步|撤销上一步|撤回上轮|undo)$/i.test(text))return back();
       if(restore&&!snapshots.value)throw Error(ui('请先选择快照','Select a snapshot'));
-      if(!restore&&!text)throw Error(ui('请填写创作要求','Enter a brief first'));
-      if(steps.length&&!fresh()){clear();render();}
       const references=restore?[]:refs.valid();
       const doc=latest()?.result.next??base.current;
       const params={action:mode.value,prompt:prompt.value,model:model.value,preserve:keep.checked,snapshot:snapshots.value,
         id:scene.id,frame:base.frame,doc,references,...chat.params(),conversation:chat.context(conversation())};
       if(!restore){
+        const target=doc.manifest.compositions.find(s=>s.id===scene.id);
         params.scope=inputScope(references);
-        scopeFor(doc.manifest.compositions.find(s=>s.id===scene.id),doc.values,params.scope,base.frame);
+        if(automaticMode&&!explicitScope&&!references.some(r=>r.type==='shot')){
+          const range=shotScope(prompt.value,target.shots);
+          if(range)params.scope={...range,targets:params.scope.kind==='selection'?params.scope.ids:params.scope.targets};
+        }
+        scopeFor(target,doc.values,params.scope,base.frame);
       }
       ideas.cancel();refs.hide();main.inert=true;
       mode.disabled=prompt.disabled=model.disabled=accept.disabled=discard.disabled=true;
       controller=new AbortController();
-      run.textContent=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading draft and rendering…'));
+      run.textContent='■';run.ariaLabel=run.title=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading draft and rendering…'));
       try{
         if(!restore){warn('');chat.begin(ui('正在读取草稿','Reading draft'));}
         let result=await api(params,controller.signal,restore?undefined:chat.report);
@@ -303,7 +425,11 @@ export function mountAssistant(ctx) {
         controller.signal.throwIfAborted();
         assertFresh(base,read());
         warn('');
-        if(!result.next&&latest()?.turn){
+        if(result.answer){
+          accepted.push({prompt:params.prompt,result:result.answer.slice(0,1800),status:'accepted'});
+          delete store.attachment;writePrompt('');return;
+        }
+        if(!result.next&&latest()){
           warn([...(result.conflicts??[]),...(result.outside??[])].join(' / ')||ui('未生成修改，保留上一版','Previous preview retained'));
           return;
         }
@@ -314,31 +440,37 @@ export function mountAssistant(ctx) {
         controller=undefined;main.inert=false;
         mode.disabled=prompt.disabled=model.disabled=discard.disabled=false;
         accept.disabled=!fresh();
-        run.textContent=actionLabel();
+        sendLabel();
         if(!restore)chat.end();
       }
     }),'primary');
     run.id='aiRequest';
-    const creation=creationTools({ctx,tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,clear:()=>{clear();render();}});
-    const actionLabel=()=>mode.value==='restore'?ui('预览快照','Preview snapshot'):
-      mode.value==='generate'?ui('生成分镜','Plan shots'):fresh()&&latest()?.turn?ui('继续修改','Revise'):ui('生成提议','Preview change');
+    const creation=creationTools({ctx,tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,
+      sourceRun:()=>latest()?.result.progress?.run,refreshPreview:render});
+    function sendLabel(){
+      run.ariaLabel=run.title=mode.value==='restore'?ui('预览快照','Preview snapshot'):ui('发送','Send');
+      run.textContent='↑';
+    }
     function ready(base,result,params){
       if(lifetime.aborted)return;
       const turn=result.next&&!controls.hidden?{prompt:params.prompt,status:'preview',
         result:JSON.stringify(result.changes?.slice(0,12)??[]).slice(0,1800)}:undefined;
-      if(!latest()?.turn)clear();
+      if(latest()&&!fresh())clear();
       const pinned=params?.scope?.kind==='shot'&&result.scope?
         {kind:'range',from:result.scope.from,to:result.scope.to,targets:params.scope.targets}:params?.scope;
-      steps.push({action:mode.value,scope:pinned,baseScope:controls.hidden?undefined:baseScope(),shot,result,turn,
+      steps.push({number:++versionNumber,action:mode.value,scope:pinned,baseScope:controls.hidden?undefined:baseScope(),shot,result,turn,
         generation:base.generation,version:base.version,revision:base.revision,choice:base.choice});
       if(steps.length>8)steps.shift();
-      if(turn){
+      if(result.next){
+        delete store.attachment;versions.push(steps.slice());if(versions.length>8)versions.shift();
         writePrompt('');
-        if(params.scope.kind==='range'&&(read().frame<params.scope.from||read().frame>=params.scope.to))
+      }
+      if(turn){
+        if(visible()&&params.scope.kind==='range'&&(read().frame<params.scope.from||read().frame>=params.scope.to))
           void studio.seek(params.scope.from);
       }
       render();
-      main.scrollTop=turn?0:right.offsetTop-main.offsetTop;
+      main.scrollTop=main.scrollHeight;
     }
     function renderThread(){
       const list=conversation();
@@ -358,9 +490,8 @@ export function mountAssistant(ctx) {
       const live=!!result?.next&&fresh();
       compareBar.hidden=!live;conflict.hidden=true;conflict.replaceChildren();
       accept.hidden=!result?.next;accept.disabled=!live;discard.hidden=!result;
-      run.classList.toggle('primary',!live);
-      if(creation.enabled())creation.label();else run.textContent=actionLabel();
-      right.replaceChildren();
+      if(!controller&&!creation.busy())sendLabel();
+      right.replaceChildren();card.replaceChildren();card.hidden=!result?.next;
       describe();renderThread();
       ideas.box.hidden=!!current?.turn||locks.hidden;
       if(!controls.hidden)prompt.placeholder=conversation().length?
@@ -399,12 +530,30 @@ export function mountAssistant(ctx) {
         return;
       }
       const {changes=[],outside=[],conflicts=[],affected=[],compare}=result;
-      right.append(el('h3','',ui('本轮修改','This turn')+' · '+changes.length+ui(' 项',' edits')));
+      if(result.next){
+        const composition=result.next.manifest.compositions.find(c=>c.id===scene.id);
+        card.append(el('strong','',ui('预览 ','Preview ')+'V'+current.number+' · '+composition.width+' × '+composition.height+' · '+
+          +(lengthOf(composition)/composition.fps).toFixed(2)+' s · '+composition.fps+' fps'));
+        if(versions.length>1){
+          const list=el('div','versionList');
+          for(const branch of versions){
+            const step=branch.at(-1),version=button('V'+step.number,safe(()=>selectVersion(branch)));
+            version.ariaPressed=String(step===current);
+            version.title=step.turn?.prompt||step.result.progress?.prompt||version.textContent;
+            list.append(version);
+          }
+          card.append(list);
+        }
+
+      }
+      const details=el('details','aiDiff');
+      details.append(el('summary','',ui('查看修改','Changes')+' · '+changes.length));
+      if(changes.length)right.append(details);
       if(compare)right.append(comparison(compare));
       if(result.snapshot)right.append(el('small','',ui('已留快照 · ','Snapshot kept · ')+new Date(result.snapshot.date).toLocaleString(document.documentElement.lang)));
 
       if(result.progress?.report?.sources?.length){
-        right.append(el('p','aiSourceNotice',ui('包含可编辑的 TSX 组件。应用后可撤销，保存工程时写入独立源码目录。','Editable TSX components. Apply to the undoable draft, then save to write a separate source folder.')));
+        right.append(el('p','aiSourceNotice',ui('含可编辑 TSX 组件，保存时写入独立目录。','Editable TSX components are saved in a separate folder.')));
         for(const [file,text] of Object.entries(result.drawings??{})){
           const source=el('details','aiSource');
           source.append(el('summary','',file));
@@ -419,7 +568,7 @@ export function mountAssistant(ctx) {
       for(const {label,before,after} of changes) {
         const item=el('article','difference');
         item.append(el('strong','',label),el('del','',stringify(before)),el('ins','',stringify(after)));
-        right.append(item);
+        details.append(item);
       }
     }
     function reset(){clear();warn('');render();}
@@ -429,7 +578,7 @@ export function mountAssistant(ctx) {
       locks=protectTools({scene,read,ids:selected,commit,changed:reset,warn});
       locks.open=!!expanded;
       locks.hidden=!selected.length||controls.hidden||scope.value!=='selection';
-      left.append(locks);
+      options.append(locks);
       ideas.update(locks.hidden?[]:selected);
       if(latest()?.turn)ideas.box.hidden=true;
     }
@@ -440,37 +589,67 @@ export function mountAssistant(ctx) {
     snapshots.onchange=()=>{if(latest())reset();};
     const snapshotField=field('snapshot',ui('本地工程快照','Local snapshot'),snapshots);
     const modelField=field('model',ui('模型','Model'),model),briefField=field('prompt',ui('创作要求','Brief'),prompt);
-    const settings=el('div','twoFields');
-    settings.append(field('mode',ui('操作','Action'),mode),chat.level);
-    settings.classList.add('aiSettings');
-    const composer=el('div','chatComposer'),options=el('details','chatOptions');
-    options.append(el('summary','',ui('视频设置与素材','Video settings and media')),creation.setup);
+    let automaticMode=true;
+    const composer=el('div','chatComposer'),options=el('div','chatOptions');
+    const more=button('＋',()=>{
+      options.hidden=!options.hidden;
+      more.ariaExpanded=String(!options.hidden);
+      if(!options.hidden)options.scrollTop=0;
+    });
+    more.id='aiMore';more.ariaLabel=more.title=ui('引用、素材和设置','References, media and settings');
+    more.ariaExpanded='false';options.hidden=true;
+    const closeMenu=()=>{options.hidden=true;more.ariaExpanded='false';};
+    main.addEventListener('pointerdown',closeMenu);
+    prompt.addEventListener('pointerdown',closeMenu);
+    page.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&!e.defaultPrevented&&!options.hidden){
+        e.preventDefault();closeMenu();prompt.focus();
+      }
+    });
+    function auto(){
+      automaticMode=true;
+      mode.value=selected.length||Object.keys(read().choice).length?'refine':'generate';
+      setup(false);closeMenu();prompt.focus();
+    }
+    const extra=el('details'),tools=el('div','aiQuick');
+    tools.append(button(ui('导入素材','Import media'),()=>{closeMenu();creation.upload();}),
+      button(ui('附加当前帧','Attach frame'),()=>{store.attachment=ctx.captureFrame();closeMenu();drawChips();prompt.focus();}));
+    refs.bar.addEventListener('click',closeMenu);
+    extra.append(el('summary','',ui('视频与素材设置','Video and media')),creation.setup);
+    const manual=el('details','scopeControls');
+    manual.append(el('summary','',ui('操作与范围','Action and scope')),field('mode',ui('操作','Action'),mode),
+      button(ui('自动判断','Auto-detect'),auto),controls);
+    options.append(tools,refs.bar,extra,manual);
     const strip=el('div','chatSelectors');
-    strip.append(modelField,chat.level);
-    composer.append(refs.menu,briefField,creation.spec,strip);
+    strip.append(more,modelField,chat.level,run);
+    composer.append(refs.menu,chips,briefField,creation.spec,strip);
     main.before(chat.box);
-    left.prepend(settings,controls,snapshotField,thread,refs.bar,ideas.box,options);
+    attach();
+    main.after(options);
+    left.prepend(snapshotField,thread,ideas.box);
     left.append(chat.history,chat.current);
-    footer.prepend(composer);
-    chat.info.remove();
+    footer.prepend(card,composer);
     briefField.firstChild.remove();
     prompt.onkeydown=e=>{
       if(!e.defaultPrevented&&refs.menu.hidden&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.repeat){e.preventDefault();run.click();}
     };
-    creation.proceed.before(run,discard,accept);
+    creation.proceed.before(discard,accept);
     function setup(load=true){
       const restore=mode.value==='restore',rebuild=mode.value==='rebuild';
-      controls.hidden=creation.enabled()||restore;refs.bar.hidden=controls.hidden;refs.hide();
-      chat.box.hidden=chat.level.hidden=restore;chat.history.classList.toggle('snapshotMode',restore);chat.info.hidden=restore||!chat.info.textContent;
+      controls.hidden=creation.enabled()||restore;refs.bar.hidden=restore;refs.hide();
+      chat.level.hidden=restore;chat.history.classList.toggle('snapshotMode',restore);
       keepRow.hidden=!rebuild;modelField.hidden=briefField.hidden=restore;snapshotField.hidden=!restore;
-      creation.spec.hidden=!creation.enabled();composer.hidden=restore;options.hidden=!creation.enabled();
-      creation.setup.hidden=!creation.enabled();creation.proceed.hidden=true;
-      if(creation.enabled())prompt.placeholder=ui('描述画面、动作和时长，输入 @ 引用素材','Describe the visuals, motion and duration. Type @ for media.');
+      creation.spec.hidden=!creation.enabled();
+      creation.setup.hidden=false;creation.proceed.hidden=true;
+      if(creation.enabled())prompt.placeholder=ui('描述想做的视频，或提出修改要求…','Describe a video or ask for changes…');
       targets();render();
       if(load&&!latest())void creation.open().catch(warn);
     }
-    let automaticMode=!previous&&!selected.length&&creation.enabled();
-    mode.onchange=()=>{automaticMode=false;clear();warn('');setup();};
+    mode.onchange=()=>{
+      automaticMode=false;
+      if(mode.value==='restore'||latest()?.action==='restore')clear();
+      warn('');setup();
+    };
     refresh=()=>{
       const state=read();
       if(JSON.stringify(state.choice)!==edition){clear();close();return;}
@@ -482,7 +661,6 @@ export function mountAssistant(ctx) {
       selected=[...ids];generation=state.generation;revision=state.revision;
       if(changed&&!explicitScope&&selected.length)scope.value='selection';
       if(changed&&selected.length&&automaticMode&&creation.enabled()&&!mode.disabled&&!latest()){
-        automaticMode=false;
         mode.value='refine';
         setup();
       }
@@ -493,26 +671,35 @@ export function mountAssistant(ctx) {
       }
       if(!controls.hidden&&((changed&&scope.value==='selection')||moved&&!studio.playback().playing)){
         controller?.abort();
-        if(latest()){reset();warn(ui('范围已变化，请重新生成提议','Scope changed. Preview again.'));}
+        if(latest()?.baseScope){reset();warn(ui('范围已变化，请重新生成提议','Scope changed. Preview again.'));}
       }else if(edited&&latest()){
         controller?.abort();render();
       }else if(edited)renderThread();
     };
     setup();refresh();
+    current={store,id:chat.session,dispose,
+      retain:()=>!!(prompt.value||store.attachment||steps.length||lastApply||controller||creation.busy()||chat.recorded()),
+      hide(){chat.pause();store.touched=Date.now();compareBar.remove();previewProposal(null);},
+      show(){attach();get('studio').append(compareBar);chat.resume();refresh();if(latest())render();prompt.focus();},
+      busy:()=>!!controller||creation.busy(),
+      draft:()=>prompt.value.trim()&&store.id?{composition:scene.id,session:store.id,title:chatTitle(prompt.value),
+        draft:true,running:!!controller||creation.busy(),at:store.touched}:null,
+      update};
     if(mismatch)warn(ui('范围已变化，请重新生成提议','Scope changed. Preview again.'));
     prompt.focus({preventScroll:true});
-  };
-  return ()=>{
-    const state=read();
-    if(state.master!==lastDoc){
-      if(log.has(state.master))({accepted,lastApply}=log.get(state.master));
-      else {
-        const saved=lastApply&&!state.dirty&&JSON.stringify(state.master)===JSON.stringify(lastDoc);
-        lastApply=saved?{master:state.master}:null;
-        rememberTurns();
+    function update(){
+      const state=read();
+      if(state.master!==lastDoc){
+        if(log.has(state.master))({accepted,lastApply}=log.get(state.master));
+        else {
+          const saved=lastApply&&!state.dirty&&JSON.stringify(state.master)===JSON.stringify(lastDoc);
+          lastApply=saved?{master:state.master}:null;
+          rememberTurns();
+        }
+        lastDoc=state.master;
       }
-      lastDoc=state.master;
+      if(panel.visible())refresh?.();
     }
-    if(panel.visible())refresh?.();
-  };
+  }
+  return Object.assign(()=>{if(panel.visible())current?.update();},{running});
 }

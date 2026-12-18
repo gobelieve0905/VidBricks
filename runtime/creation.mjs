@@ -56,6 +56,7 @@ async function planLibrary(ctx,doc,media,body,settings,prior){
       visuals.push(row);files.push(file);
     }
   }
+  if(ctx.images?.length)prior.currentFrame={frame:body.attachment?.at,image:images.push(...ctx.images)};
   const {model,prompt:brief}=body;
   return ctx.ask({...ctx,model,images},videoGuide('skill')+'\n'+guide,{...prior,brief,settings,visuals,audio},result=>{
     const track=Number.isInteger(result.track)?effects[result.track]:undefined;
@@ -80,18 +81,21 @@ export async function creation(ctx,body) {
   try {
     if(action==='plan') {
       if(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000)throw Error('请填写要求，最多 8000 字');
-      const settings=briefSettings(prompt,body.settings,body.manualCount);
+      const settings=briefSettings(body.keepSettings?'':prompt,body.settings,body.manualCount);
       const media=listMedia(directory,doc.manifest).filter(f=>!doc.manifest.resources?.assets?.[f.path]?.removed);
       const prior={};
       if(body.conversation?.length && Array.isArray(body.conversation)){
         prior.conversation=body.conversation.slice(-8).map(t=>({prompt:String(t.prompt).slice(0,2000),result:String(t.result).slice(0,1800)}));
       }
-      if(existing && body.session)prior.previousShots=existing.shots.map(({name,title,seconds,body,layout,background,accent,media})=>
-        ({name,title,seconds,body,layout,background,accent,media:existing.files[media]?.name}));
+      const source=body.sourceRun&&body.sourceRun!==existing?.run
+        ?existing?.versions?.find(v=>v.run===body.sourceRun):existing;
+      if(body.sourceRun&&(!source||source.digest!==digest))throw Error('选中的版本已过期，请重新选择预览');
+      if(source && body.session)prior.previousShots=source.shots.map(({name,title,seconds,body,layout,background,accent,media})=>
+        ({name,title,seconds,body,layout,background,accent,media:source.files[media]?.name}));
       let plan;
       if(body.engine==='agent'){
         const {studioAgent}=await import('./studio-agent.mjs');
-        plan=await studioAgent(ctx,body,media,prior,body.session?existing:undefined);
+        plan=await studioAgent(ctx,body,media,prior,body.session?source:undefined);
       }else if(body.autoMedia===true)plan=await planLibrary(ctx,doc,media,body,settings,prior);
       else{
         if(!Array.isArray(body.files)||body.files.length>100)throw Error('请选择最多 100 个素材');
@@ -109,6 +113,13 @@ export async function creation(ctx,body) {
       signal.throwIfAborted();
       const run={run:randomUUID(),prefix:'ad-'+randomUUID().slice(0,8),digest,prompt:ctx.brief?.()??prompt,settings,...plan,parts:[],
         snapshot:backUp(directory,doc,'生成前 · '+id)};
+      // Only the editor's recent preview branches can be resumed. Keep source
+      // inside the same private checkpoint so deleting the chat removes it.
+      if(existing?.digest===digest&&body.session&&run.agent){
+        const {run:key,program,drawings,files,shots}=existing;
+        run.versions=[...(existing.versions??[]),{run:key,digest,program,drawings,files,shots}].slice(-7);
+        while(run.versions.length&&Buffer.byteLength(JSON.stringify(run.versions))>6_000_000)run.versions.shift();
+      }
       saveJson(file,run);
       return {progress:describe(run)};
     }

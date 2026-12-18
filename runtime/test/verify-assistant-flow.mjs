@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {startEditor} from '../editor.mjs';
-import {assistant} from '../assistant.mjs';
-import {prepare} from '../host.mjs';
-import {withPage} from '../../scripts/render/browser.mjs';
 
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-ai-flow-'));
 console.log(out);
+process.env.VIDBRICKS_HOME=out;
+const {withPage}=await import('../../scripts/render/browser.mjs');
+const {prepare}=await import('../host.mjs');
+const {assistant}=await import('../assistant.mjs');
+const {startEditor}=await import('../editor.mjs');
 const directory=path.join(out,'fixture');
 fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
 const editor=await startEditor({directory});
@@ -22,9 +23,13 @@ try{
     // Exercise the actual assistant, proposal validator and isolated frame renderer.
     // Only model inference is simulated, no external provider is contacted.
     await page.exposeFunction('mockAssistant',async body=>{
-      const invoke=async({prompt})=>{
+      const invoke=async({prompt,images})=>{
         const data=JSON.parse(prompt.split('\n').at(-1));
         payloads.push(data);
+        if(body.action==='consult'){
+          assert.equal(images[0].mimeType,'image/png');
+          return JSON.stringify({answer:'可以缩短标题。'});
+        }
         const op=body.prompt.includes('颜色')?{op:'color',id:title,value:'#FCC870'}:
           {op:'text',id:title,value:body.prompt.includes('再短')?'上新':'春日上新'};
         return JSON.stringify({operations:[op]});
@@ -37,7 +42,7 @@ try{
         if(url!=='/ai')return original(url,options);
         const body=JSON.parse(options.body);
         if(body.action==='models')return Response.json({models:[{id:'fixture',provider:'mock'}]});
-        if(body.action==='refine')return Response.json(await window.mockAssistant(body));
+        if(['refine','consult'].includes(body.action))return Response.json(await window.mockAssistant(body));
         return original(url,options);
       };
       window.confirmations=[];
@@ -50,11 +55,11 @@ try{
       await page.click('#hits [data-hit="scene:title"]:not(.outline)');
       await page.click('#assistant');
     };
-    const send=async(text,append=false)=>{
+    const send=async(text,append=false,preview=true)=>{
       await page.$eval('#aiPrompt',(n,{text,append})=>{n.value=(append?n.value:'')+text;n.dispatchEvent(new Event('input'));},{text,append});
       await page.click('#aiRequest');
       await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled);
-      assert.equal(await page.$eval('#aiAccept',el=>el.hidden||el.disabled),false);
+      assert.equal(await page.$eval('#aiAccept',el=>el.hidden||el.disabled),!preview);
     };
     const headline=()=>page.$eval('[data-demo-title]',e=>e.textContent);
     const warning=()=>page.$eval('.aiConflict',e=>!e.hidden);
@@ -69,8 +74,10 @@ try{
       await page.keyboard.sendCharacter('@展示台标题');
       await page.waitForSelector('#aiMentions button',{visible:true});
       await shot('mention');await page.keyboard.press('Enter');
+      await page.click('#aiMore');
       await page.click('.aiRefs button:nth-child(2)');
       await page.click('#aiMentions button');
+      await page.click('#aiMore');
       await page.click('.aiRefs button:nth-child(3)');
       await page.click('#aiMentions button');
       await send('只改颜色',true);
@@ -91,6 +98,12 @@ try{
       assert.equal(await headline(),'上新');
       assert.equal(payloads.at(-1).objects[0].content.text,'春日上新');
       assert.equal(payloads.at(-1).conversation.at(-1).status,'preview');
+      const versions='.versionList button';
+      assert.equal(await page.$$eval(versions,nodes=>nodes.length),2);
+      await page.click(versions+':first-child');
+      assert.equal(await headline(),'春日上新');
+      await page.click(versions+':last-child');
+      assert.equal(await headline(),'上新');
       await shot('review');
       await page.click('#play');
       await page.waitForFunction(()=>window.vidbricks.playback().frame>27);
@@ -110,6 +123,12 @@ try{
       await page.click('#aiBack');assert.equal(await headline(),'春季新品展厅');
       await send('再短一点');assert.equal(await warning(),true);
       await page.click('#aiNewChat');assert.equal(await headline(),'春季新品展厅');
+      await page.click('#aiMore');await page.click('.aiQuick button:last-child');
+      await send('你觉得这个标题怎么样？',false,false);
+      await page.waitForFunction(()=>document.querySelector('.aiLog').textContent.includes('可以缩短标题'));
+      assert.equal(await headline(),'春季新品展厅');
+      assert.equal(await page.$eval('#aiAccept',n=>n.hidden),true);
+      assert.equal(payloads.at(-1).attachedFrame,26);
       assert.deepEqual(errors,[]);
       console.log('PASS multi-turn, references, rendered A/B, conflict-only confirmation, persistence, undo');
     }catch(err){
@@ -117,4 +136,4 @@ try{
       await shot('failure');throw err;
     }
   });
-}finally{await editor.close();}
+}finally{await editor.close();fs.rmSync(out,{recursive:true,force:true});}

@@ -4,11 +4,12 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {startEditor} from '../editor.mjs';
-import {hotfixStore} from '../hotfix.mjs';
-import {withPage} from '../../scripts/render/browser.mjs';
 
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-media-agent-'));
+process.env.VIDBRICKS_HOME=out;
+const {withPage}=await import('../../scripts/render/browser.mjs');
+const {hotfixStore}=await import('../hotfix.mjs');
+const {startEditor}=await import('../editor.mjs');
 const directory=path.join(out,'fixture'),executable=path.join(out,'pi.mjs');
 fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
 const names=['Style-720 X 1280.webm','Motion.webm'];
@@ -34,6 +35,8 @@ for await(const line of createInterface({input:process.stdin})){
   const refs=body.files.filter(f=>f.reference);
   if(images?.length!==2||images[0].data===images[1].data||refs.length!==2||refs.some(r=>r.times.length!==8||r.change.length!==7||!r.change.some(Boolean)))
     throw Error('missing sampled motion');
+  send({type:'message_update',assistantMessageEvent:{type:'thinking_delta',delta:'private fixture'}});
+  if(process.env.VB_LONG_TEST&&!message.includes('width 必须为 1080')&&!message.includes('需要三个独立主体'))await new Promise(r=>setTimeout(r,110000));
   const fix=message.includes('需要三个独立主体');
   const retry=message.includes('width 必须为 1080')||fix;
   const program={name:'Letter',width:retry?1080:640,
@@ -51,6 +54,15 @@ const editor=await startEditor({directory,executable,hotfixes:hotfixStore({home:
 try{
   await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1470,height:810}}},async({page})=>{
     page.on('pageerror',err=>console.error(err.message));
+    await page.evaluateOnNewDocument(()=>{
+      const original=window.fetch;
+      let lost=false;
+      window.fetch=async(url,opts)=>{
+        const response=await original(url,opts);
+        if(url==='/ai-job'&&!lost){lost=true;throw TypeError('lost response');}
+        return response;
+      };
+    });
     await page.goto(editor.url);
     await page.waitForFunction(()=>window.vidbricks);
     await page.click('#assistant');
@@ -60,10 +72,19 @@ try{
       n.value=names.map(s=>'参考@【素材 · '+s+'】').join(' ')+' 字母旋出动画，尺寸1080x1920，时长59s';
       n.dispatchEvent(new Event('input'));
     },names);
-    assert.match(await page.$eval('.aiOutputSpec',n=>n.textContent),/1080 × 1920 · 59 s · 30 fps/);
     await page.click('#aiRequest');
-    try{await page.waitForSelector('#aiAccept',{visible:true,timeout:30000});}
+    await page.waitForSelector('.aiSettingsConflict');
+    assert.match(await page.$eval('.aiSettingsConflict',n=>n.textContent),/1080 × 1920 · 59 s · 30 fps/);
+    await page.click('.aiSettingsConflict button:first-child');
+    await page.waitForSelector('.aiSettingsConflict',{hidden:true});
+    await page.click('#aiRequest');
+    await page.waitForSelector('.aiSettingsConflict .primary');
+    await page.click('.aiSettingsConflict .primary');
+    try{await page.waitForSelector('#aiAccept',{visible:true,timeout:process.env.VB_LONG_TEST?160000:30000});}
     catch(error){console.error(await page.$eval('#aiSheet',n=>n.innerText.slice(-600)));throw error;}
+    await page.waitForFunction(()=>!document.querySelector('.chatRow .running'));
+    assert.match(await page.$eval('#aiSheet',n=>n.textContent),/Pi 思考|Pi 正在思考/);
+    assert(!await page.$eval('#aiSheet',n=>n.textContent.includes('private fixture')));
     const frameMax=()=>page.$eval('#currentFrame',n=>n.max);
     assert.equal(await frameMax(),'1769');
     await page.click('#end');
@@ -73,6 +94,8 @@ try{
     await page.click('#aiAfter');assert.equal(await frameMax(),'1769');
     const history=JSON.parse(fs.readFileSync(path.join(directory,'.vidbricks/conversation/history.json')));
     assert(history.at(-1).retried);
+    if(process.env.VB_LONG_TEST)assert(history.at(-1).durationMs>=110000);
+    assert(!JSON.stringify(history).includes('private fixture'));
     await page.click('#aiAccept');
     assert.equal(await frameMax(),'1769');
     await page.click('#undo');assert.equal(await frameMax(),'89');

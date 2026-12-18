@@ -1,3 +1,4 @@
+import {openChats} from './open-chats.mjs';
 import {generated} from './src/generated.mjs';
 import {rememberArt,approvedRegistry,stagedArt,persistArt,retainArt} from './generated-art.mjs';
 import {recentResources,resourceStore} from './resource-store.mjs';
@@ -164,6 +165,36 @@ export async function startEditor({directory=root,port=0,executable,language,end
     pending=compile(directory).then(result=>current=result).finally(()=>{pending=undefined;});
     return pending;
   }
+  // Keep inference independent of individual HTTP connections. A cursor makes
+  // polling idempotent even if the response containing the result is lost.
+  const jobs=new Map();
+  function launch(work){
+    const job=randomUUID(),controller=new AbortController(),events=[];
+    let timer,cursor=0,terminal;
+    const expire=()=>{
+      clearTimeout(timer);
+      timer=setTimeout(()=>{
+        jobs.delete(job);
+        if(!terminal)controller.abort(Error('编辑器连接已中断'));
+      },terminal?30000:180000);
+      timer.unref();
+    };
+    const release=()=>{clearTimeout(timer);jobs.delete(job);};
+    jobs.set(job,({after=0,command})=>{
+      if(command==='stop'||command==='shutdown')controller.abort(Error('已请求停止'));
+      if(command==='shutdown'||command==='release'&&terminal)release();
+      else expire();
+      return {cursor,events:events.filter(item=>item.index>after),terminal};
+    });
+    expire();
+    operations++;
+    void work(controller.signal,event=>{
+      events.push({index:++cursor,event});
+      if(events.length>128)events.shift();
+    }).then(result=>{terminal={result};},error=>{terminal={error:error.message||String(error)};})
+      .finally(()=>{operations--;if(jobs.has(job))expire();});
+    return {job};
+  }
   async function handle(req,res) {
     const host='127.0.0.1:'+server.address().port;
     // Sandboxed preview frames have opaque origins. Permit only browser font loads,
@@ -203,7 +234,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req);
       return json(file);
     }
-    if (req.method==='POST' && ['/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
+    if (req.method==='POST' && ['/ai-job','/chats','/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
       let bytes=0;
@@ -213,6 +244,13 @@ export async function startEditor({directory=root,port=0,executable,language,end
         chunks.push(chunk);
       }
       const body=JSON.parse(Buffer.concat(chunks));
+      if(req.url==='/ai-job'){
+        const poll=jobs.get(body.job);
+        if(!poll)return res.writeHead(410).end('任务已结束或连接过期，请查看会话记录');
+        if(body.command&&!['stop','release'].includes(body.command))return res.writeHead(400).end();
+        return json(poll(body));
+      }
+      if(req.url==='/chats')return json(chats.list(body.selection));
       const {version,revision,values,manifest,id,solo,frame,token}=body;
       if(req.url==='/batch') {
         const starting=['start','retry'].includes(body.action);
@@ -252,12 +290,23 @@ export async function startEditor({directory=root,port=0,executable,language,end
         const {assistant}=(await business())['assistant.mjs']??await import('./assistant.mjs');
         if(res.destroyed||controller.signal.aborted)return;
         if(state!==current)throw Error('工程已变化，请重新预览');
+        if(body.live===true&&body.detached===true){
+          return json(launch(async(signal,report)=>{
+            const finish=chats.track(body);
+            try{
+              const result=await assistant({directory,executable,state,signal,report},body);
+              if((await refresh()).version!==version)throw Error('工程已变化，请重新预览');
+              return result;
+            }finally{finish();}
+          }));
+        }
         const stream=body.live===true;
         const report=event=>{
           if(!stream||res.destroyed)return;
           if(!res.headersSent)res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8'});
           res.write(JSON.stringify(event)+'\n');
         };
+        const finish=chats.track(body);
         try {
           const result=await assistant({directory,executable,state,signal:controller.signal,report},body);
           if((await refresh()).version!==version)throw Error('工程已变化，请重新预览');
@@ -266,7 +315,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
         } catch(error) {
           if(!stream)throw error;
           report({error:error.message});
-        }
+        }finally{finish();}
         return res.end();
       }
       if (req.url!=='/save') {
@@ -370,8 +419,9 @@ export async function startEditor({directory=root,port=0,executable,language,end
     });
   });
   await new Promise((ok,fail)=>server.once('error',fail).listen(port,'127.0.0.1',ok));
+  const chats=openChats(directory,server.address().port);
   const releaseArt=retainArt(directory);
-  return {url:'http://127.0.0.1:'+server.address().port,async close(){releaseArt();server.close();server.closeAllConnections();await batch?.close();}};
+  return {url:'http://127.0.0.1:'+server.address().port,async close(){for(const poll of jobs.values())poll({command:'shutdown'});chats.close();releaseArt();server.close();server.closeAllConnections();await batch?.close();}};
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {

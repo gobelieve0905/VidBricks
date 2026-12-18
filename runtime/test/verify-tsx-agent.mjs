@@ -24,11 +24,13 @@ fs.writeFileSync(executable,[
   "if(type!=='prompt')continue;",
   "if(!message.includes('VidBricks Skill')||!process.argv.includes('--skill'))throw Error('skill missing');",
   "fs.mkdirSync('drawings/style',{recursive:true});",
-  "const follow=message.includes('第二次');",
+  "const branch=message.includes('\"brief\":\"回到红色'),follow=message.includes('第二次')||branch;",
+  "if(branch&&(!fs.readFileSync('drawings/style/color.ts','utf8').includes('#ff2244')||message.includes('仅蓝色版本')))throw Error('did not branch from selected source');",
+  "if(message.includes('调整轨道颜色')&&message.includes('仅蓝色版本'))throw Error('obsolete context after reload');",
   "if(follow&&!fs.existsSync('drawings/art.tsx'))throw Error('lost source');",
   "if(!follow)fs.writeFileSync('drawings/input.ts','export type Input={time:number,props:{speed:number}};');",
   "if(!follow){fs.writeFileSync('drawings/art.tsx',"+JSON.stringify(source)+");fs.writeFileSync('scene.json',"+JSON.stringify(JSON.stringify(program))+");}",
-  "const value=follow?\"'#66bbee'\":message.includes('组件类型检查失败')?\"'#ff2244'\":'123';",
+  "const value=branch?\"'#ff2244'\":follow?\"'#66bbee'\":message.includes('组件类型检查失败')?\"'#ff2244'\":'123';",
   "fs.writeFileSync('drawings/style/color.ts','export const color:string='+value+';');",
   "send({type:'tool_execution_end',toolName:'write',isError:false});send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[]}});send({type:'agent_settled'});}"
 ].join('\n'));
@@ -64,6 +66,20 @@ try{
       await page.click('#aiBefore');
       assert(!await page.$('#surface iframe'));
       await page.click('#aiAfter');await checkFrame(color);
+      if(color==='#ff2244'){
+        const follow=async text=>{
+          await page.type('#aiPrompt',text);
+          await page.click('#aiRequest');
+          await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:40000});
+          assert.equal(await page.$eval('#aiSheet footer output',n=>n.textContent),'');
+        };
+        await follow('第二次，改为仅蓝色版本');
+        await checkFrame('#66bbee');
+        await page.click('.versionList button:first-child');await checkFrame('#ff2244');
+        await follow('回到红色，保留原来的轨道');
+        assert.equal(await page.$$eval('.versionList button',nodes=>nodes.length),3);
+        await checkFrame('#ff2244');
+      }
       await page.click('#aiAccept');
       await checkFrame(color);
     }

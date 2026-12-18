@@ -86,7 +86,7 @@ try {
       await place('left');
       await page.focus('#aiPanel .divider');
       await page.keyboard.press('ArrowRight');
-      assert.equal(await page.$eval('#aiPanel',el=>el.offsetWidth),390);
+      assert.equal(await page.$eval('#aiPanel',el=>el.offsetWidth),560);
       assert.equal(await page.$eval('#aiPanel',p=>p.offsetLeft),0);
       await page.click('#aiSuggest');
       await page.click('#viewport',{offset:{x:5,y:5}});

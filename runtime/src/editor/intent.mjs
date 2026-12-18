@@ -1,0 +1,31 @@
+// Scope is resolved locally before sharing the request. Ambiguous edits on
+// existing layers stay scoped. Explicit overrides always take precedence.
+export function intent(text,{selected=false,master=true,preview=false,video=false,empty=false}={}){
+  const value=text.replace(/@【[^】]*】/g,' ').trim();
+  if(/^(?:撤回上一步|撤销上一步|撤回上轮|undo)$/i.test(value))return 'undo';
+  if(/^(?:恢复|回到|退回|还原)(?:上一个版本|上一版|上版|上次预览)|^(restore previous|previous version)/i.test(value))return preview?'previous':'restore';
+  if(/只分析|不要修改|不要改动|给.{0,6}建议|有什么问题|怎么样|怎么看|如何|为什么|你觉得|能否|是否|[?？]$|^(why|what|how|can you explain|review|suggest)\b/i.test(value))return 'consult';
+  if(master&&/(?:生成|制作|创建|做|设计|重做).{0,24}(?:视频|广告|影片|整片|短片)|整片重做|重新生成|\b(generate|create|make|produce)\b.*\b(video|film|ad)\b/i.test(value))return 'generate';
+  if(/重构|重新设计|重新布局|重排|替换场景|rebuild|redesign|rearrange/i.test(value))return 'rebuild';
+  if(selected||/@【(?:图层|镜头|组件|Shot|Layer|Part) · /i.test(text)||!master)return 'refine';
+  if(/第\s*[一二三四五六七八九十\d]+\s*个?镜头|\bshot\s*#?\d+/i.test(value))return 'refine';
+  if(!video&&!empty&&/修改|调整|优化|缩短|改成|保留|放大|缩小|只改|精修|\b(edit|change|adjust|shorten)\b/i.test(value))return 'refine';
+  if(video||empty||/TSX|Canvas|SVG|生成|制作|创建|创作|动画|视频|参考|\b(create|animate|generate|video)\b/i.test(value))return 'generate';
+  return 'refine';
+}
+export function shotScope(text,shots=[]){
+  const number=text.replace(/@【[^】]*】/g,' ').match(/第\s*([一二三四五六七八九十]+|\d+)\s*个?镜头|\bshot\s*#?(\d+)/i);
+  if(!number)return;
+  const n=number[1]||number[2];
+  const digit=c=>'零一二三四五六七八九'.indexOf(c);
+  const [tens,ones]=n.split('十');
+  const index=/^\d+$/.test(n)?Number(n):ones==null?digit(n):10*(tens?digit(tens):1)+(ones?digit(ones):0);
+  const shot=shots?.[index-1];
+  if(!shot)throw Error('找不到指定镜头 / Shot not found');
+  return {kind:'range',from:shot.from,to:shot.to};
+}
+export function chatTitle(text){
+  const clean=text.replace(/@【[^】]*】/g,' ').replace(/\S+\.(?:mp4|mov|webm|png|jpg|wav)\b/gi,' ')
+    .replace(/\s+/g,' ').replace(/^(?:请|帮我|请帮我|参考|这个视频的呈现方式|的玩法|生成一个|制作一个|\s)+/g,'').trim();
+  return clean.split(/[。！？!；]/)[0].slice(0,36)||'…';
+}
