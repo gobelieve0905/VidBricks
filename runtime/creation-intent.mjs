@@ -142,9 +142,9 @@ export function resourceScope(doc,intent,files,selected=[],previous){
   if(strategy==='project'&&!extraction&&!user.records.some(r=>r.value==='exclude'))workspace={...doc,manifest:{...manifest,resources:{version:1,...manifest.resources,portable}}};
   else{
     const {positionVersion,timingVersion,contentVersion,runtimeVersion,entry,publicDir}=manifest;
-    workspace={manifest:{positionVersion,timingVersion,contentVersion,runtimeVersion,entry,publicDir,resources,
-      compositions:manifest.compositions.map(({id,width,height,fps,timing})=>({id,width,height,fps,layerVersion:1,
-        animationVersion:1,layerEntry:'src/Stage.tsx',objects:[],timing:{duration:timing?.duration,events:[]}}))},
+    workspace={manifest:{positionVersion,timingVersion:timingVersion??1,contentVersion,runtimeVersion,entry,publicDir,resources,
+      compositions:manifest.compositions.map(({id,width,height,fps,timing,duration})=>({id,width,height,fps,layerVersion:1,
+        animationVersion:1,layerEntry:'src/Stage.tsx',objects:[],timing:{duration:duration??timing?.duration,events:[]}}))},
       values:{positions:{},scales:{},landings:{},timing:{}}};
   }
   const catalog=entries.map(t=>({id:t.hash,...facts.get(t.hash),discoverable:true,usable:!!allowed.get(t.hash),

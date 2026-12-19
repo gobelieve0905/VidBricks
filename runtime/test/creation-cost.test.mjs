@@ -182,3 +182,45 @@ test('多目标歧义、越界、组、对话和相对要求保留完整上下�
   scene.objects[0].group=true;
   assert.equal(run(),undefined);
 });
+
+test('全片结构只读，补读组递归包含后代、祖先及原始关键帧，排除兄弟层',async()=>{
+  const {readEditDetails}=await import('../edit-context.mjs');
+  const objects=Array.from({length:300},(_,i)=>({id:'id'+i,name:'层'+i,component:'Art',from:0,to:90,
+    parent:i===0?undefined:i<4?'id'+(i-1):'id0',group:i<3,locked:i===2,keys:[{f:0,x:1}],props:{text:'信息'.repeat(100)}}));
+  const payload={objects,scope:{kind:'all',ids:objects.map(o=>o.id)},conversation:[],references:[]};
+  const original=structuredClone(payload);
+  const run=(answer,data=payload,ctx={})=>readEditDetails(ctx,data,async(_,request,input,validate)=>{
+    assert.equal(input.objects,undefined);
+    assert.equal(input.outline.length,300);
+    assert(!JSON.stringify(input).includes('信息'));
+    return validate(answer);
+  });
+  const result=await run({read:['id1']});
+  assert.deepEqual(result.objects,objects.slice(0,4));
+  assert.deepEqual(result.scope.ids,['id0','id1','id2','id3']);
+  assert.deepEqual(payload,original);
+  for(const answer of [{read:['id0']},{read:['unknown']},{read:[]},{operations:[]},{needsContext:true,read:['id1']}]){
+    assert.equal(await run(answer),undefined);
+  }
+  for(const changed of [{conversation:[{}]},{references:[{}]},{attachedFrame:0},{scope:{kind:'selection'}}]){
+    assert.equal(await readEditDetails({}, {...payload,...changed},()=>assert.fail()),undefined);
+  }
+  assert.equal(await run({read:['id1']},payload,{updates:['追加']}),undefined);
+});
+
+test('重复子层仅折叠相邻、同时间、无关键帧的叶节点，保留独立 ID 和行号',async()=>{
+  const {packOutline}=await import('../edit-context.mjs');
+  const rows=[];
+  for(let j=0;j<24;j++){
+    const i=rows.length,id='group:'+j;
+    rows.push([i,id,'泡泡',null,'组',0,100,0],
+      [i+1,id+':art','球壳',i,'Art',0,j===0?90:100,j===1?2:0],
+      [i+2,id+':text','文字',i,'Text',0,100,0]);
+  }
+  const original=structuredClone(rows);
+  const {outline,childrenByType}=packOutline(rows);
+  assert.deepEqual(childrenByType,[[[':art','球壳','Art'],[':text','文字','Text']]]);
+  assert.deepEqual(outline.slice(0,6),rows.slice(0,6));
+  assert.deepEqual(outline.slice(6),rows.filter(r=>r[0]>=6&&r[4]==='组').map(r=>[...r,0]));
+  assert.deepEqual(rows,original);
+});

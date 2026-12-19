@@ -1,7 +1,8 @@
+import {planRepair,repairProgram} from './creation-repair.mjs';
 import {visualRequest} from './visual-request.mjs';
 import {knowledge} from './creation-knowledge.mjs';
 import {prepareScope} from './creation-scope.mjs';
-import {creationDefaults} from './creation-defaults.mjs';
+import {creationDefaults,quotePivotFormulas} from './creation-defaults.mjs';
 import {expectations,subjectBrief} from './creation-verification.mjs';
 import {analysisCache} from './analysis-cache.mjs';
 import {resourceFacts} from '../src/resources.mjs';
@@ -124,7 +125,7 @@ async function generate(ctx,body,media,initial,source,intent){
       if(workspace.proposal().length)workspace.apply();
     }
     const input=path.join(folder,'.studio.json');
-    let correction='',lastFailure;
+    let correction='',lastFailure,repair;
     for(let attempt=1;attempt<=3;attempt++){
       signal.throwIfAborted();
       const options=config();
@@ -139,7 +140,9 @@ async function generate(ctx,body,media,initial,source,intent){
         });
       const components=[...ctx.state.registry.keys()].filter(k=>(!local&&intent.strategy==='project')||builtins.has(k));
       const edit=localTarget;
-      const prompt=creationPrompt(local?{...options,files:local.allowed,local:local.facts}:options,prior,projectResources,components,previous?.program,edit,correction);
+      const patch=repair?.brief===options.brief?repair:undefined;
+      repair=undefined;
+      const prompt=patch?.prompt??creationPrompt(local?{...options,files:local.allowed,local:local.facts}:options,prior,projectResources,components,previous?.program,edit,correction);
       let wrote=false,supportsImages=false;
       const run=local?args=>local.run(invoke,args):invoke;
       const text=await run({studio:true,cwd:folder,model:model||undefined,executable,signal,thinking,prompt,images,
@@ -155,8 +158,19 @@ async function generate(ctx,body,media,initial,source,intent){
       const current=config();
       let checkingVisuals=false,program;
       try{
-        const answerData=wrote?readLocal(target):parseAnswer(text);
-        program=answerData?.delta?applyDelta(previous?.program,edit,answerData.delta):answerData;
+        let answerData;
+        if(wrote)answerData=readLocal(target);
+        else{
+          try{answerData=parseAnswer(text);}
+          catch(error){
+            if(typeof text!=='string'||text.length>2000000)throw error;
+            const quoted=quotePivotFormulas(text);
+            if(quoted===text)throw error;
+            answerData=parseAnswer(quoted);
+          }
+        }
+        if(patch&&(wrote||current.brief!==patch.brief))throw Error('工作区或要求已变化，请重新生成完整方案');
+        program=patch?repairProgram(patch,answerData):answerData?.delta?applyDelta(previous?.program,edit,answerData.delta):answerData;
         program=creationDefaults(program,current);
         if(edit&&program&&!scoped){
           const rest=p=>({...p,objects:p.objects?.map(n=>n.id===edit.id?edit.id:n)});
@@ -209,9 +223,13 @@ async function generate(ctx,body,media,initial,source,intent){
           report?.({phase:'invalid',reason,issue});
           throw Object.assign(Error((repeated?'重复出现相同错误，停止修正，保留原草稿。':'场景验收未通过，已自动修正两次，保留原草稿。')+reason,{cause:error}),{issue});
         }
+        if(!patch&&!previous&&!local&&!scoped&&!drawing&&!images.length&&attempt===1&&current.brief===options.brief){
+          const plan=planRepair(program,issue,current.settings);
+          if(plan)repair={...plan,brief:current.brief};
+        }
         const visible=local?{code:issue.code,frame:issue.frame,object:local.selected.has(issue.object)?issue.object:edit?.id,fix:issue.fix}:issue;
         correction='只修改冲突对象及必要依赖，保留其余轨道。'+JSON.stringify(visible);
-        report?.({phase:'retry',attempt:attempt+1,reason,issue});
+        report?.({phase:'retry',attempt:attempt+1,reason,issue,partial:!!repair});
       }
     }
   },files.map(f=>f.path));

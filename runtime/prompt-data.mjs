@@ -58,3 +58,26 @@ export function directoryGroups(groups,brief=''){
   }
   return result;
 }
+
+// Numeric runs can arrive in either catalog order or numeric order.
+// Reject any representation that does not reproduce every original path.
+export function compactRuns(files,brief,notes){
+  const packed=files.map(row=>{
+    if(!row.paths||row.paths.length<12||Object.keys(row).some(k=>!['kind','dir','paths'].includes(k)))return row;
+    const {kind,dir='',paths}=row;
+    const match=/^(.*?)(\d+)(\.[^/.]+)$/.exec(paths[0]);
+    if(!match||paths.some(p=>brief.includes(dir+p)))return row;
+    const [,prefix,digits,suffix]=match,first=Number(digits),last=first+paths.length-1;
+    if(!Number.isSafeInteger(last))return row;
+    const names=paths.map((_,i)=>prefix+(first+i)+suffix);
+    const equal=()=>names.every((name,i)=>name===paths[i]);
+    const lexical=!equal();
+    if(lexical)names.sort();
+    if(!equal())return row;
+    return {kind,run:{prefix:dir+prefix,first,last,suffix,...(lexical?{lexical:true}:{})}};
+  });
+  const note='files 的 run 表示同 kind 独立素材，完整路径为 prefix + 无前导零十进制编号 + suffix，含 first 和 last。lexical 为真按文件名排序，否则按编号排序。';
+  if(Buffer.byteLength(JSON.stringify(packed)+note)>=Buffer.byteLength(JSON.stringify(files)))return files;
+  notes.push(note);
+  return packed;
+}

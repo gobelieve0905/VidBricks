@@ -73,3 +73,37 @@ test('仅提取本层每帧都显式相同的属性，保留零值、缺失字�
   }
   assert.deepEqual(objects,original);
 });
+
+test('素材区间保留数字序和文件名序，显式指定、缺帧、重排及前导零不折叠',async()=>{
+  const {compactRuns}=await import('../prompt-data.mjs');
+  const paths=Array.from({length:80},(_,i)=>i+'.jpg');
+  const pack=(paths,brief='')=>compactRuns([{dir:'slides/',kind:'image',paths}],brief,[])[0];
+  assert.deepEqual(pack(paths).run,{prefix:'slides/',first:0,last:79,suffix:'.jpg'});
+  assert.equal(pack([...paths].sort()).run.lexical,true);
+  assert.equal(pack(paths,'使用 slides/28.jpg').paths,paths);
+  for(const list of [paths.filter(p=>p!=='9.jpg'),[...paths].reverse(),paths.map(p=>'0'+p)])assert.equal(pack(list).paths,list);
+});
+
+test('仅修复坐标公式引号，保留原文，非法表达式继续由编译器拒绝',async()=>{
+  const {quotePivotFormulas}=await import('../creation-defaults.mjs');
+  const config={settings:{width:640,height:360,fps:30,seconds:3},files:[],id:'s',brief:''};
+  const raw='{"objects":[{"kind":"ellipse","id":"point-{i}","repeat":2,"size":[30,30],"pivot":[gridX(i, 2, 120, 80), 30 + floor(i / 2)*90]}]}';
+  const result=compileScene(JSON.parse(quotePivotFormulas(raw)),config);
+  assert.deepEqual(result.scene.objects.map(o=>o.pivot),[[120,30],[200,30]]);
+  const label=JSON.stringify({text:'"pivot":[a,b]',pivot:[3,4]});
+  assert.equal(quotePivotFormulas(label),label);
+  assert.throws(()=>compileScene(JSON.parse(quotePivotFormulas(raw.replace('gridX','unknownFunction'))),config));
+  for(const pair of ['null,3','1,2,3','a[b],2','f(,1']){
+    const source='{"pivot":['+pair+']}';
+    assert.equal(quotePivotFormulas(source),source);
+  }
+});
+
+test('内置矩形归一化过大的百分比圆角，不改组件和原始提议',()=>{
+  const base={kind:'rectangle',props:{radius:55,tint:'#445566'}};
+  const program={objects:[base,{...base,component:'Custom'},{...base,props:{radius:101}}]};
+  const output=creationDefaults(program,{});
+  assert.deepEqual(output.objects.map(o=>o.props.radius),[50,55,101]);
+  assert.equal(base.props.radius,55);
+  assert.equal(output.objects[0].props.tint,base.props.tint);
+});

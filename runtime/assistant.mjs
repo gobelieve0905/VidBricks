@@ -1,6 +1,6 @@
 import {history as readHistory,remember as recordTurn,manageSession,versionAction,restorePreview} from './assistant-history.mjs';
 import {ask as request,parseAnswer as parseResponse} from './assistant-request.mjs';
-import {editInstructions,editFocus,exactMove} from './edit-context.mjs';
+import {localTransforms,softOpacity,deferDetails,requestTransforms,readEditDetails,editInstructions,editFocus,exactMove} from './edit-context.mjs';
 import {assistantContext,analyzeAssets,extractEffect} from './assistant-context.mjs';
 import {modelUsage,requestPiText,inspectPi} from '../src/pi.mjs';
 import {approvedRegistry,activeChats,creationFile,checkDocument,sampleDocument,snapshots} from './trial.mjs';
@@ -203,12 +203,56 @@ async function refineLayers(ctx,body,{scope,focus,at,scene,payload,operations,wi
     if(restricted&&proposed.affected?.some(id=>!permitted.has(id)))throw Error('修改涉及其他图层');
     return proposed;
   };
+  if(!focus){
+    if(!scene.production?.variables?.length&&!ctx.updates?.length){
+      const ops=localTransforms(payload);
+      if(ops){
+        ctx.signal.throwIfAborted();
+        const local=validate({operations:ops});
+        if(local.affected?.every(id=>ops.some(op=>op.id===id)))return local;
+      }
+      const soft=softOpacity(payload);
+      if(soft){
+        const attempt=await ask(ctx,operations+'\n仅考虑 targets 的不透明度。keyCount、assetCount 表示省略的祖先动画和候选数量，需要时返回 {"needsContext":true}。',soft,answer=>{
+          const op=answer?.operations?.[0];
+          if(ctx.updates?.length||answer?.needsContext||answer?.operations?.length!==1||op?.id!==soft.targets[0]||
+             op.op!=='layer'||Object.keys(op.value??{}).join()!=='opacity')return null;
+          const target=soft.objects.find(row=>row.id===op.id);
+          if(!Number.isFinite(op.value.opacity)||op.value.opacity<=0||op.value.opacity>=target.opacity)return null;
+          const proposed=validate(answer);
+          return proposed.affected?.every(id=>id===op.id)?proposed:null;
+        });
+        if(attempt)return attempt;
+      }
+      const result=await requestTransforms(ctx,payload,ask,operations,validate);
+      if(result)return result;
+    }
+    const details=await readEditDetails(ctx,payload,ask);
+    if(details){
+      const visible=new Set(details.scope.ids);
+      const result=await ask(ctx,operations+'\n仅展示选读图层及其层级。需要更多上下文或共享修改时返回 {"needsContext":true}。',details,answer=>{
+        if(ctx.updates?.length||answer?.needsContext||!Array.isArray(answer?.operations)||!answer.operations.length||
+          answer.operations.some(op=>!visible.has(op?.id)||op.op==='component'))return null;
+        const proposal=validate(answer);
+        return proposal.affected?.some(id=>!visible.has(id))?null:proposal;
+      });
+      if(result)return result;
+    }
+  }
   if(focus&&payload.scope.ids.length<scope.ids.length){
     const focused=operations+(focus.ids.length>1?'\n仅修改所列目标层，每个 ID 都要处理。':focus.group?'\n只提供目标组和组内轨道。仅可编辑目标组 ID。':'\n只提供目标层。仅可编辑该 ID。')+
       '若需其他图层的上下文，返回 {"needsContext":true}。';
-    const result=await ask(ctx,focused,payload,answer=>
-      answer.needsContext===true||ctx.updates?.length?null:validate(answer));
-    if(result)return result;
+    const first=deferDetails(payload);
+    if(first!==payload){
+      const result=await ask(ctx,focused+'assetCount 表示省略的素材候选数量，需要时返回 {"needsContext":true}。',first,answer=>
+        answer.needsContext||ctx.updates?.length||answer.operations?.some(op=>op.op==='asset')?null:validate(answer));
+      if(result)return result;
+    }
+    if(!ctx.updates?.length){
+      const result=await ask(ctx,focused,payload,answer=>
+        answer.needsContext===true||ctx.updates?.length?null:validate(answer));
+      if(result)return result;
+    }
     payload.scope=scope;
     payload.objects=describeScope(scene,doc.values,scope,at);
   }

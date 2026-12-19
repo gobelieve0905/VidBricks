@@ -1,4 +1,4 @@
-import {directoryGroups,compactFamilies,compactTurns} from './prompt-data.mjs';
+import {compactRuns,directoryGroups,compactFamilies,compactTurns} from './prompt-data.mjs';
 import {queryLimits} from '../src/creation-query.mjs';
 import {selectKnowledge} from './creation-knowledge.mjs';
 // Small explicit changes can be returned as a patch. The host owns the rest
@@ -44,6 +44,12 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   const {brief,id,settings,files,intent,expectedSubjects,mediaFamilies}=options;
   const payload={brief,id,settings,expectedSubjects,strategy:intent.strategy,prohibited:intent.user.prohibited,files,local:options.local};
   const sections=[];
+  if(!previous&&!target&&!correction){
+    const last=settings?.seconds*settings?.fps-1;
+    if(Number.isSafeInteger(last))sections.push('只交付场景，不附解释。末帧 f='+last+'，to 最大为 '+(last+1)+'。周期运动优先用 motion 公式，steps 每周期至少 8 次且总计不超过 360。图形颜色用 props.tint，文字用 color。');
+  }
+  if(!target&&(/内置图形|矩形|椭圆|纯色背景/.test(brief)||correction?.includes?.('图层类型')))
+    sections.push('图形示例 {"id":"dot","kind":"ellipse","pivot":[80,80],"size":[64,64],"props":{"tint":"#ff88aa"}}。矩形用 rectangle，文字用 kind:text 和 color。radius 是 0–50 的百分比。坐标公式须写成 JSON 字符串。不要用 type、fill 代替。');
   if(options.assertions?.categories.length){
     payload.categories=options.assertions.categories;
     sections.push('按 categories 用同名 editableSets 声明每类对象。子类用 parentId 绑定到各父对象。禁止用装饰或事件结果补足数量。');
@@ -89,7 +95,7 @@ export function creationPrompt(options,prior,resources,components,previous,targe
     if(Buffer.byteLength(JSON.stringify(compact)+defaults)<Buffer.byteLength(JSON.stringify(files))){
       payload.files=compact;
       sections.push(defaults);
-      if(compact.length>=24){
+      if(compact.length>=12){
         let grouped=groupPaths(compact);
         let explanation='files 中 paths 的每个完整路径都是同 kind 的独立素材。';
         const siblings=directoryGroups(grouped,brief);
@@ -105,6 +111,7 @@ export function creationPrompt(options,prior,resources,components,previous,targe
       }
     }
   }
+  if(payload.files.some(f=>f.paths))payload.files=compactRuns(payload.files,brief,sections);
   if(payload.mediaFamilies)payload.mediaFamilies=compactFamilies(payload.mediaFamilies,sections);
   if(payload.conversation)payload.conversation=compactTurns(payload.conversation,sections);
   const items=selectKnowledge({brief,prior,target,previous,expectedSubjects,correction,

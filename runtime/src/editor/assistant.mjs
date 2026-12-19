@@ -1,3 +1,4 @@
+import {taskSummary,showSuggestions} from './assistant-task.mjs';
 import {aiMessage,scopeMessage} from './ai-message.mjs';
 import {propertyChanges} from '../manual-edits.mjs';
 import {taskIdeas,briefRows,reviewBrief} from './assistant-ideas.mjs';
@@ -14,7 +15,7 @@ import {ui} from '../../../src/language.mjs';
 import {scopeFor,assertFresh} from '../guard.mjs';
 import {button,dropdown,el,field} from './forms.mjs';
 import {aiService,modelPicker} from './assistant-service.mjs';
-import {conflictText,renderReview} from './assistant-review.mjs';
+import {conflictText,renderReview,renderThread} from './assistant-review.mjs';
 
 export {aiService,modelPicker,chosenModel} from './assistant-service.mjs';
 export {comparison,protectTools} from './assistant-review.mjs';
@@ -145,50 +146,7 @@ export function mountAssistant(ctx) {
       return referenceScope(base,references,ctx);
     };
     const chips=el('div','aiChips'),ideas=el('div','taskIdeas');
-    const task=el('details','taskScope');
-    const taskTitle=el('summary'),taskBody=el('small');
-    const clauses=el('div','briefRows');
-    task.append(taskTitle,taskBody,clauses);
-    const kinds={edit:ui('准备修改','Change'),keep:ui('保持不变','Preserve'),confirm:ui('需要确认','Confirm')};
-    function showClauses(){
-      clauses.replaceChildren();
-      if(!task.open)return;
-      const text=prompt.value,rows=briefRows(text);
-      if(rows.length<2)return;
-      for(const row of rows){
-        const line=el('div');
-        const change=button('#'+row.number+' · '+kinds[row.kind]+' · '+row.value,()=>{
-          prompt.focus();prompt.setSelectionRange(row.start,row.end);
-        });
-        change.title=ui('在输入框中修改对象或范围','Edit target or range in the brief');
-        const remove=button(ui('撤回','Remove'),()=>{
-          if(text!==prompt.value)return;
-          writePrompt(text.slice(0,row.start)+text.slice(row.end+1));
-          prompt.focus();
-        });
-        line.append(change,remove);clauses.append(line);
-      }
-    }
-    function describeTask(){
-      const text=prompt.value.trim();
-      const state=read(),ids=explicitScope?[]:selected;
-      task.hidden=!text;showClauses();
-      if(!text)return;
-
-      let scope=ids.map(id=>state.bound.graph.nodes.get(id)?.name??id).join(', ')||ui('当前合成','Composition');
-      if(task.open){
-        try{
-          const impact=requestScope(scene,{prompt:text,selection:ids,frame:state.frame},state.current.values);
-          if(impact.kind==='rule')scope=ui('长期规则 · 检查后续关卡与锁定副本','Rule · check subsequent levels and locked copies');
-          if(impact.kind==='operation')scope=ui('仅本次操作 · ','Single operation · ')+impact.event;
-        }catch(error){scope=error.message;}
-      }
-      if(store.range)scope+=ui(' · 所选时段',' · Selected range');
-      taskBody.textContent=ui('发送前可移除上方引用，修改将先预览。','Remove references before sending. Preview edits before applying.');
-      taskTitle.textContent=ui('上下文 · ','Context · ')+scope;
-      taskTitle.title=scope;
-    }
-    task.ontoggle=describeTask;
+    const {task,describeTask}=taskSummary({prompt,read,scene,store,writePrompt,selection:()=>explicitScope?[]:selected});
     let filled,ideaContext;
     const ideaShot=()=> (scene.shots??[]).findIndex(s=>s.from<=read().frame&&s.to>read().frame)+1;
     let shownShot=ideaShot();
@@ -201,17 +159,10 @@ export function mountAssistant(ctx) {
       const rows=explicitScope?[]:selected.map(id=>state.bound.graph.nodes.get(id)).filter(Boolean);
       const shot=shownShot=ideaShot();
       const suggestions=taskIdeas(rows,{master:!Object.keys(state.choice).length,files:creation.required().length,shot});
-      const more=el('details');
-      more.append(el('summary','',ui('更多操作','More actions')));
-      suggestions.forEach(([title,text],i)=>{
-        const choice=button(title,()=>{
-          if(prompt.value.trim()||busy())return;
-          filled=text;writePrompt(text);prompt.focus();
-        });
-        choice.title=text;
-        (i<4?ideas:more).append(choice);
+      showSuggestions(ideas,suggestions,text=>{
+        if(prompt.value.trim()||busy())return;
+        filled=text;writePrompt(text);prompt.focus();
       });
-      if(suggestions.length>4)ideas.append(more);
     }
     prompt.addEventListener('input',()=>{
       if(prompt.value!==filled)filled=undefined;
@@ -507,19 +458,6 @@ export function mountAssistant(ctx) {
       render();
       main.scrollTop=main.scrollHeight;
     }
-    function renderThread(){
-      const list=conversation();
-      thread.hidden=!editing()||!list.length;
-      thread.replaceChildren();
-      if(thread.hidden)return;
-      const bar=el('div','aiThreadBar');
-      bar.append(el('strong','',ui('本次对话','Conversation')+' · '+list.length));
-      const rollback=button(steps.length?ui('撤回上轮','Undo turn'):ui('撤回应用','Undo apply'),safe(back));
-      rollback.id='aiBack';
-      rollback.hidden=!steps.length&&lastApply?.master!==read().master;
-      bar.append(rollback);
-      thread.append(bar);
-    }
     function render(){
       const current=latest(),result=current?.result;
       const live=!!result?.next&&fresh();
@@ -528,7 +466,7 @@ export function mountAssistant(ctx) {
       accept.textContent=!live&&result?.candidate?ui('重新核对预览','Refresh preview'):ui('应用到草稿','Apply to draft');discard.hidden=!result;
       if(!controller&&!creation.busy())sendLabel();
       right.replaceChildren();card.replaceChildren();card.hidden=!result?.next;
-      drawChips();renderThread();
+      drawChips();renderThread({thread,conversation,editing,steps,safe,back,lastApply,read});
       if(editing())prompt.placeholder=conversation().length?
         ui('继续描述，例如“再快一点，保留上一版的颜色”','Continue, e.g. “A little faster, keep the color.”'):
         ui('输入修改要求，键入 @ 引用图层、素材、组件或镜头','Describe an edit. Type @ to reference a layer, asset, component or shot.');
@@ -671,7 +609,7 @@ export function mountAssistant(ctx) {
       // Navigating the editor must not discard the preview or abort the active turn.
       if(edited&&latest()){
         if(!controller&&!creation.busy())render();
-      }else if(edited)renderThread();
+      }else if(edited)renderThread({thread,conversation,editing,steps,safe,back,lastApply,read});
     };
     setup();refresh();
     current={store,id:chat.session,dispose,

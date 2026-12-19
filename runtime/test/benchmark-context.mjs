@@ -51,33 +51,57 @@ try{
   const state={job:{manifest},registry:schema(manifest)};
   const tasks=['selection','all','broad','focus'];
   const pair=['wreath:se','wreath:sw'];
-  if(pair.every(id=>scene.objects.some(n=>n.id===id&&!n.group)))tasks.push('pair');
+  if(pair.every(id=>scene.objects.some(n=>n.id===id&&!n.group)))tasks.push('pair','staged');
   for(const task of tasks){
     const kind=task==='selection'?'selection':'all';
     const scope=scopeFor(scene,values,kind==='all'?{kind}:{kind,ids:[id]},frame);
     const readScope=task==='pair'?{...scope,ids:scope.ids.filter(id=>pair.includes(id))}:task==='focus'?{...scope,ids:[id]}:scope;
     const expected=JSON.parse(JSON.stringify(describeScope(scene,values,readScope,frame)));
+    let detail=false;
     const stop=new Error('offline');
     try{
       await assistant({directory,state,signal:new AbortController().signal,report(event){
           if(event.phase==='render'){
             assert.notEqual(task,'broad');
-            metrics[task]=0;
+            metrics[task]=task==='staged'?metrics.outline+metrics.details:0;
             throw stop;
           }
         },
         invoke:async({prompt})=>{
           const input=JSON.parse(prompt.split('\n').at(-1));
+          if(input.outline){
+            assert(['broad','staged'].includes(task));
+            const restoredIndex=input.outline.flatMap(row=>{
+              const [i,id,,,,from,to,,template]=row;
+              const children=input.childrenByType?.[template]??[];
+              return [row.slice(0,8),...children.map(([suffix,name,type],j)=>[i+j+1,id+suffix,name,i,type,from,to,0])];
+            });
+            assert.deepEqual(restoredIndex,expected.map((o,i)=>[i,o.id,o.name,o.parent==null?null:expected.findIndex(n=>n.id===o.parent),o.group?'组':o.component,o.from,o.to,o.keys?.length??0]));
+            metrics.outline=Buffer.byteLength(prompt);
+            detail=true;
+            return JSON.stringify({read:[id]});
+          }
           const restored=input.objects.map(({assetList,template,keyDefaults,...row})=>({
             ...input.common,...input.templates?.[template],...row,...(keyDefaults?{keys:row.keys.map(k=>({...keyDefaults,...k}))}:{}),...(assetList===undefined?{}:{assets:input.assetLists[assetList]})
           }));
+          if(detail&&restored.length<expected.length){
+            const ids=new Set([id]);
+            for(let node=expected.find(o=>o.id===id);node;node=expected.find(o=>o.id===node.parent))ids.add(node.id);
+            assert.deepEqual(restored,expected.filter(o=>ids.has(o.id)));
+            metrics.details=Buffer.byteLength(prompt);
+            if(task==='staged')return JSON.stringify({operations:[{op:'layer',id,value:{opacity:72}}]});
+            detail=false;
+            return '{"needsContext":true}';
+          }
+          assert.notEqual(task,'staged');
           assert.deepEqual(restored,expected);
           assert.deepEqual({ids:restored.map(n=>n.id),...input.scope},readScope);
           metrics[task]=Buffer.byteLength(prompt);
+          if(task==='broad'&&metrics.outline)metrics.fallback=metrics.outline+(metrics.details??0)+metrics.broad;
           throw stop;
         }},
         {action:'refine',id:scene.id,frame,scope:kind==='all'?{kind}:{kind,ids:[id]},
-          doc:{manifest,values},prompt:task==='pair'?'只把图层 '+pair.join('、')+' 的不透明度改为 72%，其他图层保持不变。':task==='focus'?'只把图层 '+id+' 的不透明度改为 72%，其他图层保持不变。':task==='broad'?'调整全片布局，保持所有图层可编辑':'将 '+id+' 向右移动20像素'});
+          doc:{manifest,values},prompt:task==='pair'?'只把图层 '+pair.join('、')+' 的不透明度改为 72%，其他图层保持不变。':task==='focus'?'只把图层 '+id+' 的不透明度改为 72%，其他图层保持不变。':task==='broad'||task==='staged'?'调整全片布局，保持所有图层可编辑':'将 '+id+' 向右移动20像素'});
     }catch(error){if(error!==stop)throw error;}
     assert(metrics[task]>=0);
   }
@@ -98,7 +122,12 @@ try{
   try{
     await studioAgent({directory,state,signal:signal.signal,report(){},invoke:async({prompt})=>{
       const payload=JSON.parse(prompt.split('\n').find(line=>line.startsWith('{"brief"')));
-      const expanded=payload.files.flatMap(f=>f.paths?f.paths.map(path=>({kind:f.kind,path:(f.dir??'')+path})):f);
+      const expanded=payload.files.flatMap(f=>{
+        if(!f.run)return f.paths?f.paths.map(path=>({kind:f.kind,path:(f.dir??'')+path})):f;
+        const {prefix,first,last,suffix,lexical}=f.run;
+        const paths=Array.from({length:last-first+1},(_,i)=>prefix+(first+i)+suffix);
+        return (lexical?paths.sort():paths).map(path=>({kind:f.kind,path}));
+      });
       assert.deepEqual(expanded.map(f=>({name:f.path.split('/').at(-1),reference:false,required:false,...f})),
         media.map(f=>({...f,reference:false,required:false})));
       metrics.generation=Buffer.byteLength(prompt);

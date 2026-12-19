@@ -61,6 +61,12 @@ export function requirements(body,revisions){
           add('tracks','keep');
           continue;
         }
+        // A layering requirement is not the name of a missing visual object.
+        if(allow&&/^(?:独立可编辑图层|图层可编辑性|分层可编辑性)$/.test(subject)&&
+          !scene?.objects?.some(o=>o.name===subject||o.id===subject)){
+          add('brief',text);
+          continue;
+        }
         if(allow&&/^(?:来源和新对象|原有?玩法|旧玩法|原结局|其他(?:对象|属性|手调))$/.test(subject)){
           add('brief',text);
           continue;

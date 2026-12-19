@@ -1,3 +1,4 @@
+export {localTransforms,softOpacity,deferDetails,requestTransforms} from './edit-targets.mjs';
 // Only explicit, unambiguous ID commands are deterministic. Preserve normal
 // model handling for natural language, context, groups and linked variables.
 export function exactMove(body,scope,scene){
@@ -112,4 +113,67 @@ export function editFocus(body,scope,scene){
   if(ids.length>1&&(rows.some(n=>n.group)||!/^(?:不透明度|透明度|缩放)$/.test(match[2])||
     !/^\d+(?:\.\d+)?%?[。！!]?$/.test(match[3])))return;
   return {ids,group:rows[0].group};
+}
+
+// Only fold adjacent leaves with inherited timing. Row numbers stay stable.
+export function packOutline(rows){
+  const parents=new Set(rows.map(row=>row[3]));
+  const groups=new Map();
+  for(const row of rows){
+    const [index,id,,,type,from,to]=row;
+    if(type!=='组')continue;
+    const children=[];
+    for(let j=index+1;j<rows.length;j++){
+      const [n,key,name,parent,kind,start,end,count]=rows[j];
+      if(parent!==index||parents.has(n)||kind==='组'||start!==from||end!==to||count||!key.startsWith(id+':'))break;
+      children.push([key.slice(id.length),name,kind]);
+    }
+    if(!children.length)continue;
+    const signature=JSON.stringify(children);
+    if(!groups.has(signature))groups.set(signature,{children,indices:[]});
+    groups.get(signature).indices.push(index);
+  }
+  const outline=rows.slice(),childrenByType=[];
+  for(const {children,indices} of groups.values()){
+    if(indices.length<4)continue;
+    const template=childrenByType.push(children)-1;
+    for(const i of indices){
+      outline[i]=[...rows[i],template];
+      outline.fill(null,i+1,i+1+children.length);
+    }
+  }
+  if(!childrenByType.length)return {outline:rows};
+  const packed={outline:outline.filter(Boolean),childrenByType};
+  return JSON.stringify(packed).length+300<JSON.stringify(rows).length?packed:{outline:rows};
+}
+
+// The outline is read-only. Never validate a proposal against a partial document.
+export async function readEditDetails(ctx,payload,ask){
+  const {objects,scope,instruction,frame,composition,width,height,fps,conversation,references,attachedFrame}=payload;
+  if(scope.kind!=='all'||objects.length<256||conversation.length||references.length||attachedFrame!=null||ctx.updates?.length)return;
+  const positions=new Map(objects.map((o,i)=>[o.id,i]));
+  if(objects.some(o=>o.parent!=null&&!positions.has(o.parent)))return;
+  const rowsIndex=objects.map((o,i)=>[i,o.id,o.name,positions.get(o.parent)??null,o.group?'组':o.component,o.from,o.to,o.keys?.length??0]);
+  const index=packOutline(rowsIndex);
+  if(JSON.stringify(index).length*3>JSON.stringify(objects).length)return;
+  const format=index.childrenByType?'第九项若存在，是 childrenByType 的零起始索引，每项 [ID后缀,名称,类型] 表示紧随组的独立子层，ID 为组ID拼接后缀，时段与组相同，无关键帧。':'';
+  const request=format+'只规划读取，不提交操作。outline 每行是 [行号,ID,名称,父行号,类型,起帧,结束帧,关键帧数]。优先直接列出所有目标和必要参考层的具体 ID，不要为读取子层而选父组，仅整体调整组时选组，返回 {"read":["ID"]}，自动包含祖先和所选组全部后代。需要完整数据或不确定时返回 {"needsContext":true}。';
+  const ids=await ask(ctx,request,{instruction,frame,composition,width,height,fps,...index},answer=>
+    answer?.needsContext===true?null:answer?.read);
+  if(ctx.updates?.length||!Array.isArray(ids)||!ids.length)return;
+  const byId=new Map(objects.map(o=>[o.id,o]));
+  if(!ids.every(id=>byId.has(id)))return;
+  const chosen=new Set(ids),include=new Set(ids);
+  for(const row of objects){
+    const seen=new Set();
+    for(let node=row;node;node=byId.get(node.parent)){
+      if(seen.has(node.id))return;
+      seen.add(node.id);
+      if(chosen.has(node.id))include.add(row.id);
+      if(chosen.has(row.id))include.add(node.id);
+    }
+  }
+  if(include.size>=objects.length/2)return;
+  const rows=objects.filter(o=>include.has(o.id));
+  return {...payload,objects:rows,scope:{...scope,ids:rows.map(o=>o.id)}};
 }

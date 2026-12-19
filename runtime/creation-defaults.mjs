@@ -1,6 +1,19 @@
 // Only independent native layers may omit identity. Persist the expansion before review.
 export function creationDefaults(program,{settings,files}){
   program=expandRepeatSyntax(program);
+  // CSS scales all four identical percentage radii down to 50% when
+  // adjacent corners overlap. Store the equivalent editable native value.
+  const oversized=o=>o?.kind==='rectangle'&&!o.component&&!o.resourceId&&
+    Number.isFinite(o.props?.radius)&&o.props.radius>50&&o.props.radius<=100;
+  if(Array.isArray(program?.objects)&&program.objects.some(oversized)){
+    program={...program,objects:program.objects.map(o=>oversized(o)?{...o,props:{...o.props,radius:50}}:o)};
+  }
+  // Native shapes use tint. Preserve any explicit native setting and
+  // never reinterpret typography or a custom component's color field.
+  const alias=o=>['rectangle','ellipse'].includes(o?.kind)&&!o.component&&!o.resourceId&&!o.part&&
+    typeof o.color==='string'&&/^#[0-9a-f]{6}$/i.test(o.color)&&o.props?.tint===undefined;
+  if(Array.isArray(program?.objects)&&program.objects.some(alias))
+    program={...program,objects:program.objects.map(o=>alias(o)?{...o,props:{...o.props,tint:o.color}}:o)};
   const rows=program?.objects;
   if(!Array.isArray(rows)||!rows.some(r=>r&&!r.component&&!r.resourceId&&(r.text!==undefined||r.path!==undefined)&&(r.id===undefined||r.kind===undefined)))return program;
   if(rows.length>2||Object.keys(program).some(k=>!['objects','width','height','seconds','duration','fps','name','references'].includes(k)))return program;
@@ -48,4 +61,25 @@ function expandRepeatSyntax(program){
     result.editableSets[i]={...set,ids:Array.from({length:set.count},(_,n)=>set.ids.replaceAll('{i}',String(n)))};
   }
   return result;
+}
+
+// Some JSON replies omit quotes around pivot formulas. Only quote two
+// balanced coordinate expressions. The compiler still checks every AST node.
+export function quotePivotFormulas(text){
+  return text.replace(/"pivot"\s*:\s*\[([a-zA-Z0-9_.,+*/%()\s-]{1,500})\]|"(?:[^"\\]|\\.)*"/g,(match,pair)=>{
+    if(!pair||!/[a-zA-Z]/.test(pair))return match;
+    let depth=0,split=-1;
+    for(let i=0;i<pair.length;i++){
+      if(pair[i]==='(')depth++;
+      if(pair[i]===')'&&--depth<0)return match;
+      if(pair[i]===','&&!depth){
+        if(split!==-1)return match;
+        split=i;
+      }
+    }
+    if(depth||split<0)return match;
+    const coordinates=[pair.slice(0,split).trim(),pair.slice(split+1).trim()];
+    if(coordinates.some(s=>!s||s.length>240||/\b(?:null|true|false)\b/.test(s)))return match;
+    return '"pivot":'+JSON.stringify(coordinates);
+  });
 }

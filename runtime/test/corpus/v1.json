@@ -1,0 +1,50 @@
+[
+  {
+    "id": "cafe",
+    "split": "dev",
+    "layers": 3,
+    "hash": "a7003c933325533fba0ef78768eef36ef90850ca3c3d3cc3645a8fdcaa64e065"
+  },
+  {
+    "id": "weather",
+    "split": "dev",
+    "layers": 291,
+    "hash": "87445dad44a25c038cc9241bcc0e572a494761ba8dd0eeb767e3d64632138805"
+  },
+  {
+    "id": "catalog",
+    "split": "dev",
+    "layers": 6,
+    "hash": "30403719363cb3bfffdec998477c879eec1a27182af3d2159666cd551b3ea14d"
+  },
+  {
+    "id": "postcard",
+    "split": "dev",
+    "layers": 4,
+    "hash": "2bdc646d0b49afe1c7bbeabe8e87e4b5c845dcce63889bea889919774301655a"
+  },
+  {
+    "id": "metro",
+    "split": "validation",
+    "layers": 258,
+    "hash": "8e90ab0442009533099ace4c5f547035bacfa782760f7bab0bf8ce64bd58a79e"
+  },
+  {
+    "id": "timer",
+    "split": "validation",
+    "layers": 62,
+    "hash": "e9160d423d329eb6ae0caecf757dc7e8b629f71aba7bd67814e81c5335838722"
+  },
+  {
+    "id": "orchard",
+    "split": "holdout",
+    "layers": 16,
+    "hash": "8e613fb31bf583fd2c9b4e05f6ddb3def7d7c416f77fce0b0d5479ce8e615b20"
+  },
+  {
+    "id": "sound",
+    "split": "holdout",
+    "layers": 324,
+    "hash": "61f9cded2207950b9b3f448f49caca0399fc958df864a9a143228de0ffa36835"
+  }
+]

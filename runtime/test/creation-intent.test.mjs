@@ -327,3 +327,23 @@ test('R3.5 点名效果要在实际可见区间作用于有效通道',t=>{
   fx.disabled=true;
   assert.throws(()=>review(),/未生效/);
 });
+
+test('分层要求保留在原话中，不误作对象；同名对象与保留主体仍要核验',async()=>{
+  const {requirements}=await import('../src/creation-requirements.mjs');
+  const prompt='保留独立可编辑图层，保留地标';
+  const rows=requirements({prompt},[]);
+  assert(rows.some(r=>r.field==='brief'&&r.value==='保留独立可编辑图层'));
+  assert(rows.some(r=>r.field==='presence'&&r.object==='地标'));
+  const scene={id:'s',objects:[{id:'a',name:'独立可编辑图层'}]};
+  assert.equal(requirements({prompt,id:'s',doc:{manifest:{compositions:[scene]}}},[])[0].field,'presence');
+});
+
+test('从固定时长工程新建视频时保留时长并在空白副本声明时间接口',()=>{
+  const source={manifest:{compositions:[{id:'fixed',width:640,height:360,fps:30,duration:180,objects:[]},
+    {id:'clock',width:640,height:360,fps:30,timing:{duration:120,events:[]},objects:[]}]}};
+  const original=structuredClone(source);
+  const isolated=resourceScope(source,creationIntent({strategy:'free',prompt:'从头制作'}),[]).workspace;
+  assert.equal(isolated.manifest.timingVersion,1);
+  assert.deepEqual(isolated.manifest.compositions.map(c=>c.timing.duration),[180,120]);
+  assert.deepEqual(source,original);
+});
