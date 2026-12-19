@@ -33,7 +33,15 @@ export function expand(row,scene,files,i,rows){
       return {name:option.name||path.split('/').pop(),path};
     });
   }
-  if(row.size)layer.size=row.size.map(num);
+  if(row.size){
+    const size=row.size.map(num);
+    // In the saved format a sized Group paints its own surface. A structural
+    // group in scene.json only describes layout, unless a fill was requested.
+    // Preserve explicit component instances, including reopened projects.
+    if(kind==='group'&&row.component==null&&row.props?.tint===undefined){
+      if(size.length!==2||!size.every(v=>Number.isFinite(v)&&v>0))throw Error('图层 size 无效 '+id);
+    }else layer.size=size;
+  }
   for(const k of ['parentId','family','link','anchor','sync','role'])if(row[k]!=null)layer[k]=token(row[k]);
   for(const k of ['props','content','animation','related','typography','timeMode','ranges','font','batch'])
     if(row[k]!=null){

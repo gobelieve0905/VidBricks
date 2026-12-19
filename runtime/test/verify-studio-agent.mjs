@@ -24,7 +24,9 @@ const steps=[['video_assets',{}],['video_guide',{document:'grouping'}],['video_l
   ['write',{path:'drawings/art.tsx',content:"import {color} from './star';export default {Star:()=> <div style={{background:color,width:130,height:90}}/>};"}],
   ['edit',{path:'drawings/star.ts',oldText:'pink',newText:'gold'}],
   ['ls',{}],['find',{pattern:'star.ts'}],['grep',{pattern:'gold'}],['read',{path:'drawings/star.ts'}],
-  ['video_write',{path:'scene.json',content:JSON.stringify(program)}],['video_check',{}]];
+  ['video_write',{path:'scene.json',content:JSON.stringify(program)}],
+  ['video_patch',{patches:[{id:'bg',changes:{props:{tint:'#254580'}}},{id:'letter',changes:{motion:{steps:48}}}]}],
+  ['video_check',{}]];
 const queries=[],events=[],previews=[];
 const server=http.createServer(async(req,res)=>{
   let body='';
@@ -66,6 +68,8 @@ try{
   assert.equal(result.scene.width,1080);
   assert.equal(result.scene.height,1920);
   assert.equal(result.report.verified[0].id,'letter');
+  assert.deepEqual(result.program.objects[0].props,{tint:'#254580',radius:0});
+  assert.deepEqual(result.program.objects[2].motion,{...program.objects[2].motion,steps:48});
   assert(result.report.changed&&result.report.simulated);
   const audit=JSON.stringify(queries.at(-1).messages);
   assert(audit.includes('验收生成视频')&&audit.includes('image/png')&&audit.includes('Star'));

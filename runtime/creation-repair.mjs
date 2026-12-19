@@ -11,7 +11,7 @@ export function planRepair(program,issue,settings){
   if(targets.length!==1||!program.objects.every(o=>o&&typeof o.id==='string'))return;
   const [target]=targets;
   if(target.component||target.part||target.resourceId||target.repeat||
-    !['text','ellipse','rectangle'].includes(target.kind))return;
+    !['text','ellipse','rectangle','group'].includes(target.kind))return;
   const prefix=target.id+' ';
   if(!issue.reason.startsWith(prefix))return;
   const message=issue.reason.slice(prefix.length);

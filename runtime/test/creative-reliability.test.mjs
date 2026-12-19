@@ -119,11 +119,15 @@ test('多批搭建折线地铁，复审退回后只改终点，禁止读取未�
     [{...rect('train',[100,340],[50,30],'#ffe977'),keys:[{f:0},{f:180,x:520},{f:315,x:520,y:-240},{f:359,x:520,y:-240}]}]
   ];
   let calls=0;
+  let rejected;
   const tools=new URL('../../src/studio-generation-tools.mjs',import.meta.url).href;
   const invoke=async({studio,cwd,report,onWrite,images,prompt})=>{
     calls++;
     if(!studio){
       assert(images.at(-1).data);
+      if(calls===2)rejected=images.at(-1).data;
+      else assert.notEqual(images.at(-1).data,rejected);
+      assert.equal(images.length,1);
       return calls===2?'{"pass":false,"issues":["终点没有亮起"]}':'{"pass":true}';
     }
     report({phase:'request',supportsImages:true});
@@ -142,6 +146,8 @@ test('多批搭建折线地铁，复审退回后只改终点，禁止读取未�
       `],{cwd});
     }else{
       assert.match(prompt,/终点没有亮起/);
+      assert.match(prompt,/上一版未通过验收/);
+      assert.equal(images.at(-1).data,rejected);
       const file=path.join(cwd,'scene.json'),scene=JSON.parse(fs.readFileSync(file));
       assert.deepEqual(scene.objects,batches.flat());
       scene.objects.find(o=>o.id==='end').keys=[{f:0,opacity:50},{f:314,opacity:50},{f:315,opacity:100}];

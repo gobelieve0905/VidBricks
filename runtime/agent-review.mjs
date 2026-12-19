@@ -1,3 +1,4 @@
+import {supplementFrames,trackEvidence} from './creation-evidence.mjs';
 import {verifyEvents,verifyCategories} from './creation-verification.mjs';
 import {creationIssue} from './creation-context.mjs';
 import {reviewChoices} from './creation-intent.mjs';
@@ -30,6 +31,7 @@ function samples(scene,focus){
   for(const t of [.2,.5,.8])frames.add(Math.round(last*t));
   const moving=scene.objects.find(o=>o.keys?.length>1||o.effects?.length||o.animation);
   if(moving)frames.add(moving.keys?.[Math.floor(moving.keys.length/2)].f??Math.min(moving.to-1,moving.from+5));
+  supplementFrames(scene,frames);
   return [...frames].sort((a,b)=>a-b);
 }
 function visualEvidence(validation,scene,frames,flat,differences){
@@ -183,7 +185,8 @@ export async function review(folder,config,program,signal,host){
       config.measure?.('localRender');
       localImage=(await inspect({...snapshot,job:{...snapshot.job,mode:'check',reviewIds}},preview,signal,[])).image;
     }
-    return {scene,image,localImage,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,metrics,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
+    const tracks=config.local||config.reviewIds?undefined:trackEvidence(preview,next.values,frames);
+    return {scene,image,localImage,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,metrics,tracks,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
   },[],sources);
 }
 export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));

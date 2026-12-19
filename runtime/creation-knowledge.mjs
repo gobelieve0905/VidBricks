@@ -51,12 +51,16 @@ export function selectKnowledge({brief,prior={},target,previous,expectedSubjects
     entry.requires.forEach(add);
     selected.set(id,entry);
   }
-  if(correction&&!target&&!prior.operation)add('repair');
+  const drawing=prior.drawingTarget||/组件|自绘|代码|canvas|tsx|svg|绘制|custom/i.test(brief)||previous?.components?.length;
+  if(correction&&!target&&!prior.operation){
+    add('repair');
+    if(drawing)add('drawing');
+  }
   else if(target)add('local');
   else if(prior.operation)add('tracks');
   else{
     add('scene');
-    if(prior.drawingTarget||/组件|自绘|代码|canvas|tsx|svg|绘制|custom/i.test(brief)||previous?.components?.length)add('drawing');
+    if(drawing)add('drawing');
     if(prior.linked||expectedSubjects||/交互|碰撞|命中|模拟|融合|玩法|规则|simulat|event|gameplay/i.test(brief))add('tracks');
     if(/永久规则|按规则|每次.{0,20}(?:融合|碰撞)|玩法规则|playback/i.test(brief))add('rules');
   }

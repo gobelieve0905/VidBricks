@@ -114,5 +114,5 @@ export function localWorkspace({target,prior,previous,drawing,scope,files,brief,
       return response;
     },allowed.map(f=>f.path));
   }
-  return {run,allowed,portable,selected,targets,facts};
+  return {run,allowed,portable,selected,targets,facts,trackIndex:new Map(indexed.map(n=>[n.id,n]))};
 }

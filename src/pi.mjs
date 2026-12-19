@@ -88,7 +88,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
   const videoTools='video_list,video_assets,video_resources,video_read,video_write,video_check,video_guide';
   const args = generation || studio ? [
     ...(studio?['--no-session','--skill',productionSkill]:['--session-dir','.video-agent-sessions']),
-    '--no-builtin-tools','--tools',studio?videoTools+',video_append,video_context,read,write,edit,ls,find,grep':videoTools,
+    '--no-builtin-tools','--tools',studio?videoTools+',video_append,video_patch,video_context,read,write,edit,ls,find,grep':videoTools,
     '--extension',studio?studioTools:generationTools
   ] : ['--no-session', '--no-tools'];
   if (model) args.push('--model', model);
@@ -96,7 +96,8 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     if (!['off','minimal','low','medium','high','xhigh','max'].includes(thinking)) throw Error('推理强度无效');
     args.push('--thinking',thinking);
   }
-  let failedChecks=0,toolCalls=0;
+  let failedChecks=0,toolCalls=0,changedSinceCheck=false,toolLimit=64;
+  const failures=new Set();
   let complete,reply,reasoning=0,characters=0,lastUpdate=0,finished=false,wrote=false;
   const pi = connectPi(executable, cwd, args, undefined, event => {
     onModelEvent?.(event);
@@ -111,20 +112,46 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     }
     if (event.type === 'tool_execution_start'){
       onProgress(event.toolName);
-      if(studio&&++toolCalls>64)complete({limit:'单轮工具调用超过 64 次，请缩小修改范围'});
+      if(studio&&++toolCalls>toolLimit)complete({limit:'单轮工具调用超过 '+toolLimit+' 次，请缩小修改范围'});
     }
     if(studio&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&event.isError){
       const reason=String(event.result?.content?.[0]?.text??'请检查图层和素材').slice(0,500);
-      if(++failedChecks>=3)complete({limit:'本轮场景校验已失败三次，保留原草稿。'+reason});
+      // Only extend the normal three checks for a changed draft and a new
+      // diagnostic. Keep an absolute limit even if errors keep changing.
+      let signature=reason;
+      try{
+        const {code,object,frame,reason:message}=JSON.parse(event.result.content[0].text);
+        if(code&&message)signature=JSON.stringify([code,object,frame,message]);
+      }catch{} // Some diagnostics are plain text.
+      const progress=changedSinceCheck&&!failures.has(signature);
+      failures.add(signature);
+      changedSinceCheck=false;
+      if(++failedChecks>=5||failedChecks>=3&&!progress)complete({limit:'本轮场景校验已失败 '+failedChecks+' 次，保留原草稿。'+reason});
       else report?.({phase:'retry',attempt:failedChecks+1,reason});
     }
-    if(studio&&report&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&!event.isError){
+    if(studio&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&!event.isError){
       const {content,details}=event.result??{};
       const image=Array.isArray(content)&&content.find(b=>b?.type==='image'&&b.mimeType==='image/png')?.data;
-      if(typeof image==='string'&&image.length<4000000&&Array.isArray(details?.frames)&&details.frames.length)
-        report({phase:'stagePreview',image,frames:details.frames});
+      if(typeof image==='string'&&image.length&&Array.isArray(details?.frames)&&details.frames.length){
+        // A rendered, changed draft starts a new refinement pass. A local
+        // precheck, an unchanged write or a repeated check earns no credit.
+        if(changedSinceCheck){
+          failedChecks=0;
+          failures.clear();
+          toolLimit=Math.min(128,toolCalls+64);
+        }
+        if(image.length<4000000)report?.({phase:'stagePreview',image,frames:details.frames});
+      }
+      changedSinceCheck=false;
     }
-    if (studio && event.type==='tool_execution_end' && ['write','edit','video_write','video_append'].includes(event.toolName) && !event.isError)wrote=true;
+    if (studio && event.type==='tool_execution_end' && ['write','edit','video_write','video_append','video_patch'].includes(event.toolName) && !event.isError){
+      wrote=true;
+      const result=event.result?.content?.[0]?.text;
+      try{
+        const written=JSON.parse(result).written;
+        if(Array.isArray(written)&&written.length)changedSinceCheck=true;
+      }catch{} // A tool response without a write receipt is not evidence of progress.
+    }
     if (event.type === 'message_end' && event.message?.role === 'assistant') {
       reply=event.message;
       // Only publish user-facing text blocks from tool turns, never reasoning blocks.

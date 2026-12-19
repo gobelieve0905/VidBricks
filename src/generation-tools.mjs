@@ -1,4 +1,5 @@
 import {searchResources} from './resources.mjs';
+import {scopedPage} from './creation-query.mjs';
 import {drawingPath} from '../runtime/generated-art.mjs';
 import {inspectAssets} from './asset-analysis.mjs';
 import {Type} from 'typebox';
@@ -33,6 +34,10 @@ export function registerTools(pi,studio) {
     execute:async(_,{path,page=1})=>{
       const text=workspace.read(path);
       if(text===null)return result('File does not exist.');
+      if(studio){
+        const part=scopedPage(process.cwd(),text,page);
+        if(part!==undefined)return {content:[{type:'text',text:part}],details:{}};
+      }
       if(page===1&&Buffer.byteLength(text)<=51200&&text.split('\n',2001).length<=2000)return result(text);
       const size=12000,offset=(page-1)*size;
       const slice=text.slice(offset,offset+size);

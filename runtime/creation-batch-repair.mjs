@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {checkedSteps} from './repair-sampling.mjs';
 // Only include independently provable errors. Links give context, never
 // permission to edit a healthy parent, sibling, cue or shared definition.
@@ -9,7 +10,7 @@ export function batchRepair(primary){
   const references=new Set();
   for(const row of program.objects){
     if(row.repeat||row.part||row.resourceId||row.component||
-       !['text','ellipse','rectangle'].includes(row.kind))continue;
+       !['text','ellipse','rectangle','group'].includes(row.kind))continue;
     const from=row.from??0,to=row.to??frames;
     if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to))continue;
     const fields=[];
@@ -18,22 +19,25 @@ export function batchRepair(primary){
     if(to>frames)fields.push('to');
     if(Number.isSafeInteger(row.motion?.steps)&&(row.motion.steps<1||
       (row.motion.steps>360&&to-from>361)))fields.push('motion');
+    const keys=Array.isArray(row.keys)&&!row.motion&&row.keys.length<=120&&
+      row.keys.every(k=>Number.isSafeInteger(k?.f))?row.keys:undefined;
+    if(keys?.some(k=>k.f<Math.max(0,from)||k.f>=Math.min(frames,to)))fields.push('keys');
     if(!fields.length)continue;
     if(fields.includes('motion')&&fields.length>1)return;
     const {id,parentId,anchor,link}=row;
     for(const ref of [parentId,anchor,link]){
       if(typeof ref==='string'&&byId.has(ref))references.add(ref);
     }
-    targets.push({id,fields,from,to,parentId,anchor,link,motion:fields.includes('motion')?row.motion:undefined});
+    targets.push({id,fields,from,to,parentId,anchor,link,keys:fields.includes('keys')?keys:undefined,motion:fields.includes('motion')?row.motion:undefined});
     if(targets.length>12)return;
   }
   const first=targets.find(o=>o.id===primary.target.id);
-  if(targets.length<2||!first||first.fields.some(k=>!primary.fields.includes(k)))return;
+  if(targets.length<2||!first||!first.fields.some(k=>primary.fields.includes(k)))return;
   const related=[...references].map(id=>{
     const {from=0,to=frames,parentId}=byId.get(id);
     return {id,from,to,parentId};
   });
-  const prompt='仅返回 {"deltas":[{"id":"原ID","changes":{}}]}，每个 repairTargets 对象恰好一次，只修 fields 中列出的错误字段。from、to 是绝对整数帧，0≤from<to≤frames，保留原可见时段，motion 仅返回 steps 整数 1–360，根据公式选择采样密度，每周期至少 8 步。related 只读。不要写文件或重发全片。\n'+
+  const prompt='仅返回 {"deltas":[{"id":"原ID","changes":{}}]}，每个 repairTargets 对象恰好一次，只修 fields 中列出的错误字段。from、to 是绝对整数帧，0≤from<to≤frames，保留原可见时段，motion 仅返回 steps 整数 1–360，根据公式选择采样密度，每周期至少 8 步。keys 返回原数量的完整数组，仅改越界 f，须严格递增且 from≤f<to。related 只读。不要写文件或重发全片。\n'+
     JSON.stringify({frames,repairTargets:targets,related});
   if(Buffer.byteLength(prompt)>8192)return;
   return {program,targets,frames,prompt,settings:primary.settings};
@@ -54,6 +58,14 @@ export function applyBatch({program,targets,frames,settings},answer){
     if(item.fields.includes('motion')){
       const steps=patch.motion?.steps;
       if(!Number.isInteger(steps)||steps<1||steps>360||Object.keys(patch.motion).length!==1)invalid();
+    }
+    if(item.fields.includes('keys')){
+      const keys=patch.keys;
+      if(!Array.isArray(keys)||keys.length!==item.keys.length||keys.some((k,i)=>{
+        const before=item.keys[i];
+        return !Number.isSafeInteger(k?.f)||k.f<from||k.f>=to||i>0&&k.f<=keys[i-1].f||
+          before.f>=from&&before.f<to&&before.f!==k.f||!isDeepStrictEqual({...k,f:before.f},before);
+      }))invalid();
     }
     patches.set(item.id,patch);
   }

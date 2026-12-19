@@ -1,3 +1,4 @@
+import {relatedIssues} from './creation-diagnostics.mjs';
 import {compactRuns,directoryGroups,compactFamilies,compactTurns} from './prompt-data.mjs';
 import {queryLimits} from '../src/creation-query.mjs';
 import {selectKnowledge} from './creation-knowledge.mjs';
@@ -40,15 +41,40 @@ function groupPaths(files){
   return result;
 }
 
+// Only defer arrays actually present in the scoped, read-only query index.
+// Never abbreviate the brief, constraints, locks, references or other fields.
+function deferTracks(payload,index){
+  const deferred=[];
+  const omit=row=>{
+    const source=index.get(row?.id);
+    if(!source)return row;
+    let result=row;
+    for(const field of ['keys','states']){
+      const data=row[field];
+      if(!Array.isArray(data)||!data.length||source[field]!==data)continue;
+      if(result===row)result={...row};
+      delete result[field];
+      deferred.push({id:row.id,field,count:data.length,first:data[0]?.f,last:data.at(-1)?.f});
+    }
+    return result;
+  };
+  const copy={...payload};
+  for(const key of ['target','parent','state'])if(copy[key])copy[key]=omit(copy[key]);
+  if(Array.isArray(copy.objects))copy.objects=copy.objects.map(omit);
+  if(Array.isArray(copy.operation?.objects))copy.operation={...copy.operation,objects:copy.operation.objects.map(omit)};
+  if(deferred.length)return {...copy,deferred};
+}
+
 export function creationPrompt(options,prior,resources,components,previous,target,correction){
   const {brief,id,settings,files,intent,expectedSubjects,mediaFamilies}=options;
   const payload={brief,id,settings,expectedSubjects,strategy:intent.strategy,prohibited:intent.user.prohibited,files,local:options.local};
   const sections=[];
-  if(!previous&&!target&&!prior.operation){
+  if(!previous&&!target&&!prior.operation&&!options.local){
     sections.push('交付可编辑的 scene.json，根级必须有 objects 数组。用 write 写完整文件，复杂构图可按前后景、角色和动作分批用 video_append 追加新对象，edit 改旧对象。完成后用 video_check 看抽帧和诊断，修正后复检。不要把分镜说明当成成片。');
-    sections.push('原生层用 kind、pivot:[中心x,中心y]、size:[宽,高]。文字 text、fontSize、color 在图层顶层，图形颜色用 props.tint。组合运动时 parentId 只能指向 kind:group 的组，图形和文字放在组内，子层 pivot 仍为绝对坐标。keys 中的 f 是递增的绝对帧，满足 from ≤ f < to。motion 只支持 x/y/scale/opacity，公式写为字符串。需要其他表现时用允许的可编辑绘制组件。');
+    sections.push('先规划关键时刻和图层树。按背景、主体组及可编辑细节分批落稿，组只承载共同运动，子层保留差异动作。根据需要用原生层、组件或绘制，不要因分批而简化造型。除非需要额外协议或素材，直接开始创作。完整后检查首尾、转折和短暂动作。检查失败时一次处理 related 列出的关联问题，video_patch 可按 ID 同时改多层，如 {"patches":[{"id":"a","changes":{"to":30}}]}，keys 要提供完整轨道，保留无关字段。');
+    sections.push('原生层用 kind、pivot:[中心x,中心y]、size:[宽,高]。文字 text、fontSize、color 在图层顶层，图形颜色用 props.tint。组合运动时 parentId 指向 kind:group 的组，组的 size 仅作布局，底板用独立子层，子层 pivot 仍为绝对坐标。keys 中的 f 是递增的绝对帧，满足 from ≤ f < to。motion 只支持 x/y/scale/opacity，公式写为字符串。其他表现可用 TSX、SVG、Canvas，按需用 video_guide 查 component 或 canvas。');
   }
-  if(!previous&&!target&&!correction){
+  if(!previous&&!target&&!correction&&!options.local&&!prior.operation){
     const last=settings?.seconds*settings?.fps-1;
     if(Number.isSafeInteger(last))sections.push('创意和完成度优先。先设计构图层次、节奏和动作，逐项核对指定文字、字色、位置、数量与独立编辑要求。工具可用于创作和验收，无工具时只返回完整 JSON，可省略默认值与重复规格。末帧 f='+last+'，to 最大为 '+(last+1)+'。图形用 props.tint，文字用 color。');
   }
@@ -65,6 +91,8 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   const scoped=intent.user.records?.filter(r=>r.field!=='brief'&&(!target||!r.object||r.object===target.id));
   if(scoped?.length)payload.requirements=scoped.map(({turn,shot,afterShot,object,range,last,field,value})=>
     ({turn,shot,afterShot,object,range,...(last?{last}:{}),field,value}));
+  if(!previous&&!target&&scoped?.some(r=>r.field==='presence'&&r.value==='keep'))
+    sections.push('对要求保留的主体，保留真实画面和独立轨道。新建图层时用 name 或 role 明确对应用户原称，不能用无关图层冒充。');
   if(intent.user.previewOnly)sections.push('本次仅试想，输出可预览方案。');
   if(payload.requirements)sections.push('requirements 按轮次排列，后项仅替代相同对象、字段、镜头和区间重叠部分。');
   if(target){
@@ -78,7 +106,7 @@ export function creationPrompt(options,prior,resources,components,previous,targe
       !['conversation','previousShots','linked'].includes(k))):prior;
     Object.assign(payload,context,{mediaFamilies:correction?undefined:mediaFamilies,components:correction?undefined:components,previous:previous?'previous.json':undefined});
     if(!correction)Object.assign(payload,{inferred:intent.inferred});
-    if(!previous&&!expectedSubjects&&!prior.operation)sections.push('单标题和单图可简写 objects:[{text},{path,motion}]，自动分层为 vb-title、vb-product。');
+    if(!previous&&!expectedSubjects&&!prior.operation&&!options.local)sections.push('单标题和单图可简写 objects:[{text},{path,motion}]，自动分层为 vb-title、vb-product。');
     if(prior.edits)sections.push('逐项完成 edits 中仍生效的要求。按 objects 的原 ID 提交全部目标，保留其他属性，不用单目标 delta。');
     if(prior.feedback)sections.push('只为 feedback 所列原有对象增强 effects 或入退场动画，保留原结局、角色和时序。');
     if(prior.drawingTarget)sections.push('颜色由 TSX 绘制。只改 drawingTarget 的绘制颜色，保持 scene.json、其他组件和共享依赖不变。');
@@ -124,13 +152,23 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   const items=selectKnowledge({brief,prior,target,previous,expectedSubjects,correction,
     resources:payload.projectResources.length,reference:files.some(f=>f.reference),prohibited:intent.user.prohibited});
   if(options.local)sections.push('按需 video_context(id,fields,from,to) 补读，区间左闭右开。');
-  const prompt=[...items.map(item=>item.text),...sections,JSON.stringify(payload),correction].filter(Boolean).join('\n');
+  const build=data=>[...items.map(item=>item.text),...sections,JSON.stringify(data),correction].filter(Boolean).join('\n');
+  let prompt=build(payload);
+  if(options.local&&options.trackIndex&&Buffer.byteLength(prompt)>queryLimits.prompt){
+    const reduced=deferTracks(payload,options.trackIndex);
+    if(reduced){
+      sections.push('deferred 列出未内联的已索引轨道。按 id 和 field 用 video_context 分段读取，每段最多 120 帧。保留未修改的键，不要用局部片段替换整轨。');
+      prompt=build(reduced);
+    }
+  }
   if(Buffer.byteLength(prompt)>queryLimits.prompt)throw Error('创作上下文超限，请拆分任务或减少引用，原要求未截断');
   return prompt;
 }
 
 export function creationIssue(error,config,program,folder){
-  if(error.issue?.object&&error.issue.fix)return {shot:program?.name??config.id,...error.issue};
+  const related=config.local?[]:relatedIssues(program,config.settings);
+  const evidence=related.length?{related}:{};
+  if(error.issue?.object&&error.issue.fix)return {shot:program?.name??config.id,...error.issue,...evidence};
   const reason=String(error.message??error).replaceAll(folder,'工程副本').replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,500);
   const layers=Array.isArray(program?.objects)?program.objects:[];
   const object=layers.find(n=>typeof n?.id==='string'&&reason.split(/[^\w:-]/).includes(n.id));
@@ -141,5 +179,5 @@ export function creationIssue(error,config,program,folder){
     /时长|帧|事件|状态/.test(reason)?['TRACK_TIMING','使用递增绝对帧，检查入点、排他出点和联动目标']:
     /像素|独立|图层|主体|分层|绘制/.test(reason)?['TRACK_BINDING','核对独立 ID、图层树、时间和实际绘制，删除空挂层']:
     ['SCENE_INVALID','检查 scene.json 的格式、规格及组件声明，修正后重新验收'];
-  return {code,shot:program?.name||config.id,object:object?.id??null,frame,reason,fix};
+  return {code,shot:program?.name||config.id,object:object?.id??null,frame,reason,fix,...evidence};
 }

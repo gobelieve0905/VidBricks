@@ -1,0 +1,73 @@
+import {limits} from '../src/layers.mjs';
+
+// Additional evidence after a rejected scene. Never infer values of expressions,
+// expand user code, or substitute this scan for compilation and rendering.
+export function relatedIssues(program,settings){
+  const rows=program?.objects,duration=settings?.fps*settings?.seconds;
+  if(!Array.isArray(rows)||rows.length>2000||!Number.isSafeInteger(duration)||program.playback||program.simulation)return [];
+  const issues=[],byId=new Map(),duplicate=new Set();
+  const clean=s=>s.replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]');
+  const put=(id,field,fix)=>{
+    if(issues.length<12)issues.push({id:clean(id).slice(0,180),field,fix:clean(fix)});
+  };
+  for(const row of rows){
+    if(!row||typeof row.id!=='string')continue;
+    if(byId.has(row.id))duplicate.add(row.id);
+    byId.set(row.id,row);
+  }
+  for(const id of duplicate)put(id,'id','重复 ID，先区分实例并同步引用');
+  for(const [id,row] of byId){
+    if(issues.length===12)break;
+    if(duplicate.has(id)||row.repeat||row.part||row.component||row.resourceId)continue;
+    const parent=byId.get(row.parentId);
+    if(parent&&!duplicate.has(parent.id)&&!parent.part&&!parent.resourceId&&!parent.component&&(parent.kind??parent.type)!=='group')
+      put(id,'parentId','父级 '+parent.id.slice(0,180)+' 不是组，请保留其画面并用独立组绑定');
+    const from=row.from??0,to=row.to??duration;
+    if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to))continue;
+    if(from<0||from>=to||to>duration)put(id,'from/to','要求 0 ≤ from < to ≤ '+duration);
+    if(row.keys&&row.motion)put(id,'keys/motion','只保留一种运动定义');
+    if(row.motion){
+      const steps=Math.min(row.motion.steps??32,to-from-1);
+      if(!Number.isInteger(steps)||steps<1||steps>360)put(id,'motion.steps','步数为 1–360，运动至少需要两帧');
+    }
+    if(!Array.isArray(row.keys))continue;
+    for(const [i,k] of row.keys.entries()){
+      if(issues.length===12)break;
+      const key='keys['+i+']';
+      if(!Number.isSafeInteger(k?.f)||k.f<from||k.f>=to||i&&k.f<=row.keys[i-1]?.f)
+        put(id,key+'.f','绝对帧应严格递增且位于 '+from+' 至 '+(to-1));
+      if(!k||typeof k!=='object')continue;
+      for(const [field,[lo,hi]] of Object.entries(limits)){
+        if(Object.hasOwn(k,field)&&(!Number.isFinite(k[field])||k[field]<lo||k[field]>hi))put(id,key+'.'+field,'允许 '+lo+' 至 '+hi);
+      }
+      const extra=Object.keys(k).find(n=>n!=='f'&&n!=='ease'&&!Object.hasOwn(limits,n));
+      if(extra)put(id,key,'不支持 '+extra.slice(0,80)+'，关键帧仅含 f、x、y、scale、opacity、ease');
+    }
+  }
+  return issues;
+}
+
+// Use the compiler's resolved nodes and visibility set. Never repair a count
+// by dropping instances or naming an unrelated decorative layer.
+export function bindingSummary(set,ids,unique,visible,graph){
+  if(!Array.isArray(ids))return 'ids 应为独立 ID 数组，也可用 prefix 指定前缀';
+  const short=id=>typeof id==='string'?id.slice(0,42):'非字符串';
+  const notes=[set.prefix?'前缀 '+short(set.prefix)+' 匹配 '+ids.length:'声明 '+ids.length+' 项，唯一 ID '+unique.size];
+  const seen=new Set(),problems=new Map();
+  const add=(label,value)=>{
+    if(!problems.has(label))problems.set(label,new Set());
+    const values=problems.get(label);
+    if(values.size<3)values.add(value);
+  };
+  for(const id of ids){
+    if(seen.has(id)){add('重复',short(id));continue;}
+    seen.add(id);
+    const node=graph.nodes.get(id);
+    if(!node){add('缺失',short(id));continue;}
+    if(!visible.has(id))add('不可见',short(id));
+    const parent=graph.ancestors(node).find(p=>unique.has(p.id));
+    if(parent)add('嵌套',short(id)+' → '+short(parent.id));
+  }
+  for(const [label,values] of problems)notes.push(label+' '+[...values].join('、'));
+  return notes.join('，');
+}

@@ -17,6 +17,21 @@ export function indexQueries(root,objects,duration,budget){
   saveJson(budgetFile(root),budget);
 }
 export const queryBudget=root=>read(budgetFile(root));
+// Scoped reads are charged for the JSON envelope, including escaping.
+// Leave space for page numbers and never split a Unicode code point.
+export function scopedPage(root,text,page){
+  if(!fs.existsSync(indexFile(root)))return;
+  if(page===1&&Buffer.byteLength(JSON.stringify([{type:'text',text}]))<=queryLimits.single)return text;
+  const width=/[\x00-\x07\x0b\x0e-\x1f]/.test(text)?6:3;
+  const size=Math.floor((queryLimits.single-128)/width);
+  const offsets=[0];
+  for(let i=size;i<text.length;i+=size){
+    if(/[\uD800-\uDBFF]/.test(text[i-1]))i--;
+    offsets.push(i);
+  }
+  const fragment=text.slice(offsets[page-1]??text.length,offsets[page]);
+  return 'Page '+page+' / '+offsets.length+'\n'+fragment;
+}
 export function queryContext(root,{id,fields,from,to}){
   const data=read(indexFile(root));
   if(data.signature!==signature(root))throw Error('补读范围已变化，不能复用旧索引');

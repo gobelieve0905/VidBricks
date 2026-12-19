@@ -6,6 +6,7 @@ import {objectTracks} from './object-tracks.mjs';
 import {importPart} from './src/editor/custom-parts.mjs';
 import {checkEffect,templates} from './src/effects.mjs';
 import {layerGraph} from '../src/layers.mjs';
+import {bindingSummary} from './creation-diagnostics.mjs';
 
 // A reusable part expands into an ordinary group and individually editable children.
 // Each instance has independent ids and relative offsets from the group centre.
@@ -58,7 +59,8 @@ function checkInstances(scene,sets,repeated,expected){
     const unique=new Set(Array.isArray(ids)?ids:[]);
     if(!Array.isArray(ids)||ids.length!==set.count||unique.size!==set.count||
       ids.some(id=>!visible.has(id)||graph.ancestors(graph.nodes.get(id)).some(p=>unique.has(p.id))))
-      throw Error((set.name||'重复主体')+' 需要 '+set.count+' 个互不嵌套、可独立编辑的图层或组，请用 parts + repeat 拆分，不能在一个组件内部绘制所有实例');
+      throw Error((set.name||'重复主体')+' 需要 '+set.count+' 个互不嵌套、可独立编辑的图层或组。'+
+        bindingSummary(set,ids,unique,visible,graph)+'。核对绑定和实际主体，保留正确轨道，不能在一个组件内部绘制所有实例');
     for(const id of ids)subjects.add(id);
   }
   const results=new Set(scene.timing.events.map(e=>e.result).filter(Boolean));

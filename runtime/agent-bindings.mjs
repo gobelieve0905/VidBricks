@@ -1,6 +1,6 @@
 import {PNG} from 'pngjs';
 import {parse} from '@babel/parser';
-import {layerFrame,layerGraph} from '../src/layers.mjs';
+import {layerFrame,layerGraph,sourceToFrame} from '../src/layers.mjs';
 
 const repair='。请把每个素材实例拆为独立的 kind:image 或 video 图层，用 path/paths 绑定原件，复合对象用 parts + repeat 分组。全部改用原生层时设 components:[]，单对象特效组件只用可编辑的 content.asset 和传入的 assetUrl。';
 
@@ -228,6 +228,36 @@ export function mediaAudit(scene,layers,components){
   };
 }
 
+// The usual quartiles can all miss an entrance, exit or short-lived child.
+// Only seek extra frames for unresolved subjects. Key times are source times.
+function* subjectFrames(graph,node){
+  const {cutIn,cutOut}=node;
+  const tried=new Set();
+  function* probe(f){
+    if(Number.isInteger(f)&&f>=cutIn&&f<cutOut&&!tried.has(f)){
+      tried.add(f);
+      yield f;
+    }
+  }
+  for(const t of [.5,.25,.75,0])yield* probe(cutIn+Math.floor((cutOut-cutIn)*t));
+  yield* probe(cutOut-1);
+  const cues=new Set();
+  function collect(n,descend){
+    if(n.invisible||n.audio||n.cutIn>=n.cutOut)return;
+    if(descend&&n!==node&&!n.group)cues.add(Math.floor((n.cutIn+n.cutOut-1)/2));
+    for(const k of n.keys??[]){
+      const f=sourceToFrame(n,k.f);
+      if(k.opacity>0&&f>=cutIn&&f<cutOut)cues.add(f);
+    }
+    if(descend)for(const child of graph.children.get(n.id)??[])collect(child,true);
+  }
+  collect(node,true);
+  for(const parent of graph.ancestors(node))collect(parent,false);
+  const ordered=[...cues].filter(f=>!tried.has(f)).sort((a,b)=>a-b);
+  const count=Math.min(8,ordered.length);
+  for(let i=0;i<count;i++)yield* probe(ordered[Math.floor((i+.5)*ordered.length/count)]);
+}
+
 // A transparent, isolated render proves that each expected subject actually
 // paints pixels. Batched Canvas painters receive only this subject's inputs.
 export async function verifySubjects(page,scene,subjects,signal,values={}){
@@ -242,14 +272,19 @@ export async function verifySubjects(page,scene,subjects,signal,values={}){
   const w=Math.ceil(scene.width*scale),h=Math.ceil(scene.height*scale);
   // Reuse one browser and read back tiles together. Canvas and video must
   // copy decoded pixels synchronously before the next isolated seek.
-  let pending=subjects;
-  for(const t of [.5,.25,.75]){
+  const probes=new Map(subjects.map(id=>[id,subjectFrames(graph,graph.nodes.get(id))]));
+  const issues=new Map();
+  let pending=[...probes.keys()];
+  while(pending.length){
     const retry=[];
     for(let start=0;start<pending.length;start+=16){
       signal?.throwIfAborted();
       const batch=pending.slice(start,start+16).flatMap(id=>{
-        const {cutIn,cutOut}=graph.nodes.get(id);
-        const frame=cutIn+Math.floor((cutOut-cutIn)*t);
+        const frame=probes.get(id).next().value;
+        if(frame===undefined){
+          const issue=issues.get(id);
+          fail(id,issue?.frame??graph.nodes.get(id).cutIn,issue?.reason??'单独抽检无可见像素，请检查空挂、透明度和位置');
+        }
         return [{id,frame},{id,frame,move:true}];
       });
       await page.evaluate(async({batch,w,h,scale})=>{
@@ -286,15 +321,15 @@ export async function verifySubjects(page,scene,subjects,signal,values={}){
           if(png.data[at+3]>8)pixels++;
           if(png.data[at+3]!==png.data[at+4*w+3])different=true;
         }
-        if(!pixels)retry.push(id);
-        else if(subjects.length>1&&pixels>w*h*.9)fail(id,frame,'独占整屏，请分离背景与可独立操作的主体');
-        else if(!different)fail(id,frame,'单独移动后像素轮廓未变化');
+        // A close-up can fill the viewport and hide its moving contour.
+        // Require a visible, independently movable silhouette in the same frame.
+        const full=subjects.length>1&&pixels>w*h*.9;
+        if(pixels&&!full&&different)continue;
+        if(pixels&&!issues.has(id))issues.set(id,{frame,reason:full?
+          '独占整屏，请分离背景与可独立操作的主体':'单独移动后像素轮廓未变化'});
+        retry.push(id);
       }
     }
     pending=retry;
-  }
-  if(pending.length){
-    const id=pending[0],{cutIn,cutOut}=graph.nodes.get(id);
-    fail(id,cutIn+Math.floor((cutOut-cutIn)*.75),'单独抽检无可见像素，请检查空挂、透明度和位置');
   }
 }

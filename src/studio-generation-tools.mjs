@@ -1,3 +1,4 @@
+import {patchTool} from './scene-patch.mjs';
 import {fileURLToPath} from 'node:url';
 import {guides,videoGuide} from './video-guide.mjs';
 import {appendTool} from './scene-append.mjs';
@@ -17,6 +18,7 @@ export default function register(client){
     execute:async(_,args)=>({content:[{type:'text',text:JSON.stringify(queryContext(root,args))}],details:{}})});
   const tools=new Map();
   registerTools({registerTool:tool=>{tools.set(tool.name,tool);pi.registerTool(tool);}},true);
+  pi.registerTool(patchTool(root,tools.get('video_write')));
   pi.registerTool(appendTool(root,tools.get('video_write')));
   // Pi's skill index advertises absolute paths. Resolve only the bundled
   // documents by exact identity. All other paths stay workspace-relative.
