@@ -19,7 +19,7 @@ import {templates} from '../src/effects.mjs';
 import {mixAudio} from '../audio.mjs';
 import {rate} from '../../scripts/render/pcm.mjs';
 import {prepare,still} from '../host.mjs';
-import {creationIssue} from '../creation-context.mjs';
+import {creationIssue,applyDelta} from '../creation-context.mjs';
 
 function setup(t){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-context-'));
@@ -67,7 +67,7 @@ test('引用优先于候选上限，重复引用视频可复用分析，缺图�
   library.pop();library[0].image='';
   await assert.rejects(run(),/缺少引用画面/);
 });
-test('局改只发目标，禁止越界，失败两次修正后保留旧草稿',async t=>{
+test('局改只发目标，禁止越界，重复失败停止修正并保留旧草稿',async t=>{
   const {body,ctx,directory}=setup(t);
   const before={program:example(false),files:body.media,shots:[],parts:[],run:'old'};
   const file=creationFile(directory,body.id,'legacy');
@@ -80,8 +80,8 @@ test('局改只发目标，禁止越界，失败两次修正后保留旧草稿',
     assert.match(prompt,/禁止网络/);assert.match(prompt,/独立可编辑/);
     return JSON.stringify({delta:{id:'gel-22',changes:{size:[1,1]}}});
   };
-  await assert.rejects(creation({...ctx,invoke},{...body,session:'legacy',action:'plan',engine:'agent',prompt:'只改 gel-23 的尺寸'}),/已自动修正两次/);
-  assert.equal(attempts,3);
+  await assert.rejects(creation({...ctx,invoke},{...body,session:'legacy',action:'plan',engine:'agent',prompt:'只改 gel-23 的尺寸'}),/重复出现相同错误/);
+  assert.equal(attempts,2);
   assert.deepEqual(fs.readFileSync(file),original);
 });
 
@@ -322,4 +322,88 @@ test('P2-A 结构与区间提案通过宿主编译、同帧渲染和摘要复验
     assert((await creation(ctx,{...request,action:'verifyCreation',run:progress.run,candidate:result.candidate,
       resultDigest:hash(JSON.stringify(result.next)),intentRevision:progress.intent.revision})).verified);
   }
+});
+
+import {levels} from './rule-case.mjs';
+import {layerGraph,layerFrame} from '../../src/layers.mjs';
+test('R2.4 两轮完整验收后局部轨迹仍为 254，新门槛由宿主执行',async t=>{
+  const {ctx,directory,body}=setup(t),{id}=body;
+  body.doc=replaceScene(body.doc,id,compileScene(levels(),{...body,brief:'',files:body.media}).scene);
+  const proposal=levels();
+  proposal.playback.segments[1].inputs=[{f:31,id:'l2-base',position:[254,160]}];
+  let calls=0;
+  ctx.remember=()=>{};
+  ctx.invoke=async()=>{calls++;return JSON.stringify(proposal);};
+  for(const prompt of ['修改 l2-base 运动轨迹','从第二关起都四球融合']){
+    saveJson(path.join(directory,'vidbricks-project.json'),body.doc.manifest);
+    saveJson(path.join(directory,'vidbricks-refine.json'),body.doc.values);
+    ctx.state=await prepare({directory,id});
+    const request={...body,engine:'agent',action:'plan',prompt};
+    const {progress}=await creation(ctx,request);
+    const result=await creation(ctx,{...request,action:'createShot',run:progress.run,done:0});
+    assert(!result.previewOnly);
+    const verified=await creation(ctx,{...request,action:'verifyCreation',run:progress.run,candidate:result.candidate,
+      resultDigest:hash(JSON.stringify(result.next)),intentRevision:progress.intent.revision});
+    assert(verified.verified);
+    body.doc=JSON.parse(JSON.stringify(result.next));
+    const scene=body.doc.manifest.compositions[0];
+    assert.equal(layerFrame(layerGraph(scene,body.doc.values),body.doc.values,31).nodes.get('l2-base').tr.pivot[0],254);
+  }
+  assert.equal(calls,1);
+  assert.deepEqual(body.doc.manifest.compositions[0].timing.events.map(e=>e.sources.length),[5,4,4]);
+});
+
+test('R4.1 休眠结果经本地规则重算后可预览、验收并再次移除',async t=>{
+  const {ctx,directory,body}=setup(t),{id}=body;
+  const program=levels();
+  program.playback.segments[1].bodies[5].position=[500,300];
+  body.doc=replaceScene(body.doc,id,compileScene(program,{...body,brief:'',files:body.media}).scene);
+  ctx.remember=()=>{};
+  ctx.invoke=async()=>assert.fail('仅限本地规则重算');
+  for(const prompt of ['从第二关起都四球融合','从第二关起都五球融合']){
+    saveJson(path.join(directory,'vidbricks-project.json'),body.doc.manifest);
+    saveJson(path.join(directory,'vidbricks-refine.json'),body.doc.values);
+    ctx.state=await prepare({directory,id});
+    const request={...body,engine:'agent',action:'plan',prompt};
+    const {progress}=await creation(ctx,request);
+    const result=await creation(ctx,{...request,action:'createShot',run:progress.run,done:0});
+    assert(!result.previewOnly);
+    const check=await creation(ctx,{...request,action:'verifyCreation',run:progress.run,candidate:result.candidate,
+      resultDigest:hash(JSON.stringify(result.next)),intentRevision:progress.intent.revision});
+    assert(check.verified);
+    body.doc=JSON.parse(JSON.stringify(result.next));
+    assert.equal(body.doc.manifest.compositions[0].objects.some(n=>n.id==='l2-sound'),prompt.includes('四'));
+  }
+});
+
+test('极简标题与商品图在隔离预览前固定身份，重复差量保留其他属性',async t=>{
+  const {body,ctx}=setup(t);
+  const input={objects:[{text:'晨光'},{path:'gel-0.svg',motion:{y:'12*(1-t)'}}]};
+  const config={...body,files:body.media,brief:'晨光'};
+  const {scene}=compileScene(input,config);
+  const result=await studioAgent({...ctx,invoke:async({studio})=>JSON.stringify(studio?input:{pass:true})},
+    {...body,prompt:'标题晨光，商品图轻微上移'},body.media,{});
+  assert.deepEqual(result.program.objects.map(n=>n.id),['vb-title','vb-product']);
+  const [title,image]=scene.objects;
+  assert.ok(title.pivot[1]+title.size[1]/2<image.pivot[1]-image.size[1]/2);
+  assert.equal(image.content.asset.default,'gel-0.svg');
+  const delta={id:image.id,changes:{motion:{x:2}}};
+  const updated=applyDelta(result.program,image,delta);
+  assert.deepEqual(applyDelta(updated,image,delta),updated);
+  assert.deepEqual(updated.objects[1].motion,{x:2,y:'12*(1-t)'});
+  assert.equal(result.program.objects[1].motion.x,undefined);
+  assert.deepEqual(compileScene(updated,config).scene.objects[0],title);
+  assert.throws(()=>applyDelta({objects:[]},image,delta),/缺失/);
+  assert.throws(()=>compileScene({...input,width:123},config),/规格/);
+  for(const objects of [[{path:'unknown'}],[{path:'hit.wav'}],[{text:'A'},{text:'B'}],[{text:'A',path:'gel-0.svg'}],[{id:image.id,text:'A'},input.objects[1]]])
+    assert.throws(()=>compileScene({objects},config));
+});
+
+test('T2.4 不同错误最多纠正两次，原稿保留',async t=>{
+  const {body,ctx}=setup(t);
+  let calls=0;
+  await assert.rejects(studioAgent({...ctx,invoke:async()=>JSON.stringify({width:++calls,objects:[{id:'ad',kind:'text',text:'晨光'}],height:9,
+    ...(calls>1?{width:body.settings.width}:{}),...(calls>2?{height:body.settings.height,seconds:20}:{})})},
+    {...body,prompt:'标题晨光'},body.media,{}),/已自动修正两次/);
+  assert.equal(calls,3);
 });

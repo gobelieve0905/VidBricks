@@ -132,7 +132,7 @@ export async function creation(ctx,body) {
       // inside the same private checkpoint so deleting the chat removes it.
       if(existing?.digest===digest&&body.session&&run.agent){
         const {run:key,program,drawings,files,shots}=existing;
-        run.versions=[...(existing.versions??[]),{run:key,digest,program,drawings,files,shots,intent:existing.intent,previewOnly:existing.previewOnly}].slice(-7);
+        run.versions=[...(existing.versions??[]),{run:key,digest,program,drawings,files,shots,layerIds:existing.scene?.objects.map(n=>n.id),intent:existing.intent,previewOnly:existing.previewOnly}].slice(-7);
         while(run.versions.length&&Buffer.byteLength(JSON.stringify(run.versions))>6_000_000)run.versions.shift();
       }
       if(baseline){
@@ -205,8 +205,9 @@ export async function creation(ctx,body) {
         const fields=[...new Set(direct.map(e=>names[e.path[0]]??e.path[0]))];
         const summary=event?event.id+' 第 '+at+' 帧，参与对象从 '+event.before.length+' 个改为 '+event.value.length+' 个。':
           run.impact.scope.kind==='structure'?direct.map(e=>names[e.path[0]]+' '+e.id).join('、')+'。':
+          direct.length>1?direct.map(e=>e.id+' 第 '+e.from+'–'+(e.to-1)+' 帧 '+(names[e.path[0]]??e.path[0])).join('、')+'。':
           direct[0].id+' 在第 '+direct[0].from+'–'+(direct[0].to-1)+' 帧修改了'+fields.join('、')+'。';
-        return {...result,affected,outside,summary,visual:{frame:at,changed:image.src!==original.src},
+        return {...result,affected,outside,summary:summary+(run.impact.motion??''),visual:{frame:at,changed:image.src!==original.src},
           changes:changes.map(e=>({
           label:(e.via??[e.id]).join(' → ')+' · '+(e.fields??e.path).join('.')+' · '+(e.event?at:e.from+'–'+(e.to-1)),
           before:e.before,after:e.value,frame:e.event?at:e.from,id:e.id}))};

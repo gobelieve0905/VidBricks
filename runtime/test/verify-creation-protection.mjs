@@ -36,7 +36,11 @@ try{
   };
   const file=path.join(directory,'vidbricks-project.json');
   saveJson(file,doc.manifest);saveJson(path.join(directory,'vidbricks-refine.json'),doc.values);
+  const countFile=path.join(home,'requests.txt');
+  fs.writeFileSync(countFile,'');
+  const calls=()=>fs.statSync(countFile).size;
   fs.writeFileSync(executable,`
+    import fs from 'node:fs';
     import {createInterface} from 'node:readline';
     if(process.argv.includes('--version')){console.log('1.10.0');process.exit();}
     const model={provider:'local',id:'fixture',name:'Offline',input:['text']};
@@ -45,6 +49,7 @@ try{
       const {id,type,message}=JSON.parse(line);
       send({type:'response',id,success:true,data:{model,models:[model],disposition:'started'}});
       if(type!=='prompt')continue;
+      fs.appendFileSync(${JSON.stringify(countFile)},'1');
       const data=message.startsWith('验收生成视频')?{pass:true}:/飞进去|改四球/.test(message)?
         ${JSON.stringify(revisionCase('four'))}:${JSON.stringify(revisionCase('mixed'))};
       send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:JSON.stringify(data)}]}});
@@ -79,19 +84,41 @@ try{
     assert.deepEqual(await state(),original);
     await page.click('#aiDiscard');await page.reload();await ready();
     assert.deepEqual(await state(),original);
+    const start=calls();
+    await page.evaluate(()=>{
+      const send=window.fetch;
+      window.steps=[];
+      window.fetch=(url,options)=>{
+        if(url==='/ai')window.steps.push([JSON.parse(options.body).action,Math.round(performance.now())]);
+        return send(url,options);
+      };
+    });
+    const mark=label=>page.evaluate(name=>window.steps.push([name,Math.round(performance.now())]),label);
     await open('只放大第 23 个球');
+    await mark('candidate');
+    const generated=calls()-start;
+    assert.ok(generated>0);
     assert.deepEqual(await state(),original);
     assert.match(await page.$eval('.aiDiff',n=>n.textContent),/gel-23/);
     assert.match(await page.$eval('.aiDiff',n=>n.textContent),/结构通过.*玩法未验证.*视觉待审/);
     await click(page,'.creationSteps','四步预览');
     await page.waitForSelector('.creationSteps canvas');
+    await mark('prototype');
     await click(page,'.creationSteps','2 关键画面');
     await click(page,'.creationSteps','帧 0');
+    await mark('key');
     await click(page,'.creationSteps','3 完整动画');
     await page.waitForFunction(()=>window.vidbricks.playback().playing);
     await click(page,'.creationSteps','暂停');
+    await mark('playback');
     await click(page,'.creationSteps','4 精修');
+    await mark('refine');
     assert(await page.$eval('.aiDiff',n=>n.open));
+    const steps=await page.evaluate(()=>window.steps);
+    assert.deepEqual(steps.map(([name])=>name).filter(name=>['plan','createShot','candidate','prototype','key','playback','refine'].includes(name)),
+      ['plan','createShot','candidate','prototype','key','playback','refine']);
+    assert.equal(calls()-start,generated);
+    console.log('R5.3',JSON.stringify({generated,additional:calls()-start-generated,steps:steps.map(([k,t])=>[k,t-steps[0][1]])}));
     assert.deepEqual(await state(),original);
     fs.appendFileSync(script,'\n// external edit');
     await page.click('#aiAccept');

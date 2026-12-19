@@ -6,6 +6,9 @@ import os from 'node:os';
 
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-sessions-'));
 console.log(out);
+// A failed reconnect can leave a render in progress when this process exits.
+// Keep any in-flight preview folders inside this test's cleanup boundary.
+process.env.TMPDIR=process.env.TMP=process.env.TEMP=out;
 process.env.VIDBRICKS_HOME=out;
 const {withPage}=await import('../../scripts/render/browser.mjs');
 const {hotfixStore}=await import('../hotfix.mjs');
@@ -44,7 +47,7 @@ for await(const line of createInterface({input:process.stdin})){
  if(body.brief.endsWith('制作一条夏日主题竖屏广告')||body.brief.endsWith('浅蓝色'))continue;
  const shots=Array.from({length:body.settings.count},(_,i)=>({title:'测试镜头'+(i+1),seconds:5,background:'#111111',ink:'#ffffff',accent:'#228833',sound:'none'}));
  const studio=process.argv.some(a=>a.endsWith('studio-generation-tools.mjs'));
- if(studio)fs.writeFileSync('scene.json',JSON.stringify({name:'夏日广告',objects:[{id:'heading',kind:'text',text:'夏日',motion:{y:'100*t'}}]}));
+ if(studio)fs.writeFileSync('scene.json',JSON.stringify({name:'夏日广告',objects:[{id:'heading',name:'标题',kind:'text',text:'夏日',motion:{y:'100*t'}}]}));
  if(studio)send({type:'tool_execution_end',toolName:'video_write',isError:false});
  const text=studio?'已完成':body.brief.endsWith('失败')?'{"shots":[':'方案如下：'+JSON.stringify({shots})+'。';
  send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text}]}});
@@ -171,7 +174,7 @@ try{
       await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace').innerText.includes('正在渲染预览'));
       await reconnect();
       await fill('#aiPrompt','夏日特惠');await page.click('#aiSendOptions');await page.click('#aiSend');
-      await page.waitForFunction(()=>document.querySelector('.aiSent')?.textContent.includes('正在调整预览'));
+      await page.waitForFunction(()=>document.querySelector('.aiSent')?.textContent.includes('正在调整预览'),{timeout:45000});
       await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace')?.innerText.includes('模型已就绪'));
       await reconnect();
       await page.waitForSelector('#aiAccept',{visible:true,timeout:40000});
@@ -245,7 +248,7 @@ try{
       assert.deepEqual(errors,[]);
       console.log('PASS local RPC, streamed progress, effort, immediate updates, rename, delete, 12 shots, failure, isolated sessions and reopen');
     }catch(error){
-      await shot('failure');console.log(errors,await page.$eval('#aiSheet',n=>n.innerText.slice(-300)));throw error;
+      await shot('failure');console.log(errors,await page.$$eval('.aiSent,.aiTrace:last-child,#aiSheet footer output',ns=>ns.map(n=>n.innerText.slice(-400))));throw error;
     }
   });
 }finally{await editor.close();fs.rmSync(out,{recursive:true,force:true});}

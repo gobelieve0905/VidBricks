@@ -1,3 +1,5 @@
+import {creationDefaults} from './creation-defaults.mjs';
+import {temporary,placeholder,checkDeliveryScene} from './src/delivery-check.mjs';
 import {materialize} from './src/rule-engine.mjs';
 import {motionTools} from './src/motion-tools.mjs';
 import {objectTracks} from './object-tracks.mjs';
@@ -172,10 +174,13 @@ function checkInstances(scene,sets,repeated,expected){
     throw Error('用户要求 '+expected+' 个可编辑主体，仅绑定 '+independent.length+' 个，请补全 editableSets 或 simulation 并绑定独立图层，禁止整屏代绘');
   return {paths,subjects:[...subjects]};
 }
-export function compileScene(program,{id,settings,files,brief,expectedSubjects,replayCache},portable=[]){
+export function compileScene(program,{id,settings,files,brief,expectedSubjects,replayCache,intent},portable=[]){
   if(!program||typeof program!=='object'||program.events!==undefined&&!Array.isArray(program.events))throw Error('请提供有效的场景对象和 events 数组');
+  program=creationDefaults(program,{settings,files});
   const metrics=program.playback?{}:undefined;
-  if(program.placeholder||program.prototypeOnly||program.temporary)throw Error('请先完成正式画面，原型或占位方案不能交付');
+  const isolated=intent?.user?.previewOnly===true;
+  if(!isolated&&temporary(program))throw Error('请先完成正式画面，原型或占位方案不能交付');
+  const definitions=program.objects;
   program=materialize(program,settings.seconds*settings.fps,{cache:replayCache,stats:metrics});
   const tracked=program.simulation!==undefined;
   program=objectTracks(program,settings.seconds*settings.fps);
@@ -218,7 +223,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   function add(row,i){
     bytes+=Buffer.byteLength(JSON.stringify(row));
     if(bytes>4_000_000||scene.objects.length>=2000)throw Error('请精简重复图层数据，最多 2000 层');
-    if(row.placeholder||row.prototypeOnly||row.temporary||/^(?:placeholder|临时占位|待替换)$/i.test(row.text?.trim?.()??''))
+    if(!isolated&&(temporary(row)||placeholder(row.text)||placeholder(row.content?.text)))
       throw Error('图层 '+row.id+' 仍为临时占位，请换成正式素材或实现');
     const layer=expand(row,scene,assets,i,rows);
     rows.set(layer.id,layer);
@@ -274,6 +279,20 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
     if(n>1&&(row.part?program.parts[row.part].some(c=>c.kind!=='audio'&&!c.audio):row.kind!=='audio'&&row.kind!=='group'&&!row.audio))
       repeated.push({name:row.part,count:n,ids});
   }
+  if(program.playback){
+    const owned=new Set(program.playback.segments.flatMap(s=>[...s.bodies.map(b=>b.id),...s.rules.flatMap(r=>r.targets??[])]));
+    const dormant=definitions.filter(row=>owned.has(row.id)&&!rows.has(row.id));
+    if(dormant.length){
+      const start=scene.objects.length;
+      for(const row of dormant){
+        if(row.part||row.resourceId)throw Error('休眠对象需要独立图层 '+row.id);
+        const layer=add(row,0);
+        if(row.from===undefined)layer.autoStart=true;
+      }
+      scene.dormantLayers=scene.objects.splice(start);
+    }
+  }
+  if(isolated)scene.previewPrototype=true;
   if(program.playback)scene.playback=structuredClone(program.playback);
   if(tracked){
     scene.trackIds=program.trackIds;
@@ -283,7 +302,9 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   const {paths,subjects}=checkInstances(scene,program.editableSets??[],repeated,expectedSubjects);
   const visuals=scene.objects.filter(l=>!l.audio&&!l.group);
   if(!visuals.length)throw Error('没有可编辑画面');
-  for(const f of files)if(f.required&&!paths.has(f.path))throw Error('未使用指定素材 '+f.path);
+  const required=files.filter(f=>f.required).map(f=>f.path);
+  if(required.length)scene.requiredAssets=required;
+  if(!isolated)checkDeliveryScene(scene,{});
   const animated=scene.objects.filter(l=>!l.audio&&(l.keys?.length>1||l.effects?.length||l.animation||l.component==='Video'||program.components?.some(c=>c.name===l.component)));
   const needsMotion=/动画|旋转|旋出|点击|飞入|弹跳|运动|animation|rotate|bounce/i.test(brief);
   if(needsMotion&&!animated.length)throw Error('需求包含动作，请添加可编辑关键帧或动画');

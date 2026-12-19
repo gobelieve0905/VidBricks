@@ -1,4 +1,6 @@
-import {extractModule,previewModule,versionModule} from '../rule-module.mjs';
+import {stars,refineStar} from '../decoration.mjs';
+import {parameter,setDetail,detailValue} from '../effect-detail.mjs';
+import {extractModule,previewModule,versionModule,moduleChanges} from '../rule-module.mjs';
 import {effectBatch} from './effect-batch.mjs';
 import {batchEffects,independentEffect,actionVersion} from '../effects.mjs';
 import {drawingPreview} from './drawing-preview.mjs';
@@ -9,7 +11,7 @@ import {checkEffect,templates,sampleEffects,extractKeys,patchStack} from '../eff
 import {editResources} from '../../../src/resources.mjs';
 import {isMaster} from '../editions.mjs';
 import {ui} from '../../../src/language.mjs';
-import {button,el,modal,input,field} from './forms.mjs';
+import {button,el,modal,input,field,dropdown} from './forms.mjs';
 import {importPart,custom,createPart} from './custom-parts.mjs';
 
 export function resourceHub({scene,read,select,change,request,error,pause,controls,recent=[]},catalog){
@@ -316,9 +318,9 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     const fields=[['name','名称','text'],['duration','时长（秒）','number',.01,3600,.01],['delay','延迟（秒）','number',-3600,3600,.01],
       ['strength','强度','range',0,5,.01],['loop','循环','checkbox']];
     if(['bounce','program'].includes(f.type))fields.push(['squash','挤压','range',0,1,.01]);
-    if(['bounce','shake','glow','program'].includes(f.type))fields.push(['cycles','振荡次数','number',1,30,1]);
-    if(['shine','glow','burst','program'].includes(f.type))fields.push(['color','颜色','color']);
-    if(f.type==='burst')fields.push(['seed','随机种子','number',0,1e9,1],['count','粒子数','number',1,128,1]);
+    if(['bounce','shake','glow','glow-detail','program'].includes(f.type))fields.push(['cycles','振荡次数','number',1,30,1]);
+    if(['shine','glow','glow-detail','steam','burst','stars','program'].includes(f.type))fields.push(['color','颜色','color']);
+    if(f.type==='burst')fields.push(['seed','随机种子','number',0,1e9,1],['count','粒子数','number',1,500,1]);
     for(const [key,label,type,...bounds] of fields){
       const control=input(f[key],type,...bounds),row=field(key,label,control);
       const output=el('output','',f[key]);
@@ -357,7 +359,13 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       button(save?'确定':'应用',done(save??(v=>apply(v))),'primary'));
     box.show();paint(start);
   }
-  function inspectLogic(item,save){
+  async function inspectLogic(item,save){
+    const generation=read().generation;
+    async function verify(part){
+      const result=await call({action:'verifyModule',part});
+      if(!result.verified||read().generation!==generation)throw Error('工程已变化，请重新预览模块');
+    }
+    await verify(item.part);
     const part=item.part,box=modal('logicPreview',item.name+' · v'+part.version);
     const runs=previewModule(part);
     const canvas=el('canvas'),scale=Math.min(360/part.width,200/part.height);
@@ -383,12 +391,34 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       box.main.append(field(p.key,p.description,n));return n;
     });
     const version=input(part.version.replace(/\d+$/,n=>String(Number(n)+1)));
-    box.main.append(field('version','另存版本',version));
-    box.footer.append(button('另存版本',box.safe(()=>{
-      const next=versionModule(part,controls.map(n=>n.valueAsNumber),version.value);
+    const values=()=>controls.map(n=>n.valueAsNumber);
+    const diff=el('pre','moduleChanges');
+    const show=cases=>cases.map(([id,frame,...ids])=>id+' @ '+frame+' · '+ids.join('、')).join('\n')||'无事件';
+    const compare=()=>{
+      try{
+        const {expected,actual,edits}=moduleChanges(part,values());
+        diff.textContent=[...edits.map(e=>e.key+'  '+e.before+' → '+e.after),
+          '上一版基准',show(expected),'当前回放',show(actual)].join('\n');
+      }catch(error){diff.textContent=error.message;}
+    };
+    for(const control of controls)control.onchange=compare;
+    compare();
+    const expected=part.logic.cases.map(([id,at])=>{
+      const n=input(at,'number',0,part.logic.duration-1,1);
+      box.main.append(field('expected-'+id,id+' 预期帧',n));
+      return n;
+    });
+    box.main.append(diff,field('version','另存版本',version));
+    const create=button('另存版本',box.safe(async()=>{
+      const cases=part.logic.cases.map(([id,,...sources],i)=>[id,expected[i].valueAsNumber,...sources]);
+      const next=versionModule(part,values(),version.value,cases);
+      create.disabled=true;
+      try{await verify(next);}finally{create.disabled=false;}
+      if(!box.dialog.open)return;
       save({...item,name:item.name+' v'+next.version,part:next,hash:crypto.randomUUID()});
       box.dialog.close();
-    })),button('完成',()=>box.dialog.close(),'primary'));
+    }));
+    box.footer.append(create,button('完成',()=>box.dialog.close(),'primary'));
     box.show();
   }
   function open(){
@@ -451,9 +481,11 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     const ops=el('div','resourceTools');
     const live=read().current.manifest.compositions.find(s=>s.id===scene.id);
     if(live?.playback){
+      const source=dropdown([['current',ui('当前精修','Current edits')],['source',ui('原始定义','Source layers')]],'current');
+      ops.append(field('moduleSource',ui('提取内容','Extract from'),source));
       const saveRule=level=>{
         const name=level==='all'?'完整玩法':'第 '+level+' 关逻辑';
-        store([{name,category:'gameplay',hash:crypto.randomUUID(),part:extractModule(live,level)}]);
+        store([{name,category:'gameplay',hash:crypto.randomUUID(),part:extractModule(live,level,{values:read().current.values,mode:source.value})}]);
       };
       ops.append(btn('提取当前关卡',()=>{
         const segments=live.playback.segments.filter(s=>s.from<=read().frame&&s.to>read().frame);
@@ -553,6 +585,58 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       line.append(enabled,edit,button('↑',()=>modify(items=>{if(index)items.splice(index-1,0,...items.splice(index,1));})),
         button('×',()=>modify(items=>items.splice(index,1))));
       box.append(line);
+      if(['burst','stars'].includes(f.type)&&!f.keepMerged&&!row.keepMerged){
+        const choices=stars(f).filter(s=>!f.members?.some(m=>m.source===s.key));
+        if(choices.length){
+          const key=dropdown(choices.map(s=>s.key));
+          const dx=input(0,'number',-8192,8192,1),dy=input(0,'number',-8192,8192,1);
+          const split=button(ui('拆出成员','Separate star'),async()=>{
+            try{
+              split.disabled=true;
+              const state=read();
+              const offset={x:dx.valueAsNumber,y:dy.valueAsNumber,from:0,to:86400};
+              const next=patchStack(state.current,scene.id,[row.id],items=>{
+                items[index]=refineStar(items[index],key.value,row,offset,state.bound.graph.ancestors(row));
+                return items;
+              });
+              await request('/ai',{action:'checkpoint',protect:true,version:state.version,revision:state.revision,
+                id:scene.id,doc:state.master,manual:state.manual});
+              if(read().generation!==state.generation||read().conflict||read().busy)throw Error(ui('草稿已变化，请重新选择','Draft changed. Select again.'));
+              change(next);
+            }catch(err){error(err);}finally{split.disabled=false;}
+          });
+          box.append(field('star',ui('装饰成员','Star'),key),field('splitX','X (px)',dx),field('splitY','Y (px)',dy),split);
+        }
+        for(const m of f.members??[]){
+          const item=el('details');
+          item.append(el('summary','',m.id));
+          const x=input(m.x,'number',-8192,8192,1),y=input(m.y,'number',-8192,8192,1);
+          const from=input(Math.round(m.from*scene.fps),'number',0,undefined,1);
+          const to=input(Math.min(row.cutOut-row.cutIn,Math.round(m.to*scene.fps)),'number',1,row.cutOut-row.cutIn,1);
+          item.append(field('starX','X (px)',x),field('starY','Y (px)',y),
+            field('starFrom',ui('层内起帧','Local start'),from),field('starTo',ui('层内出帧','Local end'),to),
+            button(ui('应用偏移','Apply offset'),()=>modify(items=>{
+              if(![x,y,from,to].every(n=>n.reportValidity()))throw Error('请核对数值范围');
+              items[index]=refineStar(items[index],m.source,row,{x:x.valueAsNumber,y:y.valueAsNumber,
+                from:from.valueAsNumber/scene.fps,to:to.valueAsNumber/scene.fps},read().bound.graph.ancestors(row));
+            })));
+          box.append(item);
+        }
+      }
+      const spec=parameter(f);
+      if(spec){
+        const time=()=>read().frame/scene.fps-row.cutIn/scene.fps;
+        const name=spec.key==='radius'?ui('光晕半径','Glow radius'):ui('蒸汽密度','Steam density');
+        const value=input(+detailValue(f,time()).toFixed(3),'number',spec.min,spec.max,'any');
+        const update=(v,t)=>modify(items=>items[index]=setDetail(items[index],v,t));
+        const atKey=()=>update(value.valueAsNumber,time());
+        const keyed=!!f.detail?.keys.length;
+        const apply=button(keyed?ui('更新关键帧','Set key'):ui('应用','Apply'),()=>keyed?atKey():update(value.valueAsNumber));
+        const keys=button(ui('添加关键帧','Add key'),atKey);
+        const reset=button(ui('重置','Reset'),()=>update(null));
+        box.append(field(spec.key,name+' (%)',value),el('small','',ui('原曲线 100% · 仅此实例','Original 100% · instance only')),apply,...(keyed?[]:[keys]),reset);
+        if(keyed)box.append(el('small','',f.detail.keys.map(k=>Math.round(k.at*scene.fps)+row.cutIn+'f · '+k.value+'%').join(' / ')));
+      }
     }
     box.append(button('＋ 添加或提取效果',open));
   }

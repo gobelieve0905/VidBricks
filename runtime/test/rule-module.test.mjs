@@ -21,7 +21,15 @@ test('只提取指定关卡，参数说明、版本、测试用例与预览独�
   assert.deepEqual(part.assets,['hit.wav']);
   assert(resourceFacts({part}).createsEvents);
   assert(!JSON.stringify(part).includes('l1-'));
-  const copy=versionModule(part,[10],'1.1.0');
+  const before=structuredClone(part);
+  assert.throws(()=>versionModule(part,[50],'1.1.0'),/基准/);
+  assert.throws(()=>versionModule(part,[50],'1.1.0',[]),/未生成|基准/);
+  assert.throws(()=>versionModule(part,[10],'1.1.0'),/基准/);
+  const expected=structuredClone(part.logic.cases);
+  expected[0][1]=41;
+  const copy=versionModule(part,[10],'1.1.0',expected);
+  assert.deepEqual(copy.logic.previous.cases,part.logic.cases);
+  assert.deepEqual(part,before);
   assert.throws(()=>versionModule(copy,[7],'1.0.0'),/递增/);
   assert.equal(previewModule(copy)[0].world.events[0].f,41);
   assert.equal(previewModule(part)[0].world.events[0].f,39);
@@ -54,6 +62,11 @@ test('跨工程交换、冲突隔离、移除来源后保存重开与渲染，�
   const {doc}=fixture(src,false),target=fixture(dest,false);
   fs.unlinkSync(path.join(dest,'public','hit.wav'));
   const part=extractModule(make(),2);
+  const confirm=part=>resourceStore(src,{job:doc},{action:'verifyModule',part});
+  assert.deepEqual(await confirm(part),{verified:true,count:1});
+  const moved=structuredClone(part.logic.cases);
+  moved[0][1]=41;
+  assert.deepEqual(await confirm(versionModule(part,[10],'1.1.0',moved)),{verified:true,count:1});
   const out=exportBundle(src,doc.manifest,[{name:'连锁',category:'gameplay',part}]);
   const {bytes}=await resourceStore(src,{}, {action:'read',file:out.file});
   const data=unpack(Buffer.from(bytes,'base64'));
@@ -87,4 +100,43 @@ test('跨工程交换、冲突隔离、移除来源后保存重开与渲染，�
   const ready=await prepare({directory:dest,mode:'export'});
   assert((await still(ready,39)).length>500);
   assert.equal(previewModule(ready.job.manifest.resources.portable[0].part).length,1);
+});
+
+import {editLayers,layerGraph} from '../../src/layers.mjs';
+import {contentValue,setContentValue} from '../../src/content.mjs';
+test('R4.2 当前精修或原定义提取，跨工程重开三项图片仍可互换',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-module-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const src=path.join(root,'source'),dest=path.join(root,'dest');
+  const body=fixture(src,false),target=fixture(dest,false);
+  const p=levels(),image=p.objects.find(n=>n.id==='l2-node2');
+  Object.assign(image,{kind:'image',paths:['gel-0.svg','gel-1.svg','gel-2.svg']});
+  delete image.props;
+  const scene=compileScene(p,{...body,brief:'',files:body.media}).scene;
+  const values=editLayers(scene,{content:{[image.id]:{asset:'gel-2.svg'}}},{'l2-base':{size:[110,110]}});
+  const part=extractModule(scene,2,{values}),original=extractModule(scene,2,{values,mode:'source'});
+  const size=p=>p.layers.find(n=>n.layer.id==='l2-base').layer.size;
+  assert.deepEqual(size(part),[110,110]);
+  assert.deepEqual(size(original),[16,16]);
+  assert.throws(()=>extractModule(scene,2,{values:editLayers(scene,values,{'l2-base':{shift:2}})}),/l2-base.*shift/);
+  const out=exportBundle(src,body.doc.manifest,[{name:'三图',category:'gameplay',part}]);
+  const {bytes}=await resourceStore(src,{}, {action:'read',file:out.file});
+  const imported=await installBundle(dest,target.doc.manifest,unpack(Buffer.from(bytes,'base64')));
+  const item=imported.items[0],blank={...scene,objects:[],trackIds:[],playback:undefined,timing:{duration:90,events:[]}};
+  const draft=replaceScene(target.doc,target.id,blank);
+  const inserted=importPart(draft,blank,0,{...item,files:[...imported.files].reverse()}).doc;
+  saveJson(path.join(dest,'vidbricks-project.json'),inserted.manifest);
+  saveJson(path.join(dest,'vidbricks-refine.json'),inserted.values);
+  const ready=await prepare({directory:dest,mode:'export'});
+  const saved=ready.job.manifest.compositions[0],ids=saved.playback.segments[0].bodies;
+  const nodes=layerGraph(saved,ready.job.values).nodes;
+  assert.deepEqual(nodes.get(ids[0].id).size,[110,110]);
+  const row=nodes.get(ids[3].id),asset=row.content.asset;
+  assert.equal(asset.options.length,3);
+  assert.equal(asset.default,asset.options[2].path);
+  for(const [i,option] of asset.options.entries()){
+    const chosen=setContentValue(ready.job.values,row,'asset',option.path);
+    assert.equal(contentValue(chosen,row,'asset'),option.path);
+    assert.deepEqual(fs.readFileSync(path.join(dest,'public',option.path)),fs.readFileSync(path.join(src,'public',image.paths[i])));
+  }
 });

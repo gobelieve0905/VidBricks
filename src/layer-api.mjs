@@ -25,6 +25,8 @@ export function layerRequest(root,request={},workspace,live){
     if(request.revision!==revision)throw Error('工程已变化，请先重新读取图层');
     if(spec.runtimeVersion===1){
       const scope=scopeFor(scene,values,request.scope,frame);
+      if(['range','shot'].includes(scope.kind)&&(scope.from!==0||scope.to!==scene.timing?.duration))
+        throw Error('此入口无法保证逐帧范围，请在编辑器中预览区间修改');
       const check=inspectChanges(scene,values,scope,operations??[{op:'arrange',value:{ids,action,target}}]);
       if(check.conflicts.length||check.outside.length)throw Error([...check.conflicts,...check.outside.map(id=>'范围外 '+id)].join('、'));
     }

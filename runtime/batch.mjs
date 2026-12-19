@@ -1,3 +1,4 @@
+import {checkDeliveryJob} from './src/delivery-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -129,6 +130,7 @@ export class BatchQueue {
         const fresh=planRows(base.job,id,[job.choice])[0];
         job.params={...fresh.params,seq:job.params.seq};
         const snapshot=editionSnapshot(this.directory,shared,job.choice);
+        checkDeliveryJob(snapshot.job);
         for(const [url,item] of snapshot.assets)shared.assets.set(url,item);
         job.file=nameAvailable(dir,job.file);
         job.destination=path.join(dir,job.file);

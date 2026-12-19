@@ -10,7 +10,11 @@ const valid=id=>isPositionId(id)&&!Object.hasOwn(Object.prototype,id);
 // emitted key, never the input of a subsequent state or event.
 export function objectTracks(program,duration){
   const sim=program.simulation;
-  if(sim===undefined)return program;
+  const linked=(program.events??[]).filter(e=>e?.sources!==undefined||e?.result!==undefined);
+  if(sim===undefined){
+    if(linked.length)throw Error('事件 '+linked[0].id+' 缺少来源轨道，请用 simulation 或 playback 定义独立对象');
+    return program;
+  }
   if(sim?.unit!=='frame'||!Array.isArray(sim.objects)||!sim.objects.length||sim.objects.length>2000||
     !Array.isArray(sim.events)||sim.events.length>256||!Array.isArray(program.objects))
     throw Error('simulation 需要 frame 单位、1–2000 个对象和至多 256 个事件');
@@ -39,9 +43,9 @@ export function objectTracks(program,duration){
     });
   }
   const resolved=resolveEvents(sim.events,duration);
-  checkBindings(resolved,ids,rows,duration);
-  const events=resolved.map(({id,name=id,type,f,sources,result,targets=[],after,offset})=>({
-    id,name,type,base:f,min:f,max:f,sources,result,targets,...(after?{after,offset}:{})
+  checkBindings([...resolved,...linked.map(e=>({...e,f:e.base}))],ids,rows,duration);
+  const events=resolved.map(({id,name=id,type,f,sources,result,targets=[],after,offset,action})=>({
+    id,name,type,base:f,min:f,max:f,sources,result,targets,...(action==='attract'?{action}:{}),...(after?{after,offset}:{})
   }));
   const timing=validateTiming({duration,events:[...program.events??[],...events]});
   return {...program,events:timing.events,objects:program.objects.map(row=>rows.get(row.id)),trackIds:[...ids]};

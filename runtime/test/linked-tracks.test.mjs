@@ -4,7 +4,7 @@ import test from 'node:test';
 import {compileScene} from '../agent-scene.mjs';
 import {creationImpact} from '../src/creation-impact.mjs';
 import {example,settings,prompt,revisionCase} from './creation-case.mjs';
-import {layerGraph,editLayers,layerFrame,sampleLayer,changePose} from '../../src/layers.mjs';
+import {layerGraph,editLayers,duplicateLayers,layerFrame,sampleLayer,changePose} from '../../src/layers.mjs';
 import {planTracks,mergeTracks} from '../src/linked-tracks.mjs';
 import {retime,resolveEvents} from '../src/track-events.mjs';
 
@@ -344,4 +344,158 @@ test('P2-A 直接点名手工副本时只覆盖实例',()=>{
   assert.deepEqual(nodes(next).get('twin').size,[56,56]);
   assert.deepEqual(nodes(next).get('gel-23').size,[36,36]);
   assert.deepEqual(first(next),first(doc));
+});
+
+test('R1.1 按生效尺寸核对方向、单轴和精确比例，隔离夹带的背景',()=>{
+  const doc=document(compile(revisionCase())),before=structuredClone(doc);
+  const change=(prompt,size=[52,52],selection=[])=>{
+    const candidate=compile(revisionCase('size'));
+    row(candidate,'gel-23').size=size;
+    row(candidate,'sky').name='红背景';
+    return first(mergeTracks(doc,'A',candidate,{prompt,selection}));
+  };
+  for(const [prompt,size,want] of [
+    ['把 gel-23 调大一点',[44,44],[44,44]],
+    ['只把 gel-23 的宽度改为 52 像素',[52,52],[52,36]],
+    ['gel-23 高度改成52',[52,52],[36,52]],
+    ['gel-23 放大 10%，不要改背景',[39.6,39.6],[39.6,39.6]]
+  ]){
+    const next=change(prompt,size);
+    assert.deepEqual(row(next,'gel-23').size,want);
+    assert.deepEqual(row(next,'sky'),row(first(doc),'sky'));
+  }
+  assert.throws(()=>change('gel-23 调大一点',[32,32]),/尺寸/);
+  assert.throws(()=>change('gel-23 宽度改为52',[51,52]),/尺寸/);
+  assert.throws(()=>change('gel-23 放大10%'),/尺寸/);
+  assert.throws(()=>change('调大一点'),/目标/);
+  assert.throws(()=>change('调大一点',undefined,['gel-23','gel-24']),/目标|变化/);
+  assert.equal(row(change('整场重做'),'sky').name,'红背景');
+  assert.deepEqual(doc,before);
+});
+
+test('R1.2 多选、按对象撤回、同字段替换、区间拆分及整批失败',()=>{
+  const doc=document(compile(revisionCase())),before=structuredClone(doc);
+  const proposal=compile(revisionCase('mixed'));
+  row(proposal,'gel-24').size=[56,56];
+  const selection=['gel-23','gel-24'];
+  const apply=(prompt,ids=[])=>mergeTracks(doc,'A',proposal,{prompt,selection:ids});
+  const sizes=next=>selection.map(id=>row(first(next),id).size[0]);
+  const both=apply('调大一点',selection);
+  assert.deepEqual(sizes(both),[52,56]);
+  assert.deepEqual(row(first(both),'sky'),row(first(doc),'sky'));
+  const text='gel-23 宽度改为52，gel-24 宽度改为56';
+  assert.deepEqual(sizes(apply(text)),[52,56]);
+  assert.deepEqual(sizes(apply(text+'，撤回 gel-23')),[36,56]);
+  assert.deepEqual(sizes(apply('gel-23 宽度改为48，'+text)),[52,56]);
+  assert.throws(()=>apply(text+'，撤回 gel-23，撤回 gel-24'),/全部撤回/);
+  assert.throws(()=>apply(text+'，gel-24 宽度改为54'),/尺寸/);
+  assert.deepEqual(row(first(apply('gel-23 宽度改为52，gel-23 高度改为52')),'gel-23').size,[52,52]);
+  const report=creationImpact(doc,'A',proposal,{prompt:'放大 gel-23，第 10 到 19 帧 gel-23 尺寸改为52'});
+  assert.deepEqual(report.scope.edits.map(e=>[e.index,e.window.from,e.window.to]),[[0,0,10],[0,20,90],[1,10,20]]);
+  const split=apply('gel-23 宽度改为52，第 10 到 19 帧撤回 gel-23 的宽度');
+  for(let f=0;f<90;f++){
+    const scene=first(split),graph=layerGraph(scene,rangeValues(scene,split.values,f));
+    assert.deepEqual(graph.nodes.get('gel-23').size,[f>=10&&f<20?36:52,36]);
+  }
+  assert.deepEqual(doc,before);
+});
+
+test('R2.1 事件和调速逐帧核对锁定副本，未锁定时列入影响范围',()=>{
+  const doc=document(compile(revisionCase())),scene=first(doc);
+  const {values,ids:[id]}=duplicateLayers(scene,{},['gel-13']);
+  doc.values=values;
+  const event=notify=>mergeTracks(doc,'A',compile(revisionCase('four')),{prompt:'这次让四个飞进去'},notify);
+  const speed=()=>plan(doc,'speed',{speed:2});
+  const at=(d,f)=>layerFrame(layerGraph(first(d),d.values),d.values,f).nodes.get(id);
+  let impact;
+  const changed=event(r=>impact=r),faster=speed();
+  assert.notDeepEqual(at(changed,25).tr.pivot,at(doc,25).tr.pivot);
+  assert(!at(doc,62).visible&&at(changed,62).visible);
+  assert(at(doc,35).visible&&!at(faster.next,35).visible);
+  assert(faster.affected.includes(id));
+  assert(impact.entries.some(e=>e.kind==='linked'&&e.id===id&&e.via.includes('gel-13')));
+  doc.values=editLayers(scene,values,{[id]:{locked:true}});
+  const before=structuredClone(doc);
+  for(const run of [event,speed])assert.throws(()=>run(),e=>{
+    assert(e.message.includes('gel-13 → '+id));
+    assert.match(e.message,/第 \d+ 帧.*锁定/);
+    assert(e.affected.includes(id));
+    return true;
+  });
+  assert.deepEqual(doc,before);
+});
+
+import {trackImpact} from '../src/track-impact.mjs';
+test('R2.1 父组、锚点和分段保护按实际受影响的通道检查',()=>{
+  const scene=compile(revisionCase());
+  Object.assign(row(scene,'gel-13'),{link:'cue'});
+  Object.assign(row(scene,'sound'),{from:0,to:90,anchor:'gel-13',related:true,link:'cue'});
+  const next=structuredClone(scene);
+  row(next,'gel-13').to=90;
+  const locked=editLayers(scene,{},{sound:{locked:true}});
+  assert.throws(()=>trackImpact(scene,next,locked,locked,['gel-13']),/gel-13 → sound 第 60 帧.*锁定/);
+  const group=structuredClone(scene);
+  row(group,'float').keys=[{f:0,x:10,y:0,scale:100,opacity:100,ease:'linear'}];
+  const scale=editLayers(scene,{},{'gel-23':{protect:['scale']}});
+  assert.doesNotThrow(()=>trackImpact(scene,group,scale,scale,['float']));
+  const changes=[{path:['layers','A','edits','gel-23','protect'],value:['position']}];
+  scene.regions=group.regions=[{from:12,to:14,changes}];
+  assert.throws(()=>trackImpact(scene,group,scale,scale,['float']),/float → gel-23 第 12 帧.*受保护/);
+});
+
+test('R2.2 单次改变参与数只接收位置与交接，按明确要求单独开放外观通道',()=>{
+  const doc=document(compile(revisionCase())),proposal=compile(revisionCase('four'));
+  const source=row(first(doc),'gel-13'),incoming=row(proposal,'gel-13');
+  for(const k of incoming.keys)Object.assign(k,{scale:20,opacity:10});
+  row(proposal,'bgm').to=12;
+  const run=(extra='')=>mergeTracks(doc,'A',proposal,{prompt:'这次让四个飞进去'+extra});
+  const clean=run(),opacity=run('，把 gel-13 的透明度改为 10%');
+  assert.equal(first(clean).timing.events[0].sources.length,4);
+  for(const id of ['sound','bgm'])assert.deepEqual(row(first(clean),id),row(first(doc),id));
+  for(let f=0;f<90;f++){
+    const p=sample(clean,f,'gel-13'),q=sample(opacity,f,'gel-13');
+    assert.deepEqual([p.scale,p.opacity,q.scale,q.opacity],[100,100,100,10]);
+    assert.equal(p.x,sampleLayer(incoming,{},f,f).x);
+  }
+  source.keys.at(-1).opacity=65;
+  const varied=run();
+  for(let f=0;f<90;f++)assert(Math.abs(sample(varied,f,'gel-13').opacity-sampleLayer(source,{},f,f).opacity)<1e-7);
+});
+
+test('R2.3 原始覆盖随工程保存，倍速往返恢复末键、属性掩码和分镜区间',()=>{
+  const id='gel-13',speed=(d,speed)=>plan(d,'speed',{speed}).next;
+  const reopen=d=>JSON.parse(JSON.stringify(d));
+  for(const action of ['property','manual','shot']){
+    const doc=document(compile(revisionCase())),scene=first(doc);
+    scene.shots=[{from:0,to:24},{from:24,to:90}];
+    let base;
+    if(action==='manual'){
+      const keys=structuredClone(row(scene,id).keys);
+      keys.at(-1).x=123;
+      base={...doc,values:editLayers(scene,doc.values,{[id]:{keys}})};
+    }else base=plan(doc,action,{ids:[id],frame:10,field:'x'}).next;
+    const original=reopen(base),fast=speed(base,2),restored=speed(reopen(fast),1);
+    const center=(d,f)=>layerFrame(layerGraph(first(d),d.values),d.values,f).nodes.get(id).tr.pivot[0];
+    assert.equal(center(restored,59),action==='manual'?375:320);
+    for(let f=0;f<60;f++)assert.deepEqual(sample(restored,f,id),sample(base,f,id));
+    assert.deepEqual(first(restored).trackState.masks[id],first(base).trackState?.masks[id]);
+    assert.deepEqual(reopen(base),original);
+    if(action==='manual'){
+      const edited=changePose(fast.values,first(fast),nodes(fast).get(id),10,{x:55});
+      const back=speed(reopen({...fast,values:edited}),1);
+      assert.equal(sample(back,20,id).x,55);
+      assert.equal(center(back,59),375);
+      const legacy=reopen(fast);
+      delete first(legacy).trackState.overrides;
+      assert.throws(()=>speed(legacy,1),/原始覆盖/);
+    }
+  }
+});
+
+test('新建动画的输出尺寸不触发单层限改，明确实例与未知目标仍受限',async()=>{
+  const {requestScope}=await import('../src/creation-impact.mjs');
+  const scene=compile(example(false));
+  assert.equal(requestScope(scene,{prompt:'字母旋出动画，尺寸1080x1920，时长59s'}).kind,'legacy');
+  assert.equal(requestScope(scene,{prompt:'gel-23 尺寸改为52'}).kind,'visual');
+  assert.throws(()=>requestScope(scene,{prompt:'尺寸改为52'}),/无法确定/);
 });

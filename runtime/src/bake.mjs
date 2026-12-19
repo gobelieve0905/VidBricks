@@ -110,3 +110,26 @@ export function overlayKeys(old,row,edit,mask,values,budget){
   for(const k of row.keys??[])pins.add(k.f);
   return {...edit,keys:compress(samples,pins,1e-8).keys};
 }
+
+// Reconcile edits made at playback speed against the last projection. Keys
+// hidden by rounding stay in source time, including the pre-event endpoint.
+export function restoreOverride(saved,current,clock,id){
+  const projected=clock.keys(saved);
+  if(JSON.stringify(projected)===JSON.stringify(current))return saved;
+  const original=new Map(saved.map(k=>[k.f,k]));
+  const visible=new Map(saved.map(k=>[clock.project(k.f),k.f]));
+  const edits=new Map(current.map(k=>[k.f,k]));
+  for(const key of projected){
+    const replacement=edits.get(key.f),f=visible.get(key.f);
+    if(!replacement){
+      if(saved.some(k=>k.f!==f&&clock.project(k.f)===key.f))throw Error(id+' 删除的关键帧对应多个原始帧，请回到原速编辑');
+      original.delete(f);
+    }else original.set(f,{...replacement,f});
+    edits.delete(key.f);
+  }
+  for(const key of edits.values()){
+    const f=clock.restore(key.f);
+    original.set(f,{...key,f});
+  }
+  return [...original.values()].sort((a,b)=>a.f-b.f);
+}

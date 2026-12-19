@@ -1,9 +1,10 @@
 import {requirements,hypothetical,cleanBrief,requirementAt} from './src/creation-requirements.mjs';
 import {extractReuse} from './creation-reuse.mjs';
 import {resourceFacts} from '../src/resources.mjs';
-import {validateLayerScene} from '../src/layers.mjs';
+import {validateLayerScene,layerGraph,layerFrame} from '../src/layers.mjs';
 import {builtins} from './src/portable-part.mjs';
-import {checkEffect} from './src/effects.mjs';
+import {rangeValues} from './src/guard.mjs';
+import {checkEffect,sampleEffects} from './src/effects.mjs';
 import {hash} from '../src/files.mjs';
 
 const normalize=s=>String(s).normalize('NFKC').replace(/\s/g,'').toLowerCase();
@@ -31,7 +32,7 @@ export function creationIntent(body,revisions=[]){
   for(const r of records){
     if(r.field!=='presence')continue;
     const key=normalize(r.object);
-    if(r.value==='exclude'&&!r.shot&&!r.afterShot&&!r.range)prohibited.set(key,r.object);
+    if(r.value==='exclude'&&!r.shot&&!r.afterShot&&!r.range&&!r.event)prohibited.set(key,r.object);
     else if(r.value!=='exclude')prohibited.delete(key);
   }
   const matching=re=>clauses.filter(c=>!ban.test(c)&&re.test(c)).slice(-5).map(c=>c.slice(0,200));
@@ -138,7 +139,7 @@ export function resourceScope(doc,intent,files,selected=[],previous){
   // Discovery, read, grep, video_check and host compilation see the same capability.
   // Keep the real editor document outside the model workspace.
   let workspace;
-  if(strategy==='project'&&!extraction&&!user.records.some(r=>r.value==='exclude'))workspace={...doc,manifest:{...manifest,resources:{...manifest.resources,portable}}};
+  if(strategy==='project'&&!extraction&&!user.records.some(r=>r.value==='exclude'))workspace={...doc,manifest:{...manifest,resources:{version:1,...manifest.resources,portable}}};
   else{
     const {positionVersion,timingVersion,contentVersion,runtimeVersion,entry,publicDir}=manifest;
     workspace={manifest:{positionVersion,timingVersion,contentVersion,runtimeVersion,entry,publicDir,resources,
@@ -151,12 +152,48 @@ export function resourceScope(doc,intent,files,selected=[],previous){
   return {workspace,portable,explicit,required,catalog,needs,extraction};
 }
 
-export function reviewChoices(program,scene,intent,scope,assets){
+function effectEvidence(scene,values,effect){
+  const matches=f=>f.id===effect.id&&f.type===effect.type&&JSON.stringify(f.program)===JSON.stringify(effect.program)&&
+    JSON.stringify(f.keys)===JSON.stringify(effect.keys);
+  if(!scene.fps||!scene.timing?.duration)return {effectStatus:'unknown'};
+  const cuts=[...new Set([0,scene.timing.duration,...(scene.regions??[]).flatMap(r=>[r.from,r.to])])].sort((a,b)=>a-b);
+  let budget=400000;
+  for(let i=1;i<cuts.length;i++){
+    const active=rangeValues(scene,values,cuts[i-1]),graph=layerGraph(scene,active);
+    const targets=graph.all.filter(n=>!n.audio&&(!n.group||n.size)&&
+      [n,...graph.ancestors(n)].some(a=>a.effects?.some(matches)));
+    if(!targets.length)continue;
+    for(let frame=cuts[i-1];frame<cuts[i];frame++){
+      if((budget-=graph.all.length)<0)return {effectStatus:'unknown'};
+      const nodes=layerFrame(graph,active,frame).nodes;
+      for(const target of targets){
+        const row=nodes.get(target.id);
+        if(!row.visible)continue;
+        const [w,h]=row.size??[scene.width,scene.height];
+        const [x,y]=row.tr.pivot;
+        if(x+w*row.tr.scale/2<=0||x-w*row.tr.scale/2>=scene.width||
+          y+h*row.tr.scale/2<=0||y-h*row.tr.scale/2>=scene.height)continue;
+        for(const owner of [row,...graph.ancestors(row)])for(const f of owner.effects??[])if(matches(f)){
+          let changed=false;
+          sampleEffects([{...f,delay:f.delay+owner.cutIn/scene.fps}],frame/scene.fps,w,h,()=>{changed=true;});
+          if(changed)return {effectStatus:'active',target:row.id,frame};
+        }
+      }
+    }
+  }
+  return {effectStatus:'referenced'};
+}
+
+export function reviewChoices(program,scene,intent,scope,assets,values={}){
   const used=new Set();
   const parts=new Set(program.objects.map(n=>n.part).filter(Boolean));
   for(const row of [...program.objects,...[...parts].flatMap(k=>program.parts?.[k]??[])]){
     if(row.resourceId)used.add(row.resourceId);
     for(const fx of row.effects??[])used.add(fx.id);
+  }
+  if(scope.retainedTracks){
+    const present=new Set(scene.objects.map(n=>n.id));
+    for(const id of scope.retainedTracks)if(!present.has(id))throw Error('成片缺少要求保留的轨道 '+id);
   }
   reviewPresence(scene,intent,scope);
   for(const row of [...program.objects,...[...parts].flatMap(k=>program.parts?.[k]??[]),...program.effectDefinitions??[]]){
@@ -164,30 +201,50 @@ export function reviewChoices(program,scene,intent,scope,assets){
     if(info.invalid||info.requiresReview||info.createsEvents||info.dependencies.resources.some(id=>!scope.portable.some(t=>t.hash===id)))
       throw Error('候选 '+row.id+' 存在未授权的资源依赖或隐藏行为，请移除并只绑定允许的资源');
   }
-  for(const t of scope.portable)if(scope.required?.has(t.hash)&&t.effect){
+  const evidence=new Map();
+  for(const t of scope.portable)if(used.has(t.hash)&&t.effect){
     const bound=scene.objects.some(n=>n.effects?.some(f=>f.id===t.effect.id&&f.type===t.effect.type&&
       JSON.stringify(f.program)===JSON.stringify(t.effect.program)&&JSON.stringify(f.keys)===JSON.stringify(t.effect.keys)));
+    const proof=effectEvidence(scene,values,t.effect);
+    evidence.set(t.hash,proof);
+    if(!scope.required?.has(t.hash)||proof.effectStatus==='active')continue;
     if(!bound)throw Error('未实际绑定指定效果原件 '+t.hash);
+    if(proof.effectStatus==='unknown')throw Error('指定效果证据不足 '+t.hash);
+    throw Error('指定效果未生效 '+t.hash+'，请核对延迟、裁剪和目标图层可见性');
   }
   for(const t of scope.portable)if(t.part&&scope.required?.has(t.hash)&&!scene.objects.some(n=>n.resourceId===t.hash&&
     scene.objects.some(child=>child.parentId===n.id&&child.from<n.to&&child.to>n.from)))
     throw Error('未实际绑定指定组件原件 '+t.hash);
   for(const id of scope.required??[])if(!used.has(id))
     throw Error('未使用用户指定的工程资源 '+id+'，请绑定到对应轨道并保留其他对象');
-  const choices=scope.portable.filter(t=>used.has(t.hash)).map(t=>({id:t.hash,name:t.name,
-    reason:scope.explicit.has(t.hash)?'用户点名复用':'符合复用范围，已绑定'+(t.effect?'效果':'组件')}));
+  const choices=scope.portable.filter(t=>used.has(t.hash)).map(t=>({id:t.hash,name:t.name,...evidence.get(t.hash),
+    reason:evidence.get(t.hash)?.effectStatus==='referenced'?'仅引用，未生效':evidence.get(t.hash)?.effectStatus==='unknown'?'效果证据不足':scope.explicit.has(t.hash)?'用户点名复用':'符合复用范围，已绑定'+(t.effect?'效果':'组件')}));
   for(const path of assets)choices.push({path,reason:'工程素材已绑定到可见或音频轨道'});
   if(!choices.some(t=>t.id))choices.push({reason:'未使用已有组件或效果，采用工程内自定义方案'});
   return choices;
 }
 
 function reviewPresence(scene,intent,scope){
-  const rows=intent.user.records?.filter(r=>r.field==='presence')??[];
-  if(!rows.length)return;
+  const records=intent.user.records?.filter(r=>r.field==='presence')??[];
+  if(!records.length)return;
   const duration=scene.timing?.duration??scene.duration??1;
   const shots=scene.shots?.length?scene.shots:[{from:0,to:duration}];
-  if(rows.some(r=>!r.range&&(r.shot>shots.length||r.afterShot>=shots.length)))
-    throw Error('缺少指定镜头，请用 shots 声明实际分镜起止帧');
+  // Retain the original ledger. Only bind relative references to the reviewed cut.
+  const rows=records.map(r=>{
+    if(r.shot||r.afterShot){
+      const start=scene.shots?.[r.shot?r.shot-1:r.afterShot];
+      if(!start)throw Error('缺少指定镜头，请用 shots 声明实际分镜起止帧');
+      return {...r,range:{from:start.from,to:r.shot?start.to:duration}};
+    }
+    if(r.event){
+      const events=scene.timing?.events?.filter(e=>e.id===r.event);
+      if(events?.length!==1||!Number.isSafeInteger(events[0].base))throw Error('缺少唯一事件 '+r.event);
+      return {...r,range:{from:events[0].base,to:events[0].base+1}};
+    }
+    if(r.range&&r.range.to>duration)throw Error('指定帧超出成片范围，请核对 '+r.raw);
+    return r;
+  });
+  const resolved={user:{records:rows}};
   const objects=new Map(scene.objects.map(n=>[n.id,n]));
   const byId=new Map(scope.portable.map(t=>[t.hash,t]));
   const seen=new Set();
@@ -216,14 +273,16 @@ function reviewPresence(scene,intent,scope){
       if(from>=to)continue;
       const edges=new Set([from,...rows.flatMap(r=>r.range?[r.range.from,r.range.to]:[]).filter(f=>f>from&&f<to)]);
       for(const frame of edges){
-        const where={frame,shot:index+1},term=conflict(intent,values,where);
+        const where={frame,shot:index+1},term=conflict(resolved,values,where);
         if(term)throw Error('图层 '+row.id+' 第 '+frame+' 帧与要求「禁止'+term+'」冲突，请只修改该对象及关联动作');
         for(const r of rows)if(!row.participants&&r.value==='keep'&&text.includes(normalize(r.object))&&
           requirementAt(rows,'presence',where,r.object)===r)seen.add(r.id);
       }
     }
   }
-  for(const r of rows)if(r.value==='keep'&&r.shot&&!seen.has(r.id)&&
-    requirementAt(rows,'presence',{frame:r.range?.from,shot:r.shot},r.object)===r)
-    throw Error('第 '+r.shot+' 镜缺少要求保留的 '+r.object+'，请恢复原对象');
+  const edges=new Set([0,...rows.flatMap(r=>r.range?[r.range.from,r.range.to]:[])]);
+  for(const r of rows)if(r.value==='keep'&&!seen.has(r.id)){
+    for(const frame of edges)if(frame<duration&&requirementAt(rows,'presence',{frame},r.object)===r)
+      throw Error((r.shot?'第 '+r.shot+' 镜':'成片')+'缺少要求保留的 '+r.object+'，请恢复原对象');
+  }
 }

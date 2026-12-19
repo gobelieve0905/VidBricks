@@ -115,14 +115,36 @@ export function barriers(signal:AbortSignal,ms:number) {
       }
       signal.addEventListener('abort',abort,{once:true});
       task.then(()=>{cleanup();resolve();},fail);
+      if(signal.aborted)abort();
     }));
   }
   return {wait,async finish(){ await Promise.all(tasks); }};
 }
 
+// Canvas preparations, component waitUntil and DOM decoders share one seek lifetime.
+export function frameReady(signal:AbortSignal,ms:number){
+  const {wait,finish}=barriers(signal,ms);
+  const layer=(id:string)=>(name:string,task:Promise<unknown>)=>wait(id,name,task);
+  async function publish(){
+    await finish();
+    signal.throwIfAborted();
+    wait('Stage','字体',document.fonts.ready);
+    await finish();
+    signal.throwIfAborted();
+  }
+  return {layer,wait,publish,finish};
+}
+
 export function inspect(element:HTMLElement,time:number,fps:number,signal:AbortSignal,
     wait:(name:string,task:Promise<unknown>)=>void) {
   for (const img of element.querySelectorAll('img')) wait(img.getAttribute('src')??'图片',img.decode());
+  for(const image of element.querySelectorAll<SVGImageElement>('svg image')){
+    const href=image.href.baseVal;
+    if(!href||href.startsWith('#'))continue;
+    const probe=new Image();
+    probe.src=href;
+    wait(href.slice(0,160),probe.decode());
+  }
   for (const clip of element.querySelectorAll<HTMLMediaElement>('video,audio')) {
     if(clip.parentElement?.hasAttribute('data-vb-held'))continue;
     // Speculative seeks never unblock the visible element. On promotion

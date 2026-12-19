@@ -2,7 +2,7 @@ import path from 'node:path';
 import {assistantContext,analyzeAssets,extractEffect} from './assistant-context.mjs';
 import {modelUsage,requestPiText,inspectPi} from '../src/pi.mjs';
 import {saveJson} from '../src/files.mjs';
-import {approvedRegistry,activeChats,creationLocks,creationFile,clearCheckpoint,localFolder,readLocal,checkDocument,sampleDocument,restore,snapshots,backUp} from './trial.mjs';
+import {approvedRegistry,activeChats,creationLocks,creationFile,clearCheckpoint,localFolder,readLocal,checkDocument,sampleDocument,snapshots} from './trial.mjs';
 import {scopeFor,describeScope,proposal} from './src/guard.mjs';
 
 function logFile(directory) {return path.join(localFolder(directory,'conversation'),'history.json');}
@@ -159,7 +159,7 @@ export async function assistant(ctx,body) {
       report({phase:'interactive',task:task.token});
     }
   }:undefined;
-  const record=(directory,turn)=>remember(directory,action==='createShot'?{session:meta.session,durationMs:Date.now()-started,...turn}:
+  const record=(directory,turn)=>body.privateNotes&&action==='refine'?undefined:remember(directory,action==='createShot'?{session:meta.session,durationMs:Date.now()-started,...turn}:
     {...meta,activity,metrics:meter.snapshot(),durationMs:Date.now()-started,...turn,...(updates.length?{prompt:brief(),updates}:{})});
   if(tracked){
     if(activeChats.has(file))throw Error('该会话正在生成，请在当前任务中发送消息');
@@ -190,6 +190,30 @@ async function execute(ctx,body) {
   const {directory,executable,signal,record:remember}=ctx;
   if(action==='models')return inspectPi(executable,directory);
   if(action==='history')return {turns:history(directory),snapshots:snapshots(directory)};
+  if(action==='versions'||action==='editVersion'){
+    const {listVersions,editVersion}=await import('./version-store.mjs');
+    if(action==='editVersion')editVersion(directory,body.point,body.patch);
+    return {items:listVersions(directory)};
+  }
+  if(['versionUsage','cleanupVersion','resumeCleanup'].includes(action)){
+    const {usage,cleanup,resumeCleanup}=await import('./version-usage.mjs');
+    if(action==='versionUsage')return usage(directory,body.point);
+    if(action==='resumeCleanup')resumeCleanup(directory);
+    else cleanup(directory,body.point,body.token);
+    return {items:(await import('./version-store.mjs')).listVersions(directory)};
+  }
+  if(action==='compareVersions'){
+    const {compareVersions}=await import('./version-compare.mjs');
+    return compareVersions(directory,body,signal);
+  }
+  if(action==='checkpoint'){
+    checkDocument(directory,ctx.state,doc,id);
+    const {captureVersion}=await import('./version-files.mjs');
+    const protect=body.protect===true;
+    if(protect&&body.restoredFrom)(await import('./version-restore.mjs')).verifyRestore(directory,body.restoredFrom);
+    return {point:await captureVersion(directory,doc,{manual:body.manual,source:protect?'protect':'named',
+      name:protect?'采用前 · '+id.slice(0,90):body.name?.trim()||'检查点',pinned:!protect&&body.pinned===true,signal})};
+  }
   if(action==='organize')return analyzeAssets(ctx,body,ask);
   const scene=checkDocument(directory,ctx.state,doc,id);
   const state={...ctx.state,registry:approvedRegistry(directory,ctx.state,doc.manifest)};
@@ -215,10 +239,12 @@ async function execute(ctx,body) {
     return creation({...ctx,ask,remember},body);
   }
   if(action==='restore') {
-    const next=restore(directory,body.snapshot);
+    const {restoreDraft}=await import('./version-restore.mjs');
+    const result=await restoreDraft(directory,body.snapshot,signal);
+    const {next}=result;
     checkDocument(directory,state,next,id);
-    const compare=await Promise.all([doc,next].map(item=>sampleDocument(directory,item,id,frame,signal)));
-    return {next,compare,snapshot:backUp(directory,doc,'恢复前 · '+id),changes:[{label:'恢复快照',after:body.snapshot}]};
+    const compare=await Promise.all([doc,next].map(item=>sampleDocument(directory,item,id,frame,signal,{check:item===next&&!!next.manifest.art})));
+    return {...result,compare,changes:[{label:'恢复快照',after:body.snapshot}]};
   }
   if(!Number.isSafeInteger(frame)||frame<0||frame>=(scene.duration??scene.timing.duration))throw Error('预览帧越界');
   if(action==='suggest') {

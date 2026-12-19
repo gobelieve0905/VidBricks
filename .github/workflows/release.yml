@@ -40,6 +40,7 @@ jobs:
           node runtime/test/verify-object-tracks.mjs
           node runtime/test/verify-creation-protection.mjs
           node runtime/test/benchmark-creation.mjs
+          node runtime/test/verify-workflow.mjs "$tools/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
           node runtime/test/verify-fit.mjs
           node runtime/test/verify-recovery.mjs "$RUNNER_TEMP"
           node scripts/template-lock.mjs --check
@@ -123,6 +124,8 @@ jobs:
           node runtime/test/verify-creation-protection.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node runtime/test/benchmark-creation.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node runtime/test/verify-workflow.mjs "$env:VIDBRICKS_PI"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node runtime/test/verify-hotfix.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

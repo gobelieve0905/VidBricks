@@ -172,8 +172,14 @@ export async function review(folder,config,program,signal,host){
     visualEvidence(validation,preview,frames,flat,differences);
     if(needsMotion&&!changed)throw Object.assign(Error('抽检帧没有画面变化，请检查运动曲线与图层遮挡'),{site:{frames,image}});
     const verifiedIds=[...new Set([...(host?preview.trackIds??[]:subjects),...validation.categories.flatMap(c=>c.ids)])];
-    if(verifiedIds.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,preview,verifiedIds,signal));
-    return {scene,image,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,metrics,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
+    if(verifiedIds.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,preview,verifiedIds,signal,next.values));
+    let localImage;
+    if(config.reviewIds){
+      const reviewIds=config.reviewIds.filter(id=>preview.objects.some(n=>n.id===id));
+      if(!reviewIds.length)throw Error('没有可供画面复核的局部目标');
+      localImage=(await inspect({...snapshot,job:{...snapshot.job,mode:'check',reviewIds}},preview,signal,[])).image;
+    }
+    return {scene,image,localImage,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,metrics,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
   },[],sources);
 }
 export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));
@@ -181,6 +187,11 @@ export async function checkWorkspace(folder,signal){
   const config=readLocal(path.join(folder,'.studio.json'));
   const program=readLocal(path.join(folder,'scene.json'));
   if(!program)throw Error('请先写入 scene.json');
+  if(config.local){
+    if(program.delta&&program.delta.id!==config.target)throw Error('差量超出当前可修改目标');
+    const report={status:'pending',message:'局部副本仅预检目标，完整合并与画面验收由宿主执行'};
+    return {content:[{type:'text',text:JSON.stringify(report)}],details:report};
+  }
   if(config.referenceAnalysis&&program.references===undefined)program.references=config.referenceAnalysis;
   const {image,report,files}=await review(folder,config,program,signal).catch(error=>{
     signal?.throwIfAborted();
@@ -201,7 +212,7 @@ export async function reviewMerged(directory,doc,id,signal,assertions,sets){
     const {frames,flat,differences}=await inspect(snapshot,scene,signal,[]);
     visualEvidence(validation,scene,frames,flat,differences);
     if(scene.trackIds?.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},
-      ({page})=>verifySubjects(page,scene,scene.trackIds,signal));
+      ({page})=>verifySubjects(page,scene,scene.trackIds,signal,doc.values));
     return validation;
   });
 }

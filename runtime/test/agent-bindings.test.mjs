@@ -130,3 +130,23 @@ test('复用已有组件也检查 DOM、CSS 和 Canvas 实际绘制，合批时�
     await assert.rejects(batch.inspect(page,3),/6 个分开定位.*只有 2 层/);
   });
 });
+
+test('声明独立的 Canvas 实例必须跟随单体位移，固定整批绘制返回对象和帧',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-binding-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),root,{recursive:true});
+  fs.mkdirSync(path.join(root,'drawings'));
+  const objects=[{id:'bead-{i}',component:'Bead',repeat:2,pivot:['120+180*i',180],size:[60,60]}];
+  const inspect=source=>{
+    fs.writeFileSync(path.join(root,'drawings/art.tsx'),
+      'export default {Bead:({layers}:{layers:{row:{tr:{pivot:number[]}}}[]})=>({draw(canvas:HTMLCanvasElement){const ctx=canvas.getContext("2d")!;'+source+'}})}');
+    return review(root,config,{objects,components:[{name:'Bead',renderer:'canvas'}]});
+  };
+  await assert.rejects(inspect('ctx.fillRect(120,180,40,40);ctx.fillRect(300,180,40,40)'),error=>{
+    assert.equal(error.issue?.object,'bead-0',error.message);
+    assert.equal(error.issue.frame,45);
+    assert.match(error.issue.reason,/移动/);
+    return true;
+  });
+  assert.equal((await inspect('for(const {row} of layers)ctx.fillRect(row.tr.pivot[0],180,40,40)')).report.subjects,2);
+});

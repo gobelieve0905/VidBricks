@@ -13,7 +13,9 @@ for(const old of [false,true])test('P2-B 无参考同色断言不可改写，阵
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-evidence-'));
   t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
   const body=fixture(directory,old),program=example(old);
-  const expected=expectations(creationIntent({prompt}));
+  body.prompt=prompt.replace('五球融合','五个同色球融合');
+  program.simulation.events.push({id:'pull',action:'attract',f:20,sources:['gel-4','gel-7']});
+  const expected=expectations(creationIntent(body));
   const compile=()=>compileScene(program,{...body,brief:prompt,files:body.media},body.doc.manifest.resources?.portable).scene;
   const unknown=verifyEvents(compile(),{},expected);
   assert.equal(unknown.gameplay,'unverified');
@@ -23,7 +25,7 @@ for(const old of [false,true])test('P2-B 无参考同色断言不可改写，阵
   const checked=verifyEvents(valid,{content:{'gel-1':{asset:'gel-2.svg'}}},expected);
   assert.equal(checked.gameplay,'passed');assert.equal(checked.visual,'review');
   assert.match(checked.warnings.join(' '),/外观不同/);
-  assert.equal(checked.evidence[0].assertions.length,2);
+  assert.equal(checked.evidence.find(e=>e.result).assertions.length,2);
   const offscreen=structuredClone(valid);
   offscreen.objects.find(n=>n.id==='merged').pivot=[1024,180];
   assert.match(verifyEvents(offscreen,{},expected).warnings.join(' '),/merged.*60.*画面外/);
@@ -60,6 +62,11 @@ test('P2-B 逐类逐层验证 8、48、3，拒绝同总数错配、重复来源�
   body.prompt='8 根绳子每根 6 颗珠子及 3 个容器，均可独立编辑';
   const expected=expectations(creationIntent(body));
   assert.deepEqual(expected.categories.map(c=>c.count),[8,48,3]);
+  body.prompt='八根绳子每根六颗珠子及三个容器，全部可独立编辑';
+  const chinese=expectations(creationIntent(body));
+  assert.deepEqual(chinese.categories.map(c=>c.count),[8,48,3]);
+  const lone=compileScene({objects:[{id:'lone',kind:'ellipse',size:[40,40]}]},{...body,files:body.media,brief:''}).scene;
+  assert.throws(()=>verifyCategories(lone,{},chinese),/8 个独立主体/);
   const objects=[],sets=expected.categories.map(({name,count})=>({name,count,ids:[]}));
   const add=(i,row)=>{sets[i].ids.push(row.id);objects.push({...row,role:sets[i].name});};
   for(let i=0;i<8;i++){
@@ -73,6 +80,13 @@ test('P2-B 逐类逐层验证 8、48、3，拒绝同总数错配、重复来源�
   const {scene}=compileScene(program,{...body,files:body.media,brief:''});
   const check=s=>verifyCategories(s,{},expected,sets);
   assert.deepEqual(check(scene).map(c=>c.ids.length),[8,48,3]);
+  assert.deepEqual(verifyCategories(scene,{},chinese,sets).map(c=>c.ids.length),[8,48,3]);
+  const duplicate=structuredClone(sets);
+  duplicate[1].ids[0]=duplicate[1].ids[1];
+  assert.throws(()=>verifyCategories(scene,{},chinese,duplicate),/重复/);
+  const decoration=structuredClone(scene);
+  decoration.objects.find(n=>n.id==='bead-0-0').role='装饰';
+  assert.throws(()=>verifyCategories(decoration,{},chinese,sets),/独立|装饰/);
   const bad=structuredClone(scene);
   bad.objects.find(n=>n.id==='bead-0-0').parentId='rope-1';
   assert.throws(()=>check(bad),/rope-0.*6 个珠子/);
@@ -85,4 +99,73 @@ test('P2-B 逐类逐层验证 8、48、3，拒绝同总数错配、重复来源�
     invoke:async()=>JSON.stringify(program)},body,body.media,{});
   assert.equal(result.report.subjects,59);
   assert.equal(result.report.validation.categories[1].ids.length,48);
+});
+
+test('R3.1 时间标记不能替代独立来源，顶层和已编译事件复验交接',()=>{
+  const options={id:'A',settings:{width:640,height:360,seconds:3,fps:30},brief:'',files:[]};
+  const marker={id:'join',name:'融合',base:20,min:20,max:20};
+  const objects=['one','two','three','four','five','joined'].map(id=>({id,kind:'ellipse',size:[25,25],
+    ...(id==='joined'?{from:20}:{to:20})}));
+  const sources=objects.slice(0,5).map(n=>n.id),result='joined';
+  const compile=p=>compileScene({objects,...p},options).scene;
+  const expected=expectations(creationIntent({prompt:'五球融合'}));
+  assert.equal(verifyEvents(compile({events:[marker]}),{},expected).gameplay,'unverified');
+  assert.throws(()=>compile({events:[{...marker,sources:Array(5).fill('one'),result}]}),/来源|轨道|引用/);
+  assert.throws(()=>compile({events:[{...marker,sources,result}]}),/来源|轨道|引用/);
+  const simulation={unit:'frame',objects:objects.map(n=>({id:n.id,states:[{f:n.from??0,position:[100,120]}]})),events:[]};
+  const scene=compile({events:[{...marker,sources,result}],simulation});
+  assert.equal(verifyEvents(scene,{},expected).gameplay,'passed');
+  for(const change of [
+    s=>s.timing.events[0].sources=Array(5).fill('one'),
+    s=>s.trackIds=s.trackIds.slice(1),
+    s=>s.objects[0].to=18,
+    s=>s.objects.at(-1).from=21
+  ]){
+    const bad=structuredClone(scene);
+    change(bad);
+    assert.throws(()=>verifyEvents(bad,{},expected),/引用|来源|结果/);
+  }
+  assert.throws(()=>verifyEvents(scene,{layers:{A:{components:{},edits:{one:{hidden:true}}}}},expected),/来源/);
+});
+
+test('R3.2 先吸引后融合，逐个检查受力者，缺证据保持未验证',()=>{
+  const p=example(false);
+  const options={id:'A',settings:{width:640,height:360,seconds:3,fps:30},brief:'',
+    files:['gel-0.svg','gel-1.svg','gel-2.svg','hit.wav'].map(path=>({path,kind:path.endsWith('wav')?'audio':'image'}))};
+  const expected=expectations(creationIntent({prompt:'只吸同色，五球融合'}));
+  const check=()=>verifyEvents(compileScene(p,options).scene,{},expected);
+  for(const t of p.simulation.objects)t.team='a';
+  const pull={id:'pull',name:'吸引',f:20,sources:['gel-1','gel-2']};
+  p.simulation.events.unshift(pull);
+  p.simulation.objects[1].team='b';
+  assert.throws(check,/gel-2.*20 帧.*异色/);
+  delete p.simulation.objects[1].team;
+  assert.equal(check().gameplay,'unverified');
+  p.simulation.objects[1].team='a';
+  pull.sources.pop();
+  assert.equal(check().gameplay,'unverified');
+  pull.sources.push('gel-2');
+  pull.action='attract';
+  pull.name='接近';
+  assert.equal(check().gameplay,'passed');
+  assert.deepEqual(check().evidence.map(e=>e.frame),[20,60]);
+  p.simulation.events.shift();
+  assert.equal(check().gameplay,'unverified');
+});
+
+test('R3.2 按实际正向施力的对象判断，距离外与排斥均不能充当证据',()=>{
+  const options={id:'A',settings:{width:640,height:360,seconds:3,fps:30},brief:'',files:[]};
+  const objects=['actor','target'].map(id=>({id,kind:'ellipse',size:[25,25]}));
+  const segment={level:1,from:0,to:90,seed:1,bodies:[
+    {id:'actor',position:[150,100],team:'a'},{id:'target',position:[100,100],team:'b'}],
+    rules:[{id:'force1',op:'force',near:'actor',distance:60,strength:1,when:['eq','frame',20]}]};
+  const expected=expectations(creationIntent({prompt:'只吸同色'}));
+  const run=()=>verifyEvents(compileScene({objects,playback:{version:1,segments:[segment]}},options).scene,{},expected);
+  assert.throws(run,/target.*20 帧.*异色吸引/);
+  segment.bodies[1].team='a';
+  assert.equal(run().gameplay,'passed');
+  segment.rules[0].strength=-1;
+  assert.equal(run().gameplay,'unverified');
+  segment.rules[0].strength=1;segment.rules[0].distance=10;
+  assert.equal(run().gameplay,'unverified');
 });

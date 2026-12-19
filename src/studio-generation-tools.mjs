@@ -1,10 +1,17 @@
+import {limitReads,queryContext} from './creation-query.mjs';
 import {Type} from 'typebox';
 import {registerTools} from './generation-tools.mjs';
 import {listWorkspace,readWorkspace} from './project-workspace.mjs';
 
 // Pi's coding vocabulary, bound to the same project-relative capability
 // as the video tools. Never grant a tool the editor's full filesystem.
-export default function register(pi){
+export default function register(client){
+  const root=process.cwd();
+  const pi={registerTool:tool=>client.registerTool(limitReads(root,tool))};
+  pi.registerTool({name:'video_context',label:'局部补读',description:'Read allowed object fields. Optional frame range [from,to), at most 120 frames.',
+    parameters:Type.Object({id:Type.String(),fields:Type.Array(Type.String(),{minItems:1,maxItems:8}),
+      from:Type.Optional(Type.Integer()),to:Type.Optional(Type.Integer())}),
+    execute:async(_,args)=>({content:[{type:'text',text:JSON.stringify(queryContext(root,args))}],details:{}})});
   const tools=new Map();
   registerTools({registerTool:tool=>{tools.set(tool.name,tool);pi.registerTool(tool);}},true);
   for(const [name,source] of [['read','video_read'],['write','video_write'],['ls','video_list']])

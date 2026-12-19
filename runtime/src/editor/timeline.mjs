@@ -286,6 +286,7 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
   let origin;
   function ruler(track,start,end,offset){
     divisions.disconnect();
+    track.dataset.start=start;track.dataset.end=end;
     rulerTrack=track;from=start;to=end;origin=offset;
     const marks=document.createElement('div');
     marks.className='marks';

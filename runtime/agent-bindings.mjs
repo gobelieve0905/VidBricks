@@ -230,8 +230,14 @@ export function mediaAudit(scene,layers,components){
 
 // A transparent, isolated render proves that each expected subject actually
 // paints pixels. Batched Canvas painters receive only this subject's inputs.
-export async function verifySubjects(page,scene,subjects,signal){
-  const graph=layerGraph(scene,{});
+export async function verifySubjects(page,scene,subjects,signal,values={}){
+  const graph=layerGraph(scene,values);
+  function fail(object,frame,reason){
+    const message='图层 '+object+' 第 '+frame+' 帧 '+reason;
+    throw Object.assign(Error(message),{issue:{code:'TRACK_BINDING',object,frame,reason,
+      fix:'请按实例绑定独立图层，绘制时使用该实例的可见性和变换'}});
+  }
+  for(const id of subjects)if(!graph.nodes.has(id))fail(id,0,'找不到主体图层');
   const scale=Math.min(1,384/Math.max(scene.width,scene.height));
   const w=Math.ceil(scene.width*scale),h=Math.ceil(scene.height*scale);
   // Reuse one browser and read back tiles together. Canvas and video must
@@ -241,9 +247,10 @@ export async function verifySubjects(page,scene,subjects,signal){
     const retry=[];
     for(let start=0;start<pending.length;start+=16){
       signal?.throwIfAborted();
-      const batch=pending.slice(start,start+16).map(id=>{
+      const batch=pending.slice(start,start+16).flatMap(id=>{
         const {cutIn,cutOut}=graph.nodes.get(id);
-        return {id,frame:cutIn+Math.floor((cutOut-cutIn)*t)};
+        const frame=cutIn+Math.floor((cutOut-cutIn)*t);
+        return [{id,frame},{id,frame,move:true}];
       });
       await page.evaluate(async({batch,w,h,scale})=>{
         const stage=document.querySelector('#stage');
@@ -251,8 +258,8 @@ export async function verifySubjects(page,scene,subjects,signal){
         const sheet=document.createElement('div');
         sheet.id='trackReview';document.body.append(sheet);
         stage.style.visibility='visible';
-        for(const [i,{id,frame}] of batch.entries()){
-          await window.seekFrame(frame,id);
+        for(const [i,{id,frame,move}] of batch.entries()){
+          await window.seekFrame(frame,id,move);
           const tile=document.createElement('div');
           Object.assign(tile.style,{position:'absolute',overflow:'hidden',left:(i%4*w)+'px',top:Math.floor(i/4)*h+'px',width:w+'px',height:h+'px'});
           const root=stage.firstElementChild,copy=root.cloneNode(true);
@@ -272,15 +279,22 @@ export async function verifySubjects(page,scene,subjects,signal){
       const clip={x:0,y:0,width:w*Math.min(batch.length,4),height:h*Math.ceil(batch.length/4)};
       const png=PNG.sync.read(await page.screenshot({type:'png',omitBackground:true,clip,optimizeForSpeed:true}));
       for(const [i,{id,frame}] of batch.entries()){
-        let pixels=0;
-        for(let y=0;y<h;y++)for(let x=0;x<w;x++)
-          if(png.data[4*((Math.floor(i/4)*h+y)*png.width+i%4*w+x)+3]>8)pixels++;
+        if(i%2)continue;
+        let pixels=0,different=false;
+        for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+          const at=4*((Math.floor(i/4)*h+y)*png.width+i%4*w+x);
+          if(png.data[at+3]>8)pixels++;
+          if(png.data[at+3]!==png.data[at+4*w+3])different=true;
+        }
         if(!pixels)retry.push(id);
-        if(subjects.length>1&&pixels>w*h*.9)
-          throw Error('第 '+frame+' 帧，图层 '+id+' 独占整屏，请分离背景与可独立操作的主体');
+        else if(subjects.length>1&&pixels>w*h*.9)fail(id,frame,'独占整屏，请分离背景与可独立操作的主体');
+        else if(!different)fail(id,frame,'单独移动后像素轮廓未变化');
       }
     }
     pending=retry;
   }
-  if(pending.length)throw Error('图层 '+pending.slice(0,5).join('、')+' 单独抽检无可见像素，请检查空挂、透明度和位置');
+  if(pending.length){
+    const id=pending[0],{cutIn,cutOut}=graph.nodes.get(id);
+    fail(id,cutIn+Math.floor((cutOut-cutIn)*.75),'单独抽检无可见像素，请检查空挂、透明度和位置');
+  }
 }

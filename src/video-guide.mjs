@@ -2,6 +2,9 @@ import fs from 'node:fs';
 
 export const guides = {
   skill: 'skills/vidbricks/SKILL.md',
+  workflow: 'skills/vidbricks/references/workflow.md',
+  authoring: 'skills/vidbricks/references/authoring.md',
+  motion: 'skills/vidbricks/references/motion.md',
   grouping: 'skills/vidbricks/references/grouping.md',
   assets: 'skills/vidbricks/references/assets.md',
   resources: 'skills/vidbricks/references/resources.md',
@@ -18,7 +21,8 @@ export const guides = {
 
 export function videoGuide(document) {
   if (!Object.hasOwn(guides,document)) throw Error('未知制作文档');
-  return fs.readFileSync(new URL('../'+guides[document],import.meta.url),'utf8');
+  try{return fs.readFileSync(new URL('../'+guides[document],import.meta.url),'utf8');}
+  catch(error){throw Error('无法读取离线制作文档 '+guides[document]+'，请检查安装是否完整',{cause:error});}
 }
 
 function layerLevel(value) {

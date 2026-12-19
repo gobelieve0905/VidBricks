@@ -1,3 +1,4 @@
+import {checkDeliveryJob} from './src/delivery-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {audit} from './rights.mjs';
@@ -29,6 +30,7 @@ export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,d
   audit('scripts/render');
   const {job,assets}=snapshot;
   if (job.mode!=='export' || job.only) throw Error('需要已保存的导出快照');
+  checkDeliveryJob(job);
   if (!makeAudio && channels!==2) throw Error('工程混音需要双声道');
   const {renderStream}=await import('../scripts/render/frame-pipeline.mjs');
   const canvas=job.manifest.compositions.find(s=>s.id===job.scene.id)?.capture==='opaque-canvas';
@@ -67,6 +69,7 @@ export function recoverJobs(parent) {
 export async function deliver(snapshot,destination,{frame,signal,onProgress,decoder}={}) {
   const {job}=snapshot;
   if (job.mode!=='export' || job.only) throw Error('只能导出已保存版本');
+  checkDeliveryJob(job);
   const png=frame!==undefined;
   if (png&&(!Number.isSafeInteger(frame)||frame<0||frame>=job.scene.duration)) throw Error('导出帧越界');
   if (path.extname(destination).toLowerCase()!==(png?'.png':'.mp4')) throw Error('导出扩展名无效');

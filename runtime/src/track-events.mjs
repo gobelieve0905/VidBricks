@@ -50,6 +50,29 @@ export function checkBindings(events,tracks,rows,duration){
 }
 
 // Keep the original clock, never a second copy of content or effect definitions.
+export function trackClock(clip,row,speed,pinEnd,tail){
+  const span=clip.to-clip.from-1,target=row.to-row.from-1;
+  const ratio=pinEnd&&span>0?target/span:tail?1:1/speed;
+  const project=f=>row.from+Math.min(target,Math.round((f-clip.from)*ratio));
+  const restore=f=>{
+    const source=clip.from+Math.round((f-row.from)/ratio);
+    if(!Number.isSafeInteger(source)||source<clip.from||source>=clip.to||project(source)!==f)
+      throw Error(row.id+' 无法准确还原手调位置，请回到原速编辑');
+    return source;
+  };
+  function keys(source){
+    const samples=new Map();
+    for(const key of source){
+      const f=project(key.f);
+      if(f<row.from||!Number.isSafeInteger(f))throw Error('无效原始关键帧 '+row.id);
+      if(samples.get(f)?.ease==='hold')throw Error(row.id+' 调速会丢失跳变，请降低速度');
+      samples.set(f,{...key,f});
+    }
+    return [...samples.values()];
+  }
+  return {project,restore,keys};
+}
+
 export function retime(scene,speed,detached){
   const {duration,events}=scene.timing;
   const tracked=new Set(scene.trackIds);
@@ -105,17 +128,7 @@ export function retime(scene,speed,detached){
       throw Error(n.id+' 的动画或音频尾部越界，请调整速度');
     const row={...n,from,to};
     if(keys?.length){
-      const samples=new Map();
-      for(const key of keys){
-        // Pin the final pre-event pose. A fixed relative offset can make
-        // the effective interval differ from simply dividing by speed.
-        const f=ends.has(n.id)&&b-a>1?from+Math.round((key.f-a)*(to-from-1)/(b-a-1)):
-          Math.min(to-1,from+Math.round((key.f-a)/(tail?1:speed)));
-        if(f<from||!Number.isSafeInteger(f))throw Error('无效原始关键帧 '+n.id);
-        if(samples.has(f)&&samples.get(f).ease==='hold')throw Error(n.id+' 调速会丢失跳变，请降低速度');
-        samples.set(f,{...key,f});
-      }
-      row.keys=[...samples.values()];
+      row.keys=trackClock(clip,row,speed,ends.has(n.id),tail).keys(keys);
     }
     return row;
   });

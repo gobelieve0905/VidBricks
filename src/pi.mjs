@@ -88,7 +88,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
   const videoTools='video_list,video_assets,video_resources,video_read,video_write,video_check,video_guide';
   const args = generation || studio ? [
     ...(studio?['--no-session','--skill',productionSkill]:['--session-dir','.video-agent-sessions']),
-    '--no-builtin-tools','--tools',studio?videoTools+',read,write,edit,ls,find,grep':videoTools,
+    '--no-builtin-tools','--tools',studio?videoTools+',video_context,read,write,edit,ls,find,grep':videoTools,
     '--extension',studio?studioTools:generationTools
   ] : ['--no-session', '--no-tools'];
   if (model) args.push('--model', model);

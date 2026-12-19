@@ -1,3 +1,5 @@
+import {drawStars,verifyMembers} from './decoration.mjs';
+import {validateDetail,detailValue,vapor} from './effect-detail.mjs';
 import {evaluateProgram,validateProgram} from './effect-source.mjs';
 import {interpolateCurve,editLayers,layerGraph} from '../../src/layers.mjs';
 
@@ -13,13 +15,13 @@ const programs={
 };
 export const templates=[
   ['bounce','Q 弹入场',.48],['glow','边缘光晕',1.5],['shine','斜向扫光',.8],
-  ['burst','星星爆炸',.7],['shake','左右震动',.35],['pulse','呼吸缩放',1.6]
+  ['burst','星星爆炸',.7],['shake','左右震动',.35],['pulse','呼吸缩放',1.6],['steam','上升蒸汽',2.4]
 ].map(([type,name,duration])=>({type,name,id:'vb-'+type,version:'1.0.0',duration,delay:0,
-  strength:1,color:'#ffcf47',count:16,seed:17,loop:['glow','pulse'].includes(type),squash:.25,cycles:2,...(programs[type]?{program:programs[type]}:{})}));
+  strength:1,color:'#ffcf47',count:16,seed:17,loop:['glow','pulse','steam'].includes(type),squash:.25,cycles:2,...(programs[type]?{program:programs[type]}:{})}));
 const finite=(v,a,b)=>Number.isFinite(v)&&v>=a&&v<=b;
 export function checkEffect(f){
   if(!f||typeof f!=='object')throw Error('缺少可用的效果定义');
-  for(const [key,min,max] of [['duration',.001,86400],['delay',-86400,86400],['strength',0,10],['count',1,128],['seed',0,1e9],['cycles',1,30],['squash',0,1]]){
+  for(const [key,min,max] of [['duration',.001,86400],['delay',-86400,86400],['strength',0,10],['count',1,['stars','burst'].includes(f.type)?500:128],['seed',0,1e9],['cycles',1,30],['squash',0,1]]){
     if(!finite(f[key],min,max))throw Error(sharedFields[key]+'应在 '+min+' 至 '+max+' 之间');
   }
   if(typeof f.loop!=='boolean'||typeof f.color!=='string'||!Number.isInteger(f.count)||!Number.isInteger(f.seed)||typeof f.name!=='string'||!f.name.trim()||f.name.length>160||typeof f.id!=='string'||!/^[\w-]{1,100}$/.test(f.id)||
@@ -27,7 +29,9 @@ export function checkEffect(f){
     throw Error('效果参数无效');
   if(f.shared!==undefined&&(!f.shared||typeof f.shared!=='object'||Array.isArray(f.shared)||
     Object.entries(f.shared).some(([k,v])=>!supportsField(f,k)||typeof v!=='string'||!/^[0-9a-f-]{36}$/.test(v))))throw Error('效果共享参数记录损坏，请重新导入');
-  if(f.type!=='program'&&f.type!=='keys'&&!templates.some(t=>t.type===f.type))throw Error('此版本不支持该效果');
+  verifyMembers(f);
+  validateDetail(f);
+  if(f.type!=='stars'&&f.type!=='glow-detail'&&f.type!=='program'&&f.type!=='keys'&&!templates.some(t=>t.type===f.type))throw Error('此版本不支持该效果');
   if(f.program!==undefined||f.type==='program')validateProgram(f.program);
   else if(f.type==='keys'){
     if(!Array.isArray(f.keys)||f.keys.length<2||f.keys.length>4096||f.keys[0].t!==0||f.keys.at(-1).t!==1)throw Error('关键帧数量无效');
@@ -57,7 +61,7 @@ export function extractKeys(keys,fps,name){
   const samples=[curve[0],curve[Math.floor(curve.length/2)],curve.at(-1)].map(k=>[k.t,k.x,k.y,k.scale,k.opacity]);
   return checkEffect({...templates[0],program:undefined,type:'keys',id:crypto.randomUUID(),name,duration:span/fps,keys:curve,samples});
 }
-export function sampleEffects(stack,time,width,height){
+export function sampleEffects(stack,time,width,height,observe){
   const transforms=[],filters=[],overlays=[];
   let opacity=1;
   for(const f of stack??[]){
@@ -66,9 +70,12 @@ export function sampleEffects(stack,time,width,height){
     if(!f.loop&&elapsed>1&&f.type!=='keys')continue;
     const p=f.loop?elapsed%1:Math.min(1,elapsed),s=f.strength,c=f.color;
     const wave=Math.sin(2*Math.PI*p*f.cycles),fade=1-p;
+    const gain=detailValue(f,time-(f.origin??0))/100;
     switch(f.program?'program':f.type){
       case 'program':{
         const v=evaluateProgram(f.program,{p,t:p*f.duration,width,height,strength:s,cycles:f.cycles,squash:f.squash,pi:Math.PI});
+        if(f.type==='glow-detail')v.glow*=gain;
+        if(observe&&[v.x,v.y,v.rotate,v.sx-1,v.sy-1,v.opacity-1,v.glow,v.blur].some(n=>Math.abs(n)>1e-7))observe();
         transforms.push('translate('+v.x+'px,'+v.y+'px) rotate('+v.rotate+'deg) scale('+v.sx+','+v.sy+')');
         opacity*=v.opacity;
         if(v.glow)filters.push('drop-shadow(0 0 '+v.glow+'px '+c+')');
@@ -78,27 +85,31 @@ export function sampleEffects(stack,time,width,height){
       case 'bounce':{
         const bounce=s*wave*fade*fade;
         const size=Math.min(1,p*6)+bounce*.32;
+        if(Math.abs(size-1)>1e-7||Math.abs(bounce*f.squash)>1e-7)observe?.();
         transforms.push('scale('+(size+bounce*f.squash)+','+(size-bounce*f.squash)+')');break;
       }
-      case 'pulse':transforms.push('scale('+(1+s*.08*(1-Math.cos(p*2*Math.PI)))+')');break;
-      case 'shake':transforms.push('translateX('+wave*fade*s*10+'%)');break;
-      case 'glow':filters.push('drop-shadow(0 0 '+Math.min(width,height)*.12*s*(.85+.15*wave)+'px '+c+')');break;
-      case 'shine':overlays.push({inset:0,background:'linear-gradient(110deg,transparent '+(140*p-40)+'%,'+c+' '+(140*p-20)+'%,transparent '+140*p+'%)',mixBlendMode:'screen',opacity:Math.min(1,s*.7)*Math.sin(Math.PI*p)});break;
-      case 'burst':{
-        let seed=f.seed;
-        const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-        for(let i=0;i<f.count;i++){
-          const a=random()*Math.PI*2,r=(30+random()*60)*s*(1-fade**3);
-          overlays.push({left:50+Math.cos(a)*r+'%',top:50+Math.sin(a)*r+'%',width:'6%',aspectRatio:'1',background:c,
-            transform:'rotate('+360*p+'deg)',opacity:fade,clipPath:'polygon(50% 0,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0 50%,36% 36%)'});
-        }break;
+      case 'pulse':if(Math.abs(s*(1-Math.cos(p*2*Math.PI)))>1e-7)observe?.();transforms.push('scale('+(1+s*.08*(1-Math.cos(p*2*Math.PI)))+')');break;
+      case 'shake':if(Math.abs(wave*fade*s)>1e-7)observe?.();transforms.push('translateX('+wave*fade*s*10+'%)');break;
+      case 'steam':{
+        const parts=vapor(f,p,gain);
+        if(parts.some(n=>n.opacity>0))observe?.();
+        overlays.push(...parts);break;
       }
+      case 'glow-detail':
+      case 'glow':if(Math.abs(s*gain)>1e-7)observe?.();filters.push('drop-shadow(0 0 '+Math.min(width,height)*.12*s*gain*(.85+.15*wave)+'px '+c+')');break;
+      case 'shine':if(Math.abs(s*Math.sin(Math.PI*p))>1e-7)observe?.();overlays.push({inset:0,background:'linear-gradient(110deg,transparent '+(140*p-40)+'%,'+c+' '+(140*p-20)+'%,transparent '+140*p+'%)',mixBlendMode:'screen',opacity:Math.min(1,s*.7)*Math.sin(Math.PI*p)});break;
+      case 'stars':
+      case 'burst':
+        if(Math.abs(fade)>1e-7)observe?.();
+        drawStars(f,p,time-(f.origin??0),overlays);
+        break;
       case 'keys':{
         const index=f.keys.findIndex(k=>k.t>=p);
         const right=index<0?f.keys.length-1:Math.max(1,index);
         const a=f.keys[right-1],b=f.keys[right];
         const u=p>=b.t?1:interpolateCurve((p-a.t)/(b.t-a.t),a.ease);
         const v=k=>s*(a[k]+(b[k]-a[k])*u);
+        if(observe&&['x','y','scale','opacity'].some(k=>Math.abs(v(k))>1e-7))observe();
         transforms.push('translate('+v('x')+'px,'+v('y')+'px) scale('+Math.max(0,1+v('scale')/100)+')');
         opacity*=Math.max(0,1+v('opacity')/100);break;
       }
@@ -122,7 +133,7 @@ export function patchStack(doc,id,targets,edit){
 export const sharedFields={duration:'时长',delay:'延迟',strength:'强度',loop:'循环',color:'颜色',cycles:'振荡次数',squash:'挤压',count:'粒子数',seed:'随机种子'};
 export function supportsField(f,key){
   if(!Object.hasOwn(sharedFields,key))return false;
-  const kinds={color:['shine','glow','burst','program'],cycles:['bounce','shake','glow','program'],
+  const kinds={color:['shine','glow','glow-detail','steam','burst','stars','program'],cycles:['bounce','shake','glow','glow-detail','program'],
     squash:['bounce','program'],count:['burst'],seed:['burst']};
   return !kinds[key]||kinds[key].includes(f.type);
 }

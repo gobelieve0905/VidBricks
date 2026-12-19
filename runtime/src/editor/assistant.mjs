@@ -1,3 +1,4 @@
+import {versionPanel} from './version-panel.mjs';
 import {creationSteps} from './creation-steps.mjs';
 import {requestScope} from '../creation-impact.mjs';
 import {lengthOf} from '../insert.mjs';
@@ -349,9 +350,15 @@ export function mountAssistant(ctx) {
       }
       const hits=collisions(current.result.next);
       if(hits.length&&!confirm(ui('确认覆盖以下手调内容？','Overwrite these manual edits?')+'\n\n'+hits.map(conflictText).join('\n\n')))return;
+      const changingSource=prior.current.manifest.art!==current.result.next.manifest.art;
+      if(changingSource||['generate','restore','rebuild'].includes(current.action)||hits.length){
+        await api({action:'checkpoint',protect:true,restoredFrom:current.result.restoredFrom,id:scene.id,doc:prior.master,manual:prior.manual},lifetime);
+        if(!visible()||current!==latest()||occupied()||controller||creation.busy())return;
+        assertFresh(prior,read());
+      }
       const history=conversation();
       togglePreview(false);
-      change(current.result.next,'ai');
+      change(current.result.next,'ai',current.action==='restore'?current.result:undefined);
       clear();warn('');
       if(!current.turn){
         accepted=[];lastApply=null;rememberTurns();
@@ -578,19 +585,7 @@ export function mountAssistant(ctx) {
       }catch(error){accept.disabled=true;compareBar.hidden=true;warn(error);}
       if(!result) {
         if(mode.value==='restore') {
-          right.append(el('h3','',ui('恢复快照','Restore snapshot')),
-            el('p','',ui('恢复创建时的工程结构和精修数据。采用后仍需保存，当前草稿将保留副本。','Restore the project structure and edits. A copy of your draft will be kept. Save after accepting.')));
-          const list=el('div','turns');right.append(list);
-          void api({action:'history'}).then(({snapshots:items})=>{
-            snapshots.replaceChildren();
-            if(!items.length)list.append(el('small','',ui('尚无快照','No snapshots yet')));
-            for(const item of items) {
-              const label=new Date(item.date).toLocaleString(document.documentElement.lang)+' · '+item.reason;
-              snapshots.add(new Option(label,item.id));
-              const show=button(label,()=>{snapshots.value=item.id;run.click();});
-              show.title=label;list.append(show);
-            }
-          }).catch(warn);
+          void versionPanel({api,read,snapshots,right,run,safe,signal:lifetime}).catch(warn);
           return;
         }
         if(creation.enabled()||conversation().length)return;

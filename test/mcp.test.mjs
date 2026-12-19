@@ -60,3 +60,36 @@ test('workspace conflict guards preserve concurrent user edits',t=>{
   assert.throws(()=>workspace.apply(),/File changed/);
   assert.equal(fs.readFileSync(path.join(root,'title.txt'),'utf8'),'user edit');
 });
+
+test('R5.2 工程 MCP 和 CLI 读取全工程，保护图层、范围和过期提案在写入前拒绝',async t=>{
+  const {spawnSync}=await import('node:child_process');
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-external-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+  const file=path.join(root,'vidbricks-refine.json');
+  const values=JSON.parse(fs.readFileSync(file));
+  values.layers={LayeredScene:{components:{},edits:{'scene:title':{protect:['text']}}}};
+  const initial=JSON.stringify(values);
+  fs.writeFileSync(file,initial);
+  const cli=fileURLToPath(new URL('../bin.mjs',import.meta.url));
+  const layers=(...args)=>spawnSync(process.execPath,[cli,'layers',...args],{cwd:root,encoding:'utf8'});
+  const {rows,revision}=JSON.parse(layers('list').stdout);
+  assert.ok(rows.some(n=>n.id==='scene:backdrop'));
+  const change={revision,operations:[{id:'scene:title',op:'text',value:'改写'}]};
+  assert.match(layers(JSON.stringify(change),'--apply').stderr,/已保护/);
+  assert.match(layers(JSON.stringify({...change,scope:{kind:'range',from:2,to:9}}),'--apply').stderr,/逐帧范围/);
+  const client=new Client({name:'external-test',version:'1.0.0'});
+  t.after(()=>client.close());
+  await client.connect(new StdioClientTransport({command:process.execPath,args:[cli,'mcp',root,'--stdio']}));
+  const call=async(name,args={})=>text(await client.callTool({name,arguments:args}));
+  assert.match(await call('video_read',{path:'vidbricks-project.json'}),/scene:backdrop/);
+  assert.match(await call('video_edit_layers',change),/已保护/);
+  assert.match(await call('video_stage',{path:'vidbricks-refine.json',content:'{}'}),/受保护/);
+  const order={revision,ids:['scene:backdrop'],action:'front'};
+  assert.match(await call('video_edit_layers',{...order,scope:{kind:'selection',ids:['scene:title']}}),/范围外/);
+  await call('video_edit_layers',order);
+  assert.equal(JSON.parse(await call('video_proposal')).length,1);
+  fs.appendFileSync(path.join(root,'vidbricks-project.json'),'\n');
+  assert.match(await call('video_apply'),/已变化/);
+  assert.equal(fs.readFileSync(file,'utf8'),initial);
+});

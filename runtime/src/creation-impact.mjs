@@ -3,6 +3,7 @@ import {structureScope} from './creation-structure.mjs';
 import {differences,same,patch,atPath} from '../../src/changes.mjs';
 import {layerGraph,layerData,editLayers,layerFrame,sourceTime,sampleLayer} from '../../src/layers.mjs';
 import {participants} from './track-events.mjs';
+import {compress} from './bake.mjs';
 
 const byId=list=>new Map((list??[]).map(row=>[row.id,row]));
 const sceneOf=(doc,id)=>doc.manifest.compositions.find(c=>c.id===id);
@@ -11,14 +12,28 @@ const range=(s,n)=>({from:n?.from??0,to:n?.to??length(s)});
 const fail=reason=>{throw Object.assign(Error('已保留原稿。'+reason),{scopeConflict:true});};
 const number=s=>/^\d+$/.test(s)?Number(s):'零一二三四五六七八九十'.indexOf(s==='两'?'二':s);
 const visual=[
-  [/放大|缩小|大小|尺寸|宽高|变大|变小|resize|larger|bigger|smaller/i,['size']],
+  [/放大|缩小|大小|尺寸|宽高|宽度|高度|调[大小]|(?<!融合|合并)变[大小]|resize|larger|bigger|smaller/i,['size']],
   [/移动|位置|平移|移到|move|position/i,['pivot']],
   [/颜色|变色|改色|染色|color|tint/i,['props.tint','props.color','content.color']],
-  [/素材|换图|图片|图像|asset|image/i,['content.asset']],
+  [/素材|换图|换[^，,。；;\n]{1,80}的图(?!层)|图片|图像|asset|image/i,['content.asset']],
   [/效果|特效|effect/i,['effects']],[/入场动画|退场动画/i,['animation']],
   [/运动|轨迹|关键帧|[XY]轴|透明度|缩放|motion|keyframe/i,['keys']],
   [/文案|文字|text/i,['content.text','typography.basis']]
 ];
+
+function sizeRequest(text){
+  const direction=/放大|[调变]大|larger|bigger/i.test(text)?1:/缩小|[调变]小|smaller/i.test(text)?-1:0;
+  const axis=/宽度/.test(text)?0:/高度/.test(text)?1:undefined;
+  const amount=text.match(/(?:宽度|高度|尺寸|大小|宽高|放大|缩小|[调变][大小])\s*(?:调整|调|改|变|设)?\s*(到|为|成)?\s*(\d+(?:\.\d+)?)\s*([%％])?(?!\d|\s*(?:帧|秒|个))/);
+  if(!amount){
+    const percent=direction&&text.match(/(\d+(?:\.\d+)?)\s*[%％]/);
+    return percent?{axis,direction,ratio:1+direction*Number(percent[1])/100}:{axis,direction};
+  }
+  const value=Number(amount[2]);
+  if(!amount[3])return {axis,direction,value};
+  if(!direction&&!amount[1])fail('请说明尺寸百分比是相对变化还是目标比例');
+  return {axis,direction,ratio:amount[1]?value/100:1+direction*value/100};
+}
 
 // Editor duplicates have no source row of their own. Resolve their identity
 // from the host's layer edits, without materializing a second source on save.
@@ -33,7 +48,54 @@ export function instanceScene(scene,values){
 }
 
 // Only the host can derive a write scope. No proposal metadata is consulted.
-export function requestScope(scene,{prompt='',newVideo,frame,selection=[],range:window}={},values){
+export function requestScope(scene,request={},values){
+  const {prompt='',newVideo}=request;
+  if(typeof prompt!=='string'||newVideo)return singleScope(scene,request,values);
+  const clauses=cleanBrief(prompt).split(/[，,。；;\n]/).map(s=>s.trim()).filter(s=>s&&!/^(?:请\s*)?(?:不要|别|禁止|保持|保留|不改|勿|do not|keep)/i.test(s));
+  const cancel=/(?:撤回|撤销|取消|不再修改|不用改)/;
+  const local=s=>cancel.test(s)||visual.some(([re])=>re.test(s));
+  if(clauses.length<2||!clauses.every(local)||/最后一次|融合|玩法|整场重做/.test(prompt))
+    return singleScope(scene,request,values);
+  let edits=[];
+  const full={from:0,to:length(scene)};
+  for(const [index,raw] of clauses.entries()){
+    const undo=cancel.test(raw);
+    const clause=undo?raw.replace(cancel,'').trim():raw;
+    const all=undo&&!visual.some(([re])=>re.test(clause));
+    const scope=singleScope(scene,{...request,prompt:clause+(all?' 尺寸':'')},values);
+    if(scope.kind!=='visual')fail('请分别说明要调整的对象和属性');
+    for(const edit of scope.edits??[scope]){
+      const cut=edit.window??full;
+      let matched=false;
+      edits=edits.flatMap(old=>{
+        const span=old.window??full;
+        if(old.target!==edit.target||span.from>=cut.to||span.to<=cut.from)return [old];
+        if(!all&&edit.size?.axis!==undefined&&old.size?.axis!==undefined&&edit.size.axis!==old.size.axis)return [old];
+        const fields=all?[]:old.fields.filter(k=>!edit.fields.includes(k));
+        if(fields.length===old.fields.length)return [old];
+        matched=true;
+        const keep=[];
+        if(span.from<cut.from)keep.push({...old,window:{from:span.from,to:cut.from}});
+        if(fields.length)keep.push({...old,fields,size:fields.includes('size')?old.size:undefined,
+          window:{from:Math.max(span.from,cut.from),to:Math.min(span.to,cut.to)}});
+        if(span.to>cut.to)keep.push({...old,window:{from:cut.to,to:span.to}});
+        return keep;
+      });
+      if(undo&&!matched)fail('未找到可撤回的意见 '+edit.target);
+      if(!undo)edits.push({...edit,index,raw});
+      if(edits.length>120)fail('修改区间过多，请分批调整');
+    }
+  }
+  if(!edits.length)fail('本轮意见已全部撤回');
+  return visualScope(edits);
+}
+
+function visualScope(edits){
+  if(edits.length===1)return edits[0];
+  return {kind:'visual',ids:[...new Set(edits.map(e=>e.target))],edits};
+}
+
+function singleScope(scene,{prompt='',newVideo,frame,selection=[],range:window}={},values){
   scene=instanceScene(scene,values);
   if(typeof prompt!=='string'||!Array.isArray(selection))fail('要求或选区格式无效');
   const text=cleanBrief(prompt);
@@ -45,11 +107,12 @@ export function requestScope(scene,{prompt='',newVideo,frame,selection=[],range:
   if(permanent){
     const level=number(permanent[1]),count=number(permanent[2]);
     if(!Number.isSafeInteger(level)||level<1||count<2||count>512)fail('请检查起始关卡和参与数量');
-    return {kind:'rule',level,count};
+    return {kind:'rule',level,count,...(permanent[0].includes('同色')?{sameTeam:true}:{})};
   }
   if(!permanent&&/第\s*[一二两三四五六七八九十\d]+\s*关(?:起|开始|以后).*融合/.test(text))fail('未明确授权永久规则修改，请单独说明起始关卡及融合数量');
   if(events.length&&/(永久|以后|从此|每次|规则改|每当|门槛|阈值|always|every time)/i.test(text))return {kind:'rule'};
   const positive=text.split(/[，,。；;\n]/).filter(s=>!/^\s*(?:请\s*)?(?:不要|别|禁止|保持|保留|不改|勿|do not|keep)/i.test(s)).join(' ');
+  if(/^(?:请)?(?:整场|整个视频|全片)重做/.test(positive))return {kind:'new'};
   if(!positive.trim()&&/删除|删掉|移除|拆分|合并|移入|移出/.test(text))fail('未指定允许修改的内容，原对象与结构保持不变');
   if(events.length&&/最后一次|last (?:event|merge)/i.test(positive)){
     const [original,...revisions]=positive.includes('例外')?text.split('\n'):[text];
@@ -72,7 +135,15 @@ export function requestScope(scene,{prompt='',newVideo,frame,selection=[],range:
     if(choices.length!==1)fail('无法定位唯一事件，请指定事件 ID 或将播放头移到事件帧');
     const total=number(count[1]);
     if(!Number.isSafeInteger(total)||total<1||total>scene.objects.length)fail('参与数量无效，请检查事件 '+choices[0].id);
-    return {kind:'operation',event:choices[0].id,count:total};
+    const appearance=[];
+    for(const clause of text.split(/[，,。；;\n]/)){
+      if(!/透明度|缩放/.test(clause)||/不要|不改|保持|保留|禁止|别/.test(clause))continue;
+      const ids=scene.objects.filter(n=>clause.split(/[^\w:-]+/).includes(n.id));
+      if(ids.length!==1)fail('请写明要调整外观的参与者 ID');
+      for(const match of clause.matchAll(/(透明度|缩放)\s*(?:改为|改成|调整为|到|为)?\s*(\d+(?:\.\d+)?)\s*[%％]/g))
+        appearance.push({id:ids[0].id,field:match[1]==='透明度'?'opacity':'scale',value:Number(match[2])});
+    }
+    return {kind:'operation',event:choices[0].id,count:total,...(appearance.length?{appearance}:{})};
   }
   const words=new Set(positive.match(/[a-zA-Z0-9][\w:-]*/g));
   const frames=positive.match(/第?\s*(\d+)\s*帧?\s*(?:到|至|[-–~])\s*第?\s*(\d+)\s*帧/);
@@ -84,7 +155,10 @@ export function requestScope(scene,{prompt='',newVideo,frame,selection=[],range:
   let targets=scene.objects.filter(n=>words.has(n.id));
   if(!targets.length)targets=scene.objects.filter(n=>n.name?.length>=2&&positive.includes(n.name)&&n.name!==n.id);
   if(!targets.length&&ordinal)targets=scene.objects.filter(n=>n.id.match(/(?:^|[-_:])(\d+)$/)?.[1]===ordinal[1]);
-  if(!targets.length&&!ordinal&&selection.length===1)targets=scene.objects.filter(n=>selection[0]===n.id);
+  if(!targets.length&&!ordinal&&selection.length){
+    targets=scene.objects.filter(n=>selection.includes(n.id));
+    if(targets.length!==selection.length)fail('选区目标已变化，请重新选择');
+  }
   const shot=text.match(/第\s*([一二三四五六七八九十]|\d+)\s*个?镜头?|shot\s*#?(\d+)/i);
   const fields=visual.filter(([re])=>re.test(positive)).flatMap(([,keys])=>keys);
   if(!window&&shot&&targets.length&&fields.length){
@@ -98,8 +172,21 @@ export function requestScope(scene,{prompt='',newVideo,frame,selection=[],range:
   if(targets.length===1&&!fields.length&&/(?:只|仅|单独)\s*(?:改|修改|调整)/.test(positive))
     fail('已定位 '+targets[0].id+'，请说明要改的属性，如尺寸、位置或效果');
   const channels=[[/X轴|水平/i,'x'],[/Y轴|垂直/i,'y'],[/透明度/,'opacity'],[/缩放/,'scale']].filter(([re])=>re.test(positive)).map(([,k])=>k);
-  if(targets.length===1&&fields.length)return {kind:'visual',target:targets[0].id,fields,...(window?{window}:{}),...(channels.length?{channels}:{}),
-    direction:/放大|变大|larger|bigger/i.test(positive)?1:/缩小|变小|smaller/i.test(positive)?-1:0};
+  if(targets.length&&fields.length){
+    if(targets.length>1&&/分别|各自/.test(positive))fail('请分句写明每个目标的要求');
+    return visualScope(targets.map(n=>({kind:'visual',target:n.id,fields,...(window?{window}:{}),...(channels.length?{channels}:{}),
+      ...(fields.includes('size')?{size:sizeRequest(positive)}:{})})));
+  }
+  if(scene.objects.length&&fields.includes('size')){
+    // Output dimensions in a creation brief do not identify a layer resize.
+    const output=/(?:^|[，,。；;\s])(?:画布|视频|输出|成片)?尺寸\s*[:：]?\s*\d+\s*[×xX*]\s*\d+/;
+    if(!ordinal&&!window&&!selection.length&&output.test(positive)&&
+      !/只|仅|单独|局部|only/i.test(positive)&&!visual.some(([re,keys])=>keys.includes('size')&&re.test(positive.replace(output,'')))&&
+      /时长|fps|画布|视频|成片|动画|制作|生成/i.test(positive))return {kind:'legacy'};
+    // A named layer may exist only in an uncommitted conversation draft.
+    if(!targets.length&&!selection.length&&/只|仅|单独|局部|only/i.test(positive)&&/[a-zA-Z]/.test(positive))return {kind:'draft'};
+    fail('无法确定尺寸调整目标，请选中图层或写明图层 ID');
+  }
   if(fields.length&&(ordinal||targets.length)&&/只|仅|单独|第\s*\d+|only/i.test(positive))
     fail('无法确定唯一目标，请选中一个图层或写明图层 ID');
   return {kind:'legacy'};
@@ -152,7 +239,16 @@ function compareChildren(graph,next,values,source,entries){
 export function creationImpact(base,id,candidate,request,current=base){
   const scene=sceneOf(base,id),live=sceneOf(current,id);
   if(!scene||!live||candidate?.id!==id||!Array.isArray(candidate.objects))fail('合成版本无效 '+id);
-  const scope=requestScope(scene,request,base.values),entries=[];
+  const scope=requestScope(scene,request,base.values);
+  if(!scope.edits)return inspectScope(base,id,candidate,scope,current);
+  const parts=scope.edits.map(edit=>inspectScope(base,id,candidate,edit,current));
+  const entries=parts.flatMap(part=>part.entries.filter(e=>e.kind!=='outside'));
+  for(const e of parts[0].entries)if(e.kind==='outside'&&!entries.some(d=>d.id===e.id&&same(d.path,e.path)))entries.push(e);
+  return {scope,entries,shared:parts[0].shared,parts:parts.map(({scope,entries})=>({scope,entries:entries.filter(e=>e.kind!=='outside')}))};
+}
+
+function inspectScope(base,id,candidate,scope,current){
+  const scene=sceneOf(base,id),live=sceneOf(current,id),entries=[];
   const graph=layerGraph(live,current.values),old=byId(scene.objects),incoming=byId(candidate.objects);
   if(incoming.size!==candidate.objects.length)fail('候选对象 ID 重复');
   const clocks=byId(scene.timing?.events),nextClocks=byId(candidate.timing?.events);
@@ -181,6 +277,11 @@ export function creationImpact(base,id,candidate,request,current=base){
       for(const diff of differences(measured?{...a,size:measured}:a,b)){
         const {path}=diff;
         let kind=classify(scope,key,path,isEvent),via;
+        if(kind==='direct'&&path[0]==='size'&&scope.size?.axis!==undefined){
+          if(!Array.isArray(diff.value)||diff.value.length!==2||!diff.before)fail(key+' 尺寸无效');
+          diff.value=diff.before.map((v,i)=>i===scope.size.axis?diff.value[i]:v);
+          if(same(diff.value,diff.before))continue;
+        }
         if(!isEvent&&changed.has(key)&&['keys','to'].includes(path[0])){
           kind='linked';via=[scope.event,'sources',key];
         }
@@ -234,6 +335,29 @@ export function creationImpact(base,id,candidate,request,current=base){
   return {scope,entries,shared};
 }
 
+function participantKeys(row,n,scope,values,budget){
+  const allowed=scope.appearance?.filter(a=>a.id===row.id)??[];
+  const preserve=['scale','opacity'].filter(k=>!allowed.some(a=>a.field===k));
+  if((budget.left-=n.to-n.from)<0)fail('事件调整超出采样范围，请缩短区间');
+  const samples=[];
+  let unchanged=true;
+  for(let f=n.from;f<n.to;f++){
+    const before=sampleLayer(row,values,f,f),after=sampleLayer(n,values,f,f);
+    for(const {field,value} of allowed)if(Math.abs(after[field]-value)>1e-7)
+      fail(row.id+' 第 '+f+' 帧 '+field+' 与要求不符');
+    const pose={f,x:after.x,y:after.y,scale:after.scale,opacity:after.opacity,ease:'linear'};
+    for(const k of preserve){
+      if(before[k]!==after[k])unchanged=false;
+      pose[k]=before[k];
+    }
+    samples.push(pose);
+  }
+  if(unchanged)return structuredClone(n.keys);
+  if(samples.every(s=>preserve.every(k=>s[k]===samples[0][k])))
+    return n.keys.map(k=>({...k,...Object.fromEntries(preserve.map(field=>[field,samples[0][field]]))}));
+  return compress(samples,new Set(n.keys.map(k=>k.f)),1e-8).keys;
+}
+
 function eventEdit(scene,proposal,scope,values){
   const before=byId(scene.timing.events).get(scope.event),after=byId(proposal.timing?.events).get(scope.event);
   const at=before.base;
@@ -246,6 +370,8 @@ function eventEdit(scene,proposal,scope,values){
   if(!removed.length&&!added.length)fail(scope.event+' 已有相同来源，本次没有参与数量变化');
   if(removed.length&&added.length)fail(scope.event+' 同时替换了其他来源，请只增减指定数量');
   const participantsChanged=new Set([...removed,...added]);
+  if(scope.appearance?.some(a=>!participantsChanged.has(a.id)))fail('请单独调整其他对象的外观');
+  const budget={left:120000};
   const graph=layerGraph(scene,values);
   const objects=scene.objects.map(row=>{
     const key=row.id;
@@ -263,7 +389,7 @@ function eventEdit(scene,proposal,scope,values){
     if(added.includes(key)&&before.result&&before.sources.every(k=>old.get(k).to===at)&&n.to!==at)
       fail(key+' 第 '+at+' 帧应交接给结果 '+before.result);
     if(!Number.isSafeInteger(n.to)||n.to>length(scene)||!n.keys?.length||n.keys.some(k=>k.f<n.from||k.f>=n.to))fail(key+' 第 '+at+' 帧轨迹无效');
-    return {...row,to:n.to,keys:structuredClone(n.keys)};
+    return {...row,to:n.to,keys:participantKeys(row,n,scope,values,budget)};
   });
   const events=scene.timing.events.map(e=>e===before?{...e,sources:[...after.sources]}:e);
   const next={...scene,objects,timing:{...scene.timing,events}};
@@ -279,6 +405,16 @@ function eventEdit(scene,proposal,scope,values){
 }
 
 export function applyImpact(doc,id,candidate,impact){
+  if(impact.parts)return impact.parts.reduce((next,part)=>{
+    // Size arrays are atomic in storage. Preserve a sibling axis already merged.
+    const {target,size,window}=part.scope;
+    if(size?.axis===undefined)return applyImpact(next,id,candidate,part);
+    const s=sceneOf(next,id),active=effective(s,next.values,window?.from??0);
+    const prior=layerGraph(s,active).nodes.get(target)?.size;
+    const entries=part.entries.map(e=>e.kind==='direct'&&e.path[0]==='size'&&prior?
+      {...e,value:prior.map((v,i)=>i===size.axis?e.value[i]:v)}:e);
+    return applyImpact(next,id,candidate,{scope:part.scope,entries});
+  },doc);
   const {scope,entries}=impact,scene=sceneOf(doc,id);
   const conflicts=entries.filter(e=>e.kind==='conflict');
   if(conflicts.length)fail(conflicts.map(e=>(e.via??[e.id]).join(' → ')+' 第 '+e.from+' 帧 '+e.path.join('.')+
@@ -290,11 +426,16 @@ export function applyImpact(doc,id,candidate,impact){
     const old=byId(instanceScene(scene,values).objects).get(target);
     if(!direct.length)fail(target+' 没有要求范围内的有效变化，请仅修改 '+scope.fields.join('、'));
     const n=patch(old,direct);
-    if(scope.direction)for(const {from} of spans(scene,scope.window)){
+    if(scope.size)for(const {from} of spans(scene,scope.window)){
+      const {axis,direction,value,ratio}=scope.size;
       const size=layerData(scene,effective(scene,values,from)).edits[target]?.size??old.size;
-      if(size&&(!Array.isArray(n.size)||n.size.length!==2||same(n.size,size)||
-        n.size.some((v,i)=>!Number.isFinite(v)||v<=0||(v-size[i])*scope.direction<0)))
-        fail(target+' 第 '+from+' 帧尺寸与要求不符，请核对放大或缩小方向');
+      if(!size||!Array.isArray(n.size)||n.size.length!==2||same(n.size,size)||
+        n.size.some((v,i)=>{
+          if(!Number.isFinite(v)||v<=0)return true;
+          if(axis!==undefined&&axis!==i)return v!==size[i];
+          const expected=ratio===undefined?value:size[i]*ratio;
+          return (v-size[i])*direction<0||expected!==undefined&&Math.abs(v-expected)>1e-6;
+        }))fail(target+' 第 '+from+' 帧尺寸与要求不符，请核对宽高、数值或比例');
     }
     const graph=layerGraph(scene,values),node=graph.nodes.get(target);
     const instance=node.source!==target||graph.all.some(r=>r.source===target&&r.id!==target);

@@ -145,7 +145,7 @@ function move(s,world,f,budget){
     }
   }
 }
-function step(s,world,f,inputs,budget){
+function step(s,world,f,inputs,budget,onAttract){
   const {bodies,state,events,fired}=world;
   const lookup=new Map(bodies.map(b=>[b.id,b]));
   if(f>s.from)move(s,world,f,budget);
@@ -181,6 +181,7 @@ function step(s,world,f,inputs,budget){
       for(const b of picked){
         const diff=center.position.map((v,i)=>v-b.position[i]);
         const d=Math.hypot(...diff);
+        if(d&&r.strength>0)onAttract?.(r.id,f,center.id,b.id);
         if(d)for(let i=0;i<2;i++)b.velocity[i]+=r.strength*diff[i]/d;
       }
       continue;
@@ -212,7 +213,7 @@ function step(s,world,f,inputs,budget){
   for(const b of bodies)check(vector(b.position)&&vector(b.velocity),'坐标或速度溢出 '+b.id);
 }
 // One cache per editing session. Nothing in it is serialized into a project.
-export function replay(data,duration,{until=duration-1,cache,stats={}}={}){
+export function replay(data,duration,{until=duration-1,cache,stats={},onAttract}={}){
   stats.steps=0;stats.reused=0;
   validatePlayback(data,duration);
   check(integer(until,0,duration-1),'回放帧越界');
@@ -244,7 +245,7 @@ export function replay(data,duration,{until=duration-1,cache,stats={}}={}){
     for(let f=start;f<limit;f++){
       stats.steps++;
       budget(s.bodies.length);
-      step(s,world,f,inputs.get(f)??[],budget);
+      step(s,world,f,inputs.get(f)??[],budget,onAttract);
       frames.push(world.bodies.filter(b=>live(b,f)).map(b=>({id:b.id,f,position:[...b.position]})));
       if(cache&&((f+1-s.from)%Math.max(30,Math.ceil((s.to-s.from)/32))===0||f+1===limit))
         checkpoints.push({next:f+1,world:structuredClone(world)});

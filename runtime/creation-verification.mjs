@@ -1,3 +1,5 @@
+import {replay} from './src/rule-engine.mjs';
+import {checkBindings} from './src/track-events.mjs';
 import {requirementAt,cleanBrief} from './src/creation-requirements.mjs';
 import {layerGraph,layerFrame} from '../src/layers.mjs';
 import {contentValue} from '../src/content.mjs';
@@ -6,7 +8,7 @@ import {rangeValues} from './src/guard.mjs';
 // Expectations are derived before invocation. Candidate checks can provide
 // additional observations, never replace these requirements.
 export function expectations(intent,scope){
-  const rules=intent.user.records.filter(r=>['sources','sameTeam'].includes(r.field)).map(r=>({...r}));
+  const rules=intent.user.records.filter(r=>['sources','sameTeam','attractTeam'].includes(r.field)).map(r=>({...r}));
   return {revision:intent.revision,rules,event:rules.some(r=>r.last)?undefined:scope?.event,categories:quantities(intent.user)};
 }
 
@@ -20,6 +22,8 @@ export function verifyEvents(scene,values,expected){
   const rules=expected?.rules??[];
   const covered=new Set();
   const rows=new Map(scene.objects.map(n=>[n.id,n]));
+  const linked=(scene.timing?.events??[]).filter(e=>e.sources!==undefined||e.result!==undefined);
+  checkBindings(linked.map(e=>({...e,f:e.base})),new Set(scene.trackIds??[]),rows,scene.timing.duration);
   function readability(n,frame){
     const [x,y]=n.tr.pivot;
     const side=n.size?Math.min(...n.size)*n.tr.scale:Infinity;
@@ -41,7 +45,7 @@ export function verifyEvents(scene,values,expected){
     const before=layerFrame(graph,actual,prior).nodes;
     const at=rangeValues(scene,values,frame),next=layerGraph(scene,at);
     const result=layerFrame(next,at,frame).nodes.get(e.result);
-    if(!result?.visible||result.cutIn!==frame)fail(e.result,frame,'融合结果没有按时出现','在事件帧开始结果轨道');
+    if(!result?.visible||result.audio||result.group||!result.keys?.length||result.cutIn!==frame)fail(e.result,frame,'融合结果没有按时出现','在事件帧开始结果轨道');
     readability(result,frame);
     if(amount){
       covered.add(amount.id);
@@ -51,7 +55,7 @@ export function verifyEvents(scene,values,expected){
     const teams=[],skins=[];
     for(const id of e.sources){
       const n=before.get(id);
-      if(!n?.visible||!rows.has(id))fail(id,prior,'事件来源不可见或缺失','保留独立来源直到交接帧');
+      if(!n?.visible||n.audio||n.group||!rows.get(id)?.keys?.length)fail(id,prior,'事件来源不可见或缺失','保留独立来源直到交接帧');
       readability(n,prior);
       const team=rows.get(id).logic?.team;
       if(team!=null)teams.push(team);
@@ -73,11 +77,66 @@ export function verifyEvents(scene,values,expected){
     evidence.push({event:e.id,frame,sources:e.sources,result:e.result,teams,skins,
       assertions:[amount,equal].filter(Boolean).map(r=>({turn:r.turn,raw:r.raw,source:r.source}))});
   }
-  if(rules.length&&!evidence.length)missing.add('没有满足范围的已发生融合事件');
+  const attraction=rules.filter(r=>r.field==='attractTeam');
+  if(attraction.length){
+    const seen=new Set();
+    function inspect(event,frame,actor,target,explicit){
+      const shot=1+(scene.shots?.findIndex(s=>frame>=s.from&&frame<s.to)??0);
+      const rule=requirementAt(attraction,'attractTeam',{frame,shot},actor);
+      if(!rule)return;
+      const key=JSON.stringify([event,rule.id,actor,target]);
+      if(seen.has(key))return;
+      seen.add(key);
+      const ids=[actor,target],teams=ids.map(id=>rows.get(id)?.logic?.team);
+      if(!target||!actor||actor===target||!ids.every(id=>scene.trackIds?.includes(id)&&rows.get(id)?.keys?.length)){
+        missing.add(event+' 缺少吸引者或有效受力对象');return;
+      }
+      const active=rangeValues(scene,values,frame);
+      const nodes=layerFrame(layerGraph(scene,active),active,frame).nodes;
+      if(!ids.every(id=>nodes.get(id)?.visible)){missing.add(event+' 吸引对象不在场');return;}
+      if(!teams.every(Boolean)){missing.add(event+' 缺少吸引双方逻辑阵营');return;}
+      if(teams[0]!==teams[1])fail(target,frame,event+' 异色吸引，来源 '+actor,'仅对同阵营对象施力');
+      if(!explicit){missing.add(event+' 缺少明确吸引动作');return;}
+      covered.add(rule.id);
+      evidence.push({event,frame,action:'attract',actor,sources:ids,teams,assertions:[rule]});
+    }
+    for(const e of linked)if(!e.result&&(e.action==='attract'||/吸引|attract/i.test(e.name))){
+      const [actor,...targets]=e.sources;
+      for(const id of targets.length?targets:[undefined])inspect(e.id,e.base,actor,id,e.action==='attract');
+    }
+    if(scene.playback?.segments.some(s=>s.rules.some(r=>r.op==='force'&&r.strength>0))){
+      if((scene.trackState?.speed??1)!==1)missing.add('调速后缺少吸引时刻证据');
+      else replay(scene.playback,scene.timing.duration,{onAttract:(...args)=>inspect(...args,true)});
+    }
+    for(const r of attraction)if(!covered.has(r.id))missing.add('缺少同色吸引证据 · '+r.raw);
+    evidence.sort((a,b)=>a.frame-b.frame);
+  }
+  if(rules.some(r=>r.field!=='attractTeam')&&!evidence.some(e=>e.result))missing.add('没有满足范围的已发生融合事件');
   for(const rule of rules)if((rule.last||rule.range||rule.shot||rule.afterShot)&&!covered.has(rule.id)&&
     !rules.some(r=>covered.has(r.id)&&r.replaces?.includes(rule.id)))missing.add('缺少指定范围证据 · '+rule.raw);
   return {structure:'passed',gameplay:missing.size||!evidence.length?'unverified':'passed',visual:'review',
     evidence,missing:[...missing],warnings:visual};
+}
+
+// Normalize only numbers immediately before a classifier. Keep names, frame
+// references and numbered shots untouched.
+export function subjectBrief(message){
+  return cleanBrief(message).normalize('NFKC').replace(/(?<![第零〇一二两三四五六七八九十百千])([零〇一二两三四五六七八九十百千]+)(?=\s*[根条个只颗枚件组串层排盒])/gu,(word)=>{
+    let total=0,digit,unit=10000;
+    for(const c of word.replaceAll('两','二').replaceAll('〇','零')){
+      const value='零一二三四五六七八九'.indexOf(c);
+      if(value>=0){
+        if(digit)return word;
+        digit=value;
+      }else{
+        const power={千:1000,百:100,十:10}[c];
+        if(power>=unit)return word;
+        total+=(digit??1)*power;
+        digit=undefined;unit=power;
+      }
+    }
+    return String(total+(digit??0));
+  });
 }
 
 // Derive nested counts from classifiers, independently of the author's
@@ -85,7 +144,7 @@ export function verifyEvents(scene,values,expected){
 function quantities(user){
   const categories=new Map();
   for(const [turn,message] of [user.original,...user.revisions].entries()){
-    const text=cleanBrief(message);
+    const text=subjectBrief(message);
     const groups=new Map();
     const pattern=/(?:每\s*([根条个只组串层排盒])(?:[\u4e00-\u9fff]{0,8})?\s*)?(?<!第)(\d+)\s*([根条个只颗枚件组串层排盒])\s*((?:(?!每)[\u4e00-\u9fff]){1,20})/gu;
     for(const m of text.matchAll(pattern)){
@@ -111,8 +170,10 @@ export function verifyCategories(scene,values,expected,sets=[]){
   const reports=[];
   for(const spec of expected.categories){
     const named=sets.filter(s=>s.name===spec.name);
-    const declared=new Set(named.flatMap(s=>s.ids??graph.all.filter(n=>s.prefix&&n.id.startsWith(s.prefix)&&
-      !graph.ancestors(n).some(p=>p.id.startsWith(s.prefix))).map(n=>n.id)));
+    const requested=named.flatMap(s=>s.ids??graph.all.filter(n=>s.prefix&&n.id.startsWith(s.prefix)&&
+      !graph.ancestors(n).some(p=>p.id.startsWith(s.prefix))).map(n=>n.id));
+    const declared=new Set(requested);
+    if(declared.size!==requested.length)fail(spec.name,0,'分组内存在重复 ID','每个主体只能绑定一次','CATEGORY');
     const actual=graph.all.filter(n=>(declared.has(n.id)||n.role===spec.name||n.name?.replace(/[-_#\s]*\d+$/,'')===spec.name)&&
       !results.has(n.id));
     const ids=new Set(actual.map(n=>n.id));
@@ -122,7 +183,7 @@ export function verifyCategories(scene,values,expected,sets=[]){
     for(const n of actual){
       const ancestors=graph.ancestors(n);
       if(owned.has(n.id)||ancestors.some(p=>ids.has(p.id))||n.audio||n.removed||n.disabled||n.invisible||
-        n.cutIn>=n.cutOut||n.role&&expected.categories.some(c=>c.name===n.role)&&n.role!==spec.name)
+        n.cutIn>=n.cutOut||/装饰|粒子|decoration|particle/i.test(n.role??'')||n.role&&expected.categories.some(c=>c.name===n.role)&&n.role!==spec.name)
         fail(n.id,n.cutIn,spec.name+' 的身份、生命周期或独立性无效',repair,'CATEGORY');
       if(spec.parent){
         const owner=ancestors.find(p=>groups.get(spec.parent)?.has(p.id));

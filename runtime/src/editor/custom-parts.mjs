@@ -102,7 +102,15 @@ export function importPart(doc,scene,frame,{part,files,name},makeId=family){
   if(part.logic)frame=0;
   const {manifest}=doc,values=structuredClone(doc.values),partId=makeId('part');
   const ids=new Map(part.layers.map(({layer})=>[layer.id,makeId('node')]));
-  const paths=new Map(part.assets.map((key,i)=>[key,files[i]])),links=new Map();
+  const paths=new Map(files.map(file=>[file.path,file])),links=new Map();
+  // Direct single-slot imports may supply a renamed replacement file.
+  if(!part.logic&&part.assets.length===files.length)
+    part.assets.forEach((key,i)=>{if(!paths.has(key))paths.set(key,files[i]);});
+  const resolve=key=>{
+    const file=paths.get(key);
+    if(!file)throw Error('找不到组件依赖素材 '+key);
+    return file;
+  };
   const root=ids.get(part.root);
   const objects=part.layers.map(({layer,position,scale,effects})=>{
     if(manifest.components?.some(c=>c.name===layer.component)&&!(part.drawing&&/^Portable[a-f0-9]{16}_\d+$/.test(layer.component)))throw Error('目标工程使用同名自绘组件 · '+layer.component);
@@ -124,8 +132,12 @@ export function importPart(doc,scene,frame,{part,files,name},makeId=family){
       n.link=links.get(n.link);
     }
     if(n.content?.asset){
-      const file=paths.get(n.content.asset.default);
-      n.content.asset={kind:file.kind,default:file.path,options:[{path:file.path,name:file.name}]};
+      const asset=n.content.asset,file=resolve(asset.default);
+      const options=(asset.options??[{path:asset.default}]).map(option=>{
+        const source=resolve(option.path);
+        return {...option,path:source.path,name:option.name??source.name??source.path};
+      });
+      n.content.asset={...asset,kind:file.kind,default:file.path,options};
     }
     n.family=n.id===root?partId:makeId('slot');
     if(n.id===root){

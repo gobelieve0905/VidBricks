@@ -3,6 +3,7 @@
 export function modelUsage(clock=()=>performance.now()){
   const start=clock(),elapsed=()=>Math.round(clock()-start);
   let calls=0,messages=0,images=0,tools=0,retries=0,previewMs=null,promptBytes=0,missing=false;
+  let ambiguous=false;
   const sums={input:0,output:0,cacheRead:0,cacheWrite:0,costUSD:0};
   function observe(event){
     if(event.phase==='retry')retries++;
@@ -14,7 +15,7 @@ export function modelUsage(clock=()=>performance.now()){
       images+=args.images?.length??0;
       promptBytes+=Buffer.byteLength(args.prompt);
       const seen=new Set();
-      let received=false;
+      let received=false,anonymous=false;
       try{
         return await invoke({...args,onModelEvent:event=>{
           if(event.type==='tool_execution_start')tools++;
@@ -23,8 +24,13 @@ export function modelUsage(clock=()=>performance.now()){
           if(event.type==='auto_retry_start')retries++;
           if(event.type!=='message_end'||event.message?.role!=='assistant')return;
           const {usage,id}=event.message;
-          if(id&&seen.has(id))return;
-          if(id)seen.add(id);
+          const identified=(typeof id==='string'&&id.trim().length>0)||Number.isSafeInteger(id);
+          if(identified&&seen.has(id))return;
+          if(identified)seen.add(id);
+          else anonymous=true;
+          // Across multiple terminal deliveries a missing identity makes
+          // replay indistinguishable from two equally expensive messages.
+          if(received&&anonymous)ambiguous=true;
           received=true;messages++;
           if(!usage||![usage.input,usage.output,usage.cacheRead,usage.cacheWrite].some(n=>n>0))missing=true;
           for(const k of Object.keys(sums)){
@@ -36,8 +42,8 @@ export function modelUsage(clock=()=>performance.now()){
     };
   }
   function snapshot(){
-    const usage=Object.fromEntries(Object.entries(sums).map(([k,n])=>[k,missing||!messages?null:n]));
-    return {calls,messages,...usage,images,tools,retries,previewMs,totalMs:elapsed(),promptBytes};
+    const usage=Object.fromEntries(Object.entries(sums).map(([k,n])=>[k,ambiguous||missing||!messages?null:n]));
+    return {calls,messages:ambiguous?null:messages,...usage,images,tools,retries,previewMs,totalMs:elapsed(),promptBytes};
   }
   return {observe,wrap,snapshot};
 }

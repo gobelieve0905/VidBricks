@@ -1,5 +1,6 @@
 // 24-unit line icons used by the workspace and both shadow roots.
 const paths={
+  note:'M3 4h18v13H10l-5 4v-4H3zM7 9h10m-10 4h6',
   spark:'M10 3c1 6 2 7 8 8-6 1-7 2-8 9-1-7-2-8-8-9 6-1 7-2 8-8ZM19 2v6m-3-3h6m-3 10v6m-3-3h6',
   export:'M12 16V3M7 8l5-5 5 5M4 14v6h16v-6',
   curve:'M3 19C15 19 9 5 21 5M3 15v4h4M17 5h4v4',

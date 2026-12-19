@@ -82,3 +82,13 @@ export function revisionCase(variant='base'){
   }
   return p;
 }
+
+// A missing fixture must never select studioAgent's default provider.
+export function offlineReply(respond){
+  if(typeof respond!=='function')throw Error('未配置离线响应');
+  return async args=>{
+    const answer=await respond(args);
+    if(typeof answer!=='string'||!answer.trim())throw Error('缺少离线响应');
+    return answer;
+  };
+}

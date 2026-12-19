@@ -13,7 +13,7 @@ import {saveJson} from '../src/files.mjs';
 import {assetFile} from '../src/content-project.mjs';
 import {capturePart,builtins} from './src/portable-part.mjs';
 export {capturePart};
-import {checkDocument,readLocal,localFolder} from './trial.mjs';
+import {checkDocument,readLocal,localFolder,inCopy} from './trial.mjs';
 import {importMedia,mediaType} from './media-library.mjs';
 
 function exportDirectory(directory){
@@ -35,8 +35,38 @@ export function recentResources(dir){
 const summary=({id,name,kind,at,files})=>({id,name,kind,at,count:files.length});
 export async function resourceStore(directory,state,body){
   const {action,id}=body;
-  if(!['recent','export','inspect','import','drawing','projectImport','read','copy','reveal','list','take'].includes(action))
+  if(!['verifyModule','recent','export','inspect','import','drawing','projectImport','read','copy','reveal','list','take'].includes(action))
     throw Error('未知资源操作');
+  if(action==='verifyModule'){
+    const {part}=body;
+    validateModule(part);
+    const {importPart}=await import('./src/editor/custom-parts.mjs');
+    const {prepare}=await import('./host.mjs');
+    const {replay}=await import('./src/rule-engine.mjs');
+    const {width,height,fps}=part;
+    const scene={id:'ModuleCheck',layerEntry:'src/Stage.tsx',layerVersion:1,animationVersion:1,width,height,fps,
+      objects:[],timing:{duration:part.logic.duration,events:[]}};
+    const manifest={runtimeVersion:1,entry:'src/index.tsx',positionVersion:2,contentVersion:1,timingVersion:1,
+      publicDir:state.job.manifest.publicDir??'public',componentVersions:{},compositions:[scene]};
+    const files=part.assets.map(file=>{
+      if(!isAssetPath(file)||!mediaType(file))throw Error('模块素材无效');
+      return {path:file,name:path.posix.basename(file),kind:mediaType(file).split('/')[0]};
+    });
+    const values={positions:{},scales:{},timing:{},landings:{}};
+    const {doc}=importPart({manifest,values},scene,0,{part,files,name:'模块验收'});
+    return inCopy(directory,doc,async folder=>{
+      const opened=await prepare({directory:folder,id:scene.id});
+      const saved=opened.job.manifest.compositions[0];
+      const runs=replay(saved.playback,saved.timing.duration);
+      const events=runs.flatMap(r=>r.world.events);
+      if(events.length!==part.logic.cases.length||events.some((e,i)=>{
+        const row=saved.timing.events[i];
+        return row?.id!==e.id||row.base!==e.f||row.result!==e.result||
+          JSON.stringify(row.sources)!==JSON.stringify(e.sources)||JSON.stringify(row.targets)!==JSON.stringify(e.targets);
+      }))throw Error('模块重开后事件与插入结果不一致');
+      return {verified:true,count:events.length};
+    });
+  }
   if(action==='recent'){
     const items=body.items;
     if(!Array.isArray(items)||items.length>40||items.some(x=>!['asset','component'].includes(x.type)||typeof x.key!=='string'||x.key.length>512))throw Error('无效资源');

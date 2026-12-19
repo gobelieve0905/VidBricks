@@ -5,7 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import {windowsEncoder} from '../../scripts/render/prepare.mjs';
+const encoder=process.platform==='win32'?windowsEncoder().executable:'ffmpeg';
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-media-agent-'));
+try{
 process.env.VIDBRICKS_HOME=out;
 const {withPage}=await import('../../scripts/render/browser.mjs');
 const {hotfixStore}=await import('../hotfix.mjs');
@@ -14,7 +17,7 @@ const directory=path.join(out,'fixture'),executable=path.join(out,'pi.mjs');
 fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
 for(const i of [1,2,3])fs.copyFileSync(path.join(directory,'public/artwork/night.svg'),path.join(directory,'public/item_'+i+'.svg'));
 const names=['Style-720 X 1280.webm','Motion.webm'];
-for(const [i,name] of names.entries())execFileSync('ffmpeg',['-v','error','-f','lavfi','-i',
+for(const [i,name] of names.entries())execFileSync(encoder,['-v','error','-f','lavfi','-i',
   'testsrc2=size='+(i?'320x180':'180x320')+':rate=15:duration=2','-c:v','libvpx','-deadline','realtime',path.join(directory,'public',name)]);
 fs.writeFileSync(executable,String.raw`
 import {createInterface} from 'node:readline';
@@ -38,7 +41,9 @@ for await(const line of createInterface({input:process.stdin})){
   const body=JSON.parse(message.split('\n').find(s=>s.startsWith('{"brief":')));
   const refs=body.files.filter(f=>f.reference);
   if(body.files.filter(f=>f.required).map(f=>f.path).join()!=='artwork/sunrise.svg'||refs.some(f=>f.required))throw Error('wrong media requirements');
-  if(body.mediaFamilies[0]?.join()!=='item_1.svg,item_2.svg,item_3.svg')throw Error('missing family');
+  const retrying=message.includes('width 必须为 1080')||message.includes('需要三个独立主体');
+  const family=retrying?JSON.parse(fs.readFileSync('scene.json','utf8')).parts.Badge[0].paths:body.mediaFamilies[0];
+  if(family?.join()!=='item_1.svg,item_2.svg,item_3.svg')throw Error('missing family');
   if(images?.length!==2||images[0].data===images[1].data||refs.length!==2||refs.some(r=>r.times.length!==8||r.change.length!==7||!r.change.some(Boolean)))
     throw Error('missing sampled motion');
   send({type:'message_update',assistantMessageEvent:{type:'thinking_delta',delta:'private fixture'}});
@@ -48,7 +53,7 @@ for await(const line of createInterface({input:process.stdin})){
   const retry=message.includes('width 必须为 1080')||fix;
   const program={name:'Letter',width:retry?1080:640,
     references:refs.map(({path})=>({path,composition:'双区布局',motion:'环绕',rhythm:'2s'})),
-    parts:{Badge:[{id:'disc',kind:'image',paths:body.mediaFamilies[0],size:[180,180]},{id:'letter',kind:'text',size:[130,150],text:'A'}]},
+    parts:{Badge:[{id:'disc',kind:'image',paths:family,size:[180,180]},{id:'letter',kind:'text',size:[130,150],text:'A'}]},
     editableSets:[{prefix:'bubble-',count:fix?3:2}],
     objects:[{id:'bg',kind:'image',path:'artwork/sunrise.svg',size:['w','h']},
       {id:'bubble-{i}',part:'Badge',repeat:fix?3:2,pivot:['w/2','500+260*i'],motion:{x:'180*sin(2*pi*t)',y:'-200*t'}}]};
@@ -106,7 +111,8 @@ try{
     await page.waitForSelector('.aiSettingsConflict .primary');
     await page.click('.aiSettingsConflict .primary');
     await page.waitForFunction(()=>document.querySelector('#viewport .stagePreview.showFrames')?.innerText.includes('参考素材'));
-    await page.waitForFunction(()=>document.querySelector('#viewport .stagePreview.showFrames')?.innerText.includes('抽检画面'),{timeout:process.env.VB_LONG_TEST?150000:30000});
+    try{await page.waitForFunction(()=>document.querySelector('#viewport .stagePreview.showFrames')?.innerText.includes('抽检画面'),{timeout:process.env.VB_LONG_TEST?150000:30000});}
+    catch(error){console.error(await page.$eval('#aiSheet',n=>n.innerText.slice(-900)));throw error;}
     assert(await page.$eval('.stagePreview canvas',c=>c.width>0&&c.width<c.height&&c.getContext('2d').getImageData(0,0,1,1).data[3]>0));
     assert.equal(await page.$eval('#currentFrame',n=>n.max),'89');
     await page.click('.stagePreview button');
@@ -137,6 +143,7 @@ try{
     if(process.env.VB_LONG_TEST)assert(history.at(-1).durationMs>=110000);
     assert(!JSON.stringify(history).includes('private fixture'));
     await page.click('#aiAccept');
+    await page.waitForFunction(()=>!document.querySelector('#undo').disabled&&window.vidbricks.playback().duration===1770);
     assert.equal(await frameMax(),'1769');
     await page.click('#undo');assert.equal(await frameMax(),'89');
     assert(!fs.existsSync(path.join(directory,'scene.json')));
@@ -149,4 +156,5 @@ try{
     assert.match(await page.$eval('.aiLog .aiTrace',n=>n.textContent),/已抽检/);
     console.log('PASS two referenced videos, 16 samples, corrected width and missing subject, portrait preview, 1770 frames, apply and undo');
   });
-}finally{await editor.close();fs.rmSync(out,{recursive:true,force:true});}
+}finally{await editor.close();}
+}finally{fs.rmSync(out,{recursive:true,force:true});}

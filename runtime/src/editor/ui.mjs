@@ -59,7 +59,7 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
       ${tool('undo','undo',ui('撤销','Undo'),'⌘Z')}${tool('redo','redo',ui('重做','Redo'),'⇧⌘Z')}
       <i></i>
       <div class="cluster toolswitch" role="group" aria-label="${ui('画布工具','Canvas tools')}">
-        ${tool('select','select',ui('选择','Select'),'V')}${tool('hand','hand',ui('抓手','Pan'),'H')}
+        ${tool('select','select',ui('选择','Select'),'V')}${tool('hand','hand',ui('抓手','Pan'),'H')}${tool('markNote','note',ui('画面与时间批注','Frame and timeline notes'),'M')}
       </div>
       <button id="assistant" data-command="${ui('AI 创作与改稿','AI studio')}" title="${ui('AI 创作与改稿','AI studio')}">${icon('spark',17)}AI<span>${ui('创作','Studio')}</span></button>
       <button id="production" data-command="${ui('版本与批量生产','Versions and production')}" title="${ui('版本与批量生产','Versions and production')}">${icon('layers',16)}<span></span></button>

@@ -4,7 +4,7 @@ import type {CSSProperties} from 'react';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import type {ComponentType} from 'react';
-import {barriers,inspect,soundReady,textReady} from './ready';
+import {frameReady,inspect,soundReady,textReady} from './ready';
 import {assetUrl} from './scene.mjs';
 import type {Cue} from './component';
 import {planes,paintLayers,type CanvasPrepare} from './canvas-layers';
@@ -55,7 +55,7 @@ export function createStage(container:HTMLElement,config:Config) {
     // Still captures must never expose a partially ready frame.
     const live=mode==='preview' && config.live?.();
     if (!live) container.style.visibility='hidden';
-    const {wait,finish} = barriers(signal,timeoutMs);
+    const {wait,finish,layer,publish} = frameReady(signal,timeoutMs);
     try {
       const {visuals,cues} = evaluate();
       const groups=planes(visuals);
@@ -80,7 +80,7 @@ export function createStage(container:HTMLElement,config:Config) {
         if (row.font && !families.has(row.font)) families.set(row.font,'VidBricksFont'+families.size);
         const props = {...input,frame,fps,mode,fontFamily:row.font?families.get(row.font):undefined,
           assetUrl:input.asset?assetUrl(input.asset):undefined,
-          waitUntil:(name:string,task:Promise<unknown>)=>wait(row.id,name,task)};
+          waitUntil:layer(row.id)};
         // A promoted scaling layer can reuse a raster at a previous scale.
         // Keep the stable opacity surface only for pure fades at native size.
         const fadeOnly=row.animation && row.tr.scale===1 && row.animation.enter?.type!=='scaleIn' && row.animation.exit?.type!=='scaleOut';
@@ -156,10 +156,10 @@ export function createStage(container:HTMLElement,config:Config) {
         if(canvas){
           const surface=row.fx?element.firstElementChild:element;
           if(!(surface instanceof HTMLCanvasElement))throw Error('缺少 Canvas 绘制面');
-          wait(row.id,'Canvas',paintLayers(surface,render,group,frame,fps,signal,mode==='export'));
+          layer(row.id)('Canvas',paintLayers(surface,render,group,frame,fps,signal,mode==='export'));
           return;
         }
-        inspect(element,input.mediaFrame??row.time,fps,signal,(name,task)=>wait(row.id,name,task));
+        inspect(element,input.mediaFrame??row.time,fps,signal,layer(row.id));
         if (input.text!==undefined || row.font) {
           wait(row.id,row.font??'系统字体',textReady((element.firstElementChild??element) as HTMLElement,
             row.font,row.font?families.get(row.font):undefined));
@@ -169,11 +169,7 @@ export function createStage(container:HTMLElement,config:Config) {
         const seconds = (frame-cue.start+cue.trimBefore)/fps;
         wait(cue.id,cue.asset,soundReady(cue.id,assetUrl(cue.asset),seconds,signal,cue.loop));
       }
-      await finish();
-      signal.throwIfAborted();
-      wait('Stage','字体',document.fonts.ready);
-      await finish();
-      signal.throwIfAborted();
+      await publish();
       elements.forEach((element,index)=>{
         const {row,input}=groups[index][0];
         const box=element.firstElementChild;

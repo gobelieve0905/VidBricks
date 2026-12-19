@@ -5,6 +5,8 @@ import {workspacePath} from '../src/project-workspace.mjs';
 import {schema} from './src/schema.mjs';
 import {generated} from './src/generated.mjs';
 
+import {releaseAssets} from '../src/content-project.mjs';
+
 const revisions=new Map();
 const key=manifest=>JSON.stringify([manifest.art,manifest.components,manifest.agentComponents,manifest.agentBase]);
 const table=root=>{
@@ -14,13 +16,21 @@ const table=root=>{
 export function rememberArt(root,manifest,files=new Map()){
   table(root).set(key(manifest),files);
 }
-const editors=new Map();
+const editors=new Map(),holds=new Map();
+export function retainDraft(root,id,acquire){
+  if(!editors.has(root))return;
+  if(!holds.has(root))holds.set(root,new Map());
+  const active=holds.get(root);
+  if(!active.has(id))active.set(id,acquire());
+}
 export function retainArt(root){
   editors.set(root,(editors.get(root)??0)+1);
   return ()=>{
     const count=editors.get(root)-1;
     if(count)editors.set(root,count);
-    else {editors.delete(root);revisions.delete(root);}
+    else {editors.delete(root);revisions.delete(root);releaseAssets(root);
+      for(const release of holds.get(root)?.values()??[])release();
+      holds.delete(root);}
   };
 }
 export function stagedArt(root,manifest){return revisions.get(root)?.get(key(manifest));}

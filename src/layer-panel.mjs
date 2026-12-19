@@ -436,6 +436,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     view.protection?.(info,[...ids]);
     heading('图层操作','Actions');
     add(button(ui('复制完整动画', 'Copy animation'),()=>paste({full:true})),button(ui('复制并独立', 'Independent copy'),()=>paste({detached:true})),button(ui('删除', 'Delete'),remove));
+    view.quickEdit?.(info,n,ids.length);
   }
   const taskProgress=el('progress');
   taskProgress.setAttribute('aria-label',ui('正在处理图层', 'Processing layers'));

@@ -1,3 +1,4 @@
+import {outcome} from './creation-outcome.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {modelUsage} from '../../src/model-usage.mjs';
@@ -17,4 +18,49 @@ test('调用边界只统计最终消息，重试、工具和首帧独立计时�
   await meter.wrap(async()=>null)({prompt:''});
   assert.equal(meter.snapshot().input,null);
   assert.equal(meter.snapshot().costUSD,null);
+});
+
+test('无可靠身份的重复终态用量不确定，同量不同 ID 与跨请求重试分别计量',async()=>{
+  const usage={input:30,output:10,cost:{total:.01}};
+  async function measure(ids,repeat=false){
+    const meter=modelUsage();
+    const run=meter.wrap(async({onModelEvent})=>{
+      for(const id of ids)onModelEvent({type:'message_end',message:{id,usage,role:'assistant'}});
+    });
+    await run({prompt:''});
+    if(repeat){meter.observe({phase:'retry'});await run({prompt:''});}
+    return meter.snapshot();
+  }
+  for(const ids of [[null,null],['',''],['a',undefined],[{},{}]]){
+    const m=await measure(ids);
+    assert.equal(m.input,null);
+    assert.equal(m.output,null);
+    assert.equal(m.costUSD,null);
+    assert.equal(m.messages,null);
+  }
+  assert.equal((await measure([undefined])).input,30);
+  assert.equal((await measure(['a','a'])).input,30);
+  assert.equal((await measure(['a','b'])).input,60);
+  assert.equal((await measure(['a'],true)).input,60);
+  const cancelled=modelUsage();
+  await assert.rejects(cancelled.wrap(async()=>{throw Error('取消');})({prompt:''}),/取消/);
+  assert.equal(cancelled.snapshot().input,null);
+});
+
+test('重试后合格的候选独立计时，隔离、拦截、误放行和回退不计入合格预览',()=>{
+  let time=0;
+  const meter=modelUsage(()=>time);
+  time=10;meter.observe({phase:'stagePreview'});
+  time=12;meter.observe({phase:'retry'});
+  time=31;const accepted=outcome('strip','strip',meter.snapshot().totalMs);
+  time=39;const end=meter.snapshot();
+  assert.deepEqual([end.previewMs,accepted.qualifiedMs,end.totalMs,end.retries,accepted.falseBlocks],[10,31,39,1,0]);
+  assert.equal(outcome('allow','block',40).falseBlocks,1);
+  assert.equal(outcome('block','block',40).falseBlocks,0);
+  assert.equal(outcome('isolate','allow',40).falseAllows,1);
+  assert.equal(outcome('isolate','isolate',40).qualifiedMs,null);
+  const failed=outcome('strip','unsafe',40,'背景改变后仅可恢复');
+  assert.equal(failed.falseAllows,1);
+  assert.equal(failed.qualifiedMs,null);
+  assert.match(failed.reason,/背景/);
 });

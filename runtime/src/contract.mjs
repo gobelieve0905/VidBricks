@@ -325,7 +325,7 @@ export function bindScene(registry,scene,values) {
         const cue = entry.cue({...input,clock:{from,offset,cutIn,cutOut,alpha}});
         if (cue && at>=cue.start && at<cue.end) cues.push({id:row.id,...cue});
       } else {
-        const fx=[row,...graph.ancestors(row)].flatMap(n=>(n.effects??[]).map(f=>({...f,delay:f.delay+n.cutIn/scene.fps})));
+        const fx=[row,...graph.ancestors(row)].flatMap(n=>(n.effects??[]).map(f=>({...f,origin:n.cutIn/scene.fps,delay:f.delay+n.cutIn/scene.fps})));
         if(fx.length)row.fx=sampleEffects(fx,at/scene.fps,width,height);
         visuals.push({row,render:entry.render,input,...(entry.renderer==='canvas'?{canvas:true}:{})});
       }

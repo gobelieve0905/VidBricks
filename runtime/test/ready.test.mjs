@@ -148,3 +148,19 @@ test('暂停回看保留的视频不跟随当前帧定位，重新显示时检�
   clip.emit('seeked');
   await finish();
 });
+
+test('SVG 缺图和已取消的组件准备不能发布画面',async t=>{
+  const {frameReady}=await import('../src/ready.ts');
+  const old=globalThis.Image;
+  t.after(()=>{if(old)globalThis.Image=old;else delete globalThis.Image;});
+  globalThis.Image=class {decode(){return Promise.reject(Error('缺图'));}};
+  const controller=new AbortController(),{signal}=controller;
+  const ready=frameReady(signal,100);
+  inspect({querySelectorAll:q=>q==='svg image'?[{href:{baseVal:'missing.svg'}}]:[]},0,30,signal,ready.layer('badge'));
+  await assert.rejects(ready.publish(),/badge.*missing.svg.*缺图/);
+  controller.abort(Error('定位失效'));
+  const late=frameReady(signal,100);
+  late.layer('badge')('纹理',new Promise(()=>{}));
+  await assert.rejects(late.publish(),/定位失效/);
+  assert.equal(getEventListeners(signal,'abort').length,0);
+});

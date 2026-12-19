@@ -26,9 +26,18 @@ export function requirements(body,revisions){
       }
       const later=text.match(/^(后面|之后|后续|接下来|later|afterwards|subsequent shots)\s*/i);
       if(later){afterShot=shot??1;shot=window=undefined;text=text.slice(later[0].length);}
-      const span=text.match(/(?:第|frames?\s*)?\s*(\d+)\s*帧?\s*(?:到|至|[-–~]|to)\s*第?\s*(\d+)\s*帧?/i);
+      // An event binding is not a layer name or a new time scope.
+      const binding=text.match(/^保留\s*([\w:-]+)\s*第\s*\d+\s*帧的原结果/);
+      if(binding&&scene?.timing?.events?.some(e=>e.id===binding[1])){
+        records.push({id:records.length,source:'user',turn,raw:raw.trim(),field:'brief',value:text,replaces:[]});
+        continue;
+      }
+      const event=text.match(/^事件\s*([\w:-]+)\s*时/);
+      if(event){text=text.slice(event[0].length).trim();shot=afterShot=window=undefined;}
+      const span=text.match(/(?:第|frames?\s*)?\s*(\d+)\s*帧?\s*(?:到|至|[-–~]|to)\s*第?\s*(\d+)\s*帧?/i)??text.match(/第\s*(\d+)\s*帧/);
       if(span){
-        window={from:Number(span[1]),to:Number(span[2])+1};
+        window={from:Number(span[1]),to:Number(span[2]??span[1])+1};
+        shot=afterShot=undefined;
         if(!Number.isSafeInteger(window.to)||window.from>=window.to)throw Error('帧区间无效，请核对起止帧');
         text=text.replace(span[0],'').trim();
       }
@@ -42,11 +51,20 @@ export function requirements(body,revisions){
         if(records.length>=512)throw Error('要求超过 512 项，请分段调整');
         const replaces=records.filter(r=>field!=='brief'&&r.field===field&&r.object===object&&(!shot||!r.shot||r.shot===shot)&&
           (!range||!r.range||r.range.to>range.from&&range.to>r.range.from)).map(r=>r.id);
-        records.push({id:records.length,source:'user',turn,raw:raw.trim(),shot,afterShot,range,object,field,value,last,replaces});
+        records.push({id:records.length,source:'user',turn,raw:raw.trim(),shot,afterShot,range,
+          ...(event?{event:event[1]}:{}),object,field,value,last,replaces});
       }
       const ban=text.match(negative),allow=text.match(positive);
       if(ban||allow){
         const subject=ban?.[1]??allow[2];
+        if(allow&&/^(?:原来|原有|之前)的?轨道$/.test(subject)){
+          add('tracks','keep');
+          continue;
+        }
+        if(allow&&/^(?:来源和新对象|原有?玩法|旧玩法|原结局|其他(?:对象|属性|手调))$/.test(subject)){
+          add('brief',text);
+          continue;
+        }
         for(const term of (subject||previousTerm||'').split(/、|以及|和|\s+and\s+/i)){
           const key=term.replace(/(?:再)?出现$| anymore$| again$/i,'').trim()||previousTerm;
           if(!key)continue;
@@ -64,8 +82,9 @@ export function requirements(body,revisions){
         const earlier=records.findLast(r=>r.field==='sources'&&r.value!==previousCount);
         add('sources',earlier?.value??null);
       }
-      if(/只吸同色|同色.*(?:融合|合并)|same[- ](?:colour|color|team)/i.test(text))add('sameTeam',true);
-      const property=[[/放大|缩小|大小|尺寸|size|larger|smaller/i,'size'],[/颜色|变色|color/i,'color'],
+      if(/只吸引?同色|同色.*吸引/.test(text))add('attractTeam',true);
+      if(/同色.*(?:融合|合并)|same[- ](?:colour|color|team)/i.test(text))add('sameTeam',true);
+      const property=[[/放大|缩小|大小|尺寸|宽度|高度|宽高|调大|调小|size|larger|smaller/i,'size'],[/颜色|变色|color/i,'color'],
         [/位置|移动|position/i,'pivot'],[/特效|效果|更爽|feedback|effects?/i,'effects'],[/关键帧|运动|轨迹|motion/i,'keys']];
       const fields=property.filter(([re])=>re.test(text));
       for(const [,field] of fields)add(field,text);

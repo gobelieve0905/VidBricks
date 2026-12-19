@@ -9,6 +9,18 @@ export function readProjectManifest(root) {
   return text ? JSON.parse(text) : null;
 }
 
+// Pending historical assets are addressable only by their project-local path.
+const staged=new Map();
+export function stageAsset(root,name,resolve){
+  staged.set(path.resolve(root,name),{root,resolve});
+}
+export function releaseAssets(root){
+  for(const [key,row] of staged)if(row.root===root)staged.delete(key);
+}
+export function pendingAsset(root,name){
+  const row=staged.get(path.resolve(root,name));
+  return row?.root===root?row.resolve:undefined;
+}
 export function assetFile(root,relative) {
   if (!isAssetPath(relative)) throw Error('素材必须是工程内的相对路径');
   let current = root;
@@ -16,6 +28,10 @@ export function assetFile(root,relative) {
   for (const [index,part] of parts.entries()) {
     current = path.join(current,part);
     const stat = fs.lstatSync(current,{throwIfNoEntry:false});
+    if(!stat){
+      const row=staged.get(path.resolve(root,relative));
+      if(row)return row.resolve();
+    }
     if (stat?.isSymbolicLink() || !(index===parts.length-1 ? stat?.isFile() : stat?.isDirectory()))
       throw Error(`找不到工程素材或经过符号链接：${relative}`);
   }

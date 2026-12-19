@@ -1,12 +1,14 @@
+import {acceptInputs} from './playback-edits.mjs';
+import {trackImpact} from './track-impact.mjs';
 import {editStructure} from './creation-structure.mjs';
 import {requestScope,creationImpact,applyImpact} from './creation-impact.mjs';
-import {layerGraph,layerData,editLayers} from '../../src/layers.mjs';
+import {layerGraph,layerData,editLayers,validateLayers} from '../../src/layers.mjs';
 import {validateTiming} from '../../src/timing.mjs';
 import {shotAt} from './insert.mjs';
 import {selectScene} from './scene.mjs';
 import {replaceScene} from './story.mjs';
-import {axes,bakeLayer,overlayKeys} from './bake.mjs';
-import {retime,participants,resolveEvents,checkBindings} from './track-events.mjs';
+import {axes,bakeLayer,overlayKeys,restoreOverride} from './bake.mjs';
+import {retime,trackClock,participants,resolveEvents,checkBindings} from './track-events.mjs';
 
 function conflict(list){
   if(list.length)throw Error('已保留原结果，未应用任何更改。请核对受影响对象后重试\n'+list.join('\n'));
@@ -33,7 +35,7 @@ function stateOf(scene){
     if(resolved.some(e=>e.f!==e.base))conflict([scene.id+' 相对事件时间不一致']);
     checkBindings(resolved,ids,rows,duration);
   }
-  return {version,detached:[...detached],masks:{...masks},speed,...(origin?{origin}:{})};
+  return {version,detached:[...detached],masks:{...masks},speed,...(origin?{origin}:{}),...(scene.trackState?.overrides?{overrides:scene.trackState.overrides}:{})};
 }
 function blocked(graph,targets){
   const list=[];
@@ -66,9 +68,48 @@ function updatedValues(scene,next,values,state){
   return Object.keys(changes).length?editLayers(next,values,changes):values;
 }
 
+function speedValues(scene,next,values,state){
+  const edits=layerData(scene,values).edits,changes={},overrides={},masks={...state.masks};
+  const old=index(scene.objects),clips=index(next.trackState.origin.clips);
+  const ends=new Set(),starts=new Set();
+  for(const e of scene.timing.events)if(e.sources){
+    for(const key of e.sources)if(old.get(key)?.to===e.base)ends.add(key);
+    for(const key of [e.result,...e.targets??[]])starts.add(key);
+  }
+  let budget=120000;
+  for(const row of next.objects){
+    const id=row.id,clip=clips.get(id),edit=edits[id];
+    if(!clip||state.detached.includes(id)||!edit?.keys?.length)continue;
+    const saved=state.overrides?.[id];
+    if(state.speed!==1&&!saved&&state.overrides===undefined)
+      throw Error(id+' 缺少原始覆盖，无法恢复尾段，请从原速版本重新调整');
+    if(saved){
+      if(!Array.isArray(saved.keys)||!Array.isArray(saved.masks)||saved.masks.length>64||
+        saved.masks.some(m=>!m||!Number.isSafeInteger(m.lo)||!Number.isSafeInteger(m.hi)||m.lo>m.hi||
+          !Array.isArray(m.fields)||!m.fields.every(k=>axes.includes(k))))throw Error(id+' 原始覆盖无效');
+      validateLayers({[scene.id]:{components:{},edits:{[id]:{keys:saved.keys}}}});
+    }
+    const clock=(n,speed)=>trackClock(clip,n,speed,ends.has(id),starts.has(id)&&!scene.trackIds.includes(id));
+    const source=clock(old.get(id),state.speed),dest=clock(row,next.trackState.speed);
+    const keys=state.speed===1?edit.keys:restoreOverride(saved?.keys??clip.keys??[],edit.keys,source,id);
+    if((budget-=keys.length)<0||keys.some(k=>k.f<clip.from||k.f>=clip.to))throw Error(id+' 原始覆盖超出轨道范围');
+    const map=(rows,fn)=>rows.map(m=>({...m,lo:fn(m.lo),hi:fn(m.hi)}));
+    const active=state.masks[id]??[];
+    const original=state.speed===1?active:saved?.masks??[];
+    const prior=map(original,source.project);
+    const ranges=active.map(m=>original[prior.findIndex(p=>same(p,m))]??map([m],source.restore)[0]);
+    overrides[id]={keys,masks:ranges};
+    if(active.length)masks[id]=map(ranges,dest.project);
+    changes[id]={keys:dest.keys(keys)};
+  }
+  next.trackState={...next.trackState,masks,overrides};
+  return Object.keys(changes).length?editLayers(next,values,changes):values;
+}
+
 export function mergeTracks(doc,id,proposal,request,onImpact){
   const scene=selectScene(doc.manifest,id);
   const scope=request&&requestScope(scene,request,doc.values);
+  if(scope?.kind==='draft')throw Object.assign(Error('已保留原稿。请核对草稿目标 ID'),{scopeConflict:true});
   if(scope?.kind==='new')return replaceScene(doc,id,proposal);
   if(scope?.kind==='rule')throw Error('当前只有轨迹，不能推断永久规则。请指定这次要调整的事件');
   if(['structure','visual','operation','feedback'].includes(scope?.kind)){
@@ -106,18 +147,27 @@ export function mergeTracks(doc,id,proposal,request,onImpact){
     const impact=creationImpact(original,id,proposal,request);
     let result=applyImpact(original,id,proposal,impact);
     let merged=selectScene(result.manifest,id);
+    if(scope.kind==='visual'&&scene.playback){
+      merged=acceptInputs(scene,merged,proposal,impact,request);
+      result=draft(result,merged,result.values);
+    }
     if(scope.kind==='operation'&&state.origin){
       const {origin,speed,...rest}=merged.trackState;
       merged=retime({...merged,trackState:rest},state.speed,state.detached);
       result=draft(result,merged,result.values);
     }
-    if(reset)for(const e of impact.entries){
+    if(scope.kind==='operation')for(const e of impact.entries){
       if(e.kind==='outside')continue;
       const n=merged.objects.find(n=>n.id===e.id);
       const at=merged.timing.events.find(t=>t.id===scope.event).base;
       e.from=e.event?at:n?.from??e.from;
       e.to=e.event?at+1:n?.to??e.to;
       if(!e.event&&n){e.before=scene.objects.find(r=>r.id===n.id)?.[e.path[0]];e.value=n[e.path[0]];}
+    }
+    if(scope.kind==='operation'){
+      const changed=impact.entries.filter(e=>e.kind==='linked').map(e=>e.id);
+      const check=trackImpact(scene,merged,doc.values,result.values,new Set(changed));
+      impact.entries.push(...check.entries);
     }
     stateOf(merged);
     onImpact?.(impact);
@@ -177,15 +227,16 @@ export function planTracks(doc,id,{action,ids=[],frame=0,field='x',tolerance=0.1
     const events=scene.timing.events.filter(e=>e.sources);
     const affected=[...new Set([...scene.trackIds,...events.flatMap(participants)])].filter(k=>!detached.has(k));
     if(!affected.length)throw Error('没有可调速的关联轨道');
-    const issues=blocked(graph,affected);
+    const issues=affected.filter(k=>!graph.nodes.has(k)||graph.nodes.get(k).removed).map(k=>k+' 已删除或找不到');
     for(const k of affected){
       const n=graph.nodes.get(k);
       if(n&&(n.offset||n.in!==undefined||n.out!==undefined))issues.push(k+' 存在手工时间偏移');
     }
     conflict(issues);
     const next=retime(scene,speed,state.detached);
-    const values=updatedValues(scene,next,doc.values,state);
-    return {next:draft(doc,next,values),affected,report};
+    const values=speedValues(scene,next,doc.values,state);
+    const check=trackImpact(scene,next,doc.values,values,affected);
+    return {next:draft(doc,next,values),affected:check.affected,report};
   }
   if(!['property','object','selection','shot','detach'].includes(action)||!Number.isFinite(tolerance)||tolerance<0||tolerance>2||
     !axes.includes(field))throw Error('请选择有效烘焙方式和 0–2 的误差容限');

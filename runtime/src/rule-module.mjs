@@ -3,12 +3,13 @@ import {builtins} from './portable-part.mjs';
 import {independentEffect} from './effects.mjs';
 import {objectTracks} from '../object-tracks.mjs';
 import {validateTiming} from '../../src/timing.mjs';
-import {layerGraph} from '../../src/layers.mjs';
+import {contentValue} from '../../src/content.mjs';
+import {layerGraph,layerData} from '../../src/layers.mjs';
 
 const requireData=(ok,why)=>{if(!ok)throw Error('逻辑模块 · '+why);};
 const members=s=>[...s.bodies.map(b=>b.id),...s.rules.flatMap(r=>r.targets??[])];
 const events=runs=>runs.flatMap(r=>r.world.events.map(e=>[e.id,e.f,...e.sources]));
-export function extractModule(scene,level,{version='1.0.0',descriptions={}}={}){
+export function extractModule(scene,level,{version='1.0.0',descriptions={},values={},mode='current'}={}){
   requireData(scene.playback&&level!=null,'请指定要提取的关卡，可明确指定 all 保存完整玩法');
   requireData(!scene.trackState?.origin,'请在原始速度下提取');
   const segments=scene.playback.segments.filter(s=>level==='all'||s.level===level);
@@ -16,6 +17,10 @@ export function extractModule(scene,level,{version='1.0.0',descriptions={}}={}){
   const duration=scene.timing.duration;
   validatePlayback(playback,duration);
   const keys=new Set(segments.flatMap(members)),assets=new Set(),layers=[];
+  requireData(['current','source'].includes(mode),'请选择当前精修或原始定义');
+  const current=mode==='current';
+  const graph=current?layerGraph(scene,values):undefined;
+  const edits=current?layerData(scene,values).edits:{};
   const root='ruleRoot';
   requireData(!keys.has(root),'请更换与模块根组重复的 ID');
   layers.push({layer:{id:root,name:'规则片段',group:true,component:'Group',from:0,to:duration,pivot:[scene.width/2,scene.height/2]}});
@@ -25,7 +30,27 @@ export function extractModule(scene,level,{version='1.0.0',descriptions={}}={}){
     const wrapper=parent?.group&&parent.family?.startsWith('vb-part-')&&!parent.keys&&!parent.shift;
     requireData(source&&builtins.has(source.component)&&!scene.trackState?.detached?.includes(key)&&
       (!source.parentId||wrapper||keys.has(source.parentId))&&(!source.anchor||keys.has(source.anchor)),'缺少独立原生依赖或已解除关联 '+key);
-    const {effects,...layer}=structuredClone(source);
+    const edit=edits[key]??{};
+    if(current){
+      const unsupported=Object.keys(edit).filter(k=>!['size','props','effects','crop','typography','name','animation','order'].includes(k));
+      for(const k of ['positions','scales'])if(values[k]?.[key]!==undefined)unsupported.push(k);
+      if(scene.regions?.some(r=>r.changes.some(c=>c.path.includes(key))))unsupported.push('区间覆盖');
+      if(scene.inputEdits?.[key]?.source==='display')unsupported.push('显示偏移');
+      requireData(!unsupported.length,key+' 不能携带 '+unsupported.join('、')+'，请处理精修或明确选择原始定义');
+    }
+    const {effects,...layer}=structuredClone({...source,...edit});
+    if(current){
+      const node=graph.nodes.get(key);
+      if(node.props)layer.props=structuredClone(node.props);
+      for(const field of Object.keys(layer.content??{})){
+        const value=contentValue(values,node,field);
+        if(field==='asset'){
+          layer.content.asset.default=value;
+          layer.content.asset.kind=node.mediaKind??layer.content.asset.kind;
+          layer.component=node.component;
+        }else layer.content[field]=value;
+      }
+    }
     if(!keys.has(layer.parentId))layer.parentId=root;
     if(layer.font)assets.add(layer.font);
     const asset=layer.content?.asset;
@@ -69,18 +94,39 @@ export function previewModule(part){
   const {duration,playback,cases}=part.logic;
   const runs=replay(playback,duration);
   requireData(JSON.stringify(events(runs))===JSON.stringify(cases),'回放未通过基准用例，已保留原稿');
+  const produced=new Set(runs.flatMap(r=>r.world.events.flatMap(e=>[e.result,...e.targets??[]])));
+  for(const s of playback.segments)for(const rule of s.rules)
+    for(const key of [...rule.outputs??[],...rule.targets??[]])
+      requireData(produced.has(key),key+' 未生成，无法插入模块');
   return runs;
 }
-export function versionModule(part,values,version){
+export function moduleChanges(part,values){
+  validateModule(part);
+  const {parameters,playback,duration,cases}=structuredClone(part.logic);
+  requireData(values.length===parameters.length&&values.every(Number.isFinite),'请填写全部数值参数');
+  const edits=parameters.map((p,i)=>{
+    const before=p.value;
+    p.value=values[i];
+    playback.segments[p.index].params[p.key]=p.value;
+    return {key:p.key,before,after:p.value};
+  });
+  const actual=events(replay(playback,duration));
+  return {edits,parameters,playback,expected:cases,actual};
+}
+
+export function versionModule(part,values,version,expected=part.logic.cases){
   const next=structuredClone(part);
   requireData(typeof version==='string'&&/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(version),'版本格式应为 1.0.0');
   const nums=v=>v.split('.').reduce((n,d)=>n*100000+Number(d),0);
   requireData(nums(version)>nums(next.version),'新版本号必须递增');
   next.version=version;
-  const {parameters,playback,duration}=next.logic;
-  parameters.forEach((p,i)=>{p.value=values[i];playback.segments[p.index].params[p.key]=p.value;});
-  validateModule(next);
-  next.logic.cases=events(replay(playback,duration));
+  previewModule(part);
+  const {parameters,playback,actual}=moduleChanges(part,values);
+  requireData(!part.logic.cases.length||expected.length,'不能清空上一版事件基准');
+  requireData(JSON.stringify(expected)===JSON.stringify(actual),'事件与独立验收基准不一致，已保留原版本');
+  next.logic.previous={version:part.version,cases:next.logic.cases,parameters:next.logic.parameters};
+  Object.assign(next.logic,{parameters,playback,cases:structuredClone(expected)});
+  previewModule(next);
   return next;
 }
 

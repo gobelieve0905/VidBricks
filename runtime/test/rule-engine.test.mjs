@@ -33,7 +33,7 @@ test('旧轨迹与新片段并存，外观独立，规则可保存重开',()=>{
   assert.equal(scene.timing.events[0].base,8);
 });
 
-import {planTracks} from '../src/linked-tracks.mjs';
+import {planTracks,mergeTracks} from '../src/linked-tracks.mjs';
 import {fixture} from './creation-case.mjs';
 import {replaceScene} from '../src/story.mjs';
 import fs from 'node:fs';
@@ -134,6 +134,10 @@ test('从第二关起都四球融合，第一关完整保留，调速后复验�
   const locked=structuredClone(body.doc);
   locked.values.layers={[id]:{components:{},edits:{'l2-node4':{locked:true}}}};
   assert.throws(()=>changeThreshold(locked,id,scope),/锁定/);
+  locked.values.layers[id].edits={'l2-base':{locked:true}};
+  assert.doesNotThrow(()=>changeThreshold(locked,id,scope));
+  locked.values.layers[id].edits={copy4:{source:'l2-node4',locked:true}};
+  assert.throws(()=>changeThreshold(locked,id,scope),/l2-node4 → copy4.*帧.*锁定/);
   const tweaked=structuredClone(body.doc);
   tweaked.manifest.compositions[0].timing.events[2].sources.pop();
   assert.throws(()=>changeThreshold(tweaked,id,scope),/局部事件差异/);
@@ -179,4 +183,99 @@ test('无参考新玩法与非游戏产品广告均使用原生对象和真实�
     if(program===race)assert.equal(result.scene.timing.events[0].base,40);
     else assert.equal(result.scene.objects[1].content.text,'Glow Mini');
   }
+});
+
+import {layerGraph,layerFrame} from '../../src/layers.mjs';
+test('R2.4 保留已接受的操作输入，拒绝覆盖无来源旧轨迹及夹带的规则变化',()=>{
+  const options={...config,settings:{...config.settings,seconds:3,fps:30},files:[{path:'hit.wav',kind:'audio'}]};
+  const compile=p=>compileScene(p,options).scene;
+  const base=compile(levels()),id=base.id;
+  const doc={manifest:{runtimeVersion:1,entry:'src/index.tsx',compositions:[base]},values:{}};
+  const program=levels();
+  program.playback.segments[1].inputs=[{f:31,id:'l2-base',position:[254,160]}];
+  const proposal=compile(program);
+  const apply=scene=>mergeTracks(doc,id,scene,{prompt:'修改 l2-base 运动轨迹'});
+  const accepted=apply(proposal),saved=JSON.parse(JSON.stringify(accepted));
+  const change=d=>changeThreshold(d,id,{level:2,count:4}).final;
+  const center=d=>layerFrame(layerGraph(d.manifest.compositions[0],d.values),d.values,31).nodes.get('l2-base').tr.pivot[0];
+  const next=change(saved);
+  assert.deepEqual([doc,accepted,next].map(center),[240,254,254]);
+  assert.equal(next.manifest.compositions[0].timing.events[1].sources.length,4);
+  assert.equal(next.manifest.compositions[0].playback.segments[1].inputs,undefined);
+  assert.equal(next.manifest.compositions[0].inputEdits['l2-base'].source,'display');
+  const input=scene=>mergeTracks(doc,id,scene,{prompt:'修改 l2-base 运动轨迹的操作输入'});
+  assert.throws(()=>input(proposal),/改变了规则事件/);
+  program.playback.segments[1].inputs[0].position[0]=250;
+  const playable=change(input(compile(program)));
+  assert.equal(center(playable),250);
+  assert.deepEqual(playable.manifest.compositions[0].playback.segments[1].inputs,program.playback.segments[1].inputs);
+  const legacy=structuredClone(accepted);
+  delete legacy.manifest.compositions[0].inputEdits;
+  assert.throws(()=>change(legacy),/l2-base.*31 帧/);
+  assert.equal(center(legacy),254);
+  const altered=structuredClone(proposal);
+  altered.playback.segments[1].rules[0].count=4;
+  assert.throws(()=>input(altered),/规则/);
+  assert.equal(center(doc),240);
+});
+
+test('R3.3 由用户指定同色门槛，只改后续关卡，晚到的第五球不重复触发',()=>{
+  const options={...config,settings:{...config.settings,seconds:3,fps:30},files:[{path:'hit.wav',kind:'audio'}]};
+  const program=levels();
+  for(const s of program.playback.segments){
+    s.rules[0].sameTeam=false;
+    s.bodies[1].team='b';
+  }
+  const compile=()=>compileScene(program,options).scene;
+  const base=compile(),scope=requestScope(base,{prompt:'从第二关起都四个同色球融合'});
+  assert.deepEqual(scope,{kind:'rule',level:2,count:4,sameTeam:true});
+  const change=scene=>changeThreshold({manifest:{compositions:[scene]},values:{}},scene.id,scope).scene;
+  const next=change(base);
+  assert.deepEqual(next.playback.segments[0],base.playback.segments[0]);
+  for(const s of next.playback.segments.slice(1)){
+    assert(s.rules[0].sameTeam);
+    const events=next.timing.events.filter(e=>e.id===s.rules[0].id);
+    assert.equal(events.length,1);
+    assert.deepEqual(events[0].sources,s.bodies.slice(2,6).map(b=>b.id));
+  }
+  program.playback.segments[1].bodies[2].team='b';
+  assert.throws(()=>change(compile()),/触发|满足新规则/);
+  const s=levelCase(1,4).segment;
+  s.bodies[5].position=[500,300];
+  s.bodies[1].team='b';
+  const run=()=>replay({version:1,segments:[s]},30)[0].world.events;
+  assert.equal(run().length,0);
+  s.inputs=[{id:s.bodies[5].id,f:18,position:[240,135]}];
+  assert.deepEqual(run().map(e=>e.f),[18]);
+  s.bodies[1].team='a';
+  assert.deepEqual(run().map(e=>e.f),[9]);
+});
+
+test('R4.1 五球未触发时保留定义，四球补齐结果音画，恢复五球无孤立引用',()=>{
+  const options={...config,settings:{...config.settings,seconds:3,fps:30},files:[{path:'hit.wav',name:'hit.wav',kind:'audio'}]};
+  const p=levels();
+  p.playback.segments[1].bodies[5].position=[500,300];
+  const scene=compileScene(p,options).scene,id=scene.id;
+  const keys=['l2-product','l2-flash','l2-sound'];
+  const run=(s,count,edits={})=>changeThreshold({manifest:{compositions:[s]},values:{layers:{[id]:{components:{},edits:{'l2-base':{locked:true},...edits}}}}},id,{level:2,count}).scene;
+  const absent=s=>{
+    assert(!s.timing.events.some(e=>e.id==='l2-join'));
+    for(const k of keys)assert(!s.objects.some(n=>n.id===k)&&!s.trackIds.includes(k));
+  };
+  absent(scene);
+  const four=run(JSON.parse(JSON.stringify(scene)),4);
+  const event=four.timing.events.find(e=>e.id==='l2-join');
+  assert.equal(event.sources.length,4);
+  for(const k of keys)assert.equal(four.objects.find(n=>n.id===k).from,event.base);
+  assert.equal(four.objects.find(n=>n.id==='l2-sound').content.asset.default,'hit.wav');
+  assert(four.trackIds.includes('l2-product'));
+  assert.throws(()=>run(four,5,{'l2-product':{locked:true}}),/l2-product.*锁定/);
+  assert.throws(()=>run(four,5,{copy:{source:'l2-product'}}),/copy/);
+  const back=run(four,5);
+  absent(back);
+  assert.deepEqual(run(back,4).timing,four.timing);
+  const broken=structuredClone(scene);
+  broken.dormantLayers=broken.dormantLayers.filter(n=>n.id!=='l2-flash');
+  assert.throws(()=>run(broken,4),/l2-flash/);
+  absent(scene);
 });

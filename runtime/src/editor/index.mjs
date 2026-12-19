@@ -1,3 +1,5 @@
+import {mountNotes} from './notes.mjs';
+import {quickEdit} from './edit-scope.mjs';
 import {generated} from '../generated.mjs';
 import {drawingPreview} from './drawing-preview.mjs';
 import {projectView,changeEdition,editionTitle,sanitizeChoice,editionKey,isMaster} from '../editions.mjs';
@@ -24,8 +26,8 @@ import {soundtrack} from './playback.mjs';
 import {exportPanel} from './export-panel.mjs';
 import {canvas} from './canvas.mjs';
 
-async function request(route,data) {
-  const response=await fetch(route,data?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}:{});
+async function request(route,data,signal) {
+  const response=await fetch(route,data?{signal,method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)}:{});
   if (!response.ok) throw Error(await response.text());
   return response.json();
 }
@@ -47,7 +49,7 @@ let choice=resume?.choice??JSON.parse(sessionStorage.getItem(editionSession)??'{
 let {version,revision}=job;
 let past=[],future=[],dirty=false,busy=false,conflict=false,reloading=false;
 let refreshAssistant;
-const ownership=new WeakMap();
+const ownership=new WeakMap(),restored=new WeakMap();
 ownership.set(master,job.manual??{});
 const manualKey=()=>JSON.stringify([scene.id,editionKey(choice)]);
 function marks(){
@@ -91,7 +93,7 @@ get('loop').onclick=()=>{
 };
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const read=()=>({catalog:manifest.compositions.map(s=>s.id===scene.id?scene:s),composition:scene.id,frame,draft,busy,dirty,conflict,
-  master,current,choice,version,revision,bound,generation});
+  master,current,choice,version,revision,bound,generation,manual:ownership.get(master)});
 const locked=()=>busy || plane.dragging() || curves.dragging();
 const occupied=()=>locked() || layers?.context().dragging;
 function error(err) {
@@ -240,6 +242,7 @@ function setDocument(next,history=true,requested=choice,origin) {
       const changes=propertyChanges(current,view,scene.id);
       if(changes.length)records={...records,[manualKey()]:trackEdits(marks(),changes,origin==='manual')};
     }
+    if(!restored.has(next)&&restored.has(master))restored.set(next,restored.get(master));
     past.push(master);
     if (past.length>60)past.shift();
     future=[];
@@ -264,7 +267,13 @@ function setDocument(next,history=true,requested=choice,origin) {
   status();void paint();
 }
 function choose(next,requested) {setDocument(next,true,requested);layers.refresh(true);}
-function change(next,origin='manual') {
+function change(next,origin='manual',history) {
+  if(history){
+    ownership.set(next,history.manual??{});
+    restored.set(next,history.restoredFrom);
+    choose(next,{});
+    return;
+  }
   setDocument(changeEdition(master,scene.id,choice,current,next),true,choice,origin);
   layers.refresh(true);
 }
@@ -283,10 +292,12 @@ async function save() {
   if (occupied()||conflict||!dirty) return;
   pause();busy=true;status();
   try {
-    const result=await request('/save',{version,revision,...master,manual:ownership.get(master)});
+    const result=await request('/save',{version,revision,...master,restoredFrom:restored.get(master),manual:ownership.get(master)});
     revision=result.revision;version=result.version;
     saved={...master,values:result.values};busy=false;setDocument(saved,false);
-    error(result.manualCacheFailed?Error(ui('工程已保存，手调记录仅在本次会话有效','Project saved. Manual edit tracking is session-only.')):null);
+    error(result.historyError?Error(ui('工程已保存，历史登记失败。','Saved. History registration failed. ')+result.historyError):
+      result.historyIncomplete?Error(ui('工程已保存，历史依赖不完整。','Saved with incomplete history.')):
+      result.manualCacheFailed?Error(ui('工程已保存，手调记录仅在本次会话有效','Project saved. Manual edit tracking is session-only.')):null);
   } catch (err) {error(err);}
   finally {busy=false;status();layers.refresh(true);}
 }
@@ -353,6 +364,7 @@ layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
     section.append(row);
   },actionIcon:(control,id)=>decorate(control,id==='down'?'lower':id),
   protection:(info,ids)=>protectTools({scene,read,ids,commit,warn:error,box:section(info,ui('AI 属性保护','AI property locks'))}),
+  quickEdit:(info,row,count)=>quickEdit(info,row,bound,count),
   fields:(row,info,...args)=>{
     editFields({registry,job:{...job,manifest},scene,read,bound,section},row,info,...args);
     if(!row.audio)updateLibrary.effects(row,section(info,ui('效果','Effects')));
@@ -549,6 +561,7 @@ fit();pause();status();layers.refresh(true);
 layers.restore(resume?.selection??[],resume?.solo??[]);
 await seek(resume?.frame??0);
 await refreshAssistant.reconnect().catch(error);
+mountNotes({...context,request,collisions,proposed,previewProposal,preview:()=>proposalView});
 window.vidbricks=studio;
 const token=new URLSearchParams(location.hash.slice(1)).get('vidbricks');
 if (token&&job.endpoint) connectEditor(async (route,data)=>{

@@ -10,7 +10,7 @@ import {validateResources} from '../src/resources.mjs';
 import {stagedArt} from './generated-art.mjs';
 
 const digest=value=>hash(JSON.stringify(value));
-function fileDigest(file){
+export function fileDigest(file){
   const stream=createHash('sha256'),buffer=Buffer.allocUnsafe(256*1024);
   const fd=fs.openSync(file,'r');
   try{

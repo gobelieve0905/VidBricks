@@ -250,7 +250,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req,{reuse:req.headers['x-vidbricks-copy']!=='1'});
       return json(file);
     }
-    if (req.method==='POST' && ['/ai-job','/chats','/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
+    if (req.method==='POST' && ['/notes','/ai-job','/chats','/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
       let bytes=0;
@@ -302,6 +302,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
         body.doc={manifest:state.job.manifest,values:state.job.values};
         body.version=state.version;body.revision=state.job.revision;
       }else if(stale&&!preview)return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
+      if(req.url==='/notes')return json((await import('./notes.mjs')).notes(directory,body));
       if(req.url==='/drawing'){
         approvedRegistry(directory,state,manifest);
         if(!generated(manifest)&&!body.resourcePreview)throw Error('无效的绘制入口');
@@ -390,9 +391,18 @@ export async function startEditor({directory=root,port=0,executable,language,end
         } finally {active=undefined;res.end();}
         return;
       }
-      const saved=persistArt(directory,state,manifest,registry=>
-        saveProject(directory,registry,{revision,values,manifest,expected:state.job.manifest}));
+      const {persistAssets}=await import('./version-restore.mjs');
+      const saved=persistAssets(directory,manifest,values,()=>persistArt(directory,state,manifest,registry=>
+        saveProject(directory,registry,{revision,values,manifest,expected:state.job.manifest})));
       const updated=await refresh();
+      try{
+        if(updated.job.revision!==saved.revision)throw Error('工程已变化');
+        const {captureVersion}=await import('./version-files.mjs');
+        const {manifest,values}=updated.job;
+        const point=await captureVersion(directory,{manifest,values},{source:body.restoredFrom?'restore':'save',restoredFrom:body.restoredFrom,name:body.restoredFrom?'恢复后保存':'保存',manual:body.manual});
+        saved.historyId=point.id;
+        if(point.status!=='complete')saved.historyIncomplete=true;
+      }catch(error){saved.historyError=error.message;}
       if(body.manual&&updated.job.revision===saved.revision){
         try {saveJson(marksFile(),{signature:signature(updated.job),marks:body.manual});}
         catch {return json({...saved,version:updated.version,manualCacheFailed:true});}

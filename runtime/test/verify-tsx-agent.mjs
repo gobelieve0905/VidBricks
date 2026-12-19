@@ -1,3 +1,4 @@
+import {listVersions} from '../version-store.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
@@ -121,8 +122,33 @@ try{
     await page.click('#undo');await checkFrame('#ff2244');
     await page.click('#redo');await checkFrame('#66bbee');
     await page.reload();await ready();await checkFrame('#66bbee');
+    assert.deepEqual(listVersions(directory).filter(n=>n.source!=='legacy').map(n=>n.source),['save','protect','save','protect']);
     const snapshot=await prepare({directory,mode:'export'});
-    assert(!(await still(snapshot,0)).equals(await still(snapshot,60)));
+    const frames=new Map();
+    await withPage(snapshot,async({page})=>{
+      const blocked=await page.evaluate(async()=>{
+        const violation=new Promise(resolve=>document.addEventListener('securitypolicyviolation',
+          e=>resolve(e.effectiveDirective),{once:true}));
+        try{await fetch('http://127.0.0.1:1/denied');return 'allowed';}
+        catch{return Promise.race([violation,new Promise(resolve=>setTimeout(()=>resolve('timeout'),1000))]);}
+      });
+      assert.equal(blocked,'connect-src');
+      for(const f of [0,1,2,60,2,2,0,60,1]){
+        await page.evaluate(f=>window.seekFrame(f),f);
+        const bytes=Buffer.from(await page.screenshot());
+        if(frames.has(f))assert.ok(frames.get(f).equals(bytes),'乱序或重复取帧不一致 '+f);
+        frames.set(f,bytes);
+      }
+    });
+    assert(!frames.get(0).equals(frames.get(60)));
+    const reopened=await prepare({directory,mode:'export'});
+    for(const f of [0,60])assert.ok(frames.get(f).equals(await still(reopened,f)));
+    const file=path.join(directory,manifest().art);
+    const saved=read(manifest().art);
+    try{
+      fs.writeFileSync(file,"import 'node:fs';\n"+saved);
+      await assert.rejects(prepare({directory,mode:'export'}),/未支持依赖/);
+    }finally{fs.writeFileSync(file,saved);}
     console.log('PASS TSX type repair, isolated preview, draft undo/redo, save/reopen, source follow-up, export');
   });
 }finally{await editor.close();fs.rmSync(dir,{recursive:true,force:true});}

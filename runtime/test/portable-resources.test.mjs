@@ -165,3 +165,26 @@ test('P2-B 未分类组件结构检查、代码隔离、资源描述及跨工程
   assert.deepEqual(copy.summary.dependencies.resources,['ref']);
   assert.equal(copy.summary.createsEvents,false);
 });
+
+import {refineStar,stars} from '../src/decoration.mjs';
+import {setDetail} from '../src/effect-detail.mjs';
+test('T4.5 精修参数和拆出成员跨工程复用，不携带额外脚本',async t=>{
+  const source=project(t),target=project(t);
+  const group=createPart(scene,values,['scene:title','scene:artwork'],'星光');
+  const burst={...templates[3],count:500};
+  const effect=refineStar(burst,stars(burst)[302].key,{}, {x:11,y:9,from:0,to:1});
+  const current=patchStack({...doc,values:group.values},scene.id,['scene:title'],()=>[effect,setDetail(templates[1],60)]);
+  const part=capturePart(scene,current,group.id);
+  const output=exportBundle(source,manifest,[{part,name:'星光'}]);
+  const data=unpack(fs.readFileSync(output.location));
+  fs.rmSync(source,{recursive:true});
+  const installed=await installBundle(target,manifest,data);
+  const inserted=importPart(doc,scene,0,{...installed.items[0],files:installed.files});
+  const bound=validateProject(state.registry,inserted.doc.manifest,inserted.doc.values).get(scene.id);
+  const fx=bound.frame(6).visuals.find(v=>v.row.fx?.overlays.length===500).row.fx;
+  assert.match(fx.overlays[302].transform,/translate\(11px,9px\)/);
+  assert.match(fx.filter,/drop-shadow/);
+  const broken=structuredClone(data);
+  broken.items[0].part.layers.find(n=>n.effects?.length).effects[0].members[0].script='arbitrary';
+  await assert.rejects(installBundle(target,manifest,broken),/成员/);
+});

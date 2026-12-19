@@ -53,7 +53,7 @@ try{
     models:[{id:'vb-local',name:'Fixture',input:['text','image'],contextWindow:100000,maxTokens:8192}]
   }}}));
   const result=await studioAgent({directory,executable,signal:AbortSignal.timeout(60000),state:{registry:new Map()},
-    report:e=>{if(e.tool)events.push(e.tool);if(e.phase==='stagePreview')previews.push(e);}},
+    report:e=>{if(e.phase==='request')assert.equal(e.model,'vbtest/vb-local');if(e.tool)events.push(e.tool);if(e.phase==='stagePreview')previews.push(e);}},
   {doc,id:'LayeredScene',model:'vbtest/vb-local',prompt:'字母运动动画，尺寸1080x1920，时长59s',
     settings:{width:640,height:360,seconds:3,fps:30,count:3},autoMedia:true},[],{});
   assert.deepEqual(events,steps.map(s=>s[0]));

@@ -1,3 +1,4 @@
+import {retime} from '../src/track-events.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {creationIntent,resourceScope,reviewChoices} from '../creation-intent.mjs';
@@ -43,7 +44,8 @@ test('四种策略、未知分类、隐含依赖和查询范围',()=>{
 });
 test('验收回查实际选择及冲突对象',()=>{
   const intent=creationIntent({prompt}),allowed=scope('smart',prompt);
-  const review=name=>reviewChoices({objects:[{effects:[{id:'bounce'}]}]},{objects:[{id:'mag',name,effects:[templates[0]]}]},intent,allowed,[]);
+  const review=name=>reviewChoices({objects:[{effects:[{id:'bounce'}]}]},{id:'A',layerVersion:1,width:640,height:360,fps:30,timing:{duration:90,events:[]},
+    objects:[{id:'mag',name,component:'Shape',pivot:[320,180],size:[50,50],from:0,to:90,effects:[templates[0]]}]},intent,allowed,[]);
   assert.equal(review('磁铁')[0].reason,'用户点名复用');
   assert.throws(()=>review('发射器'),/mag.*禁止发射器/);
 });
@@ -247,4 +249,81 @@ for(const old of [false,true])test('P2-B 跨镜头保留、禁止与资源过滤
   const clean=await studioAgent(ctx,{...body,prompt:'沿用旧玩法，但不要发射器'},body.media,{linked:{objects:['发射器','launch']}},result);
   assert.equal(calls,2);
   assert.deepEqual(clean.scene.objects.map(n=>n.id),['orb']);
+});
+
+test('R1.2 生成中新意见追加目标，旧回调不可覆盖当前轮次',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-intent-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const body=fixture(directory,true),program=revisionCase('size');
+  program.objects.find(n=>n.id==='gel-24').size=[56,56];
+  const base=compileScene(revisionCase(),{...body,brief:'',files:body.media}).scene;
+  body.doc=replaceScene(body.doc,body.id,base);
+  let send,stale,round=0;
+  const result=await studioAgent({directory,state:{registry:new Map()},signal:AbortSignal.timeout(20000),
+    onSteer:fn=>send=fn,invoke:async({onSteer,signal,prompt})=>{
+      onSteer(()=>{});
+      if(!round++){
+        stale=send;
+        send('同时放大 gel-24 的尺寸');
+        assert(signal.aborted);
+      }else{
+        assert.throws(()=>stale('撤回 gel-23'),/过期/);
+        assert.deepEqual(JSON.parse(prompt.split('\n').at(-1)).edits.map(e=>e.target),['gel-23','gel-24']);
+      }
+      return JSON.stringify(program);
+    }},{...body,prompt:'放大 gel-23 的尺寸'},body.media,{});
+  assert.equal(round,2);
+  assert.throws(()=>send('撤回 gel-24'),/过期/);
+  const sizes=scene=>['gel-23','gel-24'].map(id=>scene.objects.find(n=>n.id===id).size[0]);
+  assert.deepEqual(sizes(result.final.manifest.compositions[0]),[52,56]);
+  assert.deepEqual(sizes(base),[36,36]);
+  assert.deepEqual(result.intent.user.records.map(r=>r.object),['gel-23','gel-24']);
+});
+
+test('R1.3 全局保留、跟随最终镜头、绝对帧和事件定位分别核对',()=>{
+  const launcher={id:'launch',name:'发射器',from:0,to:50},title={id:'title',name:'标题',from:0,to:90};
+  const shots=end=>[{from:0,to:end},{from:end,to:90}];
+  const old={id:'A',objects:[launcher],shots:shots(50),timing:{duration:90,events:[{id:'hit',base:50}]}};
+  const check=(prompt,objects,end=30,events=[{id:'hit',base:45}])=>{
+    const intent=creationIntent({prompt,id:'A',doc:{manifest:{compositions:[old]}}});
+    return reviewChoices({objects},{objects,shots:end?shots(end):[],timing:{duration:90,events}},intent,{portable:[]},[]);
+  };
+  assert.throws(()=>check('保留发射器，添加标题',[title]),/缺少.*发射器/);
+  check('保留发射器，添加标题',[title,launcher]);
+  const prompt='第一镜保留发射器，后面别再出现';
+  assert.throws(()=>check(prompt,[launcher]),/第 30 帧.*禁止发射器/);
+  check(prompt,[{...launcher,to:30}]);
+  assert.throws(()=>check(prompt,[launcher],0),/缺少指定镜头/);
+  check('第 45 帧保留发射器',[launcher]);
+  assert.throws(()=>check('第 45 帧保留发射器',[{...launcher,to:45}]),/缺少.*发射器/);
+  check('事件 hit 时保留发射器',[{...launcher,from:45,to:46}]);
+  assert.throws(()=>check('事件 hit 时保留发射器',[{...launcher,to:45}]),/缺少.*发射器/);
+  assert.throws(()=>check('事件 hit 时保留发射器',[launcher],30,[]),/缺少.*hit/);
+});
+
+test('R3.5 点名效果要在实际可见区间作用于有效通道',t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-intent-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const body=fixture(directory,true),intent=creationIntent({...body,prompt:'复用 Q 弹'});
+  const scope=resourceScope(body.doc,intent,body.media,['bounce']);
+  const program=example(true);
+  const scene=compileScene(program,{...body,brief:'',files:body.media},scope.portable).scene;
+  const target=scene.objects.find(n=>n.id==='merged'),fx=target.effects[0];
+  const review=(values={})=>reviewChoices(program,scene,intent,scope,[],values)[0];
+  assert.equal(review().effectStatus,'active');
+  fx.delay=100;
+  assert.throws(()=>review(),/未生效/);
+  fx.delay=.4;
+  const edit=edits=>({layers:{[body.id]:{components:{},edits}}});
+  assert.throws(()=>review(edit({merged:{out:70}})),/未生效/);
+  target.parentId='float';
+  assert.throws(()=>review(edit({float:{hidden:true}})),/未生效/);
+  assert.equal(review().effectStatus,'active');
+  fx.delay=1.2;
+  assert.throws(()=>review(),/未生效/);
+  const fast=retime(scene,2,[]);
+  assert.equal(reviewChoices(program,fast,intent,scope,[])[0].effectStatus,'active');
+  fx.delay=0;
+  fx.disabled=true;
+  assert.throws(()=>review(),/未生效/);
 });
