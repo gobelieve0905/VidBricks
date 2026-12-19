@@ -68,10 +68,12 @@ try{
   await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1470,height:810}}},async({page})=>{
     page.on('pageerror',err=>console.error(err.message));
     await page.evaluateOnNewDocument(()=>{
+      window.videoVersions=[];
       const original=window.fetch;
       let lost=false;
       window.fetch=async(url,opts)=>{
         const response=await original(url,opts);
+        if(String(url).startsWith('/video-version/assets/'))window.videoVersions.push(response.status);
         if(url==='/ai-job'&&!lost){lost=true;throw TypeError('lost response');}
         return response;
       };
@@ -142,6 +144,8 @@ try{
     assert(history.at(-1).retried);
     if(process.env.VB_LONG_TEST)assert(history.at(-1).durationMs>=110000);
     assert(!JSON.stringify(history).includes('private fixture'));
+    const versions=await page.evaluate(()=>window.videoVersions);
+    assert(versions.length>=4&&versions.every(status=>status===200),'抽帧前后都应核对内容版本 '+versions);
     await page.click('#aiAccept');
     await page.waitForFunction(()=>!document.querySelector('#undo').disabled&&window.vidbricks.playback().duration===1770);
     assert.equal(await frameMax(),'1769');
@@ -154,6 +158,7 @@ try{
     assert.equal(await page.$eval('.aiLog .aiTrace',n=>n.open),false);
     assert.match(await page.$eval('.aiLog .aiAnswer',n=>n.innerText),/已完成字母泡泡动画/);
     assert.match(await page.$eval('.aiLog .aiTrace',n=>n.textContent),/已抽检/);
+
     console.log('PASS two referenced videos, 16 samples, corrected width and missing subject, portrait preview, 1770 frames, apply and undo');
   });
 }finally{await editor.close();}

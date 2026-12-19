@@ -25,8 +25,12 @@ test('draft edits address one window, reject old revision and leave disk and sec
  }
  const a=editor('a'),b=editor('b');assert.equal((await hub.dispatch({method:'projects'})).length,2);
  const q=await a.request({method:'layers'});assert.equal(q.frame,12);assert.deepEqual(q.selection,['scene:title']);
+ const selected=await a.request({method:'layers',selectedOnly:true});
+ assert.deepEqual(selected.rows,q.rows.filter(row=>row.id==='scene:title'));
+ assert.equal(selected.revision,q.revision);
  const edit={revision:q.revision,operations:[{id:'scene:title',op:'move',value:[10,0]}]};
- await a.request({...edit,method:'preview'});assert.equal(a.get().positions['scene:title'][0],31);
+ const preview=await a.request({...edit,method:'preview',summary:true,limit:1});
+ assert.equal(preview.rows.length,q.rows.length);assert.equal(preview.summary,undefined);assert.equal(a.get().positions['scene:title'][0],31);
  await a.request({...edit,method:'apply'});assert.equal(a.get().positions['scene:title'][0],41);
  await assert.rejects(()=>a.request({...edit,method:'apply'}),/变化/);
  await assert.rejects(()=>b.request({...edit,method:'apply'}),/变化/);

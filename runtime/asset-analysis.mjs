@@ -6,7 +6,6 @@ export async function analyzeAssets(ctx,body,ask){
   const {items,model}=body;
   if(!Array.isArray(items)||!items.length||items.length>12)throw Error('每次请选择 1–12 项素材');
   const files=new Map(listMedia(ctx.directory,ctx.state.job.manifest).map(f=>[f.path,f]));
-  const images=[];
   const assets=items.map((item,index)=>{
     const file=files.get(item.path);
     if(!file)throw Error('素材已失效，请重新选择');
@@ -15,7 +14,6 @@ export async function analyzeAssets(ctx,body,ask){
     if(item.image){
       if(file.kind==='audio'||typeof item.image!=='string'||item.image.length>380000||
         !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(item.image))throw Error('预览图无效');
-      row.image=images.push({type:'image',mimeType:'image/jpeg',data:item.image});
     }
     return row;
   });
@@ -24,23 +22,36 @@ export async function analyzeAssets(ctx,body,ask){
     '结合图像内容、文件名、类型、时长和引用图层用途，生成简洁名称、虚拟文件夹、用途、搜索标签。不确定时用保守的类型名称，勿编造品牌。使用'+(body.language==='en'?'英文':'简体中文')+'。',
     '返回 {"items":[{"index":0,"name":"名称","folder":"类别/子类","usage":"用途","tags":["标签"]}]}。每项 1–6 个不同标签。禁止绝对路径、空目录和特殊字符。'
   ].join('\n');
-  const cache=await analysisCache(ctx.directory,ctx.state.job.manifest,items,
-    {kind:'assets',model,thinking:ctx.thinking,instructions},ctx.signal);
-  const validate=answer=>{
-    if(answer?.items?.length!==items.length||!Array.isArray(answer.items))throw Error('逐项返回完整描述');
-    const results=items.map(({path},index)=>{
-      const proposed=answer.items.find(r=>r.index===index);
-      if(!proposed?.name||!proposed.folder||!proposed.usage||!Array.isArray(proposed.tags)||!proposed.tags.length||proposed.tags.length>6)throw Error('缺少有效的名称、分类、用途或标签');
-      const {name,folder,usage,tags}=proposed;
-      const meta={name,folder,usage,tags};
-      validateResources({version:1,assets:{[path]:meta}});
-      return {path,meta};
+  const config={kind:'assets',model,thinking:ctx.thinking,instructions};
+  function validate(path,proposed){
+    if(!proposed?.name||!proposed.folder||!proposed.usage||!Array.isArray(proposed.tags)||!proposed.tags.length||proposed.tags.length>6)
+      throw Error('缺少有效的名称、分类、用途或标签');
+    const {name,folder,usage,tags}=proposed;
+    const meta={name,folder,usage,tags};
+    validateResources({version:1,assets:{[path]:meta}});
+    return {path,meta};
+  }
+  const results=[],pending=[],images=[],imageIds=new Map();
+  for(const [index,item] of items.entries()){
+    const cache=await analysisCache(ctx.directory,ctx.state.job.manifest,[item],config,ctx.signal);
+    const hit=cache.read(answer=>validate(item.path,answer.items.find(row=>row.index===0)));
+    if(hit){results[index]=hit;continue;}
+    const row={...assets[index],index:pending.length};
+    if(item.image){
+      if(!imageIds.has(item.image))imageIds.set(item.image,images.push({type:'image',mimeType:'image/jpeg',data:item.image}));
+      row.image=imageIds.get(item.image);
+    }
+    pending.push({cache,index,row});
+  }
+  if(pending.length){
+    const fresh=await ask({...ctx,model,images},instructions,{assets:pending.map(p=>p.row)},answer=>{
+      if(!Array.isArray(answer?.items)||answer.items.length!==pending.length)throw Error('逐项返回完整描述');
+      return pending.map(({index},i)=>validate(items[index].path,answer.items.find(r=>r.index===i)));
     });
-    return {items:results};
-  };
-  const cached=cache.read(validate);
-  if(cached)return cached;
-  const result=await ask({...ctx,model,images},instructions,{assets},validate);
-  cache.write({items:result.items.map(({meta},index)=>({index,...meta}))});
-  return result;
+    pending.forEach(({index,cache},i)=>{
+      results[index]=fresh[i];
+      cache.write({items:[{index:0,...fresh[i].meta}]});
+    });
+  }
+  return {items:results};
 }

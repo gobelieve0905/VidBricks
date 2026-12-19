@@ -19,7 +19,7 @@ import {mixAudio,sessionDecoder} from './audio.mjs';
 import {deliver} from './delivery.mjs';
 import {wave} from '../scripts/render/pcm.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
-import {importMedia,listMedia,readMedia} from './media-library.mjs';
+import {importMedia,listMedia,readMedia,videoVersion} from './media-library.mjs';
 import {saveProject} from './src/project.mjs';
 import {respond} from '../scripts/render/serve.mjs';
 
@@ -460,6 +460,13 @@ export async function startEditor({directory=root,port=0,executable,language,end
       return respond(req,res,resource[1]==='js'?['text/javascript',build.script]:['text/css',build.css]);
     }
     const state=await refresh();
+    if(req.url.startsWith('/video-version/assets/')){
+      const controller=new AbortController();
+      res.once('close',()=>controller.abort());
+      const digest=await videoVersion(directory,state.job.manifest,state.assets,req.url.slice('/video-version'.length),controller.signal);
+      if(!digest)return res.writeHead(404).end();
+      return json({digest});
+    }
     // Composition and layout options live in the editor URL, not in asset paths.
     switch (req.url.startsWith('/?')?'/':req.url) {
       case '/':

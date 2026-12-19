@@ -1,3 +1,4 @@
+import {directoryGroups,compactFamilies,compactTurns} from './prompt-data.mjs';
 import {queryLimits} from '../src/creation-query.mjs';
 import {selectKnowledge} from './creation-knowledge.mjs';
 // Small explicit changes can be returned as a patch. The host owns the rest
@@ -21,6 +22,22 @@ export function applyDelta(program,target,delta){
     throw Error('局部修改需要目标 ID 和允许的 changes 属性，请勿更换其他轨道');
   if(program?.objects?.filter(n=>n.id===target.id).length!==1)throw Error('局部目标缺失或重复 '+target.id);
   return {...program,objects:program.objects.map(n=>n.id===target.id?mergeFields(n,delta.changes):n)};
+}
+
+// Preserve order and use the full per-file form whenever a binding, label,
+// timing, preview or other property needs to stay with its path.
+function groupPaths(files){
+  const result=[];
+  for(const file of files){
+    if(!file.kind||Object.entries(file).some(([k,v])=>k!=='kind'&&k!=='path'&&v!==undefined)){
+      result.push(file);
+      continue;
+    }
+    const previous=result.at(-1);
+    if(previous?.paths&&previous.kind===file.kind&&!previous.path)previous.paths.push(file.path);
+    else result.push({kind:file.kind,paths:[file.path]});
+  }
+  return result;
 }
 
 export function creationPrompt(options,prior,resources,components,previous,target,correction){
@@ -63,6 +80,33 @@ export function creationPrompt(options,prior,resources,components,previous,targe
       sections.push('referenceAnalysis 为既有抽帧分析。仅复核本次差异，无变化可省略 references。');
     }
   }
+  // Compact only the model input. Compilation and validation use original files.
+  if(files.length>=2){
+    const compact=files.map(({path,name,reference,required,...facts})=>({
+      path,...facts,name:name===path?.split('/').at(-1)?undefined:name,reference:reference||undefined,required:required||undefined
+    }));
+    const defaults='files 缺省 name 为 path 末段，reference、required 默认 false。';
+    if(Buffer.byteLength(JSON.stringify(compact)+defaults)<Buffer.byteLength(JSON.stringify(files))){
+      payload.files=compact;
+      sections.push(defaults);
+      if(compact.length>=24){
+        let grouped=groupPaths(compact);
+        let explanation='files 中 paths 的每个完整路径都是同 kind 的独立素材。';
+        const siblings=directoryGroups(grouped,brief);
+        const note='files 中 paths 每项为同 kind 独立素材。将 dir（缺省为空）与每项原样拼接，输出完整 path。';
+        if(Buffer.byteLength(JSON.stringify(siblings)+note)<Buffer.byteLength(JSON.stringify(grouped)+explanation)){
+          grouped=siblings;
+          explanation=note;
+        }
+        if(Buffer.byteLength(JSON.stringify(grouped)+explanation)<Buffer.byteLength(JSON.stringify(compact))){
+          payload.files=grouped;
+          sections.push(explanation);
+        }
+      }
+    }
+  }
+  if(payload.mediaFamilies)payload.mediaFamilies=compactFamilies(payload.mediaFamilies,sections);
+  if(payload.conversation)payload.conversation=compactTurns(payload.conversation,sections);
   const items=selectKnowledge({brief,prior,target,previous,expectedSubjects,correction,
     resources:payload.projectResources.length,reference:files.some(f=>f.reference),prohibited:intent.user.prohibited});
   if(options.local)sections.push('按需 video_context(id,fields,from,to) 补读，区间左闭右开。');

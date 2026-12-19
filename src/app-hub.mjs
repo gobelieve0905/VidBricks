@@ -44,7 +44,7 @@ export function createHub(studios){
     if(snap.composition!==w.composition||req.composition&&req.composition!==snap.composition)throw Error('合成已切换');
     const root=project.root;
     if(readRefinement(root)?.revision!==snap.base)throw Error('磁盘已变化，请在 VidBricks 确认草稿后重新载入');
-    const context={values:snap.values,manifest:snap.manifest,stamp:[project.id,w.windowId,snap.base,snap.generation,snap.version,snap.choice]};
+    const context={selection:snap.selection,values:snap.values,manifest:snap.manifest,stamp:[project.id,w.windowId,snap.base,snap.generation,snap.version,snap.choice]};
     const query={...req,composition:snap.composition,frame:req.frame??snap.frame,apply:req.method==='apply'};
     if(!['layers','preview','apply'].includes(req.method))throw Error('未知应用操作');
     if(req.method==='layers'){delete query.action;delete query.operations}

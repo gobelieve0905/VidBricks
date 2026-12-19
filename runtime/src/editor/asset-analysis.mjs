@@ -1,3 +1,4 @@
+import {sampleVideo} from './video-samples.mjs';
 import {assetUrl} from '../scene.mjs';
 import {aiService,modelPicker} from './assistant.mjs';
 import {waveform} from './media-inspect.mjs';
@@ -30,10 +31,17 @@ export async function sample(item,visual,signal,reference=false){
     return row;
   }
   if(!visual)return row;
-  const video=kind==='video',node=el(video?'video':'img');
+  const video=kind==='video',url=assetUrl(path);
+  const decode=source=>sampleFrames(source,video,reference,signal);
+  const frames=video?await sampleVideo(url,reference,signal,decode):await decode(url);
+  return {...row,...frames};
+}
+
+async function sampleFrames(source,video,reference,signal){
+  const row={},node=el(video?'video':'img');
   try{
     const ready=load(node,video?'loadeddata':'load',signal);
-    node.muted=true;node.src=assetUrl(path);
+    node.muted=true;node.src=source;
     await ready;
     const canvas=el('canvas'),ctx=canvas.getContext('2d');
     const w=row.width=node.naturalWidth||node.videoWidth,h=row.height=node.naturalHeight||node.videoHeight;

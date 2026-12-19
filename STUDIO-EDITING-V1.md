@@ -5,9 +5,9 @@
 ## 先读取，再预览，再应用
 
 1. `studio_projects` 找工程及在线编辑窗口。通过工程名让用户选择，再使用精确 project ID 和 windowId。
-2. `studio_layers` 读取当前草稿。大型工程先用 limit、query、selectedOnly，随后用 offset 翻页。读取 keys、props、family、parentId、order、当前采样位姿、sourceFrame、裁剪范围、隐藏/锁定状态。
+2. `studio_layers` 读取当前草稿。目标明确时用 query 或 selectedOnly 直接查详情。浏览时用 summary:true 和 limit，按 offset 翻页。摘要只供定位，修改前去掉 summary 查目标详情。读取 keys、props、family、parentId、order、当前采样位姿、sourceFrame、裁剪范围、隐藏/锁定状态。
 3. 根据用户表达换算一个到多个原子操作。精确使用读到的 ID、属性名、范围和枚举值。对相对值按当前值计算；多属性坐标变换要按父级再子级的顺序。
-4. `studio_preview` 携带与读取相同的选择器和 revision。检查返回的前后值、目标实例和可见结果，再向用户说明。
+4. `studio_preview` 携带与读取相同的选择器和 revision。operations 可加 changesOnly:true。仅当响应带 changesOnly:true 时，rows 只列当前帧有变化的完整行，total 为原总行数。结构变化或无法区分时返回完整树。与读取结果对照目标和关联变化，再向用户说明。
 5. 用户确认后，以完全相同参数调用 `studio_apply`。如果 revision 过期，重新读取和预览，不复用旧补丁。应用进入 VidBricks 撤销历史，不保存文件。保存、撤销、重做和渲染均在 VidBricks 完成。
 
 ## 精细操作

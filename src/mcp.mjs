@@ -18,16 +18,18 @@ import {guides, videoGuide} from './video-guide.mjs';
 
 const packageRoot = fileURLToPath(new URL('../',import.meta.url));
 const metadata = JSON.parse(fs.readFileSync(path.join(packageRoot,'package.json'),'utf8'));
-const result = data => ({content:[{type:'text',text:typeof data==='string'?data:JSON.stringify(data,null,2)}]});
+const result = data => ({content:[{type:'text',text:typeof data==='string'?data:JSON.stringify(data)}]});
 const readable = {readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 const writable = {readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false};
+
+const layerOptions={summary:z.boolean().optional(),query:z.string().max(200).optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(100).optional()};
 
 export function makeMcpServer(root, workspace = createWorkspace(root)) {
   const server = new McpServer({name:'vidbricks',version:metadata.version},{instructions:
     'Create and refine editable VidBricks video projects in the user-selected directory. Read video_guide before authoring. There is no video duration or genre restriction. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or render process is exposed by these tools.'});
   const edits=externalEdits(root,workspace);
   const scope={composition:z.string().optional(),frame:z.number().int().optional()};
-  server.registerTool('video_layers',{description:'Read staged layers in front-to-back tree order and their revision.',inputSchema:scope,annotations:readable},async args=>result(layerRequest(root,args,workspace)));
+  server.registerTool('video_layers',{description:'Read staged layers and revision. Use summary:true to locate IDs, omit for full details.',inputSchema:{...scope,...layerOptions},annotations:readable},async args=>result(layerRequest(root,args,workspace)));
   server.registerTool('video_edit_layers',{description:'Stage a layer change for review. Use revision from video_layers. Use video_proposal before video_apply.',inputSchema:{...scope,scope:z.object({kind:z.enum(['all','selection','range','shot']),ids:z.array(z.string()).optional(),targets:z.array(z.string()).optional(),from:z.number().optional(),to:z.number().optional()}).optional(),revision:z.string(),ids:z.array(z.string()).optional(),target:z.string().optional(),action:z.enum(['up','down','front','back','above','below','inside','out','group','delete']).optional(),operations:z.array(z.object({id:z.string(),op:z.string(),value:z.unknown()})).optional()},annotations:{...writable,destructiveHint:false}},async args=>result(edits.stage(()=>layerRequest(root,args,workspace))));
   server.registerTool('video_guide',{description:'Read the production skill once. Fetch a specific contract only when needed.',inputSchema:{document:z.enum(Object.keys(guides)).default('skill')},annotations:readable},
     async({document})=>result(videoGuide(document)));
@@ -51,13 +53,14 @@ export async function serveAppMcp(){
   const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'Call studio_guide for the shared precision-edit contract. Call studio_projects, then studio_layers for the explicitly requested project. Preview before applying. Save in VidBricks.'});
   server.registerTool('studio_guide',{description:'Read exact editing operations, keyframe rules, shared component semantics, hierarchy behavior, and the preview/apply workflow.',inputSchema:{},annotations:readable},async()=>result(fs.readFileSync(path.join(packageRoot,'STUDIO-EDITING-V1.md'),'utf8')));
   const scope={project:z.string(),windowId:z.string().optional(),composition:z.string().optional(),frame:z.number().int().optional()};
-  const change={...scope,revision:z.string(),action:z.enum(['up','down','front','back','inside','out','above','below','group','delete']).optional(),ids:z.array(z.string()).optional(),target:z.string().optional(),inheritTime:z.boolean().optional(),operations:z.array(z.object({op:z.string(),id:z.string(),value:z.unknown()})).optional()};
-  for(const [method,inputSchema,description] of [['projects',{},'List open projects and editing windows'],['layers',{...scope,query:z.string().max(200).optional(),selectedOnly:z.boolean().optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(100).optional()},'Read live draft and selection. Filter by name/id, selectedOnly or page via offset and limit.'],['preview',change,'Review changes without modifying the draft'],['apply',change,'Apply confirmed changes as one undoable edit; save in VidBricks']]){
+  const change={...scope,changesOnly:z.boolean().optional(),revision:z.string(),action:z.enum(['up','down','front','back','inside','out','above','below','group','delete']).optional(),ids:z.array(z.string()).optional(),target:z.string().optional(),inheritTime:z.boolean().optional(),operations:z.array(z.object({op:z.string(),id:z.string(),value:z.unknown()})).optional()};
+  for(const [method,inputSchema,description] of [['projects',{},'List open projects and editing windows'],['layers',{...scope,...layerOptions,selectedOnly:z.boolean().optional()},'Read live draft and selection. Use summary:true to locate IDs, omit for full details. Filter by name/id, selectedOnly or page via offset and limit.'],['preview',change,'Preview without writing. changesOnly:true returns changed rows, falling back to full tree'],['apply',change,'Apply confirmed changes as one undoable edit; save in VidBricks']]){
     server.registerTool('studio_'+method,{description,inputSchema,annotations:method==='apply'?writable:readable},async args=>{
       const data=await studioRequest(method,args);
-      if(method==='layers'&&(args.query||args.selectedOnly||args.offset!==undefined||args.limit!==undefined)){
+      // A running older daemon may share this protocol but ignore paging.
+      if(method==='layers'&&data.total===undefined&&(args.query||args.selectedOnly||args.offset!==undefined||args.limit!==undefined)){
         const query=args.query?.toLowerCase()??'',offset=args.offset??0;
-        const rows=data.rows.filter(row=>(!args.selectedOnly||data.selection.includes(row.id))&&[row.name,row.id,row.component].some(v=>v.toLowerCase().includes(query)));
+        const rows=data.rows.filter(row=>(!args.selectedOnly||data.selection.includes(row.id))&&[row.name,row.id,row.component].some(v=>v?.toLowerCase().includes(query)));
         return result({...data,total:rows.length,offset,rows:rows.slice(offset,offset+(args.limit??50))});
       }
       return result(data);

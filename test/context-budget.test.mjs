@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {fileURLToPath} from 'node:url';
+import {layerRequest} from '../src/layer-api.mjs';
+
+const root=fileURLToPath(new URL('../starter/',import.meta.url));
+const read=options=>layerRequest(root,{composition:'LayeredScene',frame:12,...options});
+const bytes=value=>Buffer.byteLength(JSON.stringify(value));
+
+test('图层定位、翻页与详情保持同一版本、层级和顺序',()=>{
+  const full=read(),summary=read({summary:true}),title=read({query:'SCENE:TITLE'});
+  assert.equal(full.revision,summary.revision);
+  assert.equal(title.revision,full.revision);
+  assert.deepEqual(title.rows,full.rows.filter(n=>n.id==='scene:title'));
+  assert.equal(title.total,1);
+  assert.deepEqual(summary.rows.map(n=>n.id),full.rows.map(n=>n.id));
+  for(const [i,{keyCount,...fields}] of summary.rows.entries()){
+    assert.equal(keyCount,full.rows[i].keys?.length??0);
+    for(const key of Object.keys(fields))assert.deepEqual(fields[key],full.rows[i][key]);
+    assert(!('keys' in fields||'props' in fields||'content' in fields));
+  }
+  assert.deepEqual(read({query:'scene:',offset:1,limit:2}).rows,read({query:'scene:'}).rows.slice(1,3));
+  assert.equal(read({query:'absent'}).total,0);
+  assert.throws(()=>read({limit:0}),/参数/);
+  assert.throws(()=>read({selectedOnly:true}),/在线/);
+  assert(bytes(summary)<bytes(full));
+  assert(bytes(title)<bytes(full)/2);
+  console.log({full:bytes(full),summary:bytes(summary),title:bytes(title)});
+});
+
+test('差量预览逐行等于完整预览的变化，结构动作回退完整树',()=>{
+  const full=read(),revision=full.revision;
+  const operations=[{op:'move',id:'scene:title',value:[20,0]}];
+  const preview=read({revision,operations});
+  const delta=read({revision,operations,changesOnly:true});
+  assert.equal(delta.changesOnly,true);
+  assert.equal(delta.total,full.rows.length);
+  assert.deepEqual(delta.rows,preview.rows.filter((n,i)=>JSON.stringify(n)!==JSON.stringify(full.rows[i])));
+  const action={revision,action:'front',ids:['scene:title']};
+  assert.deepEqual(read({...action,changesOnly:true}),read(action));
+  assert.deepEqual(read(),full);
+});

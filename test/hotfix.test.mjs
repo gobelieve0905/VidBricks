@@ -96,7 +96,7 @@ test('patched editor and fallback keep project and rendering versions stable',as
   const first=await boot();
   assert.match(await (await load(first)).text(),/patched-editor/);
   assert.equal(await (await get('/editor.css?p=1')).text(),css['editor.css']);
-  assert.deepEqual(await (await get('/job')).json(),before);
+  assert.deepEqual(await (await get('/job')).json(),{...before,identity:{...before.identity,sequence:1}});
   assert.equal((await report(first,'failed','https://example.com')).status,403);
   assert.equal((await report(first,'ready')).status,200);
   assert.equal((await report(first)).status,409);

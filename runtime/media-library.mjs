@@ -173,3 +173,21 @@ export function readMedia(root,manifest,url) {
   if(!item(file,true)||assetUrl(file)!==url)return;
   return [mediaType(file),fs.readFileSync(assetFile(root,publicPath(manifest)+'/'+file))];
 }
+
+// Fingerprint the same source served by the editor. Prepared assets are
+// immutable buffers. For library-only videos stream bytes without staging them.
+const preparedHashes=new WeakMap();
+export async function videoVersion(root,manifest,assets,url,signal){
+  if(!url.startsWith('/assets/'))return;
+  const file=decodeURIComponent(url.slice(8));
+  if(item(file)?.kind!=='video'||assetUrl(file)!==url)return;
+  const buffer=assets.get(url)?.[1];
+  if(Buffer.isBuffer(buffer)){
+    if(!preparedHashes.has(buffer))preparedHashes.set(buffer,createHash('sha256').update(buffer).digest('hex'));
+    return preparedHashes.get(buffer);
+  }
+  const location=assetFile(root,publicPath(manifest)+'/'+file);
+  const digest=createHash('sha256');
+  for await(const chunk of fs.createReadStream(location,{signal}))digest.update(chunk);
+  return digest.digest('hex');
+}

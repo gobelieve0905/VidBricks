@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {compactFamilies,compactTurns} from '../prompt-data.mjs';
+import {visualRequest} from '../visual-request.mjs';
+import {creationDefaults} from '../creation-defaults.mjs';
+import {compileScene} from '../agent-scene.mjs';
+
+test('仅完整连续编号允许简写，缺帧、文件夹、前导零和顺序不变',()=>{
+  const paths=Array.from({length:60},(_,i)=>'frames/v'+(i+1)+'.png');
+  const groups=[paths,paths.slice().reverse(),paths.filter((_,i)=>i!==3),paths.map(p=>p.replace('v','v0'))];
+  const notes=[],packed=compactFamilies(groups,notes);
+  assert.deepEqual(packed[0],{prefix:'frames/v',first:1,last:60,suffix:'.png'});
+  assert.deepEqual(packed.slice(1),groups.slice(1));
+  assert.equal(notes.length,1);
+});
+
+test('会话引用仅复用逐字相同的字段，保留重复指令、顺序、接受状态和细微修订',()=>{
+  const text='长文本'.repeat(100),notes=[];
+  const turns=[{prompt:text,result:text,status:'preview'},{prompt:text,result:text+'!',status:'accepted'},{prompt:text,result:text,status:'preview'}];
+  const compact=compactTurns(turns,notes);
+  assert.deepEqual(compact[2].prompt,{sameAs:1});
+  assert.equal(compact[1].result,text+'!');
+  assert.equal(compact[1].status,'accepted');
+  assert.equal(notes.length,1);
+  assert.equal(turns[2].result,text);
+});
+
+test('验收仅合并相同附件，保留素材路径、用户参考和末尾成片证据',()=>{
+  const samples=['a','b','c'].map((path,i)=>({kind:'image',path,image:i+1}));
+  const images=['a','b','a'].map(data=>({type:'image',mimeType:'image/jpeg',data}));
+  const result=visualRequest({samples,images,files:samples,visualRefs:[samples[2]],current:{},program:{},
+    checked:{report:{frames:[1]},scene:{objects:[]},image:'a'}});
+  assert.deepEqual(result.images.map(i=>i.data),['a','b','a']);
+  assert.equal(result.images.at(-1).mimeType,'image/png');
+  const data=JSON.parse(result.prompt.split('\n').at(-1));
+  assert.deepEqual(data.samples,[['a','c'],['b']]);
+  assert.deepEqual(data.references,['c']);
+});
+
+test('重复声明只展开唯一完整匹配，冲突采样和数量错误继续拒绝',()=>{
+  const config={settings:{width:640,height:360,fps:30,seconds:3,count:1},id:'test',files:[],brief:''};
+  const row={id:'orb-{i}',kind:'ellipse',repeat:3,size:[30,30],pivot:['100+i*100',120],motion:{y:'10*t'},steps:12};
+  const program={objects:[row],editableSets:[{name:'orb',ids:row.id,count:3}]};
+  const normal=creationDefaults(program,config);
+  assert.deepEqual(normal.editableSets[0].ids,['orb-0','orb-1','orb-2']);
+  assert.equal(compileScene(program,config).scene.objects[0].keys.length,13);
+  assert.equal(program.objects[0].motion.steps,undefined);
+  assert.throws(()=>compileScene({...program,objects:[{...row,motion:{steps:8}}]},config),/冲突/);
+  assert.throws(()=>compileScene({...program,editableSets:[{ids:row.id,count:2}]},config),/互不嵌套/);
+});
+
+test('按相邻目录折叠，保留引用、指定路径、同名文件和顺序',async()=>{
+  const {directoryGroups}=await import('../prompt-data.mjs');
+  const names=Array.from({length:12},(_,i)=>i+'.png');
+  const files=[{kind:'image',paths:['a.png',...names.map(n=>'a/'+n),...names.map(n=>'b/图/'+n),'last.png']},
+    {kind:'image',path:'ref.png',reference:true}];
+  const original=structuredClone(files);
+  const rows=directoryGroups(files,'保留 a/3.png');
+  assert.deepEqual(rows[1],{kind:'image',dir:'b/图/',paths:names});
+  assert.deepEqual(rows.flatMap(r=>r.paths?r.paths.map(n=>(r.dir??'')+n):r),[...files[0].paths,files[1]]);
+  assert.deepEqual(files,original);
+});
+
+test('仅提取本层每帧都显式相同的属性，保留零值、缺失字段和不同缓动',async()=>{
+  const {compactEditContext}=await import('../edit-context.mjs');
+  const keys=Array.from({length:24},(_,f)=>({f,x:0,y:f,scale:100,ease:f?'smooth':'linear',...(f?{opacity:0}:{})}));
+  const objects=Array.from({length:8},(_,i)=>({id:String(i),keys}));
+  const original=structuredClone(objects);
+  const result=compactEditContext({objects,scope:{ids:objects.map(n=>n.id)}});
+  for(const row of result.objects){
+    assert.deepEqual(row.keyDefaults,{x:0,scale:100});
+    assert.deepEqual(row.keys.map(k=>({...row.keyDefaults,...k})),keys);
+  }
+  assert.deepEqual(objects,original);
+});

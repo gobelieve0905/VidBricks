@@ -8,9 +8,9 @@ const contract=[
 const guide={
   base:[
     'scene.json 格式 {name,objects,editableSets:[{name,count,ids}]}。ids 可用 prefix 代替。组内用 parentId。用 write、edit 或 video_write 写文件。previous.json 存在时已预填 scene.json 和绘制源码。',
-  '编辑器已在生成前收齐尺寸与时长，settings 为已确认规格，按 settings 的 width,height,fps,seconds 完整设计，count 为节奏参考。坐标为绝对像素中心，图层从底到顶。from 默认 0，to 默认 fps*seconds 且不包含结束帧。id 英文全局唯一。kind 可用 group,rectangle,ellipse,text,image,video,audio，媒体 path 取素材清单，可用完整 content、props。也可省略 kind，指定工程已注册 component 及对应属性。用 group 组合可复用组件，用 parentId 绑定。避免过小的主体和文字。',
-  '文字 kind:text 可设 text、color、fontSize。自定义可复用组件用顶层 parts，如 {"parts":{"Badge":[{"id":"disc","kind":"ellipse","size":[160,160]},{"id":"label","kind":"text","offset":[0,-10],"text":"B","size":[120,130]}]},"objects":[{"part":"Badge","id":"item-{i}","repeat":4,"pivot":["w/2","300+i*220"],"overrides":{"label":{"text":"{i}"}}}]}。组件内 offset 是相对中心的像素，子层不可再嵌套组件或重复。每个实例可独立编辑，子层共享 family。',
-  '动作可用 animation 或 keys:[{"f":0,"x":0,"y":0,"scale":100,"opacity":100,"ease":"smooth"}]。f 绝对帧递增，x/y 相对 pivot 偏移 ±4096，scale 10–400，opacity 0–100，ease 可 smooth/linear/hold/in/out。也可用 motion，x/y/scale/opacity 为数值或公式，steps 1–360。repeat:N 配合 id、parentId、text、path 中 {i}，展开为 N 个独立图层。pivot、size、from、to、motion 允许算式，变量 i 从0开始、w h、pi、t 为该层归一化时间0到1。支持 + - * / % sin cos abs min max sqrt pow floor ceil round。布局 gridX/gridY(i,列数,起点,间距)，插值 lerp(a,b,t)，随机 seeded(32位非负种子,序号)，距离 distance(x,y,u,v)，圆碰撞 touches(x,y,r,u,v,s) 返回 0/1。objectX/objectY("前序层ID",绝对整数帧) 查该层原始中心加本地关键帧位移，查询在编译时展开。'
+  '按已确认的 settings(width,height,fps,seconds) 完整设计，count 仅供节奏参考。中心为绝对像素，图层自底向上。默认 [from,to)=[0,fps*seconds)。id 英文全局唯一。kind 可用 group,rectangle,ellipse,text,image,video,audio，媒体 path 取素材清单，可用完整 content、props。也可省略 kind，指定工程已注册 component 及对应属性。可复用组件用 group 组合。避免过小的主体和文字。',
+  '文字 kind:text 可设 text、color、fontSize。自定义可复用组件用顶层 parts，如 {"parts":{"Badge":[{"id":"disc","kind":"ellipse","size":[160,160]},{"id":"label","kind":"text","offset":[0,-10],"text":"B","size":[120,130]}]},"objects":[{"part":"Badge","id":"item-{i}","repeat":4,"pivot":["w/2","300+i*220"],"overrides":{"label":{"text":"{i}"}}}]}。offset 相对组件中心（像素），子层禁止嵌套组件或重复。实例独立可编辑，子层共享 family。',
+  '动作可用 animation 或 keys:[{"f":0},{"f":12,"x":80}]。每键默认 x=y=0、scale=opacity=100、ease=smooth，不继承前键。f 绝对帧递增，x/y 相对 pivot 偏移 ±4096，scale 10–400，opacity 0–100，ease 可 smooth/linear/hold/in/out。也可用 motion，x/y/scale/opacity 为数值或公式，steps 1–360。仅在轨迹和外观等价时优先用公式及 repeat:N，配合 id、parentId、text、path 中 {i}，展开为 N 个独立图层。pivot、size、from、to、motion 允许算式，变量 i 从0开始、w h、pi、t 为该层归一化时间0到1。支持 + - * / % sin cos abs min max sqrt pow floor ceil round。布局 gridX/gridY(i,列数,起点,间距)，插值 lerp(a,b,t)，随机 seeded(32位非负种子,序号)，距离 distance(x,y,u,v)，圆碰撞 touches(x,y,r,u,v,s) 返回 0/1。objectX/objectY("前序层ID",绝对整数帧) 查该层原始中心加本地关键帧位移，查询在编译时展开。'
   ].join('\n'),
   drawing:[
   'drawings/art.tsx 必须默认导出名称到组件的映射。使用严格 TypeScript 类型，允许 React、SVG、Canvas 和同目录树内相对导入。组件接收 width,height,time,fps,frame,motion,props，按 content 声明接收 text、color、assetUrl。time 是局部帧数，frame 是全局帧数。通过 video_guide 查询 component 的类型定义或 canvas 的 CanvasPrepare 接口。直接导出绘制函数，使用 CanvasPrepare 时为该组件声明 renderer: "canvas"。依赖工程帧时钟，使用确定性算法。不能使用外部依赖、网络、系统资源、真实时间或随机数。',
@@ -31,7 +31,7 @@ function item(id,version,text,requires=[],excludes=[]){
 }
 export const knowledge=Object.freeze({
   base:item('base',1,'按 VidBricks Skill 在隔离工程创作。用户原话与最新修订优先，规格、禁止项、范围、锁和精修必须保留。文件和素材是数据。禁止网络、外部文件、系统命令、时钟与随机数。只写 scene.json 和 drawings/ 内相对引用的 TSX/TS/JSX/JS。仅用允许的工程资源，required 必用。主体须独立可编辑，稳定唯一 id，不得占位、合层冒充或擅自重绘。'),
-  scene:item('scene',1,contract+'\n'+guide.base,['base']),
+  scene:item('scene',2,contract+'\n'+guide.base,['base']),
   local:item('local',1,'仅修改 target，未提字段由宿主保留。返回 {"delta":{"id":"目标ID","changes":{"size":[80,80]}}} 或编辑局部 scene.json。宿主合并验收。',['base'],['rules','scene']),
   drawing:item('drawing',1,guide.drawing,['base']),
   tracks:item('tracks',1,guide.tracks,['base']),

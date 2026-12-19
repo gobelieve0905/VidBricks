@@ -16,6 +16,7 @@
 
 ## 按需读取
 
+- AI 与工具开发按[入口和消耗基线](docs/context-budget.md)定位代码与回归测试。大文件用 `node scripts/source-context.mjs 文件 [函数名]` 查看索引或函数。
 - 界面设计先看 [DESIGN.md](DESIGN.md) 索引，选择相关主题。
 - 创作功能看 [创作协议](docs/ai-creation-v1.md)，需核对进度时看 [开发清单](docs/ai-creation-todo.md)。
 - 精修、分层和资源按需看 [精修协议](STUDIO-EDITING-V1.md)、[分层协议](LAYERS-V1.md)、[资源协议](docs/resources-v1.md)。

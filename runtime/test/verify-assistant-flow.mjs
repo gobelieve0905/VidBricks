@@ -139,7 +139,11 @@ try{
       await open();
       await send('再短一点');assert.equal(await warning(),true);
       await page.evaluate(()=>window.approve=true);
-      await page.click('#aiAccept');assert.equal(await headline(),'上新');
+      await page.click('#aiAccept');
+      // The preview already shows the new text. Wait for the protected checkpoint
+      // and the draft change to finish before submitting the next turn.
+      await page.waitForFunction(()=>document.querySelector('#aiAccept')?.hidden);
+      assert.equal(await headline(),'上新');
       await send('改回长一点');assert.equal(await warning(),false);
       await page.click('#aiDiscard');
       await page.click('#aiBack');assert.equal(await headline(),'春季新品展厅');

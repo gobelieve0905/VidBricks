@@ -407,3 +407,20 @@ test('T2.4 不同错误最多纠正两次，原稿保留',async t=>{
     {...body,prompt:'标题晨光'},body.media,{}),/已自动修正两次/);
   assert.equal(calls,3);
 });
+
+test('批次重排和部分命中只分析变化项，相同预览复用附件且结果按原顺序返回',async t=>{
+  const {ctx,directory}=setup(t);
+  const calls=[];
+  const invoke=async({images},guide,{assets},validate)=>{
+    calls.push([assets.map(n=>n.name),assets.map(n=>n.image),images.length]);
+    return validate({items:assets.map(({index,name})=>({index,name,folder:'图片',usage:'主体',tags:['测试']}))});
+  };
+  const run=ids=>analyzeAssets(ctx,{model:'mock',items:ids.map(i=>({path:'gel-'+i+'.svg',image:'/9j/QUJD'}))},invoke);
+  await run([0,1]);
+  const ordered=await run([1,0,2]);
+  assert.deepEqual(ordered.items.map(n=>n.meta.name),['gel-1.svg','gel-0.svg','gel-2.svg']);
+  await run([2,1,0]);
+  fs.appendFileSync(path.join(directory,'public','gel-1.svg'),' ');
+  await run([2,1,0]);
+  assert.deepEqual(calls,[[['gel-0.svg','gel-1.svg'],[1,1],1],[['gel-2.svg'],[1],1],[['gel-1.svg'],[1],1]]);
+});

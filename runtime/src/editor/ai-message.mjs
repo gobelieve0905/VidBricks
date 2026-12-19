@@ -26,6 +26,8 @@ export function aiMessage(error){
   if(offset)return ui(offset[0]+'。',`Not enough footage remains. Set the start between frames 0 and ${offset[1]}.`);
   if(/trimBefore|媒体时间越界/.test(text))return ui('起播位置超出了素材时长。请将起播位置调早，或缩短片段。','Move the starting point earlier or shorten the clip.');
   if(/属性超出范围|缩放范围|透明度越界/.test(text))return ui('数值超出了允许范围。请查看属性面板中的可用范围，再调整要求。','Check the allowed range in the properties panel and adjust your request.');
+  if(text.includes('模型返回的 JSON 不完整'))
+    return ui('模型返回的内容不完整。请减少镜头数或切换模型。','The model response was incomplete. Try fewer shots or another model.');
   if(/已自动重试一次|unexpected token|invalid json|JSON.parse|操作格式|无效操作/i.test(text))
     return ui('AI 返回的修改方案无法使用。请把要求拆成几步，再逐项尝试。','The proposed edits could not be used. Try one change at a time.');
   if(/Bearer\s|sk-[\w-]+|https?:\/\/|\/Users\/|[A-Z]:\\|^\s*[\[{]|^(?:Type|Range)?Error:/.test(text))

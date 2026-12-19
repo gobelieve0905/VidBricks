@@ -130,6 +130,9 @@ test('自动选材在规划时读取最新项目素材，配乐、分镜音效�
   const bgm=await put('背景.wav',chime('rise'));
   const fx=await put('点击.wav',chime('pop'));
   const context={directory,state,signal:new AbortController().signal,invoke:async({prompt,images})=>{
+    assert.doesNotMatch(prompt,/video_edit_layers|video_guide|references\/workflow/);
+    assert.match(prompt,/独立图层/);
+    assert.match(prompt,/匹配原件/);
     const {visuals,audio}=JSON.parse(prompt.split('\n').at(-1));
     assert.equal(images,undefined);
     assert(!visuals.some(row=>row.path));

@@ -49,11 +49,52 @@ export function layerRequest(root,request={},workspace,live){
     if(workspace)return workspace.stage(file,text);
     if(request.apply===true)return saveRefinement(root,{revision:hash(before),values});
   }
+  const preview=!!(action||operations);
+  const result=describeLayers(scene,values,frame,preview?{}:request,live?.selection);
+  if(preview&&request.changesOnly===true&&operations&&!action){
+    // Use the same snapshot for both passes. Reordered or added rows need the full tree.
+    const original=describeLayers(scene,validateRefinement(JSON.parse(before)),frame,{}).rows;
+    if(original.length===result.rows.length&&original.every((row,i)=>row.id===result.rows[i].id)){
+      const changed=result.rows.filter((row,i)=>JSON.stringify(row)!==JSON.stringify(original[i]));
+      if(changed.length&&changed.length<original.length){
+        result.changesOnly=true;
+        result.total=original.length;
+        result.rows=changed;
+      }
+    }
+  }
+  const resources=spec.resources?.portable?.slice(0,80).map(t=>({id:t.hash,name:t.name,kind:t.effect?'effect':'component'}));
+  return {revision,...(resources?.length?{resources}:{}),composition:scene.id,
+    ...(scene.animationVersion?{animationVersion:scene.animationVersion}:{}),frame,preview,...result};
+}
+
+function describeLayers(scene,values,frame,request,selection){
   const graph=layerGraph(scene,values),{nodes}=layerFrame(graph,values,frame);
   const rows=[];
+  const {query='',selectedOnly=false,offset=0,limit,summary=false}=request;
+  const paged=!!(query||selectedOnly||limit!==undefined||request.offset!==undefined);
+  if(typeof query!=='string'||query.length>200||!Number.isSafeInteger(offset)||offset<0||
+    limit!==undefined&&(!Number.isSafeInteger(limit)||limit<1||limit>100)||
+    typeof summary!=='boolean'||typeof selectedOnly!=='boolean')throw Error('图层查询参数无效');
+  if(selectedOnly&&!Array.isArray(selection))throw Error('仅在线编辑窗口支持选区查询');
+  const selected=selectedOnly?new Set(selection):null;
+  const search=query.toLowerCase();
+  let total=0;
+  function include({id,name,component}){
+    if(selected&&!selected.has(id))return false;
+    if(search&&![id,name,component].some(v=>v?.toLowerCase().includes(search)))return false;
+    const index=total++;
+    return !paged||index>=offset&&rows.length<(limit??50);
+  }
   function visit(parent){for(const n of [...(graph.children.get(parent)??[])].reverse()){
     if(n.removed)continue;
     const {id,name,component,protect,typography,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,visible,tr,props,keys,alpha,content}=nodes.get(n.id);
+    if(!include({id,name,component})){visit(id);continue;}
+    if(summary){
+      rows.push({id,name,component,group,parentId,disabled,hidden,visible,protect,pivot:tr.pivot,scale:tr.scale,alpha,keyCount:keys?.length??0});
+      visit(id);
+      continue;
+    }
     const timing=scene.animationVersion===1?{
       timeMode:n.clock?.mode,animation:n.animation,sync:n.sync,motion:nodes.get(n.id).motion,
       period:n.period,sourceFrame:nodes.get(n.id).time,shift:n.shift??0,in:n.in,out:n.out
@@ -63,6 +104,5 @@ export function layerRequest(root,request={},workspace,live){
     visit(id);
   }}
   visit(undefined);
-  const resources=spec.resources?.portable?.slice(0,80).map(t=>({id:t.hash,name:t.name,kind:t.effect?'effect':'component'}));
-  return {revision,...(resources?.length?{resources}:{}),composition:scene.id,...(scene.animationVersion?{animationVersion:scene.animationVersion}:{}),frame,preview:!!(action||operations),rows};
+  return {...(paged?{total,offset}:{}),...(summary?{summary:true}:{}),rows};
 }

@@ -75,3 +75,110 @@ test('T10.1 同一用户操作包含渲染和用量，阶段不带工程内容',
   assert.deepEqual(result.stages,[{stage:'render',ms:20},{stage:'stagePreview',ms:52}]);
   assert.equal(result.totalMs,52);
 });
+
+test('精修输入可无损恢复共同属性、素材范围、锁与关键帧，局部差异保持显式',async()=>{
+  const {compactEditContext}=await import('../edit-context.mjs');
+  const objects=Array.from({length:30},(_,i)=>({
+    id:'layer-'+i,locked:i===5,protect:['color'],keys:[{f:i,x:i}],
+    scale:100,opacity:i===2?80:100,offset:[0,0],shift:0,from:0,to:120,
+    assets:['media/long-resource-identifier-'+i%2+'.png','media/alt.png']
+  }));
+  const payload={objects,scope:{kind:'all',ids:objects.map(n=>n.id)}};
+  const copy=structuredClone(payload);
+  const input=compactEditContext(payload);
+  assert(JSON.stringify(input).length<JSON.stringify(payload).length);
+  assert.equal(input.common.opacity,undefined);
+  assert.equal(input.assetLists.length,2);
+  assert.deepEqual(input.objects.map(({assetList,...row})=>({...input.common,...row,assets:input.assetLists[assetList]})),objects);
+  assert.deepEqual(payload,copy);
+  payload.scope.ids.reverse();
+  assert.equal(compactEditContext(payload),payload);
+});
+
+test('生成素材简写保留引用、必用、不同文件名和视觉索引',async()=>{
+  const {creationPrompt}=await import('../creation-context.mjs');
+  const files=Array.from({length:8},(_,i)=>({path:'images/'+i+'.png',name:i===2?'原图':i+'.png',reference:i===1,required:i===3,...(i===1?{image:1}:{})}));
+  const prompt=creationPrompt({brief:'制作视频',id:'demo',files,intent:{strategy:'smart',user:{records:[],prohibited:[]}}},{},[],[]);
+  const input=JSON.parse(prompt.split('\n').at(-1));
+  assert.match(prompt,/name 为 path 末段/);
+  assert.deepEqual(input.files.map(f=>({name:f.path.split('/').at(-1),reference:false,required:false,...f})),files);
+});
+
+test('仅明确且唯一的 ID 移动命令走本地，保留对话、歧义和范围保护',async()=>{
+  const {exactMove}=await import('../edit-context.mjs');
+  const id='scene:title',scene={objects:[{id}]},scope={kind:'all',ids:[id]};
+  const body={action:'refine',prompt:'将 scene:title 向右移动20像素'};
+  const run=(change={},range=scope,source=scene)=>exactMove({...body,...change},range,source);
+  assert.deepEqual(run(),{op:'move',id,value:[20,0]});
+  assert.deepEqual(run({prompt:'请把scene:title向上移动 5 px。'}).value,[0,-5]);
+  for(const change of [{references:[{}]},{conversation:[{}]},{attachment:{}},{action:'consult'},
+    {prompt:body.prompt+'，再改颜色'},{prompt:'将标题向右移动20像素'},{prompt:'将 scene:title 向右移动20%'}])
+    assert.equal(run(change),undefined);
+  assert.equal(run({},{kind:'selection',ids:['other']}),undefined);
+  assert.equal(run({},{...scope,kind:'range'}),undefined);
+  assert.equal(run({},scope,{objects:[{id},{id:'other',name:id}]}),undefined);
+  assert.equal(run({},scope,{objects:[{id,group:true}]}),undefined);
+});
+
+test('相同描述的实例按 ID 独立还原，锁、保护字段和不同关键帧始终可读',async()=>{
+  const {compactEditContext}=await import('../edit-context.mjs');
+  const objects=Array.from({length:80},(_,i)=>({id:'part-'+i,component:'Shape',family:'item',
+    size:[84,84],props:{tint:'#111111'},locked:i===3,protect:['text'],keys:[{f:0,x:i}]}));
+  const input=compactEditContext({scope:{ids:objects.map(n=>n.id)},objects});
+  assert.equal(input.templates.length,1);
+  const parsed=JSON.parse(JSON.stringify(input));
+  assert.deepEqual(parsed.objects.map(({template,...row})=>({...parsed.templates[template],...row})),objects);
+  assert.equal(parsed.objects[3].locked,true);
+  assert.equal(parsed.objects[7].keys[0].x,7);
+});
+
+test('短关键帧与重复声明编译结果与逐层完整写法相同',async()=>{
+  const {compileScene}=await import('../agent-scene.mjs');
+  const config={id:'test',settings:{width:1080,height:1920,fps:30,seconds:59,count:6},files:[],brief:''};
+  const shared={kind:'ellipse',size:[80,80],props:{tint:'#cc5577'}};
+  const compact={objects:[{...shared,id:'bubble-{i}',repeat:40,pivot:['100+i%8*120','200+floor(i/8)*140'],keys:[{f:0},{f:12,x:80},{f:24}]}]};
+  const full={objects:Array.from({length:40},(_,i)=>({...shared,id:'bubble-'+i,pivot:[100+i%8*120,200+Math.floor(i/8)*140],
+    keys:[0,12,24].map(f=>({f,x:f===12?80:0,y:0,scale:100,opacity:100,ease:'smooth'}))}))};
+  const run=program=>compileScene(program,config).scene;
+  const scene=run(compact);
+  assert.equal(scene.objects.length,40);
+  assert.deepEqual(scene.objects,run(full).objects);
+  console.log({fullBytes:Buffer.byteLength(JSON.stringify(full)),shortBytes:Buffer.byteLength(JSON.stringify(compact))});
+});
+
+test('缓存按视频内容和采样模式隔离，失败、取消和文件替换不会复用旧图',async t=>{
+  const {sampleVideo}=await import('../src/editor/video-samples.mjs');
+  let data='a',calls=0;
+  t.mock.method(globalThis,'fetch',async()=>Response.json({digest:data.repeat(64)}));
+  const controller=new AbortController();
+  const run=(reference=false)=>sampleVideo('test.webm',reference,controller.signal,async url=>{
+    assert.equal(url,'test.webm');
+    return {image:String(++calls),times:[0,1]};
+  });
+  (await run()).times[0]=5;
+  assert.deepEqual(await run(),{image:'1',times:[0,1]});
+  assert.equal((await run(true)).image,'2');
+  data='b';
+  await assert.rejects(sampleVideo('test.webm',false,controller.signal,async()=>{throw Error('failed');}),/failed/);
+  assert.equal((await run()).image,'3');
+  controller.abort();
+  await assert.rejects(run(),{name:'AbortError'});
+});
+
+test('多目标歧义、越界、组、对话和相对要求保留完整上下文',async()=>{
+  const {editFocus}=await import('../edit-context.mjs');
+  const ids='abcdefgh'.split('');
+  const scene={objects:ids.map(id=>({id}))};
+  const body={action:'refine',prompt:'只把图层 a、b 的缩放改为 80%'};
+  const run=(change={},source=scene)=>editFocus({...body,...change},{ids},source);
+  assert.deepEqual(run().ids,['a','b']);
+  for(const pair of ['a、a','a、missing','a 和 b','a、b、']){
+    assert.equal(run({prompt:body.prompt.replace('a、b',pair)}),undefined);
+  }
+  for(const change of [{conversation:[{}]},{references:[{}]},{attachment:{}},{prompt:body.prompt.replace('80%','当前的一半')}]){
+    assert.equal(run(change),undefined);
+  }
+  assert.equal(run({},{objects:[...scene.objects,{id:'other',name:'a'}]}),undefined);
+  scene.objects[0].group=true;
+  assert.equal(run(),undefined);
+});

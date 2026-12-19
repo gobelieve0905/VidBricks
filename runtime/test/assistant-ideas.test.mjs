@@ -84,3 +84,70 @@ test('T9.5 五类第三轮意见，保留引号、标号和不确定项，不猜
   assert.deepEqual(actual.map(r=>r.state),['unverified','conflict','unverified']);
   console.log('本地分项核对耗时 ms',performance.now()-start);
 });
+
+test('明确移动绕过模型但保留锁定校验、实际前后画面和草稿隔离',async t=>{
+  const fs=await import('node:fs');
+  const os=await import('node:os');
+  const {editLayers}=await import('../../src/layers.mjs');
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-local-edit-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.cpSync(directory,root,{recursive:true});
+  const request={...body,action:'refine',prompt:'将 scene:title 向右移动20像素'};
+  const context={...ctx,directory:root,invoke:async()=>assert.fail('不应调用模型')};
+  const original=structuredClone(doc);
+  const result=await assistant(context,request);
+  assert.deepEqual(result.operations,[{op:'move',id:'scene:title',value:[20,0]}]);
+  assert.notEqual(result.compare[0].src,result.compare[1].src);
+  const locked=editLayers(manifest.compositions[0],doc.values,{'scene:title':{locked:true}});
+  const rejected=await assistant(context,{...request,doc:{manifest,values:locked}});
+  assert.equal(rejected.next,undefined);
+  assert.match(rejected.conflicts.join(),/锁定/);
+  assert.deepEqual(doc,original);
+});
+
+test('明确目标按组和时间读取，补读只扩展上下文，禁止越界修改',async t=>{
+  const fs=await import('node:fs'),os=await import('node:os');
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-focus-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.cpSync(directory,root,{recursive:true});
+  const seen=[];
+  const request={...body,action:'refine',scope:{kind:'range',from:8,to:48},prompt:'只把图层 cards:a 的不透明度改为 72%，其他图层保持不变。'};
+  const run=answer=>assistant({...ctx,directory:root,invoke:async({prompt})=>{
+    const data=JSON.parse(prompt.split('\n').find(line=>line.startsWith('{"instruction"')));
+    assert.equal(data.scope.from,8);assert.equal(data.scope.to,48);
+    seen.push(data.objects.map(n=>n.id));
+    return JSON.stringify(seen.length===1?{needsContext:true}:answer);
+  }},request);
+  await run({reason:'保留当前草稿'});
+  assert.deepEqual(seen[0].sort(),['cards:a','cards:a:disc','cards:a:tile']);
+  assert(seen[1].includes('scene:title'));
+  seen.length=0;
+  await assert.rejects(run({operations:[{op:'move',id:'scene:title',value:[5,0]}]}),/仅修改指定/);
+});
+
+test('多目标补读后仍拒绝漏改、越界，合法操作产生独立图层预览',async t=>{
+  const fs=await import('node:fs'),os=await import('node:os');
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-pair-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.cpSync(directory,root,{recursive:true});
+  const ids=['cards:a:disc','cards:a:tile'];
+  const request={...body,action:'refine',scope:{kind:'all'},prompt:'只把图层 '+ids.join('、')+' 的不透明度改为 72%，其他图层保持不变。'};
+  const run=operations=>{
+    let reads=0;
+    return assistant({...ctx,directory:root,invoke:async({prompt})=>{
+      const input=JSON.parse(prompt.split('\n').find(s=>s.startsWith('{"instruction"')));
+      if(!reads++){
+        assert.deepEqual(input.objects.map(n=>n.id).sort(),ids);
+        return '{"needsContext":true}';
+      }
+      assert(input.objects.length>ids.length);
+      return JSON.stringify({operations});
+    }},request);
+  };
+  const ops=ids.map(id=>({id,op:'layer',value:{opacity:72}}));
+  await assert.rejects(run(ops.slice(1)),/仅修改指定/);
+  await assert.rejects(run([...ops,{...ops[0],id:'scene:title'}]),/仅修改指定/);
+  const result=await run(ops);
+  assert.deepEqual(result.operations,ops);
+  assert.notEqual(result.compare[0].src,result.compare[1].src);
+});

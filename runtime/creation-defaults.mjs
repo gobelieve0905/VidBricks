@@ -1,5 +1,6 @@
 // Only independent native layers may omit identity. Persist the expansion before review.
 export function creationDefaults(program,{settings,files}){
+  program=expandRepeatSyntax(program);
   const rows=program?.objects;
   if(!Array.isArray(rows)||!rows.some(r=>r&&!r.component&&!r.resourceId&&(r.text!==undefined||r.path!==undefined)&&(r.id===undefined||r.kind===undefined)))return program;
   if(rows.length>2||Object.keys(program).some(k=>!['objects','width','height','seconds','duration','fps','name','references'].includes(k)))return program;
@@ -18,4 +19,33 @@ export function creationDefaults(program,{settings,files}){
       ...(rows.length===2?{pivot:[width/2,height*(title ? .16 : .62)]}:{}),...row};
   });
   return {...program,objects};
+}
+
+// Some models copy the repeat ID pattern into editableSets.ids or put the
+// sampling count next to motion. Expand only an exact, unique repeat match.
+// The normal compiler still validates IDs, visibility, timing and independence.
+function expandRepeatSyntax(program){
+  if(!Array.isArray(program?.objects))return program;
+  const patterns=new Map();
+  let result=program;
+  for(const [i,row] of program.objects.entries()){
+    if(typeof row?.id!=='string'||!row.id.includes('{i}'))continue;
+    patterns.set(row.id,patterns.has(row.id)?null:row.repeat);
+    if(!(row.repeat>1)||row.steps===undefined||!row.motion||typeof row.motion!=='object'||Array.isArray(row.motion))continue;
+    const {steps,...rest}=row;
+    if(row.motion.steps!==undefined&&row.motion.steps!==steps)throw Error('重复图层运动采样步数冲突 '+row.id);
+    if(result===program)result={...program,objects:[...program.objects]};
+    result.objects[i]={...rest,motion:{...row.motion,steps}};
+  }
+  if(!patterns.size||!Array.isArray(program.editableSets))return result;
+  let expanded=0;
+  for(const [i,set] of program.editableSets.entries()){
+    if(typeof set?.ids!=='string'||set.prefix!==undefined||patterns.get(set.ids)!==set.count||
+       !Number.isInteger(set.count)||set.count<2||set.count>2000)continue;
+    expanded+=set.count;
+    if(expanded>2000||set.ids.length>180)throw Error('重复图层声明超限');
+    if(result.editableSets===program.editableSets)result={...result,editableSets:[...program.editableSets]};
+    result.editableSets[i]={...set,ids:Array.from({length:set.count},(_,n)=>set.ids.replaceAll('{i}',String(n)))};
+  }
+  return result;
 }
