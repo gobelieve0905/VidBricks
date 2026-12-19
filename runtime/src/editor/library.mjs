@@ -1,3 +1,4 @@
+import {openOnline} from './online-library.mjs';
 import {trackDialog,trackLabel} from './track-dialog.mjs';
 import {analyzeSelection} from './asset-analysis.mjs';
 import {mediaCards,sequences} from './media-inspect.mjs';
@@ -20,9 +21,14 @@ export function library(ctx){
   const catalog={selection:[]},actions=resourceActions(ctx,catalog);
   catalog.analyze=actions.guard(items=>analyzeSelection(ctx,items));
   const motion=mediaCards(ctx.pause,ctx.error),expanded=new Set();
+  catalog.portableMenu=(x,y,item)=>actions.popup(x,y,[item]);
   catalog.hub=resourceHub(ctx,catalog);catalog.stop=motion.stop;
   const {prefs:p,save,layout}=libraryLayout(get,activate),preview=previews(scene,options);
   const bar=get('filters'),search=get('find'),parts=get('partFind'),panel=get('library');
+  const online=button(ui('在线库','Online'),()=>openOnline(ctx,catalog));
+  online.id='openOnline';online.title=ui('在线组件库','Online library');
+  online.insertAdjacentHTML('afterbegin',icon('globe',20));
+  bar.after(online);
   const cards=new Map(),picked=new Map(),anchors=new Map();
   const display=get('displayMode'),slider=input(p.columns,'range',2,4,1);
   const primary=get('libraryInfo'),secondary=get('partsInfo');
@@ -88,11 +94,15 @@ export function library(ctx){
   const tracks=button(trackLabel(),()=>{if(popup.matches(':popover-open'))popup.hidePopover();trackDialog(ctx,catalog.selection);});
   tracks.dataset.command=trackLabel();
   popup.append(tracks);
-  popup.append(button('导出选区为组件…',()=>{
+  const selectionAction=fn=>()=>{
     popup.hidePopover();
-    const rows=catalog.selection.map(id=>bound.graph.nodes.get(id));
-    catalog.hub.write([{name:rows[0].name,rows,selection:catalog.selection}]);
-  }),button('提取与编辑效果…',()=>{popup.hidePopover();catalog.hub.open();}));
+    const selection=[...catalog.selection];
+    const rows=selection.map(id=>bound.graph.nodes.get(id));
+    if(rows.length)fn([{name:rows[0].name,rows,selection}]);
+  };
+  const share=button(catalog.hub.shareLabel,selectionAction(catalog.hub.share));
+  share.dataset.publicShare='';
+  popup.append(share,button('导出选区为组件…',selectionAction(catalog.hub.write)),button('提取与编辑效果…',()=>{popup.hidePopover();catalog.hub.open();}));
   const choices=el('section','layerChoices');
   popup.prepend(choices);
   popup.addEventListener('click',e=>{

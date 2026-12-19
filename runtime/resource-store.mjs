@@ -35,7 +35,7 @@ export function recentResources(dir){
 const summary=({id,name,kind,at,files})=>({id,name,kind,at,count:files.length});
 export async function resourceStore(directory,state,body){
   const {action,id}=body;
-  if(!['verifyModule','recent','export','inspect','import','drawing','projectImport','read','copy','reveal','list','take'].includes(action))
+  if(!['verifyModule','recent','export','prepareShare','inspect','import','drawing','projectImport','read','copy','reveal','list','take'].includes(action))
     throw Error('未知资源操作');
   if(action==='verifyModule'){
     const {part}=body;
@@ -82,7 +82,7 @@ export async function resourceStore(directory,state,body){
     const {stageDrawing}=await import('./src/portable-drawing.mjs');
     return stageDrawing(directory,body.doc,body.part);
   }
-  if(action==='export'){
+  if(action==='export'||action==='prepareShare'){
     const items=await Promise.all(body.items.map(async t=>{
       if(!t.instance)return t;
       const scene=checkDocument(directory,state,body.doc,body.composition);
@@ -93,7 +93,7 @@ export async function resourceStore(directory,state,body){
     }));
     const fonts=[...new Set(items.flatMap(refs).filter(f=>mediaType(f)?.startsWith('font/')))];
     if(fonts.length&&!body.includeFonts)return {fonts};
-    return exportBundle(directory,state.job.manifest,items,body.name);
+    return exportBundle(directory,state.job.manifest,items,body.name,action==='prepareShare');
   }
   if(action==='inspect'||action==='import'){
     let data;
@@ -195,7 +195,8 @@ function validateBundle({items,media}){
     for(const key of refs({part,path:file}))if(!paths.has(key))throw Error('缺少依赖 '+key);
   }
 }
-export function exportBundle(directory,manifest,items,name){
+export function exportBundle(directory,manifest,items,name,forReview=false){
+  if(forReview&&items.some(t=>t.part?.drawing))throw Error('公共组件库暂不接受带自定义绘制源码的组件');
   let size=0;
   const media=[...new Set(items.flatMap(refs))].map(file=>{
     const source=assetFile(directory,(manifest.publicDir??'public')+'/'+file);
@@ -205,10 +206,18 @@ export function exportBundle(directory,manifest,items,name){
   });
   const data={items:items.map(t=>t.path?t:{...t,category:resourceFacts(t).category,summary:resourceFacts(t)}),media};
   validateBundle(data);
-  const bytes=pack(data),dir=exportDirectory(directory);
+  const bytes=pack(data);
   const stem=(name||items[0].name).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,60).trim()||'VidBricks';
   const base=/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)|^\./i.test(stem)?'_'+stem:stem;
   const ext=items.length===1&&kind(items[0])!=='asset'?kind(items[0]):'pack';
+  if(forReview){
+    if(bytes.length>10*1024*1024)throw Error('投稿文件不能超过 10 MiB，请减少选中的资源');
+    // V1 stores the uncompressed manifest size in its single ZIP header.
+    if(bytes.readUInt32LE(22)>16*1024*1024)throw Error('投稿资源包解压后不能超过 16 MiB');
+    return {file:base+'.vb'+ext,size:bytes.length,bytes:bytes.toString('base64'),
+      contents:{items:items.map(t=>t.name),media:media.map(t=>t.file)}};
+  }
+  const dir=exportDirectory(directory);
   for(let n=1;n<10000;n++){
     const file=base+(n===1?'':' ('+n+')')+'.vb'+ext;
     const location=path.join(dir,file);

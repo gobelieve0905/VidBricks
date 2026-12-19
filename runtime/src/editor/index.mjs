@@ -349,7 +349,7 @@ function select(ids,at){
   pause();layers.reveal(ids);
   if(at!==undefined)seek(at);
 }
-const updateLibrary=library({upload:(...args)=>upload(...args),plane,registry,get,scene,pause,select,controls,revealText,request,recent:job.recent,media:job.media,options,related:plane.related,read,change,commit,error,occupied});
+const updateLibrary=library({audio,upload:(...args)=>upload(...args),plane,registry,get,scene,pause,select,controls,revealText,request,recent:job.recent,media:job.media,options,related:plane.related,read,change,commit,error,occupied});
 const insertion=insertTools({get,scene,controls,read,occupied,pause,select,change,error,updateLibrary});
 const {upload}=insertion;
 updateLibrary.connect(insertion);

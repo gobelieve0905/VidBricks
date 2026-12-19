@@ -1,3 +1,4 @@
+import {rewardKinds,rewardLayers} from './reward-renderer.mjs';
 import {maxFrames} from './creation-limits.mjs';
 import {drawStars,verifyMembers} from './decoration.mjs';
 import {validateDetail,detailValue,vapor} from './effect-detail.mjs';
@@ -30,6 +31,7 @@ export function checkEffect(f){
     throw Error('效果参数无效');
   if(f.shared!==undefined&&(!f.shared||typeof f.shared!=='object'||Array.isArray(f.shared)||
     Object.entries(f.shared).some(([k,v])=>!declaredField(f,k)||typeof v!=='string'||!/^[0-9a-f-]{36}$/.test(v))))throw Error('效果共享参数记录损坏，请重新导入');
+  if(f.reward!==undefined&&(f.type!=='keys'||f.program||!rewardKinds.includes(f.reward)))throw Error('不支持的奖励特效');
   verifyMembers(f);
   validateDetail(f);
   if(f.type!=='stars'&&f.type!=='glow-detail'&&f.type!=='program'&&f.type!=='keys'&&!templates.some(t=>t.type===f.type))throw Error('此版本不支持该效果');
@@ -107,6 +109,11 @@ export function sampleEffects(stack,time,width,height,observe){
         drawStars(f,p,time-(f.origin??0),overlays);
         break;
       case 'keys':{
+        if(f.reward&&rewardLayers){
+          const layers=rewardLayers(f.reward,p,s);
+          if(layers.length)observe?.();
+          overlays.push(...layers);
+        }
         const [a,b,u]=effectSegment(f.keys,p);
         const v=k=>s*(a[k]+(b[k]-a[k])*u);
         if(observe&&['x','y','scale','opacity'].some(k=>Math.abs(v(k))>1e-7))observe();
