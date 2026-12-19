@@ -36,13 +36,20 @@ try{
   await page.waitForSelector(entry);
   await page.click(entry);
   const form='#librarySubmission ';
-  for(const field of ['author','source','license'])await page.type(form+'[name='+field+']','local test');
+  const license=form+'[name=license]';
+  assert.equal(await page.$eval(license,n=>n.value),'MIT');
+  await page.click(form+'input[type=checkbox]');
+  await page.focus(license);
+  await page.keyboard.type('CC0-1.0');
+  assert.equal(await page.$eval(form+'input[type=checkbox]',n=>n.checked),false);
+  for(const field of ['author','source'])await page.type(form+'[name='+field+']','local test');
   await page.click(form+'button.primary');
   assert.equal(posts.length,0);
   await page.click(form+'input[type=checkbox]');
   await page.click(form+'button.primary');
   await page.waitForFunction(()=>document.querySelector('#librarySubmission output').textContent.includes('local-test'));
   assert.equal(posts.length,1);
+  assert.equal(posts[0].license,'CC0-1.0');
   assert(!posts[0].manifest&&!posts[0].doc);
   console.log('export submission verified');
 }finally{

@@ -20,10 +20,13 @@ export function submission(send,selected,english=false){
   const name=field('title',t('组件名称','Title'),t('在组件库中显示的名称','Display name'),100);
   field('author',t('作者或权利人','Author or rights holder'),t('公开署名','Public credit'),100);
   field('source',t('来源','Source'),t('原始链接，或注明本人原创','Original URL or own work'),500);
-  field('license',t('许可','License'),t('如 CC0、MIT 或具体授权说明','CC0, MIT or permission details'),250);
+  const license=field('license',t('许可（可修改）','License (editable)'),t('选择或填写实际许可','Choose or enter the actual license'),250);
+  license.value='MIT';
+  licenseOptions(license);
   const confirm=node('input'),rights=node('label',t('我有权提交整个文件及其依赖，并允许按上述许可公开分发。','I can submit this file and all dependencies for distribution under this license.'));
   confirm.type='checkbox';confirm.required=true;
   rights.className='confirmRights';rights.prepend(confirm);fields.append(rights);
+  license.oninput=()=>{confirm.checked=false;};
   const result=node('output'),actions=node('div');
   result.setAttribute('aria-live','polite');
   const cancel=node('button',t('取消','Cancel')),submit=node('button',t('提交审核','Submit for review'));
@@ -31,6 +34,7 @@ export function submission(send,selected,english=false){
   actions.append(cancel,submit);form.append(title,info,fields,result,actions);dialog.append(form);
   function pick(){
     const f=selected||file.files[0];
+    confirm.checked=false;
     if(!f)return;
     summary.textContent=f.name+' · '+Math.ceil(f.size/1024)+' KB';
     name.value=f.name.replace(/\.[^.]+$/,'').slice(0,100);
@@ -48,6 +52,8 @@ export function submission(send,selected,english=false){
       result.textContent=t('请检查文件类型及大小。','Check the file type and size.');return;
     }
     const meta=Object.fromEntries(new FormData(form));
+    meta.license=meta.license.trim();
+    if(!meta.license){result.textContent=t('请填写实际许可','Enter a license');license.focus();return;}
     busy=fields.disabled=cancel.disabled=submit.disabled=true;
     result.textContent=t('正在提交…','Submitting…');
     try{
@@ -66,4 +72,15 @@ export function submission(send,selected,english=false){
     finally{busy=fields.disabled=cancel.disabled=submit.disabled=false;}
   };
   document.body.append(dialog);dialog.showModal();
+}
+
+export function licenseOptions(input){
+  const options=document.createElement('datalist');
+  options.id='componentLicenses';
+  for(const value of ['MIT','CC0-1.0','CC-BY-4.0','CC-BY-SA-4.0','Apache-2.0','BSD-3-Clause']){
+    options.append(new Option(value,value));
+  }
+  input.setAttribute('list',options.id);
+  input.after(options);
+  input.onfocus=()=>input.select();
 }

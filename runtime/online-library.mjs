@@ -36,7 +36,7 @@ export function onlineLibrary(load=download,publicKey=key){
       typeof t.name==='string'&&typeof t.version==='string'&&
       (t.kind!=='audio'||Array.isArray(t.peaks)&&t.peaks.length<=512&&t.peaks.every(Number.isFinite)));
     current={revision,rows};
-    return {revision,items:rows.map(({id,name,tags,kind,duration,version,author,license,peaks})=>({id,name,tags,kind,duration,version,author,license,peaks}))};
+    return {revision,items:rows.map(({id,name,displayName,tags,kind,duration,version,author,license,peaks})=>({id,name:displayName||name,tags,kind,duration,version,author,license,peaks}))};
   }
   return async body=>{
     if(body.action==='submit'){

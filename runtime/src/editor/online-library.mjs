@@ -134,7 +134,17 @@ export function openOnline({read,scene,options,registry,pause,change,select,requ
     }
     async function paint(p){
       const seconds=p*(effect.duration+effect.delay);
-      if(!view){const {transform,filter,opacity}=sampleEffects([effect],seconds,76,76);Object.assign(mount.style,{transform,filter,opacity});return;}
+      if(!view){
+        const {transform,filter,opacity,overlays}=sampleEffects([effect],seconds,76,76);
+        Object.assign(mount.style,{transform,filter,opacity,position:'relative'});
+        if(effect.reward){
+          mount.replaceChildren();
+          for(const style of overlays){
+            const dot=el('i');Object.assign(dot.style,{position:'absolute',...style});mount.append(dot);
+          }
+        }
+        return;
+      }
       const at=Math.min(target.cutOut-1,target.cutIn+Math.round(seconds*fps));
       const source=compare.checked?current:doc,sample=compare.checked?initial.bound:bound;
       await view.paint({...source,id,at,solo:[],playing:running,visuals:sample.frame(at,options,[]).visuals,
