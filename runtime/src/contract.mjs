@@ -155,6 +155,18 @@ function checkPatch(fields,patch,where,reset=false) {
   }
 }
 
+// The player samples a quarter frame into each video frame. Reserve the
+// source time used by the entire clip, including retimed and looped clips.
+export function sourceOffsetLimit(row,fps){
+  if(!(row.mediaDuration>0)||row.props?.loop)return Infinity;
+  if(row.component!=='Video')return Math.ceil(row.mediaDuration*fps)-1;
+  const last=Math.ceil(row.mediaDuration*fps-.25)-1;
+  if(row.holdAfter||row.cutOut<=row.cutIn)return Math.max(0,last);
+  const end=row.clock?.mode==='loop'?Math.min(row.cutOut,row.cutIn+row.clock.span):row.cutOut;
+  const used=sourceTime(row,end-1)-(row.from??0);
+  return Math.max(0,last-Math.max(0,used));
+}
+
 export function bindScene(registry,scene,values) {
   const definitions = new Map();
   for (const source of scene.objects) {
@@ -197,10 +209,12 @@ export function bindScene(registry,scene,values) {
     const controls = [], parameters = [];
     if (!row.disabled && !row.removed) for (const [key,field] of definitions.get(row.source)??[]) {
       if (!field.editable) continue;
-      const {slot,type,label,range,options} = field;
+      const {slot,type,label,options} = field;
+      const range=key==='trimBefore'&&field.range?
+        [field.range[0],Math.min(field.range[1],sourceOffsetLimit(row,scene.fps))]:field.range;
       const value = slot==='props'?row.props[key]:contentValue(values,row,key);
       const control = options?'select':type==='boolean'?'checkbox':type==='string'?'text':type;
-      controls.push({...field,key,control,value});
+      controls.push({...field,key,control,value,range});
       parameters.push({op:slot==='props'?'layer':key,id,key,type,label,range,options});
     }
     return {controls,parameters};
@@ -228,7 +242,15 @@ export function bindScene(registry,scene,values) {
       const row = graph.nodes.get(id);
       check(row && !row.removed && !row.disabled,where,'图层不可编辑');
       const fields = definitions.get(row.source)??new Map();
-      if (op==='layer') checkPatch(fields,value.props,where,true);
+      if (op==='layer') {
+        checkPatch(fields,value.props,where,true);
+        const offset=value.props.trimBefore;
+        if(offset!=null){
+          const max=sourceOffsetLimit(row,scene.fps);
+          if(!Number.isInteger(offset))throw Error('起播位置只能填写整数帧数。');
+          if(offset>max)throw Error('素材剩余时长不足，请将起播位置设为 0 到 '+max+' 帧。');
+        }
+      }
       else check(fields.get(op)?.slot==='content' && fields.get(op).editable,where+' / '+op,'未开放内容');
     }
   }

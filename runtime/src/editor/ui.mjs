@@ -495,6 +495,16 @@ export function editFields(ctx,row,info,apply,safe) {
     editor.onchange=async()=>{
       const next=options?options[editor.selectedIndex]:control==='number'?editor.valueAsNumber:
         control==='checkbox'?editor.checked:editor.value;
+      if(control==='number'&&(!Number.isFinite(next)||editor.validity.rangeOverflow||editor.validity.rangeUnderflow||
+        (key==='trimBefore'&&!Number.isInteger(next)))){
+        editor.value=value;
+        const span=range?ui(editor.min+' 到 '+editor.max,editor.min+'–'+editor.max):'';
+        const name=editor.getAttribute('aria-label');
+        if(!range)return ctx.error(Error(ui('请输入有效数字。已保留原值。','Enter a number. The previous value was kept.')));
+        return ctx.error(Error(key==='trimBefore'?
+          ui(`起播位置请输入 ${span} 之间的整数帧数，确保片段能完整播放。已保留原值。`,`Enter a whole source frame in the range ${span}. The previous value was kept.`):
+          ui(`${name} 请输入 ${span} 之间的数值。已保留原值。`,`Enter a value in the range ${span} for ${name}. The previous value was kept.`)));
+      }
       const file=key==='asset'&&row.content.asset.options.find(o=>o.path===next);
       if(file?.kind!=='video'||row.content.asset.kind!=='image'||row.component==='Artwork')return set(next);
       const {generation,frame}=read();
@@ -558,7 +568,76 @@ export function editFields(ctx,row,info,apply,safe) {
     label.textContent=event.name;
     input.type='number';input.min=event.min;input.max=event.max;
     input.value=eventFrame(draft,event);
-    input.onchange=()=>change('frame',input.valueAsNumber,event.id);
+    input.onchange=()=>{
+      if(!Number.isInteger(input.valueAsNumber)||!input.validity.valid){
+        input.value=eventFrame(draft,event);
+        return ctx.error(Error(ui(`请输入 ${event.min} 到 ${event.max} 之间的整数帧号。已保留原值。`,`Enter a whole frame number from ${event.min} to ${event.max}. The previous value was kept.`)));
+      }
+      change('frame',input.valueAsNumber,event.id);
+    };
     label.append(input);section.append(label);
   }
+}
+
+// Delegate within each shadow tree so moving between adjacent icons works too.
+export function installHints(...roots){
+  const hint=document.createElement('div');
+  hint.id='editorHint';hint.role='tooltip';hint.hidden=true;
+  document.body.append(hint);
+  let current,timer,lastShown=-Infinity;
+  const watcher=new ResizeObserver(()=>{if(current&&!current.getClientRects().length)clear();});
+  const titles=new Map();
+  function clear(){
+    clearTimeout(timer);
+    watcher.disconnect();
+    if(!hint.hidden)lastShown=performance.now();
+    hint.hidden=true;
+    if(hint.parentElement!==document.body)document.body.append(hint);
+    for(const [node,title] of titles)if(!node.title)node.title=title;
+    titles.clear();
+    current=null;
+  }
+  function enter(e){
+    if(e.buttons||e.pointerType!=='mouse')return;
+    const b=e.target.closest?.('button,.dock select,[data-hint]');
+    if(b===current)return;
+    clear();
+    if(!b||b.closest('#surface,[draggable=true],.toggle:disabled'))return;
+    const icon=b.querySelector('svg');
+    const glyph=/^[\p{S}…·⋯‹›]+$/u.test(b.textContent.trim());
+    if(!icon&&!glyph&&!b.matches('.dock select,[data-hint]'))return;
+    if(icon&&!b.matches('.icon,#launcher,#markNote')&&parseFloat(getComputedStyle(b).fontSize)>0&&b.innerText.trim()){
+      if(b.title){current=b;titles.set(b,b.title);b.title='';}
+      return;
+    }
+    current=b;
+    timer=setTimeout(()=>{
+      if(!b.matches(':hover')||!b.getClientRects().length)return clear();
+      let label=b.dataset.hint||b.ariaLabel||b.title||b.dataset.command;
+      if(b.id==='markNote')label=b.ariaPressed==='true'?ui('收起批注','Close notes'):ui('批注','Notes');
+      if(b.id==='loop')label=b.ariaPressed==='true'?ui('关闭循环播放','Disable loop playback'):ui('开启循环播放','Enable loop playback');
+      if(b.id==='collapse')label=ui('收起属性面板','Collapse properties');
+      if(!label)return clear();
+      for(const node of [b,b.closest('.dock')]){
+        if(node?.title){titles.set(node,node.title);node.title='';}
+      }
+      hint.textContent=label.split(/\s{2,}/)[0];
+      const host=b.closest('dialog,[popover]')??document.body;
+      if(hint.parentElement!==host)host.append(hint);
+      hint.hidden=false;
+      const r=b.getBoundingClientRect(),w=hint.offsetWidth,h=hint.offsetHeight;
+      hint.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left+(r.width-w)/2))+'px';
+      hint.style.top=(r.bottom+h+16<=innerHeight?r.bottom+8:r.top-h-8)+'px';
+      watcher.observe(b);
+    },performance.now()-lastShown<400?100:400);
+  }
+  for(const root of [document,...roots]){
+    root.addEventListener('pointerover',enter,true);
+    root.addEventListener('pointerout',e=>{
+      if(current&&current.contains(e.target)&&!current.contains(e.relatedTarget))clear();
+    },true);
+    root.addEventListener('scroll',()=>{if(current)clear();},true);
+  }
+  for(const event of ['pointerdown','pointercancel','keydown','dragstart','wheel','blur','resize'])
+    window.addEventListener(event,()=>{if(current)clear();},{capture:true,passive:true});
 }

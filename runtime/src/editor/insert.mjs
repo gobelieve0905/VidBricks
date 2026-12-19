@@ -16,7 +16,7 @@ export function importName(name){
   const safe=name.normalize('NFC').trim().replace(/[\\/:?<>"|*\x00-\x1f\x7f]/g,'_');
   if(safe.startsWith('.'))throw Error(ui('文件名以点开头，请去掉开头的点','Remove the leading dot from the filename'));
   if(safe.length>150||new TextEncoder().encode(safe).length>225)
-    throw Error(ui('文件名过长，请缩短到 150 个字符且不超过 225 个 UTF-8 字节','Shorten the filename to 150 characters and 225 UTF-8 bytes or fewer'));
+    throw Error(ui('文件名太长，请缩短名称后再导入。','Shorten the filename to 150 characters and 225 UTF-8 bytes or fewer'));
   return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(safe)?'_'+safe:safe;
 }
 
@@ -59,6 +59,157 @@ export async function collectMedia(transfer) {
   }
   for(const root of roots)await visit(root);
   return {files,failed,skipped};
+}
+
+// For constant-rate MP4 tracks, use nearby sync samples to avoid decoding
+// hundreds of intervening frames. This is only a hint, never a validity test.
+function syncSamples(data){
+  const view=new DataView(data);
+  function box(start,end,type){
+    for(let i=0;i<256&&start+8<=end;i++){
+      const length=view.getUint32(start);
+      if(length<8||start+length>end)return;
+      if(view.getUint32(start+4)===type)return [start+8,start+length];
+      start+=length;
+    }
+  }
+  let area=[0,data.byteLength];
+  for(const type of [0x7472616b,0x6d646961,0x6d696e66,0x7374626c]){ // trak/mdia/minf/stbl
+    area=box(...area,type);
+    if(!area)return;
+  }
+  const times=box(...area,0x73747473),sync=box(...area,0x73747373); // stts, stss
+  if(!times||!sync||times[1]-times[0]<16||sync[1]-sync[0]<8||view.getUint32(times[0]+4)!==1)return;
+  const frames=view.getUint32(times[0]+8),count=view.getUint32(sync[0]+4);
+  if(!frames||count>8192||sync[0]+8+4*count>sync[1])return;
+  return Array.from({length:count},(_,i)=>(view.getUint32(sync[0]+8+4*i)-1)/frames);
+}
+
+function probeTimes(duration,samples){
+  const near=ratio=>{
+    const target=duration*ratio;
+    let best=target,distance=Math.min(4,duration*.07);
+    for(const fraction of samples??[]){
+      const time=fraction*duration+.15;
+      if(Math.abs(time-target)<distance){
+        best=time;
+        distance=Math.abs(time-target);
+      }
+    }
+    return best;
+  };
+  const middle=near(.5),late=near(.85);
+  const points=[middle,near(.75),late,duration-Math.min(.15,duration*.05)];
+  return points.filter((t,i)=>!i||t>points[i-1]+.001);
+}
+
+// The player can silently shorten a truncated file. Check declared sizes
+// without loading the media payload. Stop walking fragmented containers early.
+async function checkLength(file,ext){
+  const incomplete=()=>{throw Error(ui('文件结尾缺少内容。请重新下载或复制完整文件后再导入。','The end of the file is missing. Download or copy the full file and try again.'));};
+  if(ext==='wav'){
+    const header=new DataView(await file.slice(0,12).arrayBuffer());
+    if(header.byteLength===12&&header.getUint32(0)===0x52494646){
+      const size=header.getUint32(4,true);
+      if(size!==0xffffffff&&size+8>file.size)incomplete();
+    }
+  }
+  if(!['mp4','m4v','mov','m4a'].includes(ext))return;
+  let offset=0,samples;
+  for(let i=0;i<32&&offset+8<=file.size;i++){
+    const header=new DataView(await file.slice(offset,offset+16).arrayBuffer());
+    let size=header.getUint32(0);
+    if(!size)break; // Extends to EOF.
+    if(size===1){
+      if(header.byteLength<16)incomplete();
+      size=Number(header.getBigUint64(8));
+    }
+    if(size<8||size>file.size-offset)incomplete();
+    if(header.getUint32(4)===0x6d6f6f76&&size<=512*1024&&file.size>=parallelImportBytes){ // moov
+      samples=syncSamples(await file.slice(offset+8,offset+size).arrayBuffer());
+    }
+    offset+=size;
+  }
+  return samples;
+}
+
+const parallelImportBytes=8*1024*1024;
+const timedMedia=/\.(?:mp4|m4v|mov|webm|wav|aac|flac|m4a|mp3|ogg|opus)$/i;
+export async function checkImport(file){
+  const ext=file.name.split('.').pop().toLowerCase();
+  const video=['mp4','m4v','mov','webm'].includes(ext);
+  const timed=timedMedia.test(file.name);
+  const samples=timed?await checkLength(file,ext):undefined;
+  const media=document.createElement(video?'video':timed?'audio':'img');
+  const url=URL.createObjectURL(file);
+  let timer;
+  try{
+    if(timed){
+      media.preload='auto';
+      media.muted=true;
+    }
+    await new Promise((resolve,reject)=>{
+      let point=0;
+      const fail=()=>{
+        if(!point)return reject(Error(ui('无法读取素材。文件可能已损坏或格式不受支持，请重新下载或转换格式后再导入。','Cannot read this file. Download it again or convert it to a supported format.')));
+        const seconds=Math.floor(point);
+        const time=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+        reject(Error(ui(`播放到 ${time} 附近时无法继续。请重新下载，或从原文件重新导出后再导入。`,
+          `Playback failed near ${time}. Download the file again or export a new copy from the original.`)));
+      };
+      timer=setTimeout(()=>reject(Error(ui('读取时间过长。请检查文件是否已下载完成，再试一次。','Reading timed out. Finish downloading the file and try again.'))),30000);
+      media.onerror=fail;
+      if(timed){
+        media.onloadeddata=()=>{
+          const d=media.duration;
+          if(!Number.isFinite(d)||d<=0||(video&&!media.videoWidth))return fail();
+          // Fixed work per clip. Stay inside the final frame and avoid seeking
+          // to the same timestamp on very short clips.
+          const points=probeTimes(d,samples);
+          const advance=()=>{
+            if(media.error)return fail();
+            if(media.seeking)return;
+            if(media.readyState<2){media.oncanplay=advance;return;}
+            media.oncanplay=null;
+            const next=points.shift();
+            if(next===undefined)return resolve();
+            point=next;
+            try{media.currentTime=point;}catch{fail();}
+          };
+          media.onseeked=advance;
+          advance();
+        };
+      }else media.onload=()=>media.naturalWidth&&media.naturalHeight?resolve():fail();
+      media.src=url;
+    });
+  }finally{
+    clearTimeout(timer);
+    media.onload=media.onloadeddata=media.onerror=media.onseeked=media.oncanplay=null;
+    media.removeAttribute('src');
+    if(timed)media.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+// Large uploads are spooled while the browser seeks. The editor waits for
+// approval before publishing or reusing anything from this request.
+async function checkedUpload(file,headers){
+  const send=signal=>fetch('/import',{method:'POST',headers,body:file,signal});
+  if(file.size<parallelImportBytes||!timedMedia.test(file.name)){
+    await checkImport(file);
+    return send();
+  }
+  const id=crypto.randomUUID(),controller=new AbortController();
+  headers['X-Import-Check']=id;
+  const upload=send(controller.signal);
+  const check=checkImport(file).then(async()=>{
+    const response=await fetch('/import/checked',{method:'POST',headers:{'X-Import-Check':id}});
+    if(!response.ok)throw Error(ui('检查未完成，请重新导入。','The check was interrupted. Import the file again.'));
+  });
+  try{
+    const [response]=await Promise.all([upload,check]);
+    return response;
+  }catch(error){controller.abort();throw error;}
 }
 
 export async function dimensions(file) {
@@ -133,14 +284,21 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
     let reused=0,added=0;
     for (const [index,file] of files.entries()) {
       try {
-        if(!mediaName.test(file.name))throw Error(ui('不支持的格式','Unsupported format'));
+        if(!mediaName.test(file.name))throw Error(ui('不支持的格式。请先转换为 PNG、MP4 或 WAV 等常用格式。','Unsupported format. Convert the file to PNG, MP4 or WAV and try again.'));
         const name=importName(file.name);
         if(!file.size)throw Error(ui('文件为空，请检查源文件','Empty file. Check the original file'));
-        if(file.size>1024**3)throw Error(ui('文件超过 1 GiB，请压缩后重试','File exceeds 1 GiB. Compress it and retry'));
+        if(file.size>1024**3)throw Error(ui('文件超过 1 GB，请压缩后重试','File exceeds 1 GiB. Compress it and retry'));
         hint(ui('正在导入','Importing')+' '+(index+1)+' / '+files.length);
-        const response=await fetch('/import',{method:'POST',headers:{'Content-Type':'application/octet-stream',
-          ...(copy?{'X-VidBricks-Copy':'1'}:{}),'X-Name':encodeURIComponent(name),'X-VidBricks-Version':read().version},body:file});
-        if(!response.ok)throw Error((await response.text()).trim()||ui('导入请求失败','Import request failed')+' (HTTP '+response.status+')');
+        const response=await checkedUpload(file,{'Content-Type':'application/octet-stream',
+          ...(copy?{'X-VidBricks-Copy':'1'}:{}),'X-Name':encodeURIComponent(name),'X-VidBricks-Version':read().version});
+        if(!response.ok){
+          const message=(await response.text()).trim();
+          if(message.includes('检查未完成'))throw Error(ui('未能完成播放检查。请确认文件可正常播放，再试一次。','The playback check did not finish. Check the file and try again.'));
+          if(message.includes('不完整或已损坏'))throw Error(ui('图片不完整或已损坏。请重新下载或另存为 PNG 后再导入。','The image is damaged. Download it again or save a new PNG copy.'));
+          if(message.includes('工程已变化'))throw Error(ui('工程已变化，请重新载入后再导入。','Reload the project before importing again.'));
+          if(message.includes('ENOSPC'))throw Error(ui('磁盘空间不足，请清理空间后再试。','Free up disk space and try again.'));
+          throw Error(ui('无法保存素材。请检查工程文件夹是否可写，再试一次。','Check that the project folder is writable and try again.'));
+        }
         const saved=await response.json();
         if(saved.reused)reused++;else added++;
         if(!seen.has(saved.path)){seen.add(saved.path);imported.push(saved);}
@@ -155,7 +313,7 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
       added+' imported, '+skipped+' skipped, '+failed.length+' failed')+
       (reused?ui('，相同素材已复用 '+reused,', identical media reused '+reused):'');
     if(failed.length||renamed.length){
-      hint(summary);
+      hint(failed.length===1?summary+' · '+failed[0]:summary);
       notice.append(action(ui('查看详情','View details'),()=>showReport(summary,failed,renamed)));
     }else if(!files.length)hint(ui('未找到支持的素材','No supported media')+' · '+summary);
     else if(batch||reused)hint(summary);
@@ -238,7 +396,7 @@ export function insertTools({get,scene,controls,read,occupied,pause,select,chang
   for(const type of ['drop','dragend'])window.addEventListener(type,()=>highlight(null),true);
   function swap(n,file){
     if(!updateLibrary.canReplace(n)||occupied())return hint(ui('此轨道暂不可替换','Track is not editable'));
-    if(!file||!compatibleMedia(n,file.kind))return hint(ui('请拖入一个兼容素材，音轨仅支持音频','Drop one compatible file. Audio tracks require audio.'));
+    if(!file||!compatibleMedia(n,file.kind))return hint(ui('请为画面选择图片或视频，音轨只能使用音频文件。','Drop one compatible file. Audio tracks require audio.'));
     hint();
     updateLibrary.replace([n.id],file);
   }

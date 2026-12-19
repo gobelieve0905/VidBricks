@@ -118,7 +118,9 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
     const title=document.createElement('strong');
     title.innerHTML=icon('layers',17)+ui('图层','Layers')+'<small>'+total+'</small>';
     function item(name,glyph,fn,disabled=false,on=false){
-      const b=button(name,fn,on?'on':'');decorate(b,glyph);b.disabled=disabled;return b;
+      const b=button(name,fn,on?'on':'');decorate(b,glyph);b.disabled=disabled;
+      if(glyph==='plus'||glyph==='minus')b.dataset.hint=glyph==='plus'?ui('放大时间轴','Zoom in on timeline'):ui('缩小时间轴','Zoom out on timeline');
+      return b;
     }
     const command=(name,glyph,fn,disabled,key='')=>{
       const b=item(name,glyph,fn,disabled);
@@ -177,6 +179,7 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
     if(solo.length)nav.append(button(ui('取消隔离','Clear solo'),actions.solo,'back'));
     const audio=item(ui('仅音频','Audio only'),'music',actions.audio,false,mode==='audio');
     audio.dataset.command=mode==='audio'?ui('显示全部图层','Show all layers'):audio.title;
+    audio.dataset.hint=mode==='audio'?audio.dataset.command:ui('只显示音频图层','Show audio layers only');
     audio.setAttribute('aria-pressed',mode==='audio');
     nav.append(magnet,audio);
     const slider=document.createElement('input');
@@ -217,6 +220,10 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
     const type=kind(n);
     label.dataset.kind=type;
     const [eye,lock,single,toggle,title]=label.children;
+    eye.title=n.hidden?ui('显示图层','Show layer'):ui('隐藏图层','Hide layer');
+    lock.title=n.locked?ui('解锁图层','Unlock layer'):ui('锁定图层','Lock layer');
+    single.title=solo?ui('取消独显','Stop soloing layer'):ui('独显图层','Solo layer');
+    if(n.group)toggle.title=opened?ui('折叠组','Collapse group'):ui('展开组','Expand group');
     for(const [b,glyph,on] of [[eye,n.invisible?'hidden':'eye',n.invisible],[lock,n.disabled?'lock':'unlock',n.disabled],[single,'solo',solo]]){
       decorate(b,glyph);b.classList.toggle('on',on);b.setAttribute('aria-pressed',!!on);
     }
@@ -240,7 +247,7 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
     label.append(text);
     for(const [glyph,title] of [['eye',ui('显示','Visibility')],['lock',ui('锁定','Lock')],['solo',ui('独显','Solo')]]){
       const column=document.createElement('span');
-      column.title=title;column.innerHTML=icon(glyph,13);label.append(column);
+      column.title=title;column.dataset.hint=title;column.innerHTML=icon(glyph,13);label.append(column);
     }
   }
   // Choose frame-aligned divisions based on actual track width and zoom.

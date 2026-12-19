@@ -171,6 +171,23 @@ export async function startEditor({directory=root,port=0,executable,language,end
   // Keep inference independent of individual HTTP connections. A cursor makes
   // polling idempotent even if the response containing the result is lost.
   const jobs=new Map();
+  // Upload and decoder run independently. Either request may arrive first.
+  const checks=new Map();
+  function importCheck(id){
+    if(!/^[a-f0-9-]{36}$/.test(id))throw Error('无法确认素材，请重新导入。');
+    if(checks.has(id))return checks.get(id);
+    if(checks.size>=128)throw Error('正在检查的文件过多，请稍后再试。');
+    const {promise,resolve}=Promise.withResolvers();
+    const timer=setTimeout(close,45000);
+    function close(){
+      clearTimeout(timer);
+      resolve(false);
+      if(checks.get(id)===check)checks.delete(id);
+    }
+    const check={close,approve:()=>resolve(true),promise};
+    checks.set(id,check);
+    return check;
+  }
   function launch(body,work){
     const job=randomUUID(),controller=new AbortController(),events=[];
     let timer,cursor=0,terminal;
@@ -245,12 +262,30 @@ export async function startEditor({directory=root,port=0,executable,language,end
       }
       return json({ok:true});
     }
+    if(req.method==='POST'&&req.url==='/import/checked'){
+      if(!req.headers.origin)return res.writeHead(403).end();
+      importCheck(req.headers['x-import-check']).approve();
+      return json({ok:true});
+    }
     if (req.method==='POST'&&req.url==='/import') {
       if (!req.headers.origin||req.headers['content-type']!=='application/octet-stream') return res.writeHead(403).end();
       const state=await refresh();
       if(req.headers['x-vidbricks-version']!==state.version)throw Error('工程已变化，请先重新载入');
-      const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req,{reuse:req.headers['x-vidbricks-copy']!=='1'});
-      return json(file);
+      const id=req.headers['x-import-check'];
+      const check=id?importCheck(id):null;
+      if(check){
+        if(check.claimed)throw Error('请勿重复提交同一文件。');
+        check.claimed=true;
+        res.once('close',check.close);
+      }
+      try{
+        const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req,{
+          reuse:req.headers['x-vidbricks-copy']!=='1',approval:check?.promise
+        });
+        return json(file);
+      }finally{
+        if(check){res.off('close',check.close);check.close();}
+      }
     }
     if (req.method==='POST' && ['/notes','/ai-job','/chats','/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
@@ -464,7 +499,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
   await new Promise((ok,fail)=>server.once('error',fail).listen(port,'127.0.0.1',ok));
   const chats=openChats(directory,server.address().port);
   const releaseArt=retainArt(directory);
-  return {url:'http://127.0.0.1:'+server.address().port,async close(){for(const poll of jobs.values())poll({command:'shutdown'});chats.close();releaseArt();server.close();server.closeAllConnections();await batch?.close();}};
+  return {url:'http://127.0.0.1:'+server.address().port,async close(){for(const check of checks.values())check.close();for(const poll of jobs.values())poll({command:'shutdown'});chats.close();releaseArt();server.close();server.closeAllConnections();await batch?.close();}};
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {

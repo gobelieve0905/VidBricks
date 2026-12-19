@@ -1,3 +1,4 @@
+import {aiMessage} from './ai-message.mjs';
 import {ui} from '../../../src/language.mjs';
 import {setupPanelLayout} from '../../../src/panel-layout.mjs';
 import {button,dropdown,el} from './forms.mjs';
@@ -47,7 +48,7 @@ export function assistantPanel({get,reserveAssistant},running=()=>false) {
     const page=el('div','chatPage');
     const main=el('section','dialogBody'),footer=el('footer'),message=el('output','warning');
     message.setAttribute('aria-live','polite');
-    const warn=err=>message.textContent=err?.message??err??'';
+    const warn=err=>message.textContent=aiMessage(err);
     const safe=fn=>async(...args)=>{try{await fn(...args);}catch(err){warn(err);}};
     footer.append(message);page.append(main,footer);
     function attach(){

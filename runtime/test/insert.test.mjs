@@ -1,3 +1,4 @@
+import {PNG} from 'pngjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -25,9 +26,13 @@ function fixture(t) {
 test('concurrent imports keep every file and reject path escapes, reserved names, empty or linked inputs',async t=>{
   const {root,manifest}=fixture(t);
   const insert=(name,content)=>importMedia(root,manifest,name,Readable.from(content));
-  const [a,b]=await Promise.all([insert('晨光.png','a'),insert('晨光.png','b')]);
+  const png=red=>PNG.sync.write({width:1,height:1,data:Buffer.from([red,0,0,255])});
+  const corrupt=png(1);corrupt[42]^=1;
+  for(const bad of ['invalid',png(1).subarray(0,-8),corrupt])
+    await assert.rejects(insert('损坏.PNG',bad),/不完整或已损坏/);
+  const [a,b]=await Promise.all([insert('晨光.png',png(1)),insert('晨光.png',png(2))]);
   assert.notEqual(a.path,b.path);
-  assert.equal(fs.readFileSync(path.join(root,'public',a.path),'utf8'),'a');
+  assert.deepEqual(fs.readFileSync(path.join(root,'public',a.path)),png(1));
   for(const name of ['../x.wav','a/b.wav','con.mp4','video.exe',' .jpg','a|b.png'])
     await assert.rejects(insert(name,'wrong'));
   await assert.rejects(insert('a.png',''),/空文件/);
@@ -133,4 +138,49 @@ test('相同内容并发导入只占一份，不复用不同格式、已移除�
   manifest.resources={assets:{[next.path]:{removed:true}}};
   assert.notEqual((await put('五.wav')).path,next.path);
   assert.equal(fs.readFileSync(path.join(root,'public',original),'utf8'),'xyz');
+});
+
+test('并行导入等待解码结果，检查失败不发布、不复用、不保留临时文件',async t=>{
+  const {root,manifest}=fixture(t);
+  const dir=path.join(root,'public/Media');
+  const send=approval=>importMedia(root,manifest,'片段.mp4',Readable.from('sample'),{approval});
+  const gate=Promise.withResolvers();
+  const pending=send(gate.promise);
+  assert(!fs.existsSync(path.join(dir,'片段.mp4')));
+  gate.resolve(false);
+  await assert.rejects(pending,/检查未完成/);
+  assert.deepEqual(fs.readdirSync(dir),[]);
+  await send(Promise.resolve(true));
+  await assert.rejects(send(Promise.resolve(false)),/检查未完成/);
+  assert.deepEqual(fs.readdirSync(dir),['片段.mp4']);
+});
+
+test('声明长度超过文件大小时拒绝截断的 WAV 和 MP4，不读取整份素材',async()=>{
+  const {checkImport}=await import('../src/editor/insert.mjs');
+  for(const [name,header] of [['音频.wav','524946460010000057415645'],['视频.mp4','0000000866747970000100006d646174']]){
+    const file=new File([Buffer.from(header,'hex')],name);
+    await assert.rejects(checkImport(file),/文件结尾缺少内容/);
+  }
+});
+
+test('音视频抽查中段、后段和结尾，失败时给出播放位置并释放解码器',async t=>{
+  const {checkImport}=await import('../src/editor/insert.mjs');
+  const previous=globalThis.document;
+  t.after(()=>{if(previous)globalThis.document=previous;else delete globalThis.document;});
+  for(const [name,broken,time] of [['中段.webm',1,'0:30'],['后段.mp3',3,'0:51'],['片尾.wav',4,'0:59']]){
+    const seeks=[];
+    let released=false;
+    globalThis.document={createElement:()=>({
+      duration:60,readyState:4,videoWidth:720,
+      set src(url){queueMicrotask(()=>this.onloadeddata());},
+      set currentTime(value){
+        seeks.push(value);
+        queueMicrotask(()=>seeks.length===broken?this.onerror():this.onseeked());
+      },
+      removeAttribute(){},load(){released=true;}
+    })};
+    await assert.rejects(checkImport(new File(['fixture'],name)),new RegExp(time+' 附近'));
+    assert.equal(seeks.length,broken);
+    assert(released);
+  }
 });

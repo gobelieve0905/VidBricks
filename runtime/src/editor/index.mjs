@@ -16,7 +16,7 @@ import drawings from '../project-art.mjs';
 import builtins,{options} from '../art.tsx';
 import {validateProject} from '../contract.mjs';
 import {selectScene} from '../scene.mjs';
-import {createUI,editFields} from './ui.mjs';
+import {createUI,editFields,installHints} from './ui.mjs';
 import {icon,decorate} from './icons.mjs';
 import {mountCommands} from './commands.mjs';
 import {timelineUI} from './timeline.mjs';
@@ -98,7 +98,9 @@ const read=()=>({catalog:manifest.compositions.map(s=>s.id===scene.id?scene:s),c
 const locked=()=>busy || plane.dragging() || curves.dragging();
 const occupied=()=>locked() || layers?.context().dragging;
 function error(err) {
-  get('notice').textContent=err?.message??'';
+  const message=err?.message??'';
+  get('notice').textContent=message.includes('媒体时间越界')?
+    ui('视频已到结尾。请减小源偏移、缩短视频片段，或换用更长的视频。','The video has ended. Reduce the source offset, shorten the clip or choose a longer video.'):message;
   get('notice').hidden=!err;
 }
 function status() {
@@ -156,7 +158,9 @@ async function paint(values=draft) {
       const bounds=await isolated.paint({visuals:result.visuals,manifest:source,values:active?.values??values,id:scene.id,at,solo:active?[]:solo,playing,
         settings:{width,height,fps,background:stageConfig.background,timeoutMs:stageConfig.timeoutMs}});
       if(bounds?.length){
-        const boxes=new Map(bounds);
+        const boxes=new Map(bounds.filter(entry=>entry.length===2));
+        const masks=new Map(bounds.map(([id,,mask])=>[id,mask]));
+        for(const {row} of result.visuals)row.pickMask=masks.get(row.id);
         for(const {row} of result.visuals)if(boxes.has(row.id))row.hitBox=boxes.get(row.id);
       }
     }else{
@@ -187,6 +191,10 @@ function seek(at,previewFrame) {
   return painting;
 }
 function pause() {
+  if(playing&&generated(manifest)){
+    const before=serial;
+    queueMicrotask(()=>{if(!playing&&before===serial&&!plane.dragging())void paint();});
+  }
   playing=false;playId++;audio.stop();
   get('play').removeAttribute('aria-busy');
   cancelAnimationFrame(tick);
@@ -334,28 +342,28 @@ window.addEventListener('keydown',e=>{
     e.preventDefault();e.stopImmediatePropagation();get('focus').click();
   }
 },true);
-const plane=canvas({surface,scene,snapping,pause,panel:()=>layers,read,preview:paint,commit,error});
+const plane=canvas({surface,scene,playing:()=>playing,snapping,pause,panel:()=>layers,read,preview:paint,commit,error});
 const curves=curvePanel({root:part('curvePanel'),open:openCurves,scene,read,commit,preview:paint,seek,pause,play,occupied});
 function select(ids,at){
   if(occupied())return;
   pause();layers.reveal(ids);
   if(at!==undefined)seek(at);
 }
-const updateLibrary=library({registry,get,scene,pause,select,controls,revealText,request,recent:job.recent,media:job.media,options,related:plane.related,read,change,commit,error,occupied});
+const updateLibrary=library({plane,registry,get,scene,pause,select,controls,revealText,request,recent:job.recent,media:job.media,options,related:plane.related,read,change,commit,error,occupied});
 const insertion=insertTools({get,scene,controls,read,occupied,pause,select,change,error,updateLibrary});
 const {upload}=insertion;
 updateLibrary.connect(insertion);
 get('viewport').addEventListener('pointerdown',e=>{
   if(e.target===get('viewport')&&!e.target.classList.contains('pan'))select([]);
 });
-layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
+layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{error,
   assistantRange(from,to){
     if(occupied()||proposalView)return;
     const trigger=get('assistant');
     if(trigger.getAttribute('aria-expanded')!=='true')trigger.click();
     get('aiPrompt')?.dispatchEvent(new CustomEvent('referencerange',{detail:{from,to}}));
   },
-  canReplace:updateLibrary.canReplace,replaceTrack:updateLibrary.replaceTrack,
+  hitMode:plane.hitMode,canReplace:updateLibrary.canReplace,replaceTrack:updateLibrary.replaceTrack,
   createPart:updateLibrary.createPart,timeline:get('timeline'),curves,inspector:part('inspector'),surface,identify,empty,controls,selection(ids){plane.selection(ids);updateLibrary(bound,ids);refreshAssistant?.();},
   isolate:ids=>{pause();solo=ids;void paint();},preview:paint,
   section,snapping,alignments(section){
@@ -378,7 +386,7 @@ layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
   protection:(info,ids)=>protectTools({scene,read,ids,commit,warn:error,box:section(info,ui('AI 属性保护','AI property locks'))}),
   quickEdit:(info,row,count)=>quickEdit(info,row,bound,count),
   fields:(row,info,...args)=>{
-    editFields({registry,request,options,occupied,job:{...job,manifest},scene,read,bound,section},row,info,...args);
+    editFields({error,registry,request,options,occupied,job:{...job,manifest},scene,read,bound,section},row,info,...args);
     if(!row.audio)updateLibrary.effects(row,section(info,ui('效果','Effects')));
   }
 }});
@@ -395,6 +403,7 @@ function syncSavedBase(base){
 refreshAssistant=mountAssistant({...context,syncSavedBase,reserveAssistant,collisions,previewProposal,undo,canUndo:()=>past.length>0,
   captureFrame:()=>proposalView?{at:proposalView.frame,doc:{manifest:proposalView.manifest,values:proposalView.values}}:{at:frame,doc:current}});
 mountProduction(context);
+installHints(shadow,get('agent-layers').shadowRoot);
 mountCommands(get,()=>[
   ...document.querySelectorAll('#tools [data-command],.resourceMenu [data-command],#help,#transport [data-command],.controls button,#viewOptions'),
   ...document.querySelectorAll('#workspace:not(.focus) #filters button'),
@@ -425,7 +434,14 @@ get('previous').onclick=()=>transportSeek(transportFrame()-1);
 get('next').onclick=()=>transportSeek(transportFrame()+1);
 get('end').onclick=()=>transportSeek((proposalView?.sample.graph.duration??duration)-1);
 controls.frame.onfocus=()=>{pause();controls.frame.select();};
-controls.frame.onchange=e=>transportSeek(e.target.valueAsNumber);
+controls.frame.onchange=e=>{
+  const at=e.target.valueAsNumber,max=(proposalView?.sample.graph.duration??duration)-1;
+  if(!Number.isInteger(at)||at<0||at>max){
+    e.target.value=transportFrame();
+    return error(Error(ui(`请输入 0 到 ${max} 之间的整数帧号。已停留在原帧。`,`Enter a whole frame number from 0 to ${max}. The playhead has not moved.`)));
+  }
+  error(null);transportSeek(at);
+};
 controls.frame.onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
 window.addEventListener('keydown',e=>{
   if (e.isComposing || e.defaultPrevented || document.querySelector('dialog[open],:popover-open') ||

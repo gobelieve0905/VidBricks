@@ -1,6 +1,6 @@
 import {ui} from './language.mjs';
 import {timeModes,syncModes,effects,sourceTime,sourceToFrame} from './animation.mjs';
-import {arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,duplicateLayers,groupLayers} from './layers.mjs';
+import {limits,arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,duplicateLayers,groupLayers} from './layers.mjs';
 
 const englishOptions = {
   adaptive:'Adaptive hold', stretch:'Stretch', loop:'Loop', hold:'Hold last frame', source:'Trim source', custom:'Custom',
@@ -113,6 +113,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   function context(e,n){
     e.preventDefault();e.stopPropagation();if(!ids.includes(n.id))select(n.id);
     const entries=[...orderActions.map(([name,action])=>[name,()=>arrange(action)]),[ui('编组', 'Group'),group],[ui('复制', 'Copy'),copy],[ui('粘贴', 'Paste'),fromClip],[ui('删除', 'Delete'),remove]];
+    if(view.hitMode)entries.unshift(view.hitMode(n.id));
     if(view.createPart)entries.unshift([ui('创建组件','Create component'),()=>view.createPart([...ids])]);
     if(view.canReplace?.(n))entries.unshift([ui('替换轨道素材…','Replace track media…'),()=>view.replaceTrack(n.id)]);
     menu.replaceChildren(...entries.map(([name,fn])=>button(name,()=>{menu.hidden=true;fn()})));
@@ -392,7 +393,12 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
                   if(!input.isConnected)return;
                   const value=input.valueAsNumber;
                   input.replaceWith(edit);
-                  if(Number.isFinite(value)&&value!==k[prop])safe(()=>view.curves.editKey(n,k,prop,value));
+                  const [lo,hi]=limits[prop];
+                  if(!Number.isFinite(value)||value<lo||value>hi){
+                    view.error(Error(ui(`关键帧数值应在 ${lo} 到 ${hi} 之间。已保留原值。`,`Use a value from ${lo} to ${hi}. The keyframe was not changed.`)));
+                    return;
+                  }
+                  if(value!==k[prop])safe(()=>view.curves.editKey(n,k,prop,value));
                 };
                 edit.replaceWith(input);input.focus();input.select();
               },'keyValue',name+' · '+f+'f · '+k[prop]);
@@ -416,12 +422,24 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     tree.replaceChildren(frag);tree.scrollTop=top;
     if(focusRow){tree.querySelector(`[data-id="${focusRow}"]`)?.scrollIntoView({block:'nearest'});focusRow=null}
   }
-  function field(title,value,fn,type='number',options){
+  function field(title,value,fn,type='number',options,range){
     const label=el('label',title),input=el(options?'select':'input');
     if(options)for(const v of options)input.add(new Option(v,v));else input.type=type;
     input.setAttribute('aria-label',title);
     if(type==='number')input.step='any';
-    input.value=value;input.onchange=()=>safe(()=>{if(type==='number'&&!Number.isFinite(input.valueAsNumber))return;fn(type==='number'?input.valueAsNumber:input.value)});
+    if(range)[input.min,input.max]=range;
+    input.value=value;
+    input.onchange=()=>safe(()=>{
+      const next=type==='number'?input.valueAsNumber:input.value;
+      if(range&&(!Number.isFinite(next)||next<range[0]||next>range[1])){
+        input.value=value;
+        const [lo,hi]=range;
+        view.error(Error(ui(`${title} 请输入 ${lo} 到 ${hi} 之间的数值。已保留原值。`,
+          `Enter a value from ${lo} to ${hi} for ${title}. The previous value was kept.`)));
+        return;
+      }
+      if(type!=='number'||Number.isFinite(next))fn(next);
+    });
     input.onkeydown=e=>{if(e.key==='Enter')input.blur()};label.append(input);return label;
   }
   function inspect(){
@@ -477,7 +495,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     heading(n.audio?'音量':'变换',n.audio?'Volume':'Transform','both');
     if(!n.audio)view.alignments(section);
     const labels=n.audio?{opacity:ui('音量 %', 'Volume %')}:{x:'X',y:'Y',scale:ui('缩放 %', 'Scale %'),opacity:ui('透明 %', 'Opacity %')};
-    add(...Object.entries(labels).map(([k,label])=>field(label,Math.round(p[k]),v=>bulk({[k]:v}))));
+    add(...Object.entries(labels).map(([k,label])=>field(label,Math.round(p[k]),v=>bulk({[k]:v}),'number',undefined,limits[k])));
     const local=sourceTime(n,frame),k=n.keys?.find(x=>x.f===local);
     const key= ease=>apply(poseChange(values,n,{ease}));
     const keyButton=button(k?ui('◆ 删除关键帧', '◆ Remove key'):ui('◇ 添加关键帧', '◇ Add key'),()=>k?patchOne({keys:n.keys.filter(i=>i!==k)}):key('linear'));
@@ -589,7 +607,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     const key=e.key.toLowerCase();if(!Object.hasOwn(actions,key))return;
     e.stopImmediatePropagation();e.preventDefault();safe(actions[key]);
   },true);
-  return {reveal(selection){
+  return {scope:()=>scope,enterGroup:id=>{active=true;enter(graph.nodes.get(id))},reveal(selection){
       mode='layers';filter='';scope=undefined;focusRow=selection.at(-1);
       this.restore(selection,solo);
     },context:()=>({selection:[...ids],frame,dragging,solo:[...solo]}),

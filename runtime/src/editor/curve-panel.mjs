@@ -246,7 +246,11 @@ export function curvePanel({root,scene,read,commit,preview,seek,pause,play,occup
   fields.forEach((field,i)=>{
     field.onkeydown=e=>{if(e.key==='Enter')field.blur();};
     field.onchange=()=>{
-      if(!Number.isFinite(field.valueAsNumber)){draw(ease);return;}
+      if(!Number.isFinite(field.valueAsNumber)||field.valueAsNumber<0||field.valueAsNumber>1){
+        draw(ease);
+        status(ui('曲线控制点的数值应在 0 到 1 之间。已保留原曲线。','Use a value from 0 to 1. The curve was not changed.'));
+        return;
+      }
       const next=[...handles(ease)];next[i]=round(field.valueAsNumber);
       field.value=next[i];applyEase(next);
     };

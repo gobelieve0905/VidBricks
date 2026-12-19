@@ -1,3 +1,4 @@
+import {crc32} from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
@@ -83,7 +84,47 @@ async function duplicate(dir,manifest,file,size,digest,fonts){
     }
   }
 }
-export async function importMedia(root,manifest,name,stream,{reuse=true,fonts=false}={}) {
+// A browser may display partially decoded PNGs. Verify chunk boundaries and
+// checksums before publishing, without allocating a buffer based on image size.
+async function checkPng(file,size){
+  const fail=()=>{throw Error('图片不完整或已损坏。请重新下载，或用图片编辑器另存为 PNG 后再导入。');};
+  const handle=await fs.promises.open(file,'r');
+  const buffer=Buffer.allocUnsafe(65536);
+  let at=0,hasPixels=false;
+  async function read(length){
+    if(at+length>size)fail();
+    let n=0;
+    while(n<length){
+      const {bytesRead}=await handle.read(buffer,n,length-n,at+n);
+      if(!bytesRead)fail();
+      n+=bytesRead;
+    }
+    at+=length;
+    return buffer.subarray(0,length);
+  }
+  try{
+    if((await read(8)).toString('hex')!=='89504e470d0a1a0a')fail();
+    while(at<size){
+      const header=await read(8);
+      let remaining=header.readUInt32BE(0);
+      const type=header.toString('latin1',4);
+      if(at===16&&(type!=='IHDR'||remaining!==13))fail();
+      if(type==='IDAT'&&remaining)hasPixels=true;
+      if(type==='IEND'&&remaining)fail();
+      let crc=crc32(header.subarray(4));
+      while(remaining){
+        const chunk=await read(Math.min(remaining,buffer.length));
+        crc=crc32(chunk,crc);
+        remaining-=chunk.length;
+      }
+      if((await read(4)).readUInt32BE(0)!==crc)fail();
+      if(type==='IEND'&&hasPixels)return;
+    }
+    fail();
+  }finally{await handle.close();}
+}
+
+export async function importMedia(root,manifest,name,stream,{reuse=true,fonts=false,approval}={}) {
   const file=name.normalize('NFC');
   if (!item(file,fonts)||file.length>150||Buffer.byteLength(file)>225||/[\/<>"|*]/.test(file)||
       /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(file)) throw Error('请使用有效的图片、视频或音频文件名');
@@ -102,6 +143,8 @@ export async function importMedia(root,manifest,name,stream,{reuse=true,fonts=fa
       }
     },fs.createWriteStream(temp,{flags:'wx',mode:0o600}));
     if (!size) throw Error('不能导入空文件');
+    if(approval&&!await approval)throw Error('检查未完成，请重新导入。');
+    if(extension.toLowerCase()==='.png')await checkPng(temp,size);
     if(hash){
       const digest=hash.digest('hex');
       lock=dir+'|'+digest;

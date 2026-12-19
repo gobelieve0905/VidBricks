@@ -48,7 +48,7 @@ export function validateLayerScene(scene){
   }
   return scene;
 }
-const limits={x:[-4096,4096],y:[-4096,4096],scale:[10,400],opacity:[0,100]};
+export const limits={x:[-4096,4096],y:[-4096,4096],scale:[10,400],opacity:[0,100]};
 function validKeys(keys){
   return Array.isArray(keys)&&keys.every((k,i)=>record(k)&&frame(k.f)&&(!i||k.f>keys[i-1].f)&&
     Object.keys(k).every(key=>['f','ease'].includes(key)||Object.hasOwn(limits,key))&&

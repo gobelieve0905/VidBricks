@@ -6,7 +6,7 @@ import {createPart,partKey} from './custom-parts.mjs';
 import {ui} from '../../../src/language.mjs';
 import {editLayers} from '../../../src/layers.mjs';
 import {effects} from '../../../src/animation.mjs';
-import {icon} from './icons.mjs';
+import {icon,kind} from './icons.mjs';
 import {button,el,input,dropdown} from './forms.mjs';
 import {indexLibrary} from './library-model.mjs';
 import {libraryLayout} from './library-layout.mjs';
@@ -93,11 +93,48 @@ export function library(ctx){
     const rows=catalog.selection.map(id=>bound.graph.nodes.get(id));
     catalog.hub.write([{name:rows[0].name,rows,selection:catalog.selection}]);
   }),button('提取与编辑效果…',()=>{popup.hidePopover();catalog.hub.open();}));
+  const choices=el('section','layerChoices');
+  popup.prepend(choices);
+  popup.addEventListener('click',e=>{
+    if(!choices.contains(e.target)&&e.target.closest('button')&&!catalog.selection.includes(popup.dataset.target))select([popup.dataset.target]);
+  },true);
+  popup.addEventListener('beforetoggle',()=>ctx.plane.highlight());
   get('surface').addEventListener('contextmenu',e=>{
     const id=e.target.closest('[data-hit]')?.dataset.hit;
     if(!id)return;
     e.preventDefault();
-    if(!catalog.selection.includes(id))select([id]);
+    ctx.pause();
+    const ids=ctx.plane.candidates(e.clientX,e.clientY).map(el=>el.dataset.hit);
+    if(!ids.includes(id))ids.unshift(id);
+    const target=ids.find(key=>catalog.selection.includes(key))??id;
+    choices.replaceChildren();
+    const list=el('section','layerList');
+    const search=input('');
+    search.placeholder=ui('搜索此处图层','Search layers here');
+    function renderList(){
+      list.replaceChildren();
+      for(const key of ids){
+        const n=bound.graph.nodes.get(key);
+        if(!n||!(n.name+' '+key).toLowerCase().includes(search.value.toLowerCase()))continue;
+        const item=button('',()=>{popup.hidePopover();select([key]);});
+        item.innerHTML=icon(kind(n),14);
+        item.append(el('span','',n.name));
+        if(n.disabled)item.insertAdjacentHTML('beforeend',icon('lock',13));
+        if(catalog.selection.includes(key))item.append('✓');
+        item.title=key;
+        item.onpointerenter=item.onfocus=()=>ctx.plane.highlight(key);
+        item.onpointerleave=item.onblur=()=>ctx.plane.highlight();
+        list.append(item);
+      }
+    }
+    if(ids.length){
+      choices.append(el('small','',ui('选择图层','Select layer')+' · '+ids.length));
+      if(ids.length>8){choices.append(search);search.oninput=renderList;}
+      choices.append(list);renderList();
+    }
+    const [name,toggle]=ctx.plane.hitMode(target);
+    choices.append(button(name+' · '+bound.graph.nodes.get(target).name,()=>{toggle();popup.hidePopover();}));
+    popup.dataset.target=target;
     popup.showPopover();
     popup.style.margin='0';popup.style.left=Math.min(e.clientX,innerWidth-popup.offsetWidth)+'px';
     popup.style.top=Math.min(e.clientY,innerHeight-popup.offsetHeight)+'px';

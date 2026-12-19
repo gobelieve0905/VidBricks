@@ -61,6 +61,17 @@ try {
     page.on('pageerror',e=>report.errors.push(e.message));
     try {
       await page.goto(editor.url);await ready();
+      const invalid=['broken.png','broken.mp4','broken.wav'].map(name=>path.join(out,name));
+      for(const file of invalid)fs.writeFileSync(file,'invalid');
+      await (await page.$('#importFiles')).uploadFile(...invalid);
+      await page.waitForFunction(()=>document.querySelector('#importStatus').textContent.includes('失败 3'));
+      await page.click('#importStatus button');
+      const details=await page.$eval('#importReport',n=>n.innerText);
+      for(const file of invalid){
+        assert(details.includes(path.basename(file)));
+        assert(!fs.existsSync(path.join(directory,'public/Media',path.basename(file))));
+      }
+      await page.keyboard.press('Escape');
       const img=path.join(directory,'public/artwork/night.svg');
       await importFiles(img,path.join(media,'public/sea.webm'),path.join(media,'public/bed.wav'));
       await (await page.$('#importFiles')).uploadFile(img);

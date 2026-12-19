@@ -1,4 +1,5 @@
 const contract=[
+  '图层 size 与 pivot 紧贴可见内容。粒子和光效独立分层，优先用独立 DOM 粒子或 SVG 路径，避免透明全屏容器拦截选择。Canvas 逐帧提供每层紧凑 bounds，无内容返回 null。共用同一画布的粒子组逐帧返回 hitAreas，键为图层 id，值为每颗粒子的画布坐标矩形数组 {left,top,width,height}[]。',
   '每个可操作、独立替换或交互的主体都要有稳定唯一 id、独立可编辑图层或组与时间范围。重复主体声明 editableSets。禁止用整屏 Canvas、SVG 循环、贴图或空挂层冒充分轨。装饰粒子可聚合，按用户明确要求合层。',
   '优先复用指定素材原件。required 必用，媒体路径仅放图层槽，单体绘制通过可编辑 content.asset 接收 assetUrl。无匹配可自定义，不能擅自重绘。禁止用占位符、参考视频或模板替代成片。',
   '按需用 video_guide 查 component、canvas、editability 等协议，video_resources 查允许资源，read 取必要源码。用 video_check 核对编译、抽帧、动作与分层。失败只改相关对象并复查。用用户语言简述进度、复用理由和预览重点，不声称已保存或导出。无工具时只返回完整场景 JSON。'

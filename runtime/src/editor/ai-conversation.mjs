@@ -1,3 +1,4 @@
+import {aiMessage} from './ai-message.mjs';
 import {chatTitle} from './intent.mjs';
 import {chatSidebar} from './chat-sidebar.mjs';
 import {ui} from '../../../src/language.mjs';
@@ -38,7 +39,7 @@ function eventLabel(e){
       compare:ui('正在核对画面、素材与分层','Checking visuals, media and layers'),
       inspect:ui('正在抽帧验收并模拟编辑','Inspecting rendered frames and testing edits'),
       receiving:ui('正在接收方案','Receiving proposal'),validate:ui('正在校验方案','Validating'),
-      retry:ui('校验未通过，正在自动修正','Validation failed, retrying'),invalid:e.reason,
+      retry:ui('校验未通过，正在自动修正','Validation failed, retrying'),invalid:aiMessage(e.reason),
       shot:ui('正在合成镜头 ','Building shot ')+e.index+' / '+e.total,render:ui('正在渲染预览','Rendering preview')
     };
     return text[e.phase]||(e.phase==='tool'?ui('Pi 正在调用工具','Pi is using a tool'):e.phase);
@@ -59,7 +60,7 @@ function response(t){
     trace.append(el('summary','',ui('用时 ','Worked for ')+elapsed(t.durationMs??0)),events);
     content.append(trace);
   }
-  const result=summary(t);
+  const result=t.status==='failed'||t.action==='refine'?aiMessage(summary(t)):summary(t);
   let answer=t.answer||[title(t),result].filter(Boolean).join(' · ');
   if(!t.status&&t.action==='generate'&&t.settings){
     const {width,height,seconds,fps}=t.settings;

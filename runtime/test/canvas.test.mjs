@@ -82,3 +82,13 @@ test('export reuses only explicitly keyed opaque bases and always draws the over
   await paint(true,()=>prepare());
   assert.equal(full,6);
 });
+
+test('shared painters expose separate particle areas for the current frame',async()=>{
+  const a=sample(),b=sample();
+  b.row.id='b';
+  const other={...box,left:60};
+  await paintLayers(canvas,()=>({draw(){},hitAreas:{a:[box,other],b:[]}}),[a,b],12,30,new AbortController().signal);
+  assert.deepEqual(a.row.hitAreas,[box,other]);
+  assert.deepEqual(b.row.hitAreas,[]);
+  assert.deepEqual(a.input,{color:'green'});
+});

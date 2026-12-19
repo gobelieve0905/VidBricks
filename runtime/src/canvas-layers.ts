@@ -1,13 +1,13 @@
 import {assetUrl} from './scene.mjs';
 
 type Bounds={left:number,top:number,width:number,height:number};
-type Input={row:{id:string,hitBox?:Bounds|null},input:object};
+type Input={row:{id:string,hitBox?:Bounds|null,hitAreas?:Bounds[]},input:object};
 type Draw=(canvas:HTMLCanvasElement)=>void;
 // A painter may split a complete, opaque bottom pass from its foreground.
 // Its key must include every changing input of that pass. Never infer
 // stability from layer IDs: arbitrary painters can use time or other layers.
 type Base={key:string,draw:Draw,overlay:(canvas:HTMLCanvasElement,restore:(ctx:CanvasRenderingContext2D)=>void)=>void};
-type Plan={draw:Draw,bounds?:Record<string,Bounds|null>,staticBase?:Base};
+type Plan={draw:Draw,hitAreas?:Record<string,Bounds[]>,bounds?:Record<string,Bounds|null>,staticBase?:Base};
 const bases=new WeakMap<HTMLCanvasElement,{prepare:CanvasPrepare,key:string,width:number,height:number,pixels?:ImageData|null}>();
 
 function drawPlan(canvas:HTMLCanvasElement,context:CanvasRenderingContext2D,prepare:CanvasPrepare,plan:Plan,cache:boolean){
@@ -69,6 +69,9 @@ export async function paintLayers(canvas:HTMLCanvasElement,prepare:CanvasPrepare
   signal.throwIfAborted();
   if(typeof plan?.draw!=='function')throw Error('Canvas 组件需返回 draw');
   for(const {row} of group) {
+    const areas=!cache&&plan.hitAreas?.[row.id];
+    if(Array.isArray(areas))row.hitAreas=areas.filter(({left,top,width,height})=>
+      [left,top,width,height].every(Number.isFinite)&&width>0&&height>0).map(({left,top,width,height})=>({left,top,width,height}));
     if(!plan.bounds||!Object.hasOwn(plan.bounds,row.id))continue;
     const rect=plan.bounds[row.id];
     if(rect===null){row.hitBox=null;continue;}
@@ -79,6 +82,7 @@ export async function paintLayers(canvas:HTMLCanvasElement,prepare:CanvasPrepare
   const context=canvas.getContext('2d');
   if(!context)throw Error('无法创建 Canvas 2D 绘制面');
   context.reset();
+  if(!cache&&canvas.dataset)canvas.dataset.singlePlane=String(group.length===1);
   const result:unknown=drawPlan(canvas,context,prepare,plan,cache);
   if(result instanceof Promise){
     void result.catch(()=>{});

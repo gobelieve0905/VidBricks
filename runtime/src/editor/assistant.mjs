@@ -1,3 +1,4 @@
+import {aiMessage,scopeMessage} from './ai-message.mjs';
 import {propertyChanges} from '../manual-edits.mjs';
 import {taskIdeas,briefRows,reviewBrief} from './assistant-ideas.mjs';
 import {versionPanel,historyDialog} from './version-panel.mjs';
@@ -607,7 +608,7 @@ export function mountAssistant(ctx) {
           completed=true;return;
         }
         if(!result.next&&latest()){
-          warn([...(result.conflicts??[]),...(result.outside??[])].join(' / ')||ui('未生成修改，保留上一版','Previous preview retained'));
+          warn([...(result.conflicts??[]).map(aiMessage),...(result.outside??[]).map(id=>scopeMessage(id,studio.sequences()))].join(' / ')||ui('未生成修改，保留上一版','Previous preview retained'));
           return;
         }
         ready(base,result,params,sentScope);completed=!!result.next;
@@ -773,8 +774,10 @@ export function mountAssistant(ctx) {
         }
       }
       const summary=el('small','',ui('影响图层 ','Affected layers ')+affected.length+' · '+ui('范围外 ','Out of scope ')+outside.length+' · '+ui('冲突 ','Conflicts ')+conflicts.length);
-      summary.title=affected.join(' / ');(result.summary?details:right).append(summary);
-      for(const text of [...conflicts,...outside.map(id=>ui('范围外 · ','Out of scope · ')+id)])
+      const rows=read().bound.graph.nodes;
+      summary.title=affected.map(id=>rows.get(id)?.name).filter(Boolean).join(' / ');
+      (result.summary?details:right).append(summary);
+      for(const text of [...conflicts.map(aiMessage),...outside.map(id=>scopeMessage(id,studio.sequences()))])
         (result.summary?details:right).append(el('p','warning',text));
       for(const {label,before,after,frame} of changes) {
         const item=el('article','difference');

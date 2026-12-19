@@ -1,10 +1,12 @@
+import {assetUrl,mediaStyle} from '../scene.mjs';
+import {maskFor} from '../hit-mask.mjs';
 import {layerFrame} from '../../../src/layers.mjs';
 import {snapGeometry} from './snapping.mjs';
 import {ui} from '../../../src/language.mjs';
 
 // The hit plane uses composition units. CSS applies the same viewport scale
 // to it and to the artwork. Parent transforms are already resolved per row.
-export function canvas({surface,scene,pause,panel,read,preview,commit,error,snapping}) {
+export function canvas({surface,scene,playing,pause,panel,read,preview,commit,error,snapping}) {
   const hits=surface.querySelector('#hits');
   let related=new Set();
   let drag,art=[],selected=[],graph;
@@ -34,7 +36,79 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
     const width=w*row.tr.scale,height=h*row.tr.scale;
     return {left:x-width/2,top:y-height/2,width,height};
   }
+  // A sandboxed generated scene cannot read pixels of local images. Sample
+  // declared image assets in the editor without exposing DOM access to it.
+  const samples=new Map();
+  function sampleImage(id,input){
+    const url=assetUrl(input.asset);
+    const signature=JSON.stringify([url,input.width,input.height,input.crop]);
+    if(samples.get(id)?.signature===signature)return;
+    const img=new Image(),node=document.createElement('div');
+    node.style.cssText='position:fixed;visibility:visible;pointer-events:none;left:-100000px;top:0;overflow:hidden;width:'+input.width+'px;height:'+input.height+'px';
+    Object.assign(img.style,mediaStyle(input.crop));
+    node.append(img);
+    const sample={signature};
+    samples.set(id,sample);
+    img.onload=()=>{
+      if(samples.get(id)!==sample)return;
+      document.body.append(node);
+      try{sample.mask=maskFor(node);}finally{node.remove();}
+    };
+    img.src=url;
+  }
+  const pass=new Set(),targets=new Map(),masks=new Map();
+  const storage='vb.pass.'+location.port+'.'+scene.id;
+  try{for(const id of JSON.parse(sessionStorage.getItem(storage)||'[]'))pass.add(id);}catch{}
+  let hovered,cycle,point,raf,lastClick;
+  function highlight(id){
+    hovered?.classList.remove('hovered');
+    hovered=targets.get(id);
+    hovered?.classList.add('hovered');
+  }
+  function hitMode(id){
+    return [pass.has(id)?ui('取消点击穿透','Disable click-through'):ui('点击穿透','Click through'),()=>{
+      if(pass.has(id))pass.delete(id);else pass.add(id);
+      sessionStorage.setItem(storage,JSON.stringify([...pass]));
+      highlight();
+    }];
+  }
+  function candidates(x,y){
+    return document.elementsFromPoint(x,y).filter(el=>el.parentNode===hits&&!el.classList.contains('outline'));
+  }
+  function solid(el,x,y){
+    const id=el.dataset.hit,n=graph.nodes.get(id);
+    if(n.disabled||pass.has(id)||graph.ancestors(n).some(p=>pass.has(p.id)))return false;
+    if(!masks.has(id)&&!surface.querySelector('#art').hidden)
+      masks.set(id,maskFor(surface.querySelector('#art [data-layer="'+CSS.escape(id)+'"]')));
+    const mask=masks.get(id)??samples.get(id)?.mask;
+    if(!mask)return true;
+    if(mask.areas){
+      const r=surface.getBoundingClientRect(),px=(x-r.left)*scene.width/r.width,py=(y-r.top)*scene.height/r.height;
+      return mask.areas.some(a=>px>=a.left&&px<=a.left+a.width&&py>=a.top&&py<=a.top+a.height);
+    }
+    const {w,h,bits}=mask,r=(mask.full?surface:el).getBoundingClientRect();
+    const i=Math.floor((x-r.left)*w/r.width),j=Math.floor((y-r.top)*h/r.height);
+    for(let v=Math.max(0,j-1);v<=Math.min(h-1,j+1);v++)
+      for(let u=Math.max(0,i-1);u<=Math.min(w-1,i+1);u++){
+        const k=v*w+u;
+        if(bits[k>>3]&(1<<(k&7)))return true;
+      }
+    return false;
+  }
+  function pickAt(e){
+    const {clientX:x,clientY:y}=e;
+    return candidates(x,y).find(el=>solid(el,x,y));
+  }
+  function leave(){cancelAnimationFrame(raf);highlight();}
+  surface.addEventListener('pointerdown',leave,true);
+  surface.addEventListener('pointerleave',leave);
+  surface.addEventListener('pointermove',e=>{
+    leave();
+    if(!drag&&!playing()&&!e.buttons&&e.target.parentNode===hits&&!surface.closest('.pan'))
+      raf=requestAnimationFrame(()=>{if(!drag&&!playing())highlight(pickAt(e)?.dataset.hit);});
+  });
   function draw() {
+    leave();targets.clear();
     const fragment=document.createDocumentFragment();
     const rects=new Map();
     function add(id,rect,outline=false) {
@@ -54,12 +128,13 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
           layer.append(handle);
         }
       }
+      if(!outline)targets.set(id,layer);
       fragment.append(layer);
     }
     for (const {row} of art) {
       const rect=box(row);
       rects.set(row.id,rect);
-      if (!row.disabled) add(row.id,rect);
+      add(row.id,rect);
     }
     for (const id of selected) {
       const n=graph?.nodes.get(id);
@@ -77,13 +152,37 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
     hits.replaceChildren(fragment);
   }
   surface.onpointerdown=e=>{
-    const target=e.target.closest('[data-hit]');
-    if (e.button!==0 || drag || read().busy) return;
+    if (e.button!==0 || drag || point || read().busy) return;
     pause();
+    const handle=e.target.closest('.outline');
+    const target=handle||pickAt(e);
+    const x=e.clientX,y=e.clientY;
+    const stack=e.altKey&&!handle?candidates(x,y).map(el=>el.dataset.hit).filter(id=>!graph.nodes.get(id).disabled):[];
+    if(stack.length){
+      const same=cycle&&cycle.frame===read().frame&&Math.hypot(x-cycle.x,y-cycle.y)<4;
+      const next=stack[(stack.indexOf(same?cycle.id:selected.at(-1))+1)%stack.length];
+      point={x,y,id:next,frame:read().frame,pointer:e.pointerId};
+      surface.setPointerCapture(e.pointerId);
+      point.start=()=>{if(target)begin(e,target,handle,stack);};
+      return;
+    }else cycle=null;
+    begin(e,target,handle,stack);
+  };
+  function begin(e,target,handle,stack){
+    const x=e.clientX,y=e.clientY;
     if (!target) { panel().restore([],panel().context().solo);return; }
-    const id=target.dataset.hit,scale=e.target.classList.contains('scale');
+    const id=target.dataset.hit,scale=!!handle&&e.target.classList.contains('scale');
+    if(!handle&&!stack.length&&!e.shiftKey){
+      const chain=graph.ancestors(graph.nodes.get(id)).reverse();
+      const scope=panel().scope();
+      const group=chain[chain.findIndex(n=>n.id===scope)+1];
+      if(group&&!e.ctrlKey&&!e.metaKey&&lastClick?.id===id&&performance.now()-lastClick.at<400&&Math.hypot(x-lastClick.x,y-lastClick.y)<4){
+        panel().enterGroup(group.id);lastClick=null;
+      }else lastClick={id,x,y,at:performance.now()};
+    }
     const rect=target.getBoundingClientRect();
     const extend=e.shiftKey&&selected.includes(id)&&!scale;
+    if(!handle&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!stack.length)panel().reveal([id]);
     if (!panel().pick(extend?{shiftKey:false}:e,id,scale) || !selected.includes(id)) return;
     e.preventDefault();
     const zoom=surface.getBoundingClientRect().width/scene.width;
@@ -95,7 +194,7 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
     const {id,scale,zoom,x,y,base,cx,cy}=drag;
     guides.hidden=true;
     if(Math.hypot(e.clientX-x,e.clientY-y)<3)return base;
-    drag.moved=true;
+    drag.moved=true;point=lastClick=null;
     const ratio=Math.hypot(e.clientX-cx,e.clientY-cy)/Math.max(1,Math.hypot(x-cx,y-cy));
     let dx=(e.clientX-x)/zoom,dy=(e.clientY-y)/zoom;
     const lock=e.shiftKey?(Math.abs(dx)>=Math.abs(dy)?'y':'x'):null;
@@ -141,6 +240,7 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
     return true;
   }
   function cancel() {
+    point=null;
     if (!drag) return;
     const {base}=drag;
     drag.restore?.();
@@ -148,6 +248,9 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
     preview(base);
   }
   surface.onpointermove=e=>{
+    if(point?.pointer===e.pointerId&&Math.hypot(e.clientX-point.x,e.clientY-point.y)>=3){
+      const start=point.start;point=null;start();
+    }
     if (drag?.pointer!==e.pointerId) return;
     try {
       const next=sample(e);
@@ -158,10 +261,16 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
     } catch (err) { cancel();error(err); }
   };
   surface.onpointerup=e=>{
+    if(point?.pointer===e.pointerId&&Math.hypot(e.clientX-point.x,e.clientY-point.y)<3){
+      delete point.start;cycle=point;point=drag=null;guides.hidden=true;
+      panel().reveal([cycle.id]);return;
+    }
+    point=null;
     if (drag?.pointer!==e.pointerId) return;
     try {
       const next=sample(e);
       const {extend,id,moved,base}=drag;
+      if(!moved&&lastClick?.id===id)lastClick.at=performance.now();
       drag.restore?.();
       drag=null;guides.hidden=true;
       if(extend&&!moved)panel().pick({shiftKey:true},id,false);
@@ -172,15 +281,25 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
   surface.onlostpointercapture=surface.onpointercancel=cancel;
   window.addEventListener('blur',cancel);
   window.addEventListener('keydown',e=>{
-    if (drag && e.key==='Escape') {
+    if ((drag||point) && e.key==='Escape') {
       e.preventDefault();e.stopImmediatePropagation();cancel();
     }
   },true);
-  return {box,align,translate,cancel,dragging:()=>!!drag,
+  return {hitMode,highlight,candidates,box,align,translate,cancel,dragging:()=>!!drag,
     related(ids){
       related=ids;
       for(const node of hits.children)node.classList.toggle('related',!node.classList.contains('outline')&&ids.has(node.dataset.hit));
     },
     selection(ids){selected=ids;draw();},
-    update(visuals,next){art=visuals;graph=next;draw();}};
+    update(visuals,next){art=visuals;graph=next;masks.clear();
+      const isolated=surface.querySelector('#art').hidden;
+      for(const id of samples.keys())if(!isolated||!graph.nodes.has(id))samples.delete(id);
+      for(const {row,input} of art){
+        if(row.alpha===0)masks.set(row.id,{w:1,h:1,bits:[0]});
+        else if(row.hitAreas)masks.set(row.id,{areas:row.hitAreas});
+        else if(row.pickMask)masks.set(row.id,row.pickMask);
+        else if(isolated&&!playing()&&input.asset&&row.content?.asset?.kind==='image'&&!input.mediaFrame)
+          sampleImage(row.id,input);
+      }
+      draw();}};
 }

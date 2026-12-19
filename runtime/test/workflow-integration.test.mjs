@@ -173,3 +173,39 @@ test('T7.7 五选二，第二组失败或取消不关联任何意见',async t=>{
     assert.equal(await noteDigest(current),baseline);
   }
 });
+
+test('素材检查与上传可任意顺序完成，中途取消不会留下临时文件',async t=>{
+  const directory=setup(t);
+  fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true});
+  const editor=await startEditor({directory,hotfixes:{current:()=>undefined}});
+  t.after(()=>editor.close());
+  const {version}=await (await fetch(editor.url+'/job')).json();
+  const dir=path.join(directory,'public','Media');
+  const waitFor=async predicate=>{
+    for(let i=0;i<200;i++){
+      if(fs.existsSync(dir)&&predicate(fs.readdirSync(dir)))return;
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    assert.fail('素材暂存状态不符合预期');
+  };
+  for(const order of ['abort','first','last']){
+    const headers={Origin:editor.url,'X-Import-Check':crypto.randomUUID()};
+    const controller=new AbortController();
+    const approve=async()=>assert((await fetch(editor.url+'/import/checked',{method:'POST',headers})).ok);
+    if(order==='first')await approve();
+    const upload=fetch(editor.url+'/import',{method:'POST',headers:{...headers,'Content-Type':'application/octet-stream',
+      'X-VidBricks-Version':version,'X-Name':order+'.wav'},body:Buffer.from(order),signal:controller.signal});
+    if(order!=='first'){
+      await waitFor(files=>files.some(f=>f.endsWith('.part')));
+      assert(!fs.existsSync(path.join(dir,order+'.wav')));
+    }
+    if(order==='abort'){
+      controller.abort();
+      await assert.rejects(upload,{name:'AbortError'});
+      await waitFor(files=>!files.length);
+    }else{
+      if(order==='last')await approve();
+      assert.equal((await (await upload).json()).name,order+'.wav');
+    }
+  }
+});
