@@ -19,6 +19,27 @@ try{
     return rename(from,to);
   };
   fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true});
+  const empty=await startEditor({directory,hotfixes:{current:()=>undefined}});
+  try{
+    await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1050,height:800}}},async({page})=>{
+      page.setDefaultTimeout(5000);
+      await page.evaluateOnNewDocument(()=>{
+        const send=window.fetch.bind(window);
+        window.fetch=(url,options)=>{
+          const u=new URL(url,location.href);
+          if(u.origin!==location.origin||u.pathname==='/ai'&&JSON.parse(options.body).action!=='versions')
+            throw Error('空历史只允许本地读取');
+          return send(url,options);
+        };
+      });
+      await page.goto(empty.url);
+      await page.waitForFunction(()=>window.vidbricks);
+      await page.click('#versionHistory');
+      await page.waitForSelector('#historyDialog input[placeholder="为第一个检查点命名"]',{visible:true});
+      assert.equal(await page.$eval('.versionPanel',p=>p.innerText.includes('比较当前帧')),false);
+      assert.equal(await page.$eval('#versionHistory span',n=>getComputedStyle(n).display),'none');
+    });
+  }finally{await empty.close();}
   const doc={manifest:readJson(path.join(directory,'vidbricks-project.json')),values:readJson(path.join(directory,'vidbricks-refine.json'))};
   const image=path.join(directory,'public/artwork/sunrise.svg');
   const original=fs.readFileSync(image);
@@ -32,12 +53,14 @@ try{
     page.on('pageerror',error=>errors.push(error.message));
     page.setDefaultTimeout(9000);
     await page.evaluateOnNewDocument(()=>{
+      window.actionLog=[];
       const send=window.fetch.bind(window);
       window.fetch=(url,options)=>{
         const u=new URL(url,location.href);
         if(u.origin!==location.origin)throw Error('禁止外部访问');
         if(u.pathname==='/ai'){
           const {action}=JSON.parse(options.body);
+          window.actionLog.push(action);
           if(action==='models')return Promise.resolve(Response.json({models:[]}));
           if(!['versionUsage','cleanupVersion','resumeCleanup','versions','editVersion','compareVersions','checkpoint','history','resumeCreation','restore'].includes(action))
             throw Error('禁止模型请求 '+action);
@@ -47,6 +70,10 @@ try{
     });
     await page.goto(editor.url);
     await page.waitForFunction(()=>window.vidbricks);
+    await page.click('#help');
+    await page.waitForSelector('#buildIdentity',{visible:true});
+    assert.match(await page.$eval('#buildIdentity',n=>n.textContent),/编辑器 p0.*运行时 p0.*notes.*history/);
+    await page.keyboard.press('Escape');
     const jump=await page.evaluate(()=>{
       document.querySelector('#agent-layers').shadowRoot.querySelector('[data-id="scene:title"] .name').click();
       const panel=document.querySelector('#panel').shadowRoot;
@@ -58,7 +85,15 @@ try{
       return panel.activeElement===field&&field.closest('details').open;
     });
     assert.ok(jump);
-    await page.click('#assistant');await page.select('#aiMode','restore');
+    await page.evaluate(()=>window.actionLog=[]);
+    await page.focus('#versionHistory');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#historyDialog .versionRows article',{visible:true});
+    assert.equal(await page.$eval('#historyDialog',n=>n.innerText.includes('继续中断的清理')),false);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>!document.querySelector('#historyDialog')&&document.activeElement.id==='versionHistory');
+    await page.click('#launcher');await page.type('#query','创作历史');
+    await page.keyboard.press('Enter');
     const panel='.versionPanel';
     const click=label=>page.evaluate(label=>{
       const button=[...document.querySelectorAll('.versionPanel button')].find(n=>n.textContent===label);
@@ -70,6 +105,7 @@ try{
       await page.type(panel+' > .versionControls input','Draft');
       await click('创建检查点');
       await page.waitForFunction(()=>document.querySelectorAll('.versionRows article').length===2);
+      assert.ok(await page.evaluate(()=>window.actionLog.every(action=>['versions','checkpoint'].includes(action))));
       await click('命名');
       await page.type('.versionRows article input','Final');
       await click('确定');
@@ -92,15 +128,20 @@ try{
       await page.waitForFunction(()=>document.querySelectorAll('.versionRows article').length===2);
       assert.match(await confirmation,/Remove.*共享.*预计可回收/s);
       assert.ok(!listVersions(directory).some(n=>n.name==='Remove'));
+      assert.match(await page.$eval('.versionRows',n=>n.innerText),/完整/);
+      await click('与当前稿比较');
+      await page.waitForSelector('#historyApply',{visible:true});
+      await page.evaluate(()=>[...document.querySelectorAll('#historyDialog button')].find(b=>b.innerText==='放弃预览').click());
+      assert.equal(await page.$('#historyApply'),null);
       await click('原版');
-      await page.waitForFunction(()=>!document.querySelector('#aiAccept').hidden&&!document.querySelector('#aiAccept').disabled);
+      await page.waitForSelector('#historyApply',{visible:true});
       assert.equal(fs.existsSync(path.join(directory,'public/vb-history')),false);
       fail='.vidbricks/versions/index.json';
-      await page.click('#aiAccept');
-      await page.waitForFunction(()=>document.querySelector('#aiSheet').innerText.includes('ENOSPC'));
+      await page.click('#historyApply');
+      await page.waitForFunction(()=>document.querySelector('#historyDialog').innerText.includes('ENOSPC'));
       assert.notEqual(await page.evaluate(()=>window.vidbricks.composition().objects[0].name),'历史窗景');
       fail='';
-      await page.click('#aiAccept');
+      await page.click('#historyApply');
       const name=()=>window.vidbricks.composition().objects[0].name;
       await page.waitForFunction(()=>window.vidbricks.composition().objects[0].name==='历史窗景');
       await page.evaluate(()=>document.querySelector('#undo').click());
@@ -124,8 +165,15 @@ try{
       await page.reload();
       await page.waitForFunction(()=>window.vidbricks);
       assert.equal(await page.evaluate(name),'历史窗景');
+      await page.click('#assistant');
+      await page.waitForSelector('#aiPrompt',{visible:true});
+      await page.type('#aiPrompt','恢复快照');
+      await page.click('#aiRequest');
+      await page.waitForSelector('#historyDialog .versionRows article',{visible:true});
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#historyDialog',{hidden:true});
       assert.deepEqual(errors,[]);
       console.log('PASS history list, create, rename, pin, filter, compare, restore, undo, redo, save, reopen');
-    }catch(e){console.error(errors,await page.$eval('#aiSheet',n=>n.innerText.slice(-600)));throw e;}
+    }catch(e){console.error(errors,await page.$eval('#historyDialog',n=>n.innerText.slice(-600)));throw e;}
   });
 }finally{fs.renameSync=rename;try{await editor?.close();}finally{fs.rmSync(root,{recursive:true,force:true});}}

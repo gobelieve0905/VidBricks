@@ -64,3 +64,14 @@ test('重试后合格的候选独立计时，隔离、拦截、误放行和回�
   assert.equal(failed.qualifiedMs,null);
   assert.match(failed.reason,/背景/);
 });
+
+test('T10.1 同一用户操作包含渲染和用量，阶段不带工程内容',()=>{
+  let now=100;
+  const meter=modelUsage(()=>now,'single');
+  now+=20;meter.mark('render');
+  now+=32;meter.observe({phase:'stagePreview',image:'private'});
+  const result=meter.snapshot();
+  assert.equal(result.operationId,'single');
+  assert.deepEqual(result.stages,[{stage:'render',ms:20},{stage:'stagePreview',ms:52}]);
+  assert.equal(result.totalMs,52);
+});

@@ -22,3 +22,5 @@ run('versions','--fail-index');
 run('notes');
 run('detail-edit');
 run('rule-hub');
+run('assistant-panel');
+run('production-offline','--preflight');

@@ -154,6 +154,7 @@ export async function review(folder,config,program,signal,host){
     }
     const {simulated,verified,warnings}=checkPositionProject(root,{requireLayers:true,edits:true});
     if(sources)await checkDrawings(root);
+    config.measure?.('prepare');
     const snapshot=await prepare({directory:root,id:config.id});
     let validation;
     try{
@@ -168,15 +169,18 @@ export async function review(folder,config,program,signal,host){
       }
       throw error;
     }
+    config.measure?.('render');
     const {frames,changed,drawingDetails,image,flat,differences}=await inspect(snapshot,preview,signal,custom);
     visualEvidence(validation,preview,frames,flat,differences);
     if(needsMotion&&!changed)throw Object.assign(Error('抽检帧没有画面变化，请检查运动曲线与图层遮挡'),{site:{frames,image}});
     const verifiedIds=[...new Set([...(host?preview.trackIds??[]:subjects),...validation.categories.flatMap(c=>c.ids)])];
+    config.measure?.('subjects');
     if(verifiedIds.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,preview,verifiedIds,signal,next.values));
     let localImage;
     if(config.reviewIds){
       const reviewIds=config.reviewIds.filter(id=>preview.objects.some(n=>n.id===id));
       if(!reviewIds.length)throw Error('没有可供画面复核的局部目标');
+      config.measure?.('localRender');
       localImage=(await inspect({...snapshot,job:{...snapshot.job,mode:'check',reviewIds}},preview,signal,[])).image;
     }
     return {scene,image,localImage,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,metrics,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};

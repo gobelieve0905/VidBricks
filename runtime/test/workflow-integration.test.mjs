@@ -132,3 +132,44 @@ test('E5–E6 模拟服务离线，手写工程编辑、保存、重开与导出
   await deliver(reopened,png,{frame:30});
   assert.ok(preview.equals(fs.readFileSync(png)));
 });
+
+test('T7.6 本地精修拒绝歧义、曲线和越界百分比',async t=>{
+  const root=setup(t),body=fixture(root,false);
+  const scene=compileScene(revisionCase('four'),{...body,brief:'',files:body.media}).scene;
+  const object=scene.objects.find(n=>n.id==='merged');
+  const steam=templates.find(f=>f.type==='steam');
+  const run=value=>adjust(replaceScene(body.doc,body.id,scene),'merged','density',value,true);
+  object.effects=[steam];
+  await run('150%');
+  await assert.rejects(run('301%'),/范围/);
+  object.effects=[steam,steam];
+  await assert.rejects(run('150%'),/多个实例/);
+  object.effects=[{...steam,detail:{key:'density',value:100,keys:[{at:1,value:125}]}}];
+  await assert.rejects(run('150%'),/关键帧/);
+});
+
+test('T7.7 五选二，第二组失败或取消不关联任何意见',async t=>{
+  const root=setup(t);
+  fs.cpSync(new URL('../../starter/',import.meta.url),root,{recursive:true});
+  const {job}=await prepare({directory:root});
+  const current={manifest:job.manifest,values:job.values};
+  const scene=current.manifest.compositions[0],baseline=await noteDigest(current);
+  const context={scene,baseline,edition:'||',values:current.values,graph:layerGraph(scene,current.values)};
+  for(let i=0;i<5;i++)notes(root,{action:'create',sequence:i,note:{
+    composition:scene.id,edition:'||',width:scene.width,height:scene.height,fps:scene.fps,baseline,
+    targets:[i===3?'scene:artwork':'scene:title'],from:0,to:1,limit:false,message:'意见'+(i+1),status:'open'
+  }});
+  const before=notes(root,{action:'list'});
+  const groups=groupNotes([before.items[1],before.items[3]],context);
+  for(const reason of ['取消','模拟失败']){
+    const sent=[];
+    await assert.rejects(reviewGroups(groups,{current,composition:scene.id},false,async body=>{
+      sent.push(...JSON.parse(body.prompt).map(n=>n.number));
+      if(sent.length===2)throw Error(reason);
+      return {next:{...current,values:{...current.values,content:{'scene:title':{text:'第一组'}}}}};
+    }),new RegExp(reason));
+    assert.deepEqual(sent,[2,4]);
+    assert.deepEqual(notes(root,{action:'list'}),before);
+    assert.equal(await noteDigest(current),baseline);
+  }
+});

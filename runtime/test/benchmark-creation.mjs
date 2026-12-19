@@ -1,3 +1,5 @@
+import {randomUUID,createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {checkCreation,checkOriginal} from './live-criteria.mjs';
 import {captureBaseline} from '../creation-baseline.mjs';
 import {outcome} from './creation-outcome.mjs';
@@ -41,6 +43,12 @@ function response(mode,old){
   return p;
 }
 
+const matrix=process.argv.includes('--measure');
+let build='unknown';
+try{build=execFileSync('git',['rev-parse','--short','HEAD'],{cwd:import.meta.dirname,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{/* Source archives lack Git metadata. */}
+const environment={platform:process.platform,arch:process.arch,hardware:os.cpus()[0].model,build,node:process.version,concurrency:1};
+const results=[];
+for(let round=matrix?-1:1;round<=(matrix?5:1);round++)
 for(const old of [false,true]){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-creation-'));
   try{
@@ -60,12 +68,16 @@ for(const old of [false,true]){
       if(mode==='rebuild')body.prompt=(old?'只复用 Q 弹，':'')+'玩法重新想，做穿环';
       const original=structuredClone(body.doc);
       const base=captureBaseline(directory,body,body.media);
-      const usage=modelUsage();
+      const usage=modelUsage(undefined,randomUUID());
+      const publicDir=path.join(directory,'public');
+      const digest=createHash('sha256');
+      for(const file of fs.readdirSync(publicDir).sort())digest.update(fs.readFileSync(path.join(publicDir,file)));
+      const assets=digest.digest('hex');
       const expectedMode=mode==='rebuild'?'isolate':'allow';
       let unrelatedReadable=false,checkedAt=null,firstPromptBytes=null,actual='block',reason=null,returned=false;
       let outputBytes=0,imageBytes=0,interruptions=0,unrelatedChanges=0,manualLoss=0;
       try{
-        const result=await studioAgent({directory,signal:AbortSignal.timeout(60000),state:{registry:new Map()},
+        const result=await studioAgent({directory,measure:usage.mark,signal:AbortSignal.timeout(60000),state:{registry:new Map()},
           report:e=>{
             usage.observe(e);
             if(e.phase==='question'||e.phase==='redirected')interruptions++;
@@ -148,11 +160,26 @@ for(const old of [false,true]){
         const historicalGap=historical&&['first','repeat'].includes(mode);
         const decision=outcome(expectedMode,actual,historicalGap?null:checkedAt,reason);
         if(mode==='edit')assert.equal(unrelatedReadable,false);
-        console.log(JSON.stringify({old,mode,...metrics,...decision,
+        if(matrix&&round>0)results.push({old,mode,...metrics,...decision});
+        console.log(JSON.stringify({...environment,assets,fps:body.settings.fps,round,cache:round<0?'cold':round===0?'warmup':'warm',old,mode,...metrics,...decision,
           ...(mode==='edit'?{workspaceCheck:outcome('block',unrelatedReadable?'unsafe':'block',null,'R5 gel-24')}:{}),
           firstPromptBytes,toolBytes:metrics.tools?null:0,
           outputBytes,imageBytes,unrelatedChanges,manualLoss,interruptions}));
       }
     }
   }finally{fs.rmSync(directory,{recursive:true,force:true});}
+}
+
+if(matrix)for(const old of [false,true])for(const mode of ['first','edit','event','rebuild','repeat']){
+  const rows=results.filter(r=>r.old===old&&r.mode===mode);
+  const stats=values=>{
+    const sorted=values.filter(Number.isFinite).sort((a,b)=>a-b);
+    return {n:sorted.length,median:sorted[Math.floor(sorted.length/2)]??null,max:sorted.at(-1)??null};
+  };
+  const times=Object.fromEntries(['previewMs','qualifiedMs','totalMs'].map(k=>[k,stats(rows.map(r=>r[k]))]));
+  const stages=Object.fromEntries(['prepare','render','subjects','localRender'].map(stage=>[stage,stats(rows.map(r=>{
+    const i=r.stages.findIndex(s=>s.stage===stage);
+    return i<0?null:(r.stages[i+1]?.ms??r.totalMs)-r.stages[i].ms;
+  }))]));
+  console.log(JSON.stringify({summary:true,old,mode,times,stages}));
 }

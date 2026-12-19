@@ -12,7 +12,7 @@ export function editScope(row,count,selected){
 // Build the list from live controls so it cannot offer a fabricated property.
 export function quickEdit(info,row,bound,selected){
   const box=document.createElement('div'),hint=document.createElement('small');
-  hint.textContent=editScope(row,bound.shared(row.family).length,selected);
+  hint.textContent='Standard · '+editScope(row,bound.shared(row.family).length,selected);
   box.append(hint);
   const picker=document.createElement('select');
   picker.setAttribute('aria-label',ui('定位可编辑属性','Find editable property'));

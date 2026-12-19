@@ -1,4 +1,6 @@
-import {versionPanel} from './version-panel.mjs';
+import {propertyChanges} from '../manual-edits.mjs';
+import {taskIdeas,briefRows,reviewBrief} from './assistant-ideas.mjs';
+import {versionPanel,historyDialog} from './version-panel.mjs';
 import {creationSteps} from './creation-steps.mjs';
 import {requestScope} from '../creation-impact.mjs';
 import {lengthOf} from '../insert.mjs';
@@ -102,7 +104,7 @@ export function modelPicker(api,warn,compact=false) {
   const previous=chosenModel();
   if(previous){select.add(new Option(previous,previous));select.value=previous;}
   select.onchange=()=>sessionStorage.setItem(modelKey,select.value);
-  void api({action:'models'}).then(({selected,models,thinking})=>{
+  select.reloadModels=()=>api({action:'models'}).then(({selected,models,thinking,status,source})=>{
     const initial=select.value;
     select.replaceChildren(new Option(ui('默认','Default')+(selected?' · '+selected.id:''),''));
     for (const model of models){
@@ -111,10 +113,15 @@ export function modelPicker(api,warn,compact=false) {
       option.title=formatModel(model);select.add(option);
     }
     if(initial&&[...select.options].some(o=>o.value===initial))select.value=initial;
-    select.models={models,selected,thinking};
+    select.models={models,selected,thinking,status:status??(models.length?'ready':'empty'),source};
     select.dispatchEvent(new Event('modelsready'));
-    if(!models.length)warn(ui('未发现可用模型，请在 Pi 中配置。手动编辑仍可使用。','Configure a model in Pi. Manual editing is available.'));
-  }).catch(warn);
+    if(!models.length&&!compact)warn(ui('未发现可用模型，请在 Pi 中配置。手动编辑仍可使用。','Configure a model in Pi. Manual editing is available.'));
+  }).catch(error=>{
+    select.models={models:[],status:/not logged in|未登录|login required/i.test(error.message)?'login':'failed'};
+    select.dispatchEvent(new Event('modelsready'));
+    if(!compact)warn(error);
+  });
+  void select.reloadModels();
   return select;
 }
 const stringify=v=>typeof v==='string'?v:JSON.stringify(v)??'—';
@@ -168,6 +175,7 @@ export function mountAssistant(ctx) {
   const viewer=previousViewer||crypto.randomUUID();
   sessionStorage.setItem(storageKey,viewer);
   const api=aiService(read,viewer),panel=assistantPanel(ctx,()=>running());
+  const openHistory=historyDialog(ctx,api,assertFresh);
   const pages=new Map(),sessions=new Map();
   let current,edition;
   const running=()=>current?.busy()||[...pages.values()].some(page=>page.busy());
@@ -278,8 +286,85 @@ export function mountAssistant(ctx) {
       const base=!newTarget&&fresh()&&latest().scope||baseScope();
       return referenceScope(base,references,ctx);
     };
-    const chips=el('div','aiChips');
+    const chips=el('div','aiChips'),ideas=el('div','taskIdeas');
+    const task=el('details','taskScope');
+    const taskTitle=el('summary'),taskBody=el('small');
+    const clauses=el('div','briefRows');
+    task.append(taskTitle,taskBody,clauses);
+    const kinds={edit:ui('准备修改','Change'),keep:ui('保持不变','Preserve'),confirm:ui('需要确认','Confirm')};
+    function showClauses(){
+      clauses.replaceChildren();
+      if(!task.open)return;
+      const text=prompt.value,rows=briefRows(text);
+      if(rows.length<2)return;
+      for(const row of rows){
+        const line=el('div');
+        const change=button('#'+row.number+' · '+kinds[row.kind]+' · '+row.value,()=>{
+          prompt.focus();prompt.setSelectionRange(row.start,row.end);
+        });
+        change.title=ui('在输入框中修改对象或范围','Edit target or range in the brief');
+        const remove=button(ui('撤回','Remove'),()=>{
+          if(text!==prompt.value)return;
+          writePrompt(text.slice(0,row.start)+text.slice(row.end+1));
+          prompt.focus();
+        });
+        line.append(change,remove);clauses.append(line);
+      }
+    }
+    function describeTask(){
+      const text=prompt.value.trim();
+      const state=read(),ids=explicitScope?[]:selected;
+      task.hidden=!text;showClauses();
+      if(!text)return;
+      const action=intent(text,{selected:!!ids.length,master:!Object.keys(state.choice).length});
+      const label=Array.from(mode.options).find(o=>o.value===(automaticMode?action:mode.value))?.text??ui('当前任务','Current task');
+      taskTitle.textContent=label+' · '+(task.open?'Pro':'Standard');
+      let scope=ids.map(id=>state.bound.graph.nodes.get(id)?.name??id).join(', ')||ui('当前合成','Composition');
+      if(task.open){
+        try{
+          const impact=requestScope(scene,{prompt:text,selection:ids,frame:state.frame},state.current.values);
+          if(impact.kind==='rule')scope=ui('长期规则 · 检查后续关卡与锁定副本','Rule · check subsequent levels and locked copies');
+          if(impact.kind==='operation')scope=ui('仅本次操作 · ','Single operation · ')+impact.event;
+        }catch(error){scope=error.message;}
+      }
+      taskBody.textContent=scope;
+    }
+    task.ontoggle=describeTask;
+    let filled,ideaContext;
+    const ideaShot=()=> (scene.shots??[]).findIndex(s=>s.from<=read().frame&&s.to>read().frame)+1;
+    let shownShot=ideaShot();
+    function drawIdeas(){
+      describeTask();
+      ideas.replaceChildren();
+      ideas.hidden=!!(prompt.value.trim()||latest()||busy()||chat.recorded()||mode.value==='restore'||creation.question.active());
+      if(ideas.hidden)return;
+      const state=read();
+      const rows=explicitScope?[]:selected.map(id=>state.bound.graph.nodes.get(id)).filter(Boolean);
+      const shot=shownShot=ideaShot();
+      const suggestions=taskIdeas(rows,{master:!Object.keys(state.choice).length,files:creation.required().length,shot});
+      const more=el('details');
+      more.append(el('summary','',ui('更多操作','More actions')));
+      suggestions.forEach(([title,text],i)=>{
+        const choice=button(title,()=>{
+          if(prompt.value.trim()||busy())return;
+          filled=text;writePrompt(text);prompt.focus();
+        });
+        choice.title=text;
+        (i<4?ideas:more).append(choice);
+      });
+      if(suggestions.length>4)ideas.append(more);
+    }
+    prompt.addEventListener('input',()=>{
+      if(prompt.value!==filled)filled=undefined;
+      drawIdeas();
+    });
     function drawChips(){
+      const contextKey=JSON.stringify([explicitScope,selected,creation.required()]);
+      if(contextKey!==ideaContext&&filled&&prompt.value===filled){
+        filled=undefined;
+        writePrompt('');
+      }
+      ideaContext=contextKey;
       chips.replaceChildren();
       const add=(label,fn)=>{
         const chip=button(label+' ×',fn);
@@ -302,7 +387,7 @@ export function mountAssistant(ctx) {
         }
       }
       if(mode.value==='restore')add(ui('恢复快照','Restore snapshot'),auto);
-      chips.hidden=!chips.childElementCount;
+      chips.hidden=!chips.childElementCount;drawIdeas();
     }
     function writePrompt(value){
       if(prompt.value!==value){prompt.value=value;prompt.dispatchEvent(new Event('input'));}
@@ -459,9 +544,8 @@ export function mountAssistant(ctx) {
           return;
         }
         if(action!==mode.value){
-          if(action==='restore'&&Object.keys(read().choice).length)throw Error(ui('请在母版中恢复快照','Restore snapshots from the master.'));
+          if(action==='restore'){entry.handled=true;openHistory();return;}
           mode.value=action;setup(false);
-          if(action==='restore'){entry.handled=true;automaticMode=false;if(!entry.preserve)writePrompt('');return;}
         }
       }
       closeMenu();
@@ -534,7 +618,14 @@ export function mountAssistant(ctx) {
       if(latest()&&!fresh())clear();
       const pinned=params?.scope?.kind==='shot'&&result.scope?
         {kind:'range',from:result.scope.from,to:result.scope.to,targets:params.scope.targets}:params?.scope;
-      steps.push({number:++versionNumber,action:mode.value,scope:pinned,...sentScope,result,turn,
+      const brief=params?.prompt??result.progress?.prompt??'';
+      const rows=briefRows(brief);
+      let assessment=[];
+      if(result.next&&rows.length>1){
+        try{assessment=reviewBrief(rows,propertyChanges(params?.doc??base.current,result.next,scene.id));}
+        catch{assessment=reviewBrief(rows,[]);}
+      }
+      steps.push({brief,assessment,number:++versionNumber,action:mode.value,scope:pinned,...sentScope,result,turn,
         generation:base.generation,version:base.version,revision:base.revision,choice:base.choice});
       if(steps.length>8)steps.shift();
       if(result.next){
@@ -624,6 +715,21 @@ export function mountAssistant(ctx) {
       if(result.visual&&!result.visual.changed)right.append(el('small','',ui('此抽检帧未见画面差异，请查看事件前后。','No difference at this frame. Check adjacent frames.')));
       const details=el('details','aiDiff');
       details.append(el('summary','',ui('查看修改','Changes')+' · '+changes.length));
+      if(current.assessment?.length){
+        const review=el('details','briefReview');
+        review.append(el('summary','',ui('逐条核对','Review requirements')));
+        const states={changed:ui('有变化，待核对','Changed · check'),conflict:ui('保留项冲突','Conflict'),
+          unverified:ui('未核实落实情况','Unverified'),review:ui('需要确认','Confirm')};
+        for(const row of current.assessment){
+          review.append(el('p','', '#'+row.number+' · '+row.value+' · '+states[row.state]));
+          for(const c of row.actual.slice(0,8))review.append(el('small','',c.layer+' · '+c.path.join('.')+' · '+c.from+'–'+(c.to-1)+'f'));
+        }
+        review.append(button(ui('修订要求并放弃旧预览','Revise and discard preview'),()=>{
+          if(busy()||prompt.value.trim()&&prompt.value!==current.brief&&!confirm(ui('替换输入框中的要求？','Replace the current brief?')))return;
+          reset();writePrompt(current.brief);task.open=true;prompt.focus();
+        }));
+        right.append(review);
+      }
       const validation=result.progress?.report?.validation;
       if(validation){
         const status=validation.gameplay==='passed'?ui('已发生事件通过','Observed events passed'):ui('玩法未验证','Gameplay unverified');
@@ -705,7 +811,26 @@ export function mountAssistant(ctx) {
     options.append(tools,creation.media);
     const strip=el('div','chatSelectors');
     strip.append(more,modelField,chat.level,queue.actions,run);
-    composer.append(refs.menu,chips,briefField,strip);
+    const connection=el('details','piConnection'),status=el('summary');
+    const retry=button(ui('检测 Pi','Check Pi'),async()=>{
+      retry.disabled=true;
+      try{await model.reloadModels();}finally{retry.disabled=false;}
+    });
+    retry.id='checkPi';
+    const guidance=el('small','',ui('在工程库的工具中查看 Pi。已安装时打开 Pi 终端，输入 /login 登录，使用 /model 选模，再点检测 Pi。仅检测连接状态，不发送创作要求。',
+      'Open Tools in the project library. In the Pi terminal use /login and /model, then check Pi again. Your brief stays local.'));
+    connection.append(status,guidance,retry,button(ui('继续手动编辑','Continue manually'),()=>{connection.open=false;prompt.focus();}));
+    const syncConnection=()=>{
+      const state=model.models?.status;
+      const labels={ready:ui('可用模型','Models available'),empty:ui('无可选模型，请检查登录和配置','No models. Check login and configuration'),
+        login:ui('未登录','Login required'),missing:ui('未检测到安装','Installation not found'),disabled:ui('未启用','Disabled'),
+        failed:ui('检测失败，请检查版本和终端','Check failed. Check version and terminal')};
+      status.textContent='Pi · '+(labels[state]??ui('检测中','Checking'));
+      connection.open=!!state&&state!=='ready';
+    };
+    model.addEventListener('modelsready',syncConnection);
+    syncConnection();
+    composer.append(refs.menu,ideas,task,chips,briefField,strip,connection);
     main.before(chat.box);
     attach();
     main.after(options);
@@ -743,9 +868,13 @@ export function mountAssistant(ctx) {
       if(JSON.stringify(state.choice)!==edition){clear();close();return;}
       const ids=studio.selection(),changed=!sameSelection(ids);
       const edited=generation!==state.generation||revision!==state.revision;
-      if(!changed&&!edited)return;
+      if(!changed&&!edited){
+        if(!ideas.hidden&&shownShot!==ideaShot())drawIdeas();
+        return;
+      }
       selected=[...ids];generation=state.generation;revision=state.revision;
       if(changed){
+        if(filled&&prompt.value===filled)writePrompt('');
         explicitScope=false;
         if(!mode.disabled||prompt.value.trim())draftSelection=!!selected.length;
       }

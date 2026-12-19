@@ -293,3 +293,55 @@ test('T3.7 固定、草稿、当前保存、读写任务、过期确认与中断
   assert.ok(fs.readFileSync(asset('gel-0.svg')).equals(image));
   assert.equal(readJson(path.join(dir,'index.json')).deleted[0].digest,first.digest);
 });
+
+import {requireMaster} from '../src/editor/version-panel.mjs';
+test('T9.2 变体只允许浏览历史，恢复需要切回母版',()=>{
+  assert.doesNotThrow(()=>requireMaster({}));
+  for(const axis of ['variant','locale','size'])assert.throws(()=>requireMaster({[axis]:'one'}),/母版/);
+});
+
+import {notes} from '../notes.mjs';
+import {noteDigest} from '../src/notes.mjs';
+test('T10.4 二十轮手调、批注、局改、撤销重做、同名替换和重开',async t=>{
+  const {root,doc,asset,scene}=base(t);
+  const original=fs.readFileSync(asset('gel-0.svg'));
+  const files=new Map(),history=[];
+  const times=[],growth=[];
+  let raw=0,unique=0;
+  for(let i=1;i<=20;i++){
+    const start=performance.now(),before=structuredClone(doc.values);
+    doc.values.positions['gel-23']=[i,-i];
+    notes(root,{action:'create',sequence:i-1,note:{composition:scene.id,edition:'||',baseline:await noteDigest(doc),
+      width:640,height:360,fps:30,from:0,to:1,message:'位置 '+i,targets:['gel-23'],limit:true,status:'open'}});
+    doc.values.scales['gel-24']=100+i;
+    const redo=structuredClone(doc.values);
+    doc.values=before;
+    assert.equal(doc.values.scales['gel-24']??100,99+i);
+    doc.values=redo;
+    if(i===9)fs.copyFileSync(asset('gel-2.svg'),asset('gel-0.svg'));
+    if(i===16)fs.writeFileSync(asset('gel-0.svg'),original);
+    saveJson(path.join(root,'vidbricks-refine.json'),doc.values);
+    const point=await captureVersion(root,doc,{source:'save',pinned:i===1});
+    history.push(point);
+    const prior=unique;
+    for(const f of readVersion(root,point.id).files){
+      raw+=f.size;
+      if(!files.has(f.digest)){unique+=f.size;files.set(f.digest,f.size);}
+    }
+    growth.push(unique-prior);
+    const close=retainArt(root);
+    try{
+      const restored=await restoreDraft(root,point.id);
+      assert.deepEqual(restored.next.values.positions['gel-23'],[i,-i]);
+      assert.equal(restored.next.values.scales['gel-24'],100+i);
+      if(i===10)assert.match(JSON.stringify((await restoreDraft(root,history[0].id)).next),/vb-history/);
+    }finally{close();}
+    times.push(Math.round(performance.now()-start));
+  }
+  assert.equal(listVersions(root).length,20);
+  assert.equal(notes(root,{action:'list'}).items.length,20);
+  assert.throws(()=>usage(root,history[0].id),/固定/);
+  const {total,reclaim}=usage(root,history[2].id);
+  assert.ok(raw>unique&&reclaim>0&&reclaim<total);
+  console.log({raw,unique,total,reclaim,times,growth});
+});

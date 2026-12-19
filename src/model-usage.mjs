@@ -1,11 +1,17 @@
 // One meter per user operation. Only terminal assistant messages carry usage.
 // Never merge request estimates, streaming deltas or agent_settled summaries.
-export function modelUsage(clock=()=>performance.now()){
+export function modelUsage(clock=()=>performance.now(),operationId){
   const start=clock(),elapsed=()=>Math.round(clock()-start);
   let calls=0,messages=0,images=0,tools=0,retries=0,previewMs=null,promptBytes=0,missing=false;
   let ambiguous=false;
   const sums={input:0,output:0,cacheRead:0,cacheWrite:0,costUSD:0};
+  const stages=[];
+  function mark(stage){
+    if(operationId&&['prepare','render','subjects','localRender','verified','inspect','validate','stagePreview'].includes(stage))
+      stages.push({stage,ms:elapsed()});
+  }
   function observe(event){
+    mark(event.phase);
     if(event.phase==='retry')retries++;
     if(event.phase==='stagePreview'&&!event.problem)previewMs??=elapsed();
   }
@@ -43,7 +49,7 @@ export function modelUsage(clock=()=>performance.now()){
   }
   function snapshot(){
     const usage=Object.fromEntries(Object.entries(sums).map(([k,n])=>[k,ambiguous||missing||!messages?null:n]));
-    return {calls,messages:ambiguous?null:messages,...usage,images,tools,retries,previewMs,totalMs:elapsed(),promptBytes};
+    return {...(operationId?{operationId,stages:stages.slice()}:{}),calls,messages:ambiguous?null:messages,...usage,images,tools,retries,previewMs,totalMs:elapsed(),promptBytes};
   }
-  return {observe,wrap,snapshot};
+  return {observe,wrap,snapshot,mark};
 }

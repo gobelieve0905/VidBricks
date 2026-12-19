@@ -49,6 +49,8 @@ export function noteChange(state,{action,id,note,links},makeId){
     const n=data.items.find(row=>row.id===id);
     if(!n)throw Error('批注不存在');
     if(action==='update'&&!n.deleted){
+      if((note.composition!==undefined&&note.composition!==n.composition)||(note.edition!==undefined&&note.edition!==n.edition))
+        throw Error('不能跨合成或版本改绑批注');
       for(const k of ['result','paths','candidate',...(note.baseline?['box','event','offset','property']:[])])delete n[k];
       Object.assign(n,{...note,id:n.id,number:n.number,created:n.created});
     }

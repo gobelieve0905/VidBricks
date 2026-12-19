@@ -404,9 +404,9 @@ private final class Library: ObservableObject {
     }
     func clients(_ action:String){
         guard !managing else{return}
-        managing=true;clientStatus=ui("正在准备客户端插件…", "Preparing client plugin…")
+        managing=true;clientStatus=action=="identity" ? ui("正在读取版本信息…", "Reading build info…") : ui("正在准备客户端插件…", "Preparing client plugin…")
         let w=Worker();manager=w
-        do{try w.start(["clients",action]){[weak self] msg in
+        do{try w.start(action=="identity" ? ["identity"] : ["clients",action]){[weak self] msg in
             guard let self else{return}
             guard let msg else{self.managing=false;self.manager=nil;return}
             self.clientStatus=msg.error ?? msg.message ?? ui("插件准备失败", "Plugin setup failed")
@@ -768,6 +768,7 @@ private struct Home: View {
                 Text(ui("应用更新", "App updates")).font(.headline)
                 Toggle(ui("自动检查并安装 GitHub 最新稳定版", "Automatically install stable updates from GitHub"),isOn:$updates.automatic)
                 HStack {
+                    Button(ui("版本诊断", "Build info")){library.clients("identity")}.disabled(library.managing)
                     Button(ui("检查更新", "Updates")){updates.check()}.disabled(updates.checking || library.managing)
                     Button(ui("下载并安装", "Install update")){updates.check(install:true)}.disabled(updates.checking || library.managing)
                     UpdateStatus(updates:updates).font(.callout)

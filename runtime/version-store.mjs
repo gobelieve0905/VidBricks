@@ -87,6 +87,7 @@ export function updateHistory(root,commit){
   });
 }
 
+export const cleanupPending=root=>!!index(root).pending;
 export function listVersions(root){
   return [...index(root).entries,...snapshots(root).map(({id,date,reason,digest})=>({
     id,date,name:reason,digest,source:'legacy',status:'document',pinned:false

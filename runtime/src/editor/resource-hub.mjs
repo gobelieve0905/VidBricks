@@ -585,7 +585,14 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       line.append(enabled,edit,button('↑',()=>modify(items=>{if(index)items.splice(index-1,0,...items.splice(index,1));})),
         button('×',()=>modify(items=>items.splice(index,1))));
       box.append(line);
+      if(['burst','stars'].includes(f.type)&&(f.keepMerged||row.keepMerged))
+        box.append(el('small','',ui('已设置保持合层，不能单独拆出成员','Kept merged. Individual extraction unavailable.')));
       if(['burst','stars'].includes(f.type)&&!f.keepMerged&&!row.keepMerged){
+        const members=el('details');
+        members.dataset.controls='members';
+        members.append(el('summary','','Pro · '+ui('独立成员','Members')),
+          el('small','',ui('拆出前建立保护点，保留其余成员顺序','A protection point is created before extraction. Other members retain their order.')));
+        box.append(members);
         const choices=stars(f).filter(s=>!f.members?.some(m=>m.source===s.key));
         if(choices.length){
           const key=dropdown(choices.map(s=>s.key));
@@ -605,7 +612,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
               change(next);
             }catch(err){error(err);}finally{split.disabled=false;}
           });
-          box.append(field('star',ui('装饰成员','Star'),key),field('splitX','X (px)',dx),field('splitY','Y (px)',dy),split);
+          members.append(field('star',ui('装饰成员','Star'),key),field('splitX','X (px)',dx),field('splitY','Y (px)',dy),split);
         }
         for(const m of f.members??[]){
           const item=el('details');
@@ -620,7 +627,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
               items[index]=refineStar(items[index],m.source,row,{x:x.valueAsNumber,y:y.valueAsNumber,
                 from:from.valueAsNumber/scene.fps,to:to.valueAsNumber/scene.fps},read().bound.graph.ancestors(row));
             })));
-          box.append(item);
+          members.append(item);
         }
       }
       const spec=parameter(f);
@@ -635,7 +642,15 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
         const keys=button(ui('添加关键帧','Add key'),atKey);
         const reset=button(ui('重置','Reset'),()=>update(null));
         box.append(field(spec.key,name+' (%)',value),el('small','',ui('原曲线 100% · 仅此实例','Original 100% · instance only')),apply,...(keyed?[]:[keys]),reset);
-        if(keyed)box.append(el('small','',f.detail.keys.map(k=>Math.round(k.at*scene.fps)+row.cutIn+'f · '+k.value+'%').join(' / ')));
+        if(keyed){
+          const curve=el('details');
+          curve.append(el('summary','','Pro · '+ui('参数曲线','Parameter keys')));
+          for(const key of f.detail.keys){
+            const frame=Math.round(key.at*scene.fps)+row.cutIn;
+            curve.append(button(frame+'f · '+key.value+'%',()=>select([row.id],frame)));
+          }
+          box.append(curve);
+        }
       }
     }
     box.append(button('＋ 添加或提取效果',open));

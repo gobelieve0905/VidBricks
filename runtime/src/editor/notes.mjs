@@ -1,4 +1,5 @@
-import {localDetails} from '../note-detail.mjs';
+import {parameter} from '../effect-detail.mjs';
+import {effectKey,localDetails} from '../note-detail.mjs';
 import {el,button,field,input,dropdown} from './forms.mjs';
 import {ui} from '../../../src/language.mjs';
 import {pointAt,noteFrame,noteDigest} from '../notes.mjs';
@@ -6,7 +7,21 @@ import {eventAt,groupNotes,notePrompt,reviewGroups,statusOf,associations} from '
 import {chosenModel} from './assistant.mjs';
 import {editionKey} from '../editions.mjs';
 
-export function mountNotes({get,scene,read,select,studio,request,pause,change,collisions,proposed,occupied,previewProposal,preview}){
+export function noteTargets(graph,boxes,selection,n){
+  const locked=id=>{
+    const row=graph.nodes.get(id);
+    return !row||[row,...graph.ancestors(row)].some(r=>r.removed||r.disabled||r.protect?.length);
+  };
+  const [x,y,w,h]=n.box??[];
+  const candidates=boxes.filter(({left,top,width,height})=>
+    width>0&&height>0&&left+width>=x&&top+height>=y&&left<=x+w&&top<=y+h
+  ).map(row=>row.id).reverse();
+  const matches=candidates.filter(id=>!locked(id)&&(!selection.length||selection.includes(id)));
+  const pick=!n.id&&n.box&&!w&&!h&&matches.length===1?matches[0]:'';
+  return {locked,candidates,pick};
+}
+
+export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,request,pause,change,collisions,proposed,occupied,previewProposal,preview}){
   const tool=get('markNote'),plane=el('div','notePlane'),panel=el('aside','notePanel');
   panel.hidden=plane.hidden=true;
   get('bounds').append(plane);document.body.append(panel);
@@ -82,8 +97,8 @@ export function mountNotes({get,scene,read,select,studio,request,pause,change,co
       check.onchange=()=>{if(check.checked)selected.add(n.id);else selected.delete(n.id);discard();};
       const phase=selected.has(n.id)?candidate?'review':controller?'running':undefined:undefined;
       const status=statusOf(n,digest,phase);
-      check.disabled=!!controller||['stale','closed','applied'].includes(status);
-      row.append(go,check,el('small','',labels[status]));
+      check.disabled=!!controller||!check.checked&&['stale','closed','applied'].includes(status);
+      row.append(go,check,el('small','',!n.targets.length&&status!=='closed'?ui('待关联对象 · 编辑后可预览','Bind a target to preview'):labels[status]));
       if(n.paths?.length)row.append(el('small','',n.paths.join(' / ')));
       const act=action=>safe(async()=>{await call(action,{id:n.id});form.replaceChildren();});
       if(deleted)row.append(button(ui('恢复','Restore'),act('restore')));
@@ -92,7 +107,12 @@ export function mountNotes({get,scene,read,select,studio,request,pause,change,co
     }
     paint();
   }
-  function edit(n={},candidates=[]){
+  new MutationObserver(()=>{if(!form.children.length)related(new Set());}).observe(form,{childList:true});
+  let relocate;
+  function edit(n={}){
+    relocate=undefined;
+    const revision=data.revision;
+    let box=n.box;
     pause();
     const state=read(),view=preview(),at=n.from??view?.frame??state.frame;
     const source=display(),doc=view?{manifest:view.manifest,values:view.values}:state.current;
@@ -103,28 +123,109 @@ export function mountNotes({get,scene,read,select,studio,request,pause,change,co
     const end=input((n.to??at+1)-1,'number',0,bound.graph.duration-1,1);
     const limit=input(n.limit??false,'checkbox');
     const ids=n.targets??[];
+    const graph=bound.graph;
+    const resolve=()=>noteTargets(graph,n.box?noteBoxes(bound,at):[],studio.selection(),n);
+    const {locked,candidates,pick}=resolve();
     const options=[...new Set([...ids,...candidates])];
-    const target=dropdown([['',ui('仅位置','Location only')],...options.map(id=>[id,bound.graph.nodes.get(id)?.name??id])],ids[0]??'');
-    if(ids.length>1){target.add(new Option(ui('全部所选','Entire selection'),'*'));target.value='*';}
+    const label=id=>(graph.nodes.get(id)?.name??ui('目标缺失','Missing'))+' · '+id+
+      (locked(id)?ui('（不可编辑）',' (unavailable)'):'');
+    const target=dropdown([['',ui('仅位置','Location only')],...options.map(id=>[id,label(id)])],ids[0]??pick);
+    for(const option of target.options)if(option.value)option.disabled=locked(option.value);
+    if(ids.length>1){target.add(new Option(ui('全部所选','Entire selection')+' ('+ids.length+')','*'));target.value='*';}
+    target.onchange=()=>related(new Set(target.value==='*'?ids:[target.value]));
+    target.onchange();
     const prop=input(n.property??'');prop.maxLength=160;
+    const exact=dropdown([['',ui('文字意见 · 调用模型','Text · Model')]],'');
+    const percent=input(100,'number',0,300,'any');
+    percent.required=true;
+    const amount=field('noteAmount',ui('数值 0–300%','Value 0–300%'),percent);
+    const mode=field('noteExact',ui('处理方式','Method'),exact);
+    const updateMode=()=>{
+      amount.hidden=!exact.value;
+      amount.style.display=exact.value?'':'none';
+      prop.disabled=text.disabled=!!exact.value;
+    };
+    const updateOptions=()=>{
+      exact.length=1;
+      const keys=new Set((graph.nodes.get(target.value)?.effects??[]).filter(f=>!f.disabled).map(f=>parameter(f)?.key));
+      if(keys.has('radius'))exact.add(new Option(ui('本地 · 光晕半径 %','Local · Glow radius %'),'radius'));
+      if(keys.has('density'))exact.add(new Option(ui('本地 · 蒸汽密度 %','Local · Steam density %'),'density'));
+      updateMode();
+    };
+    updateOptions();
+    if(effectKey(n.property)&&/^\s*\d+(?:\.\d+)?\s*%\s*$/.test(n.message)){
+      exact.value=effectKey(n.property);
+      percent.value=parseFloat(n.message);
+      updateMode();
+    }
+    exact.onchange=updateMode;
+    target.addEventListener('change',updateOptions);
     const event=dropdown([['',ui('无','None')],...(source.timing?.events??[]).map(e=>e.id)],n.event??'');
+    if(n.event&&event.value!==n.event)event.add(new Option(n.event+' · '+ui('事件缺失','Missing event'),n.event,true,true));
     const submit=status=>safe(async()=>{
       if(read().generation!==state.generation||preview()!==view)throw Error(ui('草稿已变化，请重新标记','Draft changed. Mark again.'));
       if(!from.reportValidity()||!end.reportValidity())return;
+      if(exact.value){
+        if(!percent.reportValidity())return;
+        const matches=graph.nodes.get(target.value).effects.filter(f=>!f.disabled&&parameter(f)?.key===exact.value);
+        if(matches.length!==1)throw Error(ui('匹配多个效果，请先在检查器指定实例','Select one effect in inspector'));
+        if(matches[0].detail?.keys.length)throw Error(ui('已有关键帧，请在检查器调整','Edit existing keys in inspector'));
+      }else if(effectKey(prop.value.trim())&&/^\s*\d+(?:\.\d+)?\s*%\s*$/.test(text.value))
+        throw Error(ui('请明确选择本地参数，或改写为文字要求','Choose a local parameter or describe the change'));
       const baseline=await noteDigest(doc);
+      if(n.id&&revision!==data.revision)throw Error(ui('批注已变化，请刷新后重新编辑','Notes changed. Refresh and edit again.'));
       const start=from.valueAsNumber;
+      if(start>end.valueAsNumber)throw Error(ui('末帧不能早于起帧','End must follow start'));
+      if(event.value&&eventAt(source,doc.values,event.value)===undefined)throw Error(ui('事件缺失，请重新选择','Select another event'));
       const note={composition:scene.id,edition:editionKey(state.choice),baseline,sourceVersion:state.version,...(view?{candidate:baseline}:{}),width:source.width,height:source.height,fps:source.fps,
-        from:start,to:end.valueAsNumber+1,limit:limit.checked,box:n.box,targets:target.value==='*'?ids:target.value?[target.value]:[],
-        property:prop.value.trim()||undefined,event:event.value||undefined,
-        offset:event.value?start-eventAt(source,doc.values,event.value):undefined,message:text.value.trim(),status};
+        from:start,to:end.valueAsNumber+1,limit:limit.checked,box,targets:target.value==='*'?ids:target.value?[target.value]:[],
+        property:exact.value||prop.value.trim()||undefined,event:event.value||undefined,
+        offset:event.value?start-eventAt(source,doc.values,event.value):undefined,message:exact.value?percent.value+'%':text.value.trim(),status};
       await call(n.id?'update':'create',{id:n.id,note});
       form.replaceChildren();
     });
     form.replaceChildren(text,field('noteStart',ui('起帧','Start'),from),field('noteEnd',ui('末帧','Last'),end),
       field('noteLimit',ui('限改此段','Limit to range'),limit),field('noteTarget',ui('对象','Target'),target),
-      field('noteProperty',ui('属性','Property'),prop),field('noteEvent',ui('事件','Event'),event),
+      mode,amount,field('noteProperty',ui('属性','Property'),prop),field('noteEvent',ui('事件','Event'),event),
       button(ui('保存批注','Save note'),submit('open')),button(ui('草拟','Draft'),submit('draft')),
       button(ui('取消','Cancel'),()=>form.replaceChildren()));
+    if(n.id){
+      const refreshTargets=items=>{
+        const previous=target.value;
+        for(const option of [...target.options])if(option.value&&option.value!=='*'&&!ids.includes(option.value))option.remove();
+        for(const id of new Set(items)){
+          if(ids.includes(id))continue;
+          const option=new Option(label(id),id);
+          option.disabled=locked(id);
+          target.add(option);
+        }
+        target.value=[...target.options].some(o=>o.value===previous)?previous:'';
+        target.onchange();updateOptions();
+      };
+      form.append(button(ui('重新点选或框选','Mark again'),()=>{
+        notice.textContent=ui('在画面标记新位置，再确认对象和帧段','Mark a new location and confirm target and range');
+        relocate=next=>{
+          if(!form.contains(target))return false;
+          box=next;
+          const frame=view?.frame??read().frame;
+          const length=end.valueAsNumber-from.valueAsNumber;
+          from.value=frame;end.value=Math.min(bound.graph.duration-1,frame+Math.max(0,length||0));
+          refreshTargets(noteTargets(graph,noteBoxes(bound,frame),studio.selection(),{box}).candidates);
+          return true;
+        };
+      }),button(ui('列出当前选区','List selection'),()=>refreshTargets(studio.selection())));
+    }
+    if(n.box&&at!==(view?.frame??state.frame))form.append(button(ui('跳回标记帧并刷新对象','Return to marked frame'),safe(async()=>{
+      await seek(at,at);
+      if(!form.contains(target)||read().generation!==state.generation||preview()!==view)return;
+      for(const id of resolve().candidates){
+        if(options.includes(id))continue;
+        options.push(id);
+        const option=new Option(label(id),id);
+        option.disabled=locked(id);
+        target.add(option);
+      }
+    })));
     text.focus();
   }
   function cancel(){
@@ -160,12 +261,8 @@ export function mountNotes({get,scene,read,select,studio,request,pause,change,co
     cancel();notice.textContent='';
     if(track)edit({from:Math.min(first,last),to:Math.max(first,last)+1,targets:studio.selection(),limit:first!==last});
     else{
-      const ids=[...get('hits').querySelectorAll('[data-hit]:not(.outline)')].filter(node=>{
-        const r=node.getBoundingClientRect(),p=plane.getBoundingClientRect();
-        return r.right>=p.left+box[0]*p.width/display().width&&r.left<=p.left+(box[0]+box[2])*p.width/display().width&&
-          r.bottom>=p.top+box[1]*p.height/display().height&&r.top<=p.top+(box[1]+box[3])*p.height/display().height;
-      }).map(node=>node.dataset.hit).reverse();
-      edit({box},preview()?preview().sample.graph.all.filter(n=>!n.removed).map(n=>n.id):ids);
+      const apply=relocate;relocate=undefined;
+      if(!apply?.(box))edit({box});
     }
   }
   for(const node of [plane,tree]){
@@ -180,7 +277,7 @@ export function mountNotes({get,scene,read,select,studio,request,pause,change,co
     candidate=undefined;
     extras.replaceChildren();
   }
-  function close(){discard();cancel();panel.hidden=plane.hidden=true;tool.ariaPressed='false';paint();}
+  function close(){relocate=undefined;form.replaceChildren();related(new Set());discard();cancel();panel.hidden=plane.hidden=true;tool.ariaPressed='false';paint();}
   async function open(){
     if(occupied())return;
     get('select').click();pause();panel.hidden=plane.hidden=false;tool.ariaPressed='true';
@@ -213,21 +310,66 @@ export function mountNotes({get,scene,read,select,studio,request,pause,change,co
     const state=read(),baseline=await noteDigest(state.current),sequence=data.revision;
     if(preview())throw Error(ui('请先采用或退出当前预览','Accept or close the preview first'));
     const selection=studio.selection().slice();
-    if(available().some(n=>selected.has(n.id)&&n.sourceVersion&&n.sourceVersion!==state.version))
-      throw Error(ui('工程来源已变化，请先编辑批注并重新核对','Project source changed. Review the note first.'));
-    const groups=groupNotes(available().filter(n=>selected.has(n.id)&&!n.deleted&&statusOf(n,baseline)!=='applied'),{scene,edition:editionKey(state.choice),
-      values:state.current.values,baseline,graph:state.bound.graph,selection});
-    const attach=input(false,'checkbox'),summary=el('pre');
+    const rows=data.items.filter(n=>selected.has(n.id));
+    const context={scene,edition:editionKey(state.choice),values:state.current.values,baseline,graph:state.bound.graph,selection};
+    const blocked=[];
+    for(const n of rows){
+      try{
+        if(n.sourceVersion&&n.sourceVersion!==state.version)throw Error(ui('工程来源已变化','Source changed'));
+        if(!n.targets.length)throw Error(ui('待关联对象，请指定目标','Bind a target'));
+        if(statusOf(n,baseline)==='applied')throw Error(ui('已应用','Applied'));
+        groupNotes([n],context);
+      }catch(error){
+        blocked.push('#'+n.number+' · '+error.message.replace(/^#\d+ · /,''));
+        if(!n.deleted&&n.composition===scene.id&&n.edition===edition())
+          extras.append(button(ui('改绑 #','Rebind #')+n.number,()=>edit(n)));
+        extras.append(button(ui('排除 #','Exclude #')+n.number,()=>{selected.delete(n.id);discard();render();}));
+      }
+    }
+    if(blocked.length)throw Error(blocked.join(' / '));
+    const groups=groupNotes(rows,context);
+    const attach=input(false,'checkbox'),summary=el('div','noteCards');
     const local=groups.every(localDetails);
     attach.disabled=local;
-    const output=()=>summary.textContent=groups.map((g,i)=>'#'+(i+1)+' · ['+g.scope.from+', '+g.scope.to+') · '+
-      g.scope.targets.join(', ')+'\n'+notePrompt(g)).join('\n')+'\n'+ui('附加帧 ','Attached frames ')+
-      (attach.checked?[...new Set(groups.filter(g=>!localDetails(g)).map(g=>g.frame))].join(', '):ui('无','None'));
+    const frames=(from,to)=>from+1===to?ui('第 '+from+' 帧','Frame '+from):
+      ui('第 '+from+'–'+(to-1)+' 帧','Frames '+from+'–'+(to-1));
+    let copied;
+    const output=()=>{
+      const lines=[];
+      summary.replaceChildren();
+      for(const g of groups){
+        const localGroup=localDetails(g),scope=g.scope;
+        const seconds=Number(((scope.to-scope.from)/scene.fps).toFixed(3));
+        for(const n of g.notes){
+          const card=el('section','noteCard');
+          const names=n.targets.map(id=>context.graph.nodes.get(id).name+' ('+id+')').join(', ');
+          const info=[
+            '#'+n.number+' · '+names+' ｜ '+n.message,
+            ui('标记在','Marked at ')+frames(n.from,n.to),
+            (n.limit?ui('仅限','Only '):ui('允许修改当前镜头 · ','Allowed shot · '))+frames(scope.from,scope.to)+
+              ' · '+seconds+ui(' 秒',' s'),
+            localGroup?ui('本地预览 · 不调用模型','Local preview · No model'):
+              ui('调用模型 · ','Model · ')+(attach.checked?frames(g.frame,g.frame+1)+ui('（同帧只附一次）',' (once)'):ui('未附画面','No image'))
+          ];
+          if(n.property)info.push(ui('属性 · ','Property · ')+n.property);
+          lines.push(info.join('\n'));
+          for(const [i,line] of info.entries())card.append(el(i?'small':'strong','',line));
+          const original=rows.find(r=>r.id===n.id);
+          card.append(button(ui('定位','Locate'),()=>studio.seek(n.from)),
+            button(ui('改绑或修改范围','Edit target or range'),()=>{discard();edit(original);}));
+          summary.append(card);
+        }
+        const details=el('details');
+        details.append(el('summary','',ui('技术详情','Technical details')),el('pre','',notePrompt(g)));
+        summary.append(details);
+      }
+      copied=lines.join('\n\n');
+    };
     attach.onchange=output;output();
-    const copy=button(ui('复制所选摘要','Copy selection'),safe(()=>navigator.clipboard.writeText(summary.textContent)));
+    const copy=button(ui('复制所选摘要','Copy selection'),safe(()=>navigator.clipboard.writeText(copied)));
     const send=button(local?ui('本地预览','Local preview'):ui('发送并预览','Send and preview'),safe(async()=>{
       if(controller||pending||occupied()||preview())return;
-      if(sequence!==data.revision||JSON.stringify(selection)!==JSON.stringify(studio.selection())||state.generation!==read().generation)throw Error(ui('请重新核对','Review again'));
+      if(read().conflict||state.version!==read().version||sequence!==data.revision||JSON.stringify(selection)!==JSON.stringify(studio.selection())||state.generation!==read().generation)throw Error(ui('请重新核对','Review again'));
       controller=new AbortController();
       const {signal}=controller;
       const model=chosenModel();
@@ -253,11 +395,12 @@ export function mountNotes({get,scene,read,select,studio,request,pause,change,co
           if(!fresh())throw Error(ui('请重新预览','Preview again'));
           discard();change(result.next,'ai');selected.clear();render();
         }));
+        apply.disabled=result.results.some(({diff})=>diff.some(d=>!d.complete||!d.changes.length));
         extras.replaceChildren(button(ui('放弃预览','Discard preview'),()=>{discard();render();}),apply);
         for(const {group,diff,compare} of result.results){
           const block=el('div','versionPair');
           for(const image of compare??[]){const img=el('img');img.src=image.src;img.alt=image.frame+'f';block.append(img);}
-          extras.append(button(ui('定位 ','Go to ')+group.frame+'f',()=>studio.seek(group.frame)),block,el('pre','',diff.map(d=>'#'+d.number+' · '+(d.complete?d.changes.map(c=>c.layer+' '+c.path.join('.')).join(', '):ui('未全部落实','Incomplete'))).join('\n')));
+          extras.append(button(ui('定位 ','Go to ')+group.frame+'f',()=>studio.seek(group.frame)),block,el('pre','',diff.map(d=>'#'+d.number+' · '+(d.complete?d.changes.map(c=>c.layer+' '+c.path.join('.')+' · '+frames(c.from,c.to)).join(', '):ui('未全部落实','Incomplete'))).join('\n')));
         }
       }catch(err){discard();if(!signal.aborted)throw err;}
       finally{controller=undefined;render();}

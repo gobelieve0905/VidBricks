@@ -191,9 +191,9 @@ async function execute(ctx,body) {
   if(action==='models')return inspectPi(executable,directory);
   if(action==='history')return {turns:history(directory),snapshots:snapshots(directory)};
   if(action==='versions'||action==='editVersion'){
-    const {listVersions,editVersion}=await import('./version-store.mjs');
+    const {listVersions,editVersion,cleanupPending}=await import('./version-store.mjs');
     if(action==='editVersion')editVersion(directory,body.point,body.patch);
-    return {items:listVersions(directory)};
+    return {items:listVersions(directory),pending:cleanupPending(directory)};
   }
   if(['versionUsage','cleanupVersion','resumeCleanup'].includes(action)){
     const {usage,cleanup,resumeCleanup}=await import('./version-usage.mjs');

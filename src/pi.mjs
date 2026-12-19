@@ -192,7 +192,8 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
 
 export async function inspectPi(executable, cwd) {
   const runtime=discoverPi(executable==='pi'?undefined:executable);
-  if(!runtime.command)return {models:[],source:runtime.source};
+  if(!runtime.command)return {models:[],source:runtime.source,
+    status:runtime.timedOut||runtime.incompatible?'failed':runtime.disabled?'disabled':'missing'};
   const pi = connectPi(executable, cwd, ['--no-session', '--no-tools']);
   try {
     const [state, available] = await Promise.all([pi.call('get_state'), pi.call('get_available_models')]);

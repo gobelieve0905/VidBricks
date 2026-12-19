@@ -23,6 +23,7 @@ try {
       window.fetch=async(url,options)=>{
         if(url!=='/ai')return original(url,options);
         const {action,scope,doc,prompt,frame}=JSON.parse(options.body);
+        if(action==='models'&&window.connectionState)return Response.json({status:window.connectionState,models:[]});
         if(action==='models')return Response.json({models:[{id:'测试模型',provider:'fixture'}]});
         if(action==='history')return Response.json({turns:[],snapshots:[]});
         if(action==='resumeCreation')return Response.json({});
@@ -47,13 +48,42 @@ try {
       await page.click('#assistant');
       assert.equal(await page.evaluate(()=>document.activeElement.id),'aiPrompt');
       assert.equal(await value('#aiMode'),'generate');
+      await page.waitForSelector('.taskIdeas button',{visible:true});
+      await page.click('.taskIdeas button');
+      assert.match(await value('#aiPrompt'),/制作/);
+      assert.equal(await page.evaluate(()=>queries.length),0);
+      await page.$eval('#aiPrompt',n=>{n.value='';n.dispatchEvent(new Event('input'));n.focus();});
+      await page.keyboard.sendCharacter('只改标题；保留价格；最后停一下');
+      await page.click('.taskScope summary');
+      await page.waitForSelector('.briefRows button',{visible:true});
+      assert.match(await page.$eval('.briefRows',n=>n.innerText),/准备修改.*保持不变.*需要确认/s);
+      await page.click('.briefRows>div:last-child button:last-child');
+      assert.doesNotMatch(await value('#aiPrompt'),/停一下/);
+      await page.click('.taskScope summary');
+      await page.$eval('#aiPrompt',n=>{n.value='';n.dispatchEvent(new Event('input'));n.focus();});
       const text='保持原来的版式';
       await page.keyboard.sendCharacter(text);
+      await page.click('.taskScope summary');
+      await page.waitForFunction(()=>document.querySelector('.taskScope summary').innerText.includes('Pro'));
+      await page.click('.taskScope summary');
+      await page.waitForFunction(()=>document.querySelector('.taskScope summary').innerText.includes('Standard'));
+      assert.equal(await value('#aiPrompt'),text);
       await selectTitle();
       assert.equal(await value('#aiMode'),'refine');
       assert.equal(await page.$('[data-field=scope]'),null);
       assert.equal(await value('#aiPrompt'),text);
       assert.equal(await page.evaluate(()=>queries.length),0);
+      await page.click('#aiMore');
+      await page.evaluate(()=>[...document.querySelectorAll('.aiQuick button')].find(b=>b.textContent.includes('附加当前帧')).click());
+      for(const [state,label] of [['missing','未检测到安装'],['login','未登录'],['empty','无可选模型'],['failed','检测失败'],['','可用模型']]){
+        await page.evaluate(state=>{window.connectionState=state;document.querySelector('.piConnection').open=true;},state);
+        await page.click('#checkPi');
+        await page.waitForFunction(label=>document.querySelector('.piConnection summary').innerText.includes(label),{},label);
+        assert.equal(await value('#aiPrompt'),text);
+        assert.match(await page.$eval('.aiChips',n=>n.textContent),/展示台标题.*附加帧/);
+        assert.equal(await page.evaluate(()=>queries.length),0);
+      }
+      await page.evaluate(()=>[...document.querySelectorAll('.aiChips button')].find(b=>b.textContent.includes('附加帧')).click());
       await shot('side');
       await hit('scene:artwork');
       assert.match(await page.$eval('.aiChips',e=>e.textContent),/展览图案/);

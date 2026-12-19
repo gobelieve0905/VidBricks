@@ -41,7 +41,7 @@ export function groupNotes(rows,{scene,values,edition,baseline,graph,selection=[
           fail('同一属性意见重叠，请先合并或分别提交');
         fields.push({id,property,from,to,message:n.message});
       }
-      const key=JSON.stringify(scope);
+      const key=JSON.stringify([scope,localDetails({notes:[n]})]);
       if(!groups.has(key))groups.set(key,{scope,frame:at,notes:[]});
       groups.get(key).notes.push({id:n.id,number:n.number,targets,property:n.property,event:n.event,box:n.box,
         from:at,to:end,limit:n.limit,message:n.message});

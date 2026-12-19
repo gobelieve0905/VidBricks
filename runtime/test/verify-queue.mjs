@@ -11,7 +11,7 @@ import {saveProject} from '../src/project.mjs';
 import {hash} from '../../src/files.mjs';
 
 const root=path.resolve(import.meta.dirname,'../..');
-const out=fs.mkdtempSync(path.join(root,'qa/vidbricks-final/queue-'));
+const out=fs.mkdtempSync(path.join(process.env.VIDBRICKS_QUEUE_QA??path.join(root,'qa/vidbricks-final'),'queue-'));
 console.log(out);
 const directory=path.join(out,'十二条广告');
 fs.cpSync(process.argv[2],directory,{recursive:true,filter:f=>!['exports','node_modules','.vidbricks'].includes(path.basename(f))});

@@ -167,3 +167,66 @@ test('T5.6 批注内容与标记不进入 PNG、MP4、批量任务或组件包�
     }
   }finally{await queue.close();}
 });
+
+import {noteTargets} from '../src/editor/notes.mjs';
+test('T7.2 使用父层旋转后画面包围盒，按实例识别同名目标，保护与框选不自动授权',()=>{
+  const parent={id:'group'};
+  const nodes=new Map(['a','b'].map(id=>[id,{id,name:'标题'}]));
+  const graph={nodes,ancestors:r=>r.id==='a'?[parent]:[]};
+  const angle=Math.PI/2;
+  const x=320+40*Math.cos(angle)-20*Math.sin(angle),y=180+40*Math.sin(angle)+20*Math.cos(angle);
+  const boxes=['a','b'].map(id=>({id,left:x-5,top:y-20,width:10,height:40}));
+  const resolve=(ids,box=[300,220,0,0],id)=>noteTargets(graph,boxes,ids,{box,id});
+  assert.equal(resolve(['a']).pick,'a');
+  assert.equal(resolve(['b']).pick,'b');
+  assert.equal(resolve(['a','b']).pick,'');
+  assert.equal(resolve([]).pick,'');
+  assert.equal(resolve(['a'],[295,209,10,10]).pick,'');
+  assert.deepEqual(resolve([],[360,200,0,0]).candidates,[]);
+  assert.equal(resolve(['a'],undefined,'saved').pick,'');
+  assert.equal(noteTargets(graph,boxes.slice(0,1),[],{box:[300,220,0,0]}).pick,'a');
+  parent.protect=['position'];
+  assert.ok(resolve([]).locked('a'));
+  assert.equal(resolve(['a']).pick,'');
+});
+
+test('T7.3 旧批注补绑保留编号，拒绝跨合成和另一窗口过期写入',t=>{
+  const root=setup(t);
+  const old={...note,targets:[]};
+  delete old.property;
+  const {id}=notes(root,{action:'create',sequence:0,note:old}).items[0];
+  const update=patch=>notes(root,{action:'update',sequence:1,id,note:patch});
+  assert.throws(()=>update({composition:'Other'}),/跨合成/);
+  assert.throws(()=>update({edition:'other'}),/跨合成/);
+  const row=update({targets:['title'],box:[22,11,0,0],from:61,to:75}).items[0];
+  assert.deepEqual([row.id,row.number,row.message,row.box,row.from,row.to],[id,1,note.message,[22,11,0,0],61,75]);
+  assert.throws(()=>update({message:'覆盖'}),/另一窗口/);
+  assert.deepEqual(notes(root,{action:'list'}).items[0],row);
+  const graph={nodes:new Map([['new',{name:'标题'}]]),ancestors:()=>[]};
+  const result=noteTargets(graph,[{id:'new',left:0,top:0,width:80,height:80}],[],row);
+  assert.ok(result.locked('title'));
+  assert.equal(result.pick,'');
+});
+
+test('T7.4 目标、版本、事件和意见冲突在请求前阻断整批',async t=>{
+  const {n,opts,current}=await sample(t);
+  let calls=0;
+  for(const [rows,patch] of [
+    [[n],{selection:['other']}],
+    [[n],{baseline:'b'.repeat(64)}],
+    [[{...n,event:'missing',offset:0}],{}],
+    [[n,{...n,id:'other',message:'不同要求'}],{}],
+    [[n,{...n,id:'private',targets:[]}],{}]
+  ])await assert.rejects(async()=>reviewGroups(groupNotes(rows,{...opts,...patch}),
+    {current,composition:n.composition},false,async()=>{calls++;return {next:current};}));
+  assert.equal(calls,0);
+});
+
+test('T7.5 30 fps 末帧、整镜和跨镜的请求范围',async t=>{
+  const {n,opts}=await sample(t);
+  assert.equal(opts.scene.fps,30);
+  const ranges=(patch,context=opts)=>groupNotes([{...n,...patch}],context).map(({scope})=>[scope.from,scope.to-1]);
+  assert.deepEqual(ranges({from:89,to:90}),[[89,89]]);
+  assert.deepEqual(ranges({from:0,to:1,limit:false}),[[0,89]]);
+  assert.deepEqual(ranges({from:43,to:47},{...opts,scene:{...opts.scene,shots:[{from:0,to:45},{from:45,to:90}]}}),[[43,44],[45,46]]);
+});

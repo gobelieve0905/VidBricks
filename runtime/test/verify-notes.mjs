@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {startEditor} from '../editor.mjs';
 import {withPage} from '../../scripts/render/browser.mjs';
+import {templates} from '../src/effects.mjs';
 import {notes} from '../notes.mjs';
 
 
@@ -12,6 +13,11 @@ let editor;
 try{
   const directory=path.join(root,'project');
   fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true});
+  const plan=path.join(directory,'vidbricks-project.json');
+  const manifest=JSON.parse(fs.readFileSync(plan,'utf8'));
+  manifest.compositions[0].objects.find(row=>row.id==='scene:title').effects=
+    ['glow','steam'].map(type=>templates.find(f=>f.type===type));
+  fs.writeFileSync(plan,JSON.stringify(manifest));
   editor=await startEditor({directory,hotfixes:{current:()=>undefined}});
   await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1450,height:900}}},async({page})=>{
     const errors=[];
@@ -19,16 +25,19 @@ try{
     page.on('pageerror',error=>errors.push(error.message));
     page.setDefaultTimeout(4000);
     await page.evaluateOnNewDocument(()=>{
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}});
       const send=window.fetch.bind(window);
       window.fetch=(url,options)=>{
         const u=new URL(url,location.href);
         if(u.pathname==='/ai'){
-          const body=JSON.parse(options.body);
+          window.noteCalls=(window.noteCalls??0)+1;
+          const body=window.sentNote=JSON.parse(options.body);
           if(!body.privateNotes||body.action!=='refine'||body.attachment||body.prompt.includes('框选'))throw Error('批注发送内容不符');
           const next=body.doc;next.values.content={'scene:title':{text:'新标题'}};
           return Promise.resolve(Response.json({next}));
         }
         if(u.origin!==location.origin)throw Error('禁止外部或模型访问');
+        if(u.pathname==="/save")return send(url,options).then(r=>{window.savedOk=r.ok;return r;});
         return send(url,options);
       };
     });
@@ -97,19 +106,46 @@ try{
       await click('从选区新建');
       await save('更改标题',4);
       await page.click('.noteList article:last-child input');
+      await click('从选区新建');
+      await save('更改标题',5);
+      await page.click('.noteList article:last-child input');
       await click('核对所选');
-      await page.waitForSelector('.notePanel pre');
+      await page.waitForSelector('.notePanel .noteCard');
+      const card=await page.$eval('.noteCard',n=>n.innerText);
+      assert.match(card,/标记在第 0 帧/);
+      assert.match(card,/第 0–89 帧 · 3 秒/);
+      assert.match(card,/未附画面/);
+      assert.equal(await page.$eval('.noteCards details',n=>n.open),false);
+      await click('复制所选摘要');
+      const copied=await page.evaluate(()=>window.copied);
+      assert.ok(copied.startsWith(card.split('定位')[0].trim()));
+      assert.match(copied,/#5/);
+      assert.equal(await page.$$eval('.noteCard',nodes=>nodes.length),2);
+      assert.doesNotMatch(copied,/框选|点选|时段/);
       await click('发送并预览');
-      const status=label=>page.waitForFunction(label=>document.querySelector('.noteList article:last-child').innerText.includes(label),{},label);
+      const status=label=>page.waitForFunction(label=>document.querySelector('.noteList article:last-child')?.innerText.includes(label),{},label);
       await status('待确认');
+      const sent=await page.evaluate(()=>window.sentNote);
+      assert.deepEqual(sent.scope,{kind:'range',from:0,to:90,targets:['scene:title']});
+      assert.deepEqual(JSON.parse(sent.prompt).map(n=>n.number),[4,5]);
       await click('整批应用');
       await status('已应用');
       await page.click('#undo');
       await status('待处理');
       await page.click('#redo');
       await status('已应用');
-      await page.click('#undo');
-      await status('待处理');
+      assert.equal(await page.$$eval('.noteList article',rows=>rows.filter(n=>n.innerText.includes('已应用')).length),2);
+      await page.click('#save');
+      await page.waitForFunction(()=>window.savedOk);
+      await page.reload();await page.waitForFunction(()=>window.vidbricks);
+      await page.keyboard.press('m');
+      await status('已应用');
+      assert.equal(data().filter(n=>!n.result).length,3);
+      for(let i=1;i<=3;i++){
+        await page.evaluate(i=>Array.from(document.querySelectorAll('.noteList article:nth-child('+i+') button')).find(b=>b.textContent==='编辑').click(),i);
+        assert.equal(await page.$eval('.noteForm textarea',n=>n.value),data()[i-1].message);
+        await click('取消');
+      }
       await page.click('#markNote');
       await page.mouse.click(x(15),track.y+6);
       assert.equal(await page.evaluate(()=>window.vidbricks.playback().frame),15);
@@ -128,6 +164,76 @@ try{
       await drag(tick.x+4,tick.y+4,tick.x+32,tick.y+4);
       assert.notEqual(await page.evaluate(()=>document.querySelector('#agent-layers').shadowRoot.querySelector('[data-id="scene:title"] .tick').getBoundingClientRect().x),tick.x);
       await chord('Control');
+      for(const [i,value] of [undefined,'scene:title',''].entries()){
+        await page.reload();
+        await page.waitForFunction(()=>window.vidbricks);
+        await page.evaluate(()=>document.querySelector('#agent-layers').shadowRoot.querySelector('[data-id="scene:title"] .name').click());
+        await page.evaluate(()=>document.activeElement.blur());
+        await page.keyboard.press('m');
+        await page.waitForSelector('.notePlane',{visible:true});
+        const hit=await page.$eval('[data-hit="scene:title"]',n=>n.getBoundingClientRect().toJSON());
+        await page.mouse.click(hit.x+60,hit.y+12);
+        const selector='[data-field=noteTarget]';
+        const info=()=>page.$eval(selector,n=>[n.value,...Array.from(n.options,o=>o.value)]);
+        assert.equal((await info())[0],'scene:title');
+        assert.ok((await info()).includes('scene:backdrop'));
+        assert.ok(await page.$('[data-hit="scene:title"].related'));
+        if(value!==undefined)await page.select(selector,value);
+        await save('标题改成夏日特惠',data().length+1);
+        await page.click('.noteList article:last-child input');
+        await click('核对所选');
+        await page.waitForFunction(()=>/请指定|发送并预览/.test(document.querySelector('.notePanel').innerText));
+        if(value===''){
+          await page.click('.noteList article:nth-last-child(2) input');
+          await click('核对所选');
+          await page.waitForFunction(()=>document.querySelector('.notePanel').innerText.includes('排除 #'));
+          assert.equal(await page.evaluate(()=>window.noteCalls??0),0);
+          assert.equal(await page.$('.notePanel .noteCard'),null);
+        }
+        assert.deepEqual(data().at(-1).targets,value===''?[]:['scene:title']);
+        assert.equal(!!await page.$('.notePanel .noteCard'),value!=='');
+        await page.evaluate(()=>Array.from(document.querySelectorAll('.noteList article:last-child button')).find(b=>b.textContent==='编辑').click());
+        assert.equal((await info())[0],value??'scene:title');
+        assert.ok((await info()).slice(1).includes('scene:title'));
+        await click('取消');
+        await page.keyboard.press('Escape');
+
+      }
+      const saved=data().at(-1);
+      await page.reload();await page.waitForFunction(()=>window.vidbricks);
+      await page.keyboard.press('m');
+      const reopen=()=>page.evaluate(()=>Array.from(document.querySelectorAll('.noteList article:last-child button')).find(b=>b.textContent==='编辑').click());
+      await page.waitForSelector('.noteList article:last-child button');
+      await reopen();
+      await click('重新点选或框选');
+      const titleBox=await page.$eval('[data-hit="scene:title"]',n=>n.getBoundingClientRect().toJSON());
+      await page.mouse.click(titleBox.x+85,titleBox.y+15);
+      await click('取消');
+      assert.deepEqual(data().at(-1),saved);
+      await reopen();
+      await page.select('[data-field=noteTarget]','scene:title');
+      await click('保存批注');
+      await page.waitForSelector('.noteForm textarea',{hidden:true});
+      const updated=data().at(-1);
+      assert.deepEqual(updated.targets,['scene:title']);
+      for(const k of ['number','id','created','message','box','from','to','limit'])assert.deepEqual(updated[k],saved[k]);
+      await reopen();
+      assert.deepEqual(await page.$$eval('[data-field=noteExact] option',nodes=>nodes.map(n=>n.value)),['','radius','density']);
+      await page.select('[data-field=noteExact]','radius');
+      await page.$eval('[data-field=noteAmount]',n=>n.value='301');
+      await click('保存批注');
+      assert.deepEqual(data().at(-1),updated);
+      await page.$eval('[data-field=noteAmount]',n=>n.value='150');
+      await click('保存批注');
+      await page.waitForSelector('.noteForm textarea',{hidden:true});
+      assert.equal(data().at(-1).message,'150%');
+      await page.click('.noteList article:last-child input');
+      await click('核对所选');
+      await page.waitForSelector('.noteCard');
+      await click('本地预览');
+      await page.waitForFunction(()=>document.querySelector('.notePanel').innerText.includes('整批应用'));
+      assert.equal(await page.evaluate(()=>window.noteCalls??0),0);
+      await click('放弃预览');
       await page.setViewport({width:720,height:800,deviceScaleFactor:2});
       await page.evaluate(()=>{sessionStorage.setItem('vidbricks.language.editor','en');});
       await page.reload();

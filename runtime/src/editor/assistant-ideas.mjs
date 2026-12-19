@@ -73,3 +73,55 @@ export function assistantIdeas({api,read,model,scene,append,lifetime}){
   }
   return {box,update,cancel};
 }
+
+export function taskIdeas(rows,{master=true,files=0,shot=0}={}){
+  const ideas=quickIdeas(rows);
+  const add=(title,text)=>ideas.push([title,text]);
+  if(rows.length){
+    if(rows.some(n=>n.content?.asset&&!n.disabled&&!n.protect?.includes('asset')))
+      add(ui('替换素材','Replace asset'),ui('只替换选中对象的素材，保留位置和动效。','Replace the selected asset and keep its position and motion.'));
+    if(rows.length>1)add(ui('保留选区','Keep selection'),ui('只提建议，保留所选对象，检查关联音画是否同步。','Review only. Keep selected objects and check audio sync.'));
+  }else if(master){
+    if(files)add(ui('从素材起稿','Use assets'),ui('用已选素材制作广告，先确认画幅、时长和素材用途。','Create an ad with the selected files. Confirm format and duration first.'));
+    add(ui('新建广告','New ad'),ui('制作一条 15 秒广告，主打','Create a 15-second ad featuring '));
+    add(ui('参考视频','Reference video'),ui('参考视频的镜头节奏制作广告，保留自己的品牌与素材。','Create an ad using the reference video for timing only.'));
+  }
+  if(shot){
+    add(ui('限时修改','Edit shot'),ui('只修改第 '+shot+' 镜头，保留其他时段。','Edit only shot '+shot+'. Preserve all other frames.'));
+    add(ui('重构选段','Rebuild shot'),ui('重构第 '+shot+' 镜头，保留时长和音轨。','Rebuild shot '+shot+' and preserve duration and audio.'));
+  }
+  add(ui('检查作品','Review'),ui('只提建议，检查构图、可读性和声画同步。','Review only. Check composition, readability and sync.'));
+  return ideas;
+}
+
+// Keep punctuation inside quoted copy and reference tokens intact.
+export function briefRows(text){
+  const rows=[];
+  let start=0,close='';
+  const pairs={'“':'”','「':'」','"':'"','【':'】','‘':'’','`':'`'};
+  for(let i=0;i<=text.length;i++){
+    const c=text[i];
+    if(close&&c){if(c===close)close='';continue;}
+    if(Object.hasOwn(pairs,c)){close=pairs[c];continue;}
+    if(c&&!/[，,；;。\n]/.test(c))continue;
+    const value=text.slice(start,i).trim();
+    if(value){
+      const kind=/^(?:请)?(?:保持|保留|不改|禁止|不要|keep\b|preserve\b)|不变$/i.test(value)?'keep':
+        /几个|一会|稍微|一下|越来越|待确认|[?？]/.test(value)?'confirm':'edit';
+      rows.push({number:rows.length+1,value,kind,start:start+text.slice(start,i).indexOf(value),end:i});
+    }
+    start=i+1;
+  }
+  return rows;
+}
+
+export function reviewBrief(rows,changes){
+  return rows.map(row=>{
+    const field=/价格|文字|标题|文案|text|price/i.test(row.value)?'text':
+      /换图|素材|image/i.test(row.value)?'asset':/光晕|蒸汽|glow|steam/i.test(row.value)?'effects':null;
+    const actual=changes.filter(c=>c.layer&&(row.value.includes(c.layer)||c.name&&row.value.includes(c.name))&&
+      (!field||c.path.includes(field)));
+    const state=actual.length?(row.kind==='keep'?'conflict':'changed'):row.kind==='edit'?'unverified':'review';
+    return {...row,actual,state};
+  });
+}

@@ -126,7 +126,7 @@ internal sealed partial class Library
                 bool renderer=command=="renderer";
                 taskBar.ShowProgress(true);
                 result.Text=renderer?Language.T("正在检查离线渲染工具…","Checking renderer…"):
-                    command=="clients"?Language.T("正在准备客户端插件…", "Preparing client plugin…"):Language.T("正在处理 Pi 插件…", "Working on Pi plugin…");
+                    command=="identity"?Language.T("正在读取版本…","Reading version…"):command=="clients"?Language.T("正在准备客户端插件…", "Preparing client plugin…"):Language.T("正在处理 Pi 插件…", "Working on Pi plugin…");
                 view.Enabled=false;
                 foreach(Control control in render.Controls) if(control is Button) control.Enabled=control==stop;
                 stop.Visible=renderer;
@@ -199,6 +199,7 @@ internal sealed partial class Library
             AddButton(view,Language.T("复制 Pi 扩展路径", "Copy Pi path"),()=>safe(()=>copy(Path.Combine(agent,@"src\studio-extension.mjs"))),386,438,146,28);
             AddButton(view,Language.T("查看 Skill", "View Skill"),()=>Reveal(Path.Combine(agent,@"skills\vidbricks\SKILL.md")),22,478,91,28);
             AddButton(view,Language.T("接入教程", "Setup guide"),()=>safe(()=>Process.Start("notepad.exe",Workspace.Quote(Path.Combine(agent,"CHATGPT.md")))),123,478,92,28);
+            AddButton(view,Language.T("版本诊断", "Build info"),()=>run("identity","",""),360,478,132,28);
             AddButton(view,Language.T("复制 CLI 路径", "Copy CLI path"),()=>safe(()=>copy(Path.Combine(Workspace.Root,"studio-agent.cmd"))),225,478,125,28);
             box.ShowDialog(this);
             updateLabel=null;

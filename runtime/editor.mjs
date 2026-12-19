@@ -1,3 +1,4 @@
+import {buildIdentity} from './build-identity.mjs';
 import {openChats} from './open-chats.mjs';
 import {generated} from './src/generated.mjs';
 import {rememberArt,approvedRegistry,stagedArt,persistArt,retainArt} from './generated-art.mjs';
@@ -111,6 +112,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
   // Keep project version/revision independent of UI patches. Existing tabs
   // remain able to save and export while another tab upgrades.
   const builds=new Map(),boots=new Map(),excluded=new Set();
+  const identity=buildIdentity();
   const selected=()=>hotfixes.current(excluded);
   function rejectPatch(n,reason){
     // A read-only cache must not leave the editor in a reload loop.
@@ -431,7 +433,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
       case '/icon.svg': return respond(req,res,['image/svg+xml',state.icon]);
       case '/editor.js': return respond(req,res,['text/javascript',state.script]);
       case '/editor.css': return respond(req,res,['text/css',state.css]);
-      case '/job': return json({...state.job,manual:manualEdits(state.job),version:state.version,language,endpoint,recent:recentResources(directory),media:listMedia(directory,state.job.manifest)});
+      case '/job': return json({...state.job,identity:{...identity,sequence:selected()?.sequence??0},manual:manualEdits(state.job),version:state.version,language,endpoint,recent:recentResources(directory),media:listMedia(directory,state.job.manifest)});
       case '/library': return json(listMedia(directory,state.job.manifest));
       case '/version': {
         const patch=selected();

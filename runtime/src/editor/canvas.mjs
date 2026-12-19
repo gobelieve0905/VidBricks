@@ -176,7 +176,7 @@ export function canvas({surface,scene,pause,panel,read,preview,commit,error,snap
       e.preventDefault();e.stopImmediatePropagation();cancel();
     }
   },true);
-  return {align,translate,cancel,dragging:()=>!!drag,
+  return {box,align,translate,cancel,dragging:()=>!!drag,
     related(ids){
       related=ids;
       for(const node of hits.children)node.classList.toggle('related',!node.classList.contains('outline')&&ids.has(node.dataset.hit));

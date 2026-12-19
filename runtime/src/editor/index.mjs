@@ -138,6 +138,7 @@ function previewProposal(next){
   fit();controls.tick(frame);
   void paint();
 }
+let noteFrameView;
 async function paint(values=draft) {
   const seq=++serial;
   try {
@@ -161,7 +162,11 @@ async function paint(values=draft) {
       isolated.close();
       await stage(at,()=>result);
     }
-    if (seq===serial&&!active) plane.update(result.visuals.filter(({row})=>row.hitBox!==null),sample.graph);
+    if(seq===serial){
+      const visuals=result.visuals.filter(({row})=>row.hitBox!==null);
+      noteFrameView={seq,at,sample,visuals};
+      if(!active)plane.update(visuals,sample.graph);
+    }
   } catch (err) {
     if (seq===serial) { pause();plane.update([],bound.graph);error(err); }
   }
@@ -561,7 +566,13 @@ fit();pause();status();layers.refresh(true);
 layers.restore(resume?.selection??[],resume?.solo??[]);
 await seek(resume?.frame??0);
 await refreshAssistant.reconnect().catch(error);
-mountNotes({...context,request,collisions,proposed,previewProposal,preview:()=>proposalView});
+mountNotes({...context,related:plane.related,seek,request,
+  noteBoxes(sample,at){
+    const view=noteFrameView;
+    if(view?.seq!==serial||view.sample!==sample||view.at!==at)return [];
+    return view.visuals.map(({row})=>({id:row.id,...plane.box(row)}));
+  },
+  collisions,proposed,previewProposal,preview:()=>proposalView});
 window.vidbricks=studio;
 const token=new URLSearchParams(location.hash.slice(1)).get('vidbricks');
 if (token&&job.endpoint) connectEditor(async (route,data)=>{

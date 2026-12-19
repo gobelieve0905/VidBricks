@@ -69,6 +69,7 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
       <label class="select lang">${icon('globe')}<select id="locale" aria-label="${ui('界面语言','Language')}"><option value="zh">简体中文</option><option value="en">English</option></select>${icon('down',13)}</label>
       <i></i>
       <span id="sync" role="status">${icon('cloud',18)}<span id="status"></span></span>
+      <button id="versionHistory" data-command="${ui('创作历史','Version history')}" title="${ui('创作历史','Version history')}" aria-label="${ui('创作历史','Version history')}">${icon('clock',17)}<span>${ui('创作历史','Version history')}</span></button>
       ${tool('discard','reset',ui('放弃草稿','Discard draft'))}
       <button id="save" data-command="${ui('保存','Save')}" data-key="${shortcutText('⌘S')}" title="${ui('保存','Save')}  ${shortcutText('⌘S')}">${icon('save')}${ui('保存','Save')}</button>
       <button id="export" data-command="${ui('导出','Export')}" aria-label="${ui('导出','Export')}" title="${ui('导出','Export')}">${icon('export')}<span>${ui('导出','Export')}</span></button>
@@ -158,6 +159,14 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
   for(const item of job.manifest.compositions)get('scenes').add(new Option(item.id,item.id));
   get('scenes').value=scene.id;
   get('locale').value=language;
+  if(job.identity){
+    const {source,version,build,modules,sequence}=job.identity;
+    const info=document.createElement('p');
+    info.id='buildIdentity';info.style.cssText='padding:0 22px 14px;user-select:text;overflow-wrap:anywhere';
+    info.textContent='VidBricks '+version+' · '+source+' · '+build+' · '+ui('编辑器','Editor')+' p'+document.documentElement.dataset.hotfix+
+      ' · '+ui('运行时','Runtime')+' p'+sequence+' · '+modules.join('/');
+    get('shortcuts').append(info);
+  }
   get('help').onclick=()=>get('shortcuts').showModal();
   get('play').dataset.key=ui('空格','Space');
   get('start').dataset.key='Home';get('end').dataset.key='End';

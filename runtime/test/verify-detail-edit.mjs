@@ -53,6 +53,11 @@ try{
     await field('density',150,'更新关键帧');
     await page.evaluate(()=>window.vidbricks.seek(45));
     assert.equal(await field('density'),100);
+    await page.evaluate(()=>{
+      const group=document.querySelector('#panel').shadowRoot.querySelector('[data-controls=members]');
+      group.querySelector('summary').click();
+      if(!group.open)throw Error('成员控制未展开');
+    });
     await field('splitX',45,'拆出成员');
     const member=()=>document.querySelector('#panel').shadowRoot.querySelector('[data-field=starX]');
     await page.waitForFunction(()=>!!document.querySelector('#panel').shadowRoot.querySelector('[data-field=starX]'));

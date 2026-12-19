@@ -89,7 +89,8 @@ Reloading the same tab reconnects to active AI tasks while the project service i
 - The editor compiles and type-checks components, simulates edits and renders sample frames. Review frames may be sent to the selected model. For custom drawings or image series, vision models may make an additional pass to compare rendered frames with layer and media bindings. This can increase model usage. Failed checks allow up to two automatic corrections. Expand filenames in the preview to inspect the code. Apply changes to the undoable draft, then save to write a separate `src/ai-…/` directory. Keep the entire `src/` tree when copying a project.
 - **Refine draft** targets a selection. For instance, select the second title and ask “Change this to Far Side of the Moon, move it 12 pixels right at frame 48 and preserve the other keyframes.” Review the scope and preview before accepting. Changes to the draft require a fresh preview.
 - **Rebuild** tests structural edits in a copy. Mark what to keep, compare the result and accept it into the draft. Use History to create checkpoints, compare versions and preview a restore. Save after accepting. Legacy snapshots contain only the document. Complete versions include tracked sources and assets. Back up hidden folders and review private notes and history before sharing.
-- Press M to mark the canvas and time range. Select notes and review each change. Frame attachments are opt-in. You can adjust glow radius and steam density locally using percentages.
+- Press M to mark the canvas. Reopen a note to move it or select a target. Check the marked time, allowed edit range and outgoing content before previewing. Frames are opt-in. Choose local editing for glow radius or steam density (0–300%).
+- Open Version history to compare drafts and protect the current draft before restoring. Compare Build info in the project library with editor help to check the source, fingerprint and active patches.
 
 ## Export versions in batches
 

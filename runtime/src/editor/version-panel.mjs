@@ -22,6 +22,9 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
     const result=await request(data);
     if(!panel.isConnected||ticket!==sequence)return;
     items=result.items;
+    resume.hidden=!result.pending;
+    for(const node of optional)node.hidden=!items.length;
+    title.placeholder=items.length?ui('检查点名称','Checkpoint name'):ui('为第一个检查点命名','Name your first checkpoint');
     for(const [select,index] of [[snapshots,0],[a,1],[b,0]]){
       select.replaceChildren();
       for(const item of items){
@@ -43,9 +46,12 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
       const show=button(item.name,()=>{snapshots.value=item.id;run.click();});
       show.title=label(item);
       show.disabled=item.status==='incomplete';
-      const status=names[item.source]+(item.status==='incomplete'?ui(' · 缺少依赖',' · Incomplete'):'');
+      const status=names[item.source]+(item.status==='incomplete'?ui(' · 缺少依赖',' · Incomplete'):
+        item.status==='complete'?ui(' · 完整',' · Complete'):ui(' · 不含素材',' · No assets'));
       card.append(el('small','',status+' · '+date(item)));
-      const row=controls(show);card.append(row);
+      const draft=button(ui('与当前稿比较','Compare with draft'),()=>show.click());
+      draft.disabled=show.disabled;
+      const row=controls(show,draft);card.append(row);
       if(item.source!=='legacy'){
         const edit=patch=>load({action:'editVersion',point:item.id,patch});
         const rename=button(ui('命名','Rename'),()=>{
@@ -95,11 +101,83 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
   }));
   filter.onchange=render;
   a.onchange=b.onchange=()=>{sequence++;output.replaceChildren();};
-  panel.append(el('h3','',ui('创作历史','Version history')),controls(title,create),
-    field('versionFilter',ui('筛选','Filter'),filter),list,
+  const optional=[field('versionFilter',ui('筛选','Filter'),filter),list,
     el('p','',ui('仅文档的快照不包含旧素材或源码。选择版本仅预览，应用后需保存。','Document snapshots omit old assets and code. Preview first, then apply and save.')),
-    field('versionA','A',a),field('versionB','B',b),compare,output);
-  panel.append(el('small','',ui('复制工程目录会包含旧素材和私人意见。','Copying the project folder includes historical assets and private notes.')),
-    button(ui('继续中断的清理','Resume interrupted cleanup'),safe(()=>load({action:'resumeCleanup'}))));
+    field('versionA','A',a),field('versionB','B',b),compare,output];
+  const resume=button(ui('继续中断的清理','Resume interrupted cleanup'),safe(()=>load({action:'resumeCleanup'})));
+  resume.hidden=true;
+  panel.append(el('h3','',ui('创作历史','Version history')),controls(title,create),...optional,
+    el('small','',ui('复制工程目录会包含旧素材和私人意见。','Copying the project folder includes historical assets and private notes.')),resume);
   await load();
+}
+
+export function requireMaster(choice){
+  if(Object.keys(choice).length)throw Error(ui('请在母版中恢复快照','Restore from the master'));
+}
+
+export function historyDialog({get,read,pause,occupied,change,collisions},api,assertFresh){
+  const trigger=get('versionHistory');
+  function open(){
+    if(occupied()||document.querySelector('#historyDialog'))return;
+    pause();
+    const focus=document.activeElement;
+    const dialog=el('dialog'),notice=el('output'),preview=el('section');
+    dialog.id='historyDialog';
+    dialog.ariaLabel=trigger.title;
+    const controller=new AbortController(),{signal}=controller;
+    const snapshots=dropdown([]);
+    let pending=false;
+    const safe=fn=>async()=>{
+      if(pending||signal.aborted)return;
+      pending=true;notice.textContent='';
+      try{await fn();}catch(error){notice.textContent=error.message;}
+      finally{pending=false;}
+    };
+    const run=button('',safe(async()=>{
+      const base=read(),id=base.composition;
+      requireMaster(base.choice);
+      const selected=snapshots.selectedOptions[0];
+      const name=selected.text;
+      preview.replaceChildren();
+      notice.textContent=ui('正在比较当前稿…','Comparing draft…');
+      const result=await api({action:'restore',snapshot:selected.value,id,frame:base.frame,doc:base.current},signal);
+      signal.throwIfAborted();
+      notice.textContent='';
+      const pair=el('div','versionPair');
+      for(const [i,image] of result.compare.entries()){
+        const img=el('img');
+        img.src=image.src;img.alt=i?ui('历史版本','History'):ui('当前草稿','Draft');
+        const box=el('div');box.append(img,el('small','',img.alt+' · '+image.frame+'f'));pair.append(box);
+      }
+      const apply=button(ui('应用到草稿','Apply to draft'),safe(async()=>{
+        const check=()=>{
+          signal.throwIfAborted();
+          assertFresh(base,read());
+          if(occupied()||read().conflict)throw Error(ui('请重新预览','Refresh preview'));
+        };
+        check();
+        if(collisions(result.next).length&&!confirm(ui('确认覆盖手调内容？','Overwrite manual edits?')))return;
+        await api({action:'checkpoint',protect:true,restoredFrom:result.restoredFrom,id,doc:base.master,manual:base.manual},signal);
+        check();
+        change(result.next,'ai',result);
+        dialog.close();
+      }));
+      apply.id='historyApply';
+      const source=base.current.manifest.compositions.find(s=>s.id===id);
+      const destination=result.next.manifest.compositions.find(s=>s.id===id);
+      const timing=source.fps!==destination.fps||JSON.stringify(source.timing)!==JSON.stringify(destination.timing);
+      preview.replaceChildren(el('h3','',name),pair,
+        el('small','',timing?ui('时序不同，请核对帧号和时长','Timing differs. Check frames and duration.'):
+          ui('应用后为未保存草稿','Applying creates an unsaved draft')),
+        button(ui('放弃预览','Discard preview'),()=>preview.replaceChildren()),apply);
+      apply.focus();
+    }));
+    dialog.append(button(ui('关闭','Close'),()=>dialog.close()),notice,preview);
+    dialog.onclose=()=>{controller.abort();dialog.remove();focus?.focus();};
+    document.body.append(dialog);
+    dialog.showModal();
+    versionPanel({api,read,snapshots,right:dialog,run,safe,signal}).catch(e=>notice.textContent=e.message);
+  }
+  trigger.onclick=open;
+  return open;
 }

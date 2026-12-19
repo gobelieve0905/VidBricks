@@ -150,6 +150,11 @@ function run(root,args,output,notice){
 }
 async function main(){
   const [mode,folder,override]=process.argv.slice(2);
+  if(mode==='identity'){
+    const {buildIdentity,describeBuild}=await import(new URL(source+'runtime/build-identity.mjs',import.meta.url));
+    const {hotfixStore}=await import(new URL(source+'runtime/hotfix.mjs',import.meta.url));
+    return send({message:describeBuild(buildIdentity(),hotfixStore().status().sequence)});
+  }
   if(mode==='hotfix'){
     const {hotfixCommand}=await import(new URL(source+'runtime/hotfix.mjs',import.meta.url));
     return send(await hotfixCommand(folder,override));

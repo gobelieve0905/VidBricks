@@ -288,7 +288,7 @@ async function generate(ctx,body,media,prior,previous,intent){
         report?.({phase:'inspect'});
         if(drawing&&!isDeepStrictEqual(program,previous.program))throw Error('调整绘制颜色时请保持图层、事件和组件接口不变');
         const reviewIds=local&&(visualRefs.length||supportsImages||samples.length)?local.targets:undefined;
-        const checked=await review(folder,{...current,reviewIds,replayCache:ctx.replayCache},program,signal,scoped?{directory,doc,request,scope:change,drawing:!!drawing,delta:answerData?.delta?.id}:undefined);
+        const checked=await review(folder,{...current,reviewIds,replayCache:ctx.replayCache,measure:ctx.measure},program,signal,scoped?{directory,doc,request,scope:change,drawing:!!drawing,delta:answerData?.delta?.id}:undefined);
         if(edit&&!isDeepStrictEqual(previous.drawings??{},checked.files))
           throw Error('局部修改不能改动共享绘制源码，请只提交目标轨道的 delta');
         const choices=reviewChoices(program,checked.final?.manifest.compositions.find(s=>s.id===id)??checked.scene,intent,scope,checked.report.assets,checked.final?.values);
