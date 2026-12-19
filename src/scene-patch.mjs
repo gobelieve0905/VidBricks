@@ -2,7 +2,7 @@ import {expandKeyEdits} from './key-edits.mjs';
 import {Type} from 'typebox';
 import {readWorkspace} from './project-workspace.mjs';
 
-const fields=['from','to','pivot','size','parentId','keys','motion','text','fontSize','color','props','role','blendMode'];
+const fields=['from','to','pivot','size','x','y','scale','opacity','volume','rotate','rotation','parentId','keys','motion','text','fontSize','color','props','role','blendMode'];
 // A single atomic draft write. This tool never operates on the user's saved timeline.
 export function patchTool(root,writer){
   return {

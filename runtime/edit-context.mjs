@@ -25,7 +25,7 @@ export function editInstructions({conversation,references,effects}){
     'op text/color/asset 仅改已声明 content 字段，color 为 #RRGGBB，asset 取 assets 内的路径。move=[dx,dy] 是相对移动，position=[x,y] 是绝对偏移，scale 是绝对百分比整数 10–400。component 仅在明确要求共享编辑时用，id 为 family，value 为属性补丁。',
     '缩放必须使用 {"op":"scale","id":"图层ID","value":75}，不要放入 layer.value。音轨音量使用 layer.value.opacity，视频原声音量使用 layer.value.props.volume。无法执行时，请用用户的语言说明原因和可行的改法，不要展示字段名、内部 ID 或代码。',
     effects.length?'优先复用 effects 中已有的工程效果。追加效果用 {"op":"layer","id":"目标图层ID","value":{"effect":{"id":"效果ID","params":{"strength":1,"delay":0}}}}。params 可选 duration、delay、strength、color、count、seed、cycles、squash、loop。无需重新编写源码。':'没有可追加的工程效果。',
-    'op layer 的 value 仅含要修改的 name、opacity(0–100)、shift、in、out、timeMode、props、animation 或 keys。动画使用 {"animation":{"enter":{"type":"scaleIn","duration":10},"exit":{"type":"fadeOut","duration":8}}}。入场仅 fadeIn 或 scaleIn，退场仅 fadeOut 或 scaleOut。保留未改的入退场。keys 按源帧 f 递增，各项含 f,x,y,scale,opacity,ease。仅在明确要求时替换完整关键帧。'
+    'op layer 的 value 仅含修改的 name、opacity(0–100，已有轨道时改当前帧)、shift、in、out、timeMode、props、animation、keyEdits 或 keys。动画使用 {"animation":{"enter":{"type":"scaleIn","duration":10},"exit":{"type":"fadeOut","duration":8}}}。入场仅 fadeIn 或 scaleIn，退场仅 fadeOut 或 scaleOut。保留未改的入退场。keys 按源帧 f 递增，各项含 f,x,y,scale,opacity,ease。修改已有帧用 keyEdits:[{f:12,x:8}]，其余字段保留。仅明确要求重写轨道时传完整 keys。'
   ].filter(Boolean).join('\n');
 }
 
@@ -98,6 +98,30 @@ export function compactEditContext(payload){
   const {ids,...range}=scope;
   const compact={...payload,scope:range,common,templates:templates.length?templates:undefined,assetLists:assetLists.length?assetLists:undefined,objects:rows};
   return JSON.stringify(compact).length+120<JSON.stringify(payload).length?compact:payload;
+}
+
+// Encode complete tracks as ordered columns. Index only identical tables.
+// The dictionary never defines a shared binding or changes the edit scope.
+export function packKeyTracks(input,notes){
+  if(!Array.isArray(input.objects)||'keyTracks' in input||input.objects.some(o=>!o||typeof o!=='object'||'keyTrack' in o))return input;
+  const keyTracks=[],seen=new Map();
+  const objects=input.objects.map(row=>{
+    const {keys,...rest}=row;
+    if(!Array.isArray(keys)||keys.length<8||!keys[0])return row;
+    const fields=Object.keys(keys[0]);
+    if(!fields.includes('f')||!keys.every(k=>k&&Object.keys(k).length===fields.length&&
+      fields.every(name=>Object.hasOwn(k,name)&&k[name]!==undefined)))return row;
+    const table=[fields,...keys.map(k=>fields.map(name=>k[name]))];
+    const signature=JSON.stringify(table);
+    if(!seen.has(signature))seen.set(signature,keyTracks.push(table)-1);
+    return {...rest,keyTrack:seen.get(signature)};
+  });
+  if(!keyTracks.length)return input;
+  const note='keyTrack 是 keyTracks 的零起始索引。各表首行为字段名，随后每行依次对应完整一帧，未列字段沿用该对象 keyDefaults。相同索引不联动。';
+  const compact={...input,objects,keyTracks};
+  if(Buffer.byteLength(JSON.stringify(compact)+note+'\n')>=Buffer.byteLength(JSON.stringify(input)))return input;
+  notes.push(note);
+  return compact;
 }
 
 // An explicit list of targets may read less, but never gains write access.

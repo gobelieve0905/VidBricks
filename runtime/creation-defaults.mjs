@@ -51,11 +51,11 @@ function expandRepeatSyntax(program){
   const patterns=new Map();
   let result=program;
   for(const [i,row] of program.objects.entries()){
-    if(typeof row?.id!=='string'||!row.id.includes('{i}'))continue;
-    patterns.set(row.id,patterns.has(row.id)?null:row.repeat);
-    if(!(row.repeat>1)||row.steps===undefined||!row.motion||typeof row.motion!=='object'||Array.isArray(row.motion))continue;
+    if(typeof row?.id!=='string')continue;
+    if(row.id.includes('{i}'))patterns.set(row.id,patterns.has(row.id)?null:row.repeat);
+    if(row.steps===undefined||!row.motion||typeof row.motion!=='object'||Array.isArray(row.motion))continue;
     const {steps,...rest}=row;
-    if(row.motion.steps!==undefined&&row.motion.steps!==steps)throw Error('重复图层运动采样步数冲突 '+row.id);
+    if(row.motion.steps!==undefined&&row.motion.steps!==steps)throw Error('图层运动采样步数冲突 '+row.id);
     if(result===program)result={...program,objects:[...program.objects]};
     result.objects[i]={...rest,motion:{...row.motion,steps}};
   }

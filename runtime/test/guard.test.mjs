@@ -60,3 +60,19 @@ test('sparse overrides retain unrelated master fields and refuse prototype keys'
   assert.deepEqual(patch({a:{b:3,c:7}},differences(before,after)),{a:{b:4,c:7},z:{e:[]}});
   assert.throws(()=>patch(before,[{path:['__proto__','value'],value:true}]),/无效/);
 });
+
+test('按帧精修只改指定通道，沿用锁与保护并只回传对应帧摘要',()=>{
+  const keys=Array.from({length:40},(_,f)=>({f,x:f+.125,y:f,opacity:70,scale:100,ease:'linear'}));
+  const attempt=(protect,keyEdits)=>run({manifest,values:editLayers(scene,values,{[product]:{keys,protect}})},
+    select([product]),[{op:'layer',id:product,value:{keyEdits}}]);
+  const updates=[{f:8,x:22.25}];
+  const result=attempt(['style','scale'],updates);
+  const edited=result.next.values.layers[id].edits[product].keys;
+  assert.deepEqual(edited,keys.map(k=>k.f===8?{...k,x:22.25}:k));
+  assert.deepEqual(JSON.parse(result.changes[0].after),[edited[8]]);
+  for(const key of ['position','animation'])assert.ok(attempt([key],updates).conflicts.length);
+  assert.ok(attempt(['style'],[{f:8,opacity:12}]).conflicts.length);
+  assert.ok(attempt(['animation'],[{f:8,ease:'smooth'}]).conflicts.length);
+  for(const invalid of [[{f:8,x:8.125}],[...updates,...updates],[{f:90,x:22}],[{f:8,opacity:120}]])
+    assert.throws(()=>attempt([],invalid));
+});

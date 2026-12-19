@@ -6,6 +6,18 @@ const num=s=>/^\d+$/.test(s)?Number(s):'零一二三四五六七八九十'.index
 const terms=/^(?:但(?:是)?|不过|然后|而且|请|就|还是|but\b|then\b)\s*/i;
 const negative=/^(?:别再|别|不要再?|不用|禁止|不得|不许|不能有|不允许|去掉|去除|取消|无(?!需)|no\b|without\b|exclude\b|remove\b|(?:don't|do not|never)\s+(?:use|show|include|add))\s*(?:出现|使用|添加|放入|放|再用|the\s+|any\s+)?\s*(.*)/i;
 const positive=/^(改为允许|允许|恢复|保留|留下|沿用|allow\b|keep\b|restore\b)\s*(?:the\s+)?(.*)/i;
+// Preserve coordinate pairs and function arguments verbatim. A comma
+// separates instructions only outside a balanced numeric expression.
+function clausesOf(text){
+  const out=[];
+  let start=0;
+  for(const m of text.matchAll(/\[[^\[\]\n]*\]|\([^()\n]*\)|（[^（）\n]*）|[，,。；;！!\n]|\.(?=\s|$)/g)){
+    if(m[0].length>1)continue;
+    out.push(text.slice(start,m.index));
+    start=m.index+1;
+  }
+  return [...out,text.slice(start)];
+}
 export function requirements(body,revisions){
   const scene=body.doc?.manifest.compositions.find(c=>c.id===body.id);
   const records=[],shots=scene?.shots??[],duration=scene?.timing?.duration??scene?.duration;
@@ -14,7 +26,7 @@ export function requirements(body,revisions){
   let previousTerm,previousCount;
   messages.forEach((message,turn)=>{
     let shot,afterShot,window;
-    const clauses=cleanBrief(message).replace(/(?=第\s*[一二三四五六七八九十\d]+\s*个?镜|\bshot\s*#?\d+)/gi,'，').split(/[，,。；;！!\n]|\.(?=\s|$)/);
+    const clauses=clausesOf(cleanBrief(message).replace(/(?=第\s*[一二三四五六七八九十\d]+\s*个?镜|\bshot\s*#?\d+)/gi,'，'));
     for(const raw of clauses){
       let text=raw.trim().replace(terms,'');
       if(!text||/^(?:参考|例如|比如|示例|example|reference)/i.test(text))continue;

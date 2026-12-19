@@ -1,4 +1,4 @@
-import {rotationEffect,sampleSteps,onlyRotation} from './creation-motion.mjs';
+import {rotationEffect,sampleSteps,onlyRotation,motionSamples} from './creation-motion.mjs';
 import {expandSeries} from './creation-series.mjs';
 import {formula} from './creation-formula.mjs';
 import {validateLayers} from '../src/layers.mjs';
@@ -76,14 +76,16 @@ export function expand(row,scene,files,i,rows){
   const opacity=layer.audio?row.volume??row.opacity:row.opacity;
   if(opacity!==undefined){
     if(!Number.isFinite(opacity)||opacity<0||opacity>100)throw Error(id+' 不透明度或音量需在 0–100');
-    if(row.motion?.opacity!==undefined||keys?.some(k=>k.opacity!==undefined))throw Error(id+' 请只定义一个透明度或音量通道');
+    if(row.motion?.opacity!==undefined)throw Error(id+' 请只定义一个透明度或音量通道');
     layer.opacity=opacity;
   }
+  // A per-key value overrides the layer default. In particular an initial
+  // zero is a valid starting opacity, not a mask on the entire animation.
   const initial={...defaults,opacity:opacity??100};
   const pose=['x','y','scale'].filter(k=>row[k]!==undefined);
   for(const k of pose){
     if(layer.audio)throw Error(id+' 音频不支持画面参数 '+k);
-    if(row.motion?.[k]!==undefined||keys?.some(key=>key[k]!==undefined))throw Error(id+' 重复定义 '+k);
+    if(row.motion?.[k]!==undefined)throw Error(id+' 重复定义 '+k);
     initial[k]=num(row[k]);
   }
   if(keys!==undefined&&!Array.isArray(keys))throw Error(id+' keys 需要关键帧数组');
@@ -114,18 +116,14 @@ export function expand(row,scene,files,i,rows){
     const steps=single?1:sampleSteps(motion,to-from);
     if(!steps)throw Error(id+' 运动采样需正整数步，至少 2 帧');
     const fields=['x','y','scale','opacity'];
-    const at=j=>{
-      const t=single?0:j/steps,f=from+Math.round((to-from-1)*t);
-      return {...env,t,f,time:(f-from)/scene.fps};
-    };
+    const samples=motionSamples(motion,env,from,to,steps);
     if(motion.rotate!==undefined){
       if(layer.audio)throw Error(id+' 旋转只适用于画面层或组');
-      layer.effects=[rotationEffect(layer,motion,steps,at,scene.fps)];
+      layer.effects=[rotationEffect(layer,motion,samples,scene.fps)];
     }
     if(!layer.effects||fields.some(k=>motion[k]!==undefined)){
       const channels=fields.map(k=>[k,formula(motion[k]??initial[k])]);
-      layer.keys=Array.from({length:single?1:steps+1},(_,j)=>{
-        const sample=at(j);
+      layer.keys=(single?samples.slice(0,1):samples).map(sample=>{
         return {f:sample.f,ease:'linear',...Object.fromEntries(channels.map(([k,fn])=>[k,fn(sample)]))};
       });
     }

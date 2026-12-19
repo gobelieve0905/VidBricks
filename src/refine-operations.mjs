@@ -1,3 +1,4 @@
+import {expandKeyEdits} from './key-edits.mjs';
 import {contentValue, record, setContentValue, validateContentOverrides} from './content.mjs';
 import {positionOffset} from './position.mjs';
 import {changePose,duplicateLayers,editLayers,groupLayers,arrangeLayers,layerData,layerGraph,layerFrame,sampleLayer,validateLayers} from './layers.mjs';
@@ -77,20 +78,39 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         const result=duplicateLayers(scene,values,[id],{full:value==='full',detached:value==='detached',subtree:value==='full'||value==='detached'&&object.family.startsWith('vb-part-')});
         label=`${object.name} · 复制`;before=id;after=result.ids[0];values=result.values;
       } else if(scene&&op==='layer'){
-        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','props','typography','keys','effects','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
+        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','props','typography','keys','keyEdits','effects','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
         const old=layerData(scene,values).edits[id]??{};
-        const patch=value.props?{...value,props:mergeProps(old.props,value.props,allowPropReset)}:value;
-        values=editLayers(scene,values,{[id]:patch});validateLayers(values.layers);
+        const patch={...expandKeyEdits(object,value)};
+        if(value.props)patch.props=mergeProps(old.props,value.props,allowPropReset);
+        if(object.keys?.length&&Object.hasOwn(value,'opacity')){
+          if(patch.keys!==undefined)throw Error('请只在关键帧中设置透明度或音量');
+          if(!Number.isFinite(value.opacity)||value.opacity<0||value.opacity>100)throw Error('透明度或音量应在 0–100');
+          delete patch.opacity;
+          if(sampleLayer(object,values,frame).opacity!==value.opacity)
+            values=changePose(values,scene,object,frame,{opacity:value.opacity});
+        }
+        if(Object.keys(patch).length)values=editLayers(scene,values,{[id]:patch});
+        validateLayers(values.layers);
         layerGraph(scene,values);
-        label=`${object.name} · 图层`;before=JSON.stringify(old);after=JSON.stringify({...old,...patch});
+        label=object.name+' · 图层';
+        if(value.keyEdits&&Object.keys(value).length===1){
+          const frames=new Set(value.keyEdits.map(k=>k.f));
+          const selected=keys=>JSON.stringify(keys.filter(k=>frames.has(k.f)));
+          before=selected(object.keys);after=selected(patch.keys);
+        }else{
+          before=JSON.stringify(old);after=JSON.stringify(layerData(scene,values).edits[id]??{});
+        }
       } else if (op === 'move' || op === 'position') {
         if (!Array.isArray(value) || value.length !== 2 || !value.every(n => bounded(n, -4096, 4096))) throw Error(`位置参数无效：${id}`);
         const sample=scene&&sampleLayer(object,values,frame);
         before = sample?[sample.x,sample.y]:positionOffset(values.positions, id);
         const delta=op==='move'&&positionVersion===2?parentDelta(scene?
           layerFrame(layerGraph(scene,values),values,frame).nodes.get(id).tr:resolveTransforms(objects,values).get(id),...value):value;
-        after = op === 'move' ? before.map((n, i) => Math.round(n + delta[i])) : value;
-        if (!after.every(n => bounded(n, -4096, 4096))) throw Error(`位置偏移超出范围：${id}`);
+        // Keyframes support subpixel offsets. Rounding both axes on a
+        // horizontal nudge also changes the untouched vertical channel.
+        const keyed=scene&&object.keys?.length;
+        after = op === 'move' ? before.map((n,i)=>keyed?n+delta[i]:Math.round(n+delta[i])) : value;
+        if (!after.every(n => Number.isFinite(n)&&Math.abs(n)<=4096)) throw Error(`位置偏移超出范围：${id}`);
         label = `${object.name} · 位置`;
         const positions = {...values.positions};
         if (after.some(Boolean)) positions[id] = after;

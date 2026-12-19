@@ -119,3 +119,20 @@ test('视觉建议不能只用 objective 标志触发重做，证据必须对应
   assert.equal(verify({requirement:'保留白点',frame:12}),false);
   assert.equal(verify({requirement:'保留白点',frame:10,issues:['左上角没有白点']}),true);
 });
+
+test('关键帧覆盖逐层默认值，零透明度的起始图层能在后续显现',()=>{
+  const row={id:'wave',kind:'ellipse',x:3,scale:82,opacity:0,keys:[{f:0},{f:13,opacity:87,scale:101,x:8},{f:19}]};
+  const {scene}=compileScene({objects:[row]},{id:'Scene',settings,files:[],brief:'出现再消失'});
+  assert.deepEqual(scene.objects[0].keys.map(k=>[k.x,k.scale,k.opacity]),[[3,82,0],[8,101,87],[3,82,0]]);
+  const graph=layerGraph(scene,{});
+  assert.equal(layerFrame(graph,{},13).nodes.get('wave').alpha,.87);
+  const changes={opacity:15,rotation:42,blendMode:'screen'};
+  const patch=applyDelta({objects:[row]},row,{id:'wave',changes});
+  assert.deepEqual(patch.objects[0],{...row,...changes});
+});
+
+test('精修坐标与函数参数中的逗号不会截断用户要求',()=>{
+  const {user}=creationIntent({prompt:'只将 tide 的中心位置改成 [308,168]，运动用 sin(1,2)。'});
+  assert.deepEqual(user.records.filter(r=>r.field!=='brief').map(r=>r.value),
+    ['只将 tide 的中心位置改成 [308,168]','运动用 sin(1,2)']);
+});

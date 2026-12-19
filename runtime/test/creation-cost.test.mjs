@@ -224,3 +224,29 @@ test('重复子层仅折叠相邻、同时间、无关键帧的叶节点，保�
   assert.deepEqual(outline.slice(6),rows.filter(r=>r[0]>=6&&r[4]==='组').map(r=>[...r,0]));
   assert.deepEqual(rows,original);
 });
+
+test('长轨道按列无损传递，重复表共享索引，精修仍保留逐层差异、保护、帧序及曲线',async()=>{
+  const {ask}=await import('../assistant-request.mjs');
+  const {compactEditContext,packKeyTracks}=await import('../edit-context.mjs');
+  for(const [count,variants] of [[1,1],[64,4],[64,64]]){
+    const objects=Array.from({length:count},(_,i)=>({id:'arc-'+i,locked:i===23,protect:['style'],
+      keys:Array.from({length:240},(_,f)=>({f,x:f+i%variants,y:f/3,opacity:i?90:75,scale:100,ease:f===3?[.2,.1,.4,.5]:'linear'}))}));
+    const payload={scope:{kind:'all',ids:objects.map(o=>o.id)},objects};
+    const baseline=JSON.stringify(compactEditContext(payload));
+    const initial=structuredClone(payload);
+    await ask({signal:new AbortController().signal,invoke:async({prompt})=>{
+      const input=JSON.parse(prompt.split('\n').at(-1));
+      assert.equal(input.keyTracks.length,variants);
+      assert(Buffer.byteLength(prompt)<Buffer.byteLength(baseline)*(variants===4 ? .2 : .8));
+      assert.deepEqual(input.objects.map(({keyTrack,keyDefaults,...row})=>{
+        const [fields,...frames]=input.keyTracks[keyTrack];
+        const keys=frames.map(v=>({...keyDefaults,...Object.fromEntries(fields.map((key,i)=>[key,v[i]]))}));
+        return {...row,keys};
+      }),objects);
+      return '{}';
+    }},'',payload);
+    assert.deepEqual(payload,initial);
+  }
+  const irregular={objects:[{keys:Array.from({length:40},(_,f)=>f?{f,x:f}:{f})}]};
+  assert.equal(packKeyTracks(irregular,[]),irregular);
+});

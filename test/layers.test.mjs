@@ -254,3 +254,19 @@ test('随机定位按有序关键帧插值并保留首尾姿态',()=>{
     assert.equal(pose.y,-pose.x);
   }
 });
+
+test('中途调透明度不会重排原有位移、缩放或贝塞尔曲线的节奏',()=>{
+ for(const ease of ['hold','in','out','smooth','linear',[.23,.08,.65,.92],[.95,.96,.05,.04]]){
+  const keys=[{f:0,x:.2,y:20,scale:160,opacity:88,ease},{f:50,x:300.75,y:10.3,scale:50,opacity:77,ease:'linear'}];
+  const values=editLayers(scene,empty(),{ball:{keys}});
+  const original=layerGraph(scene,values).nodes.get('ball');
+  const next=changePose(values,scene,original,17,{opacity:52.25});
+  const edited=layerGraph(scene,next).nodes.get('ball');
+  assert.equal(sampleLayer(edited,next,17).opacity,52.25);
+  for(let f=0;f<=50;f++){
+   const a=sampleLayer(original,values,f),b=sampleLayer(edited,next,f);
+   for(const k of ['x','y','scale'])assert(Math.abs(a[k]-b[k])<.00001,ease+' '+k+' frame '+f);
+  }
+  assert.deepEqual(original.keys,keys);
+ }
+});

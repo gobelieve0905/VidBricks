@@ -5,7 +5,7 @@
 - L0 整体控制。按明确合层要求用一个场景组件，保留至少一个稳定可缩放的画面层。
 - L1 轻量分层。分开背景、主体、关键文案和独立音轨，纹理阴影随主体。
 - L2 标准分层。物件、文字块、特效组和音轨分别控制出入场和节奏。
-- L3 精细分层。嵌套部件可独立移动、替换、调时和复制。粒子仍按组绘制。
+- L3 精细分层。嵌套部件可独立移动、替换、调时和复制。粒子可逐个分层，也可以保留独立 ID 后合批绘制。只需整体调节的装饰可聚合。
 
 局部可升降级，按对象、所属组、镜头、全片依次取最近设置。“全片 L1，第二镜头 L0，其中杯子 L3”只细拆第二镜头的杯子。明确要单改的对象始终独立，例如蒸汽要能单独调速，就给它独立 ID 和速度参数。合成素材先核实能否分离。
 
@@ -13,7 +13,7 @@
 
 新合成保留 `animationVersion:1`。默认用 `timeMode:"adaptive"`，以 `animation:{"enter":{"type":"fadeIn","duration":8},"exit":{"type":"scaleOut","duration":11}}` 声明整层入退场，运行时自动应用。不在组件里重复缩放、淡出或根据原始 to 隐藏。可改为 scaleIn、fadeOut。完整动作选 stretch，周期动作选 loop，定格选 hold，源视频选 source，自定义绘制选 custom。持续展示的标题、横幅标记 `verifyVisible:true`。有意留白的粒子层用 false。
 
-画面读取映射后的 `time`，自定义进度读取 `motion.localFrame/duration/progress/remaining/enterProgress/exitProgress`。勿用全局帧或硬编码帧控制整层显隐。组与同长子层共享时间，独立短层保留原有边界。旧工程保留原接口，升级须在副本中进行。详查 layers。
+画面读取映射后的 `time`，自定义进度读取 `motion.localFrame/duration/progress/remaining/enterProgress/exitProgress`。整层显隐使用可编辑时间范围。需要全片同步的节拍可读取绝对帧。组与同长子层共享时间，独立短层保留原有边界。旧工程保留原接口，升级须在副本中进行。详查 layers。
 
 ## 声音跟随对象
 

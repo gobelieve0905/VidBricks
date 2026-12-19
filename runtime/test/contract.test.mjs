@@ -148,3 +148,28 @@ test('legacy adapter preserves dynamic pivots, source clock, nodes and original 
   assert.equal(input.values,base);
   assert.equal(input.time,18);
 });
+
+test('精修透明度写入实际采样帧，保留其他通道的小数与其他帧，读回当前姿态',async()=>{
+  const {describeScope}=await import('../src/guard.mjs');
+  const keys=[0,18,36].map(f=>({f,x:1.125+f,y:4.375,scale:82.375,opacity:95.5,ease:'linear'}));
+  const initial=editLayers(scene,base,{[tileB]:{keys}});
+  const data=edit(initial,{op:'layer',id:tileB,value:{opacity:23.5}});
+  const [state]=describeScope(scene,data,{ids:[tileB]},18);
+  assert.deepEqual(state.keys,keys.map(k=>k.f===18?{...k,opacity:23.5}:k));
+  assert.deepEqual([state.opacity,state.scale,...state.offset],[23.5,82.375,19.125,4.375]);
+  assert.deepEqual(bound(initial).graph.nodes.get(tileB).keys,keys);
+  const moved=edit(initial,{op:'move',id:tileB,value:[3,0]});
+  const [shifted]=describeScope(scene,moved,{ids:[tileB]},18);
+  assert.equal(shifted.offset[1],state.offset[1]);
+  assert.equal(shifted.scale,state.scale);
+  assert.throws(()=>edit(data,{op:'layer',id:tileB,value:{opacity:23.5}}),/未改变/);
+  assert.throws(()=>edit(data,{op:'layer',id:tileB,value:{opacity:101}}));
+});
+
+test('精修不能借工程效果传入对输出没有影响的参数',async()=>{
+  const {templates}=await import('../src/effects.mjs');
+  const plan={...spec,resources:{portable:[{hash:'a',effect:templates[0]}]}};
+  const apply=params=>editProject(registry,plan,base,scene.id,18,[{op:'layer',id:tileB,value:{effect:{id:'a',params}}}]);
+  assert.throws(()=>apply({seed:18}),/seed/);
+  assert.equal(bound(apply({strength:.4}).values).graph.nodes.get(tileB).effects.at(-1).strength,.4);
+});

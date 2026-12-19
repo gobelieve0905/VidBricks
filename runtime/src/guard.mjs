@@ -1,5 +1,5 @@
 import {linkedOperations} from './editions.mjs';
-import {layerFrame,layerGraph,editLayers} from '../../src/layers.mjs';
+import {layerFrame,layerGraph,editLayers,sampleLayer} from '../../src/layers.mjs';
 import {contentValue} from '../../src/content.mjs';
 import {differences,patch,same} from '../../src/changes.mjs';
 import {selectScene} from './scene.mjs';
@@ -64,7 +64,14 @@ export function inspectChanges(scene,values,scope,operations) {
     for(const key of keys) if(row.protect?.includes(key))conflicts.add(row.name+' · '+properties[key]+'已保护');
   };
   for (const {op,id,value} of operations) {
-    const keys=op==='layer'?[...new Set(Object.keys(value??{}).flatMap(k=>classes[k]??all))]:classes[op]??all;
+    const fields=k=>{
+      if(k!=='keyEdits'||!Array.isArray(value.keyEdits))return classes[k]??all;
+      return ['animation',...value.keyEdits.flatMap(p=>Object.keys(p??{}).flatMap(key=>
+        key==='f'?[]:key==='opacity'?['style']:key==='scale'?['scale']:
+        key==='x'||key==='y'?['position']:classes.keys))];
+    };
+    const keys=op==='layer'?[...new Set(Object.keys(value??{}).flatMap(fields))]:classes[op]??all;
+    if(op==='layer'&&value?.opacity!==undefined&&graph.nodes.get(id)?.keys?.length&&!keys.includes('animation'))keys.push('animation');
     let targets=[graph.nodes.get(id)];
     if(op==='component')targets=graph.all.filter(n=>n.family===id);
     if(op==='arrange')targets=(value?.ids??[]).map(id=>graph.nodes.get(id));
@@ -100,10 +107,10 @@ export function describeScope(scene,values,scope,frame) {
   const active=rangeValues(scene,values,frame);
   const graph=layerGraph(scene,active),{nodes}=layerFrame(graph,active,frame);
   return scope.ids.map(id=>{
-    const n=nodes.get(id);
+    const n=nodes.get(id),pose=sampleLayer(n,active,frame,n.time);
     return {id,name:n.name,component:n.component,parent:n.parentId,group:n.group,family:n.family,
       locked:n.disabled,protect:scene.translationLocks?.includes(id)?[...new Set([...(n.protect??[]),'text'])]:n.protect,from:n.cutIn,to:n.cutOut,shift:n.shift??0,pivot:n.tr.pivot,size:n.size,
-      scale:n.scalable?active.scales?.[id]??100:undefined,offset:active.positions?.[id]??[0,0],opacity:n.opacity??100,
+      scale:n.scalable?pose.scale:undefined,offset:[pose.x,pose.y],opacity:pose.opacity,
       effects:n.effects?.map(({id,name})=>({id,name})),animation:n.animation,keys:n.keys,props:n.props,anchor:n.anchorId,mode:n.timeMode,
       typography:n.typography,content:Object.fromEntries(Object.keys(n.content??{}).map(k=>[k,contentValue(active,n,k)])),
       assets:n.content?.asset?.options?.map(option=>option.path)};

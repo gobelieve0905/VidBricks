@@ -228,13 +228,18 @@ export function layerGraph(scene,values){
   for(const n of all)timing(n);
   return {all,nodes,children,ancestors,roots,duration,fps:scene.fps,animationVersion:scene.animationVersion};
 }
-export function interpolateCurve(t,ease){
-  if(Array.isArray(ease)){
-    const bez=(a,b,x)=>3*(1-x)**2*x*a+3*(1-x)*x*x*b+x**3;
-    let lo=0,hi=1;
-    for(let i=0;i<18;i++) { const x=(lo+hi)/2; if(bez(ease[0],ease[2],x)<t)lo=x;else hi=x; }
-    return bez(ease[1],ease[3],(lo+hi)/2);
+const bez=(a,b,x)=>3*(1-x)**2*x*a+3*(1-x)*x*x*b+x**3;
+function curveParameter(t,ease){
+  if(t<=0||t>=1)return t;
+  let lo=0,hi=1;
+  for(let i=0;i<36;i++){
+    const x=(lo+hi)/2;
+    if(bez(ease[0],ease[2],x)<t)lo=x;else hi=x;
   }
+  return (lo+hi)/2;
+}
+export function interpolateCurve(t,ease){
+  if(Array.isArray(ease))return bez(ease[1],ease[3],curveParameter(t,ease));
   return ease==='hold'?0:ease==='smooth'?t*t*(3-2*t):ease==='in'?t*t:ease==='out'?t*(2-t):t;
 }
 export function sampleLayer(n,values,f,time=undefined){
@@ -318,12 +323,57 @@ export function subscribeIsolation(listener){
   window.addEventListener('vidbricks:isolate',fn);fn();
   return ()=>window.removeEventListener('vidbricks:isolate',fn);
 }
+// All pose channels share the easing between two keys. A new key must
+// split the old curve, or an opacity edit also changes position and scale.
+function insertPose(keys,index,pose){
+  const a=keys[index-1],b=keys[index];
+  if(a.ease==='hold'||a.ease==='linear')return [...keys,{...pose,ease:a.ease}];
+  const curve=Array.isArray(a.ease)?a.ease:[1/3,a.ease==='out'?2/3:0,2/3,a.ease==='in'?1/3:1];
+  const parameter=f=>curveParameter((f-a.f)/(b.f-a.f),curve);
+  const out=keys.filter(k=>k!==a);
+  function segment(start,end){
+    const u=parameter(start.f),v=parameter(end.f);
+    const ease=[];
+    for(const i of [0,1]){
+      const p=curve[i],q=curve[i+2];
+      const slope=t=>p*(1-t)**2+2*(q-p)*t*(1-t)+(1-q)*t*t;
+      const scale=(v-u)/(bez(p,q,v)-bez(p,q,u));
+      ease[i]=slope(u)*scale;
+      ease[i+2]=1-slope(v)*scale;
+    }
+    if(ease.every(x=>number(x,-1e-9,1+1e-9))){
+      out.push({...start,ease:ease.map(x=>Math.max(0,Math.min(1,x)))});
+      return;
+    }
+    // Crossed handles can put a normalized control outside [0,1].
+    // Subdivide just that span until representable or one frame long.
+    if(end.f-start.f<=1){out.push({...start,ease:'linear'});return;}
+    const f=Math.floor((start.f+end.f)/2);
+    const t=parameter(f),progress=bez(curve[1],curve[3],t);
+    const mid={f};
+    for(const key of Object.keys(limits))mid[key]=a[key]+(b[key]-a[key])*progress;
+    segment(start,mid);segment(mid,end);
+  }
+  segment(a,pose);segment(pose,b);
+  return out;
+}
+
 export function changePose(values,scene,n,frame,patch){
   const pose={...sampleLayer(n,values,frame),...patch};
-  for(const [k,[min,max]] of Object.entries(limits))pose[k]=Math.min(max,Math.max(min,Math.round(pose[k])));
+  // Imported tracks may contain fractional values. Editing one channel
+  // must not quantize any of the others.
+  for(const [k,[min,max]] of Object.entries(limits)){
+    if(!Object.hasOwn(patch,k))continue;
+    const value=n.keys?.length||k==='opacity'?pose[k]:Math.round(pose[k]);
+    pose[k]=Math.min(max,Math.max(min,value));
+  }
   if(n.keys?.length||patch.ease){
-    const f=sourceTime(n,frame),keys=(n.keys??[]).filter(k=>k.f!==f);
-    keys.push({...pose,f,ease:patch.ease??n.keys?.find(k=>k.f===f)?.ease??'linear'});
+    const f=sourceTime(n,frame),track=n.keys??[];
+    const index=track.findIndex(k=>k.f>=f);
+    const existing=track[index]?.f===f?track[index]:undefined;
+    const keys=index>0&&!existing&&patch.ease===undefined?
+      insertPose(track,index,{...pose,f}):
+      [...track.filter(k=>k.f!==f),{...pose,f,ease:patch.ease??existing?.ease??'linear'}];
     return editLayers(scene,values,{[n.id]:{keys:keys.sort((a,b)=>a.f-b.f)}});
   }
   const next={...values,positions:{...values.positions,[n.id]:[pose.x,pose.y]},scales:{...values.scales,[n.id]:pose.scale}};

@@ -148,3 +148,34 @@ test('共享 Canvas 在合成中逐项验证移动和隐藏，能发现仅单独
   assert.match(partial.warnings.join(' '),/抽检未完成/);
   assert.equal(partial.canvasEdits,undefined);
 });
+
+test('默认采样不吞掉单帧闪现、错相高频与旋转，手动步数优先',()=>{
+  const build=extra=>compile({objects:[{...dot,...extra}]}).objects[0];
+  const track=build({motion:{x:'70*sin(64*pi*t)',opacity:'f===13?100:0',rotate:'f===13?36:0'}});
+  for(let f=0;f<90;f++){
+    const pose=sampleLayer(track,{},f,f);
+    assert(Math.abs(pose.x-70*Math.sin(64*Math.PI*f/89))<.01,'frame '+f);
+    assert.equal(pose.opacity,f===13?100:0);
+    assert(Math.abs((sampleEffects(track.effects,f/30,30,30).keyAngle??0)-(f===13?36:0))<.001);
+  }
+  assert.equal(build({steps:7,motion:{x:'80*t'}}).keys.length,8);
+  assert.equal(build({motion:{steps:7,x:'80*t'}}).keys.length,8);
+  assert.throws(()=>build({steps:7,motion:{steps:5,x:'80*t'}}),/冲突/);
+  const reverse=build({motion:{y:[10,-15,.2]}});
+  assert(Math.abs(reverse.keys[1].y-10*Math.sin(-30*Math.PI/89))<.001);
+});
+
+test('3800 个独立粒子保留线性运动和手动调整粒度，不为自动插值耗尽轨道容量',()=>{
+  const row={id:'p{i}',repeat:3800,kind:'ellipse',size:[2,2],pivot:['i%76*7+5','floor(i/76)*7+3'],motion:{x:'f'}};
+  const scene=compile({objects:[row]});
+  assert.equal(scene.objects.length,3800);
+  assert.equal(new Set(scene.objects.map(o=>o.id)).size,3800);
+  for(const o of scene.objects){
+    assert.equal(o.keys.length,2);
+    assert(Math.abs(sampleLayer(o,{},23,23).x-23)<1e-9);
+  }
+  const edits=editLayers(scene,{}, {p8:{keys:scene.objects[8].keys.map(k=>({...k,x:k.x+7}))}});
+  const graph=layerGraph(scene,edits);
+  assert(Math.abs(sampleLayer(graph.nodes.get('p8'),edits,23,23).x-30)<1e-9);
+  assert(Math.abs(sampleLayer(graph.nodes.get('p9'),edits,23,23).x-23)<1e-9);
+});

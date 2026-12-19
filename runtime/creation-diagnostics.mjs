@@ -27,7 +27,7 @@ export function relatedIssues(program,settings){
     const from=row.from??0,to=row.to??duration;
     if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to))continue;
     if(from<0||from>=to||to>duration)put(id,'from/to','要求 0 ≤ from < to ≤ '+duration);
-    if(row.keys&&row.motion&&!onlyRotation(row.motion))put(id,'keys/motion','只保留一种运动定义');
+    if(row.keys?.length&&row.motion&&!onlyRotation(row.motion))put(id,'keys/motion','只保留一种运动定义');
     if(row.motion){
       const steps=sampleSteps(row.motion,to-from);
       if(!steps&&to-from>1)put(id,'motion.steps','步数应为正整数');

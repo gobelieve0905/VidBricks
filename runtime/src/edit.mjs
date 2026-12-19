@@ -1,4 +1,5 @@
 import {applyRefineOperations} from '../../src/refine-operations.mjs';
+import {supportsField} from './effects.mjs';
 import {bindScene,validateProject} from './contract.mjs';
 
 // Only the migration path opts into per-field null resets. Recheck against
@@ -14,6 +15,7 @@ export function editProject(registry,manifest,values,sceneId,frame,operations) {
     if(!found)throw Error('未找到工程效果');
     const params=effect.params??{};
     if(Object.keys(params).some(k=>!['duration','delay','strength','color','count','seed','cycles','squash','loop'].includes(k)))throw Error('未知效果参数');
+    for(const key of Object.keys(params))if(!supportsField(found.effect,key))throw Error('效果未使用参数 '+key);
     return {...op,value:{...rest,effects:[...(current.graph.nodes.get(op.id)?.effects??[]),{...found.effect,...params}]}};
   });
   const result = applyRefineOperations(values,operations,{

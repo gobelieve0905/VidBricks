@@ -20,7 +20,7 @@ function mergeFields(base,patch){
 
 export function applyDelta(program,target,delta){
   if(!target||delta?.id!==target.id||!delta.changes||Array.isArray(delta.changes)||typeof delta.changes!=='object'||
-    Object.keys(delta.changes).some(k=>!['name','props','text','path','paths','content','size','pivot','effects','color','fontSize','motion','keys','keyEdits','from','to','animation'].includes(k)))
+    Object.keys(delta.changes).some(k=>!['name','props','text','path','paths','content','size','pivot','x','y','scale','opacity','volume','rotate','rotation','blendMode','effects','color','fontSize','motion','keys','keyEdits','from','to','animation'].includes(k)))
     throw Error('局部修改需要目标 ID 和允许的 changes 属性，请勿更换其他轨道');
   if(program?.objects?.filter(n=>n.id===target.id).length!==1)throw Error('局部目标缺失或重复 '+target.id);
   return {...program,objects:program.objects.map(n=>n.id===target.id?mergeFields(n,expandKeyEdits(n,delta.changes)):n)};
@@ -108,7 +108,7 @@ export function creationPrompt(options,prior,resources,components,previous,targe
       !['conversation','previousShots','linked'].includes(k))):prior;
     Object.assign(payload,context,{mediaFamilies:correction?undefined:mediaFamilies,components:correction?undefined:components,previous:previous?'previous.json':undefined});
 
-    if(!previous&&!expectedSubjects&&!prior.operation&&!options.local)sections.push('单标题和单图可简写 objects:[{text},{path,motion}]，自动分层为 vb-title、vb-product。');
+    if(!previous&&!expectedSubjects&&!prior.operation&&!options.local&&(/标题|文字|title|text/i.test(brief)||files.some(f=>f.kind==='image')))sections.push('单标题和单图可简写 objects:[{text},{path,motion}]，自动分层为 vb-title、vb-product。');
     if(prior.edits)sections.push('逐项完成 edits 中仍生效的要求。按 objects 的原 ID 提交全部目标，保留其他属性，不用单目标 delta。');
     if(prior.feedback)sections.push('只为 feedback 所列原有对象增强 effects 或入退场动画，保留原结局、角色和时序。');
     if(prior.drawingTarget)sections.push('颜色由 TSX 绘制。只改 drawingTarget 的绘制颜色，保持 scene.json、其他组件和共享依赖不变。');
@@ -116,7 +116,7 @@ export function creationPrompt(options,prior,resources,components,previous,targe
     if(prior.operation)sections.push('提交 JSON {objects,simulation}，只重排 operation 指定的这一次事件，sources 数量按 count。未参与对象继续留场，保留结果、时刻、声音和效果。不改变永久规则。可只提交参与轨道和事件，保留原始 ID。');
     else if(!correction&&prior.linked)sections.push('linked 是已有轨道事实，objects 依次为 ID、组件、父级。沿用未要求改变的关系。手工覆盖和已独立轨道由宿主保留。');
   }
-  payload.projectResources=resources;
+  if(resources.length)payload.projectResources=resources;
   if(files.some(f=>f.reference)){
     if(prior.referenceAnalysis){
       payload.referenceAnalysis=prior.referenceAnalysis;
@@ -151,8 +151,10 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   if(payload.files.some(f=>f.paths))payload.files=compactRuns(payload.files,brief,sections);
   if(payload.mediaFamilies)payload.mediaFamilies=compactFamilies(payload.mediaFamilies,sections);
   if(payload.conversation)payload.conversation=compactTurns(payload.conversation,sections);
+  for(const key of ['prohibited','mediaFamilies','components','conversation','previousShots'])
+    if(Array.isArray(payload[key])&&!payload[key].length)delete payload[key];
   const items=selectKnowledge({brief,prior,target,previous,expectedSubjects,correction,
-    resources:payload.projectResources.length,reference:files.some(f=>f.reference),prohibited:intent.user.prohibited});
+    resources:resources.length,reference:files.some(f=>f.reference),prohibited:intent.user.prohibited});
   if(options.local)sections.push('按需 video_context(id,fields,from,to) 补读，区间左闭右开。');
   const build=data=>[...items.map(item=>item.text),...sections,JSON.stringify(data),correction].filter(Boolean).join('\n');
   let prompt=build(payload);

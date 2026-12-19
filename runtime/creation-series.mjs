@@ -24,10 +24,10 @@ export function expandSeries(program){
       const tuple=m[axis];
       if(!Array.isArray(tuple))continue;
       const [amplitude,turns,stride=0]=tuple;
-      if(tuple.length<2||tuple.length>3||!tuple.every(Number.isFinite)||turns<=0||
-        Math.abs(amplitude)>4096||Math.abs(stride)>1000)throw Error(row.id+' 周期位移应为 [振幅,周期数,相邻相位差]，周期数大于 0');
+      if(tuple.length<2||tuple.length>3||!tuple.every(Number.isFinite)||turns===0||
+        Math.abs(amplitude)>4096||Math.abs(stride)>1000)throw Error(row.id+' 周期位移应为 [振幅,周期数,相邻相位差]，周期数非零，负值反向');
       motion[axis]=amplitude+'*sin(2*pi*'+turns+'*t+i*('+stride+'))';
-      cycles=Math.max(cycles,turns);
+      cycles=Math.max(cycles,Math.abs(turns));
     }
     motion.steps??=Math.max(32,Math.ceil(cycles*8));
     objects??=program.objects.slice();

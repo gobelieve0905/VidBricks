@@ -81,9 +81,17 @@ try{
             detail=true;
             return JSON.stringify({read:[id]});
           }
-          const restored=input.objects.map(({assetList,template,keyDefaults,...row})=>({
-            ...input.common,...input.templates?.[template],...row,...(keyDefaults?{keys:row.keys.map(k=>({...keyDefaults,...k}))}:{}),...(assetList===undefined?{}:{assets:input.assetLists[assetList]})
-          }));
+          const restored=input.objects.map(({assetList,template,keyDefaults,keyTrack,...row})=>{
+            if(keyTrack!==undefined){
+              const [fields,...frames]=input.keyTracks[keyTrack];
+              row.keys=frames.map(v=>Object.fromEntries(fields.map((name,i)=>[name,v[i]])));
+            }
+            return {
+              ...input.common,...input.templates?.[template],...row,
+              ...(keyDefaults?{keys:row.keys.map(k=>({...keyDefaults,...k}))}:{}),
+              ...(assetList===undefined?{}:{assets:input.assetLists[assetList]})
+            };
+          });
           if(detail&&restored.length<expected.length){
             const ids=new Set([id]);
             for(let node=expected.find(o=>o.id===id);node;node=expected.find(o=>o.id===node.parent))ids.add(node.id);
@@ -106,7 +114,8 @@ try{
     assert(metrics[task]>=0);
   }
   const media=listMedia(directory,manifest);
-  const settings={width:scene.width,height:scene.height,fps:scene.fps,seconds:scene.duration/scene.fps,count:6};
+  const duration=scene.duration??scene.timing.duration;
+  const settings={width:scene.width,height:scene.height,fps:scene.fps,seconds:duration/scene.fps,count:Math.min(6,duration)};
   const signal=new AbortController(),stop=new Error('offline generation');
   metrics.media=media.length;
   metrics.catalogHash=createHash('sha256').update(JSON.stringify(media)).digest('hex');
