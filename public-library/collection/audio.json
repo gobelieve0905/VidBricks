@@ -1,0 +1,272 @@
+[
+  {
+    "id": "k-click-001",
+    "name": "按钮轻击",
+    "category": "界面操作",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/click_001.ogg",
+    "originalSha256": "ccfb7fa0cccdd9faec0eb16033c732b1e308d139d80f799161495d58f7adcdb9",
+    "sha256": "c1befe8e10b43375f3893f7f53dd3eb0dab0a17834b943471f62045ddf522251"
+  },
+  {
+    "id": "k-switch-004",
+    "name": "拨动开关",
+    "category": "界面操作",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/switch_004.ogg",
+    "originalSha256": "541c19cc1ab712a9efc5765df602e7d0da09d9cafdd297ce1e19b092289fd62f",
+    "sha256": "23b985f42b8883d297355b462fd37c3b2c45166a74230322afe449f6b8f02ec6"
+  },
+  {
+    "id": "k-toggle-002",
+    "name": "状态切换",
+    "category": "界面操作",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/toggle_002.ogg",
+    "originalSha256": "1f564f5520cfa0764028ce245ad97599d3ece8f0ab504554c403af92ac72b900",
+    "sha256": "a5a9d2fce601d1a61db9e380d765eaa670c6742f75fde53bb2930cbe9057dbed"
+  },
+  {
+    "id": "k-scroll-003",
+    "name": "列表滚动",
+    "category": "界面操作",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/scroll_003.ogg",
+    "originalSha256": "c2fecaa6e37c73d7141d0bd303d1c2231428d97c19ce83d50236a56804818643",
+    "sha256": "130b1e3aa44a4f23c494888ecaea1e57d68722f5e2a085459b556a5c3ed529d3"
+  },
+  {
+    "id": "k-select-006",
+    "name": "菜单选中",
+    "category": "界面操作",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/select_006.ogg",
+    "originalSha256": "b44550fa8d3276c072ce7c3c1315d949f7a28a95bc22b3618ad4eea62eac8abe",
+    "sha256": "081b04e00c7d57cd4e3c0ebd694f1a7f8bb19a551a88cefe887e543d9684804e"
+  },
+  {
+    "id": "k-back-002",
+    "name": "返回上级",
+    "category": "界面操作",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/back_002.ogg",
+    "originalSha256": "61581c58194e3f19f531072edabbc344204c7e0a2887b8ededce4357bcf09195",
+    "sha256": "8910b0891ce6150dd9ed158908a23ba38483666d3fee714b3e2b00c88689fce6"
+  },
+  {
+    "id": "k-open-003",
+    "name": "面板打开",
+    "category": "弹窗转场",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/open_003.ogg",
+    "originalSha256": "bcdca6b5c9c33aa15ca3fb18a1fa8d98a01b528b85be08c5a610e57c75fc022d",
+    "sha256": "a84dd5c898e93b2f7d62554fc421aaa84b28ec7316b6e16c81d60fe349150c40"
+  },
+  {
+    "id": "k-close-003",
+    "name": "面板收起",
+    "category": "弹窗转场",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/close_003.ogg",
+    "originalSha256": "39a1a7f3bc001766c1881841e9903c6b16f5a10b5666e0791d7f6444677d8b05",
+    "sha256": "2f15a97b31a5f8e160987cd20a84ecf523f3d03ef84b9a76df23c23e141f7bcb"
+  },
+  {
+    "id": "k-maximize-006",
+    "name": "窗口放大",
+    "category": "弹窗转场",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/maximize_006.ogg",
+    "originalSha256": "f050b3bb77cb0b901bc8df43d2cc1872c353aebae10b4030cf8ae681726ad343",
+    "sha256": "48d814535f4ab58150b4d601a829a5afd34569fbfb2cb380e78bb7368169e3ad"
+  },
+  {
+    "id": "k-minimize-006",
+    "name": "窗口缩小",
+    "category": "弹窗转场",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/minimize_006.ogg",
+    "originalSha256": "39d7c47855b9642f43548b7b132c20e20a1490c7eb13d10008c32fcb24da19f8",
+    "sha256": "743bf6dd315f76b2152fca182e50375d8139a7cc1dceb13f9c35eba60c0df8f3"
+  },
+  {
+    "id": "k-glitch-002",
+    "name": "信号故障",
+    "category": "弹窗转场",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/glitch_002.ogg",
+    "originalSha256": "1da06a2e63ce131f5e0316ca27c75fc0d672db7a8f9b986c70693f2bd992eabc",
+    "sha256": "e5aadad4d487bf74edd37882739d2c3d690eb680aade5be999846fbc42646500"
+  },
+  {
+    "id": "k-scratch-003",
+    "name": "划擦过渡",
+    "category": "弹窗转场",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/scratch_003.ogg",
+    "originalSha256": "2d80371b55ebe2e8b916b84093a8ae7717d09a80c6b617079ade5bd0dacba7b7",
+    "sha256": "2b5c25aa4dae3cfb9ef142b0c86b23322a14b29f9578a765a62249993efc549e"
+  },
+  {
+    "id": "k-confirmation-002",
+    "name": "确认完成",
+    "category": "提示反馈",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/confirmation_002.ogg",
+    "originalSha256": "33b17a9a9a2397c62b285c52c33a907fdffb476909c99e42dde603f6a7a8b12c",
+    "sha256": "a8539ec176305b9b07132ea21339b81ce9be42d7636e675210e85ad45a486517"
+  },
+  {
+    "id": "k-error-005",
+    "name": "操作失败",
+    "category": "提示反馈",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/error_005.ogg",
+    "originalSha256": "3f75b11df5b06d68d2c25fbf0e9c9d9e7dd9250562a4007ee34856b8a309a2ae",
+    "sha256": "7ffa5bf218a6021cf8faca3bc902a72477c8f65f858c27f90a9b353668f3b687"
+  },
+  {
+    "id": "k-question-003",
+    "name": "询问提示",
+    "category": "提示反馈",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/question_003.ogg",
+    "originalSha256": "00bafc564e29c12e99da584864a750260e7110378251d63d3aa5b3d727836efe",
+    "sha256": "5a1af35d922a5235b443ae54b0ab20d96a3d4cb0d3463117f247ab5f04c279af"
+  },
+  {
+    "id": "k-tick-004",
+    "name": "计时滴答",
+    "category": "提示反馈",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/tick_004.ogg",
+    "originalSha256": "0253d5f7d8d2afbbc370eac2a4539bb844239f0c98343e516d376b137c06d27c",
+    "sha256": "4e809c2869b838bdb6210394839c4472185272e0c99f70d8d77abe3a9fd89eb3"
+  },
+  {
+    "id": "k-drop-002",
+    "name": "水滴提示",
+    "category": "提示反馈",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/drop_002.ogg",
+    "originalSha256": "4ac4d1cef7e936965cbf795852ca2020300b9e2ba7daa59f2bf4f1f7bf416218",
+    "sha256": "1b08b7503c33b32c514171b833027e08c5ba1dba1d32c3b8662818ab88846069"
+  },
+  {
+    "id": "k-glass-004",
+    "name": "玻璃轻碰",
+    "category": "提示反馈",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/glass_004.ogg",
+    "originalSha256": "2379b58f953e3d86982aa8cddcae763022c6258e9820171bf905ce58b4e97766",
+    "sha256": "f0f1084083138c5808154cc2c414511c5b1daf9fc328f840085b03037a525efb"
+  },
+  {
+    "id": "k-pluck-002",
+    "name": "拨弦提示",
+    "category": "提示反馈",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/pluck_002.ogg",
+    "originalSha256": "c977fe249ff42d1c93a552b33abc13a8399df3879fa510475426e5c4bbac1da9",
+    "sha256": "a8ebe675b290209999dbc240505b4d99619bc4bd834c48a5e4913ccbf62d9dd8"
+  },
+  {
+    "id": "k-bong-001",
+    "name": "钟声提醒",
+    "category": "提示反馈",
+    "pack": "interface-sounds",
+    "sourceFile": "Audio/bong_001.ogg",
+    "originalSha256": "d21d0f0b782445db579d11e2506b24cd1ac9d664ee33aeaf807761aa7b6fd710",
+    "sha256": "81fae025267384b666856245e2fcf63d898c4624d939c3bd716327da0e684f03"
+  },
+  {
+    "id": "k-powerup3",
+    "name": "能量充能",
+    "category": "游戏奖励",
+    "pack": "digital-audio",
+    "sourceFile": "Audio/powerUp3.ogg",
+    "originalSha256": "59e7591f7a068882767bc1fd61edabf479b78787466d3a70bc49dfa0533777d2",
+    "sha256": "ed96d3937e00b1ea7c48baa66eec05e536f1482ed26bcc12b971c8589e78dc9b"
+  },
+  {
+    "id": "k-highup",
+    "name": "高音上行",
+    "category": "游戏奖励",
+    "pack": "digital-audio",
+    "sourceFile": "Audio/highUp.ogg",
+    "originalSha256": "cbc1c3c7ccf5d7903818144a4c3f5b2ed2385095792f29d8d7c76360ba4fa559",
+    "sha256": "f9426fe87e1aca88092b09ef8b73c312c7a1dab02dd662722bebbe7c92454827"
+  },
+  {
+    "id": "k-threetone2",
+    "name": "三音奖励",
+    "category": "游戏奖励",
+    "pack": "digital-audio",
+    "sourceFile": "Audio/threeTone2.ogg",
+    "originalSha256": "124198c80ff2e1826230be606aa3dcdd90262272bb545f621a9eb91dccfd5c9d",
+    "sha256": "9decf8a47a738255b0fbeeeb1e787d792893fa2166c23b3685089734aa78a453"
+  },
+  {
+    "id": "k-zapthreetoneup",
+    "name": "电子升阶",
+    "category": "游戏奖励",
+    "pack": "digital-audio",
+    "sourceFile": "Audio/zapThreeToneUp.ogg",
+    "originalSha256": "52da0ff5e219179df4521b38276abde0ed6ba27e0cf030b0d1209b8857406eff",
+    "sha256": "78d95c2b8bf017f15470db0d25cf3200817a489cbbc6836c8a0884b1462a08e8"
+  },
+  {
+    "id": "k-laser5",
+    "name": "激光射击",
+    "category": "科幻动作",
+    "pack": "digital-audio",
+    "sourceFile": "Audio/laser5.ogg",
+    "originalSha256": "8d7b30b35112bedf4dd6f03796a5f33af85414b02947187e4063819fd80cf3e2",
+    "sha256": "187ee0d02e8833f423615d4906e21f18e3cbb00b1d239148a70bfc318f4383c1"
+  },
+  {
+    "id": "k-phasejump3",
+    "name": "空间跃迁",
+    "category": "科幻动作",
+    "pack": "digital-audio",
+    "sourceFile": "Audio/phaseJump3.ogg",
+    "originalSha256": "69e25a1b7b0781f57af84eb4424973ec406d34bc48eed8b6964787b2d74093a9",
+    "sha256": "e755facebb55b3053513a6ee025776bf9debfbc566691eb4b34770c16c87c70c"
+  },
+  {
+    "id": "k-phaserdown2",
+    "name": "相位下落",
+    "category": "科幻动作",
+    "pack": "digital-audio",
+    "sourceFile": "Audio/phaserDown2.ogg",
+    "originalSha256": "0eaadbbc5c259cc89a1dfbb0c99b61ca07e08710d035cc9bfc805b68cb0bdc9e",
+    "sha256": "dedf460efb8760c2e1125617c271fe20fef24dfe893b3672f31e116d924c8903"
+  },
+  {
+    "id": "k-zap2",
+    "name": "电弧冲击",
+    "category": "科幻动作",
+    "pack": "digital-audio",
+    "sourceFile": "Audio/zap2.ogg",
+    "originalSha256": "169cf3876647bae0a28a7eb3fc5b5bd573ab9efae7b56b64a8700ff9bafb3494",
+    "sha256": "0562001c805655519aa29a2a5ae4e9ac101554e599837c63954abc73bc207d2a"
+  },
+  {
+    "id": "k-spacetrash3",
+    "name": "太空杂讯",
+    "category": "科幻动作",
+    "pack": "digital-audio",
+    "sourceFile": "Audio/spaceTrash3.ogg",
+    "originalSha256": "03fd29fd857c67b4401e7ffbc321568229844a10051ae455af497b2335f37d6c",
+    "sha256": "10f63aeb46de3be4e4534c6093ae74e54bfecb37ae411dd1524cf1df9055eef4"
+  },
+  {
+    "id": "k-lowdown",
+    "name": "低频下降",
+    "category": "科幻动作",
+    "pack": "digital-audio",
+    "sourceFile": "Audio/lowDown.ogg",
+    "originalSha256": "e0215fcfd8b9d7877f74d5c46b239a13d7db0d25998da97b80404931ef9eef5d",
+    "sha256": "f94c023fdff0788448ea59d7513c8acf40c3117ecef1c45deddfcf93dad5d934"
+  }
+]

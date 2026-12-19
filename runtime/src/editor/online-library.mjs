@@ -1,3 +1,4 @@
+import {submission} from './submission.mjs';
 import {ui} from '../../../src/language.mjs';
 import {isMaster} from '../editions.mjs';
 import {patchStack,sampleEffects} from '../effects.mjs';
@@ -23,7 +24,11 @@ export function openOnline({read,scene,options,registry,pause,change,select,requ
   let kind='all',items=[],serial=0,playId=0,stopView=()=>{},chosen,applying=false,catalogRevision;
   const tabs=filters.map(([type,label])=>button(label,()=>{kind=type;render();}));
   const reload=button('',load);reload.innerHTML=icon('reset');reload.ariaLabel=reload.title=ui('刷新目录','Refresh');
-  tools.append(...tabs,search,reload);
+  const upload=button(ui('上传组件','Upload'),()=>{
+    stop();
+    submission(data=>call('/online-library',{action:'submit',data}),null,ui(false,true));
+  });
+  tools.append(...tabs,search,reload,upload);
   detail.append(title,caption,preview,settings);
   main.append(tools,list,detail);
   const apply=button(ui('应用','Apply'),commit,'primary');
@@ -57,12 +62,13 @@ export function openOnline({read,scene,options,registry,pause,change,select,requ
     reset();list.replaceChildren();
     tabs.forEach((b,i)=>b.classList.toggle('active',filters[i][0]===kind));
     for(const item of items){
-      if(kind!=='all'&&kind!==item.kind||![item.id,item.name,item.tags].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()))continue;
+      if(kind!=='all'&&kind!==item.kind||![item.id,item.name,item.tags,item.author,item.license].join(' ').toLowerCase().includes(search.value.trim().toLowerCase()))continue;
       const row=button('',()=>choose(item,row),'onlineRow');
       row.dataset.resource=item.id;
       const mark=el('span','onlineMark'),label=el('span');
       mark.innerHTML=icon(item.kind==='motion'?'spark':'play',18);
-      label.append(el('strong','',item.name),el('small','',item.tags));
+      label.append(el('strong','',item.name),el('small','',item.tags),
+        el('small','onlineCredit',item.author+' · '+(item.license||ui('免费创作，商用及再分发需确认','Free creation · Confirm other rights'))));
       row.append(mark,label,el('small','',item.duration.toFixed(2)+'s'));
       list.append(row);
     }
@@ -74,7 +80,7 @@ export function openOnline({read,scene,options,registry,pause,change,select,requ
     const token=serial;
     for(const b of list.children)b.classList.toggle('active',b===row);
     title.textContent=item.name;
-    caption.textContent=item.author+' · v'+item.version+' · '+item.duration.toFixed(2)+'s';
+    caption.textContent=item.author+' · '+(item.license||ui('商用及再分发需确认','Confirm commercial and distribution rights'))+' · v'+item.version+' · '+item.duration.toFixed(2)+'s';
     preview.textContent=ui('正在校验资源包…','Checking package…');
     try{
       const data=await call('/online-library',{action:'resolve',id:item.id,contentVersion:item.version,catalogRevision});
@@ -128,7 +134,7 @@ export function openOnline({read,scene,options,registry,pause,change,select,requ
     }
     async function paint(p){
       const seconds=p*(effect.duration+effect.delay);
-      if(!view){const {transform,filter}=sampleEffects([effect],seconds,76,76);Object.assign(mount.style,{transform,filter});return;}
+      if(!view){const {transform,filter,opacity}=sampleEffects([effect],seconds,76,76);Object.assign(mount.style,{transform,filter,opacity});return;}
       const at=Math.min(target.cutOut-1,target.cutIn+Math.round(seconds*fps));
       const source=compare.checked?current:doc,sample=compare.checked?initial.bound:bound;
       await view.paint({...source,id,at,solo:[],playing:running,visuals:sample.frame(at,options,[]).visuals,

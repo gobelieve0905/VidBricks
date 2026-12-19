@@ -1,3 +1,4 @@
+import {submission} from './submission.mjs';
 import {projectBytes} from '../../../src/project-size.mjs';
 import {stars,refineStar} from '../decoration.mjs';
 import {parameter,setDetail,detailValue} from '../effect-detail.mjs';
@@ -139,7 +140,10 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       box.warn(action==='copy'?'已复制文件':'已定位文件');
     });
     box.main.append(el('strong','',result.file),el('p','',result.location),el('small','',Math.ceil(result.size/1024)+' KB'));
-    box.footer.append(button('显示文件',run('reveal')),button('复制文件',run('copy')),button('另存为…',box.safe(async()=>{
+    const upload=button(ui('上传组件','Upload'),()=>submission(
+      data=>request('/online-library',{action:'submit',data,version:read().version,revision:read().revision}),
+      {name:result.file,size:result.size,read:async()=>(await call({action:'read',file:result.file})).bytes},ui(false,true)));
+    box.footer.append(upload,button('显示文件',run('reveal')),button('复制文件',run('copy')),button('另存为…',box.safe(async()=>{
       const {bytes}=await call({action:'read',file:result.file});
       const link=el('a');
       link.download=result.file;link.href='data:application/octet-stream;base64,'+bytes;link.click();

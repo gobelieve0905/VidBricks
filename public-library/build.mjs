@@ -1,3 +1,4 @@
+import {motions} from './collection/motion.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import {sign,createPublicKey} from 'node:crypto'
@@ -11,6 +12,7 @@ const out=process.argv[2]
 if(!out || fs.existsSync(out)) throw Error('指定新的输出目录')
 fs.mkdirSync(out)
 fs.cpSync('web',out,{recursive:true})
+fs.copyFileSync('../runtime/src/editor/submission.mjs',out+'/submission.js')
 fs.mkdirSync(out+'/files')
 fs.mkdirSync(out+'/library/v1',{recursive:true})
 const tmp=fs.mkdtempSync(os.tmpdir()+'/vb-check-')
@@ -63,6 +65,35 @@ try{
   })
   await add('public',id,name,tags,{name,path:file},[{file,bytes,delivery:'public'}],{kind:'audio',duration:notes.length*step,peaks,preview:asset(bytes,'wav')})
  }
+ const mit=fs.readFileSync('collection/animate-MIT.txt','utf8')
+ fs.writeFileSync(out+'/animate-MIT.txt',mit)
+ for(const {id,name,category,duration,keys,source} of motions){
+  const credit={author:'Daniel Eden · Animate.css 3.7.2',license:'MIT',sourceFile:source+'.css',
+    source:'https://www.npmjs.com/package/animate.css/v/3.7.2'}
+  const effect={type:'keys',id,name,version:'1.0.0',duration,keys,delay:0,loop:category==='循环',
+    strength:1,color:'#ffad64',count:12,seed:1,squash:0,cycles:1,notice:mit,source:credit.source}
+  const frames=Array.from({length:61},(_,i)=>{
+   const {transform,opacity}=sampleEffects([effect],duration*(i/60),80,80)
+   return {transform,opacity}
+  })
+  await add('public',id,name,category+' · '+source,{name,effect,credit},[],
+    {...credit,category,kind:'motion',duration,frames})
+ }
+ for(const {id,name,category,pack:collection,sourceFile,sha256} of JSON.parse(fs.readFileSync('collection/audio.json'))){
+  const bytes=fs.readFileSync('collection/'+id+'.wav'),file='Media/'+id+'.wav'
+  if(digest(bytes)!==sha256)throw Error('音效摘要不匹配 '+id)
+  const credit={author:'Kenney',license:'CC0-1.0',sourceFile,source:'https://www.kenney.nl/assets/'+collection}
+  const samples=(bytes.length-44)/2
+  const peaks=Array.from({length:48},(_,i)=>{
+   let peak=0
+   for(let j=Math.floor(i*samples/48);j<(i+1)*samples/48;j++)peak=Math.max(peak,Math.abs(bytes.readInt16LE(44+2*j)))
+   return Math.min(1,peak/24576)
+  })
+  await add('public',id,name,category+' · '+(collection==='digital-audio'?'电子':'交互'),
+   {name,path:file,credit},[{file,bytes,delivery:'public'}],
+   {...credit,category,kind:'audio',duration:samples/44100,peaks,preview:asset(bytes,'wav')})
+ }
+ if(new Set(items.map(i=>i.id)).size!==items.length)throw Error('重复组件')
  const key=fs.readFileSync(os.homedir()+'/.local/share/vidbricks-library/catalog.pem')
  const body=JSON.stringify({schema:1,revision:Date.now(),items})
  fs.writeFileSync(out+'/library/v1/catalog.json',body)

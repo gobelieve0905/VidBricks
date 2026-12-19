@@ -8,7 +8,7 @@ process.env.VIDBRICKS_HOME=path.join(tmp,'home');
 const realFetch=globalThis.fetch;
 let offline=false,attempts=0;
 globalThis.fetch=(url,options)=>{
- if(String(url).startsWith('https://library.gobelievehub.top/')){
+ if(String(url).startsWith('https://vidbrickslibrary.gobelievehub.top/')){
   attempts++;
   if(offline)throw Error('offline');
  }
@@ -28,7 +28,7 @@ try{
  const click=s=>page.click(s),wait=s=>page.waitForSelector(s,{visible:true});
  const open=async()=>{await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);await page.evaluate(()=>window.vidbricks.seek(35));};
  const library=async()=>{await click('#openOnline');await wait('[data-resource=bounce]');};
- const audio=async()=>{await click('[data-resource=coin]');await wait('.onlineBars');};
+ const audio=async()=>{await click('[data-resource=k-powerup3]');await wait('.onlineBars');};
  const close=async()=>{await click('#onlineLibrary .close');await page.waitForSelector('#onlineLibrary',{hidden:true});};
  const rows=()=>page.evaluate(()=>window.vidbricks.sequences().filter(r=>!r.removed).length);
  try{
@@ -43,7 +43,7 @@ try{
   await page.type('#onlineLibrary input[type=search]','金币');
   assert.equal((await page.$$('.onlineRow')).length,1);
   await close();assert.equal(await rows(),before);
-  await library();await click('[data-resource=pulse]');await wait('.onlinePreview[data-frame]');
+  await library();await click('[data-resource=ac-heartbeat]');await wait('.onlinePreview[data-frame]');
   await click('#onlineLibrary .primary');await wait('#undo:enabled');await click('#undo');await wait('#redo:enabled');await click('#redo');
   const files=fs.readdirSync(path.join(directory,'public'),{recursive:true});
   await library();await audio();await click('.onlineSettings button:last-child');
@@ -58,7 +58,7 @@ try{
   offline=true;
   const calls=attempts;
   await open();assert.equal(await rows(),before+1);assert.equal(attempts,calls);
-  assert.match(fs.readFileSync(path.join(directory,'vidbricks-refine.json'),'utf8')+fs.readFileSync(path.join(directory,'vidbricks-project.json'),'utf8'),/library-pulse/);
+  assert.match(fs.readFileSync(path.join(directory,'vidbricks-refine.json'),'utf8')+fs.readFileSync(path.join(directory,'vidbricks-project.json'),'utf8'),/ac-heartbeat/);
   await click('#openOnline');await page.waitForFunction(()=>document.querySelector('#onlineLibrary output')?.textContent.includes('网络'));
   await close();assert.equal(await rows(),before+1);
   console.log('online library verified');

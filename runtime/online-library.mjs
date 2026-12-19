@@ -2,7 +2,7 @@ import {verify} from 'node:crypto';
 import {digest,unpack} from './src/resource-package.mjs';
 import {checkEffect} from './src/effects.mjs';
 
-const origin='https://library.gobelievehub.top';
+const origin='https://vidbrickslibrary.gobelievehub.top';
 const key=`-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEA8EtHbKH6EsZWxHPQRR8x3iXUI93uvDvSanSVvpnk9So=
 -----END PUBLIC KEY-----`;
@@ -36,9 +36,17 @@ export function onlineLibrary(load=download,publicKey=key){
       typeof t.name==='string'&&typeof t.version==='string'&&
       (t.kind!=='audio'||Array.isArray(t.peaks)&&t.peaks.length<=512&&t.peaks.every(Number.isFinite)));
     current={revision,rows};
-    return {revision,items:rows.map(({id,name,tags,kind,duration,version,author,peaks})=>({id,name,tags,kind,duration,version,author,peaks}))};
+    return {revision,items:rows.map(({id,name,tags,kind,duration,version,author,license,peaks})=>({id,name,tags,kind,duration,version,author,license,peaks}))};
   }
   return async body=>{
+    if(body.action==='submit'){
+      const response=await fetch(origin+'/api/v1/submissions',{method:'POST',redirect:'error',signal:AbortSignal.timeout(60000),
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(body.data)});
+      const receipt=await response.json().catch(()=>null);
+      if(response.status===429)throw Error('提交过于频繁，请稍后重试');
+      if(!response.ok||!receipt?.ticket)throw Error(receipt?.error||'上传失败，请稍后重试');
+      return {ticket:receipt.ticket};
+    }
     if(body.action==='catalog')return pending??=refresh().finally(()=>{pending=null;});
     const item=current?.rows.find(t=>t.id===body.id&&t.version===body.contentVersion);
     if(body.action!=='resolve'||!item||current.revision!==body.catalogRevision)throw Error('请刷新在线库');
@@ -56,7 +64,7 @@ export function onlineLibrary(load=download,publicKey=key){
     let result;
     if(motion){
       const effect=entry.effect;
-      if(media.length||entry.path||effect.program||!['bounce','pulse','shake','glow'].includes(effect.type))
+      if(media.length||entry.path||effect.program||!['bounce','pulse','shake','glow','keys'].includes(effect.type))
         throw Error('不支持的动效');
       result={effect:checkEffect(effect)};
     }else{

@@ -294,7 +294,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
     if (req.method==='POST' && ['/online-library','/notes','/ai-job','/chats','/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
-      const limit=req.url==='/resources'?92_000_000:
+      const limit=req.url==='/online-library'?14*1024*1024:req.url==='/resources'?92_000_000:
         ['/save','/ai','/export','/mix','/drawing','/batch'].includes(req.url)?projectBytes*2+100_000:8_100_000;
       let bytes=0;
       for await (const chunk of req) {
