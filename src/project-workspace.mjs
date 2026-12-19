@@ -1,3 +1,4 @@
+import {isProjectData,projectBytes} from './project-size.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -24,7 +25,7 @@ export function readWorkspace(root, name) {
   const file = workspacePath(root,name);
   const stat = fs.statSync(file,{throwIfNoEntry:false});
   if (!stat) return null;
-  if (stat.size > 8*1024*1024) throw Error('Text file exceeds 8 MiB per operation');
+  if (stat.size > (isProjectData(name)?projectBytes:8*1024*1024)) throw Error('Text file exceeds the workspace size limit');
   const text = fs.readFileSync(file,'utf8');
   if (text.includes('\0')) throw Error('This tool reads text sources only');
   return text;
@@ -40,7 +41,7 @@ export function createWorkspace(root) {
   const read = name => pending.has(name) ? pending.get(name).after : readWorkspace(root,name);
   function stage(name,content) {
     workspacePath(root,name);
-    if (typeof content !== 'string' || content.includes('\0') || Buffer.byteLength(content)>8*1024*1024) throw Error('Expected UTF-8 text, at most 8 MiB per file');
+    if (typeof content !== 'string' || content.includes('\0') || Buffer.byteLength(content)>(isProjectData(name)?projectBytes:8*1024*1024)) throw Error('Expected UTF-8 text within the workspace size limit');
     const before = pending.has(name) ? pending.get(name).before : readWorkspace(root,name);
     if (before === content) pending.delete(name); else pending.set(name,{name,before,after:content});
     return {path:name, pending:pending.size};

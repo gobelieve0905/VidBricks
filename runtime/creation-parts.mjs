@@ -1,3 +1,4 @@
+import {maxLayers} from './src/creation-limits.mjs';
 import {expandSeries} from './creation-series.mjs';
 import {formula} from './creation-formula.mjs';
 
@@ -19,8 +20,8 @@ export function expandParts(root,layer,index,parts,scene,rows,add){
       if(override.paths)delete item.path;
       else if(override.path)delete item.paths;
       const count=item.repeat??1;
-      if(!Number.isSafeInteger(count)||count<1||count>2000||count>1&&!child.id.includes('{i}'))
-        throw Error('组件内 repeat 需为 1–2000，重复层 ID 需含 {i}');
+      if(!Number.isSafeInteger(count)||count<1||count>maxLayers||count>1&&!child.id.includes('{i}'))
+        throw Error('组件内 repeat 需为 1–'+maxLayers+'，重复层 ID 需含 {i}');
       for(let j=0;j<count;j++){
         const i=item.repeat===undefined?outer:j;
         const key=child.id.replaceAll('{i}',String(i));

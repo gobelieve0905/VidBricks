@@ -1,3 +1,4 @@
+import {maxLayers} from './src/creation-limits.mjs';
 import {sampleSteps,onlyRotation} from './creation-motion.mjs';
 import {limits} from '../src/layers.mjs';
 
@@ -5,7 +6,7 @@ import {limits} from '../src/layers.mjs';
 // expand user code, or substitute this scan for compilation and rendering.
 export function relatedIssues(program,settings){
   const rows=program?.objects,duration=settings?.fps*settings?.seconds;
-  if(!Array.isArray(rows)||rows.length>2000||!Number.isSafeInteger(duration)||program.playback||program.simulation)return [];
+  if(!Array.isArray(rows)||rows.length>maxLayers||!Number.isSafeInteger(duration)||program.playback||program.simulation)return [];
   const issues=[],byId=new Map(),duplicate=new Set();
   const clean=s=>s.replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]');
   const put=(id,field,fix)=>{

@@ -1,3 +1,4 @@
+import {maxLayers} from './creation-limits.mjs';
 import {acceptInputs} from './playback-edits.mjs';
 import {trackImpact} from './track-impact.mjs';
 import {editStructure} from './creation-structure.mjs';
@@ -17,7 +18,7 @@ const index=list=>new Map(list.map(n=>[n.id,n]));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function stateOf(scene){
   if(scene.trackState!==undefined&&scene.trackState?.version!==1)conflict([scene.id+' 轨道版本无效']);
-  if(scene.trackIds!==undefined&&(!Array.isArray(scene.trackIds)||scene.trackIds.length>2000))
+  if(scene.trackIds!==undefined&&(!Array.isArray(scene.trackIds)||scene.trackIds.length>maxLayers))
     conflict([scene.id+' 关联轨道列表无效']);
   const {version=1,detached=[],masks={},speed=1,origin}=scene.trackState??{};
   const rows=index(scene.objects);

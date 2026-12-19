@@ -1,12 +1,13 @@
+import {maxFrames} from './src/creation-limits.mjs';
 import {formula} from './creation-formula.mjs';
 
 // Re-evaluate only broken samplers. Compare local interpolation against
 // the original expressions at independent time points, across all channels.
 export function checkedSteps(row,steps,settings){
-  if(!Number.isInteger(steps)||steps<1||steps>=36000)throw Error('采样步数越界，请恢复完整运动');
+  if(!Number.isInteger(steps)||steps<1||steps>=maxFrames)throw Error('采样步数越界，请恢复完整运动');
   const duration=(row.to??settings.seconds*settings.fps)-(row.from??0);
-  if(!Number.isSafeInteger(duration)||duration<2||duration>36000)throw Error('需结合完整时段复核采样');
-  const limit=Math.min(duration-1,35999);
+  if(!Number.isSafeInteger(duration)||duration<2||duration>maxFrames)throw Error('需结合完整时段复核采样');
+  const limit=Math.min(duration-1,maxFrames-1);
   const env={w:settings.width,h:settings.height,pi:Math.PI,fps:settings.fps,i:0,rows:new Map()};
   const tracks=['x','y','scale','opacity','rotate'].filter(k=>row.motion[k]!=null).map(k=>{
     const fn=formula(row.motion[k]);

@@ -34,7 +34,11 @@ export function creationSteps({scene,values,report,studio,safe,show,details,prom
         for(const n of nodes){
           const [x,y]=n.tr.pivot,[w,h]=(n.size??[20,20]).map(v=>Math.max(3,v*n.tr.scale*scale));
           ctx.strokeStyle=n.logic?'#5aeec7':'#a5bffe';
-          ctx.strokeRect(x*scale-w/2,y*scale-h/2,w,h);
+          ctx.save();
+          ctx.translate(x*scale,y*scale);
+          ctx.rotate((n.tr.angle??0)*Math.PI/180);
+          ctx.strokeRect(-w/2,-h/2,w,h);
+          ctx.restore();
         }
         label.textContent=ui('线框示意 · 帧 ','Wireframe · Frame ')+f+' · '+nodes.length+ui(' 个可见对象',' visible objects');
       }

@@ -1,4 +1,4 @@
-import {applyChanges, hash, sourceText} from './files.mjs';
+import {projectText,applyChanges, hash, sourceText} from './files.mjs';
 import {layerGraph,validateLayers} from './layers.mjs';
 import {isPositionId} from './position.mjs';
 import {scaleMin, scaleMax} from './transform.mjs';
@@ -44,8 +44,7 @@ export function saveRefinement(root, {revision, values},projectChange) {
     const previous=sourceText(root,plan);
     if (!previous||JSON.stringify(JSON.parse(previous))!==JSON.stringify(projectChange.expected))
       throw Error('工程清单已被其他窗口修改，请重新载入');
-    const next=JSON.stringify(manifest,null,2)+'\n';
-    if(Buffer.byteLength(next)>4_000_000)throw Error('工程清单超过 4 MB');
+    const next=projectText(manifest);
     if(JSON.stringify(manifest)!==JSON.stringify(projectChange.expected)) changes.push({name:plan,before:previous,after:next});
   }
   if(manifest){
@@ -61,8 +60,7 @@ export function saveRefinement(root, {revision, values},projectChange) {
     for(const id of Object.keys(valid.timing??{}))if(!events.has(id))throw Error(`未声明事件 ${id}`);
     validateContentOverrides(valid.content??{},defs);
   }else if(valid.layers||Object.keys(valid.content??{}).length)throw Error('精修需要工程清单');
-  const after = JSON.stringify(valid, null, 2) + '\n';
-  if (Buffer.byteLength(after) > 4_000_000) throw Error('精修文件超过 4 MB，请精简内容后保存');
+  const after=projectText(valid);
   applyChanges(root, [...changes,{name, before, after}]);
   return {revision: hash(after), values: valid};
 }

@@ -7,7 +7,7 @@ import {arrangeLayers,layerGraph,layerFrame,groupLayers,editLayers} from './laye
 import {applyRefineOperations} from './refine-operations.mjs';
 import {validateRefinement,saveRefinement} from './refine-store.mjs';
 import {readWorkspace} from './project-workspace.mjs';
-import {hash} from './files.mjs';
+import {hash,projectText} from './files.mjs';
 
 const file='vidbricks-refine.json';
 export function layerRequest(root,request={},workspace,live){
@@ -43,8 +43,7 @@ export function layerRequest(root,request={},workspace,live){
     }
     values=validateRefinement(values);layerGraph(scene,values);
     if(spec.runtimeVersion===1)validateProject(schema(spec),spec,values);
-    const text=JSON.stringify(values,null,2)+'\n';
-    if(Buffer.byteLength(text)>4_000_000)throw Error('精修数据过大');
+    const text=projectText(values);
     if(live&&request.apply===true)return {values};
     if(workspace)return workspace.stage(file,text);
     if(request.apply===true)return saveRefinement(root,{revision:hash(before),values});

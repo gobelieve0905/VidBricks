@@ -1,13 +1,30 @@
 import {layerFrame,layerGraph,sourceToFrame} from '../src/layers.mjs';
+import {maxShotProbes} from './src/creation-limits.mjs';
+
+function spread(list,count){
+  const n=Math.min(count,list.length);
+  return Array.from({length:n},(_,i)=>list[Math.floor((i+.5)*list.length/n)]);
+}
 
 // Preserve the original contact sheet anchors and event triplets. Add up to
 // six observations of otherwise hidden lifetimes and real trajectory extrema.
 export function supplementFrames(scene,frames){
   const last=scene.timing.duration-1;
-  const missing=new Set(),peaks=new Map();
+  const missing=new Set(),peaks=new Map(),turns=new Set();
   for(const o of scene.objects){
     if(o.audio)continue;
     if(![...frames].some(f=>o.from<=f&&f<o.to))missing.add(Math.floor((o.from+o.to-1)/2));
+    for(const fx of o.effects??[]){
+      if(fx.disabled||fx.type!=='keys'||fx.keys?.[0]?.rotate===undefined)continue;
+      const keys=fx.keys;
+      for(let i=1;i<keys.length-1;i++){
+        const k=keys[i],before=k.rotate-keys[i-1].rotate,after=keys[i+1].rotate-k.rotate;
+        if(before&&before*after<=0){
+          const f=o.from+Math.round((fx.delay+k.t*fx.duration)*scene.fps);
+          if(f>=o.from&&f<o.to&&!frames.has(f))turns.add(f);
+        }
+      }
+    }
     const keys=o.keys??[];
     for(let i=1;i<keys.length-1;i++){
       const k=keys[i],a=keys[i-1],b=keys[i+1];
@@ -23,7 +40,7 @@ export function supplementFrames(scene,frames){
   const add=f=>{
     if(extra<6&&Number.isSafeInteger(f)&&f>=0&&f<=last&&!frames.has(f)){frames.add(f);extra++;}
   };
-  for(const f of missing)add(f);
+  for(const f of spread([...missing].sort((a,b)=>a-b),6))add(f);
   const spacing=Math.max(1,Math.round(last/24));
   for(const [f] of [...peaks].sort((a,b)=>b[1]-a[1]||a[0]-b[0])){
     if([...frames].every(t=>Math.abs(t-f)>=spacing))add(f);
@@ -31,11 +48,10 @@ export function supplementFrames(scene,frames){
   }
   // A long sequence may keep the same objects alive across many cuts.
   // Keep existing anchors and spread additional observations across gaps.
+  for(const f of spread([...turns].sort((a,b)=>a-b),6))frames.add(f);
   const existing=[...frames];
   const gaps=scene.shots?.filter(s=>!existing.some(f=>s.from<=f&&f<s.to))??[];
-  const count=Math.min(8,gaps.length);
-  for(let i=0;i<count;i++){
-    const shot=gaps[Math.floor((i+.5)*gaps.length/count)];
+  for(const shot of spread(gaps,maxShotProbes)){
     frames.add(Math.floor((shot.from+shot.to-1)/2));
   }
 }

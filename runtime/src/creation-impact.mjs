@@ -1,7 +1,7 @@
 import {cleanBrief,hypothetical,requirements} from './creation-requirements.mjs';
 import {structureScope} from './creation-structure.mjs';
 import {differences,same,patch,atPath} from '../../src/changes.mjs';
-import {layerGraph,layerData,editLayers,layerFrame,sourceTime,sampleLayer} from '../../src/layers.mjs';
+import {layerGraph,layerData,editLayers,layerFrame,frameSubset,sourceTime,sampleLayer} from '../../src/layers.mjs';
 import {participants} from './track-events.mjs';
 import {compress} from './bake.mjs';
 
@@ -210,7 +210,11 @@ const active=(n,t)=>n&&n.cutIn<=t&&t<n.cutOut&&!n.removed;
 function compareChildren(graph,next,values,source,entries){
   const children=graph.all.filter(n=>graph.ancestors(n).some(a=>a.id===source.id)||n.anchorId===source.id||n.source===source.id&&n.id!==source.id);
   if(!children.length)return;
-  if(graph.duration*graph.all.length>400000)fail(source.id+' 的间接影响超过检查范围，请缩短片段或先拆分组件');
+  const ids=children.map(n=>n.id);
+  graph=frameSubset(graph,ids);
+  next=frameSubset(next,ids);
+  if((source.to-source.from)*Math.max(graph.all.length,next.all.length)>400000)
+    fail(source.id+' 的间接影响超过检查范围，请缩短片段或先拆分组件');
   const found=new Map();
   for(let f=source.from;f<source.to;f++){
     const before=layerFrame(graph,values,f).nodes,after=layerFrame(next,source.values,f).nodes;

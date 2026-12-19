@@ -1,3 +1,4 @@
+import {projectBytes} from '../../../src/project-size.mjs';
 import {stars,refineStar} from '../decoration.mjs';
 import {parameter,setDetail,detailValue} from '../effect-detail.mjs';
 import {extractModule,previewModule,versionModule,moduleChanges} from '../rule-module.mjs';
@@ -158,7 +159,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
         const files=new Map([...pick.files].map(f=>[f.webkitRelativePath.split('/').slice(1).join('/'),f]));
         async function json(name){
           const file=files.get(name);
-          if(!file||file.size>4000000)throw Error('请选择包含 '+name+' 的工程文件夹');
+          if(!file||file.size>projectBytes)throw Error('请选择包含 '+name+' 的工程文件夹');
           return JSON.parse(await file.text());
         }
         const manifest=await json('vidbricks-project.json'),values=await json('vidbricks-refine.json');

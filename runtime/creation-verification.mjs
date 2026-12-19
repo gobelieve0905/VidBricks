@@ -1,3 +1,4 @@
+import {maxLayers} from './src/creation-limits.mjs';
 import {replay} from './src/rule-engine.mjs';
 import {checkBindings} from './src/track-events.mjs';
 import {requirementAt,cleanBrief} from './src/creation-requirements.mjs';
@@ -153,7 +154,7 @@ function quantities(user){
       if(!name||/粒子|装饰|镜头|分镜|画面|主体|参与|飞进|融合/.test(name))continue;
       const parent=per&&groups.get(per);
       const count=Number(num)*(parent?.count??1);
-      if(!Number.isSafeInteger(count)||count<1||count>2000)throw Error(name+' 数量超出独立主体上限');
+      if(!Number.isSafeInteger(count)||count<1||count>maxLayers)throw Error(name+' 数量超出独立主体上限');
       const item={name,count,source:'user',turn,raw:m[0],...(parent?{parent:parent.name,each:Number(num)}:{})};
       categories.set(name,item);groups.set(unit,item);
     }

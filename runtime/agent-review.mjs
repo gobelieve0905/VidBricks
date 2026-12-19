@@ -1,4 +1,5 @@
 import {occlusionAudit} from './creation-occlusion.mjs';
+import {reviewColumns} from './src/creation-limits.mjs';
 import {supplementFrames,trackEvidence,motionProbes,areaPreview} from './creation-evidence.mjs';
 import {verifyEvents,verifyCategories} from './creation-verification.mjs';
 import {creationIssue} from './creation-context.mjs';
@@ -20,6 +21,7 @@ import {verifySubjects,checkDrawingBindings,mediaAudit,traceDrawingMedia} from '
 
 function samples(scene,focus){
   const last=scene.timing.duration-1;
+  if(Array.isArray(focus))return focus;
   const around=f=>[f-1,f,f+1].filter(n=>n>=0&&n<=last);
   if(Number.isSafeInteger(focus))return around(Math.max(0,Math.min(last,focus)));
   const frames=new Set([0,last]);
@@ -48,6 +50,10 @@ function visualEvidence(validation,scene,frames,flat,differences){
     const shots=scene.shots;
     const sampled=shots.filter(s=>frames.some(f=>s.from<=f&&f<s.to));
     validation.shotCoverage={sampled:sampled.length,total:shots.length};
+    if(sampled.length<shots.length){
+      const seen=new Set(sampled);
+      validation.shotCoverage.firstUnseen=shots.find(s=>!seen.has(s)).from;
+    }
   }
   if(flat.length)validation.warnings.push('第 '+flat.join('、')+' 帧对比度低，请检查主体大小与遮挡');
   for(const row of observations.filter(r=>r.readability!=='review').slice(0,8))
@@ -66,7 +72,7 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
   }
   const scale=Math.min(1,280/Math.max(width,height));
   const w=Math.max(1,Math.floor(width*scale)),h=Math.max(1,Math.floor(height*scale));
-  const columns=Math.min(frames.length,4);
+  const columns=reviewColumns(frames.length);
   const sheet=new PNG({width:w*columns,height:h*Math.ceil(frames.length/columns)});
   const flat=[],differences=[];
   let changed=false,previousPixels;
@@ -128,10 +134,10 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
 }
 
 // The Pi extension and the host run the same checks. Always verify the final bytes again.
-export async function review(folder,config,program,signal,host){
+export async function review(folder,config,program,signal,host,shotPreview){
   const doc={manifest:readLocal(path.join(folder,'vidbricks-project.json')),values:readLocal(path.join(folder,'vidbricks-refine.json'))};
   const {scene,metrics,subjects,needsMotion,animated,assets}=compileScene(program,config,doc.manifest.resources?.portable);
-  if(config.intent)reviewChoices(program,scene,config.intent,{portable:doc.manifest.resources?.portable??[],explicit:new Set()},assets);
+  if(config.intent&&!shotPreview)reviewChoices(program,scene,config.intent,{portable:doc.manifest.resources?.portable??[],explicit:new Set()},assets);
   // The restricted agent can overwrite files, but cannot delete a previous
   // attempt's drawing tree. An explicit empty declaration retires that tree.
   const files=Array.isArray(program.components)&&!program.components.length?{}:readDrawings(folder);
@@ -176,7 +182,7 @@ export async function review(folder,config,program,signal,host){
   const custom=checkDrawingBindings(preview,next.manifest.components??[],files,config.files);
   return inCopy(host?.directory??folder,next,async root=>{
     signal?.throwIfAborted();
-    if(program.checks!=null){
+    if(!shotPreview&&program.checks!=null){
       if(!Array.isArray(program.checks)||program.checks.length>100)throw Error('checks 最多 100 项');
       if(program.checks.length)saveJson(path.join(root,'vidbricks-checks.json'),
         program.checks.map(test=>({...test,composition:config.id})));
@@ -185,6 +191,10 @@ export async function review(folder,config,program,signal,host){
     if(sources)await checkDrawings(root);
     config.measure?.('prepare');
     const snapshot=await prepare({directory:root,id:config.id});
+    if(shotPreview){
+      const {frames,image,flat}=await inspect(snapshot,preview,signal,[],shotPreview.frames);
+      return {image,report:{status:'preview',shot:shotPreview.index,frames,flat,final:false}};
+    }
     let validation;
     try{
       validation=verifyEvents(preview,next.values,config.assertions);
@@ -218,7 +228,7 @@ export async function review(folder,config,program,signal,host){
   },[],sources);
 }
 export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));
-export async function checkWorkspace(folder,signal){
+export async function checkWorkspace(folder,signal,shot){
   const config=readLocal(path.join(folder,'.studio.json'));
   const program=readLocal(path.join(folder,'scene.json'));
   if(!program)throw Error('请先写入 scene.json');
@@ -228,6 +238,19 @@ export async function checkWorkspace(folder,signal){
     return {content:[{type:'text',text:JSON.stringify(report)}],details:report};
   }
   if(config.referenceAnalysis&&program.references===undefined)program.references=config.referenceAnalysis;
+  if(shot!==undefined){
+    if(config.reviewIds||!Number.isSafeInteger(shot)||shot<1||!Array.isArray(program.shots)||shot>program.shots.length)
+      throw Error('请指定已追加的镜头序号，从 1 开始');
+    const {from,to}=program.shots[shot-1],end=program.shots.at(-1).to;
+    const duration=config.settings.seconds*config.settings.fps;
+    // Complete only the temporary timeline. Leave all layer clocks absolute,
+    // never modify the draft or mark the incomplete scene as inspected.
+    const shots=end<duration?[...program.shots,{name:'未完成',from:end,to:duration}]:program.shots;
+    const frames=[...new Set([from-1,from,Math.floor((from+to-1)/2),to-1,to].filter(f=>f>=0&&f<end))];
+    const {image,report}=await review(folder,{...config,brief:'',expectedSubjects:undefined},
+      {...program,shots},signal,undefined,{index:shot,frames});
+    return {content:[{type:'text',text:JSON.stringify(report)},{type:'image',mimeType:'image/png',data:image}],details:report};
+  }
   const {image,report,files}=await review(folder,config,program,signal).catch(error=>{
     signal?.throwIfAborted();
     throw Error(JSON.stringify(creationIssue(error,config,program,folder)),{cause:error});

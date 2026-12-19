@@ -1,3 +1,4 @@
+import {isProjectData,projectBytes,checkpointBytes} from '../src/project-size.mjs';
 import {generated} from './src/generated.mjs';
 import {approvedRegistry,stagedArt} from './generated-art.mjs';
 export {approvedRegistry};
@@ -42,10 +43,17 @@ export function localFolder(root,name) {
   }
   return path.join(dir,name);
 }
+export {checkpointBytes};
+export function saveCheckpoint(file,data){
+  if(Buffer.byteLength(JSON.stringify(data))>checkpointBytes)throw Error('工程快照超过本地记录上限，原记录已保留');
+  saveJson(file,data,0);
+}
 export function readLocal(file,fallback) {
   const stat=fs.lstatSync(file,{throwIfNoEntry:false});
   if(!stat)return fallback;
-  if(!stat.isFile()||stat.size>16_000_000)throw Error('本地记录无效');
+  const limit=isProjectData(path.basename(file))?projectBytes:
+    ['snapshots','creation'].includes(path.basename(path.dirname(file)))?checkpointBytes:16_000_000;
+  if(!stat.isFile()||stat.size>limit)throw Error('本地记录无效');
   return JSON.parse(fs.readFileSync(file,'utf8'));
 }
 export function checkDocument(directory,state,doc,id) {
@@ -62,7 +70,7 @@ export function backUp(directory,doc,reason) {
   const id=randomUUID();
   const file=path.join(localFolder(directory,'snapshots'),id+'.json');
   const info={id,date:new Date().toISOString(),reason:reason.slice(0,180),digest:hash(JSON.stringify(doc))};
-  saveJson(file,{info,doc});
+  saveCheckpoint(file,{info,doc});
   return info;
 }
 export function snapshots(directory) {

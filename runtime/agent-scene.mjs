@@ -1,3 +1,4 @@
+import {maxLayers,maxMotionKeys} from './src/creation-limits.mjs';
 import {creationDefaults} from './creation-defaults.mjs';
 import {temporary,placeholder,checkDeliveryScene} from './src/delivery-check.mjs';
 import {materialize} from './src/rule-engine.mjs';
@@ -32,7 +33,7 @@ function checkInstances(scene,sets,repeated,expected){
     // from a prefix. It still has to resolve to a visible editable root.
     const single=set?.count===1&&typeof set.name==='string'&&set.name.trim()&&
       set.prefix===undefined&&Array.isArray(set.ids)&&set.ids.length===1&&typeof set.ids[0]==='string';
-    if(!set||!Number.isInteger(set.count)||(!single&&set.count<2)||set.count>2000)
+    if(!set||!Number.isInteger(set.count)||(!single&&set.count<2)||set.count>maxLayers)
       throw Error('重复主体的 count 应为实际实例数，至少 2。单对象请设置 role 或用名称和唯一的明确 ID 绑定');
     let ids=set.ids;
     if(typeof set.prefix==='string'&&set.prefix){
@@ -48,7 +49,7 @@ function checkInstances(scene,sets,repeated,expected){
   }
   const results=new Set(scene.timing.events.map(e=>e.result).filter(Boolean));
   const independent=[...subjects].filter(id=>!results.has(id)&&!graph.ancestors(graph.nodes.get(id)).some(n=>subjects.has(n.id)));
-  if(expected!==undefined&&(!Number.isSafeInteger(expected)||expected<1||expected>2000||independent.length<expected))
+  if(expected!==undefined&&(!Number.isSafeInteger(expected)||expected<1||expected>maxLayers||independent.length<expected))
     throw Error('用户要求 '+expected+' 个可编辑主体，仅绑定 '+independent.length+' 个，请补全 editableSets 或 simulation 并绑定独立图层，禁止整屏代绘');
   return {paths,subjects:[...subjects]};
 }
@@ -100,14 +101,14 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   let total=0,bytes=0;
   function add(row,i){
     bytes+=Buffer.byteLength(JSON.stringify(row));
-    if(bytes>4_000_000||scene.objects.length>=2000)throw Error('请精简重复图层数据，最多 2000 层');
+    if(bytes>4_000_000||scene.objects.length>=maxLayers)throw Error('请精简重复图层数据，最多 '+maxLayers+' 层');
     if(!isolated&&(temporary(row)||placeholder(row.text)||placeholder(row.content?.text)))
       throw Error('图层 '+row.id+' 仍为临时占位，请换成正式素材或实现');
     const layer=expand(row,scene,assets,i,rows);
     rows.set(layer.id,layer);
     // Count the per-layer motion tracks before adding shared effect references.
     total+=(layer.keys?.length??0)+(layer.effects?.[0]?.keys?.length??0);
-    if(total>40000)throw Error('请减少运动采样点，总关键帧不超过 40000');
+    if(total>maxMotionKeys)throw Error('请减少运动采样点，总关键帧不超过 '+maxMotionKeys);
     if(row.effects){
       if(layer.audio||!Array.isArray(row.effects)||row.effects.length>32)throw Error('无效效果列表');
       const requested=row.effects.map(ref=>{
@@ -127,7 +128,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   for(const row of program.objects){
     if(!row||typeof row.id!=='string')throw Error('每个对象需提供有效的图层 ID');
     const n=row.repeat??1;
-    if(!Number.isInteger(n)||n<1||n>2000||n>1&&!row.id?.includes('{i}'))throw Error('repeat 需为 1–2000 的整数，重复层的 id 需含 {i}');
+    if(!Number.isInteger(n)||n<1||n>maxLayers||n>1&&!row.id?.includes('{i}'))throw Error('repeat 需为 1–'+maxLayers+' 的整数，重复层的 id 需含 {i}');
     const ids=[];
     for(let i=0;i<n;i++){
       const layer=add(row.part||row.resourceId?{...row,kind:'group'}:row,i);
@@ -150,7 +151,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
           const offset=doc.values.positions?.[child.id],scale=doc.values.scales?.[child.id];
           if(!child.keys&&(offset||scale))child.keys=[{f:0,x:offset?.[0]??0,y:offset?.[1]??0,scale:scale??100,opacity:child.opacity??100,ease:'linear'}];
           bytes+=Buffer.byteLength(JSON.stringify(child));
-          if(bytes>4000000||scene.objects.length>=2000)throw Error('展开组件后超出合成限制');
+          if(bytes>4_000_000||scene.objects.length>=maxLayers)throw Error('展开组件后超出合成限制');
           scene.objects.push(child);
         }
       }

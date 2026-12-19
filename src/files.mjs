@@ -1,3 +1,4 @@
+import {isProjectData,projectBytes} from './project-size.mjs';
 import {legacyPlan,legacyRefine} from './legacy-identity.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -5,11 +6,18 @@ import {randomUUID, createHash} from 'node:crypto';
 
 export const hash = data => createHash('sha256').update(data).digest('hex');
 export const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
-export function saveJson(file, data) {
+export function projectText(data,end='\n'){
+  let text=JSON.stringify(data,null,2)+end;
+  if(Buffer.byteLength(text)>4_000_000)text=JSON.stringify(data)+end;
+  if(Buffer.byteLength(text)>projectBytes)throw Error('单个工程数据文件超过 '+projectBytes/1e6+' MB');
+  return text;
+}
+export function saveJson(file, data, indent=2) {
   fs.mkdirSync(path.dirname(file), {recursive: true, mode: 0o700});
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
-    fs.writeFileSync(temp, JSON.stringify(data, null, 2), {flag: 'wx', mode: 0o600});
+    const text=isProjectData(path.basename(file))?projectText(data,''):JSON.stringify(data,null,indent);
+    fs.writeFileSync(temp, text, {flag: 'wx', mode: 0o600});
     fs.renameSync(temp, file);
   } finally { fs.rmSync(temp, {force: true}); }
 }
@@ -48,7 +56,7 @@ export function sourceText(root, name) {
   const file = projectPath(root, name);
   const stat = fs.statSync(file, {throwIfNoEntry: false});
   if (!stat) return null;
-  if (stat.size > ([legacyPlan,legacyRefine,'vidbricks-project.json','vidbricks-refine.json'].includes(name)?4_000_000:256_000)) throw Error('文件超过大小限制');
+  if (stat.size > (isProjectData(name)?projectBytes:[legacyPlan,legacyRefine].includes(name)?4_000_000:256_000)) throw Error('文件超过大小限制');
   const content = fs.readFileSync(file, 'utf8');
   if (content.includes('\0')) throw Error('只支持文本文件');
   return content;

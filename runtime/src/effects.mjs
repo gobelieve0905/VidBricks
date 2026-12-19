@@ -1,7 +1,8 @@
+import {maxFrames} from './creation-limits.mjs';
 import {drawStars,verifyMembers} from './decoration.mjs';
 import {validateDetail,detailValue,vapor} from './effect-detail.mjs';
 import {evaluateProgram,validateProgram} from './effect-source.mjs';
-import {interpolateCurve,editLayers,layerGraph} from '../../src/layers.mjs';
+import {effectSegment,editLayers,layerGraph} from '../../src/layers.mjs';
 
 // Portable programs are data, never executable browser scripts. Times are seconds.
 const wave=['sin',['mul',['mul',['mul',2,'pi'],'cycles'],'p']];
@@ -32,9 +33,11 @@ export function checkEffect(f){
   verifyMembers(f);
   validateDetail(f);
   if(f.type!=='stars'&&f.type!=='glow-detail'&&f.type!=='program'&&f.type!=='keys'&&!templates.some(t=>t.type===f.type))throw Error('此版本不支持该效果');
+  if(f.orbit!==undefined&&(f.orbit!==true||f.type!=='keys'||f.program!==undefined||!Array.isArray(f.keys)||
+    f.keys[0]?.rotate===undefined||f.keys.some(k=>!k||k.x||k.y||k.scale||k.opacity)))throw Error('组旋转需要独立角度轨道');
   if(f.program!==undefined||f.type==='program')validateProgram(f.program);
   else if(f.type==='keys'){
-    if(!Array.isArray(f.keys)||f.keys.length<2||f.keys.length>(f.keys[0]?.rotate!==undefined?36000:4096)||f.keys[0].t!==0||f.keys.at(-1).t!==1)throw Error('关键帧数量无效');
+    if(!Array.isArray(f.keys)||f.keys.length<2||f.keys.length>(f.keys[0]?.rotate!==undefined?maxFrames:4096)||f.keys[0].t!==0||f.keys.at(-1).t!==1)throw Error('关键帧数量无效');
     f.keys.forEach((k,i)=>{
       if((f.keys[0].rotate!==undefined?!finite(k.rotate,-1e6,1e6):k.rotate!==undefined)||!finite(k.t,0,1)||(i&&k.t<=f.keys[i-1].t)||!['x','y','scale','opacity'].every(p=>finite(k[p],-1e6,1e6))||
         !(Array.isArray(k.ease)?k.ease.length===4&&k.ease.every(n=>finite(n,0,1)):['hold','linear','smooth','in','out'].includes(k.ease)))throw Error('关键帧无效');
@@ -63,7 +66,7 @@ export function extractKeys(keys,fps,name){
 }
 export function sampleEffects(stack,time,width,height,observe){
   const transforms=[],filters=[],overlays=[];
-  let opacity=1;
+  let opacity=1,keyAngle=0;
   for(const f of stack??[]){
     if(f.disabled||time<f.delay)continue;
     const elapsed=(time-f.delay)/f.duration;
@@ -104,19 +107,13 @@ export function sampleEffects(stack,time,width,height,observe){
         drawStars(f,p,time-(f.origin??0),overlays);
         break;
       case 'keys':{
-        let left=1,right=f.keys.length-1;
-        while(left<right){
-          const mid=(left+right)>>>1;
-          if(f.keys[mid].t<p)left=mid+1;
-          else right=mid;
-        }
-        const a=f.keys[right-1],b=f.keys[right];
-        const u=p>=b.t?1:interpolateCurve((p-a.t)/(b.t-a.t),a.ease);
+        const [a,b,u]=effectSegment(f.keys,p);
         const v=k=>s*(a[k]+(b[k]-a[k])*u);
         if(observe&&['x','y','scale','opacity'].some(k=>Math.abs(v(k))>1e-7))observe();
         transforms.push('translate('+v('x')+'px,'+v('y')+'px) scale('+Math.max(0,1+v('scale')/100)+')');
         if(a.rotate!==undefined){
           const angle=v('rotate');
+          keyAngle+=angle;
           if(Math.abs(angle)>1e-7)observe?.();
           transforms.push('rotate('+angle+'deg)');
         }
@@ -124,7 +121,7 @@ export function sampleEffects(stack,time,width,height,observe){
       }
     }
   }
-  return {transform:transforms.join(' '),filter:filters.join(' '),opacity,overlays};
+  return {transform:transforms.join(' '),filter:filters.join(' '),opacity,overlays,...(keyAngle?{keyAngle}:{})};
 }
 export function patchStack(doc,id,targets,edit){
   const scene=doc.manifest.compositions.find(t=>t.id===id);

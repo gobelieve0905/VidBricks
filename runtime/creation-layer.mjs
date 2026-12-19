@@ -81,7 +81,7 @@ export function expand(row,scene,files,i,rows){
       return {...env,t,f,time:(f-from)/scene.fps};
     };
     if(motion.rotate!==undefined){
-      if(layer.audio||layer.group)throw Error(id+' 请把旋转设置在画面子层');
+      if(layer.audio)throw Error(id+' 旋转只适用于画面层或组');
       layer.effects=[rotationEffect(layer,motion,steps,at,scene.fps)];
     }
     if(!layer.effects||fields.some(k=>motion[k]!==undefined)){

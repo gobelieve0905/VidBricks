@@ -1,3 +1,4 @@
+import {maxLayers} from './src/creation-limits.mjs';
 import {normalizeNative} from './creation-native.mjs';
 import {expandSeries} from './creation-series.mjs';
 // Only independent native layers may omit identity. Persist the expansion before review.
@@ -62,9 +63,9 @@ function expandRepeatSyntax(program){
   let expanded=0;
   for(const [i,set] of program.editableSets.entries()){
     if(typeof set?.ids!=='string'||set.prefix!==undefined||patterns.get(set.ids)!==set.count||
-       !Number.isInteger(set.count)||set.count<2||set.count>2000)continue;
+       !Number.isInteger(set.count)||set.count<2||set.count>maxLayers)continue;
     expanded+=set.count;
-    if(expanded>2000||set.ids.length>180)throw Error('重复图层声明超限');
+    if(expanded>maxLayers||set.ids.length>180)throw Error('重复图层声明超限');
     if(result.editableSets===program.editableSets)result={...result,editableSets:[...program.editableSets]};
     result.editableSets[i]={...set,ids:Array.from({length:set.count},(_,n)=>set.ids.replaceAll('{i}',String(n)))};
   }

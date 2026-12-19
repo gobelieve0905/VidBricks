@@ -79,6 +79,10 @@
 
 `check --layers` 和 `video_check` 返回 JSX/TSX 文件及可疑行号，固定插值和全局帧诊断只作提示。`check --edits` 在内存中对可编辑图层模拟延长、缩短、移时与完整复制，受父级空间限制。`check --frames` 再用标准 Stage 单独渲染持续显示的图层，检测抽样帧是否全透明。默认抽查自适应且有退场的图层，可用 verifyVisible 显式选择或排除，也可用 `--layer ID` 单独指定。检查还会在各内置标题和富文本图层的中间帧测量文字是否溢出。只检查时不写入文件。`generate` 对新建工程中无指定样式、未锁定且可调整的内置标题尝试适配到 12–28 像素，写入可编辑字号后重新检查。任意自绘、遮挡和混音仍需人工复核。正常预览和导出不会读取验收参数。
 
+## 组合旋转
+
+制作 Agent 的组旋转编译为组上的独立 `keys` 效果，标记 `orbit:true`，角度键使用度数。图层时钟、位置、比例和父组关系仍分别可编辑。渲染时先解析每个轴心的全片坐标和累计朝向，再应用普通效果。未标记的历史效果保留原有行为。通过 `layerFrame` 读取 `tr.pivot`、`tr.scale` 和可选的 `tr.angle`。画面位移换算用 `parentDelta(tr,dx,dy)` 逆转父组旋转及缩放，避免拖动方向随父组改变。自绘 Canvas 继续按每层的中心和比例绘制，组的朝向由宿主统一应用。
+
 ## 自绘画面
 
 画面层可在顶层设置 `blendMode`，对已经合成的下方画面进行混合。允许 `normal`、`multiply`、`screen`、`overlay`、`darken`、`lighten`、`color-dodge`、`color-burn`、`hard-light`、`soft-light`、`difference`、`exclusion`、`hue`、`saturation`、`color`、`luminosity` 和 `plus-lighter`。省略时沿用正常覆盖。带独立混合模式的 Canvas 图层单独成面，组和音轨不接受此字段。组件内部的遮罩和裁切见[创作协议](docs/ai-creation-v1.md#跨层混合与组件内遮罩)。

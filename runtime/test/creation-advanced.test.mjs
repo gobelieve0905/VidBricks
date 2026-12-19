@@ -105,7 +105,7 @@ test('长片支持多于 48 个镜头，长周期和逐帧采样不触发局部�
   assert.equal(keys.length,3600);
   for(const {f,x} of keys)assert(Math.abs(x-25*Math.sin(120*Math.PI*f/3599))<=.00051);
   assert.throws(()=>compile({objects,shots:shots.slice(1)},spec),/shots/);
-  assert.throws(()=>compile({objects:[{...dot,id:'n{i}',repeat:12,motion:{x:'2*t',steps:3599}}]},spec),/40000/);
+  assert.throws(()=>compile({objects:[{...dot,id:'n{i}',repeat:34,motion:{x:'2*t',steps:3599}}]},spec),/120000/);
   const repeated={...dot,id:'n{i}',repeat:2,from:'i*fps',motion:{y:[10,60]}};
   assert.equal(compile({objects:[repeated]},spec).objects[1].keys[0].f,30);
   assert.throws(()=>compile({objects:[{...repeated,to:'500'}]},spec),/每周期/);

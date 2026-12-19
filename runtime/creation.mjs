@@ -1,9 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
-import {hash,saveJson} from '../src/files.mjs';
+import {hash} from '../src/files.mjs';
 import {rate,wave} from '../scripts/render/pcm.mjs';
 import {listMedia,importMedia} from './media-library.mjs';
-import {protectEdits,preflight,mergeTracks,requestScope,changedLayers,captureBaseline,verifyBaseline,candidateDigest,rebaseCreation,creationLocks as busy,creationFile,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
+import {checkpointBytes,saveCheckpoint,protectEdits,preflight,mergeTracks,requestScope,changedLayers,captureBaseline,verifyBaseline,candidateDigest,rebaseCreation,creationLocks as busy,creationFile,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
 import {briefSettings} from './src/brief.mjs';
 import {storyboard,createDocument} from './src/story.mjs';
 
@@ -137,10 +137,10 @@ export async function creation(ctx,body) {
       }
       if(baseline){
         run.candidate=candidateDigest(run);
-        while(run.versions?.length&&Buffer.byteLength(JSON.stringify(run,null,2))>15_900_000)run.versions.shift();
-        if(Buffer.byteLength(JSON.stringify(run,null,2))>15_900_000)throw Error('候选和基线超出本地记录大小，请精简本次范围。原预览已保留');
+        while(run.versions?.length&&Buffer.byteLength(JSON.stringify(run))>checkpointBytes-100_000)run.versions.shift();
+        if(Buffer.byteLength(JSON.stringify(run))>checkpointBytes-100_000)throw Error('候选和基线超出本地记录大小，请精简本次范围。原预览已保留');
       }
-      saveJson(file,run);
+      saveCheckpoint(file,run);
       return {progress:describe(run)};
     }
     const refresh=action==='verifyCreation'&&body.allowRebase===true&&existing?.impact&&existing.proposal&&(
@@ -190,11 +190,11 @@ export async function creation(ctx,body) {
       }
       if(refresh){
         await ctx.assertCurrent?.();
-        saveJson(file,run);
+        saveCheckpoint(file,run);
       }
       if(!index){
         run.parts=[{}];
-        saveJson(file,run);
+        saveCheckpoint(file,run);
         remember(directory,{action:'generate',answer:run.answer,run:run.run,prompt:run.prompt,composition:id,result:[run.shots[0].name]});
       }
       const result={refreshed:!!refresh,candidate:run.previewOnly?undefined:run.candidate,progress:describe(run),drawings:run.drawings,image,next,compare:[original,image],adjacent:before.map((part,i)=>[part,after[i]]),conflict:run.conflict,previewOnly:run.previewOnly};
@@ -233,12 +233,12 @@ export async function creation(ctx,body) {
         if(!sound){
           sound=await importMedia(directory,doc.manifest,'VidBricks-'+shot.sound+'.wav',Readable.from(chime(shot.sound)));
           run.sounds[shot.sound]=sound;
-          saveJson(file,run);
+          saveCheckpoint(file,run);
         }
       }
       run.parts.push({kind:shot.sound,sound});
       if(body.direct!==true||run.parts.length===run.shots.length)break;
-      saveJson(file,run);
+      saveCheckpoint(file,run);
     }
     const next=createDocument(doc,id,run);
     checkDocument(directory,state,next,id);
@@ -248,7 +248,7 @@ export async function creation(ctx,body) {
     const image=await sampleDocument(directory,next,id,at,signal);
     signal.throwIfAborted();
     const finished=run.parts.length===run.shots.length;
-    if(shot)saveJson(file,run);
+    if(shot)saveCheckpoint(file,run);
     const progress=describe(run);
     if(!finished)return {progress,image,sound};
     if(shot)remember(directory,{action:'generate',run:run.run,prompt:run.prompt,composition:id,result:run.shots.map(s=>s.name)});

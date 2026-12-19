@@ -1,3 +1,4 @@
+import {parentDelta} from './transform.mjs';
 import {ui} from './language.mjs';
 import {timeModes,syncModes,effects,sourceTime,sourceToFrame} from './animation.mjs';
 import {limits,arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,duplicateLayers,groupLayers} from './layers.mjs';
@@ -94,8 +95,8 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     let next=base;
     for(const n of graph.roots(ids.includes(key)?ids:[key])){
       if(n.disabled||n.audio)continue;
-      const old=sampleLayer(n,base,frame),s=rows.get(n.id).tr.parentScale;
-      next=poseChange(next,n,{x:old.x+dx/s,y:old.y+dy/s,scale:old.scale*ratio});
+      const old=sampleLayer(n,base,frame),[x,y]=parentDelta(rows.get(n.id).tr,dx,dy);
+      next=poseChange(next,n,{x:old.x+x,y:old.y+y,scale:old.scale*ratio});
     }
     return next;
   }

@@ -68,7 +68,7 @@ test('desktop inspection ignores npm scripts, accepts current projects and only 
 test('Studio startup needs no AI or MCP modules before inspecting the project',t=>{
   const root=fixture(t);
   fs.mkdirSync(path.join(root,'src'));
-  for(const file of ['bin.mjs','src/files.mjs','src/legacy-identity.mjs','src/state.mjs']) fs.copyFileSync(new URL('../'+file,import.meta.url),path.join(root,file));
+  for(const file of ['bin.mjs','src/files.mjs','src/project-size.mjs','src/legacy-identity.mjs','src/state.mjs']) fs.copyFileSync(new URL('../'+file,import.meta.url),path.join(root,file));
   const result=spawnSync(process.execPath,['bin.mjs','studio','--no-open'],{cwd:root,encoding:'utf8'});
   assert.equal(result.status,1);
   assert.match(result.stderr,/缺少 VidBricks 工程清单/);

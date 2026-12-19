@@ -1,4 +1,4 @@
-import {layerGraph,layerFrame} from '../../src/layers.mjs';
+import {layerGraph,layerFrame,frameSubset} from '../../src/layers.mjs';
 import {patch,same} from '../../src/changes.mjs';
 
 function view(scene,values,frame){
@@ -25,6 +25,7 @@ function changes(a,b){
   if(a.visible!==b.visible)fields.push('visibility');
   if(!a.visible&&!b.visible)return fields;
   if(!same(a.tr.pivot,b.tr.pivot))fields.push('position');
+  if((a.tr.angle??0)!==(b.tr.angle??0))fields.push('animation');
   if(a.tr.scale!==b.tr.scale||!same(a.size,b.size))fields.push('scale');
   if(a.alpha!==b.alpha)fields.push('style');
   if(a.time!==b.time&&(a.audio||a.effects?.length||a.animation||a.content?.video))fields.push('timing');
@@ -48,7 +49,10 @@ export function trackImpact(scene,next,values,updated,roots){
       if(via.length>1||owners.some(r=>r.disabled||r.protect?.length))watch.push({id,via,owners});
     }
     if(!watch.length)continue;
-    budget-=(to-from)*a.graph.all.length;
+    const ids=watch.map(n=>n.id);
+    a.graph=frameSubset(a.graph,ids);
+    b.graph=frameSubset(b.graph,ids);
+    budget-=(to-from)*Math.max(a.graph.all.length,b.graph.all.length);
     if(budget<0)throw Error('关联轨道超出逐帧检查范围，已保留原稿，请缩短片段');
     for(let f=from;f<to;f++){
       const left=layerFrame(a.graph,a.values,f).nodes,right=layerFrame(b.graph,b.values,f).nodes;

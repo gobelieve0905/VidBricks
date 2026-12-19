@@ -4,7 +4,17 @@ export const scaleMin = 10;
 export const scaleMax = 400;
 export const scalePercent = (values, id) => values?.scales && Object.hasOwn(values.scales, id) ? values.scales[id] : 100;
 
-// Baseline pivots share composition coordinates. Offsets use parent units before parent scaling.
+export function rotateVector(x,y,degrees){
+  if(!degrees)return [x,y];
+  const radians=degrees*Math.PI/180,c=Math.cos(radians),s=Math.sin(radians);
+  return [x*c-y*s,x*s+y*c];
+}
+export function parentDelta(tr,x,y){
+  return rotateVector(x/tr.parentScale,y/tr.parentScale,-(tr.parentAngle??0));
+}
+
+// Baseline pivots share composition coordinates. Apply a parent's similarity
+// transform to the displaced pivot before composing the child's own rotation.
 export function resolveTransforms(nodes, values) {
   const tree = new Map();
   for (const node of nodes) {
@@ -25,6 +35,16 @@ export function resolveTransforms(nodes, values) {
     const value = {parentScale:parent.scale, scale:parent.scale*own,
       x:parent.x+parent.scale*(dx+px*(1-own)), y:parent.y+parent.scale*(dy+py*(1-own)),
       pivot:[parent.x+parent.scale*(px+dx),parent.y+parent.scale*(py+dy)]};
+    const turn=values?.rotations?.get(id);
+    if(parent.angle||turn){
+      value.parentAngle=parent.angle??0;
+      value.angle=value.parentAngle+(turn??0);
+      const [x,y]=rotateVector(px+dx,py+dy,value.parentAngle);
+      value.pivot=[parent.x+parent.scale*x,parent.y+parent.scale*y];
+      const [a,b]=rotateVector(px,py,value.angle);
+      value.x=value.pivot[0]-value.scale*a;
+      value.y=value.pivot[1]-value.scale*b;
+    }
     visiting.delete(id);
     result.set(id,value);
     return value;

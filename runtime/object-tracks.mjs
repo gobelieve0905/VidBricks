@@ -1,3 +1,4 @@
+import {maxLayers,maxMotionKeys} from './src/creation-limits.mjs';
 import {resolveEvents,checkBindings} from './src/track-events.mjs';
 import {isPositionId} from '../src/position.mjs';
 import {validateTiming} from '../src/timing.mjs';
@@ -15,9 +16,9 @@ export function objectTracks(program,duration){
     if(linked.length)throw Error('事件 '+linked[0].id+' 缺少来源轨道，请用 simulation 或 playback 定义独立对象');
     return program;
   }
-  if(sim?.unit!=='frame'||!Array.isArray(sim.objects)||!sim.objects.length||sim.objects.length>2000||
+  if(sim?.unit!=='frame'||!Array.isArray(sim.objects)||!sim.objects.length||sim.objects.length>maxLayers||
     !Array.isArray(sim.events)||sim.events.length>256||!Array.isArray(program.objects))
-    throw Error('simulation 需要 frame 单位、1–2000 个对象和至多 256 个事件');
+    throw Error('simulation 需要 frame 单位、1–'+maxLayers+' 个对象和至多 256 个事件');
   if(program.objects.some(o=>!valid(o?.id)&&!(o?.repeat&&typeof o.id==='string'&&o.id.includes('{i}'))))
     throw Error('模拟场景含无效对象 ID');
   const rows=new Map(program.objects.map(o=>[o.id,{...o}]));
@@ -32,7 +33,7 @@ export function objectTracks(program,duration){
     if(item.team!==undefined){
       if(typeof item.team!=='string'||!item.team.trim()||item.team.length>80)throw Error(id+' 逻辑阵营应为非空短文本');
     }
-    if(!Array.isArray(states)||!states.length||(count+=states.length)>40000)throw Error(id+' 状态为空或超出 40000 个采样点');
+    if(!Array.isArray(states)||!states.length||(count+=states.length)>maxMotionKeys)throw Error(id+' 状态为空或超出 '+maxMotionKeys+' 个采样点');
     row.keys=states.map((state,i)=>{
       const {f,position,offset=[0,0],scale=100,opacity=100,ease='linear'}=state??{};
       if(!Number.isSafeInteger(f)||f<0||f>=duration||i&&f<=states[i-1].f||!vector(position)||!vector(offset))

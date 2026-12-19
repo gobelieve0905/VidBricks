@@ -2,7 +2,7 @@ import {contentValue, record, setContentValue, validateContentOverrides} from '.
 import {positionOffset} from './position.mjs';
 import {changePose,duplicateLayers,editLayers,groupLayers,arrangeLayers,layerData,layerGraph,layerFrame,sampleLayer,validateLayers} from './layers.mjs';
 import {eventFrame} from './timing.mjs';
-import {resolveTransforms, scaleMin, scaleMax, scalePercent} from './transform.mjs';
+import {parentDelta, resolveTransforms, scaleMin, scaleMax, scalePercent} from './transform.mjs';
 
 const bounded = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
 
@@ -87,8 +87,9 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         if (!Array.isArray(value) || value.length !== 2 || !value.every(n => bounded(n, -4096, 4096))) throw Error(`位置参数无效：${id}`);
         const sample=scene&&sampleLayer(object,values,frame);
         before = sample?[sample.x,sample.y]:positionOffset(values.positions, id);
-        const parentScale = op === 'move' && positionVersion === 2 ? (scene?layerFrame(layerGraph(scene,values),values,frame).nodes.get(id).tr.parentScale:resolveTransforms(objects, values).get(id).parentScale) : 1;
-        after = op === 'move' ? before.map((n, i) => Math.round(n + value[i] / parentScale)) : value;
+        const delta=op==='move'&&positionVersion===2?parentDelta(scene?
+          layerFrame(layerGraph(scene,values),values,frame).nodes.get(id).tr:resolveTransforms(objects,values).get(id),...value):value;
+        after = op === 'move' ? before.map((n, i) => Math.round(n + delta[i])) : value;
         if (!after.every(n => bounded(n, -4096, 4096))) throw Error(`位置偏移超出范围：${id}`);
         label = `${object.name} · 位置`;
         const positions = {...values.positions};

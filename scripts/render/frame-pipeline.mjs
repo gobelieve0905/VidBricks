@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {screenshotPixels} from './screenshot.mjs';
 import {openPage,withPage,sampleTree} from './browser.mjs';
-import {wave,rate} from './pcm.mjs';
+import {waveBlocks,rate} from './pcm.mjs';
 import {streamEncoder} from './encoder.mjs';
 import {seekAndCapture} from './surface.mjs';
 
@@ -38,15 +38,21 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
   await onProgress('mix',0,count);
   const samples=await makeAudio();
   signal?.throwIfAborted();
-  assert.equal(samples.length,Math.round(rate*count/fps)*channels);
-  const audio=wave(samples,channels);
-  fs.writeFileSync(path.join(raw,'audio.wav'),audio);
+  const audio=path.join(raw,'audio.wav'),digest=createHash('sha256');
+  const blocks=samples[Symbol.asyncIterator]?samples:[samples];
+  let audioBytes=0;
+  for await(const chunk of waveBlocks(blocks,Math.round(rate*count/fps)*channels,channels)){
+    signal?.throwIfAborted();
+    fs.appendFileSync(audio,chunk);
+    digest.update(chunk);
+    audioBytes+=chunk.length;
+  }
   const launch=performance.now();
   const timings={duration:[],rss:[],writeMs:0,rawBytes:bytes*count,pngBytes:0};
   record.shots??={};
   record.actualSamples=(record.actualSamples??[]).filter(f=>f<count);
   Object.assign(record,{workers,width,height,fps,mode,excerptFrames:count,channels,
-    checkedFrames:expected?count:0,audioSha256:hash(audio),mixMs:launch-mixedAt,prepareMs:mixedAt-start,timings});
+    checkedFrames:expected?count:0,audioSha256:digest.digest('hex'),mixMs:launch-mixedAt,prepareMs:mixedAt-start,timings});
   const waiting=new Map(),hashes=[];
   async function receive(req,res){
     const i=Number(req.url.slice(1));
@@ -237,9 +243,9 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     signal?.throwIfAborted();
     record.routes={canvas:routes.filter(x=>x==='canvas').length,screen:routes.filter(x=>x==='screen').length};
     assert.equal(routes.length,count);
-    record.tempBytes=audio.length;
+    record.tempBytes=audioBytes;
     record.routesByFrame=routes;
-    record.peakScratchBytes=audio.length+fs.statSync(temp).size;
+    record.peakScratchBytes=audioBytes+fs.statSync(temp).size;
     record.outputBytes=fs.statSync(temp).size;
     record.beforePublishMs=performance.now()-start;
     save(path.join(raw,'rgba-hashes.json'),hashes);

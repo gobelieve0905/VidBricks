@@ -1,3 +1,4 @@
+import {maxSeconds} from '../creation-limits.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,el,field,input} from './forms.mjs';
 import {briefSettings,missingVideoSpecs} from '../brief.mjs';
@@ -22,7 +23,7 @@ export function videoQuestion({left,prompt,lifetime}){
     if(conflict)card.append(el('p','',(incomplete?ui('建议　','Suggested  '):ui('会话要求　','Request  '))+describe(settings)),
       el('p','',ui('当前设置　','Settings  ')+describe(current)));
     const width=input(settings.width,'number',128,4096,2),height=input(settings.height,'number',128,4096,2);
-    const seconds=input(settings.seconds,'number',1,600,1);
+    const seconds=input(settings.seconds,'number',1,maxSeconds,1);
     function choices(items,boxes){
       const row=el('div','aiPresets');
       const refresh=()=>[...row.children].forEach((b,i)=>b.ariaPressed=String(boxes.every((n,j)=>n.valueAsNumber===items[i][j+1])));

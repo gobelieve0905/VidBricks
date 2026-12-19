@@ -1,3 +1,4 @@
+import {maxFrames} from './src/creation-limits.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {checkedSteps} from './repair-sampling.mjs';
 import {onlyRotation} from './creation-motion.mjs';
@@ -57,7 +58,7 @@ export function applyBatch({program,targets,frames,settings},answer){
     if(from!==Math.max(0,item.from)||to!==Math.min(frames,item.to))invalid();
     if(item.fields.includes('motion')){
       const steps=patch.motion?.steps;
-      if(!Number.isInteger(steps)||steps<1||steps>=36000||Object.keys(patch.motion).length!==1)invalid();
+      if(!Number.isInteger(steps)||steps<1||steps>=maxFrames||Object.keys(patch.motion).length!==1)invalid();
     }
     if(item.fields.includes('keys')){
       const keys=patch.keys;

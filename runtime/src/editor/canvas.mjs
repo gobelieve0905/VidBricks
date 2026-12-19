@@ -1,6 +1,7 @@
 import {assetUrl,mediaStyle} from '../scene.mjs';
 import {maskFor} from '../hit-mask.mjs';
 import {layerFrame} from '../../../src/layers.mjs';
+import {rotateVector} from '../../../src/transform.mjs';
 import {snapGeometry} from './snapping.mjs';
 import {ui} from '../../../src/language.mjs';
 
@@ -29,12 +30,23 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
     const delta=(axis==='x'?scene.width:scene.height)*index/2-bounds[axis][index];
     if(delta)translate(axis==='x'?delta:0,axis==='y'?delta:0);
   }
-  function box(row) {
+  const angle=row=>(row.tr.angle??0)+(row.fx?.keyAngle??0);
+  function localBox(row) {
     if(row.hitBox)return row.hitBox;
     const [w,h]=row.size??[scene.width,scene.height];
     const [x,y]=row.tr.pivot;
     const width=w*row.tr.scale,height=h*row.tr.scale;
     return {left:x-width/2,top:y-height/2,width,height};
+  }
+  function box(row){
+    const rect=localBox(row),turn=angle(row);
+    if(!turn)return rect;
+    const [x,y]=row.tr.pivot;
+    const [dx,dy]=rotateVector(rect.left+rect.width/2-x,rect.top+rect.height/2-y,turn);
+    const [c,s]=rotateVector(1,0,turn);
+    const width=Math.abs(c)*rect.width+Math.abs(s)*rect.height;
+    const height=Math.abs(s)*rect.width+Math.abs(c)*rect.height;
+    return {left:x+dx-width/2,top:y+dy-height/2,width,height};
   }
   // A sandboxed generated scene cannot read pixels of local images. Sample
   // declared image assets in the editor without exposing DOM access to it.
@@ -83,7 +95,10 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
     const mask=masks.get(id)??samples.get(id)?.mask;
     if(!mask)return true;
     if(mask.areas){
-      const r=surface.getBoundingClientRect(),px=(x-r.left)*scene.width/r.width,py=(y-r.top)*scene.height/r.height;
+      const r=surface.getBoundingClientRect(),row=art.find(v=>v.row.id===id).row;
+      const [cx,cy]=row.tr.pivot;
+      const [dx,dy]=rotateVector((x-r.left)*scene.width/r.width-cx,(y-r.top)*scene.height/r.height-cy,-angle(row));
+      const px=cx+dx,py=cy+dy;
       return mask.areas.some(a=>px>=a.left&&px<=a.left+a.width&&py>=a.top&&py<=a.top+a.height);
     }
     const {w,h,bits}=mask,r=(mask.full?surface:el).getBoundingClientRect();
@@ -111,11 +126,16 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
     leave();targets.clear();
     const fragment=document.createDocumentFragment();
     const rects=new Map();
-    function add(id,rect,outline=false) {
+    function add(id,rect,outline=false,row) {
       const layer=document.createElement('div');
       layer.dataset.hit=id;
       if(!outline&&related.has(id))layer.classList.add('related');
       for (const [key,v] of Object.entries(rect)) layer.style[key]=v+'px';
+      if(row&&angle(row)){
+        const [x,y]=row.tr.pivot;
+        layer.style.transformOrigin=(x-rect.left)+'px '+(y-rect.top)+'px';
+        layer.style.transform='rotate('+angle(row)+'deg)';
+      }
       if (outline) {
         layer.className='outline';
         const node=graph.nodes.get(id);
@@ -134,7 +154,7 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
     for (const {row} of art) {
       const rect=box(row);
       rects.set(row.id,rect);
-      add(row.id,rect);
+      add(row.id,localBox(row),false,row);
     }
     for (const id of selected) {
       const n=graph?.nodes.get(id);

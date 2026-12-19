@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {hash,sourceText} from '../src/files.mjs';
+import {projectText,hash,sourceText} from '../src/files.mjs';
 import {assetFile} from '../src/content-project.mjs';
 import {isAssetPath} from '../src/content.mjs';
 import {validateResources} from '../src/resources.mjs';
@@ -14,7 +14,7 @@ import {lease} from './version-usage.mjs';
 import {publishVersion,versionFile,checkedFile,historyPath,readVersion} from './version-store.mjs';
 
 const project='vidbricks-project.json',refine='vidbricks-refine.json';
-const encode=value=>Buffer.from(JSON.stringify(value,null,2)+'\n');
+const encode=value=>Buffer.from(projectText(value));
 function permitted(file){
   if(!historyPath(file))throw Error('历史不允许此文件 '+file);
 }

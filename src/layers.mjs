@@ -1,7 +1,7 @@
 import {visualSlot,contentValue} from './content.mjs';
 import {validTypography} from './typography.mjs';
 import {isPositionId,positionOffset} from './position.mjs';
-import {resolveTransforms,scalePercent} from './transform.mjs';
+import {resolveTransforms,scalePercent,parentDelta,rotateVector} from './transform.mjs';
 import {timeModes,syncModes,isMode,hasClock,validAnimation,setClock,sourceTime,animationState,cueOffset,cueAt} from './animation.mjs';
 export {sourceTime,sourceToFrame,animationState} from './animation.mjs';
 import {eventFrame} from './timing.mjs';
@@ -226,7 +226,7 @@ export function layerGraph(scene,values){
     visited.add(n.id);visiting.delete(n.id);
   }
   for(const n of all)timing(n);
-  return {all,nodes,children,ancestors,roots,duration,animationVersion:scene.animationVersion};
+  return {all,nodes,children,ancestors,roots,duration,fps:scene.fps,animationVersion:scene.animationVersion};
 }
 export function interpolateCurve(t,ease){
   if(Array.isArray(ease)){
@@ -253,20 +253,50 @@ export function sampleLayer(n,values,f,time=undefined){
   return {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,scale:a.scale+(b.scale-a.scale)*u,
     opacity:a.opacity+(b.opacity-a.opacity)*u};
 }
+// The full graph is validated first. Restrict per-frame calculations only,
+// retaining parents, anchors, copies' sources and the original tree order.
+export function frameSubset(graph,ids){
+  const needed=new Set(ids);
+  for(const id of needed){
+    const n=graph.nodes.get(id);
+    if(!n)throw Error('找不到关联图层 '+id);
+    for(const key of [n.parentId,n.anchorId,n.source])if(key)needed.add(key);
+  }
+  return {...graph,all:graph.all.filter(n=>needed.has(n.id))};
+}
+export function effectSegment(keys,p){
+  let left=1,right=keys.length-1;
+  while(left<right){
+    const mid=(left+right)>>>1;
+    if(keys[mid].t<p)left=mid+1;
+    else right=mid;
+  }
+  const a=keys[right-1],b=keys[right];
+  return [a,b,p>=b.t?1:interpolateCurve((p-a.t)/(b.t-a.t),a.ease)];
+}
 // Optional dynamic pivots are evaluated at each instance's source frame.
 export function layerFrame(graph,values,f,solo=[],pivot){
   const positions={},scales={},active=new Set(solo.filter(id=>graph.nodes.has(id)));
+  let rotations;
   const rows=graph.all.map(original=>{
     const n=graph.animationVersion===1&&original.repeatOut!==undefined?cueAt(original,f):original;
     const time=sourceTime(n,f),s=sampleLayer(n,values,f,time);
     const motion=hasClock(n)?animationState(n,f,time):null;
     positions[n.id]=[s.x,s.y]; scales[n.id]=s.scale*(motion?.scale??1);
     const row={...n,time,alpha:s.opacity/100*(motion?.opacity??1)};
+    if(n.group&&n.effects)for(const effect of n.effects){
+      if(!effect.orbit||effect.disabled)continue;
+      const elapsed=((f-n.cutIn)/graph.fps-effect.delay)/effect.duration;
+      if(elapsed<0)continue;
+      const [a,b,u]=effectSegment(effect.keys,effect.loop?elapsed%1:Math.min(1,elapsed));
+      rotations??=new Map();
+      rotations.set(n.id,(rotations.get(n.id)??0)+effect.strength*(a.rotate+(b.rotate-a.rotate)*u));
+    }
     if(motion)row.motion=motion;
     row.pivot=pivot?.(motion?row:n,time)??n.pivot;
     return row;
   });
-  const transforms=resolveTransforms(rows,{positions,scales});
+  const transforms=resolveTransforms(rows,{positions,scales,rotations});
   const nodes=new Map(),gain=new Map();
   for(const n of rows){
     const parent=nodes.get(n.parentId);
@@ -415,10 +445,11 @@ export function arrangeLayers(scene, values, ids, action, targetId, {frame: at=0
     const src=old.get(n.id),dst=current.get(n.id);
     const pose=sampleLayer(n,values,at);
     const ratio=src.tr.parentScale/dst.tr.parentScale;
-    const dx=(src.tr.pivot[0]-dst.tr.pivot[0])/dst.tr.parentScale;
-    const dy=(src.tr.pivot[1]-dst.tr.pivot[1])/dst.tr.parentScale;
+    const [dx,dy]=parentDelta(dst.tr,src.tr.pivot[0]-dst.tr.pivot[0],src.tr.pivot[1]-dst.tr.pivot[1]);
+    const angle=(src.tr.parentAngle??0)-(dst.tr.parentAngle??0);
     const convert=k=>{
-      const v={...k,x:pose.x+dx+(k.x-pose.x)*ratio,y:pose.y+dy+(k.y-pose.y)*ratio,scale:k.scale*ratio};
+      const [x,y]=rotateVector(k.x-pose.x,k.y-pose.y,angle);
+      const v={...k,x:pose.x+dx+x*ratio,y:pose.y+dy+y*ratio,scale:k.scale*ratio};
       for(const key of ['x','y','scale']){
         if(Math.abs(v[key]-Math.round(v[key]))<1e-8)v[key]=Math.round(v[key]);
         check(number(v[key],...limits[key]),'保持画面位置需要超出变换范围，请先调整父组缩放');

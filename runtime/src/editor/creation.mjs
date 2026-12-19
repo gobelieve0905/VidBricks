@@ -1,3 +1,4 @@
+import {maxSeconds,reviewColumns,maxShotProbes} from '../creation-limits.mjs';
 import {requestScope} from '../creation-impact.mjs';
 import {videoQuestion} from './video-question.mjs';
 import {ui} from '../../../src/language.mjs';
@@ -30,11 +31,11 @@ function stagePreview(viewport){
     viewport.append(layer);
   }
   function show(src,frames,label){
-    if(!Array.isArray(frames)||!frames.length||frames.length>24||!frames.every(Number.isFinite))return;
+    if(!Array.isArray(frames)||!frames.length||frames.length>maxShotProbes+48||!frames.every(Number.isFinite))return;
     const id=++serial,image=new Image();
     image.onload=()=>{
       if(id!==serial)return;
-      const cols=Math.min(4,frames.length),rows=Math.ceil(frames.length/cols);
+      const cols=reviewColumns(frames.length),rows=Math.ceil(frames.length/cols);
       const w=image.width/cols,h=image.height/rows;
       if(!Number.isInteger(w)||!Number.isInteger(h)||!w||!h)return;
       clearInterval(timer);
@@ -67,7 +68,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     chat.report(event);
   }
   const question=videoQuestion({left,prompt,lifetime});
-  const seconds=Math.min(600,Math.max(1,Math.round(read().bound.graph.duration/scene.fps)));
+  const seconds=Math.min(maxSeconds,Math.max(1,Math.round(read().bound.graph.duration/scene.fps)));
   const shotsFor=n=>Math.min(48,n,Math.max(3,Math.ceil(n/5)));
   let configured={width:scene.width,height:scene.height,fps:scene.fps,seconds,count:shotsFor(seconds)};
   let customCount=false,reviewPlan=false;
@@ -188,7 +189,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
       const grid=el('div','twoFields');
       for(const [key,title] of [['title',ui('标题','Headline')],['body',ui('说明','Copy')],['price',ui('价格','Price')],
         ['button',ui('按钮','Button')],['brand',ui('品牌','Brand')],['seconds',ui('时长权重（秒）','Seconds, normalized')]]) {
-        const box=key==='seconds'?input(shot[key],'number',.1,600,.1):input(shot[key]);
+        const box=key==='seconds'?input(shot[key],'number',.1,maxSeconds,.1):input(shot[key]);
         box.disabled=!!controller||done>0;
         box.oninput=()=>{shot[key]=box.type==='number'?box.valueAsNumber:box.value;};
         grid.append(field(key,title,box));

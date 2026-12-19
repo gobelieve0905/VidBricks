@@ -2,7 +2,7 @@ import {checkDeliveryJob} from './src/delivery-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {audit} from './rights.mjs';
-import {mixAudio} from './audio.mjs';
+import {mixChunks} from './audio.mjs';
 
 export async function still(snapshot,frame) {
   audit('scripts/render');
@@ -37,7 +37,7 @@ export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,d
   const reuseScreen=!canvas&&!job.manifest.art&&[...assets.values()].every(asset=>
     !asset[0].startsWith('image/')||staticImage(asset));
   return renderStream({...snapshot,reuseScreen,raw,signal,onProgress,channels,count:job.scene.duration,mode:canvas?'opaque-canvas':'screen',
-    makeAudio:()=>makeAudio?makeAudio(job,assets):mixAudio(snapshot,{signal,decoder})});
+    makeAudio:()=>makeAudio?makeAudio(job,assets):mixChunks(snapshot,{signal,decoder})});
 }
 
 // A crash can leave a staging directory, never a partially published target.

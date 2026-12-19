@@ -347,8 +347,12 @@ export function bindScene(registry,scene,values) {
         const cue = entry.cue({...input,clock:{from,offset,cutIn,cutOut,alpha}});
         if (cue && at>=cue.start && at<cue.end) cues.push({id:row.id,...cue});
       } else {
-        const fx=[row,...graph.ancestors(row)].flatMap(n=>(n.effects??[]).map(f=>({...f,origin:n.cutIn/scene.fps,delay:f.delay+n.cutIn/scene.fps})));
-        if(fx.length)row.fx=sampleEffects(fx,at/scene.fps,width,height);
+        const fx=[row,...graph.ancestors(row)].flatMap(n=>(n.effects??[]).filter(f=>!n.group||!f.orbit)
+          .map(f=>({...f,origin:n.cutIn/scene.fps,delay:f.delay+n.cutIn/scene.fps})));
+        if(fx.length||row.tr.angle){
+          row.fx=sampleEffects(fx,at/scene.fps,width,height);
+          if(row.tr.angle)row.fx.transform='rotate('+row.tr.angle+'deg) '+row.fx.transform;
+        }
         visuals.push({row,render:entry.render,input,...(entry.renderer==='canvas'?{canvas:true}:{})});
       }
     }

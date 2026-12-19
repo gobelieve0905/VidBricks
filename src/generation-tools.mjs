@@ -50,11 +50,12 @@ export function registerTools(pi,studio) {
       if(workspace.read(args.path)===args.content)return result({written:[]});
     }
     workspacePath(process.cwd(),args.path);workspace.stage(args.path,args.content);return result({written:workspace.apply()});}});
-  pi.registerTool({name:'video_check',label:'Check video contracts',description:studio?'Validate scene.json, simulate edits and inspect rendered frames. Correct the scene if needed.':'Check desktop import compatibility, editable objects, drawings and timing against saved refinement values. Runs vidbricks-checks.json when present. Reports source animation timing warnings. Does not render.',parameters:Type.Object({}),
+  pi.registerTool({name:'video_check',label:'Check video contracts',description:studio?'Validate scene.json, simulate edits and inspect rendered frames. Optional shot (1-based) previews a single shot and adjacent cuts in an unfinished sequence. Always call without shot for final validation.':'Check desktop import compatibility, editable objects, drawings and timing against saved refinement values. Runs vidbricks-checks.json when present. Reports source animation timing warnings. Does not render.',
+    parameters:studio?Type.Object({shot:Type.Optional(Type.Integer({minimum:1}))}):Type.Object({}),
     execute:async(_id,_args,signal)=>{
       if(studio){
         const {checkWorkspace}=await import('../runtime/agent-review.mjs');
-        return checkWorkspace(process.cwd(),signal);
+        return checkWorkspace(process.cwd(),signal,_args?.shot);
       }
       const report=checkDesktopProject(process.cwd(),{acceptance:true});
       const {checkDrawings}=await import('./check-drawings.mjs');

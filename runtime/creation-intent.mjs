@@ -1,7 +1,7 @@
 import {requirements,hypothetical,cleanBrief,requirementAt} from './src/creation-requirements.mjs';
 import {extractReuse} from './creation-reuse.mjs';
 import {resourceFacts} from '../src/resources.mjs';
-import {validateLayerScene,layerGraph,layerFrame} from '../src/layers.mjs';
+import {validateLayerScene,layerGraph,layerFrame,frameSubset} from '../src/layers.mjs';
 import {builtins} from './src/portable-part.mjs';
 import {rangeValues} from './src/guard.mjs';
 import {checkEffect,sampleEffects} from './src/effects.mjs';
@@ -163,9 +163,10 @@ function effectEvidence(scene,values,effect){
     const targets=graph.all.filter(n=>!n.audio&&(!n.group||n.size)&&
       [n,...graph.ancestors(n)].some(a=>a.effects?.some(matches)));
     if(!targets.length)continue;
+    const scope=frameSubset(graph,targets.map(n=>n.id));
     for(let frame=cuts[i-1];frame<cuts[i];frame++){
-      if((budget-=graph.all.length)<0)return {effectStatus:'unknown'};
-      const nodes=layerFrame(graph,active,frame).nodes;
+      if((budget-=scope.all.length)<0)return {effectStatus:'unknown'};
+      const nodes=layerFrame(scope,active,frame).nodes;
       for(const target of targets){
         const row=nodes.get(target.id);
         if(!row.visible)continue;

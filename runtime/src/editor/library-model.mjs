@@ -1,3 +1,4 @@
+import {parentDelta} from '../../../src/transform.mjs';
 import {custom,partKey} from './custom-parts.mjs';
 import {visualSlot,contentValue,setContentValue} from '../../../src/content.mjs';
 import {duplicateLayers,editLayers,layerGraph,layerFrame,sampleLayer,changePose} from '../../../src/layers.mjs';
@@ -142,9 +143,9 @@ export function copyInstances(scene,values,ids,frame,pivot){
     const visuals=copy.ids.map(id=>shifted.nodes.get(id)).filter(n=>!n.audio);
     const anchor=rows.get(visuals[0]?.id)?.tr.pivot;
     for(const n of visuals){
-      const {parentScale}=rows.get(n.id).tr,pose=sampleLayer(n,next,frame);
-      next=changePose(next,scene,n,frame,{x:pose.x+(pivot[0]-anchor[0])/parentScale,
-        y:pose.y+(pivot[1]-anchor[1])/parentScale});
+      const pose=sampleLayer(n,next,frame);
+      const [dx,dy]=parentDelta(rows.get(n.id).tr,pivot[0]-anchor[0],pivot[1]-anchor[1]);
+      next=changePose(next,scene,n,frame,{x:pose.x+dx,y:pose.y+dy});
     }
   }
   return {...copy,values:next};

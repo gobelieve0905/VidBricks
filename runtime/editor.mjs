@@ -1,3 +1,5 @@
+import {once} from 'node:events';
+import {projectBytes} from '../src/project-size.mjs';
 import {buildIdentity} from './build-identity.mjs';
 import {openChats} from './open-chats.mjs';
 import {generated} from './src/generated.mjs';
@@ -15,9 +17,9 @@ import {buildEditor,hasEditor,hotfixStore} from './hotfix.mjs';
 import {nodeModules} from './node-hotfix.mjs';
 import {projectArt} from './project-art.mjs';
 import {prepare,editionSnapshot} from './host.mjs';
-import {mixAudio,sessionDecoder} from './audio.mjs';
+import {mixChunks,sessionDecoder} from './audio.mjs';
 import {deliver} from './delivery.mjs';
-import {wave} from '../scripts/render/pcm.mjs';
+import {waveBlocks,rate} from '../scripts/render/pcm.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
 import {importMedia,listMedia,readMedia,videoVersion} from './media-library.mjs';
 import {saveProject} from './src/project.mjs';
@@ -290,10 +292,12 @@ export async function startEditor({directory=root,port=0,executable,language,end
     if (req.method==='POST' && ['/notes','/ai-job','/chats','/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
+      const limit=req.url==='/resources'?92_000_000:
+        ['/save','/ai','/export','/mix','/drawing','/batch'].includes(req.url)?projectBytes*2+100_000:8_100_000;
       let bytes=0;
       for await (const chunk of req) {
         bytes+=chunk.length;
-        if (bytes>(req.url==='/resources'?92_000_000:8_100_000)) throw Error('工程数据过大');
+        if (bytes>limit) throw Error('工程数据过大');
         chunks.push(chunk);
       }
       const body=JSON.parse(Buffer.concat(chunks));
@@ -407,8 +411,18 @@ export async function startEditor({directory=root,port=0,executable,language,end
           }
           if (!Array.isArray(solo)||!solo.every(item=>typeof item==='string')) throw Error('独显参数无效');
           const registry=approvedRegistry(directory,state,currentManifest);
-          const pcm=await mixAudio({...snapshot,assets,job,registry},{signal,solo,decoder});
-          return respond(req,res,['audio/wav',wave(pcm,2)]);
+          const blocks=mixChunks({...snapshot,assets,job,registry},{signal,solo,decoder});
+          const length=Math.round(rate*job.scene.duration/job.scene.fps)*2;
+          try{
+            for await(const chunk of waveBlocks(blocks,length,2)){
+              if(!res.headersSent)res.writeHead(200,{'content-type':'audio/wav','content-length':44+length*2});
+              if(!res.write(chunk))await once(res,'drain',{signal});
+            }
+            return res.end();
+          }catch(error){
+            if(res.headersSent)return res.destroy();
+            throw error;
+          }
         }
         snapshot=editionSnapshot(directory,snapshot,body.choice);
         if (active||batch?.busy) return res.writeHead(409).end('已有导出任务，请稍后重试');

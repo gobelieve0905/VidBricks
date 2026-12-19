@@ -193,3 +193,33 @@ test('直接跳转的源帧与完整时间轴一致，包含裁切、变速和�
     assert.deepEqual(bound.videoSample('clip',at),input&&{asset:input.asset,mediaFrame:input.mediaFrame});
   }
 });
+
+test('长片分块和单次混音在非整除帧率、循环与裁剪处的 WAV 字节完全相同',async()=>{
+  const {mixChunks}=await import('../audio.mjs');
+  const {wave,waveBlocks}=await import('../../scripts/render/pcm.mjs');
+  const draft=editLayers(scene,base,{clip:{timeMode:'stretch',out:12},music:{opacity:50}});
+  const snap=snapshot({...scene,fps:29},draft);
+  const options={decoder:async id=>ramp(id==='music'?4:10)};
+  const whole=await mixAudio(snap,options);
+  const blocks=mixChunks(snap,{...options,blockFrames:3});
+  const chunks=[];
+  for await(const block of waveBlocks(blocks,whole.length,2))chunks.push(block);
+  assert.equal(chunks.length,5);
+  assert.deepEqual(Buffer.concat(chunks),wave(whole,2));
+  const controller=new AbortController();
+  const stream=mixChunks(snap,{...options,blockFrames:1,signal:controller.signal});
+  await stream.next();
+  controller.abort();
+  await assert.rejects(stream.next(),/abort/i);
+});
+
+test('超过原整片混音缓冲区的静音工程保留全部采样，分块大小受限',async()=>{
+  const {mixChunks}=await import('../audio.mjs');
+  const snap=snapshot({...scene,duration:720*30,objects:[{id:'silent',name:'silent',component:'Group',group:true,pivot:[0,0],from:0,to:720*30}]});
+  let total=0;
+  for await(const block of mixChunks(snap)){
+    assert(block.length<=15*48000*2);
+    total+=block.length;
+  }
+  assert.equal(total,720*48000*2);
+});
