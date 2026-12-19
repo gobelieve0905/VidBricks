@@ -45,8 +45,15 @@ try {
     try{
       await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);
       await page.evaluate(()=>window.vidbricks.seek(26));
-      await page.click('#assistant');
+      const selectRange=async()=>{
+        const ruler=await page.evaluate(()=>document.querySelector('#agent-layers').shadowRoot.querySelector('.ruler .track').getBoundingClientRect().toJSON());
+        await page.keyboard.down('Shift');await page.mouse.move(ruler.x+ruler.width*.2,ruler.y+6);await page.mouse.down();
+        await page.mouse.move(ruler.x+ruler.width*.4,ruler.y+6);await page.mouse.up();await page.keyboard.up('Shift');
+      };
+      await selectRange();
       assert.equal(await page.evaluate(()=>document.activeElement.id),'aiPrompt');
+      assert.match(await page.$eval('.aiChips',e=>e.textContent),/0.60–1.23 s/);
+      await page.click('.aiChips button');
       assert.equal(await value('#aiMode'),'generate');
       await page.waitForSelector('.taskIdeas button',{visible:true});
       await page.click('.taskIdeas button');
@@ -64,9 +71,12 @@ try {
       const text='保持原来的版式';
       await page.keyboard.sendCharacter(text);
       await page.click('.taskScope summary');
-      await page.waitForFunction(()=>document.querySelector('.taskScope summary').innerText.includes('Pro'));
+      assert.ok(await page.$eval('.taskScope',n=>n.open));
+      assert.match(await page.$eval('.taskScope summary',n=>n.innerText),/上下文.*当前合成/);
       await page.click('.taskScope summary');
-      await page.waitForFunction(()=>document.querySelector('.taskScope summary').innerText.includes('Standard'));
+      assert.equal(await page.$eval('.taskScope',n=>n.open),false);
+      assert.equal(await page.$eval('#aiMode',n=>n.getClientRects().length),0);
+      assert.doesNotMatch(await page.$eval('.taskScope summary',n=>n.innerText),/Standard|Pro|精修草稿|制作视频/);
       assert.equal(await value('#aiPrompt'),text);
       await selectTitle();
       assert.equal(await value('#aiMode'),'refine');
@@ -180,6 +190,11 @@ try {
       assert.equal(await value('#aiPrompt'),'保留这条草稿');
       await page.click('.queueRow button');
       assert(!await page.$('.queueRow'));
+      await page.reload();await page.waitForFunction(()=>window.vidbricks);
+      await selectRange();
+      await page.type('#aiPrompt','这里节奏快一点');await page.click('#aiRequest');
+      await page.waitForFunction(()=>queries.length>0);
+      assert.deepEqual(await page.evaluate(()=>queries[0].scope),{kind:'range',from:18,to:37});
       assert.deepEqual(errors,[]);
       console.log('PASS AI panel');
     } catch(error){await shot('failure');throw error;}

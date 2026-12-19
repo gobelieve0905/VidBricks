@@ -6,7 +6,7 @@ import {icon} from './icons.mjs';
 export function assistantPanel({get,reserveAssistant},running=()=>false) {
   const toggle=get('assistant'),host=el('div'),shell=el('aside','studioDialog');
   host.id='aiPanel';shell.id='aiSheet';shell.hidden=true;
-  const title=ui('AI 创作与改稿','AI studio');
+  const title=ui('AI 助手','AI assistant');
   shell.setAttribute('aria-label',title);
   const head=el('header'),grip=el('strong','',title),picker=dropdown([]);
   head.innerHTML=icon('spark',18);
@@ -23,7 +23,7 @@ export function assistantPanel({get,reserveAssistant},running=()=>false) {
   expand.id='aiExpand';expand.ariaLabel=expand.title=ui('切换创作工作区','Toggle workspace');
   head.append(grip,expand,picker,hide);
   shell.append(head);host.append(shell);document.body.append(host);
-  const layout=setupPanelLayout({host,shell,head,headings:grip,picker,topInset:56,preferredWidth:550,
+  const layout=setupPanelLayout({host,shell,head,headings:grip,picker,topInset:48,preferredWidth:550,
     key:'vidbricks:editor:ai-layout',reserve:reserveAssistant});
   toggle.setAttribute('aria-controls',shell.id);
   toggle.setAttribute('aria-expanded','false');

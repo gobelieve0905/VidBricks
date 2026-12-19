@@ -251,7 +251,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     const keepSettings=!resume&&requested!==settings;
     if(!resume){
       applySettings(settings);
-      reviewPlan=/先看分镜|先出分镜|先做分镜|仅生成分镜|只做分镜|storyboard first|review plan/i.test(brief);
+      reviewPlan=/先(?:给我)?看(?:看)?分镜|先出分镜|先做分镜|仅生成分镜|只做分镜|storyboard first|review plan/i.test(brief);
     }
     return execute({entry,base,body:{...body,newVideo,selection:entry.scope?.kind==='selection'?entry.scope.ids:[]},resume,settings,keepSettings});
   }

@@ -27,16 +27,73 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
   get('bounds').append(plane);document.body.append(panel);
   const tree=get('agent-layers').shadowRoot;
   const form=el('div','noteForm'),list=el('div','noteList'),notice=el('output'),extras=el('div');
+  const viewport=get('viewport'),hits=get('hits');
+  const quick=button(ui('＋ 批注','＋ Note'),safeQuick,'quickNote');
+  const pins=el('div','passivePins');
+  get('bounds').append(pins);
+  quick.hidden=true;
+  viewport.append(quick);
+  let anchor,scheduled=false;
+  function position(){
+    scheduled=false;
+    const outlines=[...hits.querySelectorAll('.outline')];
+    quick.hidden=!panel.hidden||!outlines.length||!!preview()||studio.playback().playing||viewport.classList.contains('pan');
+    if(quick.hidden)return;
+    const area=viewport.getBoundingClientRect();
+    const rects=outlines.map(o=>o.getBoundingClientRect());
+    if(!rects.some(r=>r.left<area.right&&r.right>area.left&&r.top<area.bottom&&r.bottom>area.top)){
+      quick.hidden=true;return;
+    }
+    const right=Math.max(...rects.map(r=>r.right)),top=Math.min(...rects.map(r=>r.top));
+    quick.style.left=Math.max(4,Math.min(area.width-quick.offsetWidth-5,right-area.left+6))+'px';
+    quick.style.top=Math.max(4,Math.min(area.height-34,top-area.top-31))+'px';
+  }
+  function schedule(){
+    if(!scheduled){scheduled=true;requestAnimationFrame(position);}
+  }
+  new MutationObserver(schedule).observe(hits,{childList:true});
+  new MutationObserver(schedule).observe(viewport,{attributes:true,attributeFilter:['class']});
+  new ResizeObserver(schedule).observe(viewport);
+  new MutationObserver(schedule).observe(get('bounds'),{attributes:true,attributeFilter:['style']});
+  new MutationObserver(()=>{schedule();paint();}).observe(get('play'),{childList:true});
+  async function safeQuick(){
+    const targets=studio.selection().slice();
+    if(!targets.length||occupied())return;
+    anchor=quick.getBoundingClientRect();
+    try{
+      await open();
+      if(panel.hidden||!anchor)return;
+      panel.classList.add('inlineNote');
+      edit({targets});
+      const box=panel.getBoundingClientRect();
+      const x=anchor.right+box.width+10<innerWidth?anchor.right+6:anchor.left-box.width-6;
+      panel.style.left=Math.max(6,x)+'px';
+      panel.style.top=Math.max(6,Math.min(anchor.top,innerHeight-box.height-10))+'px';
+      form.querySelector('textarea').focus();
+    }catch(e){anchor=undefined;panel.classList.remove('inlineNote');notice.textContent=e.message;}
+  }
   const title=ui('本地批注','Local notes');
   panel.ariaLabel=title;
   let data={items:[],revision:0},current,gesture,pending=false,deleted=false;
   const display=()=>preview()?.source??scene;
   const edition=()=>editionKey(read().choice);
   const selected=new Set();
+  const count=el('span','pendingNotes');
+  tool.append(count);
+  const filter=dropdown([['all',ui('全部批注','All notes')],['todo',ui('待处理','Pending')],['done',ui('已解决','Resolved')]]);
+  filter.ariaLabel=ui('筛选批注','Filter notes');
+  const showPins=input(true,'checkbox');
+  showPins.onchange=()=>paint();
+  const visibility=el('label','',ui('编辑时显示批注','Show notes while editing'));
+  visibility.append(showPins);
+  get('viewMenu').append(visibility);
+  filter.onchange=()=>{selected.clear();discard();render();};
   let controller,candidate,digest,generation;
   const labels=ui({open:'待处理',draft:'草拟',running:'处理中',review:'待确认',closed:'已关闭',applied:'已应用',stale:'需要复核'},
     {open:'Open',draft:'Draft',running:'Processing',review:'Review',closed:'Closed',applied:'Applied',stale:'Check target'});
-  const available=()=>data.items.filter(n=>n.composition===scene.id&&n.edition===edition()&&!!n.deleted===deleted);
+  const available=()=>data.items.filter(n=>n.composition===scene.id&&n.edition===edition()&&!!n.deleted===(!panel.hidden&&deleted));
+  const done=n=>['closed','applied'].includes(statusOf(n,digest));
+  const filtered=()=>available().filter(n=>deleted||filter.value==='all'||done(n)===(filter.value==='done'));
   const safe=fn=>async(...args)=>{try{notice.textContent='';await fn(...args);}catch(e){notice.textContent=e.message;}};
   let loading;
   async function call(action,payload={}){
@@ -54,10 +111,15 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
   function paint(){
     const track=ruler();
     track?.querySelectorAll('.noteSpan').forEach(n=>n.remove());
-    plane.querySelectorAll('.notePin').forEach(n=>n.remove());
-    if(panel.hidden||deleted)return;
+    plane.querySelectorAll('.notePin,.noteRegion').forEach(n=>n.remove());
+    pins.replaceChildren();
+    if((deleted&&!panel.hidden)||studio.playback().playing)return;
+    const passive=panel.hidden;
+    if(passive&&(preview()||!showPins.checked))return;
+    const positions=new Map();
     const at=preview()?.frame??read().frame;
     for(const n of available()){
+      if(passive&&done(n))continue;
       if(track){
         const {start,end}=track.dataset;
         if(n.to>+start&&n.from<+end){
@@ -67,12 +129,38 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
           track.append(bar);
         }
       }
-      if(!n.box||n.width!==display().width||n.height!==display().height||at<n.from||at>=n.to)continue;
-      const pin=button(String(n.number),()=>jump(n),'notePin');
-      const [x,y,w,h]=n.box;
+      if(n.width!==display().width||n.height!==display().height||at<n.from||at>=n.to)continue;
+      let box=n.box;
+      if(!box&&n.targets.length){
+        const r=noteBoxes(read().bound,at).find(row=>n.targets.includes(row.id));
+        if(r)box=[r.left+r.width,r.top,0,0];
+      }
+      if(!box)continue;
+      const pin=button(String(n.number),safe(async()=>{
+        if(panel.hidden)await open();
+        const row=available().find(item=>item.id===n.id);
+        if(row)jump(row);
+      }),'notePin');
+      const [x,y,w,h]=box;
+      if(passive){
+        const key=x+','+y;
+        const existing=positions.get(key);
+        if(existing){
+          existing.textContent=Number(existing.dataset.count)+1;
+          existing.dataset.count=existing.textContent;
+          existing.title+=' · '+n.message;
+          continue;
+        }
+        pin.dataset.count='1';
+        positions.set(key,pin);
+      }
       Object.assign(pin.style,{left:100*x/n.width+'%',top:100*y/n.height+'%'});
-      if(w||h)Object.assign(pin.style,{width:100*w/n.width+'%',height:100*h/n.height+'%',borderRadius:'3px'});
-      pin.title=n.message;plane.append(pin);
+      if(!passive&&(w||h)){
+        const region=el('div','noteRegion');
+        Object.assign(region.style,{left:pin.style.left,top:pin.style.top,width:100*w/n.width+'%',height:100*h/n.height+'%'});
+        plane.append(region);
+      }
+      pin.title=n.message;(passive?pins:plane).append(pin);
     }
   }
   function jump(n){
@@ -84,27 +172,44 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
     render();
   }
   function step(dir){
-    const rows=available(),i=rows.findIndex(n=>n.id===current);
+    const rows=filtered(),i=rows.findIndex(n=>n.id===current);
     if(rows.length)jump(rows[(i<0?dir>0?0:rows.length-1:(i+rows.length+dir)%rows.length)]);
   }
   function render(){
     list.replaceChildren();
-    for(const n of available()){
+    filter.hidden=deleted;
+    const pendingCount=data.items.filter(n=>n.composition===scene.id&&n.edition===edition()&&!n.deleted&&!done(n)).length;
+    count.hidden=!pendingCount;
+    count.textContent=String(pendingCount);
+    for(const n of filtered()){
       const row=el('article'),go=button('#'+n.number+' · '+n.from+'–'+(n.to-1)+'f  '+n.message,()=>jump(n));
       row.dataset.id=n.id;go.ariaPressed=String(n.id===current);
       const check=input(selected.has(n.id),'checkbox');
       check.ariaLabel=ui('选择意见 ','Select note ')+n.number;
-      check.onchange=()=>{if(check.checked)selected.add(n.id);else selected.delete(n.id);discard();};
+      check.onchange=()=>{if(check.checked)selected.add(n.id);else selected.delete(n.id);discard();updateCount();};
       const phase=selected.has(n.id)?candidate?'review':controller?'running':undefined:undefined;
       const status=statusOf(n,digest,phase);
       check.disabled=!!controller||!check.checked&&['stale','closed','applied'].includes(status);
       row.append(go,check,el('small','',!n.targets.length&&status!=='closed'?ui('待关联对象 · 编辑后可预览','Bind a target to preview'):labels[status]));
       if(n.paths?.length)row.append(el('small','',n.paths.join(' / ')));
-      const act=action=>safe(async()=>{await call(action,{id:n.id});form.replaceChildren();});
+      const act=action=>safe(async()=>{
+        await call(action,{id:n.id});
+        selected.delete(n.id);discard();form.replaceChildren();render();
+      });
       if(deleted)row.append(button(ui('恢复','Restore'),act('restore')));
       else row.append(button(ui('编辑','Edit'),()=>edit(n)),button(ui('关闭意见','Resolve'),act('close')),button(ui('删除','Delete'),act('delete')));
+      if(!deleted&&!check.disabled){
+        const process=button(effectKey(n.property)?ui('核对参数','Review settings'):ui('交给 AI','Review with AI'),()=>{
+          if(controller)return;
+          discard();selected.clear();selected.add(n.id);render();review.click();
+        },'noteProcess');
+        row.append(process);
+      }
       list.append(row);
     }
+    bulk.hidden=deleted||!list.childElementCount;
+    updateCount();
+    if(!list.childElementCount)list.append(el('small','',ui('这里还没有批注','No notes here yet')));
     paint();
   }
   new MutationObserver(()=>{if(!form.children.length)related(new Set());}).observe(form,{childList:true});
@@ -183,12 +288,22 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
         offset:event.value?start-eventAt(source,doc.values,event.value):undefined,message:exact.value?percent.value+'%':text.value.trim(),status};
       await call(n.id?'update':'create',{id:n.id,note});
       form.replaceChildren();
+      if(anchor)close();
     });
     form.replaceChildren(text,field('noteStart',ui('起帧','Start'),from),field('noteEnd',ui('末帧','Last'),end),
       field('noteLimit',ui('限改此段','Limit to range'),limit),field('noteTarget',ui('对象','Target'),target),
       mode,amount,field('noteProperty',ui('属性','Property'),prop),field('noteEvent',ui('事件','Event'),event),
       button(ui('保存批注','Save note'),submit('open')),button(ui('草拟','Draft'),submit('draft')),
       button(ui('取消','Cancel'),()=>form.replaceChildren()));
+    if(anchor){
+      const more=el('details');
+      more.append(el('summary','',ui('时间范围与更多设置','Timing and options')),...form.querySelectorAll('label'));
+      text.after(more);
+      const names=ids.map(id=>graph.nodes.get(id)?.name??id).join('、');
+      text.before(el('strong','',names+' · '+(at/source.fps).toFixed(2)+' s'));
+      form.lastChild.onclick=close;
+      more.ontoggle=()=>{if(anchor)panel.style.top=Math.max(6,Math.min(anchor.top,innerHeight-panel.offsetHeight-10))+'px';};
+    }
     if(n.id){
       const refreshTargets=items=>{
         const previous=target.value;
@@ -235,7 +350,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
     if(old)notice.textContent='';
   }
   function start(e){
-    if(panel.hidden||gesture||occupied()||e.button!==0||e.target.closest('.notePin'))return;
+    if(anchor||panel.hidden||gesture||occupied()||e.button!==0||e.target.closest('.notePin'))return;
     const track=e.target.closest('.ruler .track');
     if(track&&preview()||!track&&e.currentTarget!==plane)return;
     e.preventDefault();e.stopImmediatePropagation();pause();
@@ -262,7 +377,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
     if(track)edit({from:Math.min(first,last),to:Math.max(first,last)+1,targets:studio.selection(),limit:first!==last});
     else{
       const apply=relocate;relocate=undefined;
-      if(!apply?.(box))edit({box});
+      if(!anchor&&!apply?.(box))edit({box});
     }
   }
   for(const node of [plane,tree]){
@@ -277,10 +392,15 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
     candidate=undefined;
     extras.replaceChildren();
   }
-  function close(){relocate=undefined;form.replaceChildren();related(new Set());discard();cancel();panel.hidden=plane.hidden=true;tool.ariaPressed='false';paint();}
+  function close(){
+    anchor=undefined;panel.classList.remove('inlineNote');panel.style.left=panel.style.top='';
+    schedule();relocate=undefined;form.replaceChildren();related(new Set());discard();cancel();panel.hidden=plane.hidden=true;tool.ariaPressed='false';paint();}
   async function open(){
     if(occupied())return;
-    get('select').click();pause();panel.hidden=plane.hidden=false;tool.ariaPressed='true';
+    const point=anchor;
+    deleted=false;filter.value='all';trash.ariaPressed='false';
+    get('select').click();anchor=point;pause();quick.hidden=true;panel.hidden=plane.hidden=false;tool.ariaPressed='true';
+    list.replaceChildren();
     loading=call('list');
     try{await loading;}finally{loading=undefined;}
   }
@@ -292,7 +412,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
     if(panel.contains(e.target)&&e.key!=='Escape'&&e.target.matches('input,textarea,select,button')){e.stopPropagation();return;}
     if(e.key==='Escape'&&!panel.hidden){
       e.stopImmediatePropagation();
-      if(gesture)cancel();else if(form.children.length)form.replaceChildren();else close();
+      if(anchor)close();else if(gesture)cancel();else if(form.children.length)form.replaceChildren();else close();
     }else if(e.code==='KeyM'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&
       !e.composedPath()[0].matches?.('input,textarea,select,[contenteditable=true]')&&!document.querySelector('dialog[open]')){
       e.preventDefault();tool.click();
@@ -300,17 +420,36 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
   },true);
   const head=el('header');
   head.append(el('strong','',title),button(ui('上一条','Prev'),()=>step(-1)),button(ui('下一条','Next'),()=>step(1)),button('×',close));
+  const trash=button(ui('已删除','Trash'),()=>{
+    deleted=!deleted;selected.clear();discard();trash.ariaPressed=String(deleted);render();
+  });
   panel.append(head,el('small','',ui('点选或框选画面，拖动标尺选时段。','Mark the image or drag across the ruler.')),
-    button(ui('从选区新建','Note on selection'),()=>edit({targets:studio.selection()})),
-    button(ui('已删除','Trash'),()=>{deleted=!deleted;render();}),button(ui('刷新','Refresh'),safe(()=>call('list'))),
+    filter,button(ui('从选区新建','Note on selection'),()=>edit({targets:studio.selection()})),
+    trash,button(ui('刷新','Refresh'),safe(()=>call('list'))),
     notice,form,list,extras);
+  const bulk=el('div','noteBulk');
+  const selectionCount=el('span');
+  function updateCount(){
+    selectionCount.textContent=ui('已选 ','Selected ')+selected.size;
+    review.disabled=!selected.size||!!controller;
+    allNotes.disabled=!!controller||!list.querySelector('input:enabled');
+    allNotes.textContent=!allNotes.disabled&&!list.querySelector('input:enabled:not(:checked)')
+      ?ui('取消全选','Deselect all'):ui('全选可处理项','Select eligible');
+  }
+  const allNotes=button(ui('全选可处理项','Select eligible'),()=>{
+    const rows=[...list.querySelectorAll('article')].filter(row=>!row.querySelector('input').disabled);
+    const remove=rows.every(row=>selected.has(row.dataset.id));
+    for(const row of rows)if(remove)selected.delete(row.dataset.id);else selected.add(row.dataset.id);
+    discard();render();
+  });
   const summarize=safe(async()=>{
     if(controller)return;
     discard();
     const state=read(),baseline=await noteDigest(state.current),sequence=data.revision;
     if(preview())throw Error(ui('请先采用或退出当前预览','Accept or close the preview first'));
     const selection=studio.selection().slice();
-    const rows=data.items.filter(n=>selected.has(n.id));
+    const rows=filtered().filter(n=>selected.has(n.id));
+    if(!rows.length||rows.length!==selected.size)throw Error(ui('请重新选择当前画面的批注','Reselect notes in this composition'));
     const context={scene,edition:editionKey(state.choice),values:state.current.values,baseline,graph:state.bound.graph,selection};
     const blocked=[];
     for(const n of rows){
@@ -388,7 +527,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
           if(hits.length&&!confirm(ui('确认覆盖手调属性？','Overwrite manual edits?')+' '+hits.length))return;
           const target=proposed(result.next);
           const links=associations(result.results,baseline,await noteDigest(result.next),await noteDigest(target));
-          if(hits.length)await request('/ai',{action:'checkpoint',protect:true,version:state.version,revision:state.revision,
+          if(hits.length||!local)await request('/ai',{action:'checkpoint',protect:true,version:state.version,revision:state.revision,
             id:scene.id,doc:state.master,manual:state.manual});
           if(!fresh())throw Error(ui('请重新预览','Preview again'));
           await call('associate',{links});
@@ -408,7 +547,9 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
     extras.replaceChildren(summary,field('attachFrame',ui('附加各组首帧','Include group frames'),attach),copy,send);
     extras.scrollIntoView({block:'nearest'});
   });
-  panel.insertBefore(button(ui('核对所选','Review selection'),summarize),extras);
+  const review=button(ui('核对所选','Review selection'),summarize);
+  bulk.append(allNotes,selectionCount,review);
+  panel.insertBefore(bulk,extras);
   let last;
   function tick(){
     if(panel.hidden)return;
@@ -424,5 +565,9 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
   }
   let previous;
   new MutationObserver(()=>{if(!panel.hidden)tick();}).observe(panel,{attributes:true,attributeFilter:['hidden']});
+  new MutationObserver(()=>{
+    if(panel.hidden&&(data.items.length||pins.childElementCount))paint();
+  }).observe(hits,{childList:true});
+  loading=call('list').catch(()=>{}).finally(()=>{loading=undefined;});
   return {close,open};
 }

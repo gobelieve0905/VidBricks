@@ -1,6 +1,6 @@
 import {legacyEngine} from '../../src/legacy-identity.mjs';
 // Install the runtime and capture tools offline in a new tree with no starter,
-// root dependencies, legacy adapter or access to the prototype.
+// root dependencies or access to the prototype.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -19,13 +19,13 @@ const env = {...process.env,VIDBRICKS_HOME:path.join(tmp,'home'),NODE_PATH:'',NO
 const run = (cwd,command,args)=>execFileSync(command,args,{cwd,env,stdio:'pipe',encoding:'utf8',timeout:240000});
 const save = (name,content)=>fs.writeFileSync(path.join(output,name),content);
 try {
-  for (const file of ['package.json','runtime/hotfix.mjs','runtime/node-hotfix.mjs','runtime/node-hotfix-probe.mjs','runtime/hotfix-key.mjs','assets/vidbricks-icon.svg','runtime/src','runtime/licenses','runtime/public','runtime/test/verify-stage.mjs',
+  // Match the two module globs shipped in package.json, including lazy editor imports.
+  const modules=['runtime','src'].flatMap(dir=>fs.readdirSync(path.join(repo,dir),{withFileTypes:true})
+    .filter(entry=>entry.isFile()&&entry.name.endsWith('.mjs')).map(entry=>dir+'/'+entry.name));
+  for (const file of ['package.json','assets/vidbricks-icon.svg','runtime/src','runtime/licenses','runtime/public','runtime/test/verify-stage.mjs',
     ...['audio.test','fixtures','media-demo','verify-media','verify-sync','verify-recovery','verify-delivery'].map(n=>'runtime/test/'+n+'.mjs'),
-    'runtime/test/runtime.test.mjs','runtime/test/editor-gestures.test.mjs','runtime/test/types.tsx','runtime/editor.mjs','runtime/trial.mjs','runtime/test/verify-editor.mjs','runtime/tsconfig.json',
-    'runtime/build.mjs','runtime/project-art.mjs','runtime/resource-store.mjs','runtime/media-library.mjs','runtime/rights.mjs','runtime/host.mjs','runtime/audio.mjs','runtime/delivery.mjs','runtime/package.json','runtime/package-lock.json',
-    'runtime/vidbricks-project.json','runtime/vidbricks-refine.json','scripts/render',
-    ...['legacy-identity','animation','content','content-project','state','resources','files','layers','position','refine-operations','refine-store',
-      'models','changes','typography','live-editor','timing','transform','panel-layout','layer-panel','language'].map(name=>'src/'+name+'.mjs')]) {
+    'runtime/test/runtime.test.mjs','runtime/test/editor-gestures.test.mjs','runtime/test/types.tsx','runtime/test/verify-editor.mjs','runtime/tsconfig.json',
+    'runtime/package.json','runtime/package-lock.json','runtime/vidbricks-project.json','runtime/vidbricks-refine.json','scripts/render',...modules]) {
     fs.cpSync(path.join(repo,file),path.join(tmp,file),{recursive:true,
       filter:source=>!['.cache','node_modules'].includes(path.basename(source))});
   }

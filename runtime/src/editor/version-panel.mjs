@@ -5,11 +5,11 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
   const panel=el('section','versionPanel');
   right.append(panel);
   const request=data=>api(data,signal);
-  const names={save:ui('保存','Saved'),named:ui('命名点','Named'),protect:ui('保护点','Protected'),
+  const names={save:ui('保存','Saved'),named:ui('命名版本','Named'),protect:ui('修改前备份','Protected'),
     restore:ui('恢复','Restored'),legacy:ui('仅文档','Document only')};
   const filter=dropdown([['all',ui('所有来源','All sources')],['pinned',ui('已固定','Pinned')],...Object.entries(names)]);
   const title=input();
-  title.placeholder=ui('检查点名称','Checkpoint name');
+  title.placeholder=ui('版本名称','Version name');
   title.maxLength=120;
   const list=el('div','versionRows'),output=el('div','versionComparison');
   const a=dropdown([]),b=dropdown([]);
@@ -24,7 +24,7 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
     items=result.items;
     resume.hidden=!result.pending;
     for(const node of optional)node.hidden=!items.length;
-    title.placeholder=items.length?ui('检查点名称','Checkpoint name'):ui('为第一个检查点命名','Name your first checkpoint');
+    title.placeholder=items.length?ui('版本名称','Version name'):ui('为第一个版本命名','Name your first version');
     for(const [select,index] of [[snapshots,0],[a,1],[b,0]]){
       select.replaceChildren();
       for(const item of items){
@@ -43,7 +43,8 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
     if(!shown.length)list.append(el('small','',ui('暂无版本','No versions')));
     for(const item of shown){
       const card=el('article');
-      const show=button(item.name,()=>{snapshots.value=item.id;run.click();});
+      card.dataset.point=item.id;
+      const show=button((item.pinned?'★ ':'')+item.name,()=>{snapshots.value=item.id;run.click();});
       show.title=label(item);
       show.disabled=item.status==='incomplete';
       const status=names[item.source]+(item.status==='incomplete'?ui(' · 缺少依赖',' · Incomplete'):
@@ -52,6 +53,10 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
       const draft=button(ui('与当前稿比较','Compare with draft'),()=>show.click());
       draft.disabled=show.disabled;
       const row=controls(show,draft);card.append(row);
+      const manage=el('details');
+      manage.append(el('summary','',ui('管理版本','Manage version')));
+      const actions=controls();
+      manage.append(actions);
       if(item.source!=='legacy'){
         const edit=patch=>load({action:'editVersion',point:item.id,patch});
         const rename=button(ui('命名','Rename'),()=>{
@@ -61,7 +66,8 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
           name.focus();name.select();
           name.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter')row.querySelector('button').click();};
         });
-        if(!item.pinned)row.append(button(ui('清理','Remove'),safe(async()=>{
+        card.append(manage);
+        if(!item.pinned)actions.append(button(ui('清理','Remove'),safe(async()=>{
           const info=await request({action:'versionUsage',point:item.id});
           const bytes=n=>n.toLocaleString()+' B';
           if(!panel.isConnected||!confirm(item.name+'\n'+ui('历史文件占用 ','History files ')+bytes(info.total)+
@@ -69,12 +75,12 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
             '\n'+ui('永久清理这一个版本？','Permanently remove this version?')))return;
           await load({action:'cleanupVersion',point:item.id,token:info.token});
         })));
-        row.append(rename,button(item.pinned?ui('取消固定','Unpin'):ui('固定','Pin'),safe(()=>edit({pinned:!item.pinned}))));
+        actions.append(rename,button(item.pinned?ui('取消固定','Unpin'):ui('固定','Pin'),safe(()=>edit({pinned:!item.pinned}))));
       }
       list.append(card);
     }
   }
-  const create=button(ui('创建检查点','Create checkpoint'),safe(async()=>{
+  const create=button(ui('保存命名版本','Save named version'),safe(async()=>{
     const state=read();
     await request({action:'checkpoint',id:state.composition,doc:state.master,manual:state.manual,name:title.value});
     title.value='';filter.value='all';await load();
@@ -101,12 +107,15 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
   }));
   filter.onchange=render;
   a.onchange=b.onchange=()=>{sequence++;output.replaceChildren();};
+  const more=el('details','compareHistory');
+  more.append(el('summary','',ui('比较两个历史版本','Compare historical versions')),
+    field('versionA','A',a),field('versionB','B',b),compare,output);
   const optional=[field('versionFilter',ui('筛选','Filter'),filter),list,
     el('p','',ui('仅文档的快照不包含旧素材或源码。选择版本仅预览，应用后需保存。','Document snapshots omit old assets and code. Preview first, then apply and save.')),
-    field('versionA','A',a),field('versionB','B',b),compare,output];
+    more];
   const resume=button(ui('继续中断的清理','Resume interrupted cleanup'),safe(()=>load({action:'resumeCleanup'})));
   resume.hidden=true;
-  panel.append(el('h3','',ui('创作历史','Version history')),controls(title,create),...optional,
+  panel.append(el('h3','',ui('版本历史','Version history')),controls(title,create),...optional,
     el('small','',ui('复制工程目录会包含旧素材和私人意见。','Copying the project folder includes historical assets and private notes.')),resume);
   await load();
 }
@@ -129,10 +138,11 @@ export function historyDialog({get,read,pause,occupied,change,collisions},api,as
     let pending=false;
     const safe=fn=>async()=>{
       if(pending||signal.aborted)return;
-      pending=true;notice.textContent='';
+      pending=true;dialog.setAttribute('aria-busy','true');notice.textContent='';
       try{await fn();}catch(error){notice.textContent=error.message;}
-      finally{pending=false;}
+      finally{pending=false;dialog.removeAttribute('aria-busy');}
     };
+    let at=read().frame;
     const run=button('',safe(async()=>{
       const base=read(),id=base.composition;
       requireMaster(base.choice);
@@ -140,16 +150,26 @@ export function historyDialog({get,read,pause,occupied,change,collisions},api,as
       const name=selected.text;
       preview.replaceChildren();
       notice.textContent=ui('正在比较当前稿…','Comparing draft…');
-      const result=await api({action:'restore',snapshot:selected.value,id,frame:base.frame,doc:base.current},signal);
+      const result=await api({action:'restore',snapshot:selected.value,id,frame:at,doc:base.current},signal);
       signal.throwIfAborted();
       notice.textContent='';
+      at=result.compare[0].frame;
       const pair=el('div','versionPair');
       for(const [i,image] of result.compare.entries()){
         const img=el('img');
         img.src=image.src;img.alt=i?ui('历史版本','History'):ui('当前草稿','Draft');
         const box=el('div');box.append(img,el('small','',img.alt+' · '+image.frame+'f'));pair.append(box);
       }
-      const apply=button(ui('应用到草稿','Apply to draft'),safe(async()=>{
+      for(const row of dialog.querySelectorAll('.versionRows article')){
+        const active=row.dataset.point===selected.value;
+        row.classList.toggle('viewing',active);
+        if(active){
+          let thumb=row.querySelector('img');
+          if(!thumb){thumb=el('img');thumb.alt='';row.prepend(thumb);}
+          thumb.src=result.compare[1].src;
+        }
+      }
+      const apply=button(ui('恢复到草稿','Apply to draft'),safe(async()=>{
         const check=()=>{
           signal.throwIfAborted();
           assertFresh(base,read());
@@ -166,13 +186,65 @@ export function historyDialog({get,read,pause,occupied,change,collisions},api,as
       const source=base.current.manifest.compositions.find(s=>s.id===id);
       const destination=result.next.manifest.compositions.find(s=>s.id===id);
       const timing=source.fps!==destination.fps||JSON.stringify(source.timing)!==JSON.stringify(destination.timing);
-      preview.replaceChildren(el('h3','',name),pair,
+      const flip=button(ui('单幅对照','Single view'),()=>{
+        pair.classList.toggle('single');
+        flip.textContent=pair.classList.contains('single')?ui('并排对照','Side by side'):ui('单幅对照','Single view');
+        toggle.hidden=!pair.classList.contains('single');
+      });
+      const toggle=button(ui('切换当前稿 / 历史稿','Toggle draft / history'),()=>pair.classList.toggle('draft'));
+      toggle.hidden=true;
+      const duration=s=>s.duration??s.timing.duration;
+      const last=Math.min(duration(source)-1,Math.ceil((duration(destination)-.5)*source.fps/destination.fps)-1);
+      const scrub=input(at,'range',0,last,1);
+      const time=el('span','',ui('对比帧 ','Compare frame ')+at);
+      scrub.ariaLabel=ui('历史预览帧','History preview frame');
+      scrub.oninput=()=>{time.textContent=ui('对比帧 ','Compare frame ')+scrub.value;};
+      scrub.onchange=()=>{
+        if(pending)return;
+        at=scrub.valueAsNumber;snapshots.value=selected.value;run.click();
+      };
+      const strip=el('div','historySeek');
+      const play=button(ui('试看 1 秒','Preview 1 s'),safe(async()=>{
+        const frame=at;
+        notice.textContent=ui('正在准备两版画面…','Preparing previews…');
+        const {motion}=await api({action:'restore',motion:true,snapshot:selected.value,id,frame,doc:base.current},signal);
+        signal.throwIfAborted();
+        const images=[...pair.querySelectorAll('img')];
+        try{
+          notice.textContent=ui('同步抽帧预览 · 无声','Sampled preview · muted');
+          for(let i=0;i<motion[0].length&&pair.isConnected;i++){
+            signal.throwIfAborted();
+            images.forEach((img,j)=>{
+              const sample=motion[j][i];
+              img.src=sample.src;
+              img.nextSibling.textContent=img.alt+' · '+sample.frame+'f';
+            });
+            scrub.value=motion[0][i].frame;
+            time.textContent=(motion[0][i].frame/source.fps).toFixed(2)+' s';
+            await new Promise(resolve=>setTimeout(resolve,1000/6));
+          }
+        }finally{
+          images.forEach((img,j)=>{
+            img.src=result.compare[j].src;
+            img.nextSibling.textContent=img.alt+' · '+result.compare[j].frame+'f';
+          });
+          scrub.value=frame;time.textContent=ui('对比帧 ','Compare frame ')+frame;
+          notice.textContent='';
+        }
+      }));
+      play.id='historyMotion';
+      strip.append(time,scrub,play);
+      preview.replaceChildren(el('h3','',name),pair,strip,flip,toggle,
         el('small','',timing?ui('时序不同，请核对帧号和时长','Timing differs. Check frames and duration.'):
           ui('应用后为未保存草稿','Applying creates an unsaved draft')),
         button(ui('放弃预览','Discard preview'),()=>preview.replaceChildren()),apply);
       apply.focus();
     }));
-    dialog.append(button(ui('关闭','Close'),()=>dialog.close()),notice,preview);
+    const back=button(ui('← 返回编辑','← Back to editor'),()=>dialog.close());
+    const stage=el('div','historyStage');
+    const current=el('div','historyEmpty',ui('选择版本，对比播放头所在的画面','Select a version to compare at the playhead'));
+    stage.append(back,notice,current,preview);
+    dialog.append(stage);
     dialog.onclose=()=>{controller.abort();dialog.remove();focus?.focus();};
     document.body.append(dialog);
     dialog.showModal();

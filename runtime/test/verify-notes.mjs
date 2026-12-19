@@ -30,6 +30,11 @@ try{
       window.fetch=(url,options)=>{
         const u=new URL(url,location.href);
         if(u.pathname==='/ai'){
+          if(JSON.parse(options.body).action==='checkpoint'){
+            if(!JSON.parse(options.body).protect)throw Error('非保护备份');
+            window.noteBackup=true;
+            return send(url,options);
+          }
           window.noteCalls=(window.noteCalls??0)+1;
           const body=window.sentNote=JSON.parse(options.body);
           if(!body.privateNotes||body.action!=='refine'||body.attachment||body.prompt.includes('框选'))throw Error('批注发送内容不符');
@@ -102,9 +107,25 @@ try{
       assert.equal(await page.$eval('.notePlane',n=>n.hidden),true);
       assert.equal(data().length,3);
       await page.evaluate(()=>document.querySelector('#agent-layers').shadowRoot.querySelector('[data-id="scene:title"] .name').click());
-      await page.click('#markNote');
-      await click('从选区新建');
+      await page.waitForSelector('.quickNote',{visible:true});
+      await page.click('.quickNote');
+      await page.waitForSelector('.inlineNote textarea',{visible:true});
+      assert.equal(await page.evaluate(()=>document.activeElement.tagName),'TEXTAREA');
       await save('更改标题',4);
+      assert.deepEqual(data()[3].targets,['scene:title']);
+      await page.waitForSelector('.passivePins button',{visible:true});
+      assert.equal(await page.$eval('.pendingNotes',n=>n.textContent),'4');
+      await page.$eval('#viewMenu label:last-child input',n=>n.click());
+      assert.equal(await page.$('.passivePins button'),null);
+      await page.$eval('#viewMenu label:last-child input',n=>n.click());
+      await page.waitForSelector('.passivePins button',{visible:true});
+      await page.click('#markNote');
+      await page.waitForSelector('.noteList article',{visible:true});
+      await page.waitForSelector('.noteProcess',{visible:true});
+      await page.click('.noteBulk button:first-child');
+      assert.ok(await page.$('.noteList input:checked'));
+      await page.click('.noteBulk button:first-child');
+      assert.equal(await page.$('.noteList input:checked'),null);
       await page.click('.noteList article:last-child input');
       await click('从选区新建');
       await save('更改标题',5);
@@ -134,6 +155,7 @@ try{
       await status('待处理');
       await page.click('#redo');
       await status('已应用');
+      assert.equal(await page.evaluate(()=>window.noteBackup),true);
       assert.equal(await page.$$eval('.noteList article',rows=>rows.filter(n=>n.innerText.includes('已应用')).length),2);
       await page.click('#save');
       await page.waitForFunction(()=>window.savedOk);

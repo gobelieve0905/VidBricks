@@ -73,6 +73,7 @@ const isolated=drawingPreview(surface,async manifest=>(await request('/drawing',
 const snapSwitch=get('viewMenu').querySelector('[data-guide="3"]');
 const snapping=()=>snapSwitch.checked;
 const controls=timelineUI(scene,get('timecode'),{
+  wideCurves:()=>openCurves(true),
   preseek(at){
     if(playing||proposalView||occupied()||manifest.art||at===frame||at<0||at>=duration)return;
     stage.preseek(id=>bound.videoSample(id,at));
@@ -110,7 +111,7 @@ function status() {
   const production=get('production'),title=editionTitle(master,scene.id,choice,ui('母版','Master'));
   production.querySelector('span').textContent=title;
   production.classList.toggle('edition',!isMaster(choice));
-  production.title=ui('版本与批量生产 · ','Versions and production · ')+title;
+  production.title=ui('批量制作 · ','Versions and production · ')+title;
   production.setAttribute('aria-label',production.title);
   get('save').disabled=busy||!dirty||conflict;
   get('discard').disabled=busy||(!dirty&&!conflict);
@@ -348,6 +349,12 @@ get('viewport').addEventListener('pointerdown',e=>{
   if(e.target===get('viewport')&&!e.target.classList.contains('pan'))select([]);
 });
 layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
+  assistantRange(from,to){
+    if(occupied()||proposalView)return;
+    const trigger=get('assistant');
+    if(trigger.getAttribute('aria-expanded')!=='true')trigger.click();
+    get('aiPrompt')?.dispatchEvent(new CustomEvent('referencerange',{detail:{from,to}}));
+  },
   canReplace:updateLibrary.canReplace,replaceTrack:updateLibrary.replaceTrack,
   createPart:updateLibrary.createPart,timeline:get('timeline'),curves,inspector:part('inspector'),surface,identify,empty,controls,selection(ids){plane.selection(ids);updateLibrary(bound,ids);refreshAssistant?.();},
   isolate:ids=>{pause();solo=ids;void paint();},preview:paint,

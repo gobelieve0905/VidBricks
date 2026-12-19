@@ -94,7 +94,8 @@ try{
         await page.click('[data-edition="'+items[0].id+'"]');
         assert.ok((await page.$eval('.editingTarget',n=>n.innerText)).includes(items[0].name));
       }
-      await page.click('[data-page=batch]');
+      await page.click('.productionGuide button');
+      assert.equal(await page.$eval('.editionTabs .active',n=>n.dataset.page),'batch');
       await page.waitForSelector('#combinationCount',{visible:true});
       assert.deepEqual(errors,[]);
     });

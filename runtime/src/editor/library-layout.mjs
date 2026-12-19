@@ -27,7 +27,7 @@ export function libraryLayout(get,activate){
       box.dataset.side=float?'float':pos.side;
       dock.parentElement.title=names.find(n=>n[0]===pos.side)?.[1];
       const maxX=bench.clientWidth-box.offsetWidth;
-      box.style.left=float?Math.max(0,Math.min(maxX,Math.max(get('rail').offsetWidth,pos.x??(pos.side==='right'?maxX:68))))+'px':'';
+      box.style.left=float?Math.max(0,Math.min(maxX,Math.max(get('rail').parentElement===bench?get('rail').offsetWidth:0,pos.x??(pos.side==='right'?maxX:68))))+'px':'';
       box.style.top=float?Math.max(0,Math.min(bench.clientHeight-box.offsetHeight,pos.y??6))+'px':'';
     }
     dock.onchange=()=>{pos.side=dock.value;layout();save();};
@@ -48,7 +48,12 @@ export function libraryLayout(get,activate){
   }
   panel('library','library','left');panel('componentPanel','parts','right');
   function layout(){
-    let free=bench.clientWidth-get('rail').offsetWidth-320;
+    // Keep categories available when the resource drawer is folded or floats.
+    const rail=get('rail'),library=get('library');
+    const dock=bench.clientWidth>820&&library.offsetWidth&&prefs.library.side!=='float';
+    if(dock&&rail.parentElement!==library)library.prepend(rail);
+    if(!dock&&rail.parentElement!==bench)bench.prepend(rail);
+    let free=bench.clientWidth-(dock?0:rail.offsetWidth)-320;
     for(const p of panels){
       p.resize();
       if(p.pos.side!=='float')free-=p.box.offsetWidth;
@@ -88,7 +93,7 @@ export function libraryLayout(get,activate){
       arrange();menu.hidePopover();get('unfold').click();activate('assets');layout();
     }));
   }
-  get('customRail').onclick=()=>{menu.style.left=get('rail').offsetWidth+'px';menu.togglePopover();};
+  get('customRail').onclick=()=>{menu.style.left=Math.max(0,Math.min(innerWidth-245,get('rail').getBoundingClientRect().right))+'px';menu.togglePopover();};
   if(prefs.closed)bench.dataset.library='closed';
   for(const k of ['fold','unfold'])get(k).addEventListener('click',()=>{prefs.closed=k==='fold';save();});
   arrange();layout();

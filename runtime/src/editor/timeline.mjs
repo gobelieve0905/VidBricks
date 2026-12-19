@@ -4,7 +4,7 @@ import {shortcutText} from './commands.mjs';
 import {splitter} from './splitter.mjs';
 import {trackEdit} from './track-edit.mjs';
 
-export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,keyControl}){
+export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,keyControl,wideCurves}){
   let magnet,keyTools;
   function updateSnap(){
     if(!magnet)return;
@@ -42,7 +42,7 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
   function resize(handle,apply){
     const layout=splitter(handle,{
       key:'timelineHeight',label:ui('调整时间轴高度','Resize timeline'),apply,
-      bounds:()=>[160,Math.min(305,innerHeight*.34),Math.max(160,Math.min(innerHeight*.65,innerHeight-240))]
+      bounds:()=>[160,Math.min(285,innerHeight*.30),Math.max(160,Math.min(innerHeight*.65,innerHeight-240))]
     });
     window.addEventListener('resize',layout);
   }
@@ -166,6 +166,9 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
       next:command(ui('下一关键帧','Next keyframe'),'right',()=>run('next'),true,']')
     };
     keys.append(...Object.values(keyTools));
+    const curve=command(ui('展开动效曲线','Expand motion curves'),'curve',wideCurves,!current||current.disabled);
+    curve.classList.add('openCurves');
+    keys.append(curve);
     nav.replaceChildren(
       command(ui('编组','Group'),'group',actions.group,!ids.length,'⌘G'),
       command(ui('创建副本','Duplicate'),'duplicate',actions.duplicate,!ids.length,'⌘D'),
@@ -408,6 +411,18 @@ nav .back{background:var(--wash);color:var(--accent)}
 .keyTools button[aria-pressed=true] svg{fill:currentColor}
 .magnet[aria-pressed=true],.magnet[aria-pressed=true]:hover{background:#193e3c;color:#72e6d8}
 .row.selected:has(.tick){height:52px}
+.row.selected.keyLanes:has(.tick){height:calc(52px + var(--lanes)*28px)}
+.row.selected.keyLanes:has(.tick) .info{padding-bottom:calc(17px + var(--lanes)*28px)}
+.row .info .expandKeys{position:absolute;bottom:0;left:10px;height:20px;color:#ffb582}
+.row.keyLanes .info .expandKeys{bottom:auto;top:30px}
+.keyLane .editKeyValue{position:absolute;top:2px;z-index:4;width:70px;transform:translateX(-50%);padding:2px 4px;background:#24242a;color:white;border:1px solid #ffae68}
+.assistantRange{position:absolute;inset-block:0;background:#ff914e50;border-inline:1px solid #ffa769;pointer-events:none}
+.keyName,.keyLane{position:absolute;left:0;width:100%;height:28px;line-height:28px;border-top:1px solid #ffffff10}
+.keyName{padding-left:34px;color:#cccdd4;font-size:11px}
+.keyLane{background:#16171b}
+.row .keyLane .keyValue{position:absolute;transform:translateX(-50%);top:3px;height:21px;padding:0 5px;min-width:12px;border-radius:4px;background:#373138;color:#ffcb99;font:11px ui-monospace,monospace}
+.row .keyLane .dense:not(:hover,:focus){font-size:0;width:12px}
+.row .keyLane .keyValue:is(:hover,:focus){z-index:2;background:#68462d}
 .row.selected:has(.tick) .track{box-shadow:inset 0 -21px #0003}
 .row.selected:has(.tick) .info{padding-bottom:17px}
 .row .tick{display:grid;place-content:center;top:8px;left:0;min-height:16px;min-width:16px;width:16px;height:16px;padding:0;z-index:1;transform:translateX(-50%);pointer-events:auto;cursor:ew-resize;touch-action:none}

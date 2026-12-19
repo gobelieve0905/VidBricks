@@ -78,6 +78,12 @@ export function library(ctx){
   const newPart=button(ui('＋ 创建','＋ Create'),()=>create());
   newPart.id='createPart';newPart.title=ui('将选中的同级图层创建为组件','Create component from selection');
   const popup=el('div','resourceMenu');popup.popover='auto';document.body.append(popup);
+  popup.append(button(ui('询问 AI 助手','Ask AI assistant'),()=>{
+    popup.hidePopover();
+    const assistant=get('assistant');
+    if(assistant.getAttribute('aria-expanded')!=='true')assistant.click();
+    get('aiPrompt')?.focus();
+  }));
   popup.append(button(ui('创建组件','Create component'),()=>{popup.hidePopover();create();}));
   const tracks=button(trackLabel(),()=>{if(popup.matches(':popover-open'))popup.hidePopover();trackDialog(ctx,catalog.selection);});
   tracks.dataset.command=trackLabel();
@@ -99,10 +105,10 @@ export function library(ctx){
   for(const b of bar.children){
     b.onclick=()=>activate(b.dataset.filter);
     b.onkeydown=e=>{
-      if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+      if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(e.key))return;
       e.preventDefault();
       const visible=[...bar.children].filter(n=>!n.hidden);
-      const next=visible[(visible.indexOf(b)+(e.key==='ArrowDown'?1:-1)+visible.length)%visible.length];
+      const next=visible[(visible.indexOf(b)+(e.key==='ArrowDown'||e.key==='ArrowRight'?1:-1)+visible.length)%visible.length];
       next.click();next.focus();
     };
   }

@@ -3,8 +3,8 @@ import {hypothetical,cleanBrief} from '../creation-requirements.mjs';
 // existing layers stay scoped. Explicit overrides always take precedence.
 export function intent(text,{selected=false,master=true,preview=false,video=false,empty=false}={}){
   const value=text.replace(/@【[^】]*】/g,' ').trim();
-  if(/^(?:请)?(?:恢复快照|查看快照|打开快照|恢复历史版本|restore snapshot|show snapshots)$/i.test(value))return 'restore';
-  if(master&&/先看分镜|先出分镜|先做分镜|仅生成分镜|只做分镜|storyboard first|review plan/i.test(value))return 'generate';
+  if(/^(?:请)?(?:版本历史|查看版本历史|恢复快照|查看快照|打开快照|恢复历史版本|restore snapshot|show snapshots)$/i.test(value))return 'restore';
+  if(master&&/先(?:给我)?看(?:看)?分镜|先出分镜|先做分镜|仅生成分镜|只做分镜|storyboard first|review plan/i.test(value))return 'generate';
   if(/^(?:撤回上一步|撤销上一步|撤回上轮|undo)$/i.test(value))return 'undo';
   if(/^(?:恢复|回到|退回|还原)(?:上一个版本|上一版|上版|上次预览)|^(restore previous|previous version)/i.test(value))return preview?'previous':'restore';
   if(master&&hypothetical(value)&&/改|调整|换|what if/i.test(value)&&!/只提建议|只分析|不要修改/.test(value))return 'generate';
@@ -15,6 +15,7 @@ export function intent(text,{selected=false,master=true,preview=false,video=fals
   if(selected||/@【(?:图层|镜头|组件|Shot|Layer|Part) · /i.test(text)||!master)return 'refine';
   if(/第\s*[一二三四五六七八九十\d]+\s*个?镜头|\bshot\s*#?\d+/i.test(value))return 'refine';
   if(!video&&!empty&&/修改|调整|优化|缩短|改成|保留|放大|缩小|只改|精修|\b(edit|change|adjust|shorten)\b/i.test(value))return 'refine';
+  if(!empty&&/再大一点|再小一点|晚一点|提前一点|慢一点|快一点|弹出来|往[上下左右]移/.test(value))return 'refine';
   if(video||empty||/TSX|Canvas|SVG|生成|制作|创建|创作|动画|视频|参考|\b(create|animate|generate|video)\b/i.test(value))return 'generate';
   return 'refine';
 }

@@ -273,16 +273,23 @@ export function mountAssistant(ctx) {
     const snapshots=dropdown([]);snapshots.id='snapshots';
     const editing=()=>!creation.enabled()&&mode.value!=='restore';
     function sameSelection(ids){return ids.length===selected.length&&ids.every((v,i)=>v===selected[i]);}
-    const baseScope=()=>!explicitScope&&selected.length?{kind:'selection',ids:[...selected]}:{kind:'all',ids:[]};
+    const baseScope=()=>{
+      const ids=explicitScope?[]:[...selected];
+      if(store.range)return {kind:'range',...store.range,...(ids.length?{targets:ids}:{})};
+      return ids.length?{kind:'selection',ids}:{kind:'all',ids:[]};
+    };
     const prompt=el('textarea');prompt.maxLength=8000;prompt.id='aiPrompt';prompt.value=store.text??'';
     const refs=referencePicker(ctx,prompt,tokens,()=>drawChips());
     let draftSelection=false;
+    prompt.addEventListener('referencerange',e=>{
+      store.range=e.detail;draftSelection=true;drawChips();prompt.focus();
+    });
     prompt.addEventListener('input',()=>{
       if(!prompt.value.trim())draftSelection=false;
       else if(mode.disabled&&selected.length&&!explicitScope)draftSelection=true;
     });
     const inputScope=references=>{
-      const newTarget=explicitScope||references.some(r=>r.type!=='asset')||draftSelection;
+      const newTarget=store.range||explicitScope||references.some(r=>r.type!=='asset')||draftSelection;
       const base=!newTarget&&fresh()&&latest().scope||baseScope();
       return referenceScope(base,references,ctx);
     };
@@ -316,9 +323,7 @@ export function mountAssistant(ctx) {
       const state=read(),ids=explicitScope?[]:selected;
       task.hidden=!text;showClauses();
       if(!text)return;
-      const action=intent(text,{selected:!!ids.length,master:!Object.keys(state.choice).length});
-      const label=Array.from(mode.options).find(o=>o.value===(automaticMode?action:mode.value))?.text??ui('当前任务','Current task');
-      taskTitle.textContent=label+' · '+(task.open?'Pro':'Standard');
+
       let scope=ids.map(id=>state.bound.graph.nodes.get(id)?.name??id).join(', ')||ui('当前合成','Composition');
       if(task.open){
         try{
@@ -327,7 +332,10 @@ export function mountAssistant(ctx) {
           if(impact.kind==='operation')scope=ui('仅本次操作 · ','Single operation · ')+impact.event;
         }catch(error){scope=error.message;}
       }
-      taskBody.textContent=scope;
+      if(store.range)scope+=ui(' · 所选时段',' · Selected range');
+      taskBody.textContent=ui('发送前可移除上方引用，修改将先预览。','Remove references before sending. Preview edits before applying.');
+      taskTitle.textContent=ui('上下文 · ','Context · ')+scope;
+      taskTitle.title=scope;
     }
     task.ontoggle=describeTask;
     let filled,ideaContext;
@@ -374,6 +382,12 @@ export function mountAssistant(ctx) {
         const name=read().bound.graph.nodes.get(selected[0])?.name||ui('图层','Layer');
         add(name+(selected.length>1?' +'+(selected.length-1):''),()=>{
           explicitScope=true;drawChips();
+        });
+      }
+      if(store.range){
+        const {from,to}=store.range;
+        add((from/scene.fps).toFixed(2)+'–'+(to/scene.fps).toFixed(2)+' s',()=>{
+          delete store.range;draftSelection=true;drawChips();
         });
       }
       if(store.attachment)add(ui('附加帧 ','Frame ')+store.attachment.at,()=>{delete store.attachment;drawChips();});
@@ -503,7 +517,7 @@ export function mountAssistant(ctx) {
       return {text:prompt.value,scope:baseScope(),explicitScope,frame:read().frame,attachment:store.attachment,...creation.selection()};
     }
     function clearDraft(){
-      delete store.attachment;creation.setFiles([]);writePrompt('');
+      delete store.range;delete store.attachment;creation.setFiles([]);writePrompt('');
     }
     const run=button('',safe(async()=>{
       if(creation.busy())return creation.start();
@@ -517,7 +531,7 @@ export function mountAssistant(ctx) {
       pause();
       await chat.loaded;
       if(lifetime.aborted||controller||chat.busy())return;
-      if(mode.value!=='restore'&&chat.hasVideo()&&!Object.keys(read().choice).length&&
+      if(entry.scope.kind!=='range'&&mode.value!=='restore'&&chat.hasVideo()&&!Object.keys(read().choice).length&&
         /^(?:请|帮我)?(?:继续生成|继续制作|恢复生成|查看成片|继续上次生成)(?:(?:这个|该|上次的)?(?:视频|影片|成片))?[。！!？?]?$|^(?:resume|continue)(?: generating)?(?: (?:the |this )?video)?$/i.test(text.trim())){
         if(latest()?.result.progress?.run&&fresh()){
           entry.handled=true;if(!entry.preserve)writePrompt('');togglePreview(true);return;
@@ -530,7 +544,11 @@ export function mountAssistant(ctx) {
       if(automaticMode&&mode.value!=='restore'){
         let action=intent(text,{master:!Object.keys(read().choice).length,selected:entry.scope.kind==='selection'&&!!entry.scope.ids.length,
           video:latest()?.action==='generate'||!latest()&&chat.hasVideo(),preview:!!steps.length,empty:!scene.objects?.length});
-        if(!Object.keys(read().choice).length&&['refine','rebuild'].includes(action)&&scene.objects?.length){
+        if(entry.scope.kind==='range'){
+          if(action==='generate')action='refine';
+          if(refs.refs().some(ref=>ref.type==='shot'))throw Error(ui('请移除时段或镜头引用，保留一个时间范围','Keep one time range or shot reference'));
+        }
+        if(entry.scope.kind!=='range'&&!entry.scope.ids?.length&&!Object.keys(read().choice).length&&['refine','rebuild'].includes(action)&&scene.objects?.length){
           const kind=requestScope(scene,{prompt:text,frame:entry.frame,selection:entry.scope.ids},read().current.values).kind;
           if(['operation','new','rule','structure','feedback'].includes(kind)||kind==='visual'&&(/第\s*\d+|\d+\s*帧/.test(text)||scene.trackIds?.length))action='generate';
         }
@@ -559,8 +577,8 @@ export function mountAssistant(ctx) {
         id:scene.id,frame:entry.frame,doc,references,...chat.params(),attachment:entry.attachment,conversation:chat.context(conversation())};
       if(!restore){
         const target=doc.manifest.compositions.find(s=>s.id===scene.id);
-        params.scope=entry.preserve?referenceScope(entry.scope,references,ctx):inputScope(references);
-        if(automaticMode&&!entry.explicitScope&&!references.some(r=>r.type==='shot')){
+        params.scope=entry.preserve||entry.scope.kind==='range'?referenceScope(entry.scope,references,ctx):inputScope(references);
+        if(automaticMode&&entry.scope.kind!=='range'&&!entry.explicitScope&&!references.some(r=>r.type==='shot')){
           const range=shotScope(text,target.shots);
           if(range)params.scope={...range,targets:params.scope.kind==='selection'?params.scope.ids:params.scope.targets};
         }

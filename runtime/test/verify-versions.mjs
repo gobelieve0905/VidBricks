@@ -35,7 +35,7 @@ try{
       await page.goto(empty.url);
       await page.waitForFunction(()=>window.vidbricks);
       await page.click('#versionHistory');
-      await page.waitForSelector('#historyDialog input[placeholder="为第一个检查点命名"]',{visible:true});
+      await page.waitForSelector('#historyDialog input[placeholder="为第一个版本命名"]',{visible:true});
       assert.equal(await page.$eval('.versionPanel',p=>p.innerText.includes('比较当前帧')),false);
       assert.equal(await page.$eval('#versionHistory span',n=>getComputedStyle(n).display),'none');
     });
@@ -70,7 +70,7 @@ try{
     });
     await page.goto(editor.url);
     await page.waitForFunction(()=>window.vidbricks);
-    await page.click('#help');
+    await page.click('#moreWorkspace');await page.click('#help');
     await page.waitForSelector('#buildIdentity',{visible:true});
     assert.match(await page.$eval('#buildIdentity',n=>n.textContent),/编辑器 p0.*运行时 p0.*notes.*history/);
     await page.keyboard.press('Escape');
@@ -92,18 +92,19 @@ try{
     assert.equal(await page.$eval('#historyDialog',n=>n.innerText.includes('继续中断的清理')),false);
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>!document.querySelector('#historyDialog')&&document.activeElement.id==='versionHistory');
-    await page.click('#launcher');await page.type('#query','创作历史');
+    await page.click('#launcher');await page.type('#query','版本历史');
     await page.keyboard.press('Enter');
     const panel='.versionPanel';
     const click=label=>page.evaluate(label=>{
       const button=[...document.querySelectorAll('.versionPanel button')].find(n=>n.textContent===label);
       if(!button)throw Error('找不到 '+label);
+      if(button.closest('details'))button.closest('details').open=true;
       button.click();
     },label);
     try{
       await page.waitForSelector('.versionRows article',{visible:true});
       await page.type(panel+' > .versionControls input','Draft');
-      await click('创建检查点');
+      await click('保存命名版本');
       await page.waitForFunction(()=>document.querySelectorAll('.versionRows article').length===2);
       assert.ok(await page.evaluate(()=>window.actionLog.every(action=>['versions','checkpoint'].includes(action))));
       await click('命名');
@@ -111,15 +112,16 @@ try{
       await click('确定');
       await page.waitForFunction(()=>document.querySelector('.versionRows').innerText.includes('Final'));
       await click('固定');
-      await page.waitForFunction(()=>document.querySelector('.versionRows').innerText.includes('取消固定'));
+      await page.waitForFunction(()=>document.querySelector('.versionRows').textContent.includes('取消固定'));
       await page.select('[data-field=versionFilter]','pinned');
       assert.equal(await page.$$eval('.versionRows article',nodes=>nodes.length),1);
+      await page.click('.compareHistory summary');
       await click('比较当前帧');
       await page.waitForFunction(()=>document.querySelectorAll('.versionPair img').length===2);
       assert.ok(listVersions(directory).some(n=>n.pinned&&n.name==='Final'));
       await page.select('[data-field=versionFilter]','all');
       await page.type(panel+' > .versionControls input','Remove');
-      await click('创建检查点');
+      await click('保存命名版本');
       await page.waitForFunction(()=>document.querySelectorAll('.versionRows article').length===3);
       const confirmation=new Promise(resolve=>page.once('dialog',async d=>{
         const message=d.message();await d.accept();resolve(message);
@@ -131,6 +133,11 @@ try{
       assert.match(await page.$eval('.versionRows',n=>n.innerText),/完整/);
       await click('与当前稿比较');
       await page.waitForSelector('#historyApply',{visible:true});
+      await page.click('#historyMotion');
+      await page.waitForFunction(()=>!document.querySelector('#historyDialog').hasAttribute('aria-busy'),{timeout:60000});
+      assert.equal(await page.$eval('.historyStage output',n=>n.textContent),'');
+      await page.$eval('.historySeek input',n=>{n.value=5;n.dispatchEvent(new Event('change'));});
+      await page.waitForFunction(()=>document.querySelector('.historyStage .versionPair small')?.innerText.includes('5f'));
       await page.evaluate(()=>[...document.querySelectorAll('#historyDialog button')].find(b=>b.innerText==='放弃预览').click());
       assert.equal(await page.$('#historyApply'),null);
       await click('原版');

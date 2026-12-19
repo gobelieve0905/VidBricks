@@ -12,6 +12,11 @@ test('automatic actions respect selection, read-only requests and version histor
   assert.equal(intent('回到上一版'),'restore');
   assert.equal(intent('制作视频',{master:false}),'refine');
   assert.equal(intent('调整@【图层 · 视频标题】的位置'),'refine');
+  assert.equal(intent('先给我看看分镜'),'generate');
+  assert.equal(intent('查看版本历史'),'restore');
+  assert.equal(intent('再大一点',{video:true}),'refine');
+  assert.equal(intent('让它弹出来',{selected:true}),'refine');
+  assert.equal(intent('为什么这个动画不够流畅',{selected:true}),'consult');
   assert.equal(intent('修改标题动画'),'refine');
   assert.equal(intent('只改第二个镜头的标题',{video:true}),'refine');
 });

@@ -69,7 +69,7 @@ internal sealed partial class Library : Form
         header.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
         header.Paint+=(s,e)=>{Theme.Prepare(e.Graphics); Theme.Header(e.Graphics,LogicalWidth,logo);};
         header.Resize+=(s,e)=>header.Invalidate();
-        var toolsButton=AddButton(header,"",Tools,403,32,84,31);
+        var toolsButton=AddButton(header,"",Tools,600,103,96,30);
         var newButton=AddButton(header,"",Create,497,32,93,31,"new");
         var openButton=AddButton(header,"",Choose,601,32,95,31,"open");
         list.AutoScroll=true;
@@ -130,7 +130,7 @@ internal sealed partial class Library : Form
         tray.ContextMenuStrip.Items.Add(Language.T("退出", "Quit"),null,(s,e)=>Quit());
         var language=new ComboBox {
             DropDownStyle=ComboBoxStyle.DropDownList, AccessibleName="Language / 语言",
-            Bounds=Theme.Box(285,35,105,26),Anchor=AnchorStyles.Top|AnchorStyles.Right
+            Bounds=Theme.Box(362,35,116,26),Anchor=AnchorStyles.Top|AnchorStyles.Right
         };
         language.Items.AddRange(new object[]{"简体中文","English"});
         language.SelectedIndex=Language.English?1:0;
@@ -308,7 +308,7 @@ internal sealed partial class Library : Form
     void Create()
     {
         if(current!=null) return;
-        using(var dialog=new SaveFileDialog { Title=Language.T("新建分层样板 · 也可以从提示词开始制作", "New project · Start with a template or prompt"),InitialDirectory=Documents,
+        using(var dialog=new SaveFileDialog { Title=Language.T("新建视频工程", "New video project"),InitialDirectory=Documents,
             FileName=Language.T("我的视频工程", "My video"),AddExtension=false,OverwritePrompt=false,RestoreDirectory=true })
             if(dialog.ShowDialog(this)==DialogResult.OK) Launch(dialog.FileName,"new","");
     }

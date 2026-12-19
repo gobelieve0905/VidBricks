@@ -54,6 +54,8 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
   const rows=keys.map(([name,key])=>`<dt>${name}</dt><dd>${key.split('|').map(k=>'<kbd>'+shortcutText(k)+'</kbd>').join('')}</dd>`).join('');
   workspace.insertAdjacentHTML('beforebegin',`
     <header id="tools">
+      ${tool('moreWorkspace','more',ui('工程与设置','Project and settings'))}
+      <div id="workspaceMenu" popover></div>
       <strong class="brand"><img src="/icon.svg" width="36" height="36" alt="">VidBricks</strong>
       <i></i>
       <label class="select">${icon('layers',17)}<select id="scenes" aria-label="${title}"></select>${icon('down',13)}</label>
@@ -63,15 +65,15 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
       <div class="cluster toolswitch" role="group" aria-label="${ui('画布工具','Canvas tools')}">
         ${tool('select','select',ui('选择','Select'),'V')}${tool('hand','hand',ui('抓手','Pan'),'H')}${tool('markNote','note',ui('画面与时间批注','Frame and timeline notes'),'M')}
       </div>
-      <button id="assistant" data-command="${ui('AI 创作与改稿','AI studio')}" title="${ui('AI 创作与改稿','AI studio')}">${icon('spark',17)}AI<span>${ui('创作','Studio')}</span></button>
-      <button id="production" data-command="${ui('版本与批量生产','Versions and production')}" title="${ui('版本与批量生产','Versions and production')}">${icon('layers',16)}<span></span></button>
       <div class="fill"></div>
+      <button id="assistant" data-command="${ui('AI 助手','AI assistant')}" title="${ui('AI 助手','AI assistant')}">${icon('spark',17)}AI<span>${ui('助手',' assistant')}</span></button>
+      <button id="production" data-command="${ui('批量制作','Versions and production')}" title="${ui('批量制作','Versions and production')}">${icon('layers',16)}<span></span></button>
       <button id="launcher" aria-label="${commands}" title="${commands}  ${shortcutText('⌘K')}">${icon('search')}<span>${commands}</span><kbd>${shortcutText('⌘K')}</kbd></button>
       ${tool('help','keys',shortcut)}
       <label class="select lang">${icon('globe')}<select id="locale" aria-label="${ui('界面语言','Language')}"><option value="zh">简体中文</option><option value="en">English</option></select>${icon('down',13)}</label>
       <i></i>
       <span id="sync" role="status">${icon('cloud',18)}<span id="status"></span></span>
-      <button id="versionHistory" data-command="${ui('创作历史','Version history')}" title="${ui('创作历史','Version history')}" aria-label="${ui('创作历史','Version history')}">${icon('clock',17)}<span>${ui('创作历史','Version history')}</span></button>
+      <button id="versionHistory" data-command="${ui('版本历史','Version history')}" title="${ui('版本历史','Version history')}" aria-label="${ui('版本历史','Version history')}">${icon('clock',17)}<span>${ui('版本历史','Version history')}</span></button>
       ${tool('discard','reset',ui('放弃草稿','Discard draft'))}
       <button id="save" data-command="${ui('保存','Save')}" data-key="${shortcutText('⌘S')}" title="${ui('保存','Save')}  ${shortcutText('⌘S')}">${icon('save')}${ui('保存','Save')}</button>
       <button id="export" data-command="${ui('导出','Export')}" aria-label="${ui('导出','Export')}" title="${ui('导出','Export')}">${icon('export')}<span>${ui('导出','Export')}</span></button>
@@ -150,6 +152,15 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
     </div>
     <section id="timeline" aria-label="${ruler}"></section>
     <div id="notice" role="alert" hidden></div>`;
+  const menu=get('workspaceMenu');
+  get('moreWorkspace').popoverTargetElement=menu;
+  for(const [id,name] of [['help',shortcut],['discard',ui('放弃草稿','Discard draft')]]){
+    const command=get(id);
+    command.append(name);
+    command.addEventListener('click',()=>{if(menu.matches(':popover-open'))menu.hidePopover();});
+    menu.append(command);
+  }
+  menu.append(get('locale').closest('label'));
   const labelDivider=document.createElement('div');
   labelDivider.id='labelDivider';labelDivider.className='divider';get('timeline').append(labelDivider);
   const resizeLabels=splitter(labelDivider,{
@@ -184,19 +195,19 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
       <header id="head"><strong id="grip">${icon('inspector',18)}${label}</strong>
         <div id="sections" role="group" aria-label="${label}" hidden>
           <button data-pane="design">${icon('inspector')}${label}</button>
-          <button data-pane="motion">${icon('motion')}${ui('动画','Motion')}</button>
+          <button data-pane="motion">${icon('motion')}${ui('动效','Motion')}</button>
           <button data-pane="curve" id="curveTab" title="${ui('曲线编辑器','Curve editor')}  Alt+K">${icon('curve')}${ui('曲线','Curve')}</button>
         </div>
         <label class="dock">${icon('dock',17)}<select id="dock"></select></label>
         ${tool('collapse','right',ui('收起','Collapse'))}
       </header>
-      <div id="entity"><span id="symbol"></span><strong id="identity"></strong></div><div id="inspector"></div><section id="curvePanel" hidden></section>
+      <div id="entity"><span id="symbol"></span><strong id="identity"></strong></div><div id="inspector"></div><button id="curveDock" hidden>${icon('curve')}${ui('时间轴大图','Wide graph')}</button><section id="curvePanel" hidden></section>
     </section>`;
   const part=id=>shadow.getElementById(id);
   const shell=part('properties');
   let aiSpace={left:0,right:0};
   const layout=setupPanelLayout({insets:()=>aiSpace,host:panel,shell,head:part('head'),headings:part('grip'),
-    picker:part('dock'),toggle:get('expand'),workspace,topInset:56,preferredWidth:320});
+    picker:part('dock'),toggle:get('expand'),workspace,topInset:48,preferredWidth:320});
   let collapsed=false,restore;
   const cramped=()=>innerWidth-aiSpace.left-aiSpace.right<1080;
   function compact(){
@@ -314,7 +325,24 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
     layout();
   };
   const inspector=part('inspector');
+  function placeCurve(){
+    const rect=get('timeline').getBoundingClientRect();
+    const root=part('curvePanel');
+    root.style.setProperty('--timeline-x',rect.left+'px');
+    root.style.setProperty('--timeline-width',rect.width+'px');
+    root.style.setProperty('--timeline-height',Math.max(190,rect.height-6)+'px');
+  }
+  function setWide(on){
+    const root=part('curvePanel');
+    root.classList.toggle('wideCurve',on);
+    if(on)placeCurve();
+    part('curveDock').setAttribute('aria-pressed',String(on));
+  }
+  new ResizeObserver(placeCurve).observe(get('timeline'));
+  part('curveDock').onclick=()=>setWide(!part('curvePanel').classList.contains('wideCurve'));
   function showPane(pane){
+    if(pane!=='curve')setWide(false);
+    part('curveDock').hidden=pane!=='curve';
     inspector.dataset.pane=pane;
     inspector.hidden=pane==='curve';
     part('curvePanel').hidden=!inspector.hidden;
@@ -392,7 +420,17 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
     }
     const tips=document.createElement('p');
     tips.textContent=ui('选择画布或时间轴中的图层，编辑内容、变换和动画。','Select a layer on the canvas or timeline to edit content, transforms and motion.');
-    info.append(settings,tips);
+    const start=document.createElement('button');
+    start.id='describeIdea';
+    start.textContent=ui('向 AI 描述想法','Describe an idea to AI');
+    start.onclick=()=>{
+      const assistant=get('assistant');
+      if(assistant.getAttribute('aria-expanded')!=='true')assistant.click();
+      get('aiPrompt')?.focus();
+    };
+    const hint=document.createElement('p');
+    hint.textContent=ui('按住 Shift 拖动时间标尺，可让 AI 只修改选定时段。','Shift-drag on the ruler to limit AI edits to a time range.');
+    info.append(settings,tips,start,hint);
   }
   // A redraw on a new frame must preserve the user's expanded inspector groups.
   const closed=new Set();
@@ -416,10 +454,11 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
     text.focus();
     text.select();
   }
-  function openCurves(){
+  function openCurves(wide=false){
     if(part('sections').hidden||workspace.classList.contains('focus'))return;
     if(shell.hidden)get('expand').click();
     showPane('curve');
+    if(wide===true)setWide(true);
   }
   return {reserveAssistant,get,part,identify,empty,fit,setZoom,shadow,surface,section,revealText,openCurves};
 }

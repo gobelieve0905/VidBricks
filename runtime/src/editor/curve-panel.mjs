@@ -31,6 +31,7 @@ export function curvePanel({root,scene,read,commit,preview,seek,pause,play,occup
     <div id="segment">
       <div class="curveRow">
         <strong id="interval"></strong>
+        <button id="returnTimeline">${ui('返回轨道','Back to tracks')}</button>
         ${tool('playSegment','play',ui('预览当前区间','Preview segment'))}
         ${tool('copyEase','copy',ui('复制曲线','Copy curve'))}
         ${tool('pasteEase','paste',ui('粘贴曲线','Paste curve'))}
@@ -39,6 +40,7 @@ export function curvePanel({root,scene,read,commit,preview,seek,pause,play,occup
         <div id="graph">
           <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
             <path class="diagonal" d="M0 100L100 0"/>
+            <path id="speedTrace" stroke="#77e5d7" stroke-dasharray="4 3"/>
             <path id="tangents"/><path id="spline"/>
           </svg>
           <i class="origin"></i><i class="destination"></i>
@@ -47,7 +49,7 @@ export function curvePanel({root,scene,read,commit,preview,seek,pause,play,occup
           <button class="point" data-index="2" aria-label="${ui('终点控制柄','End handle')}"></button>
         </div>
       </div>
-      <div class="curveRow curveCaption"><span id="curveName"></span><span id="progress"></span></div>
+      <div class="curveRow curveCaption"><button id="speedToggle" aria-pressed="false">${ui('速度','Speed')}</button><span id="curveName"></span><span id="progress"></span></div>
       <div id="coordinates">${['X1','Y1','X2','Y2'].map(name=>`<label>${name}<input aria-label="${name}" type="number" min="0" max="1" step="0.001"></label>`).join('')}</div>
       <div id="presets">${presets.map(([value,name])=>`<button title="${name}"><svg viewBox="-4 -5 108 110" aria-hidden="true"><path d="${path(value)}"/></svg>${name}</button>`).join('')}</div>
     </div>
@@ -69,6 +71,7 @@ export function curvePanel({root,scene,read,commit,preview,seek,pause,play,occup
   const points=[...root.querySelectorAll('.point')],fields=[...get('coordinates').children].map(label=>label.querySelector('input'));
   const buttons=[...get('presets').children];
   const at=k=>sourceToFrame(row,k.f);
+  get('returnTimeline').onclick=()=>root.getRootNode().getElementById('curveDock').click();
   const status=message=>get('curveStatus').textContent=message;
   const canEdit=()=>row&&!row.disabled&&!occupied();
   const data=keys=>editLayers(scene,read().draft,{[row.id]:{keys}});
@@ -107,7 +110,25 @@ export function curvePanel({root,scene,read,commit,preview,seek,pause,play,occup
     get('curveCursor').style.bottom=y*100+'%';
     get('progress').textContent=ui('进度 ','Progress ')+Math.round(y*100)+'%';
   }
+  const speed=get('speedToggle');
+  speed.onclick=()=>{
+    speed.ariaPressed=String(speed.ariaPressed!=='true');
+    plotSpeed(ease);
+  };
+  function plotSpeed(value){
+    const trace=get('speedTrace');
+    trace.setAttribute('d','');
+    speed.disabled=value==='hold';
+    if(speed.disabled||speed.ariaPressed!=='true')return;
+    // Average progress per time slice, normalised to this segment's peak.
+    const samples=Array.from({length:101},(_,i)=>i===0?0:i===100?1:interpolateCurve(i/100,value));
+    const rates=samples.slice(1).map((v,i)=>100*(v-samples[i]));
+    const peak=Math.max(1,...rates);
+    trace.setAttribute('d',rates.map((v,i)=>(i?'L':'M')+(i+.5)+' '+(100-96*v/peak)).join(' '));
+    speed.title=ui('虚线为相对速度，峰值约为平均速度的 ','Dashed line · peak / average ≈ ')+peak.toFixed(2)+'×';
+  }
   function draw(value,mixed=false){
+    plotSpeed(value);
     const [x,y,u,v]=handles(value);
     get('spline').setAttribute('d',path(value));
     get('tangents').setAttribute('d',value==='hold'?'':`M0 100L${x*100} ${100-y*100}M100 0L${u*100} ${100-v*100}`);
@@ -269,5 +290,11 @@ export function curvePanel({root,scene,read,commit,preview,seek,pause,play,occup
   window.addEventListener('keydown',e=>{
     if(drag&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();end(true);}
   },true);
-  return {selection,update,open,all,clear,remove,dragging:()=>!!drag};
+  function editKey(node,key,prop,value){
+    if(!canEdit()||row.id!==node.id||!Number.isFinite(value))return;
+    const current=row.keys.find(k=>k.f===key.f);
+    if(!current||current[prop]!==key[prop])return blocked();
+    change(offsetKeys(row.keys,new Set([key.f]),prop,value-current[prop]));
+  }
+  return {selection,update,open,all,clear,remove,editKey,dragging:()=>!!drag};
 }

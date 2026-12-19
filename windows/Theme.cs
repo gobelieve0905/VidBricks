@@ -106,7 +106,6 @@ internal static class Theme
         Text(g,Language.T("拖入工程文件夹或工程清单", "Drop a folder or manifest"),13,Muted,83,51,width-530,21);
         using (var pen = new Pen(Line)) g.DrawLine(pen,0,95,width,95);
         Text(g,Language.T("最近使用", "Recent projects"),14,Ink,23,108,220,24,true);
-        Text(g,Language.T("工程保存在原位置", "Files stay in place"),11,Muted,width-195,108,172,24,false,StringAlignment.Far);
     }
 
     internal static void Empty(Graphics g, int w, int h)
@@ -117,8 +116,8 @@ internal static class Theme
             g.DrawLine(pen,w/2-5,y-23,w/2+5,y-23);
             g.DrawLine(pen,w/2,y-28,w/2,y-18);
         }
-        Text(g,Language.T("打开第一个视频工程", "Open your first video project"),15,Ink,0,y,w,26,true,StringAlignment.Center);
-        Text(g,Language.T("选择含工程清单的文件夹，或新建一个分层样板。", "Choose a folder with a project manifest or create a layered project."),13,Muted,0,y+30,w,24,false,StringAlignment.Center);
+        Text(g,Language.T("开始制作第一条视频", "Create your first video"),15,Ink,0,y,w,26,true,StringAlignment.Center);
+        Text(g,Language.T("点「新建工程」编辑样板，或打开已有的工程文件夹。", "Click New to edit a starter project or open an existing project folder."),13,Muted,0,y+30,w,24,false,StringAlignment.Center);
     }
 
     internal static void Card(Graphics g, int width, string name, string path, bool live)

@@ -590,7 +590,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       if(['burst','stars'].includes(f.type)&&!f.keepMerged&&!row.keepMerged){
         const members=el('details');
         members.dataset.controls='members';
-        members.append(el('summary','','Pro · '+ui('独立成员','Members')),
+        members.append(el('summary','',ui('独立成员','Members')),
           el('small','',ui('拆出前建立保护点，保留其余成员顺序','A protection point is created before extraction. Other members retain their order.')));
         box.append(members);
         const choices=stars(f).filter(s=>!f.members?.some(m=>m.source===s.key));
@@ -644,7 +644,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
         box.append(field(spec.key,name+' (%)',value),el('small','',ui('原曲线 100% · 仅此实例','Original 100% · instance only')),apply,...(keyed?[]:[keys]),reset);
         if(keyed){
           const curve=el('details');
-          curve.append(el('summary','','Pro · '+ui('参数曲线','Parameter keys')));
+          curve.append(el('summary','',ui('参数曲线','Parameter keys')));
           for(const key of f.detail.keys){
             const frame=Math.round(key.at*scene.fps)+row.cutIn;
             curve.append(button(frame+'f · '+key.value+'%',()=>select([row.id],frame)));

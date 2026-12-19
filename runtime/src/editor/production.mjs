@@ -39,10 +39,21 @@ export function mountProduction(ctx) {
   get('production').onclick=()=>{
     if(occupied())return;
     pause();
-    const shell=modal('productionSheet',ui('版本与批量生产','Versions and production'));
+    const shell=modal('productionSheet',ui('批量制作','Versions and production'));
     const {dialog,main,head,footer,safe,warn}=shell;
     const nav=el('nav','editionTabs'),body=el('div','editionBody');
-    main.append(nav,body);
+    const guide=el('div','productionGuide');
+    const desk=el('section','productionDesk');
+    desk.append(guide,body);main.append(nav,desk);
+    nav.ariaLabel=ui('批量制作工具','Production tools');
+    nav.onkeydown=e=>{
+      const offset={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key];
+      if(!offset)return;
+      e.preventDefault();
+      const buttons=[...nav.querySelectorAll('button')],index=buttons.indexOf(e.target);
+      buttons[(index+offset+buttons.length)%buttons.length].click();
+      nav.querySelector('.active')?.focus();
+    };
     const current=el('strong','editingTarget');
     head.insertBefore(current,head.querySelector('.close'));
     const close=button(ui('返回编辑','Edit on canvas'),()=>dialog.close(),'primary');
@@ -73,10 +84,20 @@ export function mountProduction(ctx) {
       const data=production(master,id);
       const name=nameOf(master,id,choice);
       current.textContent=ui('正在编辑 · ','Editing · ')+name;current.title=current.textContent;
+      const hints={
+        variant:ui('从母版派生方案，单独修改每一版的文字或画面。','Create variations with their own text or visuals.'),
+        variables:ui('绑定需要一起更新的价格、文案和素材。','Link prices, text and assets for shared updates.'),
+        size:ui('建立横屏、竖屏或方形画幅，分别检查构图。','Adapt layouts and check framing for each size.'),
+        locale:ui('按语言检查译文、字体和字幕时间。','Review translations, fonts and caption timing.'),
+        batch:ui('勾选要交付的组合，检查文件名与导出条件。','Select outputs and review filenames and delivery requirements.')
+      };
+      guide.replaceChildren(heading(tabs().find(([key])=>key===page)[1],hints[page]));
+      if(page!=='batch')guide.append(button(ui('选择交付组合 →','Choose outputs →'),safe(()=>draw('batch'))));
       nav.replaceChildren();body.replaceChildren();
       for(const [key,text] of tabs()) {
         const tab=button(text,safe(()=>draw(key)),key===page?'active':'');
         tab.dataset.page=key;tab.setAttribute('aria-pressed',key===page);
+        if(key!=='batch')tab.append(el('small','',String(data[key==='variables'?key:key+'s'].length)));
         nav.append(tab);
       }
       const save=(doc,active=choice,tab=page)=>{choose(doc,active);draw(tab);};

@@ -243,7 +243,21 @@ async function execute(ctx,body) {
     const result=await restoreDraft(directory,body.snapshot,signal);
     const {next}=result;
     checkDocument(directory,state,next,id);
-    const compare=await Promise.all([doc,next].map(item=>sampleDocument(directory,item,id,frame,signal,{check:item===next&&!!next.manifest.art})));
+    const other=next.manifest.compositions.find(s=>s.id===id);
+    const duration=s=>s.duration??s.timing.duration;
+    const at=(s,seconds)=>Math.round(seconds*s.fps);
+    const limit=Math.min(duration(scene)-1,Math.ceil((duration(other)-.5)*scene.fps/other.fps)-1);
+    const start=Math.min(limit,frame)/scene.fps;
+    const valid=t=>[scene,other].every(s=>at(s,t)>=0&&at(s,t)<duration(s));
+    if(!Number.isSafeInteger(frame)||frame<0||!valid(start))throw Error('超出两版共同的时长，请从较早位置预览 / Outside the shared duration');
+    const times=[start];
+    if(body.motion===true){
+      for(let i=1;i<6&&valid(start+i/6);i++)times.push(start+i/6);
+    }
+    const pairs=await Promise.all([doc,next].map((item,i)=>sampleDocument(directory,item,id,
+      times.map(t=>at(i?other:scene,t)),signal,{check:i===1&&!!next.manifest.art})));
+    const compare=pairs.map(row=>row[0]);
+    if(body.motion===true)return {motion:pairs};
     return {...result,compare,changes:[{label:'恢复快照',after:body.snapshot}]};
   }
   if(!Number.isSafeInteger(frame)||frame<0||frame>=(scene.duration??scene.timing.duration))throw Error('预览帧越界');

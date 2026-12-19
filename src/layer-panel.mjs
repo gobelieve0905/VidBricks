@@ -9,6 +9,7 @@ const englishOptions = {
 };
 
 export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
+  const expandedKeys=new Set();
   const host=document.createElement('aside');host.id='agent-layers';host.hidden=true;
   const root=host.attachShadow({mode:'open'});
   view.timeline.append(host);
@@ -264,22 +265,42 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       const at=frameAt(track,x);
       if(at!==last){last=at;void seek(at);}
     }
+    let rangeStart;
+    const band=el('span',null,'assistantRange');
+    function rangeAt(x){return Math.max(start,Math.min(end-1,frameAt(track,x)));}
     track.onpointerdown=e=>{
+      if(e.shiftKey&&e.button===0&&view.assistantRange){
+        studio.pause();rangeStart=rangeAt(e.clientX);
+        pointer=e.pointerId;track.setPointerCapture(pointer);
+        band.style.left=pct(rangeStart);band.style.width='2px';track.append(band);return;
+      }
       pointer=e.pointerId;track.setPointerCapture(pointer);
       last=undefined;pending=e.clientX;flush();
     };
     track.onpointermove=e=>{
       if(e.pointerId!==pointer)return;
+      if(rangeStart!==undefined){
+        const to=rangeAt(e.clientX);
+        band.style.left=pct(Math.min(rangeStart,to));
+        band.style.width=pct(Math.abs(to-rangeStart)+1,true);return;
+      }
       pending=e.clientX;
       request??=requestAnimationFrame(flush);
     };
     function finishScrub(e){
       if(e.pointerId!==pointer)return;
+      if(rangeStart!==undefined){
+        const to=rangeAt(e.clientX),from=rangeStart;
+        rangeStart=pointer=undefined;band.remove();
+        if(e.type==='pointerup')view.assistantRange(Math.min(from,to),Math.max(from,to)+1);
+        return;
+      }
       if(e.type==='pointerup')pending=e.clientX;
       pointer=undefined;flush();
     }
     for(const event of ['pointerup','pointercancel','lostpointercapture'])track.addEventListener(event,finishScrub);
     track.title=base?ui('组的源帧（拖动定位）', 'Group source frame (drag to seek)'):ui('合成帧（拖动定位）', 'Composition frame (drag to seek)');
+    if(view.assistantRange)track.title+=ui(' · Shift 拖动引用时段到 AI 助手',' · Shift-drag to reference a range in AI assistant');
     view.controls.ruler(track,start,end,offset);
     playheads=[track];
     const columns=el('div',null,'info');
@@ -336,6 +357,53 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         line.append(dot);
       }
       view.controls.decorateRow(n,label,line.querySelector('.bar'),opened,solo.includes(n.id));
+      if(ids.length===1&&ids[0]===n.id&&n.keys?.length&&!n.disabled&&view.curves.editKey){
+        const expand=button(expandedKeys.has(n.id)?'−':'+',()=>{
+          if(expandedKeys.has(n.id))expandedKeys.delete(n.id);else expandedKeys.add(n.id);
+          renderTree();
+        },'expandKeys',ui('展开关键帧属性','Expand keyframe properties'));
+        expand.setAttribute('aria-expanded',expandedKeys.has(n.id));
+        label.append(expand);
+        if(expandedKeys.has(n.id)){
+          const properties=n.audio?[['opacity',ui('音量 %','Volume %')]]:
+            [['x','X'],['y','Y'],['scale',ui('缩放 %','Scale %')],['opacity',ui('透明度 %','Opacity %')]];
+          item.classList.add('keyLanes');
+          item.style.setProperty('--lanes',properties.length);
+          for(const [j,[prop,name]] of properties.entries()){
+            const y=(52+j*28)+'px';
+            const caption=el('span',name,'keyName');caption.style.top=y;label.append(caption);
+            const lane=el('div',null,'keyLane');lane.style.top=y;line.append(lane);
+            let last=-Infinity;
+            for(const dot of line.querySelectorAll('.tick')){
+              const k=n.keys[+dot.dataset.index],f=+dot.dataset.frame;
+              const edit=button(String(k[prop]),e=>{
+                e.stopPropagation();
+                studio.pause();
+                const input=el('input',null,'editKeyValue');
+                input.type='number';input.step='any';input.value=k[prop];input.ariaLabel=edit.title;
+                input.style.left='clamp(36px, '+edit.style.left+', calc(100% - 36px))';
+                input.onclick=event=>event.stopPropagation();
+                input.onkeydown=event=>{
+                  if(event.isComposing)return;
+                  if(event.key==='Escape'){input.value=k[prop];input.blur();}
+                  if(event.key==='Enter')input.blur();
+                };
+                input.onblur=()=>{
+                  if(!input.isConnected)return;
+                  const value=input.valueAsNumber;
+                  input.replaceWith(edit);
+                  if(Number.isFinite(value)&&value!==k[prop])safe(()=>view.curves.editKey(n,k,prop,value));
+                };
+                edit.replaceWith(input);input.focus();input.select();
+              },'keyValue',name+' · '+f+'f · '+k[prop]);
+              edit.style.left=dot.style.left;
+              if((f-last)*Math.max(1,tree.clientWidth-label.offsetWidth)/(end-start)<52)edit.classList.add('dense');
+              else last=f;
+              lane.append(edit);
+            }
+          }
+        }
+      }
       const marker=el('i',null,'playline');
       line.append(marker);
       playheads.push(marker);
