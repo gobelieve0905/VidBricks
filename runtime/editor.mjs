@@ -19,6 +19,8 @@ import {nodeModules} from './node-hotfix.mjs';
 import {projectArt} from './project-art.mjs';
 import {prepare,editionSnapshot} from './host.mjs';
 import {mixChunks,sessionDecoder} from './audio.mjs';
+import {componentRange} from './src/component-export.mjs';
+import {layerGraph} from '../src/layers.mjs';
 import {deliver} from './delivery.mjs';
 import {waveBlocks,rate} from '../scripts/render/pcm.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
@@ -440,16 +442,28 @@ export async function startEditor({directory=root,port=0,executable,language,end
             throw error;
           }
         }
-        snapshot=editionSnapshot(directory,snapshot,body.choice);
+        const component=body.componentExport;
+        if(component===undefined)snapshot=editionSnapshot(directory,snapshot,body.choice);
         if (active||batch?.busy) return res.writeHead(409).end('已有导出任务，请稍后重试');
         if (values!==undefined || solo!==undefined) throw Error('导出不接受草稿和独显');
-        const file=id.replace(/[^a-zA-Z0-9_-]/g,'_')+'-'+Date.now()+(frame===undefined?'.mp4':'-f'+frame+'.png');
+        const file=id.replace(/[^a-zA-Z0-9_-]/g,'_')+(component===undefined?'-':'-component-')+Date.now()+(frame===undefined?'.mp4':'-f'+frame+'.png');
         const destination=path.resolve(directory,'exports',file);
         active={controller,token:randomUUID()};
         res.writeHead(200,{'content-type':'application/x-ndjson;charset=utf-8'});
         const send=event=>{if(!res.destroyed)res.write(JSON.stringify(event)+'\n');};
         try {
           send({stage:'prepare',token:active.token});
+          if(component!==undefined){
+            const {doc,ids}=component;
+            approvedRegistry(directory,state,doc.manifest);
+            snapshot=await inCopy(directory,doc,root=>prepare({directory:root,id,mode:'export'}));
+            const {job}=snapshot;
+            const scene=job.manifest.compositions.find(s=>s.id===id);
+            const {from,to}=componentRange(layerGraph(scene,job.values),ids);
+            if(frame!==undefined&&!(frame>=from&&frame<to))throw Error('所选帧不在组件区间内');
+            job.componentExport={ids,offset:frame===undefined?from:0,transparent:frame!==undefined};
+            if(frame===undefined)job.scene.duration=to-from;
+          }
           await deliver({...snapshot,job:{...snapshot.job,mode:'export'}},destination,{frame,signal,decoder,
             onProgress:(stage,n,total)=>send({stage,n,total})});
           send({stage:'done',destination});

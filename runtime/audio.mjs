@@ -114,11 +114,12 @@ export async function* mixChunks({job,registry,assets},{signal,solo=[],decoder=d
     const out=new Float32Array(2*(Math.round(end*rate/fps)-offset));
     if(!silent)for(let at=start;at<end;at++){
       if (at%60===0) await setImmediate(undefined,{signal});
-      const {cues,visuals}=bound.audioFrame(at,solo);
-      const tracks=cues.map(c=>({id:c.id,asset:c.asset,position:at-c.start+c.trimBefore,gain:c.volume,loop:c.loop}));
+      const sourceFrame=at+(job.componentExport?.offset??0);
+      const {cues,visuals}=bound.audioFrame(sourceFrame,job.componentExport?.ids??solo);
+      const tracks=cues.map(c=>({id:c.id,asset:c.asset,position:sourceFrame-c.start+c.trimBefore,gain:c.volume,loop:c.loop}));
       for (const {row,input} of visuals) {
         if (input.mediaFrame===undefined || !input.props.volume) continue;
-        const [fraction,speed]=videoInterval(row,at);
+        const [fraction,speed]=videoInterval(row,sourceFrame);
         if (speed) tracks.push({id:row.id,video:true,asset:input.asset,position:input.mediaFrame+fraction,
           speed,gain:input.props.volume/100});
       }

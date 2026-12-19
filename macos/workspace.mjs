@@ -76,12 +76,13 @@ const cancellation=new AbortController();
 async function createFromTemplate(folder){
   let created=false;
   try {
-    send({progress:ui('正在创建标准工程…', 'Creating starter project…')});
+    send({progress:ui('正在创建空白工程…', 'Creating blank project…')});
     fs.mkdirSync(folder);
     created=true;
-    // Copy only the packaged template. No lifecycle scripts run.
+    // Archives may omit empty directories. Create them even on those installs.
+    for(const dir of ['src','public'])fs.mkdirSync(path.join(folder,dir));
     for (const name of ['package.json','package-lock.json','vidbricks-project.json',
-      'vidbricks-refine.json','src','public','vendor','README.md']) {
+      'vidbricks-refine.json','vendor','README.md']) {
       cancellation.signal.throwIfAborted();
       await fs.promises.cp(path.join(base,name),path.join(folder,name),{recursive:true,errorOnExist:true,force:false});
     }

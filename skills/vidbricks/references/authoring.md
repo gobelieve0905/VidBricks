@@ -8,7 +8,7 @@
 
 - 内置组件版本均为 1。Title 需要 content.text 和 color。Tile、Disc、Group、Platform 在 props.tint 接收色值。Artwork、Video、Music、AgentSfx 用 content.asset，指定 kind（image、video 或 audio）、default 和 options（每项有 path 与 name）。音频用 audio:true。视频和配乐在 props 中声明 trimBefore，按源帧计。Video.volume 为 0 到 100，Music.loop 为布尔值。
 - 内置 Title 默认使用 28 像素粗体。给每行至少预留 40 像素高度，也可显式填写 `typography: {basis: 原文, style: {fontSize: 18, lineHeight: 1.25}, runs: []}` 并按换行后的实际行数预留空间。检查小字和长译文是否完整可读。新生成工程会在浏览器中测量默认标题并尝试适配，显式排版和受保护样式需要单独处理。
-- 自定义组件在 `components` 数组声明 name、version、props 与 content，登记 componentVersions。参考样板 Ribbon。在 `src/art.tsx` 从同目录子模块导入，默认导出名称到绘制函数的映射，设置 art 为该路径。组件接收 time、frame、fps、motion、props、width、height、text、color、assetUrl。用传入的 assetUrl 和本地资源，不访问网络、文件系统、时钟或随机数。只引用 React 和 src 内相对模块。勿替换内置组件。
+- 自定义组件在 `components` 数组声明 name、version、props 与 content，登记 componentVersions。按需新建 `src/art.tsx`，从同目录子模块导入，默认导出名称到绘制函数的映射，设置 art 为该路径。组件接收 time、frame、fps、motion、props、width、height、text、color、assetUrl。用传入的 assetUrl 和本地资源，不访问网络、文件系统、时钟或随机数。只引用 React 和 src 内相对模块。勿替换内置组件。
 - 更新已有模拟场景时只改用户明确要求的对象和字段。明确重排一次事件时可增减来源，复核未参与对象去向、结果、时间、效果及音轨，不能据此修改永久规则。未指定的关系保持不变。检查 trackIds 和 trackState，保留已独立对象、属性覆盖和调速基线。遇到锁定、删除、改绑或版本冲突时列出受影响 ID 并保留原结果。动态形变和纹理保留独立可调组件。外部制作交付原生轨道，App 的 scene.json 表达式只在制作 Agent 工作区使用。
 - 只生成必要字段，不能把代码写进 JSON。保留精修文件的 positions、landings，其余差量按需保留。通过 video_guide 按需读取 transform、timing、content、layers。独立 ZIP 的文档位于 references。
 

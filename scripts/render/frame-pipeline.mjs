@@ -94,7 +94,8 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     const t=performance.now(),slot={captured};
     waiting.set(i,slot);
     try{
-      const route=await page.evaluate(seekAndCapture,{f:i,width,height,mode,reuseScreen:compare});
+      const f=i+(job.componentExport?.offset??0);
+      const route=await page.evaluate(seekAndCapture,{f,width,height,mode,reuseScreen:compare});
       if(route==='repeat'){
         assert(compare&&previous);
         slot.bytes=previous;
@@ -109,7 +110,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
           Promise.resolve().then(()=>screenshotPixels(encoded,width,height,spare))
         ]);
         slot.bytes=pixels;
-        assert.equal(state.at,String(i));
+        assert.equal(state.at,String(f));
         if(compare){
           let sample=probe(pixels);
           if(state.buffered&&probes.includes(sample)){
@@ -118,7 +119,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
             if(slot.checksum!==hashes[i-1]&&hashes.includes(slot.checksum,Math.max(0,i-8))){
               await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
               slot.bytes=screenshotPixels(await capture(),width,height);
-              assert.equal(await page.evaluate(()=>document.body.dataset.frame),String(i));
+              assert.equal(await page.evaluate(()=>document.body.dataset.frame),String(f));
               slot.checksum=hash(slot.bytes);
               sample=probe(slot.bytes);
               record.recheckedFrames=(record.recheckedFrames??0)+1;

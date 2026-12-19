@@ -85,6 +85,14 @@ try{
         await button('#resourceImport','导入当前工程');
         await page.waitForFunction(n=>document.querySelector('#resourceImport header strong')?.textContent!==n,{},path.basename(file));
       }
+      const previous=await rows();
+      await button('#resourceHub','图片 / 视频');
+      await wait('#delivery[open]');
+      await click('#render');
+      await page.waitForFunction(()=>['done','failed'].includes(document.querySelector('#export').dataset.task),{timeout:30000});
+      assert.equal(await page.$eval('#export',n=>n.dataset.task),'done',await page.$eval('#delivery output',n=>n.textContent));
+      assert.deepEqual(await rows(),previous);
+      await click('[data-filter=effects]');await button('#effectPresets','导入 / 导出');
       await shot('hub');await button('#resourceHub','插入');
       await page.waitForSelector('#resourceHub',{hidden:true});
       const imported=await rows(),sound=imported.find(n=>n.component==='AgentSfx');

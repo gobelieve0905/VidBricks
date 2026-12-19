@@ -117,7 +117,7 @@ internal static class Theme
             g.DrawLine(pen,w/2,y-28,w/2,y-18);
         }
         Text(g,Language.T("开始制作第一条视频", "Create your first video"),15,Ink,0,y,w,26,true,StringAlignment.Center);
-        Text(g,Language.T("点「新建工程」编辑样板，或打开已有的工程文件夹。", "Click New to edit a starter project or open an existing project folder."),13,Muted,0,y+30,w,24,false,StringAlignment.Center);
+        Text(g,Language.T("点「新建工程」从空白画布开始，或打开已有的工程文件夹。", "Click New to start with a blank canvas or open an existing project folder."),13,Muted,0,y+30,w,24,false,StringAlignment.Center);
     }
 
     internal static void Card(Graphics g, int width, string name, string path, bool live)

@@ -39,7 +39,8 @@ export function checkPositionProject(root,{requireLayers=false,edits=false,accep
         eventIds.add(event.id);
       }
     }
-    if (!Array.isArray(objects) || (!objects.length && !timing?.events?.length)) throw Error(`请声明可移动对象：${id}`);
+    const allowEmpty=spec.runtimeVersion===1&&spec.positionVersion===2&&composition.layerVersion===1;
+    if (!Array.isArray(objects) || (!allowEmpty && !objects.length && !timing?.events?.length)) throw Error(`请声明可移动对象：${id}`);
     for (const object of objects) {
       const {id: key, name, component} = object ?? {};
       if (!isPositionId(key) || ids.has(key)) throw Error(`位置 ID 无效或重复：${key}`);
@@ -62,7 +63,7 @@ export function checkPositionProject(root,{requireLayers=false,edits=false,accep
   }
   for(const scene of spec.compositions){
     if(scene.layerVersion===undefined&&!requireLayers)continue;
-    if(scene.layerVersion!==1||spec.positionVersion!==2||!scene.objects.length)throw Error(`${scene.id} 需要图层接口 v1`);
+    if(scene.layerVersion!==1||spec.positionVersion!==2||(!scene.objects.length&&spec.runtimeVersion!==1))throw Error(`${scene.id} 需要图层接口 v1`);
     const graph=layerGraph(scene,state.values);
     for(const n of graph.all){
       if(!n.audio&&!n.scalable)throw Error(`图层缺少缩放能力 ${n.id}`);

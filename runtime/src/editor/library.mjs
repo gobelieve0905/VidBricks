@@ -102,7 +102,8 @@ export function library(ctx){
   };
   const share=button(catalog.hub.shareLabel,selectionAction(catalog.hub.share));
   share.dataset.publicShare='';
-  popup.append(share,button('导出选区为组件…',selectionAction(catalog.hub.write)),button('提取与编辑效果…',()=>{popup.hidePopover();catalog.hub.open();}));
+  popup.append(share,button('导出选区为组件…',selectionAction(catalog.hub.write)),
+    button(catalog.hub.mediaLabel,selectionAction(([item])=>catalog.hub.media(item))),button('提取与编辑效果…',()=>{popup.hidePopover();catalog.hub.open();}));
   const choices=el('section','layerChoices');
   popup.prepend(choices);
   popup.addEventListener('click',e=>{

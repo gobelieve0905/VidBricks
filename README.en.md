@@ -43,7 +43,7 @@ Open the project in the app to change the price or move the logo. Keep the proje
 
 ## Edit video in VidBricks
 
-Start with the layered template or import a VidBricks project made by another AI client and the [production Skill](#standalone-video-production-skill). You can edit, play, save, and export without an AI account.
+Start with a blank canvas or import a VidBricks project made by another AI client and the [production Skill](#standalone-video-production-skill). You can edit, play, save, and export without an AI account.
 
 | Task | How it works |
 |---|---|

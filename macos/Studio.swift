@@ -444,7 +444,7 @@ private final class Library: ObservableObject {
     func create() {
         guard busy == nil else {return}
         let p = NSSavePanel(); p.prompt = ui("新建", "New"); p.nameFieldStringValue = ui("我的视频工程", "My video"); p.directoryURL = documents
-        p.message = ui("为工程命名并选择保存位置。打开后可以编辑样板，或向 AI 描述想法。", "Name your project and choose where to save it. Then edit the starter project or describe your idea to AI.")
+        p.message = ui("为工程命名并选择保存位置。打开后可以添加素材，或向 AI 描述想法。", "Name your project and choose where to save it. Then add media or describe your idea to AI.")
         if p.runModal() == .OK, let u = p.url {
             guard !fm.fileExists(atPath:u.path) else { issue(ui("该名称已存在，请换个名称。原文件未改动。", "Name already in use. Choose another name. Existing files are unchanged.")); return }
             launch(u.path,mode:"new",entry:"")
@@ -540,7 +540,7 @@ private final class Library: ObservableObject {
         } catch {issue(ui("无法启动内置运行环境，请重新安装应用。", "Cannot start bundled runtime. Reinstall the app."))}
     }
     private func launch(_ path:String,mode:String,entry:String) {
-        failed = false; status = mode == "new" ? ui("正在创建分层样板…", "Creating layered project…") : ui("正在准备工程…", "Preparing project…"); busy = path
+        failed = false; status = mode == "new" ? ui("正在创建空白工程…", "Creating blank project…") : ui("正在准备工程…", "Preparing project…"); busy = path
         let w = Worker();current = w
         do {
             try w.start([mode,path,entry]) { [weak self,weak w] msg in
@@ -656,7 +656,7 @@ private struct Home: View {
             Divider()
             HStack{Text(ui("最近使用", "Recent projects")).font(.headline);Spacer();Button(ui("插件与工具", "Tools")){plugins=true}.controlSize(.small).disabled(library.busy != nil)}.padding(.horizontal,24).padding(.vertical,16)
             if library.recent.isEmpty {
-                VStack(spacing:14){Image(systemName:"folder.badge.plus").font(.largeTitle).foregroundStyle(accent);Text(ui("开始制作第一条视频", "Create your first video")).font(.headline);Text(ui("点「新建工程」编辑样板，或打开已有的工程文件夹。", "Click New to edit a starter project or open an existing project folder.")).foregroundStyle(.secondary)}.frame(maxWidth:.infinity,maxHeight:.infinity)
+                VStack(spacing:14){Image(systemName:"folder.badge.plus").font(.largeTitle).foregroundStyle(accent);Text(ui("开始制作第一条视频", "Create your first video")).font(.headline);Text(ui("点「新建工程」从空白画布开始，或打开已有的工程文件夹。", "Click New to start with a blank canvas or open an existing project folder.")).foregroundStyle(.secondary)}.frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing:8){

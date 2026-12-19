@@ -204,10 +204,9 @@ async function generateProject(args) {
       console.log(`制作进度 · ${tool}`);
     }});
     // Tool start events include failed writes and documentation-only changes.
-    const build=await checkGeneratedDrawings(root);
-    const unchanged=['vidbricks-project.json',...build.inputs.filter(p=>p.startsWith('drawing:')).map(p=>p.slice(8))]
-      .every(name=>fs.existsSync(locate('./starter/'+name))&&fs.readFileSync(path.join(root,name)).equals(fs.readFileSync(locate('./starter/'+name))));
-    if (unchanged) throw Error('AI 未修改示例画面或工程清单，请继续制作所需视频');
+    await checkGeneratedDrawings(root);
+    const generated=readJson(path.join(root,'vidbricks-project.json'));
+    if(!generated.compositions.some(scene=>scene.objects?.length))throw Error('AI 未添加任何图层，请继续制作所需视频');
     fs.writeFileSync(path.join(root,'GENERATION.md'),answer+'\n');
     validateGenerated();
   } catch (error) {

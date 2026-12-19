@@ -142,6 +142,8 @@ export function resourceActions(ctx,catalog){
     if(context&&(assets||items.every(t=>t.type==='component'||t.part||t.effect))){
       add(catalog.hub.shareLabel,()=>catalog.hub.share(items)).dataset.publicShare='';
       add(ui('导出资源…','Export resources…'),()=>catalog.hub.write(items)).dataset.share='';
+      if(single&&(item.part||item.type==='component'&&item.rows.some(n=>!n.audio)))
+        add(catalog.hub.mediaLabel,()=>catalog.hub.media(item)).dataset.exportMedia='';
       add(ui('复制资源包','Copy package'),()=>catalog.hub.write(items,true));
       if(items.every(t=>t.part||t.effect))return;
     }

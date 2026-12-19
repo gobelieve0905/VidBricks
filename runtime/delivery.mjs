@@ -10,7 +10,7 @@ export async function still(snapshot,frame) {
   let image;
   await withPage(snapshot,async({page})=>{
     await page.evaluate(f=>window.seekFrame(f),frame);
-    image=Buffer.from(await page.screenshot({omitBackground:snapshot.job.mode==='check'}));
+    image=Buffer.from(await page.screenshot({omitBackground:snapshot.job.mode==='check'||!!snapshot.job.componentExport?.transparent}));
   });
   return image;
 }
@@ -33,7 +33,7 @@ export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,d
   checkDeliveryJob(job);
   if (!makeAudio && channels!==2) throw Error('工程混音需要双声道');
   const {renderStream}=await import('../scripts/render/frame-pipeline.mjs');
-  const canvas=job.manifest.compositions.find(s=>s.id===job.scene.id)?.capture==='opaque-canvas';
+  const canvas=!job.componentExport&&job.manifest.compositions.find(s=>s.id===job.scene.id)?.capture==='opaque-canvas';
   const reuseScreen=!canvas&&!job.manifest.art&&[...assets.values()].every(asset=>
     !asset[0].startsWith('image/')||staticImage(asset));
   return renderStream({...snapshot,reuseScreen,raw,signal,onProgress,channels,count:job.scene.duration,mode:canvas?'opaque-canvas':'screen',

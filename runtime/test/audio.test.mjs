@@ -223,3 +223,14 @@ test('超过原整片混音缓冲区的静音工程保留全部采样，分块�
   }
   assert.equal(total,720*48000*2);
 });
+
+test('组件视频从源区间取音，仅混入所选实例',async()=>{
+  const snap=snapshot(scene);
+  snap.job.scene={...scene,duration:3};
+  snap.job.componentExport={ids:['clip'],offset:2};
+  const pcm=await mixAudio(snap,{decoder:async id=>{
+    assert.equal(id,'clip');
+    return ramp(10);
+  }});
+  assert.deepEqual(first(pcm),[1.5,2,2.5]);
+});

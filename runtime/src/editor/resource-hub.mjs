@@ -16,7 +16,7 @@ import {ui} from '../../../src/language.mjs';
 import {button,el,modal,input,field,dropdown} from './forms.mjs';
 import {importPart,custom,createPart} from './custom-parts.mjs';
 
-export function resourceHub({scene,read,select,change,request,error,pause,controls,recent=[]},catalog){
+export function resourceHub({exportMedia,scene,read,select,change,request,error,pause,controls,recent=[]},catalog){
   document.head.append(el('style','',resourceStyle));
   const call=body=>request('/resources',{...body,version:read().version,revision:read().revision});
   let records=recent,writing=Promise.resolve();
@@ -93,14 +93,14 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     if(!Number.isFinite(interval)||interval<0||interval>60)throw Error('批量间隔应在 0 至 60 秒之间');
     change(patchStack(read().current,scene.id,ids,(stack,i)=>[...stack,{...f,delay:f.delay+i*interval}]));
   }
-  async function insert(item,frame=read().frame){
+  async function insert(item,frame=read().frame,forExport=false){
     let current=read().current;
     const generation=read().generation;
     if(item.part.drawing){
       const review=modal('reviewDrawing','审阅外部绘制源码');
       const code=el('pre','',item.part.drawing.source);
       review.main.append(el('p','','仅在信任来源时运行。绘制将在隔离画面中执行，保存后源码写入工程。'),code);
-      review.footer.append(button('取消',()=>review.dialog.close()),button('信任并插入',()=>review.dialog.close('trust'),'primary'));
+      review.footer.append(button('取消',()=>review.dialog.close()),button(forExport?'信任并渲染':'信任并插入',()=>review.dialog.close('trust'),'primary'));
       await new Promise(ok=>{review.dialog.onclose=ok;review.show();});
       if(review.dialog.returnValue!=='trust')return false;
       const staged=await call({action:'drawing',doc:current,composition:scene.id,part:item.part});
@@ -111,7 +111,26 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     if(!files.every(Boolean))throw Error('找不到组件依赖素材');
     const live=current.manifest.compositions.find(s=>s.id===scene.id);
     const {doc,root}=importPart(current,live,frame,{...item,files});
+    if(forExport)return {doc,root};
     change(doc);select([root],frame);catalog.showParts();
+  }
+  const mediaLabel=ui('导出图片或视频…','Export image or video…');
+  async function media(item){
+    try{
+      pause();catalog.stop();
+      if(item.part){
+        const temp=await insert(item,0,true);
+        if(!temp)return;
+        const live=temp.doc.manifest.compositions.find(s=>s.id===scene.id);
+        const graph=layerGraph(live,temp.doc.values);
+        exportMedia({doc:temp.doc,graph,scene:live,ids:[temp.root],name:item.name});
+      }else{
+        const {current,bound,frame}=read();
+        const ids=item.selection??item.rows.filter(n=>!n.audio).map(n=>n.id);
+        const preferred=ids.find(id=>catalog.selection.includes(id));
+        exportMedia({doc:current,graph:bound.graph,scene,ids,preferred,frame,name:item.name,instances:!item.selection});
+      }
+    }catch(err){error(err);}
   }
   const shareLabel=ui('分享到公共组件库','Share to public library');
   function submitPackage(result){
@@ -487,6 +506,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
           btn('插入规则',async()=>{if(await insert(item,0)!==false)box.dialog.close();}));
         else if(item.live)row.append(btn('定位',()=>{box.dialog.close();select([item.rows[0].id],item.rows[0].cutIn);}));
         else row.append(btn('插入',async()=>{if(await insert(item)!==false)box.dialog.close();}));
+        if(!f)row.append(btn(ui('图片 / 视频','Image / video'),()=>{box.dialog.close();return media(item);}));
         row.append(btn('导出',()=>write([item])),btn('复制',()=>write([item],'copy')));
         if(!item.builtin&&!item.live)row.append(btn('移除',()=>{
           if(confirm('从工程资源列表移除？已应用的实例保留。')){picked.clear();update(a=>a.splice(a.findIndex(t=>t.hash===item.hash),1));}
@@ -686,5 +706,5 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       inspect(extractKeys(row.keys,scene.fps,row.name+' · 关键帧'),f=>store([{name:f.name,effect:f,hash:crypto.randomUUID()}]),null,true);
     }catch(err){error(err);}
   }
-  return {record,recentItems,open,cards,inspector,extract,share,shareLabel,write:(entries,copy)=>write(entries,copy?'copy':'export').catch(error)};
+  return {media,mediaLabel,record,recentItems,open,cards,inspector,extract,share,shareLabel,write:(entries,copy)=>write(entries,copy?'copy':'export').catch(error)};
 }

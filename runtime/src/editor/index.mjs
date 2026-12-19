@@ -349,7 +349,7 @@ function select(ids,at){
   pause();layers.reveal(ids);
   if(at!==undefined)seek(at);
 }
-const updateLibrary=library({audio,upload:(...args)=>upload(...args),plane,registry,get,scene,pause,select,controls,revealText,request,recent:job.recent,media:job.media,options,related:plane.related,read,change,commit,error,occupied});
+const updateLibrary=library({exportMedia:args=>exportMedia(args),audio,upload:(...args)=>upload(...args),plane,registry,get,scene,pause,select,controls,revealText,request,recent:job.recent,media:job.media,options,related:plane.related,read,change,commit,error,occupied});
 const insertion=insertTools({get,scene,controls,read,occupied,pause,select,change,error,updateLibrary});
 const {upload}=insertion;
 updateLibrary.connect(insertion);
@@ -410,7 +410,7 @@ mountCommands(get,()=>[
   ...shadow.querySelectorAll('[data-command]'),
   ...get('agent-layers').shadowRoot.querySelectorAll('[data-command]')
 ],occupied);
-exportPanel({get,pause,request,status,read:()=>{
+const exportMedia=exportPanel({get,pause,request,status,read:()=>{
   const sceneSaved=selectScene(projectView(saved,scene.id,choice).manifest,scene.id);
   const duration=sceneSaved.duration??sceneSaved.timing.duration;
   return {version,revision,choice,title:editionTitle(saved,scene.id,choice,ui('母版','Master')),dirty,frame:Math.min(frame,duration-1),scene:sceneSaved,duration};

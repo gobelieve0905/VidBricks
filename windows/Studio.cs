@@ -383,7 +383,7 @@ internal sealed partial class Library : Form
     {
         using(var worker=new Workspace()) {
             Busy(worker);
-            Status(mode=="new"?Language.T("正在创建分层样板…", "Creating layered project…"):Language.T("正在准备工程…", "Preparing project…"));
+            Status(mode=="new"?Language.T("正在创建空白工程…", "Creating blank project…"):Language.T("正在准备工程…", "Preparing project…"));
             try {
                 await worker.Run(mode,dir,entry,msg=>{
                     if(msg.legacyChoice && current==worker) {
