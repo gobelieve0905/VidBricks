@@ -24,6 +24,10 @@ export function expand(row,scene,files,i,rows){
   const layer=component?{id,name,component,pivot,from,to,...(component==='Group'?{group:true}:{}),
     ...(row.audio||['Music','AgentSfx'].includes(component)?{audio:true}:{scalable:true})}:
     layerFor(scene,{id,name,kind,pivot,frame:from,to,file,text:token(row.text)});
+  if(row.blendMode!==undefined&&row.blendMode!=='normal'){
+    if(layer.audio||layer.group)throw Error('混合模式应设置在画面子层 '+id);
+    layer.blendMode=row.blendMode;
+  }
   if(row.paths){
     if(!layer.content?.asset)throw Error(id+' 的 paths 仅适用于原生素材层');
     // Keep siblings available in the inspector without changing any other instance.

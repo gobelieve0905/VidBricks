@@ -138,7 +138,9 @@ export function frameReady(signal:AbortSignal,ms:number){
 export function inspect(element:HTMLElement,time:number,fps:number,signal:AbortSignal,
     wait:(name:string,task:Promise<unknown>)=>void) {
   for (const img of element.querySelectorAll('img')) wait(img.getAttribute('src')??'图片',img.decode());
-  for(const image of element.querySelectorAll<SVGImageElement>('svg image')){
+  const images=element.querySelectorAll<SVGImageElement>('svg image');
+  const filters=element.querySelectorAll<SVGFEImageElement>('svg feImage');
+  for(const image of [...images,...filters]){
     const href=image.href.baseVal;
     if(!href||href.startsWith('#'))continue;
     const probe=new Image();

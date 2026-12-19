@@ -28,6 +28,8 @@ const fields = {
   animation:validAnimation,timeMode:v=>isMode(timeModes,v),sync:v=>isMode(syncModes,v),
 };
 function validProps(p){return record(p)&&Object.entries(p).every(([k,v])=>validId(k)&&(text(v)||typeof v==='boolean'||Number.isFinite(v)))}
+const blendModes=new Set(['normal','multiply','screen','overlay','darken','lighten','color-dodge','color-burn',
+  'hard-light','soft-light','difference','exclusion','hue','saturation','color','luminosity','plus-lighter']);
 export function validateLayerScene(scene){
   check(record(scene)&&validId(scene.id)&&Array.isArray(scene.objects),'无效图层合成');
   check(!scene.placeholder&&!scene.prototypeOnly&&!scene.temporary,'临时原型不能保存或导出');
@@ -41,6 +43,7 @@ export function validateLayerScene(scene){
     check(n.parentId===undefined||validId(n.parentId));
     for(const k of ['from','to','visualTo'])check(n[k]===undefined||frame(n[k]),`图层时间无效 ${n.id}`);
     if(n.typography!==undefined)check(typeof n.content?.text==='string'&&validTypography(n.typography),'文字排版无效 '+n.id);
+    if(n.blendMode!==undefined)check(blendModes.has(n.blendMode)&&!n.audio&&!n.group,'无效图层混合模式 '+n.id);
     if(n.size!==undefined)check(Array.isArray(n.size)&&n.size.length===2&&n.size.every(v=>Number.isFinite(v)&&v>0),'图层 size 无效 '+n.id);
     check(n.props===undefined||validProps(n.props),`图层默认属性无效 ${n.id}`);
     for(const [k,list] of Object.entries(n.options??{}))check(Object.hasOwn(n.props??{},k)&&Array.isArray(list)&&list.includes(n.props[k]),`图层选项无效 ${n.id}`);

@@ -107,8 +107,8 @@ export function prepareScope({ctx,body,media,intent,scene,request,change,scoped,
     let node=targetRow;
     while(node){
       if(objects.length>=100)throw Error('父组关系循环或嵌套过深');
-      const {id,name,component,group,size,pivot,from,to,parentId,props,content,family,role,keys}=node;
-      objects.unshift({id,name,component,group,size,pivot,from,to,parentId,props,content,family,role,keys});
+      const {id,name,component,group,size,pivot,from,to,parentId,props,content,family,role,keys,blendMode}=node;
+      objects.unshift({id,name,component,group,size,pivot,from,to,parentId,props,content,family,role,keys,blendMode});
       node=sources.find(n=>n.id===parentId);
     }
     previous={program:{name:scene.id,objects}};

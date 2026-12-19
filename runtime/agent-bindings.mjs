@@ -1,3 +1,4 @@
+import {trajectoryFrames} from './creation-evidence.mjs';
 import {PNG} from 'pngjs';
 import {parse} from '@babel/parser';
 import {layerFrame,layerGraph,sourceToFrame} from '../src/layers.mjs';
@@ -127,8 +128,8 @@ export function traceDrawingMedia(){
   };
 }
 
-export function renderedMedia(ids){
-  const active=new Set(ids),result=[];
+export function renderedMedia(planes){
+  const active=new Map(planes),result=[];
   for(const root of document.querySelectorAll('#stage > div > [data-layer]')){
     const id=root.dataset.layer;
     if(!active.has(id))continue;
@@ -141,6 +142,30 @@ export function renderedMedia(ids){
       if(path.startsWith('/assets/'))paths.push(decodeURIComponent(path.slice(8)));
       else if(/^(data|blob):/.test(url))labels++;
     }
+    // Follow local paint-server references only from rendered elements.
+    // An unused definition is not a binding. Repeated uses still count.
+    const stack=new Set(),empty=new Set();
+    function reference(url){
+      // One more media use than slots already proves a mismatch. Stop
+      // expanding nested uses at that point, including recursive symbols.
+      if(!url?.startsWith('#')||paths.length>active.get(id))return;
+      const ref=document.getElementById(url.slice(1));
+      if(!ref||!root.contains(ref)||stack.has(ref)||empty.has(ref))return;
+      const before=paths.length;
+      stack.add(ref);
+      function walk(el){
+        if(el.matches('defs,symbol,mask,clipPath,pattern,filter')&&el!==ref)return;
+        if(el!==ref){
+          const style=getComputedStyle(el);
+          if(style.display==='none'||style.opacity==='0'||style.visibility==='hidden')return;
+        }
+        collect(el);
+        for(const child of el.children)walk(child);
+      }
+      walk(ref);
+      stack.delete(ref);
+      if(before===paths.length)empty.add(ref);
+    }
     function collect(node){
       if(node instanceof HTMLCanvasElement){
         const media=window.vidbricksDrawingMedia(node);
@@ -149,20 +174,21 @@ export function renderedMedia(ids){
         items+=media.items;
       }else if(node.matches('img,video'))record(node.currentSrc||node.src);
       else if(node.matches('image,feImage'))record(node.href.baseVal);
-      else if(node.matches('use')){
-        const ref=document.getElementById(node.href.baseVal.slice(1));
-        if(ref?.matches('image'))record(ref.href.baseVal);
-        for(const image of ref?.querySelectorAll('image')??[])record(image.href.baseVal);
-      }
-      if(styled||node.hasAttribute('style')||node.hasAttribute('class')){
+      else if(node.matches('use'))reference(node.href.baseVal);
+      if(styled||node.matches('[style],[class],[mask],[filter],[fill],[stroke]')){
         const css=getComputedStyle(node);
-        for(const field of [css.backgroundImage,css.maskImage])
-          for(const match of field.matchAll(/url\("([^"]+)"\)/g))record(match[1]);
+        for(const field of [css.backgroundImage,css.maskImage,css.filter,
+          node.hasAttribute('fill')?css.fill:'',node.hasAttribute('stroke')?css.stroke:'']){
+          for(const match of field.matchAll(/url\("([^"]+)"\)/g)){
+            if(match[1].startsWith('#'))reference(match[1]);
+            else record(match[1]);
+          }
+        }
       }
     }
     if(root.matches('canvas'))collect(root);
-    for(const node of root.querySelectorAll(styled?'*':'img,video,image,feImage,use,canvas,[style],[class]')){
-      if(!node.closest('defs,symbol')&&node.checkVisibility({opacityProperty:true,visibilityProperty:true}))collect(node);
+    for(const node of root.querySelectorAll(styled?'*':'img,video,image,feImage,use,canvas,[style],[class],[mask],[filter],[fill*="url("],[stroke*="url("]')){
+      if(!node.closest('defs,symbol,mask,clipPath,pattern,filter')&&node.checkVisibility({opacityProperty:true,visibilityProperty:true}))collect(node);
     }
     // Text inside repeated, separately positioned graphical containers is
     // stronger evidence than the number of glyphs, lines or path primitives.
@@ -188,26 +214,28 @@ export function renderedMedia(ids){
 
 // A canvas plane may batch consecutive editable layers. Check its actual
 // bindings as a multiset, so sharing a renderer or a file remains legal.
-export function mediaAudit(scene,layers,components){
+export function mediaAudit(scene,layers,components,values={}){
   const custom=new Set(layers.map(n=>n.id));
   const canvas=new Set(components.filter(c=>c.renderer==='canvas').map(c=>c.name));
-  const graph=layerGraph(scene,{});
+  const graph=layerGraph(scene,values);
   const pending=new Set(),seen=new Set(),details=new Map();
   return {
     async inspect(page,frame){
       const planes=new Map();
       let last;
-      for(const row of layerFrame(graph,{},frame).rows){
+      for(const row of layerFrame(graph,values,frame).rows){
         if(!row.visible||row.audio||(row.group&&!row.size))continue;
-        if(!canvas.has(row.component)||row.component!==last?.component){
-          last={id:row.id,component:row.component,assets:[],count:0};
+        const separate=canvas.has(row.component)&&(row.blendMode||[row,...graph.ancestors(row)].some(n=>n.effects?.length));
+        if(!canvas.has(row.component)||row.component!==last?.component||separate||last.separate){
+          last={id:row.id,component:row.component,assets:[],count:0,separate};
           if(custom.has(row.id))planes.set(row.id,last);
         }
         last.count++;
         if(row.content?.asset)last.assets.push(row);
       }
       if(!planes.size)return;
-      for(const {id,paths,items,labels} of await page.evaluate(renderedMedia,[...planes.keys()])){
+      const slots=[...planes].map(([id,plane])=>[id,plane.assets.length]);
+      for(const {id,paths,items,labels} of await page.evaluate(renderedMedia,slots)){
         const {component,assets,count}=planes.get(id);
         if(items>=3&&items>count)throw Error('第 '+frame+' 帧，图层 '+id+'（'+component+'）包含 '+items+' 个分开定位的图文单元，只有 '+count+' 层，请用独立组和可编辑文字层重建'+repair);
         if(labels>count&&labels>(details.get(id)?.marks??0))details.set(id,{id,frame,layers:count,marks:labels});
@@ -241,10 +269,11 @@ function* subjectFrames(graph,node){
   }
   for(const t of [.5,.25,.75,0])yield* probe(cutIn+Math.floor((cutOut-cutIn)*t));
   yield* probe(cutOut-1);
-  const cues=new Set();
+  const cues=new Set(),transitions=new Set();
   function collect(n,descend){
     if(n.invisible||n.audio||n.cutIn>=n.cutOut)return;
     if(descend&&n!==node&&!n.group)cues.add(Math.floor((n.cutIn+n.cutOut-1)/2));
+    for(const f of trajectoryFrames(n))if(f>=cutIn&&f<cutOut)transitions.add(f);
     for(const k of n.keys??[]){
       const f=sourceToFrame(n,k.f);
       if(k.opacity>0&&f>=cutIn&&f<cutOut)cues.add(f);
@@ -253,9 +282,12 @@ function* subjectFrames(graph,node){
   }
   collect(node,true);
   for(const parent of graph.ancestors(node))collect(parent,false);
-  const ordered=[...cues].filter(f=>!tried.has(f)).sort((a,b)=>a-b);
-  const count=Math.min(8,ordered.length);
-  for(let i=0;i<count;i++)yield* probe(ordered[Math.floor((i+.5)*ordered.length/count)]);
+  // Never displace a previously tested key with an interpolated position.
+  for(const candidates of [cues,transitions]){
+    const ordered=[...candidates].filter(f=>!tried.has(f)).sort((a,b)=>a-b);
+    const count=Math.min(8,ordered.length);
+    for(let i=0;i<count;i++)yield* probe(ordered[Math.floor((i+.5)*ordered.length/count)]);
+  }
 }
 
 // A transparent, isolated render proves that each expected subject actually
@@ -293,6 +325,7 @@ export async function verifySubjects(page,scene,subjects,signal,values={}){
         const sheet=document.createElement('div');
         sheet.id='trackReview';document.body.append(sheet);
         stage.style.visibility='visible';
+        const loads=[];
         for(const [i,{id,frame,move}] of batch.entries()){
           await window.seekFrame(frame,id,move);
           const tile=document.createElement('div');
@@ -306,10 +339,21 @@ export async function verifySubjects(page,scene,subjects,signal,values={}){
             canvas.style.cssText=src.style.cssText;
             canvas.getContext('2d').drawImage(src,0,0);node.replaceWith(canvas);
           });
-          tile.append(copy);sheet.append(tile);
+          // Cloned masks must resolve URL fragments within their own tile,
+          // never against the hidden stage or an earlier pose in the sheet.
+          const scope=copy.querySelector('svg [id]')?tile.attachShadow({mode:'open'}):tile;
+          scope.append(copy);sheet.append(tile);
+          for(const img of copy.querySelectorAll('img'))loads.push(img.decode());
+          for(const img of copy.querySelectorAll('svg image,svg feImage')){
+            const src=img.href.baseVal;
+            if(!src||src.startsWith('#'))continue;
+            const probe=new Image();
+            probe.src=src;
+            loads.push(probe.decode());
+          }
         }
         stage.style.visibility='hidden';
-        await Promise.all([...sheet.querySelectorAll('img')].map(n=>n.decode()));
+        await Promise.all(loads);
       },{batch,w,h,scale});
       const clip={x:0,y:0,width:w*Math.min(batch.length,4),height:h*Math.ceil(batch.length/4)};
       const png=PNG.sync.read(await page.screenshot({type:'png',omitBackground:true,clip,optimizeForSpeed:true}));

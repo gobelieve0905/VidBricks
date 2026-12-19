@@ -21,7 +21,7 @@ type Input<D extends Data> = Readonly<{
 } & { [K in keyof D['content']]:string }>;
 
 type Presentation = Readonly<{
-  frame:number, fps:number, mode:'preview'|'export'|'check',
+  layerId:string, frame:number, fps:number, mode:'preview'|'export'|'check',
   assetUrl?:string, fontFamily?:string, crop?:Crop,
   waitUntil:(name:string, task:Promise<unknown>)=>void,
 }>;

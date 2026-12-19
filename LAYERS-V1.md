@@ -81,6 +81,8 @@
 
 ## 自绘画面
 
+画面层可在顶层设置 `blendMode`，对已经合成的下方画面进行混合。允许 `normal`、`multiply`、`screen`、`overlay`、`darken`、`lighten`、`color-dodge`、`color-burn`、`hard-light`、`soft-light`、`difference`、`exclusion`、`hue`、`saturation`、`color`、`luminosity` 和 `plus-lighter`。省略时沿用正常覆盖。带独立混合模式的 Canvas 图层单独成面，组和音轨不接受此字段。组件内部的遮罩和裁切见[创作协议](docs/ai-creation-v1.md#跨层混合与组件内遮罩)。
+
 标准图层沿用 React 组件。自绘图层在 components 声明中填写 `"renderer":"canvas"`，在 art 模块的默认导出中按组件名提供准备函数。连续使用同一函数的图层共用一张画布。中间穿插普通组件或其他绘制函数会分成不同画布，逐层保留堆叠顺序。仅导入可信的工程代码。
 
 ```js

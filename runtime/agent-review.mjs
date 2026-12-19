@@ -1,4 +1,5 @@
-import {supplementFrames,trackEvidence} from './creation-evidence.mjs';
+import {occlusionAudit} from './creation-occlusion.mjs';
+import {supplementFrames,trackEvidence,motionProbes,areaPreview} from './creation-evidence.mjs';
 import {verifyEvents,verifyCategories} from './creation-verification.mjs';
 import {creationIssue} from './creation-context.mjs';
 import {reviewChoices} from './creation-intent.mjs';
@@ -47,9 +48,11 @@ function visualEvidence(validation,scene,frames,flat,differences){
   for(const row of observations.filter(r=>r.readability!=='review').slice(0,8))
     validation.warnings.push(row.id+' 第 '+row.frame+' 帧'+(row.readability==='indistinct'?'操作前后无明显变化，请加强交接反馈':'缺少完整前后帧，操作可读性未验证'));
 }
-async function inspect(snapshot,scene,signal,custom,focus){
-  const frames=samples(scene,focus),{width,height}=scene;
-  const audit=custom.length?mediaAudit(scene,custom,snapshot.job.manifest.components):null;
+async function inspect(snapshot,scene,signal,custom,focus,check){
+  const {width,height}=scene,anchors=samples(scene,focus);
+  const frames=check?.retry?motionProbes(scene,snapshot.job.values,anchors):anchors;
+  const occlusion=check?.validation&&occlusionAudit(scene,snapshot.job.values,check.ids,frames);
+  const audit=custom.length?mediaAudit(scene,custom,snapshot.job.manifest.components,snapshot.job.values):null;
   // Also inspect short-lived objects between the normal contact sheet frames.
   const extra=new Set();
   for(const n of custom){
@@ -61,7 +64,7 @@ async function inspect(snapshot,scene,signal,custom,focus){
   const columns=Math.min(frames.length,4);
   const sheet=new PNG({width:w*columns,height:h*Math.ceil(frames.length/columns)});
   const flat=[],differences=[];
-  let changed=false;
+  let changed=false,previousPixels;
   await withPage(snapshot,async({page})=>{
     if(audit)await page.evaluate(traceDrawingMedia);
     for(const [i,f] of frames.entries()){
@@ -70,20 +73,33 @@ async function inspect(snapshot,scene,signal,custom,focus){
       await audit?.inspect(page,f);
       const png=PNG.sync.read(await page.screenshot({type:'png',optimizeForSpeed:true}));
       if(png.width!==width||png.height!==height)throw Error('实际渲染尺寸偏离目标规格');
+      await occlusion?.inspect(page,f,png,signal);
+      const fine=check?.retry&&scale<1;
+      const pixels=fine?areaPreview(png,w,h):png.data;
       let varied=false;
       differences[i]=0;
       for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-        const src=4*(Math.floor(y/scale)*width+Math.floor(x/scale));
+        const src=4*(fine?y*w+x:Math.floor(y/scale)*width+Math.floor(x/scale));
         const dest=4*((Math.floor(i/columns)*h+y)*sheet.width+i%columns*w+x);
         for(let c=0;c<3;c++){
-          const v=sheet.data[dest+c]=png.data[src+c];
-          if(Math.abs(v-png.data[c])>8)varied=true;
+          const v=sheet.data[dest+c]=pixels[src+c];
+          if(Math.abs(v-pixels[c])>8)varied=true;
           if(i){
             const previous=4*((Math.floor((i-1)/columns)*h+y)*sheet.width+(i-1)%columns*w+x);
             if(Math.abs(sheet.data[previous+c]-v)>4){changed=true;differences[i]++;}
           }
         }
         sheet.data[dest+3]=255;
+      }
+      if(fine){
+        const data=png.data;
+        if(!varied)varied=data.some((v,j)=>j%4!==3&&Math.abs(v-data[j%4])>8);
+        if(!differences[i]&&previousPixels&&!data.equals(previousPixels)&&
+          data.some((v,j)=>j%4!==3&&Math.abs(v-previousPixels[j])>4)){
+          changed=true;
+          differences[i]++;
+        }
+        previousPixels=data;
       }
       if(!varied)flat.push(f);
     }
@@ -93,6 +109,10 @@ async function inspect(snapshot,scene,signal,custom,focus){
       await audit.inspect(page,f);
     }
   });
+  if(!check?.retry&&check&&(flat.length===frames.length||check.needsMotion&&!changed)){
+    return inspect(snapshot,scene,signal,custom,focus,{...check,retry:true});
+  }
+  occlusion?.report(check.validation);
   const drawingDetails=audit?.finish();
   const image=PNG.sync.write(sheet).toString('base64');
   if(focus==null&&flat.length===frames.length)
@@ -172,10 +192,11 @@ export async function review(folder,config,program,signal,host){
       throw error;
     }
     config.measure?.('render');
-    const {frames,changed,drawingDetails,image,flat,differences}=await inspect(snapshot,preview,signal,custom);
+    const verifiedIds=[...new Set([...(host?preview.trackIds??[]:subjects),...validation.categories.flatMap(c=>c.ids)])];
+    const {frames,changed,drawingDetails,image,flat,differences}=await inspect(snapshot,preview,signal,custom,undefined,
+      {needsMotion,ids:verifiedIds,validation:config.local||config.reviewIds?undefined:validation});
     visualEvidence(validation,preview,frames,flat,differences);
     if(needsMotion&&!changed)throw Object.assign(Error('抽检帧没有画面变化，请检查运动曲线与图层遮挡'),{site:{frames,image}});
-    const verifiedIds=[...new Set([...(host?preview.trackIds??[]:subjects),...validation.categories.flatMap(c=>c.ids)])];
     config.measure?.('subjects');
     if(verifiedIds.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,preview,verifiedIds,signal,next.values));
     let localImage;
@@ -216,7 +237,7 @@ export async function reviewMerged(directory,doc,id,signal,assertions,sets){
     const scene=doc.manifest.compositions.find(s=>s.id===id);
     const validation=verifyEvents(scene,doc.values,assertions);
     validation.categories=verifyCategories(scene,doc.values,assertions,sets);
-    const {frames,flat,differences}=await inspect(snapshot,scene,signal,[]);
+    const {frames,flat,differences}=await inspect(snapshot,scene,signal,[],undefined,{ids:scene.trackIds??[],validation});
     visualEvidence(validation,scene,frames,flat,differences);
     if(scene.trackIds?.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},
       ({page})=>verifySubjects(page,scene,scene.trackIds,signal,doc.values));

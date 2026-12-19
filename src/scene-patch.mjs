@@ -1,7 +1,7 @@
 import {Type} from 'typebox';
 import {readWorkspace} from './project-workspace.mjs';
 
-const fields=['from','to','pivot','size','parentId','keys','motion','text','fontSize','color','props','role'];
+const fields=['from','to','pivot','size','parentId','keys','motion','text','fontSize','color','props','role','blendMode'];
 // A single atomic draft write. This tool never operates on the user's saved timeline.
 export function patchTool(root,writer){
   return {

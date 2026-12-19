@@ -11,7 +11,7 @@ import type {Cue} from './component';
 import {planes,paintLayers,type CanvasPrepare} from './canvas-layers';
 
 type Layer = {
-  row:{mediaOverride?:boolean,fx?:{transform:string,filter:string,opacity:number,overlays:CSSProperties[]},id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,fitSize?:number,font?:string,tr:{pivot:number[],scale:number}},
+  row:{blendMode?:CSSProperties['mixBlendMode'],mediaOverride?:boolean,fx?:{transform:string,filter:string,opacity:number,overlays:CSSProperties[]},id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,fitSize?:number,font?:string,tr:{pivot:number[],scale:number}},
   input:{width:number,height:number,asset?:string,text?:string,color?:string,mediaFrame?:number,crop?:{zoom:number}},
 } & ({canvas:true,render:CanvasPrepare}|{canvas?:false,render:ComponentType<Record<string,unknown>>});
 type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
@@ -72,10 +72,11 @@ export function createStage(container:HTMLElement,config:Config) {
       const last=previous;
       previous=undefined;
       const layers = groups.map(([{row,render:Part,input,canvas}])=>{
+        const mixBlendMode=row.blendMode;
         if(canvas&&row.fx){
           const [x,y]=row.tr.pivot,w=input.width*row.tr.scale,h=input.height*row.tr.scale;
           return <div key={'fx/'+row.id} data-layer={row.id} style={{position:'absolute',inset:0,
-            transformOrigin:x+'px '+y+'px',transform:row.fx.transform,filter:row.fx.filter,opacity:row.fx.opacity}}>
+            mixBlendMode,transformOrigin:x+'px '+y+'px',transform:row.fx.transform,filter:row.fx.filter,opacity:row.fx.opacity}}>
             <canvas data-frame-surface="" width={width} height={height} style={{display:'block'}}/>
             <div style={{position:'absolute',left:x-w/2,top:y-h/2,width:w,height:h}}>
               {row.fx.overlays.map((style,i)=><i key={i} style={{position:'absolute',pointerEvents:'none',...style}}/>)}
@@ -83,11 +84,11 @@ export function createStage(container:HTMLElement,config:Config) {
           </div>;
         }
         if(canvas)return <canvas key={'canvas/'+row.id} data-layer={row.id} data-frame-surface=""
-          width={width} height={height} style={{position:'absolute',inset:0,display:'block'}}/>;
+          width={width} height={height} style={{position:'absolute',inset:0,display:'block',mixBlendMode}}/>;
         const [x,y] = row.tr.pivot;
         const {width:w,height:h} = input;
         if (row.font && !families.has(row.font)) families.set(row.font,'VidBricksFont'+families.size);
-        const props = {...input,frame,fps,mode,fontFamily:row.font?families.get(row.font):undefined,
+        const props = {...input,frame,fps,mode,layerId:row.id,fontFamily:row.font?families.get(row.font):undefined,
           assetUrl:input.asset?assetUrl(input.asset):undefined,
           waitUntil:layer(row.id)};
         // A promoted scaling layer can reuse a raster at a previous scale.
@@ -145,7 +146,7 @@ export function createStage(container:HTMLElement,config:Config) {
             </div>);
         }
         return <div key={row.id} data-layer={row.id} style={{position:'absolute',width:w,height:h,
-          left:x-w/2,top:y-h/2,transform:'scale('+row.tr.scale+') '+(row.fx?.transform??''),filter:row.fx?.filter,opacity:row.alpha*(row.fx?.opacity??1),
+          left:x-w/2,top:y-h/2,mixBlendMode,transform:'scale('+row.tr.scale+') '+(row.fx?.transform??''),filter:row.fx?.filter,opacity:row.alpha*(row.fx?.opacity??1),
           overflow:input.crop?'hidden':undefined,willChange:fadeOnly?'opacity':undefined}}>
           {rich?<div data-demo-title data-rich data-review={rich.review||undefined} style={textBoxCSS(rich.base,!!row.fitSize) as CSSProperties}>
             {rich.parts.map((part,i)=><span key={i} style={textSpanCSS(part.style,!!row.fitSize) as CSSProperties}>{part.text}</span>)}

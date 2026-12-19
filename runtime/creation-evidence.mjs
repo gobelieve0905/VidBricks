@@ -1,4 +1,4 @@
-import {layerFrame,layerGraph} from '../src/layers.mjs';
+import {layerFrame,layerGraph,sourceToFrame} from '../src/layers.mjs';
 
 // Preserve the original contact sheet anchors and event triplets. Add up to
 // six observations of otherwise hidden lifetimes and real trajectory extrema.
@@ -46,4 +46,61 @@ export function trackEvidence(scene,values,frames){
     });
   }
   return tracks;
+}
+
+// Only retry a failed motion/contrast sample. Preserve the original evidence
+// and seek actual source keys, jumps and intermediate positions, even when
+// they are too close to a normal anchor for the first contact sheet.
+export function motionProbes(scene,values,frames){
+  const graph=layerGraph(scene,values),times=new Set(frames),candidates=new Set();
+  const add=f=>{
+    if(Number.isSafeInteger(f)&&f>=0&&f<graph.duration&&!times.has(f))candidates.add(f);
+  };
+  for(const n of graph.all){
+    if(n.audio||n.invisible)continue;
+    for(const f of trajectoryFrames(n))add(f);
+    if(n.cutIn>0)add(n.cutIn);
+    if(n.cutOut<graph.duration)add(n.cutOut-1);
+  }
+  // A dense first track must not consume every probe at the start of the film.
+  const ordered=[...candidates].sort((a,b)=>a-b);
+  const count=Math.min(8,ordered.length);
+  for(let i=0;i<count;i++)times.add(ordered[count===1?0:Math.round(i*(ordered.length-1)/(count-1))]);
+  // Custom renderers can animate using the frame clock alone.
+  for(let i=1;i<frames.length&&times.size<frames.length+8;i++)times.add(Math.floor((frames[i-1]+frames[i])/2));
+  return [...times].sort((a,b)=>a-b);
+}
+
+export function* trajectoryFrames(node){
+  const keys=node.keys??[];
+  for(let i=1;i<keys.length;i++){
+    const a=keys[i-1],b=keys[i];
+    if(a.x===b.x&&a.y===b.y&&a.scale===b.scale&&a.opacity===b.opacity)continue;
+    const start=sourceToFrame(node,a.f),end=sourceToFrame(node,b.f);
+    yield end;
+    if(a.ease!=='hold')yield Math.floor((start+end)/2);
+    yield start;
+  }
+}
+
+// Downsample every source pixel on the recovery pass. Point sampling alone
+// can erase thin outlines and make a valid animation look like a blank sheet.
+export function areaPreview({data,width,height},w,h){
+  const preview=Buffer.alloc(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const left=Math.floor(x*width/w),right=Math.floor((x+1)*width/w);
+    const top=Math.floor(y*height/h),bottom=Math.floor((y+1)*height/h);
+    const count=(right-left)*(bottom-top);
+    let r=0,g=0,b=0;
+    for(let j=top;j<bottom;j++)for(let i=left;i<right;i++){
+      const p=4*(width*j+i);
+      r+=data[p];g+=data[p+1];b+=data[p+2];
+    }
+    const index=4*(y*w+x);
+    preview[index]=Math.round(r/count);
+    preview[index+1]=Math.round(g/count);
+    preview[index+2]=Math.round(b/count);
+    preview[index+3]=255;
+  }
+  return preview;
 }
