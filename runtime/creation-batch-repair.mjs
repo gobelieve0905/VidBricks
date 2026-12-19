@@ -38,7 +38,7 @@ export function batchRepair(primary){
     const {from=0,to=frames,parentId}=byId.get(id);
     return {id,from,to,parentId};
   });
-  const prompt='仅返回 {"deltas":[{"id":"原ID","changes":{}}]}，每个 repairTargets 对象恰好一次，只修 fields 中列出的错误字段。from、to 是绝对整数帧，0≤from<to≤frames，保留原可见时段，motion 仅返回 steps 整数 1 至图层帧数减一，根据公式选择采样密度，每周期至少 8 步。keys 返回原数量的完整数组，仅改越界 f，须严格递增且 from≤f<to。related 只读。不要写文件或重发全片。\n'+
+  const prompt='仅返回 {"deltas":[{"id":"原ID","changes":{}}]}，每个 repairTargets 对象恰好一次，只修 fields 中列出的错误字段。from、to 是绝对整数帧，0≤from<to≤frames，保留原可见时段，motion 仅返回 steps 整数 1 至图层帧数减一，根据公式选择采样密度，必要时逐帧采样。keys 返回原数量的完整数组，仅改越界 f，须严格递增且 from≤f<to。related 只读。不要写文件或重发全片。\n'+
     JSON.stringify({frames,repairTargets:targets,related});
   if(Buffer.byteLength(prompt)>8192)return;
   return {program,targets,frames,prompt,settings:primary.settings};

@@ -475,7 +475,7 @@ function verifyFields(ctx,row,section){
   let cache=probes.get(draft);
   if(!cache||cache.manifest!==manifest)probes.set(draft,cache={manifest,tasks:new Map()});
   function show(results){
-    if(!section.isConnected||ctx.read().draft!==draft)return;
+    if(!section.isConnected||ctx.read().draft!==draft||ctx.job.manifest!==manifest)return;
     let passed=0;
     for(const {key,status:state,frame} of results){
       const control=[...section.querySelectorAll('[data-field]')].find(n=>n.dataset.field===key);
@@ -488,6 +488,9 @@ function verifyFields(ctx,row,section){
       if(ok)passed++;
       note.textContent=ok?ui('已验证 · 帧 '+frame,'Verified · frame '+frame):
         state==='isolated'?ui('仅独显时可见，请核对遮挡','Visible in solo only. Check occlusion.'):
+        state==='ignored'?ui('仅独显响应，合成时参数无效','Changes in solo are ignored in the composition'):
+        state==='mismatch'?ui('预览和导出响应不一致','Preview and export disagree'):
+        state==='error'?ui('试改渲染失败，未验证','Test render failed. Unverified.'):
         state==='unstable'?ui('相同帧输出不稳定','Unstable output'):
         state==='untested'?ui('没有可替换选项','No alternate option'):
         ui('抽检未见变化，请在生效帧重试','No change detected. Retry on an active frame.');
@@ -498,20 +501,28 @@ function verifyFields(ctx,row,section){
     status.textContent=ui('实际输出已验证 ','Verified output ')+passed+' / '+results.length;
   }
   async function run(retry){
-    if(!section.isConnected||ctx.read().draft!==draft)return;
+    if(!section.isConnected||ctx.read().draft!==draft||ctx.job.manifest!==manifest)return;
+    if(test.disabled)return;
     status.textContent=ui('正在验证实际输出…','Verifying output…');
     test.disabled=true;
+    if(retry){
+      for(const note of section.querySelectorAll('.probeNote'))note.remove();
+      for(const field of section.querySelectorAll('[data-audit]'))delete field.dataset.audit;
+    }
     try{
       if(retry||!cache.tasks.has(key))cache.tasks.set(key,ctx.request('/control-audit',{
         version,revision,manifest,values:draft,id:ctx.scene.id,frame:ctx.read().frame,target:row.id}));
-      show(await cache.tasks.get(key));
+      const pending=cache.tasks.get(key);
+      const results=await pending;
+      if(cache.tasks.get(key)===pending)show(results);
     }catch(e){cache.tasks.delete(key);status.textContent=ui('未验证 · ','Unverified · ')+e.message;}
     finally{test.disabled=false;}
   }
   test.textContent=ui('验证当前帧及抽样帧','Test current and sampled frames');
   test.onclick=()=>run(true);
   status.textContent=ui('尚未验证实际输出','Output not yet verified');
-  if(custom||cache.tasks.has(key))setTimeout(()=>run(false),180);
+  if(custom||row.audio||row.component==='Video'||row.typography||cache.tasks.has(key))
+    setTimeout(()=>run(false),custom?180:500);
 }
 export function editFields(ctx,row,info,apply,safe) {
   const {registry,job,scene,read,bound,section:group}=ctx;
@@ -540,7 +551,7 @@ export function editFields(ctx,row,info,apply,safe) {
     } else if (editor.tagName==='INPUT') editor.type=control;
     if (range) [editor.min,editor.max]=range;
     if(options?.length===1||range&&range[0]===range[1])editor.disabled=true;
-    if(control==='number'&&key!=='trimBefore')editor.step='any';
+    if(control==='number'&&!field.sourceOffset)editor.step='any';
     if (control==='checkbox') {editor.checked=value;editor.setAttribute('role','switch');}
     else editor.value=value;
     const set=v=>slot==='props'?change('layer',{props:{[key]:v}}):change(key,v);
@@ -548,16 +559,16 @@ export function editFields(ctx,row,info,apply,safe) {
       const next=options?options[editor.selectedIndex]:control==='number'?editor.valueAsNumber:
         control==='checkbox'?editor.checked:editor.value;
       if(control==='number'&&(!Number.isFinite(next)||editor.validity.rangeOverflow||editor.validity.rangeUnderflow||
-        (key==='trimBefore'&&!Number.isInteger(next)))){
+        (field.sourceOffset&&!Number.isInteger(next)))){
         editor.value=value;
         const span=range?ui(editor.min+' 到 '+editor.max,editor.min+'–'+editor.max):'';
         const name=editor.getAttribute('aria-label');
         if(!range)return ctx.error(Error(ui('请输入有效数字。已保留原值。','Enter a number. The previous value was kept.')));
-        return ctx.error(Error(key==='trimBefore'?
+        return ctx.error(Error(field.sourceOffset?
           ui(`起播位置请输入 ${span} 之间的整数帧数，确保片段能完整播放。已保留原值。`,`Enter a whole source frame in the range ${span}. The previous value was kept.`):
           ui(`${name} 请输入 ${span} 之间的数值。已保留原值。`,`Enter a value in the range ${span} for ${name}. The previous value was kept.`)));
       }
-      const file=key==='asset'&&row.content.asset.options.find(o=>o.path===next);
+      const file=slot==='content'&&key==='asset'&&row.content.asset.options.find(o=>o.path===next);
       if(file?.kind!=='video'||row.content.asset.kind!=='image'||row.component==='Artwork')return set(next);
       const {generation,frame}=read();
       editor.value=value;editor.disabled=true;

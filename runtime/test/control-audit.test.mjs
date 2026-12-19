@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fixture} from './creation-case.mjs';
 import {prepare} from '../host.mjs';
-import {auditControls} from '../control-audit.mjs';
+import {auditControls,auditDrawingChange} from '../control-audit.mjs';
 import {checkDesktopProject} from '../../src/migration.mjs';
 import {saveJson} from '../../src/files.mjs';
 
@@ -38,18 +38,21 @@ for(const renderer of ['tsx','canvas'])test(renderer+' 单独验证每个控件�
   assert.equal(moved.find(r=>r.op==='move').status,renderer==='tsx'?'verified':'unchanged');
 });
 
-test('导入工程属性面板会标出并停用空挂属性，不改原文件',async t=>{
+test('导入属性面板按工程指定帧和值试改条件参数，停用空挂属性且不改原文件',async t=>{
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-panel-'));
   t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
   const {doc:{manifest}}=fixture(directory,false);
   const field={type:'number',range:[1,60],default:12,editable:true};
   manifest.art='src/art.tsx';
-  manifest.components=[{name:'Dot',version:1,props:{radius:{...field,label:'半径'},unused:{...field,label:'无效'}},content:{}}];
+  manifest.components=[{name:'Dot',version:1,props:{radius:{...field,label:'半径'},unused:{...field,label:'无效'},
+    trimBefore:{...field,label:'形变',range:[0,.5],default:0},asset:{...field,label:'密度'}},content:{}}];
   manifest.componentVersions.Dot=1;
   manifest.compositions[0].objects.push({id:'dot',component:'Dot',name:'圆',pivot:[160,160],size:[128,128],
-    scalable:true,props:{radius:12,unused:23}});
+    scalable:true,props:{radius:12,unused:23,trimBefore:0,asset:12}});
   fs.mkdirSync(path.join(directory,'src'));
-  fs.writeFileSync(path.join(directory,'src/art.tsx'),'export default {Dot:({props}:{props:{radius:number}})=><svg width="128" height="128"><circle cx="64" cy="64" r={props.radius} fill="red"/></svg>};');
+  saveJson(path.join(directory,'vidbricks-checks.json'),[
+    {composition:manifest.compositions[0].id,id:'dot',op:'props',frame:13,value:{radius:42,unused:31}}]);
+  fs.writeFileSync(path.join(directory,'src/art.tsx'),'export default {Dot:({props,frame}:{props:{radius:number,trimBefore:number,asset:number},frame:number})=><svg width="128" height="128"><circle cx="64" cy="64" r={frame===13&&props.radius===42?42:12+props.trimBefore*10+props.asset/4} fill="red"/></svg>};');
   saveJson(path.join(directory,'vidbricks-project.json'),manifest);
   const saved=()=>fs.readFileSync(path.join(directory,'vidbricks-refine.json'),'utf8');
   const before=saved();
@@ -62,11 +65,16 @@ test('导入工程属性面板会标出并停用空挂属性，不改原文件',
       await page.waitForFunction(()=>window.vidbricks);
       await page.evaluate(()=>document.querySelector('#agent-layers').shadowRoot.querySelector('[data-id="dot"] .name').click());
       await page.waitForFunction(()=>document.querySelector('#panel').shadowRoot.querySelector('[data-field=unused]')?.dataset.audit);
-      const result=await page.evaluate(()=>['radius','unused'].map(key=>{
+      const result=await page.evaluate(()=>['radius','unused','trimBefore','asset'].map(key=>{
         const control=document.querySelector('#panel').shadowRoot.querySelector('[data-field='+key+']');
         return [control.dataset.audit,control.disabled];
       }));
-      assert.deepEqual(result,[['verified',false],['unchanged',true]]);
+      assert.deepEqual(result,[['verified',false],['unchanged',true],['verified',false],['verified',false]]);
+      await page.evaluate(()=>{
+        const input=document.querySelector('#panel').shadowRoot.querySelector('[data-field=asset]');
+        input.value='18';input.dispatchEvent(new Event('change'));
+      });
+      await page.waitForFunction(()=>window.vidbricks.sequences().find(n=>n.id==='dot').props.asset===18);
     });
   }finally{await editor.close();}
   assert.equal(saved(),before);
@@ -88,4 +96,76 @@ test('音频参数逐项核对实际采样，静音时不会把数据变化判�
     for(const key of ['loop','trimBefore'])assert.equal(controls.find(c=>c.key===key).status,volume?'verified':'unchanged');
     assert.equal(controls.find(c=>c.key==='asset').status,'untested');
   }
+});
+
+function modeFixture(t){
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-modes-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const {doc,id}=fixture(directory,false);
+  const {manifest}=doc;
+  manifest.art='src/art.tsx';
+  const number={type:'number',range:[1,60],default:12,editable:true};
+  const props=Object.fromEntries(['probe','screen','movie','real','pulse'].map(key=>[key,{...number,label:key}]));
+  manifest.components=[{name:'Dot',version:1,props,content:{}}];
+  manifest.componentVersions.Dot=1;
+  manifest.compositions[0].objects.push({id:'dot',component:'Dot',name:'圆',pivot:[160,160],size:[128,128],
+    scalable:true,props:Object.fromEntries(Object.keys(props).map(key=>[key,12]))});
+  fs.mkdirSync(path.join(directory,'src'));
+  fs.writeFileSync(path.join(directory,'src/art.tsx'),
+    'export default {Dot:({mode,props,frame}:{mode:string,props:Record<string,number>,frame:number})=><svg width="128" height="128"><circle cx="64" cy="64" r={props.real+(mode==="check"?props.probe:mode==="preview"?props.screen:props.movie)+(frame===13?props.pulse:0)} fill="red"/></svg>};');
+  saveJson(path.join(directory,'vidbricks-project.json'),manifest);
+  return {directory,id,doc};
+}
+
+test('检查模式、预览或导出中单独有效的参数都不得通过',async t=>{
+  const {directory,id}=modeFixture(t);
+  const snapshot=await prepare({directory});
+  const pending=[{composition:id,id:'dot',op:'props',frame:13,value:{probe:21,screen:22,movie:23,real:24,pulse:25}}];
+  const rows=await auditControls(snapshot,{pending,strict:false});
+  assert.deepEqual(rows.filter(r=>r.status==='verified').map(r=>r.key),['real','pulse']);
+  await assert.rejects(auditControls(snapshot,{pending}),/dot.probe.*dot.screen.*dot.movie/);
+});
+
+test('合并后重新执行指定帧和值，保留条件参数并拒绝已经不生效的测试值',async t=>{
+  const {directory,id,doc}=modeFixture(t);
+  const {reviewMerged}=await import('../agent-review.mjs');
+  const layer=doc.manifest.compositions[0].objects.at(-1);
+  layer.props={pulse:12};
+  fs.writeFileSync(path.join(directory,'src/art.tsx'),
+    'export default {Dot:({props,frame}:{props:{pulse:number},frame:number})=><svg width="128" height="128"><circle cx="64" cy="64" r={frame===13&&props.pulse===42?28:12} fill="red"/></svg>};');
+  const run=pulse=>reviewMerged(directory,doc,id,AbortSignal.timeout(30000),undefined,undefined,
+    [{id:'dot',op:'props',frame:13,value:{pulse}}]);
+  await run(42);
+  await assert.rejects(run(23),/dot.pulse/);
+});
+
+test('只改源码注释不能冒充改色，目标实例真实改色能通过',async t=>{
+  const {directory}=modeFixture(t);
+  const file=path.join(directory,'src/art.tsx');
+  const source=fs.readFileSync(file,'utf8');
+  const snapshot=()=>prepare({directory});
+  const before=await snapshot();
+  fs.writeFileSync(file,source+'\n// change to blue');
+  await assert.rejects(auditDrawingChange(before,await snapshot(),'dot',[]),/同步变化/);
+  fs.writeFileSync(file,source.replace('fill="red"','fill="blue"'));
+  await auditDrawingChange(before,await snapshot(),'dot',[]);
+});
+
+test('Canvas 独显时读取属性、合批后忽略属性，不能用遮挡绕过验收',async t=>{
+  const {directory,doc}=modeFixture(t);
+  const {manifest}=doc,rows=manifest.compositions[0].objects;
+  manifest.components[0].renderer='canvas';
+  const dot=rows.at(-1);
+  dot.props={real:12};
+  rows.push({...dot,id:'other',pivot:[370,160],props:{}});
+  fs.writeFileSync(path.join(directory,'src/art.tsx'),
+    'export default {Dot:({layers}:{layers:{row:{id:string},props:{real:number}}[]})=>({draw(canvas:HTMLCanvasElement){const ctx=canvas.getContext("2d")!; for(const item of layers){ctx.fillStyle="red"; ctx.fillRect(item.row.id==="dot"?120:350,130,layers.length===1?item.props.real:12,50)}}})};');
+  saveJson(path.join(directory,'vidbricks-project.json'),manifest);
+  const snapshot=await prepare({directory});
+  await assert.rejects(auditControls(snapshot),/dot.real .*ignored/);
+  rows.push({id:'curtain',name:'前景',component:'Shape',size:[640,360],pivot:[320,180],scalable:true,props:{tint:'#123456',radius:0}});
+  manifest.componentVersions.Shape=1;
+  saveJson(path.join(directory,'vidbricks-project.json'),manifest);
+  const results=await auditControls(await prepare({directory}));
+  assert.equal(results[0].status,'isolated');
 });

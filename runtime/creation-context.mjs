@@ -81,7 +81,7 @@ export function creationPrompt(options,prior,resources,components,previous,targe
     if(Number.isSafeInteger(last))sections.push('AI 自主创作，用户决定审美。省略默认值与重复规格。末帧 f='+last+'，to 最大为 '+(last+1)+'。');
   }
   if(!previous&&!target&&!correction&&!prior.operation&&/(?:浮动|起伏|摆动|往复|波动|周期|呼吸|重复|bounce|float|oscillat)/i.test(brief)){
-    sections.push('仅在视觉等价时，规律排列可用 repeat:N，id 含 {i}，坐标公式加引号，逐层独立可编辑。正弦位移 motion.x 或 y 可写 [像素振幅,全程周期数,相邻相位差弧度]，自动采样。例如 "motion":{"y":[12,5,1.2]}。有个体差异时保留独立设计、公式或关键帧，周期公式每周期至少采样8次，steps 最多为图层帧数减一。');
+    sections.push('仅在视觉等价时，规律排列可用 repeat:N，id 含 {i}，坐标公式加引号，逐层独立可编辑。正弦位移 motion.x 或 y 可写 [像素振幅,全程周期数,相邻相位差弧度]，自动采样。例如 "motion":{"y":[12,5,1.2]}。有个体差异时保留独立设计、公式或关键帧，按需指定 steps，逐帧采样用图层帧数减一。');
   }
   if(!target&&(/内置图形|矩形|椭圆|纯色背景/.test(brief)||correction?.includes?.('图层类型')))
     sections.push('图形示例 {"id":"dot","kind":"ellipse","pivot":[80,80],"size":[64,64],"props":{"tint":"#ff88aa"}}。矩形用 rectangle，文字用 kind:text 和 color。radius 是 0–50 的百分比。坐标公式须写成 JSON 字符串。不要用 type、fill 代替。');

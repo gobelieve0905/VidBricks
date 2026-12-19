@@ -129,7 +129,7 @@ test('多批搭建折线地铁，复审退回后只改终点，禁止读取未�
       if(calls===2)rejected=images.at(-1).data;
       else assert.notEqual(images.at(-1).data,rejected);
       assert.equal(images.length,1);
-      return calls===2?'{"pass":false,"objective":true,"issues":["终点没有亮起"]}':'{"pass":true}';
+      return calls===2?'{"pass":false,"objective":true,"requirement":"终点最后亮起","frame":359,"issues":["终点没有亮起"]}':'{"pass":true}';
     }
     report({phase:'request',supportsImages:true});
     if(calls===1){

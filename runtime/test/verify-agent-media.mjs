@@ -34,7 +34,7 @@ for await(const line of createInterface({input:process.stdin})){
     await new Promise(resolve=>setTimeout(resolve,1800));
     const review=JSON.parse(message.split('\n').at(-1));
     if(!review.layers.some(([id,parent,,asset])=>id==='bubble-1:disc'&&parent==='bubble-1'&&asset==='item_2.svg'))throw Error('missing independent media binding');
-    const verdict=message.includes('"layers":10')?{pass:true}:{pass:false,objective:true,issues:['需要三个独立主体']};
+    const verdict=message.includes('"layers":10')?{pass:true}:{pass:false,objective:true,requirement:'三个独立的泡泡',frame:review.report.frames[0],issues:['需要三个独立主体']};
     send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:JSON.stringify(verdict)}]}});
     send({type:'agent_settled'});continue;
   }
@@ -101,7 +101,7 @@ try{
     await page.click('#aiPrompt');
     assert(await page.$(chip));
     await page.$eval('#aiPrompt',(n,names)=>{
-      n.value=names.map(s=>'参考@【素材 · '+s+'】').join(' ')+' 字母旋出动画，尺寸1080x1920，时长59s';
+      n.value=names.map(s=>'参考@【素材 · '+s+'】').join(' ')+' 字母旋出动画，三个独立的泡泡，尺寸1080x1920，时长59s';
       n.dispatchEvent(new Event('input'));
     },names);
     await page.click('#aiRequest');

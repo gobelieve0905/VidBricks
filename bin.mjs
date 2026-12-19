@@ -97,7 +97,10 @@ function diagnostics(result,rendering=false) {
 }
 async function checkControls(root,result,layer){
   const {compositions,components}=readJson(path.join(root,'vidbricks-project.json'));
+  if(layer&&!compositions.some(s=>s.objects.some(o=>o.id===layer)))
+    throw Error('未找到待验证图层 '+layer);
   for(const {id,objects} of compositions){
+    if(layer&&!objects.some(o=>o.id===layer))continue;
     if(!layer&&!result.pending?.some(t=>t.composition===id)&&!objects.some(o=>components?.some(c=>c.name===o.component)))continue;
     const {auditControls}=await import('./runtime/control-audit.mjs');
     const {prepare}=await import('./runtime/host.mjs');

@@ -316,17 +316,18 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       elapsed=Number(scrub.value)*(Math.max(...samples.map(({t})=>t.duration+Math.max(0,t.delay)))+.35);
     };
     box.main.append(preview,el('small','',target?'左侧为原工程选区，右侧为独立效果样例':original?'左侧为原参数，右侧为当前参数':'预览对象 · 76 × 76'),scrub,toggle);
-    const fields=[['name','名称','text'],['duration','时长（秒）','number',.01,3600,.01],['delay','延迟（秒）','number',-3600,3600,.01],
-      ['strength','强度','range',0,5,.01],['loop','循环','checkbox']];
-    if(['bounce','program'].includes(f.type))fields.push(['squash','挤压','range',0,1,.01]);
-    if(['bounce','shake','glow','glow-detail','program'].includes(f.type))fields.push(['cycles','振荡次数','number',1,30,1]);
-    if(['shine','glow','glow-detail','steam','burst','stars','program'].includes(f.type))fields.push(['color','颜色','color']);
-    if(f.type==='burst')fields.push(['seed','随机种子','number',0,1e9,1],['count','粒子数','number',1,500,1]);
+    const fields=[['name','名称','text'],['duration','时长（秒）','number',.001,86400,.001],['delay','延迟（秒）','number',-86400,86400,.001],
+      ['strength','强度','range',0,10,.01],['loop','循环','checkbox']];
+    if(f.program||['bounce','program'].includes(f.type))fields.push(['squash','挤压','range',0,1,.01]);
+    if(f.program||['bounce','shake','glow','glow-detail','program'].includes(f.type))fields.push(['cycles','振荡次数','number',1,30,1]);
+    if(f.program||['shine','glow','glow-detail','steam','burst','stars','program'].includes(f.type))fields.push(['color','颜色','color']);
+    if(f.type==='burst')fields.push(['seed','随机种子','number',0,1e9,1]);
+    if(f.type==='burst'||f.type==='steam')fields.push(['count','粒子数','number',1,f.type==='steam'?128:500,1]);
     const controls=new Map();
     for(const [key,label,type,...bounds] of fields){
       const control=input(f[key],type,...bounds),row=field(key,label,control);
       const output=el('output','',f[key]);
-      if(type==='number'){control.required=true;control.step='any';}
+      if(type==='number'){control.required=true;if(!['count','seed'].includes(key))control.step='any';}
       if(key!=='name'){
         controls.set(key,row);
         row.hidden=!supportsField(f,key);

@@ -6,8 +6,9 @@ import {score} from './src/sound.mjs';
 export function soundtrack(brief,files,settings){
   brief=cleanBrief(brief).replace(/(?:不要|不用|取消|解除|关闭)\s*(?:静音|无声)|\bnot silent\b/gi,' ');
   const silent=/静音|无声|不要声音|无音频|纯画面|silent|no audio/i.test(brief);
-  const music=!silent&&!/(?:不要|不加|不用|无|关闭|去掉|no)\s*(?:背景音乐|音乐|配乐|bgm|music)|只要音效/i.test(brief);
-  const effects=!silent&&!/(?:不要|不加|不用|无|关闭|去掉|no)\s*(?:音效|sfx|sound effects)|只要(?:音乐|配乐|bgm)/i.test(brief);
+  const voiceOnly=/(?:只(?:要|用|保留|留)|仅(?:要|保留|用)?)\s*(?:人声|旁白|对白|配音)|\b(?:voiceover|narration|dialogue) only\b/i.test(brief);
+  const music=!silent&&!voiceOnly&&!/(?:不要|不加|不用|无|关闭|去掉|no)\s*(?:背景音乐|音乐|配乐|bgm|music)|只要音效/i.test(brief);
+  const effects=!silent&&!voiceOnly&&!/(?:不要|不加|不用|无|关闭|去掉|no)\s*(?:音效|sfx|sound effects)|只要(?:音乐|配乐|bgm)/i.test(brief);
   const original=/原创|从零|自行生成|不复用|from scratch/i.test(brief);
   const library=files.filter(f=>f.kind==='audio'&&!f.reference&&(f.required||!original));
   const pick=re=>library.find(f=>re.test([f.label,f.name,f.usage,f.tags].join(' ')));
@@ -37,7 +38,8 @@ export function completeSound(program,config){
     ids.add(id);
     return id;
   }
-  const speech=n=>/^(?:voice|voiceover|narration|dialogue|旁白|配音|对白)$/i.test(n.role);
+  const speech=n=>/^(?:voice|voiceover|narration|dialogue|人声|旁白|配音|对白)$/i.test(n.role)||
+    !n.role&&!n.sound&&/旁白|配音|对白|人声|narration|voice[ -]?over|dialogue/i.test([n.name,n.path].join(' '));
   if(audio.some(n=>silent||(!speech(n)&&(effect(n)?!effects:!music))))throw Error('请移除用户明确禁止的音轨并保留其他声音');
   if(program.soundtrack===false)return program;
   if(music&&program.soundtrack?.music!==false&&!audio.some(n=>!effect(n)&&!speech(n))){

@@ -30,7 +30,7 @@ export function relatedIssues(program,settings){
     if(row.keys&&row.motion&&!onlyRotation(row.motion))put(id,'keys/motion','只保留一种运动定义');
     if(row.motion){
       const steps=sampleSteps(row.motion,to-from);
-      if(!steps)put(id,'motion.steps','步数为正整数，运动至少需要两帧');
+      if(!steps&&to-from>1)put(id,'motion.steps','步数应为正整数');
     }
     if(!Array.isArray(row.keys))continue;
     for(const [i,k] of row.keys.entries()){

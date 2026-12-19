@@ -7,9 +7,10 @@ function header(length,channels){
   wav.writeUInt16LE(2*channels,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(length*2,40);
   return wav;
 }
+export const quantizeSample=v=>Math.max(-32768,Math.min(32767,Math.round(v)));
 function pcm(samples){
   const wav=Buffer.alloc(samples.length*2);
-  samples.forEach((v,i)=>wav.writeInt16LE(Math.max(-32768,Math.min(32767,Math.round(v))),2*i));
+  samples.forEach((v,i)=>wav.writeInt16LE(quantizeSample(v),2*i));
   return wav;
 }
 

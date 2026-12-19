@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compactLayers} from '../visual-request.mjs';
+import {compactLayers,documentedViolation} from '../visual-request.mjs';
 import {applyDelta} from '../creation-context.mjs';
 import {creationIntent} from '../creation-intent.mjs';
 import {expectations} from '../creation-verification.mjs';
@@ -75,4 +75,47 @@ test('表达式效果只开放确实使用的输入',()=>{
   const inert={...effect,program:{x:['mul',0,'strength'],glow:['sub','cycles','cycles']}};
   for(const key of ['strength','cycles','color'])assert(!supportsField(inert,key));
   for(const key of ['squash','cycles','color','count'])assert(!supportsField(effect,key));
+  const clipped={...effect,program:{opacity:['add',1,'strength'],glow:['sub',0,'squash'],x:['min','cycles','p']}};
+  for(const key of ['strength','cycles','color','squash'])assert(!supportsField(clipped,key));
+  assert(supportsField({...effect,program:{opacity:['sub','strength',9.99999]}},'strength'));
+  assert(supportsField({...effect,program:{glow:['max',0,['sin',['mul','t','cycles']]]}},'color'));
+});
+
+test('效果引用不接收与表达式无关或被抵消的参数',()=>{
+  const config={id:'Scene',settings,files:[],brief:'按公式绘制'};
+  const effect={id:'sway',program:{x:['mul','p','strength'],y:['mul','cycles',0],opacity:['add',1,'squash']}};
+  const build=params=>compileScene({effectDefinitions:[effect],objects:[{id:'dot',kind:'ellipse',effects:[{id:'sway',params}]}]},config);
+  assert.equal(build({strength:2}).scene.objects[0].effects[0].strength,2);
+  for(const key of ['cycles','squash','color'])assert.throws(()=>build({[key]:key==='color'?'#dd3333':1}),new RegExp('sway.*'+key));
+});
+
+test('单帧造型、静态偏移缩放与旋转均进入轨道，拒绝静默丢弃运动通道',()=>{
+  const build=changes=>compileScene({objects:[{id:'dot',kind:'ellipse',...changes}]},
+    {id:'Scene',settings,files:[],brief:'造型'}).scene.objects[0];
+  const layer=build({x:17,scale:123,from:5,to:6,motion:{rotation:45,y:'20+f'}});
+  assert.deepEqual(layer.keys,[{x:17,y:25,f:5,scale:123,opacity:100,ease:'linear'}]);
+  assert.equal(sampleEffects(layer.effects,0,100,100).keyAngle,45);
+  assert.equal(build({scale:160}).keys[0].scale,160);
+  assert.equal(build({keys:[],scale:160}).keys[0].scale,160);
+  assert.throws(()=>build({motion:{skew:30}}),/skew/);
+  assert.throws(()=>build({scale:160,motion:{scale:'100*t'}}),/重复定义/);
+});
+
+test('字幕中的规格和风格名不会覆盖影片设置或强制加入动作',()=>{
+  const spec=briefSettings('640×360，3秒，标题写“2048×1024，时长10秒，60fps，9个镜头”',settings);
+  assert.deepEqual([spec.width,spec.height,spec.fps,spec.seconds],[640,360,30,3]);
+  for(const brief of ['动画风格的旋转木马插画','运动感海报','animation style illustration']){
+    assert.equal(compileScene({objects:[{kind:'text',id:'title',text:'夏日'}]},
+      {id:'Scene',settings,files:[],brief}).needsMotion,false);
+  }
+  assert.throws(()=>compileScene({objects:[{kind:'text',id:'title',text:'Placeholder'}]},
+    {id:'Scene',settings,files:[],brief:'不要出现 Placeholder'}),/占位/);
+});
+
+test('视觉建议不能只用 objective 标志触发重做，证据必须对应本次需求和实拍帧',()=>{
+  const verify=patch=>documentedViolation({pass:false,objective:true,issues:['画面不够热闹'],...patch},'深灰底，左上角保留白点',[0,10,19]);
+  assert.equal(verify({}),false);
+  assert.equal(verify({requirement:'使用亮色',frame:10}),false);
+  assert.equal(verify({requirement:'保留白点',frame:12}),false);
+  assert.equal(verify({requirement:'保留白点',frame:10,issues:['左上角没有白点']}),true);
 });

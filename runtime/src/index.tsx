@@ -8,7 +8,7 @@ import {selectScene} from './scene.mjs';
 import {createStage} from './Stage';
 
 declare global {
-  interface Window {seekFrame:(at:number,subject?:string,move?:boolean|'hide'|'move',operation?:unknown)=>Promise<unknown>}
+  interface Window {seekFrame:(at:number,subject?:string,move?:boolean|'hide'|'move',operation?:unknown,pass?:'preview'|'export')=>Promise<unknown>}
 }
 
 async function initialize() {
@@ -19,10 +19,17 @@ async function initialize() {
   const registry=extendCatalog(builtins,manifest,drawings);
   const bound = validateProject(registry,manifest,values).get(id);
   if (only && (mode!=='check' || !bound.graph.nodes.has(only))) throw Error('无效的单层检查 '+only);
-  const render = createStage(document.querySelector('#stage')!,{...scene,mode,timeoutMs,background:manifest.background??options.background});
-  return async (at:number,subject?:string,move?:boolean|'hide'|'move',operation?:unknown)=>{
+  const background=manifest.background??options.background;
+  const config={...scene,mode,timeoutMs,background};
+  const render = createStage(document.querySelector('#stage')!,config);
+  return async (at:number,subject?:string,move?:boolean|'hide'|'move',operation?:unknown,pass?:'preview'|'export')=>{
     try {
       const target=only??subject;
+      if(controlAudit){
+        if(mode!=='check'||only||move||!['preview','export'].includes(pass??''))throw Error('无效的输出验证');
+        config.mode=pass;
+        config.background=target?'transparent':background;
+      }
       if(operation){
         if(!controlAudit||mode!=='check'||only||move)throw Error('无效的参数验证');
         const edited=editProject(registry,manifest,values,id,at,[operation]).values;
@@ -43,7 +50,7 @@ async function initialize() {
 }
 
 let start:ReturnType<typeof initialize>;
-window.seekFrame = async (at,subject,move,operation)=>{
+window.seekFrame = async (at,subject,move,operation,pass)=>{
   start ??= initialize();
-  return (await start)(at,subject,move,operation);
+  return (await start)(at,subject,move,operation,pass);
 };

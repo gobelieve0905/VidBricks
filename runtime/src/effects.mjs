@@ -1,7 +1,7 @@
 import {maxFrames} from './creation-limits.mjs';
 import {drawStars,verifyMembers} from './decoration.mjs';
 import {validateDetail,detailValue,vapor} from './effect-detail.mjs';
-import {evaluateProgram,validateProgram} from './effect-source.mjs';
+import {evaluateProgram,validateProgram,programUses} from './effect-source.mjs';
 import {effectSegment,editLayers,layerGraph} from '../../src/layers.mjs';
 
 // Portable programs are data, never executable browser scripts. Times are seconds.
@@ -142,24 +142,12 @@ export const sharedFields={duration:'时长',delay:'延迟',strength:'强度',lo
 export function supportsField(f,key){
   if(!f.program)return declaredField(f,key);
   if(['delay','duration','loop'].includes(key))return true;
-  // An input can occur in the syntax tree without ever affecting its output.
-  // Eliminate only identities that hold for every time and viewport.
-  function zero(v){
-    if(!Array.isArray(v))return v===0;
-    const [op,a,b]=v;
-    return (op==='mul'||op==='div')&&(zero(a)||zero(b))||
-      op==='sub'&&JSON.stringify(a)===JSON.stringify(b)||
-      ['abs','sqrt','sin'].includes(op)&&zero(a);
-  }
-  if(key==='color')return f.program.glow!==undefined&&!zero(f.program.glow);
-  if(!['strength','squash','cycles'].includes(key))return false;
-  const reads=v=>Array.isArray(v)?!zero(v)&&!(v[0]==='pow'&&zero(v[2]))&&v.slice(1).some(reads):v===key;
-  return Object.values(f.program).some(reads);
+  return ['color','strength','squash','cycles'].includes(key)&&programUses(f.program,key);
 }
 function declaredField(f,key){
   if(!Object.hasOwn(sharedFields,key))return false;
   const kinds={color:['shine','glow','glow-detail','steam','burst','stars','program'],cycles:['bounce','shake','glow','glow-detail','program'],
-    squash:['bounce','program'],count:['burst'],seed:['burst']};
+    squash:['bounce','program'],count:['burst','steam'],seed:['burst']};
   return !kinds[key]||kinds[key].includes(f.type);
 }
 export function independentEffect(f){

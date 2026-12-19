@@ -155,6 +155,9 @@ function checkPatch(fields,patch,where,reset=false) {
   }
 }
 
+// A custom drawing can use the same property name with arbitrary units.
+export const mediaOffset=row=>row.component==='Video'||row.component==='Music'||row.mediaOverride&&row.mediaKind==='video';
+
 // The player samples a quarter frame into each video frame. Reserve the
 // source time used by the entire clip, including retimed and looped clips.
 export function sourceOffsetLimit(row,fps){
@@ -210,11 +213,12 @@ export function bindScene(registry,scene,values) {
     if (!row.disabled && !row.removed) for (const [key,field] of definitions.get(row.source)??[]) {
       if (!field.editable) continue;
       const {slot,type,label,options} = field;
-      const range=key==='trimBefore'&&field.range?
+      const sourceOffset=key==='trimBefore'&&mediaOffset(row);
+      const range=sourceOffset&&field.range?
         [field.range[0],Math.min(field.range[1],sourceOffsetLimit(row,scene.fps))]:field.range;
       const value = slot==='props'?row.props[key]:contentValue(values,row,key);
       const control = options?'select':type==='boolean'?'checkbox':type==='string'?'text':type;
-      controls.push({...field,key,control,value,range});
+      controls.push({...field,key,control,value,range,...(sourceOffset?{sourceOffset:true}:{})});
       parameters.push({op:slot==='props'?'layer':key,id,key,type,label,range,options});
     }
     return {controls,parameters};
@@ -245,7 +249,7 @@ export function bindScene(registry,scene,values) {
       if (op==='layer') {
         checkPatch(fields,value.props,where,true);
         const offset=value.props.trimBefore;
-        if(offset!=null){
+        if(offset!=null&&mediaOffset(row)){
           const max=sourceOffsetLimit(row,scene.fps);
           if(!Number.isInteger(offset))throw Error('起播位置只能填写整数帧数。');
           if(offset>max)throw Error('素材剩余时长不足，请将起播位置设为 0 到 '+max+' 帧。');

@@ -32,9 +32,17 @@ try{
       };
     });
     const click=(sel,opt)=>page.click(sel,opt),wait=sel=>page.waitForSelector(sel,{visible:true});
+    const button=async(scope,label)=>{
+      const find=(scope,label)=>[...document.querySelectorAll(scope+' button')].find(n=>n.textContent===label);
+      await page.waitForFunction(find,{},scope,label);
+      await (await page.evaluateHandle(find,scope,label)).asElement().click();
+    };
+    const exportItem=async selector=>{
+      await click(selector,{button:'right'});await click('[data-share]');
+      await button('#resourceExport','完成');
+    };
     const shot=name=>page.screenshot({path:path.join(out,name+'.png')});
     const open=async url=>{await page.goto(url);await page.waitForFunction(()=>window.vidbricks&&document.querySelector('#assets button'));};
-    const close=sel=>click(sel+' .close');
     const save=async()=>{await click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');};
     const rows=()=>page.evaluate(()=>window.vidbricks.sequences().filter(n=>!n.removed).map(n=>({id:n.id,component:n.component,anchor:n.anchorId,family:n.family,opacity:n.opacity})));
     try{
@@ -52,7 +60,7 @@ try{
       assert(await page.evaluate(()=>window.sent.items[0].image.startsWith('/9j/')));
       await shot('analysis');await click('#organizeAssets .primary');
       assert.equal(await page.$eval(video+' .cardName',n=>n.textContent),'落日海面');
-      await click(audio,{button:'right'});await click('[data-share]');await wait('#resourceHub .publicList strong');await close('#resourceHub');
+      await exportItem(audio);
       await page.evaluate(()=>window.vidbricks.seek(35));
       await click('#hits [data-hit=title]');
       await click('[data-filter=components]');await click('#createPart');
@@ -65,19 +73,27 @@ try{
       assert.deepEqual((await rows()).filter(n=>n.component==='Group').map(n=>n.opacity),[62,62]);
       await click('#libraryInfo [data-instance]');await click('#libraryInfo [data-detach]');
       assert.equal((await rows()).filter(n=>n.family.startsWith('vb-part-')).length,1);
-      await click(card,{button:'right'});await click('[data-share]');
-      await page.waitForFunction(()=>document.querySelectorAll('.publicList strong').length===2);
-      await shot('hub');await close('#resourceHub');await save();
+      await exportItem(card);await save();
+      const folder=path.join(dir,'Exports'),files=fs.readdirSync(folder).map(name=>path.join(folder,name));
+      assert.equal(files.length,2);
       await click('[data-filter=favorites]');await click('#recentItems');await wait('#assets [data-component]');
-      await open(second.url);await click('#hubShortcut');await wait('.publicList .primary');
-      await click('.publicList .primary');await page.waitForFunction(()=>!document.querySelector('#resourceHub'));
+      await open(second.url);await click('[data-filter=effects]');await button('#effectPresets','导入 / 导出');
+      const chooser=page.waitForFileChooser();
+      await button('#resourceHub','导入资源包');
+      await (await chooser).accept(files);
+      for(const file of files){
+        await button('#resourceImport','导入当前工程');
+        await page.waitForFunction(n=>document.querySelector('#resourceImport header strong')?.textContent!==n,{},path.basename(file));
+      }
+      await shot('hub');await button('#resourceHub','插入');
+      await page.waitForSelector('#resourceHub',{hidden:true});
       const imported=await rows(),sound=imported.find(n=>n.component==='AgentSfx');
       assert.equal(imported.find(n=>n.id===sound.anchor).component,'Title');
       assert.equal(imported.filter(n=>n.family.startsWith('vb-part-')).length,1);
-      await save();await click('#hubShortcut');await wait('.publicList .primary');
-      await click('.publicList>div:last-child .primary');
-      await wait('[data-path="Media/bed.wav"]');await save();await page.reload();
+      await save();await page.reload();
       await page.waitForFunction(()=>window.vidbricks);assert.equal((await rows()).length,imported.length);
+      await click('[data-filter=audio]');await wait('[data-path="Media/bed.wav"]');
+      assert.ok(fs.existsSync(path.join(other,'public','Media','bed.wav')));
       assert.deepEqual(errors,[]);console.log('PASS media, hub, AI, create, share, detach, import, save and reopen');
     }catch(err){
       await shot('error');

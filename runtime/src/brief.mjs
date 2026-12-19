@@ -1,8 +1,9 @@
+import {cleanBrief} from './creation-requirements.mjs';
 import {format} from './story.mjs';
 
 // Ignore resolution and time codes in filenames. Later corrections win per field.
 function parseBrief(brief){
-  const text=brief.normalize('NFKC').replace(/@【[^】]*】/g,' ').replace(/\S+\.(?:mp4|mov|webm|mkv|png|jpe?g|svg|webp|wav|mp3)\b/gi,' ')
+  const text=cleanBrief(brief).normalize('NFKC').replace(/\S+\.(?:mp4|mov|webm|mkv|png|jpe?g|svg|webp|wav|mp3)\b/gi,' ')
     .replace(/(?:宽度?|width)\s*[:为]?\s*(\d+)\s*(?:px|像素)?\s*[,，]?\s*(?:高度?|height)\s*[:为]?\s*(\d+)/gi,'$1×$2')
     .replace(/(\d+)\s*分(?:钟)?\s*(\d+)\s*秒/g,(_,m,s)=>(Number(m)*60+Number(s))+'秒');
   const last=re=>[...text.matchAll(re)].at(-1);

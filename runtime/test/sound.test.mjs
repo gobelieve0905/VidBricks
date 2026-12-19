@@ -70,6 +70,8 @@ test('只描述画面时整片创作同步生成配乐与动作音效，不增�
   assert.deepEqual(completeSound(program,{...config,brief:'纯画面，静音'}),program);
   const narration={objects:[{id:'voice',kind:'audio',role:'narration',path:'voice.wav'}]};
   assert.deepEqual(completeSound(narration,{...config,brief:'不要静音，不要配乐，只保留旁白'}),narration);
+  const voiceOnly={objects:[...program.objects,...narration.objects]};
+  assert.deepEqual(completeSound(voiceOnly,{...config,brief:'只保留旁白'}),voiceOnly);
   assert.throws(()=>completeSound(narration,{...config,brief:'整片静音'}),/明确禁止/);
   assert.deepEqual(completeSound({...program,soundtrack:false},config).objects,program.objects);
 });

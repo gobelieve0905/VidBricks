@@ -1,5 +1,5 @@
 import {planRepair,repairProgram} from './creation-repair.mjs';
-import {visualRequest} from './visual-request.mjs';
+import {visualRequest,documentedViolation} from './visual-request.mjs';
 import {knowledge} from './creation-knowledge.mjs';
 import {prepareScope} from './creation-scope.mjs';
 import {creationDefaults,quotePivotFormulas} from './creation-defaults.mjs';
@@ -222,9 +222,10 @@ async function generate(ctx,body,media,initial,source,intent){
             verdict={pass:false,issues:['视觉复核未完成，保留已渲染的结果供用户检查']};
           }
           checkingVisuals=false;
-          if(verdict.pass!==true&&verdict.objective!==true){
-            const notes=Array.isArray(verdict.issues)?verdict.issues:[verdict.issues];
-            checked.report.validation.warnings.push(...notes.filter(Boolean).map(note=>'视觉复核建议 · '+String(note).slice(0,500)));
+          if(verdict.pass!==true&&!documentedViolation(verdict,current.brief,checked.report.frames)){
+            const notes=(Array.isArray(verdict.issues)?verdict.issues:[verdict.issues]).filter(Boolean);
+            if(!notes.length)notes.push('复核缺少具体依据，请检查预览');
+            checked.report.validation.warnings.push(...notes.slice(0,8).map(note=>'视觉复核建议 · '+String(note).slice(0,500)));
           }else if(verdict.pass!==true){
             // Only the rejected render goes to this revision. Never add it
             // to the reference set, or send a full sheet to a scoped edit.

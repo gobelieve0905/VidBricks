@@ -1,3 +1,4 @@
+import {mediaOffset} from '../contract.mjs';
 import {attachModule} from '../rule-module.mjs';
 import {groupLayers,editLayers,layerData,layerGraph} from '../../../src/layers.mjs';
 import {setContentValue} from '../../../src/content.mjs';
@@ -121,7 +122,7 @@ export function importPart(doc,scene,frame,{part,files,name},makeId=family){
       const convert=f=>Math.round(f*scene.fps/part.fps);
       for(const key of ['from','to','in','out','shift'])if(n[key]!==undefined)n[key]=convert(n[key]);
       for(const [start,end] of [['from','to'],['in','out']])if(n[end]<=n[start])n[end]=n[start]+1;
-      if(n.props?.trimBefore)n.props.trimBefore=convert(n.props.trimBefore);
+      if(n.props?.trimBefore&&mediaOffset(n))n.props.trimBefore=convert(n.props.trimBefore);
       for(const fx of Object.values(n.animation??{}))fx.duration=Math.max(1,convert(fx.duration));
       if(n.keys)n.keys=[...new Map(n.keys.map(k=>[convert(k.f),{...k,f:convert(k.f)}])).values()];
     }

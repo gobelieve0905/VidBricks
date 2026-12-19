@@ -6,7 +6,7 @@ import {materialize} from './src/rule-engine.mjs';
 import {expand} from './creation-layer.mjs';
 import {objectTracks} from './object-tracks.mjs';
 import {importPart} from './src/editor/custom-parts.mjs';
-import {checkEffect,templates} from './src/effects.mjs';
+import {checkEffect,templates,supportsField} from './src/effects.mjs';
 import {layerGraph} from '../src/layers.mjs';
 import {bindingSummary} from './creation-diagnostics.mjs';
 import {expandParts} from './creation-parts.mjs';
@@ -107,7 +107,9 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
     const literal=layer.content?.text;
     if(!isolated&&temporary(row))throw Error('图层 '+row.id+' 仍为临时占位，请换成正式素材或实现');
     if(placeholder(literal)&&[brief,...(intent?.user?.revisions??[])].some(text=>
-      String(text).normalize('NFKC').toLowerCase().includes(literal.normalize('NFKC').trim().toLowerCase())))
+      String(text).normalize('NFKC').toLowerCase().split(/[，,。；;！!\n]/).some(part=>
+        !/(?:不要|禁止|不能|去掉|移除|勿|不得|\b(?:no|avoid|without|remove)\b)/i.test(part)&&
+        part.includes(literal.normalize('NFKC').trim().toLowerCase()))))
       layer.literalText=literal;
     rows.set(layer.id,layer);
     // Count the per-layer motion tracks before adding shared effect references.
@@ -120,7 +122,10 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
         if(!fx)throw Error('未找到工程效果 '+ref.id);
         const params=ref.params??{};
         if(Object.keys(params).some(k=>!['duration','strength','loop','color','seed','count','delay','squash','cycles'].includes(k)))throw Error('效果参数不支持');
-        return checkEffect({...fx,...params,delay:(params.delay??fx.delay)+i*(ref.stagger??0)});
+        const effect=checkEffect({...fx,...params,delay:(params.delay??fx.delay)+i*(ref.stagger??0)});
+        for(const key of Object.keys(params))if(!supportsField(effect,key))
+          throw Error(layer.id+' 的效果 '+ref.id+' 未使用参数 '+key+'，请在效果表达式中接入该参数或使用对应的效果通道');
+        return effect;
       });
       layer.effects=[...layer.effects??[],...requested];
       if(layer.effects.length>32)throw Error('每层最多 32 个效果');
@@ -201,14 +206,17 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   if(!isolated)checkDeliveryScene(scene,{});
   const animated=scene.objects.filter(l=>!l.audio&&(l.from>0||l.to<scene.timing.duration||l.keys?.length>1||l.effects?.length||l.animation||l.component==='Video'||program.components?.some(c=>c.name===l.component)));
   const needsMotion=[brief,...(intent?.user?.revisions??[])].reduce((prior,message)=>{
-    const text=cleanBrief(message??'');
+    const text=cleanBrief(message??'').replace(/(?:动画|运动)(?:海报|风格|风|感|主题|设计|插画|原画|艺术)|旋转(?:木马|门|餐厅)|\b(?:animation|animated)\s+(?:style|poster|film|look)\b/gi,' ');
     const positive=text.split(/[，,。；;！!\n]/).some(part=>
       !/(?:不要|不需要|无需|不用|取消|禁止|静态|静止|无动画|不动|\b(?:no|without|static|still)\b)/i.test(part)&&
       /动画|旋转|旋出|飞入|弹跳|运动(?!会|鞋|员|衫|装|服|场|风|品牌)|\b(?:animate|animation|rotate|bounce)\b/i.test(part));
     return positive||(!/(?:静态|静止|不要动画|取消动画|无动画|no animation|static)/i.test(text)&&prior);
   },false);
   if(needsMotion&&!animated.length)throw Error('需求包含动作，请添加可编辑关键帧或动画');
-  if(needsMotion&&files.some(f=>f.reference&&f.kind==='video')&&visuals.every(l=>l.component==='Video'))
-    throw Error('请用独立图层实现动作，不能只有参考视频');
+  // A reference may accompany a perfectly valid video-only edit. A
+  // specifically required original may itself be the user's desired clip.
+  const referenceOnly=new Set(files.filter(f=>f.reference&&!f.required&&f.kind==='video').map(f=>f.path));
+  if(needsMotion&&visuals.every(l=>l.component==='Video'&&referenceOnly.has(l.content?.asset?.default)))
+    throw Error('成片只有参考视频，请使用创作素材或点名必用的原片');
   return {scene,metrics,subjects,needsMotion,animated: animated.length,assets:[...paths]};
 }

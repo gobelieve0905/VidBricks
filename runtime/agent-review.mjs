@@ -1,4 +1,4 @@
-import {auditControls} from './control-audit.mjs';
+import {auditControls,auditDrawingChange} from './control-audit.mjs';
 import {arrange} from './agent-sound.mjs';
 import {occlusionAudit} from './creation-occlusion.mjs';
 import {reviewColumns} from './src/creation-limits.mjs';
@@ -35,7 +35,7 @@ function samples(scene,focus){
   }
   for(const t of [.2,.5,.8])frames.add(Math.round(last*t));
   const moving=scene.objects.find(o=>o.keys?.length>1||o.effects?.length||o.animation);
-  if(moving)frames.add(moving.keys?.[Math.floor(moving.keys.length/2)].f??Math.min(moving.to-1,moving.from+5));
+  if(moving)frames.add(moving.keys?.[Math.floor(moving.keys.length/2)]?.f??Math.min((moving.to??last+1)-1,(moving.from??0)+5));
   supplementFrames(scene,frames);
   return [...frames].sort((a,b)=>a-b);
 }
@@ -70,7 +70,8 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
   const extra=new Set();
   for(const n of custom){
     if(extra.size>=8)break;
-    if(!frames.some(f=>f>=n.from&&f<n.to))extra.add(Math.floor((n.from+n.to-1)/2));
+    const from=n.from??0,to=n.to??scene.timing.duration;
+    if(!frames.some(f=>f>=from&&f<to))extra.add(Math.floor((from+to-1)/2));
   }
   const scale=Math.min(1,280/Math.max(width,height));
   const w=Math.max(1,Math.floor(width*scale)),h=Math.max(1,Math.floor(height*scale));
@@ -132,6 +133,16 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
   return {frames,changed,drawingDetails,image,flat,differences};
 }
 
+function stageChecks(root,id,checks){
+  if(checks==null)return;
+  if(!Array.isArray(checks)||checks.length>100)throw Error('checks 最多 100 项');
+  if(checks.length)saveJson(path.join(root,'vidbricks-checks.json'),checks.map(test=>({...test,composition:id})));
+}
+function noteControls(validation,controls){
+  for(const c of controls)if(c.status!=='verified')validation.warnings.push(c.id+'.'+c.key+
+    (c.status==='isolated'?' 仅独显时有效，请核对遮挡或混音':' 缺少替换选项，未验证'));
+}
+
 // The Pi extension and the host run the same checks. Always verify the final bytes again.
 export async function review(folder,config,program,signal,host,shotPreview){
   let sounds;
@@ -185,11 +196,7 @@ export async function review(folder,config,program,signal,host,shotPreview){
   const custom=checkDrawingBindings(preview,next.manifest.components??[],files,config.files);
   return inCopy(host?.directory??folder,next,async root=>{
     signal?.throwIfAborted();
-    if(!shotPreview&&program.checks!=null){
-      if(!Array.isArray(program.checks)||program.checks.length>100)throw Error('checks 最多 100 项');
-      if(program.checks.length)saveJson(path.join(root,'vidbricks-checks.json'),
-        program.checks.map(test=>({...test,composition:config.id})));
-    }
+    if(!shotPreview)stageChecks(root,config.id,program.checks);
     const {simulated,verified:structure=[],pending=[],warnings}=checkPositionProject(root,{requireLayers:true,edits:true});
     if(sources)await checkDrawings(root);
     config.measure?.('prepare');
@@ -217,9 +224,14 @@ export async function review(folder,config,program,signal,host,shotPreview){
     const verifiedIds=[...new Set([...(host?preview.trackIds??[]:subjects),...validation.categories.flatMap(c=>c.ids)])];
     const {frames,changed,drawingDetails,image,flat,differences}=await inspect(snapshot,preview,signal,custom,undefined,
       {needsMotion,ids:verifiedIds,validation:config.local||config.reviewIds?undefined:validation});
+    if(host?.drawing){
+      await inCopy(host.directory,host.doc,async directory=>{
+        const before=await prepare({directory,id:config.id});
+        await auditDrawingChange(before,snapshot,host.scope.target,frames,signal);
+      });
+    }
     visualEvidence(validation,preview,frames,flat,differences);
-    for(const c of controls)if(c.status!=='verified')validation.warnings.push(c.id+'.'+c.key+
-      (c.status==='isolated'?' 仅独显时可见，请核对遮挡':' 缺少替换选项，未验证'));
+    noteControls(validation,controls);
     if(needsMotion&&!changed){
       const possible=custom.length||preview.objects.some(n=>!n.audio&&(
         n.from>0||n.to<preview.timing.duration||n.animation||n.effects?.length||n.component==='Video'||
@@ -273,19 +285,24 @@ export async function checkWorkspace(folder,signal,shot){
   return {content:[{type:'text',text:JSON.stringify(report)},{type:'image',mimeType:'image/png',data:image}],details:report};
 }
 
-export async function reviewMerged(directory,doc,id,signal,assertions,sets){
+export async function reviewMerged(directory,doc,id,signal,assertions,sets,checks){
   return inCopy(directory,doc,async root=>{
     signal.throwIfAborted();
-    checkPositionProject(root,{requireLayers:true,edits:true});
+    stageChecks(root,id,checks);
+    const {pending}=checkPositionProject(root,{requireLayers:true,edits:true});
     const snapshot=await prepare({directory:root,id});
-    await auditControls(snapshot,{signal});
+    const controls=await auditControls(snapshot,{signal,pending});
     const scene=doc.manifest.compositions.find(s=>s.id===id);
     const validation=verifyEvents(scene,doc.values,assertions);
     validation.categories=verifyCategories(scene,doc.values,assertions,sets);
-    const {frames,flat,differences}=await inspect(snapshot,scene,signal,[],undefined,{ids:scene.trackIds??[],validation});
+    noteControls(validation,controls);
+    const ids=[...new Set([...(scene.trackIds??[]),...validation.categories.flatMap(c=>c.ids)])];
+    const customNames=new Set(doc.manifest.components?.map(c=>c.name));
+    const custom=scene.objects.filter(row=>customNames.has(row.component));
+    const {frames,flat,differences}=await inspect(snapshot,scene,signal,custom,undefined,{ids,validation});
     visualEvidence(validation,scene,frames,flat,differences);
-    if(scene.trackIds?.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},
-      ({page})=>verifySubjects(page,scene,scene.trackIds,signal,doc.values));
+    if(ids.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},
+      ({page})=>verifySubjects(page,scene,ids,signal,doc.values));
     return validation;
   });
 }

@@ -7,7 +7,7 @@ import {rememberArt,approvedRegistry,stagedArt,persistArt,retainArt} from './gen
 import {recentResources,resourceStore} from './resource-store.mjs';
 import fs from 'node:fs';
 import {inCopy,creationFile,readLocal,localFolder} from './trial.mjs';
-import {saveJson,hash} from '../src/files.mjs';
+import {saveJson,hash,sourceText} from '../src/files.mjs';
 import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -350,8 +350,11 @@ export async function startEditor({directory=root,port=0,executable,language,end
         const abort=new AbortController();
         res.once('close',()=>abort.abort());
         const {auditControls}=await import('./control-audit.mjs');
+        const input=sourceText(directory,'vidbricks-checks.json');
+        const hints=input===null?[]:JSON.parse(input);
+        if(!Array.isArray(hints)||hints.length>100)throw Error('无效的 vidbricks-checks.json');
         const results=await inCopy(directory,{manifest,values},async root=>
-          auditControls(await prepare({directory:root,id}),{strict:false,target:body.target,frame,signal:abort.signal}));
+          auditControls(await prepare({directory:root,id}),{strict:false,target:body.target,frame,hints,signal:abort.signal}));
         return json(results);
       }
       if(req.url==='/drawing'){

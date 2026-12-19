@@ -106,7 +106,7 @@ export async function creation(ctx,body) {
       }
       run=rebaseCreation(directory,run,body);
       const {reviewMerged}=await import('./studio-agent.mjs');
-      run.report.validation=await reviewMerged(directory,run.final,id,signal,run.assertions,run.report.validation?.categories);
+      run.report.validation=await reviewMerged(directory,run.final,id,signal,run.assertions,run.report.validation?.categories,run.program?.checks);
     }
     const index=run.parts.length;
     if(!refresh&&index!==body.done)throw Error('生成进度已变化，请重新打开任务');

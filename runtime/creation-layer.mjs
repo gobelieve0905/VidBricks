@@ -50,7 +50,7 @@ export function expand(row,scene,files,i,rows){
     }else layer.size=size;
   }
   for(const k of ['parentId','family','link','anchor','sync','role'])if(row[k]!=null)layer[k]=token(row[k]);
-  for(const k of ['props','content','animation','related','typography','timeMode','ranges','font','batch'])
+  for(const k of ['props','content','animation','related','typography','timeMode','ranges','options','font','batch'])
     if(row[k]!=null){
       const value=structuredClone(row[k]);
       layer[k]=layer[k]&&['props','content'].includes(k)?{...layer[k],...value}:value;
@@ -80,7 +80,27 @@ export function expand(row,scene,files,i,rows){
     layer.opacity=opacity;
   }
   const initial={...defaults,opacity:opacity??100};
-  if(keys)layer.keys=keys.map(key=>({...initial,...key}));
+  const pose=['x','y','scale'].filter(k=>row[k]!==undefined);
+  for(const k of pose){
+    if(layer.audio)throw Error(id+' 音频不支持画面参数 '+k);
+    if(row.motion?.[k]!==undefined||keys?.some(key=>key[k]!==undefined))throw Error(id+' 重复定义 '+k);
+    initial[k]=num(row[k]);
+  }
+  if(keys!==undefined&&!Array.isArray(keys))throw Error(id+' keys 需要关键帧数组');
+  if(!keys?.length&&pose.length)layer.keys=[{...initial,f:from}];
+  if(keys?.length)layer.keys=keys.map(key=>({...initial,...key}));
+  if(row.motion!==undefined){
+    const m=row.motion;
+    if(!m||typeof m!=='object'||Array.isArray(m))throw Error(id+' motion 需要运动通道对象');
+    const invalid=Object.keys(m).filter(k=>!['x','y','scale','opacity','rotate','rotation','steps'].includes(k));
+    if(invalid.length)throw Error(id+' 未接入的运动通道 '+invalid.join('、')+'，请用 x/y/scale/opacity/rotate 或自绘组件参数');
+    if(m.rotation!==undefined){
+      if(m.rotate!==undefined)throw Error(id+' 重复定义旋转');
+      const {rotation,...rest}=m;
+      row={...row,motion:{...rest,rotate:rotation}};
+    }
+    if(layer.audio&&['x','y','scale'].some(k=>m[k]!==undefined))throw Error(id+' 音轨 motion 只支持 opacity 音量');
+  }
   const angle=row.rotation??row.rotate;
   if(angle!==undefined){
     if(row.rotation!==undefined&&row.rotate!==undefined||row.motion?.rotate!==undefined)throw Error(id+' 请只定义一个旋转通道');
@@ -89,12 +109,13 @@ export function expand(row,scene,files,i,rows){
   const motion=Array.isArray(row.motion?.x)||Array.isArray(row.motion?.y)
     ?expandSeries({objects:[{...row,from,to}]}).objects[0].motion:row.motion;
   if(motion){
-    if(keys&&!onlyRotation(motion))throw Error(id+' 请只用 keys 或 motion 中的一种');
-    const steps=onlyRotation(motion)&&to-from===1?1:sampleSteps(motion,to-from);
+    if(keys?.length&&!onlyRotation(motion))throw Error(id+' 请只用 keys 或 motion 中的一种');
+    const single=to-from===1;
+    const steps=single?1:sampleSteps(motion,to-from);
     if(!steps)throw Error(id+' 运动采样需正整数步，至少 2 帧');
     const fields=['x','y','scale','opacity'];
     const at=j=>{
-      const t=j/steps,f=from+Math.round((to-from-1)*t);
+      const t=single?0:j/steps,f=from+Math.round((to-from-1)*t);
       return {...env,t,f,time:(f-from)/scene.fps};
     };
     if(motion.rotate!==undefined){
@@ -103,7 +124,7 @@ export function expand(row,scene,files,i,rows){
     }
     if(!layer.effects||fields.some(k=>motion[k]!==undefined)){
       const channels=fields.map(k=>[k,formula(motion[k]??initial[k])]);
-      layer.keys=Array.from({length:steps+1},(_,j)=>{
+      layer.keys=Array.from({length:single?1:steps+1},(_,j)=>{
         const sample=at(j);
         return {f:sample.f,ease:'linear',...Object.fromEntries(channels.map(([k,fn])=>[k,fn(sample)]))};
       });

@@ -82,7 +82,7 @@ export function checkEditability(root,manifest,values){
         }
       }
       const needsRender=['move','props','color','text','asset'].includes(op);
-      passed.push({composition,id,op,frame:at,...(needsRender?{value,needsRender}: {})});
+      passed.push({composition,id,op,frame:at,...(needsRender?{value,needsRender,...(unchanged?{unchanged}:{}),...(follows?{follows}:{})}: {})});
     }catch(error){errors.push('#'+(i+1)+' '+(test?.id??'')+' '+(test?.op??'')+' · '+error.message)}
   }
   if(errors.length)throw Error(name+' 验收失败\n'+errors.join('\n'));

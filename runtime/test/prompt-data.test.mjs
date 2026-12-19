@@ -116,5 +116,8 @@ test('周期简写逐帧等效，显式采样与原生透明度保留，非法�
   const original=structuredClone(short);
   assert.deepEqual(compile(short),compile({...base,props:{tint:'#55aa44'},motion:{x:'8*sin(2*pi*3*t-i)',y:'6*sin(2*pi*t)',steps:55,opacity:70}}));
   assert.deepEqual(short,original);
-  for(const y of [[],[10,0],[5,60],[30,5,'i'],[5000,1]])assert.throws(()=>compile({...base,motion:{y}}));
+  const fast=compile({...base,motion:{y:[5,60]}})[0];
+  assert.equal(fast.keys.length,240);
+  assert.ok(fast.keys.some(k=>Math.abs(k.y)>4.9));
+  for(const y of [[],[10,0],[30,5,'i'],[5000,1]])assert.throws(()=>compile({...base,motion:{y}}));
 });
