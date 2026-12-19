@@ -15,6 +15,8 @@
 | 素材整理和视频抽帧 | runtime/asset-analysis.mjs、runtime/src/editor/video-samples.mjs、runtime/media-library.mjs 的 videoVersion | runtime/test/creation-context.test.mjs、verify-agent-media.mjs |
 | 模型计量 | src/model-usage.mjs 的 modelUsage | runtime/test/creation-cost.test.mjs |
 
+优化上下文时运行[创作自由与精修回归](creative-freedom.md)，先验证能力、数据和渲染结果，再比较消耗。
+
 ## 离线复测
 
 在仓库根目录运行。工程目录指向本地副本来源，默认目标为 wreath:se，第 12 帧。脚本只复制两份工程 JSON 和 public 的普通目录与文件，在临时目录读写。需要足够的临时磁盘空间。无需安装工程依赖，无真实模型回退。

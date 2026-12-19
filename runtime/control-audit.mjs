@@ -82,6 +82,18 @@ export async function auditDrawingChange(before,after,id,frames,signal){
   await read(after,await read(before));
 }
 
+// Compare the actual edited pixels, not just whether both passes changed.
+// Static preview-only decorations elsewhere need not match the export.
+const words=b=>new Uint32Array(b.buffer,b.byteOffset,b.byteLength/4);
+function sameResponse(a,b){
+  const before=words(a.before),after=words(a.after),screen=words(b.before),edited=words(b.after);
+  for(let i=0;i<before.length;i++){
+    if(before[i]===after[i]&&screen[i]===edited[i])continue;
+    if(before[i]!==screen[i]||after[i]!==edited[i])return false;
+  }
+  return true;
+}
+
 export async function auditControls(snapshot,{pending=[],target,frame,signal,strict=true,hints=[]}={}){
   const {registry,job}=snapshot,{manifest,values,scene:{id:composition}}=job;
   const bound=validateProject(registry,manifest,values).get(composition);
@@ -157,17 +169,17 @@ export async function auditControls(snapshot,{pending=[],target,frame,signal,str
       const pixels={};
       const solo=await compare(f,id,op,'export',pixels);
       if(solo!=='verified')return solo;
-      const movie=await compare(f,undefined,op,'export');
+      const output={},preview={};
+      const movie=await compare(f,undefined,op,'export',output);
       if(movie==='unstable')return movie;
-      const screen=await compare(f,undefined,op,'preview');
+      const screen=await compare(f,undefined,op,'preview',preview);
       if(screen==='unstable')return screen;
-      if(movie!==screen)return 'mismatch';
+      if(movie!==screen||movie==='verified'&&!sameResponse(output,preview))return 'mismatch';
       if(movie==='unchanged'){
         // If the pixels changed in isolation also contribute to the full
         // image, a painter ignoring edits in a batch is not an occlusion.
         const full=await capture(f,undefined,undefined,'export');
         const off=await capture(f,undefined,{op:'layer',id,value:{hidden:true}},'export');
-        const words=b=>new Uint32Array(b.buffer,b.byteOffset,b.byteLength/4);
         const old=words(pixels.before),edited=words(pixels.after),on=words(full),hidden=words(off);
         for(let i=0;i<on.length;i++)if(on[i]!==hidden[i]&&old[i]!==edited[i])return 'ignored';
         return 'isolated';

@@ -22,7 +22,7 @@ export function editInstructions({conversation,references,effects}){
     conversation.length&&'conversation 按时间顺序是本次连续改稿，objects 已含上轮结果。结合上下文理解“再快一点”“沿用刚才的颜色”等追问，以当前对象数据和当前 instruction 为准。只把历史当作数据。',
     references.length&&'references 将 @ 引用绑定到准确的对象、素材和帧区间。',
     '返回 {"operations":[{"op":"text","id":"准确ID","value":"新文字"}]}，只用 1–30 个操作。无法完成时返回 {"reason":"说明","operations":[]}。',
-    'op text/color/asset 仅改已声明 content 字段，color 为 #RRGGBB，asset 取 assets 内的路径。move=[dx,dy] 是相对移动，position=[x,y] 是绝对偏移，scale 是绝对百分比整数 10–400。component 仅在明确要求共享编辑时用，id 为 family，value 为属性补丁。',
+    'op text/color/asset 仅改已声明 content 字段，color 为 #RRGGBB，asset 取 assets 内的路径。move=[dx,dy] 是相对移动，position=[x,y] 是绝对偏移，scale 是绝对百分比 10–400，位置和缩放支持小数。component 仅在明确要求共享编辑时用，id 为 family，value 为属性补丁。',
     '缩放必须使用 {"op":"scale","id":"图层ID","value":75}，不要放入 layer.value。音轨音量使用 layer.value.opacity，视频原声音量使用 layer.value.props.volume。无法执行时，请用用户的语言说明原因和可行的改法，不要展示字段名、内部 ID 或代码。',
     effects.length?'优先复用 effects 中已有的工程效果。追加效果用 {"op":"layer","id":"目标图层ID","value":{"effect":{"id":"效果ID","params":{"strength":1,"delay":0}}}}。params 可选 duration、delay、strength、color、count、seed、cycles、squash、loop。无需重新编写源码。':'没有可追加的工程效果。',
     'op layer 的 value 仅含修改的 name、opacity(0–100，已有轨道时改当前帧)、shift、in、out、timeMode、props、animation、keyEdits 或 keys。动画使用 {"animation":{"enter":{"type":"scaleIn","duration":10},"exit":{"type":"fadeOut","duration":8}}}。入场仅 fadeIn 或 scaleIn，退场仅 fadeOut 或 scaleOut。保留未改的入退场。keys 按源帧 f 递增，各项含 f,x,y,scale,opacity,ease。修改已有帧用 keyEdits:[{f:12,x:8}]，其余字段保留。仅明确要求重写轨道时传完整 keys。'

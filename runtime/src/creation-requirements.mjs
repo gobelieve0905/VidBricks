@@ -9,12 +9,22 @@ const positive=/^(改为允许|允许|恢复|保留|留下|沿用|allow\b|keep\b
 // Preserve coordinate pairs and function arguments verbatim. A comma
 // separates instructions only outside a balanced numeric expression.
 function clausesOf(text){
-  const out=[];
+  const out=[],stack=[],paired=new Map();
+  const close={'[':']','(':')','（':'）'};
+  // Skip only complete pairs. An unfinished expression must not swallow
+  // subsequent instructions, even if one of its inner pairs is complete.
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(close[c])stack.push(i);
+    else if(c==='\n')stack.length=0;
+    else if(stack.length&&c===close[text[stack.at(-1)]])paired.set(stack.pop(),i);
+  }
   let start=0;
-  for(const m of text.matchAll(/\[[^\[\]\n]*\]|\([^()\n]*\)|（[^（）\n]*）|[，,。；;！!\n]|\.(?=\s|$)/g)){
-    if(m[0].length>1)continue;
-    out.push(text.slice(start,m.index));
-    start=m.index+1;
+  for(let i=0;i<text.length;i++){
+    if(paired.has(i)){i=paired.get(i);continue;}
+    if(!/[，,。；;！!\n]/.test(text[i])&&!(text[i]==='.'&&(i===text.length-1||/\s/.test(text[i+1]))))continue;
+    out.push(text.slice(start,i));
+    start=i+1;
   }
   return [...out,text.slice(start)];
 }

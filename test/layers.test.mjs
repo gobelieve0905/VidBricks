@@ -5,7 +5,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {layerGraph,layerFrame,editLayers,layerData,duplicateLayers,groupLayers,changePose,sampleLayer,validateLayers,interpolateCurve} from '../src/layers.mjs';
 import {applyRefineOperations} from '../src/refine-operations.mjs';
-import {readRefinement,saveRefinement} from '../src/refine-store.mjs';
+import {readRefinement,saveRefinement,validateRefinement} from '../src/refine-store.mjs';
 import {checkPositionProject} from '../src/position-check.mjs';
 
 const empty=()=>({positions:{},landings:{}});
@@ -269,4 +269,61 @@ test('中途调透明度不会重排原有位移、缩放或贝塞尔曲线的�
   }
   assert.deepEqual(original.keys,keys);
  }
+});
+
+test('父组放大时，手动拖动与精修指令都能移动一个画面像素，保存后仍精确',()=>{
+  const base={...empty(),scales:{group:400}};
+  const graph=layerGraph(scene,base),ball=graph.nodes.get('ball');
+  const check=values=>{
+    const saved=JSON.parse(JSON.stringify(values));
+    assert.deepEqual(validateRefinement(saved).positions.ball,[.25,0]);
+    for(const f of [0,15,59]){
+      assert.deepEqual(get(saved,f).get('ball').tr.pivot,[101,100]);
+      assert.deepEqual(get(saved,f).get('other').tr.pivot,[100,100]);
+    }
+  };
+  check(changePose(base,scene,ball,15,{x:.25,y:0}));
+  check(applyRefineOperations(base,[{op:'move',id:'ball',value:[1,0]}],
+    {scene,objects:graph.all,events:[],positionVersion:2,frame:15}).values);
+});
+
+test('清单轨道和精修轨道的副本均保留偏移量，复制后独立可调',()=>{
+  const keys=[0,15,59].map(f=>({f,x:f+.25,y:f/2,scale:100,opacity:90,ease:'smooth'}));
+  for(const fromManifest of [true,false]){
+    const s={...scene,objects:[obj('point','Disc',fromManifest?{keys}:{})]};
+    const base=fromManifest?empty():editLayers(s,empty(),{point:{keys}});
+    const {values,ids:[id]}=duplicateLayers(s,base,['point']);
+    const graph=layerGraph(s,values);
+    assert.deepEqual(graph.nodes.get(id).keys,keys.map(k=>({...k,x:k.x+24,y:k.y+24})));
+    if(fromManifest){
+      const revised={...s,objects:[{...s.objects[0],keys:keys.map(k=>({...k,y:k.y+10}))}]};
+      const shifted=layerGraph(revised,JSON.parse(JSON.stringify(values))).nodes.get(id);
+      assert.equal(shifted.keys[1].y,keys[1].y+34);
+      assert.equal(layerData(s,values).edits[id].keys,undefined);
+    }
+    const next=changePose(values,s,graph.nodes.get(id),15,{opacity:10});
+    assert.deepEqual(layerGraph(s,next).nodes.get('point').keys,keys);
+  }
+});
+
+test('固定种子逐帧核对四个姿态通道，修改任一通道不得重写另外三个',()=>{
+  let seed=173;
+  const random=()=> (seed=seed*16807%2147483647)/2147483647;
+  const channels=['x','y','opacity','scale'];
+  for(let i=0;i<256;i++){
+    const ease=Array.from({length:4},random);
+    const end=12+Math.floor(random()*45),at=1+Math.floor(random()*(end-1)),field=channels[i%4];
+    const keys=[{f:0,x:-27.125,y:.3,opacity:88.5,scale:190.75,ease},
+      {f:end,x:273.375,y:100,opacity:50.25,scale:35.5,ease:'linear'}];
+    const initial=editLayers(scene,empty(),{ball:{keys}});
+    const node=layerGraph(scene,initial).nodes.get('ball');
+    const edited=JSON.parse(JSON.stringify(changePose(initial,scene,node,at,{[field]:42.125})));
+    const result=layerGraph(scene,edited).nodes.get('ball');
+    const label='seed 173 / case '+i+' / '+field+' / frame '+at;
+    assert(Math.abs(sampleLayer(result,edited,at)[field]-42.125)<1e-6,label);
+    for(let f=0;f<=end;f++){
+      const before=sampleLayer(node,initial,f),after=sampleLayer(result,edited,f);
+      for(const k of channels)if(k!==field)assert(Math.abs(before[k]-after[k])<1e-6,label+' / '+k+' @ '+f);
+    }
+  }
 });

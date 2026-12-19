@@ -18,8 +18,8 @@ export function validateRefinement(value) {
   const timing = Object.entries(value.timing ?? {});
   const scales = Object.entries(value.scales ?? {});
   if (timing.some(([key,n]) => !isPositionId(key) || !integer(n,maxTimingOffset)) ||
-      scales.some(([key, n]) => !isPositionId(key) || !Number.isInteger(n) || n < scaleMin || n > scaleMax) ||
-      positions.some(([key, offset]) => !isPositionId(key) || !Array.isArray(offset) || offset.length !== 2 || !offset.every(v => integer(v, 4096))) ||
+      scales.some(([key, n]) => !isPositionId(key) || !Number.isFinite(n) || n < scaleMin || n > scaleMax) ||
+      positions.some(([key, offset]) => !isPositionId(key) || !Array.isArray(offset) || offset.length !== 2 || !offset.every(v => Number.isFinite(v) && Math.abs(v) <= 4096)) ||
       landings.some(([key, offset]) => !isPositionId(key) || !integer(offset, maxTimingOffset))) throw Error('精修参数超出范围');
   return {positions: Object.fromEntries(positions.filter(([, [x, y]]) => x || y)), landings: Object.fromEntries(landings.filter(([, n]) => n)),
     ...(value.timing === undefined ? {} : {timing:Object.fromEntries(timing.filter(([,n])=>n))}),

@@ -18,7 +18,7 @@ const fields = {
   source:validId,parentId:v=>v===null||validId(v),family:validId,name:v=>text(v)&&v.trim(),
   size:v=>Array.isArray(v)&&v.length===2&&v.every(x=>Number.isFinite(x)&&x>0),
   group:v=>v===true,pivot:p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite),
-  order:Number.isFinite,shift:frame,in:frame,out:frame,opacity:n=>number(n,0,100),
+  copyOffset:v=>number(v,0,4096),order:Number.isFinite,shift:frame,in:frame,out:frame,opacity:n=>number(n,0,100),
   hidden:v=>typeof v==='boolean',locked:v=>typeof v==='boolean',deleted:v=>v===true,
   visual:v=>typeof v==='boolean',link:v=>v===null||validId(v),batch:validId,
   crop:c=>record(c)&&['cover','contain','fill'].includes(c.fit)&&number(c.x,0,100)&&number(c.y,0,100)&&
@@ -76,6 +76,12 @@ export function editLayers(scene,values,changes,components){
   }
   return {...values,layers:{...values.layers,[scene.id]:{edits,components:components??data.components}}};
 }
+// Apply one translation across the whole track, without clipping individual
+// peaks or materializing a linked source as a manual override.
+function shiftedKeys(keys,offset){
+  const shift=keys.reduce((d,k)=>Math.min(d,4096-k.x,4096-k.y),offset);
+  return keys.map(k=>({...k,x:k.x+shift,y:k.y+shift}));
+}
 export function layerGraph(scene,values){
   validateLayerScene(scene);
   if(values.layers)validateLayers(values.layers);
@@ -103,6 +109,8 @@ export function layerGraph(scene,values){
       check(typeof v===typeof def&&(!src.options?.[k]||src.options[k].includes(v))&&(!['color','tint'].includes(k)||typeof def!=='string'||/^#[\da-f]{6}$/i.test(v)),`图层属性无效 ${id} / ${k}`);
     }
     const n={...src,...e,id,source:src.id,family,props,order:e.order??src.order??order,parentId:e.parentId===null?undefined:e.parentId??src.parentId};
+    if(e.copyOffset&&e.keys===undefined&&src.keys?.length&&id!==src.id)
+      n.keys=shiftedKeys(src.keys,e.copyOffset);
     if(e.crop)check(visualSlot(src),'此图层不支持裁剪');
     // Each instance (including region overrides) selects its own renderer.
     const native=['Artwork','Video'].includes(src.component);
@@ -364,8 +372,7 @@ export function changePose(values,scene,n,frame,patch){
   // must not quantize any of the others.
   for(const [k,[min,max]] of Object.entries(limits)){
     if(!Object.hasOwn(patch,k))continue;
-    const value=n.keys?.length||k==='opacity'?pose[k]:Math.round(pose[k]);
-    pose[k]=Math.min(max,Math.max(min,value));
+    pose[k]=Math.min(max,Math.max(min,pose[k]));
   }
   if(n.keys?.length||patch.ease){
     const f=sourceTime(n,frame),track=n.keys??[];
@@ -426,7 +433,10 @@ export function duplicateLayers(scene,values,ids,{full=false,detached=false,sour
     }
     const offset=parent||n.audio||full&&n.related?0:24;
     next.positions[id]=positionOffset(source.positions,n.id).map(v=>Math.min(4096,v+offset));
-    if(e.keys&&offset)changes[id].keys=e.keys.map(k=>({...k,x:Math.min(4096,k.x+offset),y:Math.min(4096,k.y+offset)}));
+    if(n.keys?.length&&offset){
+      if(e.keys)changes[id].keys=shiftedKeys(e.keys,offset);
+      else changes[id].copyOffset=Math.min(4096,(e.copyOffset??0)+offset);
+    }
     if(source.scales?.[n.id])next.scales[id]=source.scales[n.id];
     if(source.content?.[n.id])next.content[id]=source.content[n.id];
   }
@@ -517,10 +527,7 @@ export function arrangeLayers(scene, values, ids, action, targetId, {frame: at=0
       }
       next=editLayers(scene,next,{[n.id]:{keys}});
     }else{
-      const p=convert(pose);
-      // Legacy base positions are integral. A constant pose can preserve subpixel precision.
-      if([p.x,p.y,p.scale].every(Number.isInteger))next=changePose(next,scene,dst,at,p);
-      else next=editLayers(scene,next,{[n.id]:{keys:[{...p,f:local,ease:'linear'}]}});
+      next=changePose(next,scene,dst,at,convert(pose));
     }
   }
   layerGraph(scene,next);

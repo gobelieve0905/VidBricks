@@ -10,6 +10,8 @@
 
 ## 工程
 
+复制继承清单动画的图层时，精修记录用 `copyOffset` 保存副本在两个轴上的等量偏移，读取时整轨平移，保留与源轨道的联动。显式编辑副本关键帧后使用独立轨道，避免重复叠加偏移。没有此字段的旧副本保持原样。
+
 用 `vidbricks init` 或独立 Skill 的样板保留 package.json、锁文件、vendor、工程清单和精修 JSON。清单声明 `positionVersion:2`、`contentVersion:1`。每个合成声明 `layerVersion:1`、`animationVersion:1`、`id`、`width`、`height`、`fps`、整数总帧数 `duration` 和 `objects`。
 
 每个实例一条记录。ID 用英数开头，最多 80 个英数、冒号、横线或下划线，整个工程唯一，改名和排序后不变。每行声明 id、name、component、pivot（全画幅像素）、scalable:true。`group:true` 可含子层，`parentId` 引用本合成组。按数组顺序从后向前绘制，组内顺序独立。`from,to` 为半开帧区间。音轨用 `audio:true`，音量乘 alpha，裁剪入点同时调整素材 trim。属性 `props` 只放渲染实际读取的数字、字符串或布尔值，`options` 提供合法选项数组。默认以 component 作为共享 family。关联动画和音效用相同 `link`，随主实例复制的附属层标记 `related:true`，渲染用 `batch` 查找同一批副本，明确绑定的音效不会改绑到其他实例。`visual` 副本不触发关联事件。命中和素材引用均使用实际实例 ID。

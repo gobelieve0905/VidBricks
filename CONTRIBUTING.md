@@ -24,6 +24,8 @@ npm ci
 npm test
 ```
 
+修改 App、Skill、渲染器或模型上下文时，日常开发可只跑相关用例。需要完整验收时按[创作自由与精修回归](docs/creative-freedom.md)运行 `npm run test:freedom`。新增可调参数或压缩方式时，覆盖真实输出、手调保护和未修改区域。
+
 ### 构建 macOS 应用
 
 需要 Xcode 命令行工具。构建脚本从 `releases/` 读取 npm 包，应用输出路径应指向尚不存在的位置。

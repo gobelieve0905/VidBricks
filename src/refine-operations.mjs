@@ -5,6 +5,7 @@ import {changePose,duplicateLayers,editLayers,groupLayers,arrangeLayers,layerDat
 import {eventFrame} from './timing.mjs';
 import {parentDelta, resolveTransforms, scaleMin, scaleMax, scalePercent} from './transform.mjs';
 
+const inRange = (n, min, max) => Number.isFinite(n) && n >= min && n <= max;
 const bounded = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
 
 export function setEventFrame(values, event, frame) {
@@ -101,15 +102,13 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
           before=JSON.stringify(old);after=JSON.stringify(layerData(scene,values).edits[id]??{});
         }
       } else if (op === 'move' || op === 'position') {
-        if (!Array.isArray(value) || value.length !== 2 || !value.every(n => bounded(n, -4096, 4096))) throw Error(`位置参数无效：${id}`);
+        if (!Array.isArray(value) || value.length !== 2 || !value.every(n => inRange(n, -4096, 4096))) throw Error(`位置参数无效：${id}`);
         const sample=scene&&sampleLayer(object,values,frame);
         before = sample?[sample.x,sample.y]:positionOffset(values.positions, id);
         const delta=op==='move'&&positionVersion===2?parentDelta(scene?
           layerFrame(layerGraph(scene,values),values,frame).nodes.get(id).tr:resolveTransforms(objects,values).get(id),...value):value;
-        // Keyframes support subpixel offsets. Rounding both axes on a
-        // horizontal nudge also changes the untouched vertical channel.
-        const keyed=scene&&object.keys?.length;
-        after = op === 'move' ? before.map((n,i)=>keyed?n+delta[i]:Math.round(n+delta[i])) : value;
+        // Parent scale and rotation can turn a one-pixel move into a fractional local offset.
+        after = op === 'move' ? before.map((n,i)=>n+delta[i]) : value;
         if (!after.every(n => Number.isFinite(n)&&Math.abs(n)<=4096)) throw Error(`位置偏移超出范围：${id}`);
         label = `${object.name} · 位置`;
         const positions = {...values.positions};
@@ -117,7 +116,7 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         else delete positions[id];
         values = object.keys?.length&&scene?changePose(values,scene,layerGraph(scene,values).nodes.get(id),frame,{x:after[0],y:after[1]}):{...values, positions};
       } else if (op === 'scale') {
-        if (positionVersion !== 2 || object.scalable !== true || !bounded(value, scaleMin, scaleMax)) throw Error(`对象不支持该缩放：${id}`);
+        if (positionVersion !== 2 || object.scalable !== true || !inRange(value, scaleMin, scaleMax)) throw Error(`对象不支持该缩放：${id}`);
         before = scene?sampleLayer(object,values,frame).scale:scalePercent(values, id);
         after = value;
         label = `${object.name} · 缩放 (%)`;

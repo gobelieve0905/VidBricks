@@ -3,7 +3,6 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: ['ci/desktop-check']
 permissions:
   contents: read
 jobs:
@@ -40,9 +39,7 @@ jobs:
           npm --prefix runtime test
           npm --prefix scripts/render test
           node runtime/test/verify-hotfix.mjs
-          node runtime/test/verify-object-tracks.mjs
-          node runtime/test/verify-creation-protection.mjs
-          node runtime/test/benchmark-creation.mjs
+          node scripts/verify-creative-freedom.mjs --integration
           node runtime/test/verify-workflow.mjs "$tools/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
           node runtime/test/verify-fit.mjs
           node runtime/test/verify-recovery.mjs "$RUNNER_TEMP"
@@ -122,11 +119,7 @@ jobs:
             npm.cmd --prefix $scope test
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          node runtime/test/verify-object-tracks.mjs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node runtime/test/verify-creation-protection.mjs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node runtime/test/benchmark-creation.mjs
+          node scripts/verify-creative-freedom.mjs --integration
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node runtime/test/verify-workflow.mjs "$env:VIDBRICKS_PI"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -305,14 +298,6 @@ jobs:
               echo "- 验收未完成，请查看任务日志。已有截图可能不完整。"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: 保存验收通过的 Windows 安装包
-        if: github.event_name == 'push' && github.ref == 'refs/heads/ci/desktop-check' && runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-setup
-          compression-level: 0
-          if-no-files-found: error
-          path: releases/VidBricks-*-win-x64-Setup.exe
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         with:

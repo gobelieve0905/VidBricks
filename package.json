@@ -52,6 +52,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "test:freedom": "node scripts/verify-creative-freedom.mjs",
     "package:codex": "node scripts/package-codex.mjs"
   },
   "exports": {

@@ -75,6 +75,12 @@ test('导入属性面板按工程指定帧和值试改条件参数，停用空�
         input.value='18';input.dispatchEvent(new Event('change'));
       });
       await page.waitForFunction(()=>window.vidbricks.sequences().find(n=>n.id==='dot').props.asset===18);
+      await page.evaluate(()=>{
+        const input=document.querySelector('#panel').shadowRoot.querySelector('[aria-label=X]');
+        input.value='0.25';input.dispatchEvent(new Event('change'));
+      });
+      await page.waitForFunction(()=>document.querySelector('#panel').shadowRoot.querySelector('[aria-label=X]')?.valueAsNumber===.25);
+      await page.waitForFunction(()=>document.querySelector('#art [data-layer=dot]')?.style.left==='96.25px');
     });
   }finally{await editor.close();}
   assert.equal(saved(),before);
@@ -168,4 +174,15 @@ test('Canvas 独显时读取属性、合批后忽略属性，不能用遮挡绕�
   saveJson(path.join(directory,'vidbricks-project.json'),manifest);
   const results=await auditControls(await prepare({directory}));
   assert.equal(results[0].status,'isolated');
+});
+
+test('预览和导出都变化但方向相反时，不能把该参数验收为有效',async t=>{
+  const {directory,id,doc}=modeFixture(t);
+  doc.manifest.compositions[0].objects.at(-1).props={real:12};
+  saveJson(path.join(directory,'vidbricks-project.json'),doc.manifest);
+  const file=path.join(directory,'src/art.tsx');
+  fs.writeFileSync(file,'export default {Dot:({mode,props}:{mode:string,props:{real:number}})=><div style={{width:mode==="preview"?72-props.real:48+props.real,height:60,background:"red"}}/>};');
+  const snapshot=await prepare({directory});
+  const pending=[{composition:id,id:'dot',op:'props',frame:13,value:{real:24}}];
+  await assert.rejects(auditControls(snapshot,{pending}),/dot.real .*mismatch/);
 });

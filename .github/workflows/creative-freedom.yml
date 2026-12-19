@@ -1,0 +1,42 @@
+name: 创作自由与精修回归
+on:
+  pull_request:
+    branches: [main]
+    # 追加提交会产生 synchronize 事件，日常推送不运行整套回归。
+    types: [opened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  freedom:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            runtime/package-lock.json
+            scripts/render/package-lock.json
+      - name: 安装锁定依赖与独立渲染工具
+        shell: bash
+        run: |
+          set -e
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix runtime ci --ignore-scripts --no-audit --no-fund
+          npm --prefix scripts/render ci --ignore-scripts --no-audit --no-fund
+          node bin.mjs prepare
+      - run: npm --prefix runtime run typecheck
+      - run: npm run test:freedom

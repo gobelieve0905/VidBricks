@@ -24,7 +24,7 @@ const dependencies={
   'batch.mjs':['./src/delivery-check.mjs','node:fs','node:path','node:crypto','../src/files.mjs','./delivery.mjs','./host.mjs',
     './src/editions.mjs','./src/matrix.mjs','./trial.mjs'],
   'creation.mjs':['node:path','node:crypto','node:stream','../src/video-guide.mjs','../src/files.mjs',
-    '../scripts/render/pcm.mjs','./media-library.mjs','./trial.mjs','./src/story.mjs','./src/brief.mjs','./studio-agent.mjs','./generated-art.mjs'],
+    '../scripts/render/pcm.mjs','./media-library.mjs','./trial.mjs','./src/story.mjs','./src/brief.mjs','./src/sound.mjs','./studio-agent.mjs','./generated-art.mjs'],
   'translation.mjs':['./src/editions.mjs','./src/localization.mjs'],
   'framing.mjs':['./src/reframe.mjs','./src/editions.mjs','./src/scene.mjs','../src/layers.mjs','./src/guard.mjs','./trial.mjs'],
   'variants.mjs':['./src/editions.mjs','./src/scene.mjs','./trial.mjs','./src/rebuild.mjs','./src/contract.mjs','./src/insert.mjs'],

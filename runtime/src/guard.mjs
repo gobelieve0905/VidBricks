@@ -70,11 +70,12 @@ export function inspectChanges(scene,values,scope,operations) {
         key==='f'?[]:key==='opacity'?['style']:key==='scale'?['scale']:
         key==='x'||key==='y'?['position']:classes.keys))];
     };
-    const keys=op==='layer'?[...new Set(Object.keys(value??{}).flatMap(fields))]:classes[op]??all;
-    if(op==='layer'&&value?.opacity!==undefined&&graph.nodes.get(id)?.keys?.length&&!keys.includes('animation'))keys.push('animation');
+    const keys=op==='layer'?[...new Set(Object.keys(value??{}).flatMap(fields))]:[...(classes[op]??all)];
+    const writesPose=['move','position','scale'].includes(op)||op==='layer'&&value?.opacity!==undefined;
+    if(writesPose&&graph.nodes.get(id)?.keys?.length&&!keys.includes('animation'))keys.push('animation');
     let targets=[graph.nodes.get(id)];
     if(op==='component')targets=graph.all.filter(n=>n.family===id);
-    if(op==='arrange')targets=(value?.ids??[]).map(id=>graph.nodes.get(id));
+    if(op==='arrange')targets=(value?.ids??[id]).map(id=>graph.nodes.get(id));
     if(op==='frame') {
       targets=graph.all.filter(n=>n.eventId===id||n.link===id);
       if(!targets.length&&scope.kind!=='all')outside.add(id);
@@ -86,7 +87,8 @@ export function inspectChanges(scene,values,scope,operations) {
       const inherited=keys.filter(key=>!['text','asset'].includes(key));
       if(inherited.length&&n.group)for(const child of graph.all)
         if(graph.ancestors(child).some(parent=>parent.id===n.id))visit(child,inherited);
-      if(keys.some(k=>['timing','structure','animation'].includes(k)))
+      // Pose keys do not retime a linked cue. Entry/exit animation can.
+      if(keys.includes('timing')||keys.includes('structure')||op==='layer'&&value?.animation!==undefined)
         for(const cue of graph.all)if(cue.anchorId===n.id)visit(cue,['timing']);
     }
     if(op==='arrange'&&value?.target)visit(graph.nodes.get(value.target),['structure']);

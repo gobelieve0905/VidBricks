@@ -496,7 +496,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     heading(n.audio?'音量':'变换',n.audio?'Volume':'Transform','both');
     if(!n.audio)view.alignments(section);
     const labels=n.audio?{opacity:ui('音量 %', 'Volume %')}:{x:'X',y:'Y',scale:ui('缩放 %', 'Scale %'),opacity:ui('透明 %', 'Opacity %')};
-    add(...Object.entries(labels).map(([k,label])=>field(label,Math.round(p[k]),v=>bulk({[k]:v}),'number',undefined,limits[k])));
+    add(...Object.entries(labels).map(([k,label])=>field(label,p[k],v=>bulk({[k]:v}),'number',undefined,limits[k])));
     const local=sourceTime(n,frame),k=n.keys?.find(x=>x.f===local);
     const key= ease=>apply(poseChange(values,n,{ease}));
     const keyButton=button(k?ui('◆ 删除关键帧', '◆ Remove key'):ui('◇ 添加关键帧', '◇ Add key'),()=>k?patchOne({keys:n.keys.filter(i=>i!==k)}):key('linear'));

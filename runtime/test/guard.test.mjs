@@ -76,3 +76,28 @@ test('按帧精修只改指定通道，沿用锁与保护并只回传对应帧�
   for(const invalid of [[{f:8,x:8.125}],[...updates,...updates],[{f:90,x:22}],[{f:8,opacity:120}]])
     assert.throws(()=>attempt([],invalid));
 });
+
+test('动画保护对直接移动、定位、缩放、透明度和稀疏关键帧指令一致，静态层仍可移动',()=>{
+  const keys=[0,40].map(f=>({f,x:f,y:0,scale:100,opacity:100,ease:'linear'}));
+  const doc=track=>({manifest,values:editLayers(scene,values,{[product]:{keys:track,protect:['animation']}})});
+  const move={op:'move',id:product,value:[1,0]};
+  for(const op of [move,{...move,op:'position'},{...move,op:'scale',value:120},
+    modify(product,{opacity:77}),modify(product,{keyEdits:[{f:0,x:12}]})]){
+    assert.match(run(doc(keys),select([product]),[op]).conflicts.join(''),/动画已保护/,op.op);
+  }
+  assert.ok(run(doc([]),select([product]),[move]).next);
+});
+
+test('改变带动作音效的主体姿态不要求音轨写权限，改变时序时仍检查音轨',async()=>{
+  const {inspectChanges}=await import('../src/guard.mjs');
+  const keys=[0,24].map(f=>({f,x:f,y:0,scale:100,opacity:100,ease:'linear'}));
+  const item={id:'mark',name:'mark',component:'Shape',pivot:[0,0],link:'event',keys,scalable:true};
+  const sound={id:'cue',name:'click',component:'Audio',audio:true,anchor:'mark',link:'event',
+    related:true,from:0,to:12,pivot:[0,0],locked:true};
+  const local={id:'Test',duration:30,objects:[item,sound]};
+  const inspect=(op,value)=>inspectChanges(local,{},select(['mark']),[{id:'mark',op,value}]);
+  for(const [op,value] of [['move',[.5,0]],['scale',50],['layer',{opacity:90}],['layer',{keyEdits:[{f:0,x:1}]}]]){
+    assert.deepEqual(inspect(op,value),{affected:['mark'],conflicts:[],outside:[]});
+  }
+  assert.deepEqual(inspect('layer',{shift:1}).outside,['cue']);
+});

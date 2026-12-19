@@ -136,3 +136,8 @@ test('精修坐标与函数参数中的逗号不会截断用户要求',()=>{
   assert.deepEqual(user.records.filter(r=>r.field!=='brief').map(r=>r.value),
     ['只将 tide 的中心位置改成 [308,168]','运动用 sin(1,2)']);
 });
+
+test('嵌套公式、坐标和后续独立指令同时保留',()=>{
+  const {user}=creationIntent({prompt:'运动用 clamp(sin(t),0,max(1,f))，中心位置改成 [308,168]，透明度改成 35%'});
+  assert.deepEqual(user.records.map(r=>r.raw),['运动用 clamp(sin(t),0,max(1,f))','中心位置改成 [308,168]','透明度改成 35%']);
+});
