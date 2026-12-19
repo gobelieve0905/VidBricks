@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+# Check the complete index, including forced additions and renames.
+exec node .githooks/check-private.mjs

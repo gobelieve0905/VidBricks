@@ -56,3 +56,10 @@ credentials*.json
 *.mkv
 *.mp4.part
 *.mov.part
+
+# 独立维护的在线组件库、服务端备份与签名材料
+public-library/
+vidbricks-library-private/
+vidbricks-library-source/
+**/catalog.pem
+/runtime/src/reward-fx.mjs
