@@ -11,6 +11,7 @@ import {editResources} from '../../../src/resources.mjs';
 import {copyInstances,compatibleMedia,editableAsset,usageTargets,replaceMedia} from './library-model.mjs';
 import {button,el,dropdown,modal,field,input} from './forms.mjs';
 
+import {soundEditor} from './sound.mjs';
 export function resourceActions(ctx,catalog){
   const {get,scene,pause,select,read,change,commit,error,occupied}=ctx;
   const dialog=get('preview'),menu=el('div','resourceMenu');
@@ -166,6 +167,8 @@ export function resourceActions(ctx,catalog){
       })).dataset.detach='';
     }
     if(context){
+      if(single&&assets&&item.kind==='audio'&&/\.wav$/i.test(item.path))
+        add(ui('编辑合成参数','Edit synthesis'),guard(()=>soundEditor(ctx,item).catch(error))).dataset.editSound='';
       if(assets)add(ui('AI 识别与分类','Analyze with AI'),()=>catalog.analyze(items)).dataset.analyze='';
       if(assets||items.every(t=>t.type==='component')){
         add(ui('导出资源…','Export resources…'),()=>catalog.hub.write(items)).dataset.share='';

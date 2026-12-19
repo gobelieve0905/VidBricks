@@ -1,3 +1,4 @@
+import {isAssetPath} from '../src/content.mjs';
 import {isProjectData,projectBytes,checkpointBytes} from '../src/project-size.mjs';
 import {generated} from './src/generated.mjs';
 import {approvedRegistry,stagedArt} from './generated-art.mjs';
@@ -85,7 +86,7 @@ export function restore(directory,id) {
   return record.doc;
 }
 
-export async function inCopy(directory,doc,run,extraPaths=[],sources=stagedArt(directory,doc.manifest)) {
+export async function inCopy(directory,doc,run,extraPaths=[],sources=stagedArt(directory,doc.manifest),sounds=new Map()) {
   const folder=fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks trial '));
   try {
     const {manifest,values}=doc;
@@ -109,6 +110,13 @@ export async function inCopy(directory,doc,run,extraPaths=[],sources=stagedArt(d
     for(const rel of extraPaths)paths.add(rel);
     for (const rel of paths) {
       const name=(manifest.publicDir??'public')+'/'+rel;
+      if(!isAssetPath(name))throw Error('无效素材路径');
+      if(sounds.has(rel)&&/^Media\/VB-(music|sfx)-[a-f0-9]{24}\.wav$/.test(rel)){
+        const dst=path.join(folder,name);
+        fs.mkdirSync(path.dirname(dst),{recursive:true});
+        fs.writeFileSync(dst,sounds.get(rel),{flag:'wx'});
+        continue;
+      }
       const src=assetFile(directory,name);
       const dst=path.join(folder,name);
       fs.mkdirSync(path.dirname(dst),{recursive:true});

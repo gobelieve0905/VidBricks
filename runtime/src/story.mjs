@@ -132,7 +132,7 @@ export function buildShot(scene,shot,index,prefix,files,sound,bed) {
   }
   if(sound) {
     const fx=layerFor(scene,{kind:'audio',file:sound,id:uid+':sound',name:'入场音效 · '+shot.sound,
-      frame:focus.from,to:Math.min(to,focus.from+Math.ceil(.46*fps))});
+      frame:focus.from,to:Math.min(to,focus.from+Math.ceil((sound.duration>0?sound.duration:.46)*fps))});
     delete fx.props;focus.link=focus.id;
     nodes.push({...fx,parentId:uid,component:'AgentSfx',link:focus.id,anchor:focus.id,related:true,sync:'start'});
   }

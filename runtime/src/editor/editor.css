@@ -1016,3 +1016,10 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .layerList{max-height:32vh;overflow:auto}
 .layerChoices button{width:100%;justify-content:flex-start;padding:0 8px}
 .layerChoices button span{flex:1;overflow:hidden;text-overflow:ellipsis;text-align:left;white-space:nowrap}
+
+#soundEditor{width:min(480px,94vw)}
+#soundEditor .dialogBody{display:grid;gap:14px}
+#soundEditor .soundParams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#soundEditor audio{width:100%;height:36px}
+#soundEditor summary{cursor:pointer;color:var(--muted)}
+#soundEditor textarea{margin-top:8px;height:170px;font:12px/1.5 monospace}

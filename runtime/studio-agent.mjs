@@ -185,6 +185,10 @@ async function generate(ctx,body,media,initial,source,intent){
         if(patch&&(wrote||current.brief!==patch.brief))throw Error('工作区或要求已变化，请重新生成完整方案');
         program=patch?repairProgram(patch,answerData):answerData?.delta?applyDelta(previous?.program,edit,answerData.delta):answerData;
         program=creationDefaults(program,current);
+        if(body.autoSound&&!scoped&&!local&&!edit&&!drawing){
+          const {completeSound}=await import('./video-sound.mjs');
+          program=completeSound(program,current);
+        }
         if(edit&&program&&!scoped){
           const rest=p=>({...p,objects:p.objects?.map(n=>n.id===edit.id?edit.id:n)});
           if(JSON.stringify(rest(program))!==JSON.stringify(rest(previous.program)))
@@ -241,7 +245,18 @@ async function generate(ctx,body,media,initial,source,intent){
         const answer=scope.extraction?.note??(wrote&&typeof text==='string'&&!/^[{`[<]/.test(text.trim())?text.trim().slice(0,2400):'');
         if(cache)cache.write(program.references.map(({path,composition,motion,rhythm})=>({path,composition,motion,rhythm})));
         const accepted=checked.final?.manifest.compositions.find(s=>s.id===id)??checked.scene;
-        return {agent:true,intent,choices,answer,drawings:checked.files,settings:current.settings,scene:accepted,shots:accepted.shots??[{name:id,from:0,to:accepted.duration??accepted.timing.duration}],files,
+        let generatedSounds;
+        if(checked.sounds?.size){
+          signal.throwIfAborted();
+          const {publishSounds}=await import('./agent-sound.mjs');
+          generatedSounds=await publishSounds(directory,doc.manifest,checked.sounds,accepted,checked.report.assets);
+          for(const entry of choices)if(entry.path){
+            const i=[...checked.sounds.keys()].indexOf(entry.path);
+            if(i>=0)entry.path=generatedSounds[i].path;
+          }
+          for(const file of generatedSounds)if(!files.some(f=>f.path===file.path))files.push(file);
+        }
+        return {agent:true,generatedSounds,intent,choices,answer,drawings:checked.files,settings:current.settings,scene:accepted,shots:accepted.shots??[{name:id,from:0,to:accepted.duration??accepted.timing.duration}],files,
           request,assertions,impact:checked.impact,proposal:checked.proposal,conflict:checked.conflict,final:checked.final,previewOnly:intent.user.previewOnly||!!checked.conflict||change.kind==='new'||change.kind==='draft',
           autoMedia:body.autoMedia,report:checked.report,references:program.references,program:scoped&&!drawing?undefined:program};
       }catch(error){

@@ -254,7 +254,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
       applySettings(settings);
       reviewPlan=/先(?:给我)?看(?:看)?分镜|先出分镜|先做分镜|仅生成分镜|只做分镜|storyboard first|review plan/i.test(brief);
     }
-    return execute({entry,base,body:{...body,newVideo,selection:entry.scope?.kind==='selection'?entry.scope.ids:[]},resume,settings,keepSettings});
+    return execute({entry,base,body:{...body,newVideo,autoSound:!local&&(newVideo||!sourceRun()&&!chat.hasVideo()),selection:entry.scope?.kind==='selection'?entry.scope.ids:[]},resume,settings,keepSettings});
   }
   function reconnect(entry,ticket){
     const resume=ticket.action==='createShot';
