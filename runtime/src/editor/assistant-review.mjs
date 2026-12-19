@@ -3,7 +3,7 @@ import {aiMessage,scopeMessage} from './ai-message.mjs';
 import {creationSteps} from './creation-steps.mjs';
 import {lengthOf} from '../insert.mjs';
 import {properties,protection,assertFresh} from '../guard.mjs';
-import {button,el,input} from './forms.mjs';
+import {button,el} from './forms.mjs';
 
 const stringify=v=>typeof v==='string'?v:JSON.stringify(v)??'—';
 export function comparison(parts) {
@@ -17,25 +17,21 @@ export function comparison(parts) {
   }
   return box;
 }
-export function protectTools({scene,read,ids,commit,warn,box}) {
-  box.classList.add('protectTools');
-  const row=el('div','protectList');
-  row.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px';
-  box.append(row);
-  for(const [key,label] of Object.entries(properties)) {
-    const locks=ids.filter(id=>read().bound.graph.nodes.get(id)?.protect?.includes(key));
-    const check=input(locks.length===ids.length,'checkbox');
-    check.indeterminate=!!locks.length&&locks.length<ids.length;
-    check.dataset.lock=key;
-    const wrapper=el('label');
-    wrapper.append(check,ui(label,key));row.append(wrapper);
-    check.onchange=()=>{
-      try {
-        commit(protection(scene,read().draft,ids,[key],check.checked));
-      } catch(error){check.checked=!check.checked;warn(error);}
-    };
+export function protectTools({scene,read,ids,commit,warn,section}) {
+  // Existing projects may still have per-property locks. Allow removal only.
+  const graph=read().bound.graph;
+  const keys=new Set(ids.flatMap(id=>graph.nodes.get(id)?.protect??[]));
+  if(!keys.size)return;
+  const box=section();
+  for(const key of keys){
+    const label=ui(properties[key],key);
+    const release=button(ui('解除保护 · '+label,'Unlock '+label),()=>{
+      try {commit(protection(scene,read().draft,ids,[key],false));}
+      catch(error){warn(error);}
+    });
+    release.dataset.unlock=key;
+    box.append(release);
   }
-  return box;
 }
 
 const fieldNames={x:'水平位置',y:'垂直位置',scale:'缩放',text:'文字',color:'颜色',asset:'素材',

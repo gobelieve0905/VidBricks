@@ -47,6 +47,12 @@ try{
     try{
       await page.goto(editor.url);await ready();
       assert.equal(await count('#filters [data-filter]'),7);
+      const nav=await page.evaluate(()=>{
+        const rail=document.querySelector('#library > #rail');
+        const online=rail.querySelector('#openOnline');
+        return {height:rail.offsetHeight,online:online.offsetWidth,overflow:rail.scrollWidth-rail.clientWidth};
+      });
+      assert(nav.height<=72&&nav.online<=100&&nav.overflow<=1,JSON.stringify(nav));
       await shot('media');
       const key=game?'LetterBubble':'Tile';
       const part='#components [data-component="'+key+'"]';

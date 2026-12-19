@@ -9,6 +9,10 @@ const out=fs.mkdtempSync(path.join(root,'qa/vidbricks-final/ai-window-'));
 const directory=path.join(out,'选中改稿');
 console.log(out);
 fs.cpSync(path.join(root,'starter'),directory,{recursive:true});
+const refine=path.join(directory,'vidbricks-refine.json');
+const values=JSON.parse(fs.readFileSync(refine,'utf8'));
+values.layers={LayeredScene:{edits:{'scene:title':{protect:['position','scale']}},components:{}}};
+fs.writeFileSync(refine,JSON.stringify(values));
 const editor=await startEditor({directory});
 const report={errors:[]};
 try {
@@ -32,7 +36,7 @@ try {
       await page.click('#hits [data-hit="scene:title"]:not(.outline)');
       await open();
       for(const key of ['position','scale'])await page.evaluate(key=>{
-        document.querySelector('#panel').shadowRoot.querySelector('[data-lock='+key+']').click();
+        document.querySelector('#panel').shadowRoot.querySelector('[data-unlock='+key+']').click();
       },key);
       await send('仅将所选标题文案改成「春日上新」，不改样式。');
       await page.screenshot({path:path.join(out,'proposal.png')});

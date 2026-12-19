@@ -967,11 +967,13 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
  .wideCurve #presets{grid-column:2;grid-row:2/4;margin-top:28px;align-self:start}
 }
 @media(max-width:1079px){#curveDock{display:none}}
-#library>#rail{width:100%;flex-direction:row;gap:2px;padding:5px 6px;border:0;border-bottom:1px solid var(--line)}
-#library #filters{flex-flow:row wrap;justify-content:flex-start;gap:2px;overflow:visible}
+#library>#rail{width:100%;flex-flow:row wrap;gap:3px;padding:6px 8px;border:0;border-bottom:1px solid var(--line)}
+#library #filters{display:contents}
+#library #openOnline{flex-direction:row;width:auto;height:27px;margin-left:auto;padding:0 7px;gap:4px;font-size:12px;white-space:nowrap}
+#library #openOnline svg{width:15px;height:15px}
 #library #filters button{width:auto;min-width:40px;height:27px;padding:0 6px;font-size:12px;border-radius:5px}
 #library #filters svg{display:none}
-#library #customRail{min-width:24px;padding:0}
+#library #customRail{margin:0;width:26px;height:27px;padding:0}
 #library #unfold{display:none}
 .taskScope summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .notePanel>select{background:var(--well);padding:5px;width:auto}

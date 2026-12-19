@@ -100,7 +100,7 @@ try {
       assert(!await page.$('#aiSettings'));
       await selectTitle();
       assert.equal(await value('#aiPrompt'),text);
-      assert(await page.evaluate(()=>!!document.querySelector('#panel').shadowRoot.querySelector('.protectTools [data-lock=scale]')));
+      assert(await page.evaluate(()=>!document.querySelector('#panel').shadowRoot.querySelector('.protectTools,[data-lock],[data-unlock]')));
       await page.evaluate(()=>{
         const n=document.querySelector('#panel').shadowRoot.querySelector('[data-field=text]');
         n.value='新春展厅';n.dispatchEvent(new Event('change',{bubbles:true}));

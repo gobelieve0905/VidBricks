@@ -383,7 +383,7 @@ layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{erro
     });
     section.append(row);
   },actionIcon:(control,id)=>decorate(control,id==='down'?'lower':id),
-  protection:(info,ids)=>protectTools({scene,read,ids,commit,warn:error,box:section(info,ui('AI 属性保护','AI property locks'))}),
+  protection:(info,ids)=>protectTools({scene,read,ids,commit,warn:error,section:()=>section(info,ui('已保护的属性','Protected properties'))}),
   quickEdit:(info,row,count)=>quickEdit(info,row,bound,count),
   fields:(row,info,...args)=>{
     editFields({error,registry,request,options,occupied,job:{...job,manifest},scene,read,bound,section},row,info,...args);
