@@ -1,3 +1,4 @@
+import {openOnline} from './online-library.mjs';
 import {trackDialog,trackLabel} from './track-dialog.mjs';
 import {analyzeSelection} from './asset-analysis.mjs';
 import {mediaCards,sequences} from './media-inspect.mjs';
@@ -23,6 +24,10 @@ export function library(ctx){
   catalog.hub=resourceHub(ctx,catalog);catalog.stop=motion.stop;
   const {prefs:p,save,layout}=libraryLayout(get,activate),preview=previews(scene,options);
   const bar=get('filters'),search=get('find'),parts=get('partFind'),panel=get('library');
+  const online=button(ui('在线库','Online'),()=>openOnline(ctx,catalog));
+  online.id='openOnline';online.title=ui('在线组件库','Online library');
+  online.insertAdjacentHTML('afterbegin',icon('globe',20));
+  bar.after(online);
   const cards=new Map(),picked=new Map(),anchors=new Map();
   const display=get('displayMode'),slider=input(p.columns,'range',2,4,1);
   const primary=get('libraryInfo'),secondary=get('partsInfo');

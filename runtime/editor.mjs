@@ -4,6 +4,7 @@ import {buildIdentity} from './build-identity.mjs';
 import {openChats} from './open-chats.mjs';
 import {generated} from './src/generated.mjs';
 import {rememberArt,approvedRegistry,stagedArt,persistArt,retainArt} from './generated-art.mjs';
+import {onlineLibrary} from './online-library.mjs';
 import {recentResources,resourceStore} from './resource-store.mjs';
 import fs from 'node:fs';
 import {creationFile,readLocal,localFolder} from './trial.mjs';
@@ -98,6 +99,7 @@ async function compile(directory) {
 }
 
 export async function startEditor({directory=root,port=0,executable,language,endpoint,hotfixes=hotfixStore()}={}) {
+  const online=onlineLibrary();
   const decoder=sessionDecoder();
   let current=await compile(directory),pending,active,batch,operations=0;
   // Optional local provenance follows the exact saved document across ports.
@@ -289,7 +291,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
         if(check){res.off('close',check.close);check.close();}
       }
     }
-    if (req.method==='POST' && ['/notes','/ai-job','/chats','/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
+    if (req.method==='POST' && ['/online-library','/notes','/ai-job','/chats','/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
       const limit=req.url==='/resources'?92_000_000:
@@ -351,6 +353,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
         const {script}=await bundle('src/isolated-stage.mjs',art);
         return json({script});
       }
+      if(req.url==='/online-library')return json(await online(body));
       if(req.url==='/resources')return json(await resourceStore(directory,state,body));
       if (req.url==='/ai') {
         const controller=new AbortController();
