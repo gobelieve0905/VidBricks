@@ -23,7 +23,7 @@ export function videoQuestion({left,prompt,lifetime}){
     if(conflict)card.append(el('p','',(incomplete?ui('建议　','Suggested  '):ui('会话要求　','Request  '))+describe(settings)),
       el('p','',ui('当前设置　','Settings  ')+describe(current)));
     const width=input(settings.width,'number',128,4096,2),height=input(settings.height,'number',128,4096,2);
-    const seconds=input(settings.seconds,'number',1,maxSeconds,1);
+    const seconds=input(settings.seconds,'number',1/settings.fps,maxSeconds,'any');
     function choices(items,boxes){
       const row=el('div','aiPresets');
       const refresh=()=>[...row.children].forEach((b,i)=>b.ariaPressed=String(boxes.every((n,j)=>n.valueAsNumber===items[i][j+1])));
@@ -69,7 +69,7 @@ export function videoQuestion({left,prompt,lifetime}){
           if(!text&&!incomplete)return finish(settings);
           const base={...settings,width:width.valueAsNumber,height:height.valueAsNumber,seconds:seconds.valueAsNumber};
           const fixed=manualCount||/\d+\s*个?\s*(?:分镜|镜头|shots?\b)/i.test(brief);
-          if(missing.duration&&!fixed)base.count=Math.min(48,base.seconds,Math.max(3,Math.ceil(base.seconds/5)));
+          if(missing.duration&&!fixed)base.count=Math.min(48,Math.max(1,Math.floor(base.seconds)),Math.max(3,Math.ceil(base.seconds/5)));
           if(text){
             if(/^(使用|保留|沿用)?(当前设置|当前规格|原设置|use settings)$/i.test(text))return finish(current);
             if(/^(使用|按)?(会话要求|建议规格|确认|use request)$/i.test(text))text='';

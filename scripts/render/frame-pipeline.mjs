@@ -18,7 +18,8 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
   signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
   signal?.throwIfAborted();
   const {width,height,fps}=job.scene;
-  assert([width,height,fps,count].every(n=>Number.isSafeInteger(n)&&n>0));
+  assert(Number.isFinite(fps)&&fps>0);
+  assert([width,height,count].every(n=>Number.isSafeInteger(n)&&n>0));
   assert(width%2===0&&height%2===0&&[1,2].includes(channels));
   assert(['screen','opaque-canvas'].includes(mode));
   assert(Number.isInteger(workers)&&workers>=1&&workers<=Math.min(count,5));
@@ -221,7 +222,7 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
         clearTimeout(deadline);
         await onProgress('frames',i+1,count);
         arm();
-        if(i%fps===0||i===count-1)timings.rss.push(sampleTree());
+        if(i%Math.max(1,Math.round(fps))===0||i===count-1)timings.rss.push(sampleTree());
       }
       signal?.throwIfAborted();
       clearTimeout(deadline);

@@ -68,12 +68,29 @@ export function expand(row,scene,files,i,rows){
       options.some(opt=>files.get(opt?.path)?.kind!==kind))
       throw Error(id+' 使用了未选中的素材 '+source);
   }
-  if(keys)layer.keys=keys.map(key=>({...defaults,...key}));
+  if(row.volume!==undefined){
+    if(!layer.audio&&layer.component!=='Video')throw Error(id+' volume 只用于音视频');
+    if(layer.audio&&row.opacity!==undefined||row.props?.volume!==undefined)throw Error(id+' 音量重复定义');
+    if(!layer.audio)layer.props={...layer.props,volume:row.volume};
+  }
+  const opacity=layer.audio?row.volume??row.opacity:row.opacity;
+  if(opacity!==undefined){
+    if(!Number.isFinite(opacity)||opacity<0||opacity>100)throw Error(id+' 不透明度或音量需在 0–100');
+    if(row.motion?.opacity!==undefined||keys?.some(k=>k.opacity!==undefined))throw Error(id+' 请只定义一个透明度或音量通道');
+    layer.opacity=opacity;
+  }
+  const initial={...defaults,opacity:opacity??100};
+  if(keys)layer.keys=keys.map(key=>({...initial,...key}));
+  const angle=row.rotation??row.rotate;
+  if(angle!==undefined){
+    if(row.rotation!==undefined&&row.rotate!==undefined||row.motion?.rotate!==undefined)throw Error(id+' 请只定义一个旋转通道');
+    row={...row,motion:{...row.motion,rotate:angle}};
+  }
   const motion=Array.isArray(row.motion?.x)||Array.isArray(row.motion?.y)
     ?expandSeries({objects:[{...row,from,to}]}).objects[0].motion:row.motion;
   if(motion){
     if(keys&&!onlyRotation(motion))throw Error(id+' 请只用 keys 或 motion 中的一种');
-    const steps=sampleSteps(motion,to-from);
+    const steps=onlyRotation(motion)&&to-from===1?1:sampleSteps(motion,to-from);
     if(!steps)throw Error(id+' 运动采样需正整数步，至少 2 帧');
     const fields=['x','y','scale','opacity'];
     const at=j=>{
@@ -85,7 +102,7 @@ export function expand(row,scene,files,i,rows){
       layer.effects=[rotationEffect(layer,motion,steps,at,scene.fps)];
     }
     if(!layer.effects||fields.some(k=>motion[k]!==undefined)){
-      const channels=fields.map(k=>[k,formula(motion[k]??defaults[k])]);
+      const channels=fields.map(k=>[k,formula(motion[k]??initial[k])]);
       layer.keys=Array.from({length:steps+1},(_,j)=>{
         const sample=at(j);
         return {f:sample.f,ease:'linear',...Object.fromEntries(channels.map(([k,fn])=>[k,fn(sample)]))};

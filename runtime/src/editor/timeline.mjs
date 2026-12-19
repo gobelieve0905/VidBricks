@@ -70,7 +70,7 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
   counter.title=ui('时间码（分、秒、帧）','Timecode (minutes, seconds, frames)');
   const elapsed=document.createElement('strong');
   const pad=n=>String(n).padStart(2,'0');
-  const time=(f,fps=scene.fps)=>[Math.floor(f/fps/60),Math.floor(f/fps)%60,f%fps].map(pad).join(':');
+  const time=(f,fps=scene.fps)=>[Math.floor(f/fps/60),Math.floor(f/fps)%60,f-Math.ceil(Math.floor(f/fps)*fps)].map(pad).join(':');
   const length=document.createElement('span');
   length.textContent='/ '+time(duration);
   counter.append(elapsed,length);
@@ -266,8 +266,8 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
     const span=to-from;
     const minStep=span*(to>=scene.fps*60?96:70)/width;
     const seconds=[1,2,5,10,15,30,60,120,300,600,1200,1800,3600];
-    const frames=[1,2,3,4,5,6,8,10,12,15,20,24,25,30].filter(n=>scene.fps%n===0);
-    const step=[...frames,...seconds.map(n=>n*scene.fps)].find(n=>n>=minStep)??Math.ceil(minStep);
+    const frames=[1,2,3,4,5,6,8,10,12,15,20,24,25,30].filter(n=>Math.round(scene.fps)%n===0);
+    const step=[...frames,...seconds.map(n=>Math.round(n*scene.fps))].find(n=>n>=minStep)??Math.ceil(minStep);
     const unit=width/span;
     const minor=unit>=8?1:step/[5,4,3,2,1].find(n=>step%n===0);
     tree.style.setProperty('--minor',minor*unit+'px');

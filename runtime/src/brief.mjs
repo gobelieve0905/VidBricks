@@ -37,5 +37,5 @@ export function briefSettings(brief,defaults,manualCount=false){
   if(rate)fps=Number(rate[1]??rate[2]);
   if(duration)seconds=Number(duration[1])*(/^(分|m)/i.test(duration[2])?60:1);
   return format({width,height,fps,seconds,count:count?Number(count[1]):duration&&!manualCount?
-    Math.min(48,seconds,Math.max(3,Math.ceil(seconds/5))):defaults.count});
+    Math.min(48,Math.round(seconds*fps),Math.max(1,Math.floor(seconds)),Math.max(3,Math.ceil(seconds/5))):defaults.count});
 }

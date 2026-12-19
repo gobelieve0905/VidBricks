@@ -11,7 +11,7 @@ function appendShot(root,scene,shot,objects){
   const stat=fs.lstatSync(file,{throwIfNoEntry:false});
   if(stat&&(!stat.isFile()||stat.size>16_000_000))throw Error('项目规格记录无效');
   const settings=stat&&JSON.parse(fs.readFileSync(file,'utf8')).settings;
-  const duration=settings?settings.seconds*settings.fps:scene.duration;
+  const duration=settings?Math.round(settings.seconds*settings.fps):scene.duration;
   if(!Array.isArray(shots)||!shot||typeof shot.name!=='string'||!shot.name.trim()||
     !Number.isSafeInteger(shot.from)||shot.from!==(shots.at(-1)?.to??0)||
     !Number.isSafeInteger(shot.to)||shot.to<=shot.from||

@@ -38,7 +38,10 @@ struct Failure: Error, CustomStringConvertible {
     let description: String
     init(_ message: String) { description = message }
 }
-func encode(_ dir: URL, _ output: URL, _ width: Int, _ height: Int, _ count: Int, _ fps: Int32, stream: Bool, tagged: Bool) async throws {
+func encode(_ dir: URL, _ output: URL, _ width: Int, _ height: Int, _ count: Int, _ fps: Double, stream: Bool, tagged: Bool) async throws {
+    // Keep presentation timestamps on a rational frame grid.
+    let unit: Int64 = fps == fps.rounded() ? 1 : 1_000_000
+    let scale = Int32((fps * Double(unit)).rounded())
     var rgba = [UInt8](repeating: 0, count: stream ? width * height * 4 : 0)
     let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
     let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -68,6 +71,7 @@ func encode(_ dir: URL, _ output: URL, _ width: Int, _ height: Int, _ count: Int
     let pcm = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey:kAudioFormatLinearPCM])
     guard reader.canAdd(pcm), writer.canAdd(video), writer.canAdd(audio) else { throw Failure("Unsupported tracks") }
     reader.add(pcm)
+    video.mediaTimeScale = scale
     writer.add(video)
     writer.add(audio)
     guard writer.startWriting(), reader.startReading() else { throw writer.error ?? reader.error ?? Failure("start") }
@@ -110,7 +114,7 @@ func encode(_ dir: URL, _ output: URL, _ width: Int, _ height: Int, _ count: Int
                     else { throw Failure("CGContext") }
                     ctx.draw(img,in:CGRect(x:0,y:0,width:width,height:height))
                 }
-                guard adapter.append(pixel,withPresentationTime: CMTime(value:Int64(i),timescale:fps)) else {
+                guard adapter.append(pixel,withPresentationTime: CMTime(value:Int64(i) * unit,timescale:scale)) else {
                     throw writer.error ?? Failure("video \(i)")
                 }
             }
@@ -123,7 +127,7 @@ func encode(_ dir: URL, _ output: URL, _ width: Int, _ height: Int, _ count: Int
         else if Date().timeIntervalSince(lastProgress) > 20 { throw Failure("Encoder stalled") }
         else { try await Task.sleep(nanoseconds:1_000_000) }
     }
-    writer.endSession(atSourceTime:CMTime(value:Int64(count),timescale:fps))
+    writer.endSession(atSourceTime:CMTime(value:Int64(count) * unit,timescale:scale))
     await writer.finishWriting()
     guard writer.status == .completed else {
         throw writer.error ?? Failure("finish")
@@ -156,7 +160,7 @@ func inspect(_ url: URL) async throws {
     let (fps, videoTime) = try await video.load(.nominalFrameRate,.timeRange)
     let audioTime = try await sound.load(.timeRange)
     let picture: [String:Any] = ["codec_name":"h264","codec_type":"video","width":dimensions.width,"height":dimensions.height,
-        "nb_frames":frames,"avg_frame_rate":"\(Int(fps.rounded()))/1","color_space":"bt709","duration":videoTime.duration.seconds]
+        "nb_frames":frames,"avg_frame_rate":fps == fps.rounded() ? "\(Int(fps))/1" : "\(Int((Double(fps)*1000000).rounded()))/1000000","color_space":"bt709","duration":videoTime.duration.seconds]
     let track: [String:Any] = ["codec_name":"aac","codec_type":"audio","channels":audio.mChannelsPerFrame,
         "sample_rate":audio.mSampleRate,"duration":audioTime.duration.seconds]
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject:["streams":[picture,track]]))
@@ -169,7 +173,7 @@ do {
         exit(0)
     }
     guard (args.count == 7 || (args.count == 8 && ["--rgba", "--rgba-tagged"].contains(args[7]))), let w = Int(args[3]), let h = Int(args[4]), let n = Int(args[5]),
-          let fps = Int32(args[6]), min(w,h,n,Int(fps)) > 0 else { throw Failure("dir output width height count fps") }
+          let fps = Double(args[6]), fps.isFinite, fps >= 1, fps <= 2000, min(w,h,n) > 0 else { throw Failure("dir output width height count fps") }
     try await encode(URL(fileURLWithPath:args[1]), URL(fileURLWithPath:args[2]), w,h,n,fps,stream: args.count == 8, tagged: args.last == "--rgba-tagged")
 } catch {
     FileHandle.standardError.write(Data("\(error)\n".utf8))

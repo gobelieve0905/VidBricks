@@ -6,7 +6,7 @@ import {generated} from './src/generated.mjs';
 import {rememberArt,approvedRegistry,stagedArt,persistArt,retainArt} from './generated-art.mjs';
 import {recentResources,resourceStore} from './resource-store.mjs';
 import fs from 'node:fs';
-import {creationFile,readLocal,localFolder} from './trial.mjs';
+import {inCopy,creationFile,readLocal,localFolder} from './trial.mjs';
 import {saveJson,hash} from '../src/files.mjs';
 import http from 'node:http';
 import path from 'node:path';
@@ -289,11 +289,11 @@ export async function startEditor({directory=root,port=0,executable,language,end
         if(check){res.off('close',check.close);check.close();}
       }
     }
-    if (req.method==='POST' && ['/notes','/ai-job','/chats','/drawing','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
+    if (req.method==='POST' && ['/notes','/ai-job','/chats','/drawing','/control-audit','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
       const limit=req.url==='/resources'?92_000_000:
-        ['/save','/ai','/export','/mix','/drawing','/batch'].includes(req.url)?projectBytes*2+100_000:8_100_000;
+        ['/save','/ai','/export','/mix','/drawing','/control-audit','/batch'].includes(req.url)?projectBytes*2+100_000:8_100_000;
       let bytes=0;
       for await (const chunk of req) {
         bytes+=chunk.length;
@@ -344,6 +344,16 @@ export async function startEditor({directory=root,port=0,executable,language,end
         body.version=state.version;body.revision=state.job.revision;
       }else if(stale&&!preview)return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
       if(req.url==='/notes')return json((await import('./notes.mjs')).notes(directory,body));
+      if(req.url==='/control-audit'){
+        approvedRegistry(directory,state,manifest);
+        if(typeof body.target!=='string'||!body.target)throw Error('请选择验证图层');
+        const abort=new AbortController();
+        res.once('close',()=>abort.abort());
+        const {auditControls}=await import('./control-audit.mjs');
+        const results=await inCopy(directory,{manifest,values},async root=>
+          auditControls(await prepare({directory:root,id}),{strict:false,target:body.target,frame,signal:abort.signal}));
+        return json(results);
+      }
       if(req.url==='/drawing'){
         approvedRegistry(directory,state,manifest);
         if(!generated(manifest)&&!body.resourcePreview)throw Error('无效的绘制入口');

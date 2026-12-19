@@ -1,6 +1,6 @@
 import {ui} from '../../../src/language.mjs';
 import {assetUrl} from '../scene.mjs';
-import {presets,score,readScore,synth} from '../sound.mjs';
+import {presets,score,readScore,synth,stems} from '../sound.mjs';
 import {modal,button,field,input,dropdown,el} from './forms.mjs';
 
 export async function soundEditor(ctx,item){
@@ -37,9 +37,13 @@ export async function soundEditor(ctx,item){
     audio.pause();audio.removeAttribute('src');audio.load();
   }
   reset();preset.onchange=reset;
-  function render(){
+  function composition(){
     const data={...recipe,tracks:JSON.parse(json.value)};
     for(const [key,n] of Object.entries(controls))data[key]=n.value===''?undefined:n.valueAsNumber;
+    return data;
+  }
+  function render(){
+    const data=composition();
     const file=new File([synth(data)],'VB-'+(preset.value==='original'?recipe.kind:preset.value)+'.wav',{type:'audio/wav'});
     if(url)URL.revokeObjectURL(url);
     audio.src=url=URL.createObjectURL(file);
@@ -47,12 +51,14 @@ export async function soundEditor(ctx,item){
     return file;
   }
   buttons.append(button(ui('试听','Listen'),box.safe(()=>{render();return audio.play();})),
-    button(ui('导出 WAV','Export WAV'),box.safe(()=>{
+    button(ui('导出混音 WAV','Export mixed WAV'),box.safe(()=>{
       const link=el('a');link.download=render().name;link.href=url;link.click();
     })));
-  box.footer.append(button(ui('保存到素材库','Save to library'),box.safe(async()=>{
+  box.footer.append(button(ui('分轨保存到素材库','Save tracks to library'),box.safe(async()=>{
     if(ctx.occupied())throw Error('编辑器忙，请稍后再试');
-    const {failed}=await ctx.upload([render()]);
+    const voices=stems(composition());
+    const {failed}=await ctx.upload(voices.map((part,i)=>new File([synth(part)],
+      'VB-'+(preset.value==='original'?recipe.kind:preset.value)+(voices.length>1?'-'+(i+1):'')+'.wav',{type:'audio/wav'})));
     if(failed.length)throw Error(failed.join(' / '));
     box.dialog.close();
   }),'primary'));

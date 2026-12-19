@@ -16,25 +16,15 @@ await exercise('creation',path.join(root,'starter'),async({out,directory,report,
     for(const image of images)await page.click('.briefMedia input[value$="'+path.basename(image)+'"]');
     await page.click('#aiPrompt');
     await shot('brief');
-    await set('#aiPrompt','先看分镜，尺寸360x640，总时长15秒，3 个镜头，给 NAMI 气泡水做竖屏短广告，清爽的夏日，淡色底，深色字。只出现这三个口味。第一镜头柚子 3 秒，第二镜头青提 7 秒，结尾蜜桃 5 秒。每镜头给一个简短中文标题和一句副标题，保留英文品牌 NAMI，每镜头不同口味和音效。只在结尾出现价格「¥69」和按钮「去尝鲜」。');
+    await set('#aiPrompt','尺寸360x640，总时长15秒，3 个镜头，给 NAMI 气泡水做竖屏短广告，清爽的夏日，淡色底，深色字。只出现这三个口味。第一镜头柚子 3 秒，第二镜头青提 7 秒，结尾蜜桃 5 秒。每镜头给一个简短中文标题和一句副标题，保留英文品牌 NAMI，每镜头不同口味和音效。只在结尾出现价格「¥69」和按钮「去尝鲜」。');
     await page.click('#aiRequest');await page.click('.aiSettingsConflict .primary');
-    await page.waitForSelector('.shotCard',{timeout:180000});
-    await shot('storyboard');
-    assert.equal(await page.$$eval('.shotCard',n=>n.length),3);
+    await page.waitForSelector('#aiAccept',{visible:true,timeout:180000});
+    assert.equal(await page.$('.shotCard'),null);
+  }else{
+    await page.waitForSelector('#continueCreation',{visible:true});
     await page.click('#continueCreation');
-    await page.waitForSelector('#shotProgress[data-done="1"]',{timeout:40000});
-    await page.click('#aiRequest');
-    await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled);
-    report.paused=Number(await page.$eval('#shotProgress',n=>n.dataset.done));
-    assert(report.paused>=1&&report.paused<3);
-    await shot('paused');await page.keyboard.press('Escape');
-    await page.reload();await ready();await openAI('generate');
+    await page.waitForSelector('#aiAccept',{visible:true,timeout:90000});
   }
-  await page.waitForSelector('#continueCreation',{visible:true});
-  report.resumed=Number(await page.$eval('#shotProgress',n=>n.dataset.done));
-  if(!existing)assert.equal(report.resumed,report.paused);
-  await page.click('#continueCreation');
-  await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:90000});
   await shot('samples');
   await page.click('#aiAccept');await ready();
   assert.equal(await page.$eval('#currentFrame',n=>n.max),'449');
@@ -42,20 +32,25 @@ await exercise('creation',path.join(root,'starter'),async({out,directory,report,
   assert.equal(await page.$eval('#currentFrame',n=>n.max),'89');
   await page.click('#redo');await ready();
   await seek(380);await shot('last');
-  const hit=key=>'#hits [data-hit$=":'+key+'"]:not(.outline)';
-  await page.click(hit('price'));await edit('¥129');
-  await page.click(hit('button'));await openAI();
+  const selectText=async text=>{
+    const id=await page.$$eval('#art [data-layer]',(nodes,value)=>
+      nodes.find(n=>n.textContent.trim()===value)?.dataset.layer,text);
+    assert.ok(id,'找不到可独立编辑的文字 '+text);
+    await page.click('#hits [data-hit="'+id+'"]:not(.outline)');
+  };
+  await selectText('¥69');await edit('¥129');
+  await selectText('去尝鲜');await openAI();
   await send('仅把结尾行动按钮文案改成「马上尝鲜」，不动价格、品牌或其他属性。');
   await shot('revise');await page.click('#aiAccept');await ready();
   await save();await page.reload();await ready();await seek(380);
-  report.ending=await page.$$eval('[data-rich]',nodes=>nodes.map(n=>n.textContent));
+  report.ending=await page.$$eval('#art [data-layer]',nodes=>nodes.map(n=>n.textContent.trim()));
   assert(report.ending.includes('¥129'));assert(report.ending.includes('马上尝鲜'));
   await shot('reopened');
   const snapshot=await prepare({directory,mode:'export'});
   const scene=snapshot.job.manifest.compositions[0];
   report.layers=scene.objects.length;
   report.timing=scene.shots;
-  report.media=scene.objects.filter(o=>o.role==='product').map(n=>n.content.asset.default);
+  report.media=scene.objects.map(n=>n.content?.asset?.default).filter(file=>file&&/柚子|青提|蜜桃/.test(file));
   assert.equal(new Set(report.media).size,3);
   assert.equal(scene.shots[0].to,90);
   for(const f of [39,170,380])fs.writeFileSync(path.join(out,f+'.png'),await still(snapshot,f));

@@ -1,5 +1,7 @@
 # 桌面工程库
 
+**AI 决定如何创作，VidBricks 负责让创作成果能够被准确保存、渲染、选择和精细修改。最终审美决定权属于用户。**
+
 产品名统一写作 `VidBricks`。安装包、应用文件、进程、快捷方式和插件展示名使用相同大小写。浏览器内的编辑界面称为「编辑器」。历史工程依赖名、插件 ID、系统偏好标识保留以兼容旧版。
 
 macOS 和 Windows 使用相同的工程流程和中英文操作名称。界面基准为 `macos/Studio.swift` 的 `Home`，Windows 样式集中在 `windows/Theme.cs`。两个安装包共用 `macos/workspace.mjs` 和同一份 npm 发行包中的 VidBricks 编辑器、工程样板与插件。

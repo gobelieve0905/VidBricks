@@ -79,7 +79,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   await assert.rejects(run(true),{code:'PI_OUTPUT_LIMIT'});
 });
 
-test('截断后恢复整片，纯原生层也送审，复审格式错误只重读相同抽帧',async t=>{
+test('截断后恢复整片，纯原生层也送审，复审格式错误保留结果且不重发抽帧',async t=>{
   const directory=temp(t),{doc,id}=fixture(directory,false),p=creative[0];
   const calls=[],pictures=[];
   const invoke=async({studio,prompt,images,report})=>{
@@ -101,8 +101,9 @@ test('截断后恢复整片，纯原生层也送审，复审格式错误只重�
   };
   const result=await studioAgent({directory,state:{job:{manifest:doc.manifest},registry:schema(doc.manifest)},
     signal:new AbortController().signal,report(){},invoke},{doc,id,newVideo:true,prompt:p.brief,settings:p.settings},[],{});
-  assert.deepEqual(calls,[true,true,false,false]);
-  assert.equal(pictures[0],pictures[1]);
+  assert.deepEqual(calls,[true,true,false]);
+  assert.equal(pictures.length,1);
+  assert.match(result.report.validation.warnings.join(' '),/复核未完成/);
   assert.equal(result.scene.objects.length,5);
 });
 
@@ -128,7 +129,7 @@ test('多批搭建折线地铁，复审退回后只改终点，禁止读取未�
       if(calls===2)rejected=images.at(-1).data;
       else assert.notEqual(images.at(-1).data,rejected);
       assert.equal(images.length,1);
-      return calls===2?'{"pass":false,"issues":["终点没有亮起"]}':'{"pass":true}';
+      return calls===2?'{"pass":false,"objective":true,"issues":["终点没有亮起"]}':'{"pass":true}';
     }
     report({phase:'request',supportsImages:true});
     if(calls===1){

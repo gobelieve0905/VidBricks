@@ -5,7 +5,7 @@ import {formula} from './creation-formula.mjs';
 // the original expressions at independent time points, across all channels.
 export function checkedSteps(row,steps,settings){
   if(!Number.isInteger(steps)||steps<1||steps>=maxFrames)throw Error('采样步数越界，请恢复完整运动');
-  const duration=(row.to??settings.seconds*settings.fps)-(row.from??0);
+  const duration=(row.to??Math.round(settings.seconds*settings.fps))-(row.from??0);
   if(!Number.isSafeInteger(duration)||duration<2||duration>maxFrames)throw Error('需结合完整时段复核采样');
   const limit=Math.min(duration-1,maxFrames-1);
   const env={w:settings.width,h:settings.height,pi:Math.PI,fps:settings.fps,i:0,rows:new Map()};

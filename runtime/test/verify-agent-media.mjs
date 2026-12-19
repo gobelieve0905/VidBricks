@@ -34,7 +34,7 @@ for await(const line of createInterface({input:process.stdin})){
     await new Promise(resolve=>setTimeout(resolve,1800));
     const review=JSON.parse(message.split('\n').at(-1));
     if(!review.layers.some(([id,parent,,asset])=>id==='bubble-1:disc'&&parent==='bubble-1'&&asset==='item_2.svg'))throw Error('missing independent media binding');
-    const verdict=message.includes('"layers":10')?{pass:true}:{pass:false,issues:['需要三个独立主体']};
+    const verdict=message.includes('"layers":10')?{pass:true}:{pass:false,objective:true,issues:['需要三个独立主体']};
     send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:JSON.stringify(verdict)}]}});
     send({type:'agent_settled'});continue;
   }
@@ -44,14 +44,14 @@ for await(const line of createInterface({input:process.stdin})){
   const retrying=message.includes('width 必须为 1080')||message.includes('需要三个独立主体');
   const family=retrying?JSON.parse(fs.readFileSync('scene.json','utf8')).parts.Badge[0].paths:body.mediaFamilies[0];
   if(family?.join()!=='item_1.svg,item_2.svg,item_3.svg')throw Error('missing family');
-  if(images?.length!==2||images[0].data===images[1].data||refs.length!==2||refs.some(r=>r.times.length!==8||r.change.length!==7||!r.change.some(Boolean)))
+  if(images?.length!==(message.includes('需要三个独立主体')?3:2)||images[0].data===images[1].data||refs.length!==2||refs.some(r=>r.times.length!==8||r.change.length!==7||!r.change.some(Boolean)))
     throw Error('missing sampled motion');
   send({type:'message_update',assistantMessageEvent:{type:'thinking_delta',delta:'private fixture'}});
   if(process.env.VB_LONG_TEST&&!message.includes('width 必须为 1080')&&!message.includes('需要三个独立主体'))await new Promise(r=>setTimeout(r,110000));
   send({type:'message_end',message:{role:'assistant',stopReason:'toolUse',content:[{type:'thinking',thinking:'private fixture'},{type:'text',text:'我会把字母和泡泡分层，方便单独修改。'}]}});
   const fix=message.includes('需要三个独立主体');
   const retry=message.includes('width 必须为 1080')||fix;
-  const program={name:'Letter',width:retry?1080:640,
+  const program={name:'Letter',soundtrack:false,width:retry?1080:640,
     references:refs.map(({path})=>({path,composition:'双区布局',motion:'环绕',rhythm:'2s'})),
     parts:{Badge:[{id:'disc',kind:'image',paths:family,size:[180,180]},{id:'letter',kind:'text',size:[130,150],text:'A'}]},
     editableSets:[{prefix:'bubble-',count:fix?3:2}],

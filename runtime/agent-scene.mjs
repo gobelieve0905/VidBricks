@@ -1,3 +1,4 @@
+import {cleanBrief} from './src/creation-requirements.mjs';
 import {maxLayers,maxMotionKeys} from './src/creation-limits.mjs';
 import {creationDefaults} from './creation-defaults.mjs';
 import {temporary,placeholder,checkDeliveryScene} from './src/delivery-check.mjs';
@@ -60,9 +61,9 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   const isolated=intent?.user?.previewOnly===true;
   if(!isolated&&temporary(program))throw Error('请先完成正式画面，原型或占位方案不能交付');
   const definitions=program.objects;
-  program=materialize(program,settings.seconds*settings.fps,{cache:replayCache,stats:metrics});
+  program=materialize(program,Math.round(settings.seconds*settings.fps),{cache:replayCache,stats:metrics});
   const tracked=program.simulation!==undefined;
-  program=objectTracks(program,settings.seconds*settings.fps);
+  program=objectTracks(program,Math.round(settings.seconds*settings.fps));
   const resources=new Map(portable.map(t=>[t.hash,t]));
   if(program.effectDefinitions!==undefined){
     if(!Array.isArray(program.effectDefinitions)||program.effectDefinitions.length>64)throw Error('效果定义不能超过 64 个');
@@ -73,7 +74,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
       resources.set(effect.id,{effect});
     }
   }
-  const {width,height,fps,seconds}=settings,duration=seconds*fps;
+  const {width,height,fps,seconds}=settings,duration=Math.round(seconds*fps);
   for(const [k,v] of Object.entries({width,height,fps,seconds,duration}))
     if(program[k]!=null&&program[k]!==v)throw Error('输出规格不符，'+k+' 必须为 '+v);
   const scene={id,layerVersion:1,animationVersion:1,layerEntry:'src/Stage.tsx',width,height,fps,
@@ -102,9 +103,12 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   function add(row,i){
     bytes+=Buffer.byteLength(JSON.stringify(row));
     if(bytes>4_000_000||scene.objects.length>=maxLayers)throw Error('请精简重复图层数据，最多 '+maxLayers+' 层');
-    if(!isolated&&(temporary(row)||placeholder(row.text)||placeholder(row.content?.text)))
-      throw Error('图层 '+row.id+' 仍为临时占位，请换成正式素材或实现');
     const layer=expand(row,scene,assets,i,rows);
+    const literal=layer.content?.text;
+    if(!isolated&&temporary(row))throw Error('图层 '+row.id+' 仍为临时占位，请换成正式素材或实现');
+    if(placeholder(literal)&&[brief,...(intent?.user?.revisions??[])].some(text=>
+      String(text).normalize('NFKC').toLowerCase().includes(literal.normalize('NFKC').trim().toLowerCase())))
+      layer.literalText=literal;
     rows.set(layer.id,layer);
     // Count the per-layer motion tracks before adding shared effect references.
     total+=(layer.keys?.length??0)+(layer.effects?.[0]?.keys?.length??0);
@@ -196,7 +200,13 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   if(required.length)scene.requiredAssets=required;
   if(!isolated)checkDeliveryScene(scene,{});
   const animated=scene.objects.filter(l=>!l.audio&&(l.from>0||l.to<scene.timing.duration||l.keys?.length>1||l.effects?.length||l.animation||l.component==='Video'||program.components?.some(c=>c.name===l.component)));
-  const needsMotion=/动画|旋转|旋出|点击|飞入|弹跳|运动|animation|rotate|bounce/i.test(brief);
+  const needsMotion=[brief,...(intent?.user?.revisions??[])].reduce((prior,message)=>{
+    const text=cleanBrief(message??'');
+    const positive=text.split(/[，,。；;！!\n]/).some(part=>
+      !/(?:不要|不需要|无需|不用|取消|禁止|静态|静止|无动画|不动|\b(?:no|without|static|still)\b)/i.test(part)&&
+      /动画|旋转|旋出|飞入|弹跳|运动(?!会|鞋|员|衫|装|服|场|风|品牌)|\b(?:animate|animation|rotate|bounce)\b/i.test(part));
+    return positive||(!/(?:静态|静止|不要动画|取消动画|无动画|no animation|static)/i.test(text)&&prior);
+  },false);
   if(needsMotion&&!animated.length)throw Error('需求包含动作，请添加可编辑关键帧或动画');
   if(needsMotion&&files.some(f=>f.reference&&f.kind==='video')&&visuals.every(l=>l.component==='Video'))
     throw Error('请用独立图层实现动作，不能只有参考视频');

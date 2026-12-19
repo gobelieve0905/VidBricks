@@ -16,7 +16,7 @@ export function checkDeliveryScene(scene,values={}){
     for(const r of scene.regions??[])if(frame>=r.from&&frame<r.to)active=patch(active,r.changes);
     for(const n of layerGraph(scene,active).all){
       if(n.removed)continue;
-      if(temporary(n)||placeholder(n.text)||placeholder(contentValue(active,n,'text')))
+      if(temporary(n)||[n.text,contentValue(active,n,'text')].some(t=>placeholder(t)&&t!==n.literalText))
         throw Error(scene.id+' / '+n.id+' 仍为临时占位，请替换后再交付');
       if(!n.invisible&&n.cutIn<cuts[i]&&n.cutOut>frame)required.delete(contentValue(active,n,'asset'));
     }

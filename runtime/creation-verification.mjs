@@ -142,16 +142,38 @@ export function subjectBrief(message){
 
 // Derive nested counts from classifiers, independently of the author's
 // editableSets. A group and its children may be different categories.
+const merged=/(?:不必|无需|不用|不要)(?:分别|独立|逐个)|合层|合并(?:为|成|到)?一层|作为一层|\bL0\b/i;
+export function subjectClauses(message){
+  return subjectBrief(message).split(/[。；;！!\n]/).flatMap(part=>merged.test(part)?part.split(/[，,]/):[part]);
+}
+export function independentBrief(text){
+  return /(?:独立|分别|单独|逐个|各自)(?:可以|可|能|地)?(?:独立)?(?:编辑|选择|调整|移动|替换|调节|拖动|修改|控制|操作)|可操作主体|individually|independent(?:ly)? editable/i.test(text)&&
+    !merged.test(text);
+}
+const nonSubject=/粒子|装饰|镜头|分镜|画面|主体|参与|飞进|融合|音轨|音效|音频|旁白|配乐|声部/;
 function quantities(user){
   const categories=new Map();
   for(const [turn,message] of [user.original,...user.revisions].entries()){
-    const text=subjectBrief(message);
+    const text=subjectClauses(message).filter(part=>{
+      if(independentBrief(part))return true;
+      if(merged.test(part)){
+        for(const name of categories.keys())if(part.includes(name)||/全部|所有|整体/.test(part))categories.delete(name);
+      }
+      return false;
+    }).join('，');
+    for(const clause of text.split(/[，,]/)){
+      const named=clause.match(/^(.{1,64}?)(?:分别|各自|均|都)(?:可以|可|能)?(?:独立|单独)?(?:编辑|选择|调整|移动|替换|拖动|控制)/);
+      if(!named||/\d/.test(named[1]))continue;
+      const names=named[1].replace(/^(?:请|让|使|将|把)+/,'').split(/和|与|及|、/).map(s=>s.trim());
+      if(names.length<2||names.some(n=>!n||n.length>16||nonSubject.test(n)))continue;
+      for(const name of names)categories.set(name,{name,count:1,source:'user',turn,raw:clause});
+    }
     const groups=new Map();
     const pattern=/(?:每\s*([根条个只组串层排盒])(?:[\u4e00-\u9fff]{0,8})?\s*)?(?<!第)(\d+)\s*([根条个只颗枚件组串层排盒])\s*((?:(?!每)[\u4e00-\u9fff]){1,20})/gu;
     for(const m of text.matchAll(pattern)){
       const [,per,num,unit,words]=m;
       const name=words.split(/以及|及|和|每|各|并|需要|必须|均可|都可|可独立|要能|分别|可以/)[0];
-      if(!name||/粒子|装饰|镜头|分镜|画面|主体|参与|飞进|融合/.test(name))continue;
+      if(!name||nonSubject.test(name))continue;
       const parent=per&&groups.get(per);
       const count=Number(num)*(parent?.count??1);
       if(!Number.isSafeInteger(count)||count<1||count>maxLayers)throw Error(name+' 数量超出独立主体上限');
@@ -175,7 +197,7 @@ export function verifyCategories(scene,values,expected,sets=[]){
       !graph.ancestors(n).some(p=>p.id.startsWith(s.prefix))).map(n=>n.id));
     const declared=new Set(requested);
     if(declared.size!==requested.length)fail(spec.name,0,'分组内存在重复 ID','每个主体只能绑定一次','CATEGORY');
-    const actual=graph.all.filter(n=>(declared.has(n.id)||n.role===spec.name||n.name?.replace(/[-_#\s]*\d+$/,'')===spec.name)&&
+    const actual=graph.all.filter(n=>(declared.has(n.id)||n.id===spec.name||n.role===spec.name||n.name?.replace(/[-_#\s]*\d+$/,'')===spec.name)&&
       !results.has(n.id));
     const ids=new Set(actual.map(n=>n.id));
     const repair=spec.count===1?'单个对象或组请用独立 ID 并设置同名 role，不要创建单成员 editableSets':

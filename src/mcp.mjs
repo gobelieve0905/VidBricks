@@ -34,9 +34,16 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
   server.registerTool('video_guide',{description:'Read the production skill once. Fetch a specific contract only when needed.',inputSchema:{document:z.enum(Object.keys(guides)).default('skill')},annotations:readable},
     async({document})=>result(videoGuide(document)));
   server.registerTool('video_list',{description:'List files in the bound project directory.',inputSchema:{directory:z.string().default('.')},annotations:readable},async({directory})=>result(workspace.list(directory)));
-  server.registerTool('video_read',{description:'Read a project text source, including pending changes.',inputSchema:{path:z.string()},annotations:readable},async({path:name})=>result(workspace.read(name)??'File does not exist.'));
-  server.registerTool('video_stage',{description:'Stage one complete UTF-8 source file for review. May create parent directories on apply. Does not execute code or alter the live project.',inputSchema:{path:z.string(),content:z.string()},annotations:{...writable,destructiveHint:false}},async({path:name,content})=>result(edits.stage(()=>workspace.stage(name,content),true)));
-  server.registerTool('video_proposal',{description:'Review pending before/after source changes before applying.',inputSchema:{},annotations:readable},async()=>result(workspace.proposal()));
+  server.registerTool('video_read',{description:'Read staged text. For excerpts use offset (UTF-16) or limit. Returns text, next and revision. ifRevision skips unchanged text.',
+    inputSchema:{path:z.string(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().optional(),ifRevision:z.string().optional()},annotations:readable},
+    async({path:name,...options})=>result(Object.keys(options).length?workspace.excerpt(name,options):workspace.read(name)??'File does not exist.'));
+  server.registerTool('video_stage',{description:'Stage UTF-8 content or replace one unique literal excerpt using the current video_read revision. Does not alter the live project.',
+    inputSchema:{path:z.string(),content:z.string().optional(),replace:z.object({revision:z.string(),before:z.string().min(1),after:z.string()}).optional()},
+    annotations:{...writable,destructiveHint:false}},async({path:name,content,replace})=>{
+      if((content===undefined)===(replace===undefined))throw Error('请提供 content 或 replace 中的一项');
+      return result(edits.stage(()=>replace?workspace.replace(name,replace):workspace.stage(name,content),true));
+    });
+  server.registerTool('video_proposal',{description:'Review staged changes. changesOnly:true omits identical prefix/suffix of each text file.',inputSchema:{changesOnly:z.boolean().optional()},annotations:readable},async({changesOnly})=>result(workspace.proposal({changesOnly})));
   server.registerTool('video_apply',{description:'Apply staged project source changes after user confirmation. Does not install dependencies, start VidBricks, or render.',inputSchema:{},annotations:writable},async()=>result({applied:edits.apply(),next:'Open the project in VidBricks, or run npm ci --ignore-scripts and npm run studio.'}));
   server.registerTool('video_undo',{description:'Undo the most recent MCP apply if those files have not changed since.',inputSchema:{},annotations:writable},async()=>result({restored:workspace.undo()}));
   server.registerTool('video_resources',{description:'Search component and effect IDs without sending implementation code.',

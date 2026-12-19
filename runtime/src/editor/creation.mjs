@@ -2,7 +2,7 @@ import {maxSeconds,reviewColumns,maxShotProbes} from '../creation-limits.mjs';
 import {requestScope} from '../creation-impact.mjs';
 import {videoQuestion} from './video-question.mjs';
 import {ui} from '../../../src/language.mjs';
-import {button,dropdown,el,field,input} from './forms.mjs';
+import {button,el,input} from './forms.mjs';
 import {assetUrl} from '../scene.mjs';
 import {sample} from './asset-analysis.mjs';
 import {previewCandidates} from '../media-families.mjs';
@@ -68,10 +68,10 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     chat.report(event);
   }
   const question=videoQuestion({left,prompt,lifetime});
-  const seconds=Math.min(maxSeconds,Math.max(1,Math.round(read().bound.graph.duration/scene.fps)));
-  const shotsFor=n=>Math.min(48,n,Math.max(3,Math.ceil(n/5)));
+  const seconds=Math.min(maxSeconds,read().bound.graph.duration/scene.fps);
+  const shotsFor=n=>Math.min(48,Math.max(1,Math.floor(n)),Math.max(3,Math.ceil(n/5)));
   let configured={width:scene.width,height:scene.height,fps:scene.fps,seconds,count:shotsFor(seconds)};
-  let customCount=false,reviewPlan=false;
+  let customCount=false;
   const picker=el('input'),media=el('section','chatMedia'),files=el('div','briefMedia');
   picker.type='file';picker.id='briefFiles';picker.hidden=true;picker.multiple=true;picker.accept='image/*,audio/*,video/*';
   const search=el('input');search.type='search';search.placeholder=ui('搜索项目素材','Search project media');
@@ -176,38 +176,11 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     }
     const {done,shots,settings}=progress;
     proceed.textContent=done===shots.length?ui('查看成片','View result'):done?ui('继续生成','Resume'):ui('继续生成','Continue');
-    const title=el('h3','',(reviewPlan?ui('分镜','Storyboard'):ui('生成进度','Progress'))+' · '+done+' / '+shots.length);
+    const title=el('h3','',ui('生成进度','Progress')+' · '+done+' / '+shots.length);
     title.id='shotProgress';title.dataset.done=done;
     const bar=el('progress');bar.max=shots.length;bar.value=done;
     right.append(title,bar,el('small','',[settings.width+' × '+settings.height,settings.seconds+' s',settings.fps+' fps'].join(' · ')));
     if(image){const img=el('img','shotSample');img.alt=shots[done-1].name;img.src=image.src;right.append(img);}
-    if(progress.agent||!reviewPlan)return;
-    const visuals=progress.files.filter(f=>f.kind!=='audio');
-    for(const [i,shot] of shots.entries()) {
-      const card=el('article','shotCard');
-      card.append(el('strong','',(done>i?'✓ ':'')+(i+1)+'  '+shot.name));
-      const grid=el('div','twoFields');
-      for(const [key,title] of [['title',ui('标题','Headline')],['body',ui('说明','Copy')],['price',ui('价格','Price')],
-        ['button',ui('按钮','Button')],['brand',ui('品牌','Brand')],['seconds',ui('时长权重（秒）','Seconds, normalized')]]) {
-        const box=key==='seconds'?input(shot[key],'number',.1,maxSeconds,.1):input(shot[key]);
-        box.disabled=!!controller||done>0;
-        box.oninput=()=>{shot[key]=box.type==='number'?box.valueAsNumber:box.value;};
-        grid.append(field(key,title,box));
-      }
-      if(visuals.length) {
-        const select=dropdown(visuals.map((f,j)=>[String(j),f.name]),String(shot.media));
-        select.disabled=!!controller||done>0;
-        select.onchange=()=>shot.media=Number(select.value);
-        grid.append(field('visual',ui('画面','Image'),select));
-      }
-      const sound=dropdown([['bell',ui('铃声','Bell')],['pop',ui('轻弹','Pop')],['rise',ui('上扬','Rise')],['none',ui('静音','None')],
-        ...(progress.effects??[]).map((f,j)=>['cue:'+j,f.name])],shot.cue==null?shot.sound:'cue:'+shot.cue);
-      sound.disabled=!!controller||done>0;sound.onchange=()=>{
-        if(sound.value.startsWith('cue:'))shot.cue=Number(sound.value.slice(4));
-        else{delete shot.cue;shot.sound=sound.value;}
-      };
-      grid.append(field('sound',ui('音效','Sound'),sound));card.append(grid);right.append(card);
-    }
   }
   function applySettings(settings){
     configured={...settings};customCount=settings.count!==shotsFor(settings.seconds);
@@ -223,7 +196,6 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     if(seq!==revision||!enabled()||controller||lifetime.aborted)return;
     progress=res.progress;
     if(progress&&!progress.stale) {
-      reviewPlan=!progress.agent;
       applySettings(progress.settings);
       if(progress.done<progress.shots.length){
         if(!prompt.value)prompt.value=progress.prompt;
@@ -246,19 +218,18 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     const newVideo=/(?:另做|新做|另起|再做|再生成|再制作|重新做)(?:一条|一个|一部)|(?:新|另一)(?:的)?(?:视频|短片|广告)|\b(?:new|another) (?:video|film|ad)\b/i.test(brief.replace(/@【[^】]*】/g,' '));
     const local=!resume&&!newVideo&&(['operation','visual','structure','feedback','rule'].includes(requestScope(scene,{prompt:brief,newVideo,frame:entry.frame,selection:entry.scope?.ids},base.current.values).kind)||
       scene.objects?.length&&/(?:第一镜|首镜).*(?:后面|之后|后续|第二镜)|沿用旧玩法/.test(brief));
-    const missing=!local&&!resume&&(newVideo||!sourceRun()&&!chat.hasVideo())?missingVideoSpecs(brief):{};
+    const fresh=!local&&!resume&&(newVideo||!sourceRun()&&!chat.hasVideo());
+    const missing=fresh?missingVideoSpecs(brief):{};
     const settings=resume?null:await question.ask(requested,configured,missing,brief,customCount);
     if(lifetime.aborted||controller||(!resume&&!settings))return;
     const keepSettings=!resume&&requested!==settings;
     if(!resume){
       applySettings(settings);
-      reviewPlan=/先(?:给我)?看(?:看)?分镜|先出分镜|先做分镜|仅生成分镜|只做分镜|storyboard first|review plan/i.test(brief);
     }
-    return execute({entry,base,body:{...body,newVideo,autoSound:!local&&(newVideo||!sourceRun()&&!chat.hasVideo()),selection:entry.scope?.kind==='selection'?entry.scope.ids:[]},resume,settings,keepSettings});
+    return execute({entry,base,body:{...body,newVideo,fresh,autoSound:fresh,selection:entry.scope?.kind==='selection'?entry.scope.ids:[]},resume,settings,keepSettings});
   }
   function reconnect(entry,ticket){
     const resume=ticket.action==='createShot';
-    reviewPlan=resume?!ticket.direct:ticket.engine==='storyboard';
     if(ticket.settings)applySettings(ticket.settings);
     return execute({entry,base:read(),body:params(),resume,ticket});
   }
@@ -278,7 +249,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
         if(ticket)response=await api(null,signal,report,ticket);
         else{
           const library=await libraryInfo(signal,brief,entry);
-          const selection={engine:!reviewPlan?'agent':'storyboard',autoMedia:true,library,keepSettings,manualCount:customCount,files:entry.files};
+          const selection={engine:'agent',autoMedia:true,library,keepSettings,manualCount:customCount,files:entry.files};
           signal.throwIfAborted();
           chat.report({phase:ui('正在设计画面与节奏','Planning the video')});
           response=await api({action:'plan',...body,...chat.params(),attachment:entry.attachment,sourceRun:sourceRun(),frame:entry.frame??base.frame,model:model.value,prompt:brief,settings,
@@ -287,7 +258,6 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
         planned=true;
         progress=response.progress;
         applySettings(progress.settings);
-        if(reviewPlan){warn('');completed=true;return;}
       }
       while(true) {
         signal.throwIfAborted();
@@ -298,7 +268,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
         }else{
           const {done,shots,run}=progress;
           chat.report({phase:'shot',index:Math.min(done+1,shots.length),total:shots.length});
-          response=await api({action:'createShot',...body,run,shots,done,direct:!reviewPlan,
+          response=await api({action:'createShot',...body,run,done,direct:true,
             prompt:progress.prompt,settings:progress.settings},signal,report);
         }
         progress=response.progress;

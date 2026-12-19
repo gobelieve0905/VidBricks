@@ -61,8 +61,10 @@ export function streamEncoder({raw,temp,width,height,count,fps,channels,tagged=f
     const {streams}=JSON.parse(stdout);
     const v=streams.find(x=>x.codec_type==='video'),a=streams.find(x=>x.codec_type==='audio');
     assert.equal(streams.length,2);
-    assert.deepEqual([v.codec_name,v.width,v.height,+v.nb_frames,v.avg_frame_rate,v.color_space],
-      ['h264',width,height,count,fps+'/1','bt709']);
+    assert.deepEqual([v.codec_name,v.width,v.height,+v.nb_frames,v.color_space],
+      ['h264',width,height,count,'bt709']);
+    const [num,den]=v.avg_frame_rate.split('/').map(Number);
+    assert(Math.abs(num/den-fps)<.001,'成片帧率与工程不符 '+v.avg_frame_rate);
     assert.deepEqual([a.codec_name,+a.sample_rate,a.channels],['aac',rate,channels]);
     if(process.platform==='win32') {
       assert.equal(+v.nb_read_frames,count);

@@ -1,3 +1,4 @@
+import {expandKeyEdits} from '../src/key-edits.mjs';
 import {relatedIssues} from './creation-diagnostics.mjs';
 import {compactRuns,directoryGroups,compactFamilies,compactTurns} from './prompt-data.mjs';
 import {queryLimits} from '../src/creation-query.mjs';
@@ -19,10 +20,10 @@ function mergeFields(base,patch){
 
 export function applyDelta(program,target,delta){
   if(!target||delta?.id!==target.id||!delta.changes||Array.isArray(delta.changes)||typeof delta.changes!=='object'||
-    Object.keys(delta.changes).some(k=>!['name','props','text','path','paths','content','size','pivot','effects','color','fontSize','motion','keys','from','to','animation'].includes(k)))
+    Object.keys(delta.changes).some(k=>!['name','props','text','path','paths','content','size','pivot','effects','color','fontSize','motion','keys','keyEdits','from','to','animation'].includes(k)))
     throw Error('局部修改需要目标 ID 和允许的 changes 属性，请勿更换其他轨道');
   if(program?.objects?.filter(n=>n.id===target.id).length!==1)throw Error('局部目标缺失或重复 '+target.id);
-  return {...program,objects:program.objects.map(n=>n.id===target.id?mergeFields(n,delta.changes):n)};
+  return {...program,objects:program.objects.map(n=>n.id===target.id?mergeFields(n,expandKeyEdits(n,delta.changes)):n)};
 }
 
 // Preserve order and use the full per-file form whenever a binding, label,
@@ -70,14 +71,14 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   const payload={brief,id,settings,expectedSubjects,strategy:intent.strategy,prohibited:intent.user.prohibited,files,local:options.local};
   const sections=[];
   if(!previous&&!target&&!prior.operation&&!options.local){
-    sections.push('交付可编辑的 scene.json，根级必须有 objects 数组。用 write 写完整文件，复杂构图可按前后景、角色和动作分批用 video_append 追加新对象，edit 改旧对象。完成后用 video_check 看抽帧和诊断，修正后复检。不要把分镜说明当成成片。');
+    sections.push('直接创作整片。复杂场景可用 video_append 分批追加新对象，edit 改旧对象。');
     if(settings?.seconds>60||/分镜|分段|多镜头/.test(brief))sections.push('分段时 video_append 可带 shot:{name,from,to}，从0连续追加绝对帧区间。本批对象的 from、to、keys.f 用镜内帧，公式 f 仍是全片帧。跨镜层另批追加且不带 shot。video_check({shot:序号}) 从1起预览本镜和相邻切点，最后须无参数验收整片。');
-    sections.push('先规划关键时刻和图层树。按背景、主体组及可编辑细节分批落稿，组只承载共同运动，子层保留差异动作。根据需要用原生层、组件或绘制，不要因分批而简化造型。除非需要额外协议或素材，直接开始创作。完整后检查首尾、转折和短暂动作。检查失败时一次处理 related 列出的关联问题，video_patch 可按 ID 同时改多层，如 {"patches":[{"id":"a","changes":{"to":30}}]}，keys 要提供完整轨道，保留无关字段。');
-    sections.push('原生层用 kind、pivot:[中心x,中心y]、size:[宽,高]。文字 text、fontSize、color 在图层顶层，图形颜色用 props.tint。组合运动时 parentId 指向 kind:group 的组，组的 size 仅作布局，底板用独立子层，子层 pivot 仍为绝对坐标。keys 中的 f 是递增的绝对帧，满足 from ≤ f < to。motion 支持 x/y/scale/opacity，画面层和组可用 rotate（度），组绕 pivot 带动子层，公式写为字符串。画面层可设 blendMode 如 screen、multiply。其他表现可用 TSX、SVG、Canvas，按需用 video_guide 查 component 或 canvas。');
+    sections.push('检查首尾、转折和短暂动作，一次修复 related 关联问题。video_patch 可按 ID 改多层，如 {"patches":[{"id":"a","changes":{"to":30}}]}。keyEdits:[{f:12,x:30}] 仅改已有帧，keys 替换整轨。');
+    sections.push('pivot:[中心x,中心y]、size:[宽,高]。文字字段在图层顶层，图形用 props.tint。组的 size 仅作布局，底板用独立子层，子层 pivot 仍为绝对坐标。from ≤ keys.f < to。公式写为字符串。画面层可设 blendMode 如 screen、multiply。');
   }
   if(!previous&&!target&&!correction&&!options.local&&!prior.operation){
-    const last=settings?.seconds*settings?.fps-1;
-    if(Number.isSafeInteger(last))sections.push('创意和完成度优先。先设计构图层次、节奏和动作，逐项核对指定文字、字色、位置、数量与独立编辑要求。工具可用于创作和验收，无工具时只返回完整 JSON，可省略默认值与重复规格。末帧 f='+last+'，to 最大为 '+(last+1)+'。图形用 props.tint，文字用 color。');
+    const last=Math.round(settings?.seconds*settings?.fps)-1;
+    if(Number.isSafeInteger(last))sections.push('AI 自主创作，用户决定审美。省略默认值与重复规格。末帧 f='+last+'，to 最大为 '+(last+1)+'。');
   }
   if(!previous&&!target&&!correction&&!prior.operation&&/(?:浮动|起伏|摆动|往复|波动|周期|呼吸|重复|bounce|float|oscillat)/i.test(brief)){
     sections.push('仅在视觉等价时，规律排列可用 repeat:N，id 含 {i}，坐标公式加引号，逐层独立可编辑。正弦位移 motion.x 或 y 可写 [像素振幅,全程周期数,相邻相位差弧度]，自动采样。例如 "motion":{"y":[12,5,1.2]}。有个体差异时保留独立设计、公式或关键帧，周期公式每周期至少采样8次，steps 最多为图层帧数减一。');
@@ -106,7 +107,7 @@ export function creationPrompt(options,prior,resources,components,previous,targe
     const context=correction?Object.fromEntries(Object.entries(prior).filter(([k])=>
       !['conversation','previousShots','linked'].includes(k))):prior;
     Object.assign(payload,context,{mediaFamilies:correction?undefined:mediaFamilies,components:correction?undefined:components,previous:previous?'previous.json':undefined});
-    if(!correction)Object.assign(payload,{inferred:intent.inferred});
+
     if(!previous&&!expectedSubjects&&!prior.operation&&!options.local)sections.push('单标题和单图可简写 objects:[{text},{path,motion}]，自动分层为 vb-title、vb-product。');
     if(prior.edits)sections.push('逐项完成 edits 中仍生效的要求。按 objects 的原 ID 提交全部目标，保留其他属性，不用单目标 delta。');
     if(prior.feedback)sections.push('只为 feedback 所列原有对象增强 effects 或入退场动画，保留原结局、角色和时序。');

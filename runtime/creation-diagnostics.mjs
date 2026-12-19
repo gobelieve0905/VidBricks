@@ -5,7 +5,7 @@ import {limits} from '../src/layers.mjs';
 // Additional evidence after a rejected scene. Never infer values of expressions,
 // expand user code, or substitute this scan for compilation and rendering.
 export function relatedIssues(program,settings){
-  const rows=program?.objects,duration=settings?.fps*settings?.seconds;
+  const rows=program?.objects,duration=Math.round(settings?.fps*settings?.seconds);
   if(!Array.isArray(rows)||rows.length>maxLayers||!Number.isSafeInteger(duration)||program.playback||program.simulation)return [];
   const issues=[],byId=new Map(),duplicate=new Set();
   const clean=s=>s.replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]');

@@ -33,6 +33,19 @@ test('MCP HTTP initializes, lists tools, stages nested source, applies, undoes a
   fs.symlinkSync(os.tmpdir(),path.join(root,'symlink'),'junction');
   assert.equal((await call('video_stage',{path:'symlink/escape.jsx',content:'unsafe'})).isError,true);
   assert.equal((await call('video_stage',{path:'.env',content:'KEY=unsafe'})).isError,true);
+  const file='scenes/three-dimensional.jsx';
+  const excerpt=JSON.parse(text(await call('video_read',{path:file,limit:12})));
+  assert.equal(excerpt.next,12);
+  assert.equal(excerpt.text,'export const');
+  const rev=excerpt.revision;
+  assert.deepEqual(JSON.parse(text(await call('video_read',{path:file,ifRevision:rev}))),{revision:rev,unchanged:true});
+  const replace=before=>call('video_stage',{path:file,replace:{revision:rev,before,after:'25'}});
+  assert.equal((await replace('60')).isError,true);
+  assert.equal((await replace('30')).isError,undefined);
+  assert.equal((await replace('25')).isError,true);
+  const changed=JSON.parse(text(await call('video_read',{path:file,offset:excerpt.next})));
+  assert.match(changed.text,/25 \* 60/);
+  assert.notEqual(changed.revision,rev);
   const proposal=JSON.parse(text(await call('video_proposal')));
   assert.equal(proposal.length,1);
   await call('video_apply');
@@ -98,4 +111,23 @@ test('R5.2 工程 MCP 和 CLI 读取全工程，保护图层、范围和过期�
   fs.appendFileSync(path.join(root,'vidbricks-project.json'),'\n');
   assert.match(await call('video_apply'),/已变化/);
   assert.equal(fs.readFileSync(file,'utf8'),initial);
+});
+
+test('提案只返回变更片段时能从同一基线完整重建',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-delta-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const ws=createWorkspace(root),file='draft.txt';
+  const source='🎵'.repeat(500)+'旧标题'+'音乐'.repeat(500);
+  const target=source.replace('旧标题','海边的一天');
+  fs.writeFileSync(path.join(root,file),source);
+  const first=ws.excerpt(file,{limit:1});
+  assert.equal(first.text,'🎵');
+  assert.equal(first.next,2);
+  assert.throws(()=>ws.excerpt(file,{offset:1}),/offset/);
+  ws.stage(file,target);
+  const [diff]=ws.proposal({changesOnly:true});
+  assert.equal(source.slice(diff.start,diff.end),diff.before);
+  assert.equal(source.slice(0,diff.start)+diff.after+source.slice(diff.end),target);
+  assert.equal(ws.proposal()[0].after,target);
+  assert.ok(diff.after.length<150);
 });

@@ -11,7 +11,7 @@
 | 模型选择、任务重连、预览 | runtime/src/editor 下的 assistant-service.mjs、assistant.mjs 的 reconnect、assistant-review.mjs | runtime/test/verify-assistant-flow.mjs、verify-assistant-panel.mjs |
 | 会话与历史版本 | runtime/assistant-history.mjs | runtime/test/verify-ai-sessions.mjs |
 | 生成选区、素材绑定 | runtime/creation-scope.mjs 的 inputs 和 prepareScope | runtime/test/agent-bindings.test.mjs |
-| 分镜 | runtime/creation.mjs 的 guide、planLibrary | runtime/test/story.test.mjs |
+| 整片创作与旧任务续做 | runtime/creation.mjs、runtime/studio-agent.mjs | runtime/test/story.test.mjs、runtime/test/verify-ai-sessions.mjs |
 | 素材整理和视频抽帧 | runtime/asset-analysis.mjs、runtime/src/editor/video-samples.mjs、runtime/media-library.mjs 的 videoVersion | runtime/test/creation-context.test.mjs、verify-agent-media.mjs |
 | 模型计量 | src/model-usage.mjs 的 modelUsage | runtime/test/creation-cost.test.mjs |
 

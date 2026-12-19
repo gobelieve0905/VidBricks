@@ -88,6 +88,9 @@ export function checkPositionProject(root,{requireLayers=false,edits=false,accep
   for (const key of Object.keys(state.values.scales ?? {})) if (!scalable.has(key)) throw Error(`未声明可缩放：${key}`);
   for (const key of Object.keys(state.values.timing ?? {})) if (!eventIds.has(key)) throw Error(`存在未声明的时间事件：${key}`);
   if (state.values.content !== undefined) validateContentOverrides(state.values.content, content);
-  const verified=acceptance&&checkEditability(root,spec,state.values);
-  return {...(verified?{verified}:{}),...(warnings.length?{warnings}:{}),...(edits?{simulated}:{}),events:eventIds.size, version: spec.positionVersion, count: ids.size, entry: spec.entry, ...(spec.contentVersion !== undefined && {content: content.size})};
+  const checks=acceptance?(checkEditability(root,spec,state.values)??[]):[];
+  const verified=checks.filter(test=>!test.needsRender);
+  const pending=checks.filter(test=>test.needsRender);
+  if(pending?.length)warnings.push({code:"PENDING_RENDER",message:pending.length+' 项只验证了数据变化，需运行 check --edits 核对实际输出'});
+  return {...(verified?.length?{verified}:{}),...(pending?.length?{pending}:{}),...(warnings.length?{warnings}:{}),...(edits?{simulated}:{}),events:eventIds.size, version: spec.positionVersion, count: ids.size, entry: spec.entry, ...(spec.contentVersion !== undefined && {content: content.size})};
 }

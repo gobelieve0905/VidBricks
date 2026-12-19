@@ -11,3 +11,10 @@
 - 自定义组件在 `components` 数组声明 name、version、props 与 content，登记 componentVersions。参考样板 Ribbon。在 `src/art.tsx` 从同目录子模块导入，默认导出名称到绘制函数的映射，设置 art 为该路径。组件接收 time、frame、fps、motion、props、width、height、text、color、assetUrl。用传入的 assetUrl 和本地资源，不访问网络、文件系统、时钟或随机数。只引用 React 和 src 内相对模块。勿替换内置组件。
 - 更新已有模拟场景时只改用户明确要求的对象和字段。明确重排一次事件时可增减来源，复核未参与对象去向、结果、时间、效果及音轨，不能据此修改永久规则。未指定的关系保持不变。检查 trackIds 和 trackState，保留已独立对象、属性覆盖和调速基线。遇到锁定、删除、改绑或版本冲突时列出受影响 ID 并保留原结果。动态形变和纹理保留独立可调组件。外部制作交付原生轨道，App 的 scene.json 表达式只在制作 Agent 工作区使用。
 - 只生成必要字段，不能把代码写进 JSON。保留精修文件的 positions、landings，其余差量按需保留。通过 video_guide 按需读取 transform、timing、content、layers。独立 ZIP 的文档位于 references。
+
+## 自绘动效与验收
+
+- TSX 用清单的 art 入口，App 制作副本用 drawings/art.tsx。组件声明与默认导出的键一致。每个实例在 objects 记录 id、component、pivot、size 和初始 props。声明如 `radius: {type:"number", label:"半径", default:12, range:[1,60], editable:true}`，实例设 `props:{radius:12}`，绘制使用 `r={props.radius}`。SVG 定义和引用以 layerId 区分实例。time 为映射后的局部帧，frame 为合成帧，秒数用 time/fps。
+- Canvas 在组件声明设 `renderer:"canvas"`。绘制函数接收 `{frame,fps,width,height,layers,assetUrl,signal}`，返回 `{draw(canvas),bounds,hitAreas}`，可异步准备，draw 同步。遍历本次传入的 layers，每项直接读 row、props、time。按 row.tr.pivot、row.tr.scale、row.alpha 逐实例绘制，逐项 save/restore，勿再遍历原工程补回隐藏层。按 row.id 返回画布坐标的 bounds，矩形含 left、top、width、height，无画面用 null，离散区域另用 hitAreas 数组。缓存键涵盖时间、实例、变换和参数。详细签名见 video_guide 的 component、canvas。
+- 同一绑定可在同一实例内重复绘制，例如纹理平铺。需要分别移动或替换的元素保留独立实例和绑定，即使使用相同原件。
+- 对每个可调字段分别改变一个值，同一帧核对实际结果，再恢复原值。条件字段用 checks 指明生效帧。测试独显、隐藏、位移、遮挡和同组件的另一个实例，禁止把固定值或仅改元数据的字段标为可用。

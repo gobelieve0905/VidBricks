@@ -61,11 +61,16 @@ test('只描述画面时整片创作同步生成配乐与动作音效，不增�
     invoke:async({studio})=>{if(studio)calls++;return JSON.stringify(studio?program:{pass:true});}};
   const result=await studioAgent(ctx,{...body,prompt:'晨光标题轻轻上移',autoSound:true},body.media,{});
   assert.equal(calls,1);
-  assert.deepEqual(result.scene.objects.filter(n=>n.audio).map(n=>n.component),['Music','AgentSfx']);
+  const voices=result.scene.objects.filter(n=>n.audio);
+  assert.deepEqual(voices.map(n=>n.component),[...score('dream').tracks.map(()=>'Music'),...score('sweep').tracks.map(()=>'AgentSfx')]);
+  for(const voice of voices)assert.equal(readScore(fs.readFileSync(path.join(directory,'public',voice.content.asset.default))).tracks.length,1);
   assert.equal(result.scene.objects.at(-1).anchor,'title');
   const config={settings:body.settings,brief:'制作游戏广告',files:[{name:'bgm.wav',path:'bgm.wav',kind:'audio'}]};
   assert.equal(completeSound(program,config).objects[1].path,'bgm.wav');
   assert.deepEqual(completeSound(program,{...config,brief:'纯画面，静音'}),program);
+  const narration={objects:[{id:'voice',kind:'audio',role:'narration',path:'voice.wav'}]};
+  assert.deepEqual(completeSound(narration,{...config,brief:'不要静音，不要配乐，只保留旁白'}),narration);
+  assert.throws(()=>completeSound(narration,{...config,brief:'整片静音'}),/明确禁止/);
   assert.deepEqual(completeSound({...program,soundtrack:false},config).objects,program.objects);
 });
 test('音频页仅从现有音频进入参数编辑，支持试听、调整和另存配乐',async t=>{
@@ -98,14 +103,15 @@ test('音频页仅从现有音频进入参数编辑，支持试听、调整和�
   }finally{await editor.close();}
 });
 
-test('先看分镜后制作视频，原创配乐和镜头音效随画面交付',async t=>{
+test('旧分镜提示也直接制作完整场景，原创配乐和音效随画面交付',async t=>{
   const directory=temp(t);
   fs.cpSync(new URL('../../starter',import.meta.url),directory,{recursive:true});
   const state=await prepare({directory});
   const {manifest,values,scene:{id}}=state.job;
   const ctx={directory,state,signal:AbortSignal.timeout(30000),invoke:async()=>JSON.stringify({
-    shots:[{title:'晴天',seconds:3,background:'#ffffff',ink:'#222222',accent:'#0055ff',sound:'rise'}],
-    score:{kind:'music',bpm:80,beats:4,tracks:[{wave:'triangle',notes:[[0,4,60]]}]}
+    objects:[{id:'sky',kind:'rectangle',size:[640,360],link:'sky'},
+      {id:'bed',kind:'audio',sound:{kind:'music',bpm:80,beats:4,tracks:[{wave:'triangle',notes:[[0,4,60]]}]}},
+      {id:'cue',kind:'audio',anchor:'sky',link:'sky',sound:score('coin')}]
   })};
   const base={id,doc:{manifest,values},settings:{fps:30,width:640,height:360,seconds:3,count:1}};
   const {progress}=await assistant(ctx,{...base,action:'plan',autoSound:true,autoMedia:true,prompt:'先看分镜，晴天'});

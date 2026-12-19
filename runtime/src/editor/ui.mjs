@@ -463,6 +463,56 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
   return {reserveAssistant,get,part,identify,empty,fit,setZoom,shadow,surface,section,revealText,openCurves};
 }
 const names={text:'Text',color:'Color',asset:'Asset',tint:'Fill',trimBefore:'Source offset (frames)',loop:'Loop',volume:'Original audio (%)'};
+// The draft and manifest are immutable. Never reuse a result across edits
+// or attach it to a selection that was replaced while rendering.
+const probes=new WeakMap();
+function verifyFields(ctx,row,section){
+  const {draft,version,revision}=ctx.read(),manifest=ctx.job.manifest;
+  const key=JSON.stringify([version,revision,ctx.scene.id,row.id]);
+  const custom=manifest.components?.some(c=>c.name===row.component);
+  const status=document.createElement('small'),test=document.createElement('button');
+  section.append(status,test);
+  let cache=probes.get(draft);
+  if(!cache||cache.manifest!==manifest)probes.set(draft,cache={manifest,tasks:new Map()});
+  function show(results){
+    if(!section.isConnected||ctx.read().draft!==draft)return;
+    let passed=0;
+    for(const {key,status:state,frame} of results){
+      const control=[...section.querySelectorAll('[data-field]')].find(n=>n.dataset.field===key);
+      if(!control)continue;
+      const label=control.closest('label');
+      label.querySelector('.probeNote')?.remove();
+      const note=document.createElement('small');
+      note.className='probeNote';
+      const ok=state==='verified';
+      if(ok)passed++;
+      note.textContent=ok?ui('已验证 · 帧 '+frame,'Verified · frame '+frame):
+        state==='isolated'?ui('仅独显时可见，请核对遮挡','Visible in solo only. Check occlusion.'):
+        state==='unstable'?ui('相同帧输出不稳定','Unstable output'):
+        state==='untested'?ui('没有可替换选项','No alternate option'):
+        ui('抽检未见变化，请在生效帧重试','No change detected. Retry on an active frame.');
+      control.dataset.audit=state;
+      for(const input of label.querySelectorAll('input,textarea,select'))input.disabled=!ok&&state!=='isolated';
+      label.append(note);
+    }
+    status.textContent=ui('实际输出已验证 ','Verified output ')+passed+' / '+results.length;
+  }
+  async function run(retry){
+    if(!section.isConnected||ctx.read().draft!==draft)return;
+    status.textContent=ui('正在验证实际输出…','Verifying output…');
+    test.disabled=true;
+    try{
+      if(retry||!cache.tasks.has(key))cache.tasks.set(key,ctx.request('/control-audit',{
+        version,revision,manifest,values:draft,id:ctx.scene.id,frame:ctx.read().frame,target:row.id}));
+      show(await cache.tasks.get(key));
+    }catch(e){cache.tasks.delete(key);status.textContent=ui('未验证 · ','Unverified · ')+e.message;}
+    finally{test.disabled=false;}
+  }
+  test.textContent=ui('验证当前帧及抽样帧','Test current and sampled frames');
+  test.onclick=()=>run(true);
+  status.textContent=ui('尚未验证实际输出','Output not yet verified');
+  if(custom||cache.tasks.has(key))setTimeout(()=>run(false),180);
+}
 export function editFields(ctx,row,info,apply,safe) {
   const {registry,job,scene,read,bound,section:group}=ctx;
   const {draft}=read();
@@ -489,6 +539,8 @@ export function editFields(ctx,row,info,apply,safe) {
       }
     } else if (editor.tagName==='INPUT') editor.type=control;
     if (range) [editor.min,editor.max]=range;
+    if(options?.length===1||range&&range[0]===range[1])editor.disabled=true;
+    if(control==='number'&&key!=='trimBefore')editor.step='any';
     if (control==='checkbox') {editor.checked=value;editor.setAttribute('role','switch');}
     else editor.value=value;
     const set=v=>slot==='props'?change('layer',{props:{[key]:v}}):change(key,v);
@@ -549,6 +601,7 @@ export function editFields(ctx,row,info,apply,safe) {
       });
     }
     if (slot==='props') {
+      if(!row.family)continue;
       const members=bound.shared(row.family);
       const share=document.createElement('button');
       share.textContent=ui('应用到组件','Apply to family')+' · '+members.length;
@@ -563,6 +616,7 @@ export function editFields(ctx,row,info,apply,safe) {
       section.append(share,inherit);
     }
   }
+  if(controls.length)verifyFields(ctx,row,section);
   if (event) {
     const label=document.createElement('label'),input=document.createElement('input');
     label.textContent=event.name;

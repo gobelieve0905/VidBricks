@@ -1,8 +1,10 @@
+import {cleanBrief} from './src/creation-requirements.mjs';
 import {score} from './src/sound.mjs';
 
 // Use only the project audio already allowed by creation-scope. Unclassified
 // recordings (especially speech) are never guessed to be backing music.
 export function soundtrack(brief,files,settings){
+  brief=cleanBrief(brief).replace(/(?:不要|不用|取消|解除|关闭)\s*(?:静音|无声)|\bnot silent\b/gi,' ');
   const silent=/静音|无声|不要声音|无音频|纯画面|silent|no audio/i.test(brief);
   const music=!silent&&!/(?:不要|不加|不用|无|关闭|去掉|no)\s*(?:背景音乐|音乐|配乐|bgm|music)|只要音效/i.test(brief);
   const effects=!silent&&!/(?:不要|不加|不用|无|关闭|去掉|no)\s*(?:音效|sfx|sound effects)|只要(?:音乐|配乐|bgm)/i.test(brief);
@@ -13,15 +15,17 @@ export function soundtrack(brief,files,settings){
   const game=/游戏|闯关|合成球|街机|战斗|game|arcade/i.test(brief);
   const recipe=score(game?'arcade':'dream');
   recipe.seconds=Math.min(settings.seconds,60);
+  // A very short cut can end before a percussion voice's first note.
+  recipe.tracks=recipe.tracks.filter(t=>t.notes.some(([at])=>at*60/recipe.bpm<recipe.seconds));
   recipe.gain=.65;
-  return {music,effects,bed,recipe,pick};
+  return {silent,music,effects,bed,recipe,pick};
 }
 
 // Complete only missing roles on the first full video. Preserve explicit
 // composition, event targets, timing and existing links.
 export function completeSound(program,config){
   if(!Array.isArray(program?.objects))return program;
-  const {music,effects,bed,recipe,pick}=soundtrack(config.brief,config.files,config.settings);
+  const {silent,music,effects,bed,recipe,pick}=soundtrack(config.brief,config.files,config.settings);
   const objects=program.objects.slice();
   const audio=objects.filter(n=>n?.kind==='audio'||n?.audio||['Music','AgentSfx'].includes(n?.component));
   const effect=n=>n.sound?n.sound.kind==='sfx':
@@ -33,9 +37,10 @@ export function completeSound(program,config){
     ids.add(id);
     return id;
   }
-  if(audio.some(n=>effect(n)?!effects:!music))throw Error('请移除用户明确禁止的音轨并保留其他声音');
+  const speech=n=>/^(?:voice|voiceover|narration|dialogue|旁白|配音|对白)$/i.test(n.role);
+  if(audio.some(n=>silent||(!speech(n)&&(effect(n)?!effects:!music))))throw Error('请移除用户明确禁止的音轨并保留其他声音');
   if(program.soundtrack===false)return program;
-  if(music&&program.soundtrack?.music!==false&&!audio.some(n=>!effect(n))){
+  if(music&&program.soundtrack?.music!==false&&!audio.some(n=>!effect(n)&&!speech(n))){
     objects.push({id:unique('vb-bed'),name:'背景音乐',kind:'audio',props:{loop:true},
       ...(bed?{path:bed.path}:{sound:recipe})});
   }
@@ -57,7 +62,7 @@ export function completeSound(program,config){
       const local=pick(pickup?/金币|coin|collect/i:reward?/奖励|升级|reward/i:hit?/冲击|碰撞|impact/i:/轻触|弹出|点击|pop|tap|click/i);
       const tone=reward?'reward':hit?'impact':pickup?'coin':'sweep';
       const fx={id:unique('vb-cue'),kind:'audio',name:'动作音效 '+(++count),from,
-        ...(local?{path:local.path,to:Math.min(config.settings.fps*config.settings.seconds,from+Math.ceil((local.duration||.5)*config.settings.fps))}:
+        ...(local?{path:local.path,to:Math.min(Math.round(config.settings.fps*config.settings.seconds),from+Math.ceil((local.duration||.5)*config.settings.fps))}:
           {sound:{...score(tone),gain:.55}})};
       if(owner){
         const link=owner.link??owner.id;

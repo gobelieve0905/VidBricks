@@ -23,7 +23,7 @@ export function selectScene(manifest,id) {
     const {width,height,fps,duration,timing} = scene;
     if (scene.layerVersion!==1) throw Error('需要图层接口 v1 '+scene.id);
     if (scene.layerEntry!=='src/Stage.tsx' ||
-        ![width,height,fps,duration??timing?.duration].every(n=>Number.isSafeInteger(n) && n>0))
+        !Number.isFinite(fps)||fps<=0||![width,height,duration??timing?.duration].every(n=>Number.isSafeInteger(n) && n>0))
       throw Error('合成尺寸、帧率、帧数或 Stage 无效 '+scene.id);
   }
   const scene = manifest.compositions.find(s=>s.id===id);

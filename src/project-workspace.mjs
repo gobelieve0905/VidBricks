@@ -46,6 +46,24 @@ export function createWorkspace(root) {
     if (before === content) pending.delete(name); else pending.set(name,{name,before,after:content});
     return {path:name, pending:pending.size};
   }
+  function excerpt(name,{offset=0,limit=4000,ifRevision}={}){
+    const source=read(name);
+    if(source===null)throw Error('File does not exist.');
+    const revision=hash(source);
+    if(ifRevision===revision)return {revision,unchanged:true};
+    if(offset>source.length||/[\uDC00-\uDFFF]/.test(source[offset]))throw Error('Invalid text offset');
+    let end=Math.min(source.length,offset+limit);
+    if(/[\uDC00-\uDFFF]/.test(source[end]))end++;
+    return {revision,offset,text:source.slice(offset,end),next:end<source.length?end:null};
+  }
+  function replace(name,{revision,before,after}){
+    const source=read(name);
+    if(source===null||hash(source)!==revision)throw Error('文件已变化，请重新读取相关片段');
+    const start=source.indexOf(before);
+    if(!before||start<0||source.lastIndexOf(before)!==start)throw Error('需要唯一匹配的原文，请补充相邻上下文');
+    const updated=source.slice(0,start)+after+source.slice(start+before.length);
+    return {...stage(name,updated),revision:hash(updated)};
+  }
   function commit(changes) {
     for (const change of changes) if (readWorkspace(root,change.name)!==change.before) throw Error(`File changed since staging: ${change.name}`);
     const written=[];
@@ -68,8 +86,24 @@ export function createWorkspace(root) {
       throw error;
     }
   }
-  return {read,stage,list:directory=>listWorkspace(root,directory),
-    proposal:()=>[...pending.values()].map(change=>({...change,revision:hash(change.before??'')})),
+  return {read,stage,excerpt,replace,list:directory=>listWorkspace(root,directory),
+    proposal:({changesOnly=false}={})=>[...pending.values()].map(({name,before,after})=>{
+      const revision=hash(before??'');
+      if(changesOnly&&before!==null){
+        let start=0,end=0;
+        const n=Math.min(before.length,after.length);
+        while(start<n&&before[start]===after[start])start++;
+        while(start+end<n&&before.at(-1-end)===after.at(-1-end))end++;
+        // Retain context, including the other half of any split surrogate.
+        start=Math.max(0,start-60);
+        end=Math.max(0,end-60);
+        if(/[\uDC00-\uDFFF]/.test(before[start]))start--;
+        if(/[\uDC00-\uDFFF]/.test(before[before.length-end]))end--;
+        if(start+end>80)return {name,revision,start,end:before.length-end,
+          before:before.slice(start,before.length-end),after:after.slice(start,after.length-end)};
+      }
+      return {name,before,after,revision};
+    }),
     apply:()=>{const changes=[...pending.values()];if(!changes.length)throw Error('No pending changes');commit(changes);lastApplied=changes;pending.clear();return changes.map(change=>change.name);},
     undo:()=>{if(!lastApplied)throw Error('No applied change to undo');const inverse=lastApplied.map(change=>({name:change.name,before:change.after,after:change.before}));commit(inverse);lastApplied=undefined;return inverse.map(change=>change.name);},
   };

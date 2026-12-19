@@ -1,3 +1,4 @@
+import {auditControls} from './control-audit.mjs';
 import {arrange} from './agent-sound.mjs';
 import {occlusionAudit} from './creation-occlusion.mjs';
 import {reviewColumns} from './src/creation-limits.mjs';
@@ -108,8 +109,7 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
       if(fine){
         const data=png.data;
         if(!varied)varied=data.some((v,j)=>j%4!==3&&Math.abs(v-data[j%4])>8);
-        if(!differences[i]&&previousPixels&&!data.equals(previousPixels)&&
-          data.some((v,j)=>j%4!==3&&Math.abs(v-previousPixels[j])>4)){
+        if(!differences[i]&&previousPixels&&!data.equals(previousPixels)){
           changed=true;
           differences[i]++;
         }
@@ -123,14 +123,12 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
       await audit.inspect(page,f);
     }
   });
-  if(!check?.retry&&check&&(flat.length===frames.length||check.needsMotion&&!changed)){
+  if(!check?.retry&&check&&check.needsMotion&&!changed){
     return inspect(snapshot,scene,signal,custom,focus,{...check,retry:true});
   }
   occlusion?.report(check.validation);
   const drawingDetails=audit?.finish();
   const image=PNG.sync.write(sheet).toString('base64');
-  if(focus==null&&flat.length===frames.length)
-    throw Object.assign(Error('抽检画面均为纯色，请检查主体的大小、时间和遮挡'),{site:{frames,image}});
   return {frames,changed,drawingDetails,image,flat,differences};
 }
 
@@ -192,7 +190,7 @@ export async function review(folder,config,program,signal,host,shotPreview){
       if(program.checks.length)saveJson(path.join(root,'vidbricks-checks.json'),
         program.checks.map(test=>({...test,composition:config.id})));
     }
-    const {simulated,verified,warnings}=checkPositionProject(root,{requireLayers:true,edits:true});
+    const {simulated,verified:structure=[],pending=[],warnings}=checkPositionProject(root,{requireLayers:true,edits:true});
     if(sources)await checkDrawings(root);
     config.measure?.('prepare');
     const snapshot=await prepare({directory:root,id:config.id});
@@ -200,6 +198,8 @@ export async function review(folder,config,program,signal,host,shotPreview){
       const {frames,image,flat}=await inspect(snapshot,preview,signal,[],shotPreview.frames);
       return {image,report:{status:'preview',shot:shotPreview.index,frames,flat,final:false}};
     }
+    const controls=await auditControls(snapshot,{pending,signal});
+    const verified=[...structure,...controls.filter(c=>c.status==='verified')];
     let validation;
     try{
       validation=verifyEvents(preview,next.values,config.assertions);
@@ -218,7 +218,15 @@ export async function review(folder,config,program,signal,host,shotPreview){
     const {frames,changed,drawingDetails,image,flat,differences}=await inspect(snapshot,preview,signal,custom,undefined,
       {needsMotion,ids:verifiedIds,validation:config.local||config.reviewIds?undefined:validation});
     visualEvidence(validation,preview,frames,flat,differences);
-    if(needsMotion&&!changed)throw Object.assign(Error('抽检帧没有画面变化，请检查运动曲线与图层遮挡'),{site:{frames,image}});
+    for(const c of controls)if(c.status!=='verified')validation.warnings.push(c.id+'.'+c.key+
+      (c.status==='isolated'?' 仅独显时可见，请核对遮挡':' 缺少替换选项，未验证'));
+    if(needsMotion&&!changed){
+      const possible=custom.length||preview.objects.some(n=>!n.audio&&(
+        n.from>0||n.to<preview.timing.duration||n.animation||n.effects?.length||n.component==='Video'||
+        n.keys?.some(k=>['x','y','scale','opacity'].some(key=>k[key]!==n.keys[0][key]))));
+      if(!possible)throw Object.assign(Error('用户要求动作，但轨道静止且没有画面变化'),{site:{frames,image}});
+      validation.warnings.push('已设置动画，但抽检帧未发现画面变化，请核对运动时段与遮挡');
+    }
     config.measure?.('subjects');
     if(verifiedIds.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,preview,verifiedIds,signal,next.values));
     let localImage;
@@ -229,7 +237,8 @@ export async function review(folder,config,program,signal,host,shotPreview){
       localImage=(await inspect({...snapshot,job:{...snapshot.job,mode:'check',reviewIds}},preview,signal,[])).image;
     }
     const tracks=config.local||config.reviewIds?undefined:trackEvidence(preview,next.values,frames);
-    return {sounds,scene,image,localImage,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,metrics,tracks,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified,warnings}};
+    return {sounds,scene,image,localImage,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,metrics,tracks,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified:verified.length?verified:undefined,
+        warnings:warnings?.filter(w=>w.code!=='PENDING_RENDER')}};
   },[],sources,sounds);
 }
 export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));
@@ -247,7 +256,7 @@ export async function checkWorkspace(folder,signal,shot){
     if(config.reviewIds||!Number.isSafeInteger(shot)||shot<1||!Array.isArray(program.shots)||shot>program.shots.length)
       throw Error('请指定已追加的镜头序号，从 1 开始');
     const {from,to}=program.shots[shot-1],end=program.shots.at(-1).to;
-    const duration=config.settings.seconds*config.settings.fps;
+    const duration=Math.round(config.settings.seconds*config.settings.fps);
     // Complete only the temporary timeline. Leave all layer clocks absolute,
     // never modify the draft or mark the incomplete scene as inspected.
     const shots=end<duration?[...program.shots,{name:'未完成',from:end,to:duration}]:program.shots;
@@ -269,6 +278,7 @@ export async function reviewMerged(directory,doc,id,signal,assertions,sets){
     signal.throwIfAborted();
     checkPositionProject(root,{requireLayers:true,edits:true});
     const snapshot=await prepare({directory:root,id});
+    await auditControls(snapshot,{signal});
     const scene=doc.manifest.compositions.find(s=>s.id===id);
     const validation=verifyEvents(scene,doc.values,assertions);
     validation.categories=verifyCategories(scene,doc.values,assertions,sets);

@@ -3,7 +3,7 @@ import {visualRequest} from './visual-request.mjs';
 import {knowledge} from './creation-knowledge.mjs';
 import {prepareScope} from './creation-scope.mjs';
 import {creationDefaults,quotePivotFormulas} from './creation-defaults.mjs';
-import {expectations,subjectBrief} from './creation-verification.mjs';
+import {expectations,subjectClauses,independentBrief} from './creation-verification.mjs';
 import {analysisCache} from './analysis-cache.mjs';
 import {resourceFacts} from '../src/resources.mjs';
 export {reviewMerged} from './agent-review.mjs';
@@ -102,10 +102,9 @@ async function generate(ctx,body,media,initial,source,intent){
   }));
   if(cached)prior.referenceAnalysis=cached;
   const config=(brief=ctx.brief?.()??body.prompt)=>{
-    const explicit=[...subjectBrief(brief).matchAll(/(\d+)\s*(?:根|条|个|只|颗|枚|件|组|串|层|排|盒)\s*([^。；，,\n]{1,40})/g)]
-      .filter(m=>!/(装饰|粒子|镜头|分镜|画面)/.test(m[2])).at(-1);
-    const expectedSubjects=body.expectedSubjects??(!assertions.categories.length&&explicit&&/独立编辑|逐个|可操作主体/.test(brief)&&
-      !/合层|合并为一层/.test(brief)?Number(explicit[1]):undefined);
+    const explicit=[...subjectClauses(brief).filter(independentBrief).join("，").matchAll(/(\d+)\s*(?:根|条|个|只|颗|枚|件|组|串|层|排|盒)\s*([^。；，,\n]{1,40})/g)]
+      .filter(m=>!/(装饰|粒子|镜头|分镜|画面|音轨|音频|音效|声部|旁白|配乐)/.test(m[2])).at(-1);
+    const expectedSubjects=body.expectedSubjects??(!assertions.categories.length&&Number(explicit?.[1])>1?Number(explicit[1]):undefined);
     return {brief,id,intent,assertions,referenceAnalysis:cached,expectedSubjects,mediaFamilies:families,settings:briefSettings(body.keepSettings?brief.slice(body.prompt.length):brief,body.settings,body.manualCount),files};
   };
   report?.({phase:'preparing'});
@@ -208,31 +207,28 @@ async function generate(ctx,body,media,initial,source,intent){
         report?.({phase:'stagePreview',image:checked.image,frames:checked.report.frames});
         // Custom drawings can hide many subjects behind one editable layer. Compare
         // the actual image and layer tree even on briefs without reference media.
-        const audit=(supportsImages&&body.newVideo)||(supportsImages||samples.length)&&(families.length||checked.report.customLayers);
+        const audit=(supportsImages&&(body.newVideo||body.fresh||(!scoped&&!local&&!source&&!body.sourceRun)))||(supportsImages||samples.length)&&(families.length||checked.report.customLayers);
         if(audit||visualRefs.length&&readLocal(path.join(folder,'.inspected.json'))!==reviewId(current,program,checked.files)){
           checkingVisuals=true;
           report?.({phase:'compare'});
           const visual=visualRequest({samples,images,checked,local,current,visualRefs,files,program});
           let verdict;
-          for(let pass=0;pass<2;pass++){
-            let check;
-            try{
-              check=await run({cwd:folder,executable,model:model||undefined,thinking,signal,...visual});
-              verdict=parseAnswer(check);
-              if(typeof verdict.pass!=='boolean')throw Error('缺少视觉验收结论');
-              break;
-            }catch(error){
-              signal.throwIfAborted();
-              if(pass||check===undefined&&error.code!=='PI_OUTPUT_LIMIT')throw error;
-              report?.({phase:'retry',reason:'复审答复不完整，仅重新检查同一份画面'});
-              visual.prompt='仅返回一份简短 JSON，必须含布尔字段 pass。\n'+visual.prompt;
-            }
+          try{
+            const check=await run({cwd:folder,executable,model:model||undefined,thinking,signal,...visual});
+            verdict=parseAnswer(check);
+            if(typeof verdict.pass!=='boolean')throw Error('缺少视觉验收结论');
+          }catch(error){
+            signal.throwIfAborted();
+            verdict={pass:false,issues:['视觉复核未完成，保留已渲染的结果供用户检查']};
           }
           checkingVisuals=false;
-          if(verdict.pass!==true){
+          if(verdict.pass!==true&&verdict.objective!==true){
+            const notes=Array.isArray(verdict.issues)?verdict.issues:[verdict.issues];
+            checked.report.validation.warnings.push(...notes.filter(Boolean).map(note=>'视觉复核建议 · '+String(note).slice(0,500)));
+          }else if(verdict.pass!==true){
             // Only the rejected render goes to this revision. Never add it
             // to the reference set, or send a full sheet to a scoped edit.
-            if(supportsImages&&!scoped&&!local&&body.newVideo&&current.brief===options.brief)
+            if(supportsImages&&!scoped&&!local&&current.brief===options.brief)
               feedback={brief:current.brief,frames:checked.report.frames,image:visual.images.at(-1)};
             const issues=Array.isArray(verdict.issues)?verdict.issues:[verdict.issues];
             const reason=issues.filter(Boolean).map(item=>typeof item==='string'?item:JSON.stringify(item)).join(' / ');
@@ -266,7 +262,7 @@ async function generate(ctx,body,media,initial,source,intent){
         if(error.site)report?.({phase:'stagePreview',...error.site,problem:issue});
         const at=[issue.object,issue.frame==null?'':'第 '+issue.frame+' 帧'].filter(Boolean).join(' ');
         const reason='['+issue.code+'] '+(at?at+' ':'')+issue.reason+'。'+issue.fix;
-        const repeated=!patch&&lastFailure===reason;
+        const repeated=lastFailure===reason;
         lastFailure=reason;
         if(attempt===3||repeated){
           report?.({phase:'invalid',reason,issue});
@@ -277,7 +273,7 @@ async function generate(ctx,body,media,initial,source,intent){
           if(plan)repair={...plan,brief:current.brief};
         }
         const visible=local?{code:issue.code,frame:issue.frame,object:local.selected.has(issue.object)?issue.object:edit?.id,fix:issue.fix}:issue;
-        correction=patch?'局部纠错未通过。请按原要求返回完整场景，重新核对以下错误。'+correction+'\n'+JSON.stringify(visible):
+        correction=patch?'局部纠错未通过。只修正相关字段并复检。'+JSON.stringify(visible):
           '只修改冲突对象及必要依赖，保留其余轨道。'+JSON.stringify(visible);
         report?.({phase:'retry',attempt:attempt+1,reason,issue,partial:!!repair});
       }

@@ -19,7 +19,7 @@ export function expandSeries(program,settings){
     // only after the compiler has resolved its actual frame span.
     if(typeof row.from==='string'||typeof row.to==='string')continue;
     const motion={...m};
-    const span=(row.to??settings?.seconds*settings?.fps)-(row.from??0)-1;
+    const span=(row.to??Math.round(settings?.seconds*settings?.fps))-(row.from??0)-1;
     let cycles=0;
     for(const axis of ['x','y']){
       const tuple=m[axis];

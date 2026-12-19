@@ -19,8 +19,8 @@
 
 ## 复用与改稿
 
-- 优先使用项目里匹配的原件。复用素材和组件定义，为会分别移动、交互、替换或计时的主体逐个生成独立图层或组，使用稳定 ID。只在背景纹理、装饰粒子等整体效果内部循环绘制。尊重用户指定的合层范围。
-- 先列出可单独选择的对象和可替换的部件，再搭建原生图层树。每次使用原件都给对应实例独立绑定，文字、图像、视频和音频分别入层。自定义组件只补充单体造型和整体效果，禁止用组件内部循环、拼接文件路径、嵌入图片或绘制文字绕过分层。逐帧抽查画面与图层树，试换一个实例并确认其余实例不变。详见 [assets](assets.md)。
+- 用户指定原件必须使用，其他素材按创作需要选用或原创。复用素材和组件定义，为会分别移动、交互、替换或计时的主体逐个生成独立图层或组，使用稳定 ID。只在背景纹理、装饰粒子等整体效果内部循环绘制。尊重用户指定的合层范围。
+- 先列出可单独选择的对象和可替换的部件，再搭建原生图层树。每次使用原件都给对应实例独立绑定，文字、图像、视频和音频分别入层。可用 TSX、SVG 或 Canvas 完成任意造型和动效，独立编辑目标需与实际绘制一一对应。逐帧抽查画面与图层树，试换一个实例并确认其余实例不变。详见 [assets](assets.md)。
 - 只读取和修改相关场景与属性，保留原 ID、精修值和用户改动。降级不自动合并旧层。
 - 多版共用基版，仅配置文案、配色、时长等差异，分别输出，保留原版。
 
@@ -30,13 +30,14 @@
 
 - CLI 用 `vidbricks init <新目录>`，源码用 `node bin.mjs init <新目录>`，独立 ZIP 完整复制 `assets/project/` 到新目录，勿改原件。
 - `generate` 已初始化，用 `video_write` 写入，`video_check` 检查。
+- 工程 MCP 局改优先按 ID 读取图层。源码用 `video_read({path,offset,limit})` 分段读取，沿用 next 偏移。复查已缓存文件传 ifRevision，未变时省略正文。用 `video_stage({path,replace:{revision,before,after}})` 只发唯一匹配的原文和替换内容，沿用返回的新 revision。用 `video_proposal({changesOnly:true})` 复核差异。
 - 工程 MCP 用 `video_stage` 暂存，展示 `video_proposal`，用户确认后 `video_apply`，再 `video_check`。工具不能安装或渲染。
 
 工程 MCP 和 CLI layers 可以读取整个绑定工程或合成。局改优先用 video_edit_layers 传 revision 和 scope，或使用已开窗口。受保护工程禁止通过源码覆盖绕开保护。外部直接编辑仅在独立副本中进行，运行 vidbricks check --edits 并重开核对目标、范围外图层和手调。无法证明保留时，退回编辑器预览。
 
 ## 验收与交付
 
-缺依赖时用 `npm ci --ignore-scripts`。首次抽帧或导出前，用桌面版「插件与工具」准备离线渲染，或运行 `npx --no-install vidbricks prepare`。各档均用 `npm run check`（含 `check --layers`）或 `video_check`。逐条核对 warnings。能运行 CLI 时用 `npm run check -- --edits` 检查模拟编辑，标准样板用 `npm run check -- --frames` 实际抽帧。检查代表帧和转场，重点抽查指定编辑点。按局部等级逐档加测。
+缺依赖时用 `npm ci --ignore-scripts`。首次抽帧或导出前，用桌面版「插件与工具」准备离线渲染，或运行 `npx --no-install vidbricks prepare`。各档均用 `npm run check`（含 `check --layers`）或 `video_check`。逐条核对 warnings。能运行 CLI 时用 `npm run check -- --edits` 核对单项编辑对实际输出的影响，标准样板用 `npm run check -- --frames` 实际抽帧。检查代表帧和转场，重点抽查指定编辑点。按局部等级逐档加测。
 
 - L0 查画面和时长，L1 加查主体移动与改字。
 - L2 加查调时、隔离和音画同步，L3 加查父子联动、复制与保存重开。

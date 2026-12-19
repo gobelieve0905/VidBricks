@@ -1,3 +1,4 @@
+import {editProject} from './edit.mjs';
 import {movedSubject} from './subject-check.mjs';
 import {extendCatalog} from './catalog.mjs';
 import drawings from './project-art.mjs';
@@ -7,21 +8,27 @@ import {selectScene} from './scene.mjs';
 import {createStage} from './Stage';
 
 declare global {
-  interface Window {seekFrame:(at:number,subject?:string,move?:boolean|'hide'|'move')=>Promise<unknown>}
+  interface Window {seekFrame:(at:number,subject?:string,move?:boolean|'hide'|'move',operation?:unknown)=>Promise<unknown>}
 }
 
 async function initialize() {
   const response = await fetch('/input.json');
   if (!response.ok) throw Error('工程快照加载失败 '+response.status);
-  const {project,manifest,values,scene:{id},mode,only,reviewIds,timeoutMs,canvasAudit} = await response.json();
+  const {project,manifest,values,scene:{id},mode,only,reviewIds,timeoutMs,canvasAudit,controlAudit} = await response.json();
   const scene = selectScene(manifest,id);
   const registry=extendCatalog(builtins,manifest,drawings);
   const bound = validateProject(registry,manifest,values).get(id);
   if (only && (mode!=='check' || !bound.graph.nodes.has(only))) throw Error('无效的单层检查 '+only);
   const render = createStage(document.querySelector('#stage')!,{...scene,mode,timeoutMs,background:manifest.background??options.background});
-  return async (at:number,subject?:string,move?:boolean|'hide'|'move')=>{
+  return async (at:number,subject?:string,move?:boolean|'hide'|'move',operation?:unknown)=>{
     try {
       const target=only??subject;
+      if(operation){
+        if(!controlAudit||mode!=='check'||only||move)throw Error('无效的参数验证');
+        const edited=editProject(registry,manifest,values,id,at,[operation]).values;
+        const changed=validateProject(registry,manifest,edited).get(id);
+        return await render(at,()=>changed.frame(at,options,target?[target]:[]));
+      }
       if(typeof move==='string'){
         if(!canvasAudit||only||reviewIds||!target||!bound.graph.nodes.has(target)||!['hide','move'].includes(move))
           throw Error('无效的合成抽检');
@@ -36,7 +43,7 @@ async function initialize() {
 }
 
 let start:ReturnType<typeof initialize>;
-window.seekFrame = async (at,subject,move)=>{
+window.seekFrame = async (at,subject,move,operation)=>{
   start ??= initialize();
-  return (await start)(at,subject,move);
+  return (await start)(at,subject,move,operation);
 };

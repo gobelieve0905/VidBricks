@@ -33,6 +33,16 @@ function num(x,min,max){
   if(!Number.isFinite(x)||x<min||x>max)throw Error('音频参数范围 '+min+' – '+max);
   return x;
 }
+// One editable asset per authored voice. Preserve a common end time so
+// looping stems keep their phase even when their final notes differ.
+export function stems(recipe){
+  const {tracks}=recipe;
+  if(!Array.isArray(tracks)||!tracks.length||tracks.length>32)throw Error('需要 1–32 条声部');
+  if(tracks.length===1)return [recipe];
+  const seconds=recipe.seconds??(recipe.kind==='sfx'?tracks.reduce((end,t)=>
+    t.notes.reduce((max,[at,len])=>Math.max(max,at+len),end),0):undefined);
+  return tracks.map(track=>({...recipe,...(seconds==null?{}:{seconds}),tracks:[track]}));
+}
 export function synth(recipe){
   const {kind,tracks,bpm=120,transpose=0,gain=1,seed=1}=recipe;
   const music=kind==='music';

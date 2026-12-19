@@ -45,11 +45,11 @@ test('制作记录跨请求续做，修改工程后拒绝套用过期方案',asy
   cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
   const state=await prepare({directory});
   const {manifest,values,scene:{id}}=state.job,doc={manifest,values};
-  const context={directory,state,signal:new AbortController().signal,invoke:async()=>JSON.stringify({shots:plan})};
+  const context={directory,state,signal:new AbortController().signal,invoke:async()=>JSON.stringify({objects:[{id:'poster',kind:'image',path:files[0].path}]})};
   const {progress}=await assistant(context,{action:'plan',id,doc,settings,prompt:'竖屏',files:[files[0].path]});
   assert.equal(progress.done,0);
   const read=await assistant(context,{action:'resumeCreation',id,doc});
-  assert.deepEqual(read.progress,progress);
+  assert.deepEqual(JSON.parse(JSON.stringify(read.progress)),JSON.parse(JSON.stringify(progress)));
   const edited={...doc,values:{...values,positions:{'scene:title':[2,4]}}};
   await assert.rejects(assistant(context,{action:'createShot',id,doc:edited,run:progress.run,done:0}),/已变化/);
 });
@@ -126,27 +126,18 @@ test('自动选材在规划时读取最新项目素材，配乐、分镜音效�
   const {importMedia}=await import('../media-library.mjs');
   const {Readable}=await import('node:stream');
   const put=(name,data)=>importMedia(directory,manifest,name,Readable.from(data));
-  const game=await put('游戏.svg','<svg/>');
+  const game=await put('游戏.svg','<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="100" height="100" fill="pink"/></svg>');
   const bgm=await put('背景.wav',chime('rise'));
   const fx=await put('点击.wav',chime('pop'));
-  const context={directory,state,signal:new AbortController().signal,invoke:async({prompt,images})=>{
-    assert.doesNotMatch(prompt,/video_edit_layers|video_guide|references\/workflow/);
-    assert.match(prompt,/独立图层/);
-    assert.match(prompt,/匹配原件/);
-    const {visuals,audio}=JSON.parse(prompt.split('\n').at(-1));
-    assert.equal(images,undefined);
-    assert(!visuals.some(row=>row.path));
-    assert.equal(audio.length,2);
-    assert.equal(audio.find(row=>row.name===bgm.name).seconds,30);
-    const media=visuals.findIndex(row=>row.name===game.name);
-    assert(media>=0);
-    return JSON.stringify({track:audio.findIndex(row=>row.name===bgm.name),
-      shots:plan.map(s=>({...s,media,cue:audio.findIndex(row=>row.name===fx.name)}))});
+  const context={directory,state,signal:new AbortController().signal,invoke:async({prompt,studio})=>{
+    if(!studio)return '{"pass":true}';
+    for(const file of [game,bgm,fx])assert.ok(prompt.includes(file.path));
+    return JSON.stringify({objects:[{id:'art',kind:'image',path:game.path,link:'action'},
+      {id:'bed',kind:'audio',path:bgm.path},{id:'cue',kind:'audio',path:fx.path,link:'action',anchor:'art',related:true}]});
   }};
   const {progress}=await assistant(context,{action:'plan',autoMedia:true,library:[{path:bgm.path,duration:30}],
     id,doc,settings,prompt:'从项目里选画面和音乐'});
-  assert.deepEqual(progress.files.filter(f=>f.kind==='audio'),[bgm]);
-  assert.equal(progress.files[progress.shots[0].media].path,game.path);
-  assert.equal(progress.effects[progress.shots[0].cue].path,fx.path);
-  assert.deepEqual((await assistant(context,{action:'resumeCreation',id,doc})).progress,progress);
+  assert.equal(progress.agent,true);
+  for(const f of [game,bgm,fx])assert.ok(progress.report.assets.includes(f.path));
+  assert.deepEqual(JSON.parse(JSON.stringify((await assistant(context,{action:'resumeCreation',id,doc})).progress)),JSON.parse(JSON.stringify(progress)));
 });

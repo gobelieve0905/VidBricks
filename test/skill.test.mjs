@@ -19,7 +19,9 @@ function fixture(t){
   fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
   function check(...cases){
     fs.writeFileSync(path.join(root,'vidbricks-checks.json'),JSON.stringify(cases.map(row=>({composition,...row}))));
-    return checkPositionProject(root,{requireLayers:true,edits:true}).verified;
+    const {verified=[],pending=[]}=checkPositionProject(root,{requireLayers:true,edits:true});
+    assert.ok(verified.every(row=>!['move','text','props','asset','color'].includes(row.op)));
+    return [...verified,...pending];
   }
   return {dir,root,check};
 }

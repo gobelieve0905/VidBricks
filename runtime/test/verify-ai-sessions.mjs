@@ -30,7 +30,7 @@ for await(const line of createInterface({input:process.stdin})){
  if(type!=='prompt')continue;
  if(message.includes('"instruction":')){
    const input=JSON.parse(message.split('\\n').find(s=>s.startsWith('{"')&&s.includes('"instruction":')));
-   fs.appendFileSync('refine-count.txt','1');
+   fs.appendFileSync(${JSON.stringify(path.join(directory,'refine-count.txt'))},'1');
    await new Promise(resolve=>setTimeout(resolve,2500));
    const target=input.objects.find(o=>o.content?.text==='测试镜头1');
    const text=JSON.stringify({operations:[{op:'text',id:target.id,value:input.instruction}]});
@@ -42,12 +42,13 @@ for await(const line of createInterface({input:process.stdin})){
    body.brief+='\\n'+message.split('\\n').at(-1);
    interrupted=false;
  }else body=JSON.parse(message.split('\\n').find(s=>s.startsWith('{"')&&s.includes('"brief":')));
- fs.appendFileSync('queries.jsonl',JSON.stringify(body)+'\\n');
+ fs.appendFileSync(${JSON.stringify(path.join(directory,'queries.jsonl'))},JSON.stringify(body)+'\\n');
  send({type:'message_update',assistantMessageEvent:{type:'text_delta',delta:'{"shots":['}});
  if(body.brief.endsWith('制作一条夏日主题竖屏广告')||body.brief.endsWith('浅蓝色'))continue;
  const shots=Array.from({length:body.settings.count},(_,i)=>({title:'测试镜头'+(i+1),seconds:5,background:'#111111',ink:'#ffffff',accent:'#228833',sound:'none'}));
- const studio=process.argv.some(a=>a.endsWith('studio-generation-tools.mjs'));
- if(studio)fs.writeFileSync('scene.json',JSON.stringify({name:'夏日广告',objects:[{id:'heading',name:'标题',kind:'text',text:'夏日',motion:{y:'100*t'}}]}));
+ const studio=process.argv.some(a=>a.endsWith('studio-generation-tools.mjs'))&&!body.brief.endsWith('失败');
+ if(studio)fs.writeFileSync('scene.json',JSON.stringify({name:'夏日广告',soundtrack:false,objects:[{id:'back',kind:'rectangle',name:'背景',size:['w','h']},{id:'heading',name:'标题',kind:'text',text:'测试镜头1',motion:{y:'100*t'}}],
+   shots:shots.map((shot,i)=>({name:shot.title,from:Math.round(body.settings.seconds*body.settings.fps*i/shots.length),to:Math.round(body.settings.seconds*body.settings.fps*(i+1)/shots.length)}))}));
  if(studio)send({type:'tool_execution_end',toolName:'video_write',isError:false});
  const text=studio?'已完成':body.brief.endsWith('失败')?'{"shots":[':'方案如下：'+JSON.stringify({shots})+'。';
  send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text}]}});
@@ -130,8 +131,8 @@ try{
       await shot('sent');
       await page.focus('#aiPrompt');
       await fill('#aiPrompt','保留标题');await page.click('#aiSendOptions');await page.click('#aiSend');
-      await page.waitForSelector('#shotProgress');await wait();
-      assert.equal(await page.$$eval('.shotCard',ns=>ns.length),12);
+      await page.waitForSelector('#aiAccept',{visible:true,timeout:60000});await wait();
+      assert.equal(await page.$('.shotCard'),null);
       assert.equal(await value('#aiPrompt'),'');
       const first=await value('#aiSession');
       await page.waitForFunction(()=>!document.querySelector('#aiManage').disabled);
@@ -156,11 +157,12 @@ try{
       await open();
       await page.waitForFunction(id=>[...document.querySelectorAll('.chatRow')].some(o=>o.dataset.session===id),{},first);
       await page.click('.chatRow[data-session="'+first+'"]');
-      await page.waitForSelector('#shotProgress');
+      await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('夏日'));
       assert.equal(await page.$eval('#aiSession',n=>n.title),'夏日主题广告');
       await page.waitForFunction(()=>document.querySelector('.aiLog').textContent.includes('高'));
       await shot('history');
-      await send('先看分镜，保留上次的背景');await wait();
+      await send('保留上次的背景，继续制作视频');
+      await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace')?.innerText.includes('正在渲染预览'));
       const requests=fs.readFileSync(path.join(directory,'queries.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
       assert.equal(requests[0].settings.seconds,60);
       assert.equal(requests[0].settings.count,12);
@@ -170,8 +172,6 @@ try{
       assert.equal(requests.at(-1).previousShots.length,12);
       assert(requests.at(-1).conversation.some(r=>r.prompt.includes('浅蓝色')));
       assert(!requests.at(-1).conversation.some(r=>r.prompt==='另一个项目'));
-      await page.click('#continueCreation');
-      await page.waitForFunction(()=>document.querySelector('.aiPending + .aiTrace').innerText.includes('正在渲染预览'));
       await reconnect();
       await fill('#aiPrompt','夏日特惠');await page.click('#aiSendOptions');await page.click('#aiSend');
       await page.waitForFunction(()=>document.querySelector('.aiSent')?.textContent.includes('正在调整预览'),{timeout:45000});

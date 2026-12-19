@@ -90,12 +90,23 @@ function npm(args, cwd, env = process.env) {
   return run('npm', args, cwd, env);
 }
 
-function diagnostics(result) {
-  for (const {file,line,message} of result.warnings??[]) console.warn([file,line,message].filter(Boolean).join(' · '));
+function diagnostics(result,rendering=false) {
+  for (const {file,line,message,code} of result.warnings??[]) if(!rendering||code!=='PENDING_RENDER') console.warn([file,line,message].filter(Boolean).join(' · '));
   for(const {composition,id,op,frame} of result.verified??[])console.log('验收通过 · '+composition+' / '+id+' · '+op+' · 帧 '+frame);
   if (result.simulated!==undefined) console.log(`时间轴模拟编辑 ${result.simulated} 项`);
 }
+async function checkControls(root,result,layer){
+  const {compositions,components}=readJson(path.join(root,'vidbricks-project.json'));
+  for(const {id,objects} of compositions){
+    if(!layer&&!result.pending?.some(t=>t.composition===id)&&!objects.some(o=>components?.some(c=>c.name===o.component)))continue;
+    const {auditControls}=await import('./runtime/control-audit.mjs');
+    const {prepare}=await import('./runtime/host.mjs');
+    const controls=await auditControls(await prepare({directory:root,id}),{pending:result.pending,target:layer});
+    for(const r of controls)console.log([id,r.id,r.key,r.status==='verified'?'实际输出变化 · 帧 '+r.frame:r.status==='isolated'?'仅单层变化，合成画面未发现变化':'无替换选项，未验证'].join(' / '));
+  }
+}
 async function inspectFrames(root,layer,required=[],generated=false) {
+  if(generated)await checkControls(root,(await import('./src/migration.mjs')).checkDesktopProject(root,{edits:true}));
   const {checkTitles}=await import('./src/title-check.mjs');
   const text=await checkTitles(root,{layer,generated});
   for(const issue of required)if(issue.action==='文字排版'&&!text.checked.includes(issue.layer))
@@ -311,12 +322,14 @@ try {
     const layers=edits||args.includes('--layers');
     const result=layers?(await import('./src/migration.mjs')).checkDesktopProject(process.cwd(),{edits})
       :checkPositionProject(process.cwd());
-    diagnostics(result);
+    diagnostics(result,edits&&!args.includes('--layer'));
     if(layers) {
       const {checkDrawings}=await import('./src/check-drawings.mjs');
       await checkDrawings(process.cwd());
     }
-    if(frames&&(await inspectFrames(process.cwd(),take(args,'--layer'))).length)process.exitCode=1;
+    const layer=take(args,'--layer');
+    if(edits)await checkControls(process.cwd(),result,layer);
+    if(frames&&(await inspectFrames(process.cwd(),layer)).length)process.exitCode=1;
     console.log(`位置接口 v${result.version}：${result.count} 个位置对象，${result.events} 个时间事件${result.content === undefined ? '' : `，${result.content} 个内容对象`}，${result.entry}`);
   } else if (command === 'stop') {
     const {probe,stage}=await import('./src/daemon-client.mjs');

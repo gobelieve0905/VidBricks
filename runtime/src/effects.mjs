@@ -29,7 +29,7 @@ export function checkEffect(f){
     !/^#[\da-f]{6}$/i.test(f.color))
     throw Error('效果参数无效');
   if(f.shared!==undefined&&(!f.shared||typeof f.shared!=='object'||Array.isArray(f.shared)||
-    Object.entries(f.shared).some(([k,v])=>!supportsField(f,k)||typeof v!=='string'||!/^[0-9a-f-]{36}$/.test(v))))throw Error('效果共享参数记录损坏，请重新导入');
+    Object.entries(f.shared).some(([k,v])=>!declaredField(f,k)||typeof v!=='string'||!/^[0-9a-f-]{36}$/.test(v))))throw Error('效果共享参数记录损坏，请重新导入');
   verifyMembers(f);
   validateDetail(f);
   if(f.type!=='stars'&&f.type!=='glow-detail'&&f.type!=='program'&&f.type!=='keys'&&!templates.some(t=>t.type===f.type))throw Error('此版本不支持该效果');
@@ -137,7 +137,26 @@ export function patchStack(doc,id,targets,edit){
 }
 
 export const sharedFields={duration:'时长',delay:'延迟',strength:'强度',loop:'循环',color:'颜色',cycles:'振荡次数',squash:'挤压',count:'粒子数',seed:'随机种子'};
+// Preserve old shared metadata on import, even if its expression no longer
+// uses that input. Only offer fields consumed by the current implementation.
 export function supportsField(f,key){
+  if(!f.program)return declaredField(f,key);
+  if(['delay','duration','loop'].includes(key))return true;
+  // An input can occur in the syntax tree without ever affecting its output.
+  // Eliminate only identities that hold for every time and viewport.
+  function zero(v){
+    if(!Array.isArray(v))return v===0;
+    const [op,a,b]=v;
+    return (op==='mul'||op==='div')&&(zero(a)||zero(b))||
+      op==='sub'&&JSON.stringify(a)===JSON.stringify(b)||
+      ['abs','sqrt','sin'].includes(op)&&zero(a);
+  }
+  if(key==='color')return f.program.glow!==undefined&&!zero(f.program.glow);
+  if(!['strength','squash','cycles'].includes(key))return false;
+  const reads=v=>Array.isArray(v)?!zero(v)&&!(v[0]==='pow'&&zero(v[2]))&&v.slice(1).some(reads):v===key;
+  return Object.values(f.program).some(reads);
+}
+function declaredField(f,key){
   if(!Object.hasOwn(sharedFields,key))return false;
   const kinds={color:['shine','glow','glow-detail','steam','burst','stars','program'],cycles:['bounce','shake','glow','glow-detail','program'],
     squash:['bounce','program'],count:['burst'],seed:['burst']};

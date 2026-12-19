@@ -78,7 +78,7 @@ export function requirements(body,revisions){
           // A literal existing layer name takes precedence over this suffix.
           if(allow&&/^(保留|留下|恢复)$/.test(allow[1])&&
              !scene?.objects?.some(o=>o.name===key||o.id===key))
-            key=key.replace(/^(.+?)的(?:独立|单独|分层)(?:编辑能力|可编辑性)$/,'$1');
+            key=key.replace(/^(?:上次|原来|之前|原有)的/,'').replace(/^(.+?)的(?:独立|单独|分层)(?:编辑能力|可编辑性)$/,'$1');
           add('presence',ban?'exclude':/^允许|改为允许|allow/i.test(allow[1])?'allow':'keep',key);
           previousTerm=key;
         }

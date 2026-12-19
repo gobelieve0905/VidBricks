@@ -1,3 +1,4 @@
+import {expandKeyEdits} from './key-edits.mjs';
 import {Type} from 'typebox';
 import {readWorkspace} from './project-workspace.mjs';
 
@@ -6,7 +7,7 @@ const fields=['from','to','pivot','size','parentId','keys','motion','text','font
 export function patchTool(root,writer){
   return {
     name:'video_patch',label:'Correct related tracks',
-    description:'Patch existing scene.json layers together by exact id. changes replaces only listed fields ('+fields.join(', ')+'). keys is the entire track. props and motion merge by property. Use edit for removals or other fields. Recheck with video_check.',
+    description:'Patch existing scene.json layers together by exact id. changes replaces only listed fields ('+fields.join(', ')+'). keys replaces the track. keyEdits:[{f:12,x:8}] updates existing frames only. props and motion merge by property. Use edit for removals or other fields. Recheck with video_check.',
     parameters:Type.Object({patches:Type.Array(Type.Object({
       id:Type.String({minLength:1}),changes:Type.Object({},{additionalProperties:true})
     }),{minItems:1,maxItems:32})}),
@@ -23,7 +24,7 @@ export function patchTool(root,writer){
         seen.add(id);
         if(!changes||!Object.keys(changes).length)throw Error('缺少 changes '+id);
         const row=rows.get(id);
-        for(const [key,value] of Object.entries(changes)){
+        for(const [key,value] of Object.entries(expandKeyEdits(row,changes))){
           if(!fields.includes(key)||value==null)throw Error('不支持修改字段 '+key);
           if(key==='props'||key==='motion'){
             if(typeof value!=='object'||Array.isArray(value))throw Error(key+' 需要对象');

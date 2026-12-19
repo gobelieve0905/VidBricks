@@ -237,11 +237,14 @@ export function mediaAudit(scene,layers,components,values={}){
       const slots=[...planes].map(([id,plane])=>[id,plane.assets.length]);
       for(const {id,paths,items,labels} of await page.evaluate(renderedMedia,slots)){
         const {component,assets,count}=planes.get(id);
-        if(items>=3&&items>count)throw Error('第 '+frame+' 帧，图层 '+id+'（'+component+'）包含 '+items+' 个分开定位的图文单元，只有 '+count+' 层，请用独立组和可编辑文字层重建'+repair);
-        if(labels>count&&labels>(details.get(id)?.marks??0))details.set(id,{id,frame,layers:count,marks:labels});
+        // Glyph clusters and repeated decorations are not proof of distinct subjects.
+        const marks=Math.max(items,labels);
+        if(marks>count&&marks>(details.get(id)?.marks??0))details.set(id,{id,frame,layers:count,marks});
+        const boundPaths=new Set(assets.map(n=>n.content.asset.default));
         for(const n of assets)pending.add(n.id);
         for(const path of paths){
           const index=assets.findIndex(n=>n.content.asset.default===path);
+          if(index<0&&boundPaths.has(path))continue;
           if(index<0)throw Error('第 '+frame+' 帧，图层 '+id+'（'+component+'）绘制了 '+paths.length+' 处素材，'+path+' 没有对应的独立绑定'+repair);
           const [n]=assets.splice(index,1);
           seen.add(n.id);
@@ -362,15 +365,15 @@ export async function verifySubjects(page,scene,subjects,signal,values={}){
         let pixels=0,different=false;
         for(let y=0;y<h;y++)for(let x=0;x<w;x++){
           const at=4*((Math.floor(i/4)*h+y)*png.width+i%4*w+x);
-          if(png.data[at+3]>8)pixels++;
-          if(png.data[at+3]!==png.data[at+4*w+3])different=true;
+          if(png.data[at+3])pixels++;
+          const shifted=at+4*w;
+          if(!different)for(let c=0;c<4;c++){
+            if(png.data[at+c]!==png.data[shifted+c]){different=true;break;}
+          }
         }
-        // A close-up can fill the viewport and hide its moving contour.
-        // Require a visible, independently movable silhouette in the same frame.
-        const full=subjects.length>1&&pixels>w*h*.9;
-        if(pixels&&!full&&different)continue;
-        if(pixels&&!issues.has(id))issues.set(id,{frame,reason:full?
-          '独占整屏，请分离背景与可独立操作的主体':'单独移动后像素轮廓未变化'});
+        // A close-up or an opaque background can move without changing its alpha mask.
+        if(pixels&&different)continue;
+        if(pixels&&!issues.has(id))issues.set(id,{frame,reason:'单独移动后像素未变化'});
         retry.push(id);
       }
     }

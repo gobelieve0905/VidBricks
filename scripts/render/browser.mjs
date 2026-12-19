@@ -19,7 +19,7 @@ async function serve(script,job,assets,receive) {
     const data=(key==='/'||key==='/index.html')?['text/html',html]:key==='/app.js'?['text/javascript',script]:
       key==='/input.json'?['application/json',JSON.stringify(job)]:assets.get(key);
     if(!data){res.writeHead(404);res.end();return}
-    if(data[0]==='text/html'&&job.manifest?.art?.startsWith('src/ai-')){
+    if(data[0]==='text/html'&&(job.controlAudit||job.manifest?.art?.startsWith('src/ai-'))){
       res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data: blob:; base-uri 'none'; form-action 'none'");
     }
     respond(req,res,data);
@@ -48,11 +48,11 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
   const start=performance.now();
   try{
     // Avoid duplicating large pixel uploads in DevTools network events.
-    browser=await puppeteer.launch({...(job.manifest?.art?.startsWith('src/ai-')?{protocolTimeout:30000}:{}),executablePath:shell,headless:'shell',networkEnabled:false,
+    browser=await puppeteer.launch({...((job.controlAudit||job.manifest?.art?.startsWith('src/ai-'))?{protocolTimeout:30000}:{}),executablePath:shell,headless:'shell',networkEnabled:false,
       defaultViewport:{width,height,deviceScaleFactor:1},args:['--force-color-profile=srgb',
         // Offline frames are driven by seekFrame, never by monitor refresh.
         ...(offlineFrames?['--disable-frame-rate-limit']:[]),
-        ...(job.manifest?.art?.startsWith('src/ai-')?['--proxy-server=http://127.0.0.1:0','--proxy-bypass-list=<-loopback>;'+server.url]:[])]});
+        ...((job.controlAudit||job.manifest?.art?.startsWith('src/ai-'))?['--proxy-server=http://127.0.0.1:0','--proxy-bypass-list=<-loopback>;'+server.url]:[])]});
     const page=await openPage(browser,server.url);
     const info={browser:await browser.version(),readyMs:Math.round(performance.now()-start)};
     await run({page,info});

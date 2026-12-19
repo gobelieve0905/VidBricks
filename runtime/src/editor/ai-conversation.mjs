@@ -7,7 +7,7 @@ import {button,dropdown,el,field} from './forms.mjs';
 const levels=[['off','关闭'],['minimal','最低'],['low','低'],['medium','中'],['high','高'],['xhigh','超高'],['max','最高']];
 const strength=value=>ui(levels.find(([v])=>v===value)?.[1]??'默认',value||'Default');
 const title=t=>t.status==='failed'?ui('失败','Failed'):t.status==='paused'?ui('已停止','Stopped'):
-  t.action==='consult'?ui('回答','Answer'):t.action==='plan'?ui('分镜','Plan'):t.action==='generate'?ui('成片预览','Video preview'):ui('修改建议','Proposal');
+  t.action==='consult'?ui('回答','Answer'):t.action==='plan'?ui('制作视频','Create video'):t.action==='generate'?ui('成片预览','Video preview'):ui('修改建议','Proposal');
 const summary=t=>Array.isArray(t.result)?t.result.join(' · '):String(t.result??'');
 const group=t=>t.session??'legacy';
 
@@ -67,7 +67,7 @@ function response(t){
     const spec=width+' × '+height+' · '+seconds+' s · '+fps+' fps';
     answer=(t.answer||ui('已生成视频预览。','Video preview ready.'))+'\n\n'+spec+'\n'+ui('可对比修改前后的画面，原稿保持不变。','Compare the preview with the original. Your draft is unchanged.');
   }else if(!t.status&&t.action==='consult')answer=result;
-  else if(!t.status&&t.action==='plan')answer=ui('已生成分镜方案。','Storyboard ready.')+'\n'+result;
+  else if(!t.status&&t.action==='plan')answer=ui('已生成整片方案。','Video ready.')+'\n'+result;
   content.append(el('div',t.status==='failed'?'failed':'aiAnswer',answer));
   return content;
 }

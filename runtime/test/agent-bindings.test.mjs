@@ -67,7 +67,7 @@ test('素材路径不能暗藏在辅助函数、子模块、属性或不可替�
   assert.throws(()=>compileScene({objects:[{...card,content:{asset:{...content.asset,default:other}}}]},config),/未选中/);
 });
 
-test('实际验收拒绝用单个 SVG 批量贴图或空挂素材，允许独立复用和装饰循环',async()=>{
+test('实际验收允许同一绑定重复绘制和装饰循环，拒绝空挂素材',async()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-binding-'));
   try{
     fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),root,{recursive:true});
@@ -78,7 +78,9 @@ test('实际验收拒绝用单个 SVG 批量贴图或空挂素材，允许独立
       return review(root,config,{...program,objects});
     }
     const photo='<image width="80" height="90" href={assetUrl}/>';
-    await assert.rejects(inspect(photo+photo),/card.*2 处素材.*night.svg.*独立绑定/);
+    const tiled=await inspect(photo+photo);
+    assert.deepEqual(tiled.report.assets,[file]);
+    assert.equal(tiled.report.customLayers,1);
     const stars='{[10,20,30,40].map(x=><circle key={x} cx={x} cy="10" r="2"/>)}';
     await assert.rejects(inspect(stars),/card.*未绘制对应原件/);
     const {report}=await inspect(photo+stars,[{...card,id:'item-{i}',repeat:3,pivot:['120+180*i',180]}]);
@@ -102,7 +104,8 @@ test('复用已有组件也检查 DOM、CSS 和 Canvas 实际绘制，合批时�
       const items=[10,50,90].map(x=>'<g transform="translate('+x+',50)"><circle r="12"/><text>A</text></g>');
       document.querySelector('[data-layer]').innerHTML='<svg>'+items.join('')+'</svg>';
     });
-    await assert.rejects(audit.inspect(page,0),/card.*3 个分开定位/);
+    await audit.inspect(page,0);
+    assert.deepEqual(audit.finish(),[{id:'card',frame:0,layers:1,marks:3}]);
     const layers=compileScene({objects:[card,{...card,id:'second'}]},config).scene;
     const batch=mediaAudit(layers,layers.objects,[{...component,renderer:'canvas'}]);
     await page.evaluate(()=>{
@@ -116,7 +119,8 @@ test('复用已有组件也检查 DOM、CSS 和 Canvas 实际绘制，合批时�
     await batch.inspect(page,0);
     batch.finish();
     await page.evaluate(()=>window.paint(3));
-    await assert.rejects(batch.inspect(page,1),/3 处素材/);
+    await batch.inspect(page,1); // A bound texture can be drawn more than once.
+    batch.finish();
     await page.evaluate(()=>{
       window.paint(2);
       for(let i=0;i<6;i++)document.querySelector('canvas').getContext('2d').fillText('A',i*10,10);
@@ -127,7 +131,8 @@ test('复用已有组件也检查 DOM、CSS 和 Canvas 实际绘制，合批时�
       const ctx=document.querySelector('canvas').getContext('2d');
       for(let i=0;i<6;i++)ctx.arc(i*10,10,5,0,2*Math.PI);
     });
-    await assert.rejects(batch.inspect(page,3),/6 个分开定位.*只有 2 层/);
+    await batch.inspect(page,3);
+    assert.equal(batch.finish()[0].marks,6);
   });
 });
 

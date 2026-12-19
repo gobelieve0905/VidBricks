@@ -8,8 +8,9 @@ export function format(settings) {
   const {width,height,fps,seconds,count}=settings;
   if(!integer(width,128,4096)||!integer(height,128,4096)||width%2||height%2)
     throw Error('请选择 128–4096 的偶数宽度与高度');
-  if(!integer(fps,1,60)||!integer(seconds,1,maxSeconds)||!integer(count,1,seconds))
-    throw Error('帧率 1–60，时长 1–'+maxSeconds+' 秒，镜头数为正整数且不超过秒数');
+  if(!Number.isFinite(fps)||fps<1||fps>60||!Number.isFinite(seconds)||seconds<=0||seconds>maxSeconds||
+    !integer(count,1,Math.round(seconds*fps)))
+    throw Error('帧率 1–60，时长至少一帧且不超过 '+maxSeconds+' 秒，镜头数为正整数且不超过总帧数');
   return {width,height,fps,seconds,count};
 }
 const short=(text,max=120)=>{
@@ -167,8 +168,9 @@ export function createDocument(doc,id,run) {
   const {settings,shots,parts,prefix,files}=run;
   const {width,height,fps,seconds}=settings;
   const scene={id,layerVersion:1,animationVersion:1,layerEntry:'src/Stage.tsx',width,height,fps,
-    timing:{duration:fps*seconds,events:[]},shots:shots.map(({name,from,to})=>({name,from,to})),objects:[]};
-  const bed=files.find(f=>f.kind==='audio');
+    timing:{duration:Math.round(fps*seconds),events:[]},shots:shots.map(({name,from,to})=>({name,from,to})),objects:[]};
+  const [bed,...voices]=files.filter(f=>f.kind==='audio');
+  for(const [i,file] of voices.entries())scene.objects.push({...layerFor(scene,{kind:'audio',file,id:prefix+':stem'+i}),props:{loop:true,trimBefore:0}});
   const splitBed=bed&&shots.some(objectMusic);
   if(bed&&!splitBed)scene.objects.push({...layerFor(scene,{kind:'audio',file:bed,id:prefix+':music'}),props:{loop:true,trimBefore:0}});
   for (const [index,part] of parts.entries())scene.objects.push(...buildShot(scene,shots[index],index,prefix,files,part.sound,splitBed?bed:undefined));

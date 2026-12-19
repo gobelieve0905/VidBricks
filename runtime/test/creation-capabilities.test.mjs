@@ -82,14 +82,14 @@ test('主体可在开场后退场、结尾入场或只出现一帧，空挂和�
   assert.throws(()=>compileScene(broken,config),/不可见/);
 });
 
-test('允许主体近景暂时铺满画面，持续独占整屏仍拒绝',async t=>{
+test('主体可暂时或始终铺满画面，均以实际位移验收',async t=>{
   const {directory,config}=project(t);
   const panel={...bg,id:'card',size:[240,150],keys:[{f:0},{f:45,scale:350},{f:89}]};
   const program={objects:[bg,panel,star],editableSets:[{count:2,ids:['card','star']}]};
   const result=await review(directory,config,program);
   assert.equal(result.report.subjects,2);
   program.objects[1]={...bg,id:'card'};
-  await assert.rejects(review(directory,config,program),/card.*独占整屏/);
+  assert.equal((await review(directory,config,program)).report.subjects,2);
 });
 
 test('创作与纠错都可取得绘制协议，单目标修改不扩展到整片',()=>{

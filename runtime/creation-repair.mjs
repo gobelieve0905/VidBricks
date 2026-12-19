@@ -21,14 +21,14 @@ export function planRepair(program,issue,settings){
   if(!field)return;
   if(field==='motion'&&!target.motion)return;
   const fields=field==='timing'?['from','to']:[field];
-  const batch=batchRepair({program,target,fields,settings,frames:settings.fps*settings.seconds});
+  const batch=batchRepair({program,target,fields,settings,frames:Math.round(settings.fps*settings.seconds)});
   if(batch)return batch;
   const constraint=field==='motion'?'仅返回 motion.steps 正整数，最多图层帧数减一，不改公式。':
     field==='keys'?'保持各键数量、顺序和属性，只修正越界帧号。':'只修正起止帧。';
   const prompt=constraint+'只返回 {"delta":{"id":"原ID","changes":{}}}，changes 仅含需要修正的允许字段。数组整项替换。不要写文件或重发场景。帧区间左闭右开。\n'+
-    JSON.stringify({repairTarget:target,fields,reason:issue.reason,frames:settings.fps*settings.seconds});
+    JSON.stringify({repairTarget:target,fields,reason:issue.reason,frames:Math.round(settings.fps*settings.seconds)});
   if(Buffer.byteLength(prompt)>8192)return;
-  return {program,target,fields,prompt,settings,frames:settings.fps*settings.seconds};
+  return {program,target,fields,prompt,settings,frames:Math.round(settings.fps*settings.seconds)};
 }
 
 export function repairProgram(plan,answer){

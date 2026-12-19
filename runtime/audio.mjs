@@ -102,7 +102,7 @@ export function addFrame(out,pcm,at,fps,{position,speed=1,gain,loop=false},offse
 export async function* mixChunks({job,registry,assets},{signal,solo=[],decoder=decode,blockFrames}={}) {
   const {duration,fps,id}=job.scene;
   const bound=validateProject(registry,job.manifest,job.values).get(id);
-  const block=blockFrames??fps*15;
+  const block=blockFrames??Math.round(fps*15);
   if(!Number.isSafeInteger(block)||block<1||Math.ceil(rate*Math.min(block,duration)/fps)*8>limit)
     throw Error('单个混音分段超过本机缓冲区上限（256 MiB）');
   const silent=!bound.graph.all.some(n=>n.audio||n.component==='Video'||n.content?.asset?.options.some(o=>o.kind==='video'));

@@ -81,7 +81,8 @@ export function checkEditability(root,manifest,values){
           assert(same(state(before.get(other),values),state(after.get(other),next)),'影响了受保护图层 '+other);
         }
       }
-      passed.push({composition,id,op,frame:at});
+      const needsRender=['move','props','color','text','asset'].includes(op);
+      passed.push({composition,id,op,frame:at,...(needsRender?{value,needsRender}: {})});
     }catch(error){errors.push('#'+(i+1)+' '+(test?.id??'')+' '+(test?.op??'')+' · '+error.message)}
   }
   if(errors.length)throw Error(name+' 验收失败\n'+errors.join('\n'));

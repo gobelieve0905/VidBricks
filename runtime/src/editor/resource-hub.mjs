@@ -8,7 +8,7 @@ import {drawingPreview} from './drawing-preview.mjs';
 import {resourceStyle} from './resource-style.mjs';
 import {capturePart} from '../portable-part.mjs';
 import {layerGraph} from '../../../src/layers.mjs';
-import {checkEffect,templates,sampleEffects,extractKeys,patchStack} from '../effects.mjs';
+import {supportsField,checkEffect,templates,sampleEffects,extractKeys,patchStack} from '../effects.mjs';
 import {editResources} from '../../../src/resources.mjs';
 import {isMaster} from '../editions.mjs';
 import {ui} from '../../../src/language.mjs';
@@ -322,10 +322,15 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     if(['bounce','shake','glow','glow-detail','program'].includes(f.type))fields.push(['cycles','振荡次数','number',1,30,1]);
     if(['shine','glow','glow-detail','steam','burst','stars','program'].includes(f.type))fields.push(['color','颜色','color']);
     if(f.type==='burst')fields.push(['seed','随机种子','number',0,1e9,1],['count','粒子数','number',1,500,1]);
+    const controls=new Map();
     for(const [key,label,type,...bounds] of fields){
       const control=input(f[key],type,...bounds),row=field(key,label,control);
       const output=el('output','',f[key]);
       if(type==='number'){control.required=true;control.step='any';}
+      if(key!=='name'){
+        controls.set(key,row);
+        row.hidden=!supportsField(f,key);
+      }
       if(f.shared?.[key])row.append(el('small','','共享 · 修改将同步'));
       if(type==='range')row.append(output);
       control.oninput=()=>{
@@ -340,7 +345,9 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     code.append(el('summary','','效果源码与参数'),editor);
     if(f.program)code.append(button('更新预览',box.safe(()=>{
       const next=checkEffect({...f,program:JSON.parse(editor.value)});
-      f.program=next.program;box.warn('');
+      f.program=next.program;
+      for(const [key,row] of controls)row.hidden=!supportsField(f,key);
+      box.warn('');
     })));
     box.main.append(code);
     const done=fn=>box.safe(()=>{
