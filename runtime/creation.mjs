@@ -5,7 +5,7 @@ import {rate,wave} from '../scripts/render/pcm.mjs';
 import {listMedia,importMedia} from './media-library.mjs';
 import {checkpointBytes,saveCheckpoint,protectEdits,preflight,mergeTracks,requestScope,changedLayers,captureBaseline,verifyBaseline,candidateDigest,rebaseCreation,creationLocks as busy,creationFile,readLocal,checkDocument,sampleDocument,backUp} from './trial.mjs';
 import {briefSettings} from './src/brief.mjs';
-import {storyboard,createDocument} from './src/story.mjs';
+import {storyboard,createDocument,replaceScene} from './src/story.mjs';
 
 // Short original transients. Reuse one immutable asset per timbre in a run.
 export function chime(kind) {
@@ -65,8 +65,15 @@ export async function creation(ctx,body) {
       if(baseline){
         verifyBaseline(directory,baseline,body);
         if(!plan.final&&!plan.previewOnly){
-          if(!current.trackIds?.length)protectEdits(doc,id);
-          mergeTracks(doc,id,plan.scene,plan.request);
+          protectEdits(doc,id);
+          try{mergeTracks(doc,id,plan.scene,plan.request);}
+          catch(error){
+            // The standalone render passed review, but it cannot carry over
+            // manual overrides. Structural errors still keep the last checkpoint.
+            if(!error.manualTrackConflict)throw error;
+            plan.previewOnly=true;
+            plan.conflict={reason:'关联轨道无法合并，仅供预览。'+error.message,options:[]};
+          }
         }
         plan.baseline=baseline;
       }
@@ -113,7 +120,8 @@ export async function creation(ctx,body) {
     if(run.agent){
       const {attachDrawings,rememberArt}=await import('./generated-art.mjs');
       const {next,sources}=run.final&&run.program?attachDrawings(directory,doc,run.program,run.drawings,id):
-        run.final?{next:run.final}:attachDrawings(directory,mergeTracks(doc,id,run.scene,run.request),run.program,run.drawings,id);
+        run.final?{next:run.final}:attachDrawings(directory,run.previewOnly&&run.conflict?replaceScene(doc,id,run.scene):
+          mergeTracks(doc,id,run.scene,run.request),run.program,run.drawings,id);
       if(run.final&&next.manifest.art!==run.final.manifest.art)throw Error('绘制版本已变化，请重新预览');
       if(sources)rememberArt(directory,next.manifest,sources);
       checkDocument(directory,state,next,id);
@@ -157,7 +165,8 @@ export async function creation(ctx,body) {
           before:e.before,after:e.value,frame:e.event?at:e.from,id:e.id}))};
       }
       const affected=changedLayers(doc,next,id);
-      return {...result,affected,summary:run.previewOnly?'独立方案仅供预览，原稿保持不变。':'本次修改涉及 '+affected.length+' 个图层。',
+      const replacesScene=!run.previewOnly&&!run.final&&!doc.manifest.compositions.find(c=>c.id===id).trackIds?.length;
+      return {...result,replacesScene,affected,summary:run.previewOnly?'独立方案仅供预览，原稿保持不变。':'本次修改涉及 '+affected.length+' 个图层。',
         changes:[{label:run.shots[0].name,after:layers+' 层 · '+animated+' 个动画层 · '+assets.length+' 个素材 · 抽检 '+frames.length+' 帧 · 模拟编辑 '+simulated+' 次'+(verified?' · 专项验收 '+verified.length+' 项':'')},
           ...(run.report.validation?.warnings??[]).slice(0,8).map(after=>({label:'复核提示',after})),
           ...(run.previewOnly?[{label:'独立方案',after:'仅预览，原工程未修改'}]:[]),
@@ -207,7 +216,7 @@ export async function creation(ctx,body) {
     const progress=describe(run);
     if(!finished)return {progress,image,sound};
     if(shot)remember(directory,{action:'generate',run:run.run,prompt:run.prompt,composition:id,result:run.shots.map(s=>s.name)});
-    return {progress,image,sound,sounds:Object.values(run.sounds??{}),next,compare:[await sampleDocument(directory,doc,id,at,signal),image],
+    return {progress,image,sound,sounds:Object.values(run.sounds??{}),next,replacesScene:true,compare:[await sampleDocument(directory,doc,id,at,signal),image],
       changes:run.shots.map(s=>({label:s.name+' · '+s.from+'–'+(s.to-1),after:[s.title,s.body,s.price,s.button].filter(Boolean).join(' · ')}))};
   } finally {busy.delete(file);}
 }

@@ -38,6 +38,8 @@ const fieldNames={x:'水平位置',y:'垂直位置',scale:'缩放',text:'文字'
   opacity:'透明度 / 音量',shift:'时移',in:'入点',out:'出点',parent:'分组',order:'层级',keys:'关键帧',name:'名称',
   props:'属性',typography:'排版',animation:'动画',enter:'入场',exit:'退场',hidden:'隐藏',exists:'图层',timing:'时序'};
 export function conflictText(c){
+  if(c.override)return c.name+' · '+(c.layer===null?ui('手调时序将被替换','Timing overrides will be replaced'):
+    ui('整片替换会覆盖已有调整','Replacing the video will overwrite existing edits'));
   const name=c.manualPath.map(k=>ui(fieldNames[k]??k,k)).join(' / ');
   const short=v=>stringify(v).slice(0,70);
   return c.name+' · '+name+' · '+c.from+'–'+(c.to-1)+ui(' 帧',' f')+'\n'+

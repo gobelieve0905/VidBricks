@@ -249,10 +249,14 @@ export function mountAssistant(ctx) {
         }
         if(!checked.verified||read().conflict)throw Error(ui('草稿已变化，请重新预览','Draft changed. Refresh preview.'));
       }
-      const hits=collisions(current.result.next);
-      if(hits.length&&!confirm(ui('确认覆盖以下手调内容？','Overwrite these manual edits?')+'\n\n'+hits.map(conflictText).join('\n\n')))return;
+      const hits=collisions(current.result.next,current.result.replacesScene);
+      if(hits.length){
+        const lines=hits.slice(0,8).map(conflictText);
+        if(hits.length>lines.length)lines.push(ui('共 '+hits.length+' 项，完整列表见预览。',hits.length+' changes. See preview for details.'));
+        if(!confirm(ui('确认覆盖以下手调内容？','Overwrite these manual edits?')+'\n\n'+lines.join('\n\n')))return;
+      }
       const changingSource=prior.current.manifest.art!==current.result.next.manifest.art;
-      if(changingSource||['generate','restore','rebuild'].includes(current.action)||hits.length){
+      if(changingSource||current.result.replacesScene||['generate','restore','rebuild'].includes(current.action)||hits.length){
         await api({action:'checkpoint',protect:true,restoredFrom:current.result.restoredFrom,id:scene.id,doc:prior.master,manual:prior.manual},lifetime);
         if(!visible()||current!==latest()||occupied()||controller||creation.busy())return;
         assertFresh(prior,read());
@@ -433,6 +437,8 @@ export function mountAssistant(ctx) {
     }
     function ready(base,result,params,sentScope){
       if(lifetime.aborted)return;
+      // A follow-up refinement can still carry an unapplied scene replacement.
+      if(params?.doc===latest()?.result.next&&latest()?.result.replacesScene)result.replacesScene=true;
       const turn=result.next&&editing()?{prompt:params.prompt,status:'preview',
         result:JSON.stringify(result.changes?.slice(0,12)??[]).slice(0,1800)}:undefined;
       if(latest()&&!fresh())clear();
@@ -473,7 +479,7 @@ export function mountAssistant(ctx) {
       try{
         togglePreview(live);
         if(live){
-          const hits=result.previewOnly?[]:collisions(result.next);
+          const hits=result.previewOnly?[]:collisions(result.next,result.replacesScene);
           if(hits.length){
             conflict.hidden=false;
             conflict.append(el('strong','',ui('将覆盖手调内容','Manual edits will change')+' · '+hits.length));

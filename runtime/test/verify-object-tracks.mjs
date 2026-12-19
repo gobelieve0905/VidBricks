@@ -130,7 +130,7 @@ try{
   const saved={manifest:readJson(file),values:readJson(refine)};
   assert.deepEqual(Object.keys(saved.values.layers[data.id].edits),['gel-23']);
   assert.deepEqual(Object.keys(saved.values.content),['gel-23']);
-  assert.throws(()=>protectEdits(saved,data.id),/gel-23/);
+  assert.doesNotThrow(()=>protectEdits(saved,data.id));
   const dir=path.join(directory,'Exports');
   const pack=unpack(fs.readFileSync(path.join(dir,fs.readdirSync(dir).find(f=>f.endsWith('.vbcomponent')))));
   assert.deepEqual(pack.items[0].part.assets,['gel-2.svg']);

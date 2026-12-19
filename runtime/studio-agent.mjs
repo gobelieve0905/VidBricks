@@ -18,7 +18,7 @@ import {creationIssue,creationPrompt,changeTarget,applyDelta} from './creation-c
 import {requestPiText} from '../src/pi.mjs';
 import {saveJson} from '../src/files.mjs';
 import {parseAnswer} from './assistant.mjs';
-import {inCopy,readLocal} from './trial.mjs';
+import {inCopy,readLocal,protectEdits} from './trial.mjs';
 import {mediaFamilies} from './src/media-families.mjs';
 import {briefSettings} from './src/brief.mjs';
 import {review,reviewId} from './agent-review.mjs';
@@ -79,6 +79,9 @@ async function generate(ctx,body,media,initial,source,intent){
     if(!['legacy','visual'].includes(update.kind)&&!/撤回|撤销|取消/.test(latest))request.prompt=latest;
   }
   const change=requestScope(scene,request,doc.values);
+  // Re-evaluate after steering. Local edits and independent previews do not
+  // replace the whole draft and need their own, narrower checks.
+  if(change.kind==='legacy'&&!intent.user.previewOnly)protectEdits(doc,id);
   const assertions=expectations(intent,change);
   const scoped=['visual','operation','structure','feedback'].includes(change.kind);
   if(change.kind==='rule'&&change.level){

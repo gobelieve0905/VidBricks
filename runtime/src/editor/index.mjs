@@ -3,7 +3,7 @@ import {quickEdit} from './edit-scope.mjs';
 import {generated} from '../generated.mjs';
 import {drawingPreview} from './drawing-preview.mjs';
 import {projectView,changeEdition,editionTitle,sanitizeChoice,editionKey,isMaster} from '../editions.mjs';
-import {propertyChanges,trackEdits,conflictsWith} from '../manual-edits.mjs';
+import {propertyChanges,trackEdits,conflictsWith,replacementConflicts} from '../manual-edits.mjs';
 import {mountProduction} from './production.mjs';
 import {mountAssistant,protectTools} from './assistant.mjs';
 import {insertTools} from './insert.mjs';
@@ -60,7 +60,8 @@ function proposed(next){
   const doc=changeEdition(master,scene.id,choice,current,next);
   return projectView(doc,scene.id,choice);
 }
-function collisions(next){
+function collisions(next,replacesScene=false){
+  if(replacesScene)return replacementConflicts(current,proposed(next),scene.id,marks());
   return marks().length?conflictsWith(marks(),propertyChanges(current,proposed(next),scene.id)):[];
 }
 let generation=0,frame=0,solo=[],layers,playing=false,tick,serial=0;

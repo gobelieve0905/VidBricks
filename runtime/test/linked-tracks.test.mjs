@@ -64,6 +64,15 @@ test('稳定 ID 合并替换素材、效果和手调单轴，脱离后保留独�
   assert.deepEqual(sample(kept,17),sample(doc,17));
   assert.equal(row(first(kept),'sound').from,48);
 });
+test('关联轨道保留手工删除标记，候选缺层或破坏依赖仍应拒绝',()=>{
+  const doc=document(),base=first(doc);
+  doc.values=editLayers(base,{}, {sky:{deleted:true}});
+  const proposal=compile(example(false));
+  const merged=mergeTracks(doc,'A',proposal);
+  assert.equal(layerGraph(first(merged),merged.values).nodes.get('sky').removed,true);
+  proposal.objects=proposal.objects.filter(n=>n.id!=='sky');
+  assert.throws(()=>mergeTracks(doc,'A',proposal),e=>!e.manualTrackConflict&&/sky.*删除/.test(e.message));
+});
 test('删除、依赖、版本和锁定冲突提示范围，不修改原稿',()=>{
   for(const [change,reason] of [
     [(s,p)=>{p.objects=p.objects.filter(n=>n.id!=='sky')},/sky/],

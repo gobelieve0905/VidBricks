@@ -4,7 +4,7 @@ import path from 'node:path';
 import {prepare} from '../host.mjs';
 import {editLayers} from '../../src/layers.mjs';
 import {proposal,scopeFor,describeScope} from '../src/guard.mjs';
-import {trackEdits,propertyChanges,conflictsWith} from '../src/manual-edits.mjs';
+import {trackEdits,propertyChanges,conflictsWith,replacementConflicts} from '../src/manual-edits.mjs';
 import {referenceScope} from '../src/editor/assistant-references.mjs';
 import {assistantContext} from '../assistant-context.mjs';
 
@@ -17,6 +17,27 @@ const delta=(a,b)=>propertyChanges(a,b,id);
 const manual=(a,b)=>trackEdits([],delta(a,b),true);
 const set=(doc,id,patch)=>({...doc,values:editLayers(scene,doc.values,{[id]:patch})});
 const text=(doc,value,options={kind:'all'})=>proposal(state.registry,doc,id,25,options,[{id:title,op:'text',value}]).next;
+
+test('整片覆盖补查旧工程的实际变化，已标记项不重复提示，未改动字段不提示',()=>{
+  const range=text(doc,'镜内文案',{kind:'range',from:10,to:30});
+  const key={f:0,x:8,y:0,scale:100,opacity:80,ease:'linear'};
+  const adjusted={manifest,values:{...values,positions:{[title]:[5,3]},scales:{[art]:120},
+    timing:{'cards:highlight':28},content:{[art]:{asset:'artwork/night.svg'}}}};
+  const edits=editLayers(scene,values,{}, {Platform:{tint:'#ff2233'}});
+  for(const [before,layer,field] of [
+    [range,title,'text'],[set(doc,title,{keys:[key]}),title,'keys'],
+    [set(doc,title,{deleted:true}),title,'exists'],[{manifest,values:edits},'scene:platform','props'],
+    [adjusted,null,'timing'],[adjusted,title,'x'],[adjusted,art,'scale'],
+    [{manifest,values:{...values,content:adjusted.values.content}},art,'asset']
+  ]){
+    const hits=replacementConflicts(before,doc,id,[]);
+    assert.ok(hits.some(c=>c.override&&c.layer===layer&&c.path[0]===field),field);
+    const marks=manual(doc,before);
+    assert.deepEqual(replacementConflicts(before,doc,id,marks),conflictsWith(marks,delta(before,doc)));
+  }
+  const sameText=text(doc,'手调文案');
+  assert.deepEqual(replacementConflicts(sameText,set(sameText,title,{opacity:55}),id,[]),[]);
+});
 
 test('只有同层同属性有效值的覆盖发生冲突，坐标按轴识别',()=>{
   const moved={manifest,values:{...values,positions:{[title]:[0,8]}}};

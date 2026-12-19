@@ -52,17 +52,12 @@ export function objectTracks(program,duration){
   return {...program,events:timing.events,objects:program.objects.map(row=>rows.get(row.id)),trackIds:[...ids]};
 }
 
-// Regeneration replaces the entire composition. Never clear an override or lock
-// as a side effect. Local edits continue through the normal refinement path.
+// Explicit locks are hard constraints. Ordinary overrides are compared with
+// the finished preview and confirmed by the editor before replacing a draft.
 export function protectEdits(doc,id){
   const scene=doc.manifest.compositions.find(c=>c.id===id);
   if(!scene)throw Error('合成已变化，请重新打开');
-  const data=doc.values.layers?.[id];
   const graph=layerGraph(scene,doc.values);
   const locked=graph.all.find(n=>n.disabled||n.protect?.length);
   if(locked)throw Error('图层 '+locked.id+' 已锁定或受保护，不能重新生成。请保留当前草稿并在副本中制作');
-  const edited=graph.all.find(n=>data?.edits?.[n.id]||data?.components?.[n.family]||
-    ['content','positions','scales'].some(key=>Object.hasOwn(doc.values[key]??{},n.id)));
-  const event=scene.timing?.events?.find(e=>Object.hasOwn(doc.values.timing??{},e.id)||e.legacyKey&&Object.hasOwn(doc.values.landings??{},e.legacyKey));
-  if(edited||event)throw Error('重新生成会覆盖 '+(edited??event).id+' 的手工精修，已停止。请改用局部精修或在工程副本中重新制作');
 }

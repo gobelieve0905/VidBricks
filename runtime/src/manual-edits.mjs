@@ -1,4 +1,4 @@
-import {layerGraph} from '../../src/layers.mjs';
+import {layerData,layerGraph} from '../../src/layers.mjs';
 import {differences,same} from '../../src/changes.mjs';
 import {contentValue} from '../../src/content.mjs';
 import {rangeValues} from './guard.mjs';
@@ -15,7 +15,7 @@ function snapshot(scene,values,frame){
     if(n.removed)continue;
     const [x,y]=active.positions?.[n.id]??[0,0];
     const fields={x,y,scale:active.scales?.[n.id]??100,opacity:n.opacity??100,
-      size:n.size,pivot:n.pivot,effects:n.effects,role:n.role,family:n.family,
+      size:n.size,pivot:n.pivot,crop:n.crop,effects:n.effects,role:n.role,family:n.family,
       shift:n.shift??0,in:n.in,out:n.out,from:n.from,to:n.to,order:n.order,parent:n.parentId,
       hidden:!!n.hidden,name:n.name,props:n.props,animation:n.animation,typography:n.typography,
       mode:n.timeMode,sync:n.sync,component:n.component,
@@ -62,6 +62,46 @@ export function conflictsWith(marks,changes){
     }
   }
   return [...hits.values()];
+}
+
+// Imported projects and old saves can have overrides without ownership marks.
+// Only whole-scene replacement drops those overrides. A deleted template layer
+// that stays absent has no effective change and must not trigger a warning.
+export function replacementConflicts(before,after,id,marks){
+  const changes=propertyChanges(before,after,id);
+  const hits=conflictsWith(marks,changes);
+  const seen=new Set(hits.map(hit=>hit.layer));
+  const scene=selectScene(before.manifest,id);
+  let frame,values,nodes;
+  for(const change of changes){
+    const {layer,path:[field,key],from}=change;
+    if(seen.has(layer))continue;
+    // Changes are ordered by region. Resolve each active overlay once.
+    if(frame!==from){
+      frame=from;
+      values=rangeValues(scene,before.values,from);
+      nodes=layerGraph(scene,values).nodes;
+    }
+    if(layer===null){
+      if(!['timing','landings'].includes(field)||!Object.hasOwn(values[field]??{},key))continue;
+    }else{
+      const node=nodes.get(layer);
+      if(!node)continue;
+      const {edits,components}=layerData(scene,values);
+      const edit=edits[layer]??{},shared=components[node.family]??{},content=values.content?.[layer]??{};
+      const moved=Object.hasOwn(values.positions??{},layer),scaled=Object.hasOwn(values.scales??{},layer);
+      const affected=field==='exists'
+        ? moved||scaled||Object.keys(edit).length||Object.keys(shared).length||Object.keys(content).length
+        : field==='props'?Object.hasOwn(shared,key)||Object.hasOwn(edit.props??{},key)
+        : field==='x'||field==='y'?moved
+        : field==='scale'?scaled
+        : Object.hasOwn(content,field)||Object.hasOwn(edit,({parent:'parentId',mode:'timeMode'})[field]??field);
+      if(!affected)continue;
+    }
+    seen.add(layer);
+    hits.push({...change,override:true});
+  }
+  return hits;
 }
 
 // A confirmed AI overwrite retires only the overlapping slice. History keeps

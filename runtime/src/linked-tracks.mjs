@@ -11,8 +11,11 @@ import {replaceScene} from './story.mjs';
 import {axes,bakeLayer,overlayKeys,restoreOverride} from './bake.mjs';
 import {retime,trackClock,participants,resolveEvents,checkBindings} from './track-events.mjs';
 
-function conflict(list){
-  if(list.length)throw Error('已保留原结果，未应用任何更改。请核对受影响对象后重试\n'+list.join('\n'));
+function conflict(list,{manual=false}={}){
+  if(!list.length)return;
+  const error=Error('已保留原结果，未应用任何更改。请核对受影响对象后重试\n'+list.join('\n'));
+  if(manual)error.manualTrackConflict=true;
+  throw error;
 }
 const index=list=>new Map(list.map(n=>[n.id,n]));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -38,11 +41,11 @@ function stateOf(scene){
   }
   return {version,detached:[...detached],masks:{...masks},speed,...(origin?{origin}:{}),...(scene.trackState?.overrides?{overrides:scene.trackState.overrides}:{})};
 }
-function blocked(graph,targets){
+function blocked(graph,targets,{keepDeletions=false}={}){
   const list=[];
   for(const id of targets){
     const n=graph.nodes.get(id);
-    if(!n||n.removed)list.push(id+' 已删除或找不到');
+    if(!n||n.removed&&!keepDeletions)list.push(id+' 已删除或找不到');
     else if(n.disabled||[n,...graph.ancestors(n)].some(r=>r.protect?.length))list.push(id+' 已锁定或受保护');
   }
   return list;
@@ -52,7 +55,9 @@ export function preflight(doc,id){
   stateOf(scene);
   if(!scene.trackIds?.length)return false;
   const graph=layerGraph(scene,doc.values);
-  conflict(blocked(graph,graph.nodes.keys()));
+  // A full track merge retains the draft's deletion flags. The proposal
+  // must still contain every original ID and preserve all dependencies.
+  conflict(blocked(graph,graph.nodes.keys(),{keepDeletions:true}));
   return true;
 }
 function dependencies(scene){
@@ -175,7 +180,7 @@ export function mergeTracks(doc,id,proposal,request,onImpact){
     return result;
   }
   if(!preflight(doc,id))return replaceScene(doc,id,proposal);
-  const state=stateOf(scene),detached=new Set(state.detached),issues=[];
+  const state=stateOf(scene),detached=new Set(state.detached),issues=[],overrides=[];
   if(proposal.id!==id||!proposal.trackIds?.length||['layerVersion','animationVersion','fps','width','height'].some(k=>proposal[k]!==scene[k])||
     proposal.timing?.duration!==scene.timing.duration)conflict([id+' 合成规格、版本或逻辑关联变化，影响 '+scene.trackIds.join('、')]);
   stateOf(proposal);
@@ -189,13 +194,14 @@ export function mergeTracks(doc,id,proposal,request,onImpact){
     if(detached.has(n.id)&&(row.from!==n.from||row.to!==n.to)&&scene.timing.events.some(e=>e.sources&&participants(e).includes(n.id)))
       issues.push(n.id+' 已解除关联，事件范围变化');
     if([n.from,n.to].some((v,i)=>v!==[row.from,row.to][i])&&['shift','in','out'].some(k=>edits[n.id]?.[k]!==undefined))
-      issues.push(n.id+' 手工时间与新范围冲突');
+      overrides.push(n.id+' 手工时间与新范围冲突');
   }
-  for(const k of incoming.keys())if(!previous.has(k)&&edits[k])issues.push(k+' 与手工图层 ID 冲突');
+  for(const k of incoming.keys())if(!previous.has(k)&&edits[k])overrides.push(k+' 与手工图层 ID 冲突');
   const before=dependencies(scene),after=dependencies(proposal);
   for(const key of new Set([...before.keys(),...after.keys()]))if(!same(before.get(key),after.get(key)))
     issues.push(key+' 事件依赖变化 '+[before.get(key),after.get(key)].flat(2).filter(Boolean).join('、'));
   conflict(issues);
+  conflict(overrides,{manual:true});
   // The dial belongs to the user. A new generation supplies a fresh 1×
   // clock and must not silently reset an existing playback multiplier.
   const timed=state.speed===1?proposal:retime(proposal,state.speed,state.detached);

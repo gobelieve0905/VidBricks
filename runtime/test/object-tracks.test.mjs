@@ -55,10 +55,16 @@ test('重复 ID、无效帧、引用、单轨改速冲突均不修改输入',()=
     assert.throws(()=>compileScene(p,config),/模拟对象|状态无效|引用无效|ID/);
   }
   const {scene}=compileScene(example(false),config);
-  for(const edit of [{locked:true},{opacity:29}]){
+  for(const edit of [{locked:true},{protect:['style']}]){
     const doc={manifest:{compositions:[scene]},values:editLayers(scene,{}, {'gel-23':edit})};
     const before=structuredClone(doc);
     assert.throws(()=>protectEdits(doc,'A'),/gel-23/);
+    assert.deepEqual(doc,before);
+  }
+  for(const edit of [{opacity:29},{deleted:true},{keys:[{f:0,x:1,y:0,opacity:100,scale:100,ease:'linear'}]}]){
+    const doc={manifest:{compositions:[scene]},values:editLayers(scene,{}, {'gel-23':edit})};
+    const before=structuredClone(doc);
+    assert.doesNotThrow(()=>protectEdits(doc,'A'));
     assert.deepEqual(doc,before);
   }
 });

@@ -9,6 +9,43 @@ import {compileScene} from '../agent-scene.mjs';
 import {captureBaseline,verifyBaseline} from '../creation-baseline.mjs';
 import {replaceScene} from '../src/story.mjs';
 import {hash} from '../../src/files.mjs';
+import {editLayers} from '../../src/layers.mjs';
+import {assistant} from '../assistant.mjs';
+import {prepare} from '../host.mjs';
+
+test('关联轨道手调时间与验收方案冲突时保留只读预览，不能应用',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-preview-only-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const body=fixture(directory,false),state=await prepare({directory});
+  const base=compileScene(example(false),{...body,brief:'',files:body.media}).scene;
+  const doc=replaceScene(body.doc,body.id,base);
+  doc.values=editLayers(base,doc.values,{sky:{shift:1}});
+  const before=structuredClone(doc),candidate=example(false);
+  candidate.objects.find(n=>n.id==='sky').to=89;
+  const ctx={directory,state,signal:AbortSignal.timeout(30000),invoke:offlineReply(({studio})=>
+    JSON.stringify(studio?candidate:{pass:true}))};
+  const {progress}=await assistant(ctx,{...body,doc,action:'plan'});
+  const request={id:body.id,doc,run:progress.run};
+  const result=await assistant(ctx,{...request,action:'createShot',done:0});
+  assert.ok(result.next&&result.previewOnly&&!result.candidate&&!result.replacesScene);
+  assert.match(result.conflict.reason,/sky 手工时间/);
+  assert.equal((await assistant(ctx,{...request,action:'resumeCreation'})).progress.run,progress.run);
+  await assert.rejects(assistant(ctx,{...request,action:'verifyCreation'}),/已变化/);
+  assert.deepEqual(doc,before);
+});
+
+test('整片替换在调用模型前检查图层锁和旧属性保护',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-lock-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const body=fixture(directory,false),scene=body.doc.manifest.compositions[0];
+  let attempts=0;
+  const ctx={directory,invoke:offlineReply(()=>{attempts++;}),state:{registry:new Map()},signal:AbortSignal.timeout(5000)};
+  for(const edit of [{locked:true},{protect:['style']}]){
+    body.doc.values=editLayers(scene,{}, {'scene:backdrop':edit});
+    await assert.rejects(studioAgent(ctx,body,body.media,{}),/scene:backdrop 已锁定或受保护/);
+  }
+  assert.equal(attempts,0);
+});
 
 function glow(){
   const scene=example(false);

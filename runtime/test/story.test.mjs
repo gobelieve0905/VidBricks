@@ -8,6 +8,34 @@ import {assistant} from '../assistant.mjs';
 import {format,storyboard,createDocument} from '../src/story.mjs';
 import {chime} from '../creation.mjs';
 import {layerGraph,editLayers,duplicateLayers} from '../../src/layers.mjs';
+import {hash} from '../../src/files.mjs';
+import {replacementConflicts} from '../src/manual-edits.mjs';
+
+for(const blank of [true,false])test((blank?'空白工程':'清空旧模板')+'生成整片，保留候选并拒绝套用到并发修改的草稿',async t=>{
+  const directory=mkdtempSync(path.join(tmpdir(),'vb-empty-template-'));
+  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+  const state=await prepare({directory});
+  const {manifest,values,scene:{id}}=state.job,scene=manifest.compositions[0];
+  const roots=scene.objects.filter(n=>!n.parentId);
+  const doc=blank?{manifest:{...manifest,compositions:[{...scene,objects:[],timing:{duration:90,events:[]}}]},values}:
+    {manifest,values:editLayers(scene,values,Object.fromEntries(roots.map(n=>[n.id,{deleted:true}])))};
+  assert.equal(layerGraph(doc.manifest.compositions[0],doc.values).all.filter(n=>!n.removed).length,0);
+  const before=structuredClone(doc);
+  const context={directory,state,signal:AbortSignal.timeout(30000),invoke:async()=>JSON.stringify({
+    objects:[{id:'poster',kind:'image',path:files[0].path}]})};
+  const {progress}=await assistant(context,{action:'plan',id,doc,settings,prompt:'制作竖屏视频',files:[files[0].path]});
+  const request={id,doc,run:progress.run};
+  const result=await assistant(context,{...request,action:'createShot',done:0});
+  assert.ok(result.replacesScene&&result.candidate&&result.next);
+  assert.deepEqual(replacementConflicts(doc,result.next,id,[]),[]);
+  assert.deepEqual(doc,before);
+  const verify={...request,action:'verifyCreation',candidate:result.candidate,intentRevision:progress.intent.revision,
+    resultDigest:hash(JSON.stringify(result.next)),allowRebase:true};
+  await assert.rejects(assistant(context,{...verify,doc:{manifest,values}}),/已变化/);
+  assert.equal((await assistant(context,{action:'resumeCreation',id,doc})).progress.run,progress.run);
+  assert.deepEqual(await assistant(context,verify),{verified:true});
+});
 
 const settings={width:360,height:640,fps:30,seconds:15,count:3};
 const plan=[3,7,5].map((seconds,n)=>({seconds,title:'山间早市'+n,background:'#f2f2f2',accent:'#dc3946',ink:'#212128',
