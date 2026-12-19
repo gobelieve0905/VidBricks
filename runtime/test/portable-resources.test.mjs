@@ -188,3 +188,21 @@ test('T4.5 精修参数和拆出成员跨工程复用，不携带额外脚本',a
   broken.items[0].part.layers.find(n=>n.effects?.length).effects[0].members[0].script='arbitrary';
   await assert.rejects(installBundle(target,manifest,broken),/成员/);
 });
+
+test('直接分享只打包所选素材及依赖，不写导出文件，拒绝源码和超限包',async t=>{
+  const root=project(t),folder=path.join(root,manifest.publicDir??'public');
+  fs.mkdirSync(folder,{recursive:true});
+  fs.writeFileSync(path.join(folder,'chosen.wav'),'sample');
+  fs.writeFileSync(path.join(folder,'other.wav'),'unrelated');
+  const items=[{name:'音效',path:'chosen.wav'},{name:'动效',effect:templates[0]}];
+  const prepareShare=items=>resourceStore(root,state,{action:'prepareShare',items,name:'测试'});
+  const result=await prepareShare(items);
+  assert.equal(result.file,'测试.vbpack');
+  assert.deepEqual(result.contents,{items:['音效','动效'],media:['chosen.wav']});
+  const data=unpack(Buffer.from(result.bytes,'base64'));
+  assert.deepEqual(data.media.map(x=>x.file),['chosen.wav']);
+  await assert.rejects(prepareShare([{name:'源码',part:{drawing:{},assets:[]}}]),/绘制源码/);
+  fs.writeFileSync(path.join(folder,'chosen.wav'),Buffer.alloc(12*1024*1024));
+  await assert.rejects(prepareShare(items),/16 MiB/);
+  assert(!fs.existsSync(path.join(root,'Exports')));
+});

@@ -17,6 +17,16 @@ export function submission(send,selected,english=false){
   file.setAttribute('aria-label',t('选择组件文件','Choose a file'));
   file.required=!selected;
   fields.append(selected?summary:file);
+  if(selected?.contents){
+    title.textContent=t('分享到公共组件库','Share to public library');
+    info.textContent=t('已在本机打包，尚未上传。提交后由管理员审核，通过后才会公开。',
+      'Packaged locally. Nothing has been uploaded. Publication requires administrator approval.');
+    const {items,media}=selected.contents,details=node('details');
+    details.append(node('summary',t('查看包内容','Package contents')+' · '+items.length+t(' 项',' items')+' · '+media.length+t(' 个媒体文件',' media files')));
+    const list=node('ul');
+    for(const text of [...items,...media])list.append(node('li',text));
+    details.append(list);fields.append(details);
+  }
   const name=field('title',t('组件名称','Title'),t('在组件库中显示的名称','Display name'),100);
   field('author',t('作者或权利人','Author or rights holder'),t('公开署名','Public credit'),100);
   field('source',t('来源','Source'),t('原始链接，或注明本人原创','Original URL or own work'),500);

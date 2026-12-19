@@ -138,6 +138,12 @@ export function resourceActions(ctx,catalog){
       b.disabled=disabled;tools.append(b);return b;
     };
     box.append(tools);
+    if(context&&(assets||items.every(t=>t.type==='component'||t.part||t.effect))){
+      add(catalog.hub.shareLabel,()=>catalog.hub.share(items)).dataset.publicShare='';
+      add(ui('导出资源…','Export resources…'),()=>catalog.hub.write(items)).dataset.share='';
+      add(ui('复制资源包','Copy package'),()=>catalog.hub.write(items,true));
+      if(items.every(t=>t.part||t.effect))return;
+    }
     if(assets)add(ui('添加','Add'),()=>catalog.insert(items));
     else if(items.every(t=>t.type==='component'))add(ui('复制实例','Duplicate'),()=>copy(items));
     if(assets&&single){
@@ -167,10 +173,6 @@ export function resourceActions(ctx,catalog){
     }
     if(context){
       if(assets)add(ui('AI 识别与分类','Analyze with AI'),()=>catalog.analyze(items)).dataset.analyze='';
-      if(assets||items.every(t=>t.type==='component')){
-        add(ui('导出资源…','Export resources…'),()=>catalog.hub.write(items)).dataset.share='';
-        add(ui('复制资源包','Copy package'),()=>catalog.hub.write(items,true));
-      }
       if(single)add(ui('重命名','Rename'),()=>{
         const name=prompt(ui('显示名称','Display name'),item.name)?.trim();
         if(name)metadata(items,{name});

@@ -113,7 +113,18 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
     const {doc,root}=importPart(current,live,frame,{...item,files});
     change(doc);select([root],frame);catalog.showParts();
   }
-  async function write(entries,copy=false){
+  const shareLabel=ui('分享到公共组件库','Share to public library');
+  function submitPackage(result){
+    submission(data=>request('/online-library',{action:'submit',data,version:read().version,revision:read().revision}),
+      {name:result.file,size:result.size,contents:result.contents,read:async()=>result.bytes??(await call({action:'read',file:result.file})).bytes},ui(false,true));
+  }
+  let preparing=false;
+  async function share(entries){
+    if(preparing||document.getElementById('librarySubmission'))return;
+    preparing=true;
+    try{pause();catalog.stop();await write(entries,'share');}catch(err){error(err);}finally{preparing=false;}
+  }
+  async function write(entries,mode='export'){
     const {current}=read();
     let doc=current;
     const items=entries.map(t=>{
@@ -127,29 +138,28 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       doc={...doc,values:part.values};
       return {name:t.name,instance:part.id};
     });
-    const payload={action:'export',items,name:items.length>1?'工程资源合集':items[0].name,
+    const payload={action:mode==='share'?'prepareShare':'export',items,name:items.length>1?'工程资源合集':items[0].name,
       composition:scene.id,...(items.some(t=>t.instance)?{doc}:{})};
     let result=await call(payload);
     if(result.fonts){
       if(!confirm('组件依赖以下字体，请确认有权随包分发后再继续。\n'+result.fonts.join('\n')))return;
       result=await call({...payload,includeFonts:true});
     }
+    if(mode==='share')return submitPackage(result);
     const box=modal('resourceExport','导出成功','folder');
     const run=action=>box.safe(async()=>{
       await call({action,file:result.file});
       box.warn(action==='copy'?'已复制文件':'已定位文件');
     });
     box.main.append(el('strong','',result.file),el('p','',result.location),el('small','',Math.ceil(result.size/1024)+' KB'));
-    const upload=button(ui('上传组件','Upload'),()=>submission(
-      data=>request('/online-library',{action:'submit',data,version:read().version,revision:read().revision}),
-      {name:result.file,size:result.size,read:async()=>(await call({action:'read',file:result.file})).bytes},ui(false,true)));
+    const upload=button(ui('上传组件','Upload'),()=>submitPackage(result));
     box.footer.append(upload,button('显示文件',run('reveal')),button('复制文件',run('copy')),button('另存为…',box.safe(async()=>{
       const {bytes}=await call({action:'read',file:result.file});
       const link=el('a');
       link.download=result.file;link.href='data:application/octet-stream;base64,'+bytes;link.click();
     })),button('完成',()=>box.dialog.close(),'primary'));
     box.show();
-    if(copy)await run('copy')();
+    if(mode==='copy')await run('copy')();
   }
   const readBytes=file=>new Promise((resolve,reject)=>{
     const reader=new FileReader();
@@ -469,7 +479,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
           btn('插入规则',async()=>{if(await insert(item,0)!==false)box.dialog.close();}));
         else if(item.live)row.append(btn('定位',()=>{box.dialog.close();select([item.rows[0].id],item.rows[0].cutIn);}));
         else row.append(btn('插入',async()=>{if(await insert(item)!==false)box.dialog.close();}));
-        row.append(btn('导出',()=>write([item])),btn('复制',()=>write([item],true)));
+        row.append(btn('导出',()=>write([item])),btn('复制',()=>write([item],'copy')));
         if(!item.builtin&&!item.live)row.append(btn('移除',()=>{
           if(confirm('从工程资源列表移除？已应用的实例保留。')){picked.clear();update(a=>a.splice(a.findIndex(t=>t.hash===item.hash),1));}
         }));
@@ -571,8 +581,9 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
         else thumb.textContent='◇ '+item.part.layers.length+' 层';
       }
       card.append(thumb,el('span','cardName',item.name));
-      card.title='单击'+(item.part?'插入组件':'预览和应用')+'，右键导出';
-      card.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();void write([item]).catch(error);};
+      card.title=ui('单击'+(item.part?'插入组件':'预览和应用')+'，右键分享或导出',
+        (item.part?'Click to insert':'Click to preview and apply')+' · Right-click to share or export');
+      card.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();catalog.portableMenu(e.clientX,e.clientY,item);};
       box.append(card);
     }
   }
@@ -667,5 +678,5 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
       inspect(extractKeys(row.keys,scene.fps,row.name+' · 关键帧'),f=>store([{name:f.name,effect:f,hash:crypto.randomUUID()}]),null,true);
     }catch(err){error(err);}
   }
-  return {record,recentItems,open,cards,inspector,extract,write:(entries,copy)=>write(entries,copy).catch(error)};
+  return {record,recentItems,open,cards,inspector,extract,share,shareLabel,write:(entries,copy)=>write(entries,copy?'copy':'export').catch(error)};
 }
