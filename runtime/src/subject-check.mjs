@@ -2,7 +2,7 @@ import {changePose,editLayers,sampleLayer} from '../../src/layers.mjs';
 import {bindScene} from './contract.mjs';
 
 // Use the editor's own pose and visibility changes on disposable values only.
-export function movedSubject(registry,scene,values,bound,options,at,id){
+export function movedSubject(registry,scene,values,bound,options,at,id,composite=''){
   const [node]=bound.graph.roots([id]);
   const fail=reason=>{throw Error('图层 '+id+' 第 '+at+' 帧 '+reason);};
   if(!node||node.disabled||node.invisible)fail('无法独立选中');
@@ -28,5 +28,7 @@ export function movedSubject(registry,scene,values,bound,options,at,id){
         row.tr.scale!==n.tr.scale||row.tr.pivot.some((v,i)=>v!==n.tr.pivot[i]))fail('影响范围外图层 '+n.id);
     }
   }
+  if(composite==='hide')return removed;
+  if(composite==='move')return after;
   return shifted.frame(at,options,[id]);
 }

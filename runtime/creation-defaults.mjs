@@ -2,7 +2,7 @@ import {normalizeNative} from './creation-native.mjs';
 import {expandSeries} from './creation-series.mjs';
 // Only independent native layers may omit identity. Persist the expansion before review.
 export function creationDefaults(program,{settings,files}){
-  program=expandSeries(expandRepeatSyntax(normalizeNative(program)));
+  program=expandSeries(expandRepeatSyntax(normalizeNative(program)),settings);
   // CSS scales all four identical percentage radii down to 50% when
   // adjacent corners overlap. Store the equivalent editable native value.
   const oversized=o=>o?.kind==='rectangle'&&!o.component&&!o.resourceId&&

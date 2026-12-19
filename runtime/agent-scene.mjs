@@ -7,25 +7,8 @@ import {importPart} from './src/editor/custom-parts.mjs';
 import {checkEffect,templates} from './src/effects.mjs';
 import {layerGraph} from '../src/layers.mjs';
 import {bindingSummary} from './creation-diagnostics.mjs';
+import {expandParts} from './creation-parts.mjs';
 
-// A reusable part expands into an ordinary group and individually editable children.
-// Each instance has independent ids and relative offsets from the group centre.
-function instanceChildren(row,group,parts){
-  if(!row.part)return [];
-  const children=parts?.[row.part];
-  if(!Array.isArray(children)||!children.length||children.length>100)throw Error('请定义组件 '+row.part);
-  return children.map(child=>{
-    if(!child.id||child.part||child.repeat||child.parentId)throw Error('组件内使用独立的非嵌套图层 '+row.part);
-    const [x,y]=child.offset??[0,0];
-    const override=row.overrides?.[child.id]??{};
-    const item={...child,...override};
-    if(override.paths)delete item.path;
-    else if(override.path)delete item.paths;
-    return {...item,id:group.id+':'+child.id,parentId:group.id,
-      family:row.part+':'+child.id,pivot:[group.pivot[0]+x,group.pivot[1]+y],
-      from:child.from??group.from,to:child.to??group.to};
-  });
-}
 // Validate actual editor nodes, not the number of elements drawn inside JSX.
 // A prefix addresses instance roots, excluding their namespaced children.
 function checkInstances(scene,sets,repeated,expected){
@@ -97,7 +80,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   if(typeof scene.shots[0].name!=='string'||!Array.isArray(program.objects)||!program.objects.length)
     throw Error('请提交含 objects 的分层场景，不能只给广告分镜或文字说明');
   if(program.shots!==undefined){
-    if(!Array.isArray(program.shots)||!program.shots.length||program.shots.length>48||
+    if(!Array.isArray(program.shots)||!program.shots.length||program.shots.length>duration||
       program.shots.some((s,i)=>typeof s?.name!=='string'||!s.name.trim()||s.from!==(i?program.shots[i-1].to:0)||
       !Number.isSafeInteger(s.to)||s.from>=s.to)||program.shots.at(-1).to!==duration)
       throw Error('shots 请按顺序提供连续覆盖全片的 name、from、to 帧区间');
@@ -122,18 +105,21 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
       throw Error('图层 '+row.id+' 仍为临时占位，请换成正式素材或实现');
     const layer=expand(row,scene,assets,i,rows);
     rows.set(layer.id,layer);
+    // Count the per-layer motion tracks before adding shared effect references.
+    total+=(layer.keys?.length??0)+(layer.effects?.[0]?.keys?.length??0);
+    if(total>40000)throw Error('请减少运动采样点，总关键帧不超过 40000');
     if(row.effects){
       if(layer.audio||!Array.isArray(row.effects)||row.effects.length>32)throw Error('无效效果列表');
-      layer.effects=row.effects.map(ref=>{
+      const requested=row.effects.map(ref=>{
         const fx=resources.get(ref.id)?.effect;
         if(!fx)throw Error('未找到工程效果 '+ref.id);
         const params=ref.params??{};
         if(Object.keys(params).some(k=>!['duration','strength','loop','color','seed','count','delay','squash','cycles'].includes(k)))throw Error('效果参数不支持');
         return checkEffect({...fx,...params,delay:(params.delay??fx.delay)+i*(ref.stagger??0)});
       });
+      layer.effects=[...layer.effects??[],...requested];
+      if(layer.effects.length>32)throw Error('每层最多 32 个效果');
     }
-    total+=layer.keys?.length??0;
-    if(total>40000)throw Error('请减少运动采样点，总关键帧不超过 40000');
     scene.objects.push(layer);
     return layer;
   }
@@ -169,7 +155,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
         }
       }
       ids.push(layer.id);
-      for(const child of instanceChildren(row,layer,program.parts))add(child,i);
+      if(row.part)expandParts(row,layer,i,program.parts,scene,rows,add);
     }
     if(n>1&&(row.part?program.parts[row.part].some(c=>c.kind!=='audio'&&!c.audio):row.kind!=='audio'&&row.kind!=='group'&&!row.audio))
       repeated.push({name:row.part,count:n,ids});

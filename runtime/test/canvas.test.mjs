@@ -90,5 +90,9 @@ test('shared painters expose separate particle areas for the current frame',asyn
   await paintLayers(canvas,()=>({draw(){},hitAreas:{a:[box,other],b:[]}}),[a,b],12,30,new AbortController().signal);
   assert.deepEqual(a.row.hitAreas,[box,other]);
   assert.deepEqual(b.row.hitAreas,[]);
+  assert.deepEqual(a.row.hitBox,{...box,width:90});
+  assert.equal(b.row.hitBox,undefined);
+  await paintLayers(canvas,()=>({draw(){},hitAreas:{a:[box,other]},bounds:{a:box}}),[a],13,30,new AbortController().signal);
+  assert.deepEqual(a.row.hitBox,box);
   assert.deepEqual(a.input,{color:'green'});
 });

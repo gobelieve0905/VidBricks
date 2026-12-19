@@ -44,6 +44,11 @@ function visualEvidence(validation,scene,frames,flat,differences){
     return {id,frame:base,readability:!complete?'unverified':changed?'review':'indistinct'};
   });
   validation.samples=observations;
+  if(scene.shots?.length>1){
+    const shots=scene.shots;
+    const sampled=shots.filter(s=>frames.some(f=>s.from<=f&&f<s.to));
+    validation.shotCoverage={sampled:sampled.length,total:shots.length};
+  }
   if(flat.length)validation.warnings.push('第 '+flat.join('、')+' 帧对比度低，请检查主体大小与遮挡');
   for(const row of observations.filter(r=>r.readability!=='review').slice(0,8))
     validation.warnings.push(row.id+' 第 '+row.frame+' 帧'+(row.readability==='indistinct'?'操作前后无明显变化，请加强交接反馈':'缺少完整前后帧，操作可读性未验证'));
@@ -65,7 +70,9 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
   const sheet=new PNG({width:w*columns,height:h*Math.ceil(frames.length/columns)});
   const flat=[],differences=[];
   let changed=false,previousPixels;
-  await withPage(snapshot,async({page})=>{
+  const canvasAudit=occlusion&&snapshot.job.manifest.components?.some(c=>c.renderer==='canvas');
+  const input=canvasAudit?{...snapshot,job:{...snapshot.job,canvasAudit:true}}:snapshot;
+  await withPage(input,async({page})=>{
     if(audit)await page.evaluate(traceDrawingMedia);
     for(const [i,f] of frames.entries()){
       signal?.throwIfAborted();

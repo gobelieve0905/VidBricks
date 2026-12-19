@@ -1,3 +1,4 @@
+import {sampleSteps,onlyRotation} from './creation-motion.mjs';
 import {limits} from '../src/layers.mjs';
 
 // Additional evidence after a rejected scene. Never infer values of expressions,
@@ -25,10 +26,10 @@ export function relatedIssues(program,settings){
     const from=row.from??0,to=row.to??duration;
     if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to))continue;
     if(from<0||from>=to||to>duration)put(id,'from/to','要求 0 ≤ from < to ≤ '+duration);
-    if(row.keys&&row.motion)put(id,'keys/motion','只保留一种运动定义');
+    if(row.keys&&row.motion&&!onlyRotation(row.motion))put(id,'keys/motion','只保留一种运动定义');
     if(row.motion){
-      const steps=Math.min(row.motion.steps??32,to-from-1);
-      if(!Number.isInteger(steps)||steps<1||steps>360)put(id,'motion.steps','步数为 1–360，运动至少需要两帧');
+      const steps=sampleSteps(row.motion,to-from);
+      if(!steps)put(id,'motion.steps','步数为正整数，运动至少需要两帧');
     }
     if(!Array.isArray(row.keys))continue;
     for(const [i,k] of row.keys.entries()){

@@ -72,7 +72,21 @@ export async function paintLayers(canvas:HTMLCanvasElement,prepare:CanvasPrepare
     const areas=!cache&&plan.hitAreas?.[row.id];
     if(Array.isArray(areas))row.hitAreas=areas.filter(({left,top,width,height})=>
       [left,top,width,height].every(Number.isFinite)&&width>0&&height>0).map(({left,top,width,height})=>({left,top,width,height}));
-    if(!plan.bounds||!Object.hasOwn(plan.bounds,row.id))continue;
+    if(!plan.bounds||!Object.hasOwn(plan.bounds,row.id)){
+      // Hit areas use composition coordinates. The editor first tests the
+      // enclosing box, so a layer-local size may exclude remote particles.
+      if(row.hitAreas?.length){
+        let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+        for(const area of row.hitAreas){
+          left=Math.min(left,area.left);top=Math.min(top,area.top);
+          right=Math.max(right,area.left+area.width);bottom=Math.max(bottom,area.top+area.height);
+        }
+        row.hitBox={left,top,width:right-left,height:bottom-top};
+      }
+      // An empty mask passes ordinary clicks through, but the context
+      // menu must still be able to select the layer by its original box.
+      continue;
+    }
     const rect=plan.bounds[row.id];
     if(rect===null){row.hitBox=null;continue;}
     const {left,top,width:w,height:h}=rect;

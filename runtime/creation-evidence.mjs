@@ -29,6 +29,15 @@ export function supplementFrames(scene,frames){
     if([...frames].every(t=>Math.abs(t-f)>=spacing))add(f);
     if(extra===6)break;
   }
+  // A long sequence may keep the same objects alive across many cuts.
+  // Keep existing anchors and spread additional observations across gaps.
+  const existing=[...frames];
+  const gaps=scene.shots?.filter(s=>!existing.some(f=>s.from<=f&&f<s.to))??[];
+  const count=Math.min(8,gaps.length);
+  for(let i=0;i<count;i++){
+    const shot=gaps[Math.floor((i+.5)*gaps.length/count)];
+    frames.add(Math.floor((shot.from+shot.to-1)/2));
+  }
 }
 
 // Geometry is supporting evidence only. It cannot establish pixel visibility.

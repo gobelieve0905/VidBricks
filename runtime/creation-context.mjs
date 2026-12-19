@@ -72,14 +72,14 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   if(!previous&&!target&&!prior.operation&&!options.local){
     sections.push('交付可编辑的 scene.json，根级必须有 objects 数组。用 write 写完整文件，复杂构图可按前后景、角色和动作分批用 video_append 追加新对象，edit 改旧对象。完成后用 video_check 看抽帧和诊断，修正后复检。不要把分镜说明当成成片。');
     sections.push('先规划关键时刻和图层树。按背景、主体组及可编辑细节分批落稿，组只承载共同运动，子层保留差异动作。根据需要用原生层、组件或绘制，不要因分批而简化造型。除非需要额外协议或素材，直接开始创作。完整后检查首尾、转折和短暂动作。检查失败时一次处理 related 列出的关联问题，video_patch 可按 ID 同时改多层，如 {"patches":[{"id":"a","changes":{"to":30}}]}，keys 要提供完整轨道，保留无关字段。');
-    sections.push('原生层用 kind、pivot:[中心x,中心y]、size:[宽,高]。文字 text、fontSize、color 在图层顶层，图形颜色用 props.tint。组合运动时 parentId 指向 kind:group 的组，组的 size 仅作布局，底板用独立子层，子层 pivot 仍为绝对坐标。keys 中的 f 是递增的绝对帧，满足 from ≤ f < to。motion 只支持 x/y/scale/opacity，公式写为字符串。画面层可设 blendMode 如 screen、multiply。其他表现可用 TSX、SVG、Canvas，按需用 video_guide 查 component 或 canvas。');
+    sections.push('原生层用 kind、pivot:[中心x,中心y]、size:[宽,高]。文字 text、fontSize、color 在图层顶层，图形颜色用 props.tint。组合运动时 parentId 指向 kind:group 的组，组的 size 仅作布局，底板用独立子层，子层 pivot 仍为绝对坐标。keys 中的 f 是递增的绝对帧，满足 from ≤ f < to。motion 支持 x/y/scale/opacity，画面子层可用 rotate（度），公式写为字符串。画面层可设 blendMode 如 screen、multiply。其他表现可用 TSX、SVG、Canvas，按需用 video_guide 查 component 或 canvas。');
   }
   if(!previous&&!target&&!correction&&!options.local&&!prior.operation){
     const last=settings?.seconds*settings?.fps-1;
     if(Number.isSafeInteger(last))sections.push('创意和完成度优先。先设计构图层次、节奏和动作，逐项核对指定文字、字色、位置、数量与独立编辑要求。工具可用于创作和验收，无工具时只返回完整 JSON，可省略默认值与重复规格。末帧 f='+last+'，to 最大为 '+(last+1)+'。图形用 props.tint，文字用 color。');
   }
   if(!previous&&!target&&!correction&&!prior.operation&&/(?:浮动|起伏|摆动|往复|波动|周期|呼吸|重复|bounce|float|oscillat)/i.test(brief)){
-    sections.push('仅在视觉等价时，规律排列可用 repeat:N，id 含 {i}，坐标公式加引号，逐层独立可编辑。正弦位移 motion.x 或 y 可写 [像素振幅,全程周期数,相邻相位差弧度]，自动采样，周期数≤45。例如 "motion":{"y":[12,5,1.2]}。有个体差异时保留独立设计、公式或关键帧，周期公式每周期至少采样8次，steps≤360。');
+    sections.push('仅在视觉等价时，规律排列可用 repeat:N，id 含 {i}，坐标公式加引号，逐层独立可编辑。正弦位移 motion.x 或 y 可写 [像素振幅,全程周期数,相邻相位差弧度]，自动采样。例如 "motion":{"y":[12,5,1.2]}。有个体差异时保留独立设计、公式或关键帧，周期公式每周期至少采样8次，steps 最多为图层帧数减一。');
   }
   if(!target&&(/内置图形|矩形|椭圆|纯色背景/.test(brief)||correction?.includes?.('图层类型')))
     sections.push('图形示例 {"id":"dot","kind":"ellipse","pivot":[80,80],"size":[64,64],"props":{"tint":"#ff88aa"}}。矩形用 rectangle，文字用 kind:text 和 color。radius 是 0–50 的百分比。坐标公式须写成 JSON 字符串。不要用 type、fill 代替。');

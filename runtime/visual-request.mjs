@@ -26,6 +26,8 @@ export function visualRequest({samples,images,checked,local,current,visualRefs,f
     local?'验收生成视频。仅判断当前局部可见目标，范围外对象不参与对照。':'验收生成视频。',
     '最后一张是成片抽检帧，从左到右、从上到下。'+(paths.length?'前面按 samples 顺序展示项目素材，仅 references 为用户参考。文件名仅作线索。':''),
     aliases&&'samples 每组路径共用一张相同的预览图，素材身份仍各自独立。',
+    report.validation?.shotCoverage&&'shotCoverage 为抽检覆盖的镜头数与总数。未抽到的镜头不推断为缺失，也不能保证其质量。',
+    report.validation?.canvasEdits?.length&&'canvasEdits 中 moved 和 hidden 表示合批时单独位移或隐藏是否改变成片像素。结合遮挡和画面判断，不把同色重叠直接当作无法编辑。',
     report.validation?.occlusion?.length&&'validation.occlusion 表示隐藏该主体后所列帧的合成像素没有变化。核对持续遮挡、同色重叠或有意隐藏，勿仅凭抽样判定主体全程缺失。',
     report.tracks?.length&&'report.tracks 仅列部分轨道，依次为 ID 和按 frames 顺序的中心 x、y、缩放百分比、不透明度百分比，null 为未在场。结合实际抽帧判断，不以轨道数据代替画面或假定未列出的对象缺失。',
     '按 report.frames 的绝对帧号看图，每行最多 4 格，末行空格忽略。核对动作起止与转折、关联部件是否脱节、临时遮挡是否符合意图。只报告有证据的偏差，尽量同时指出帧号、图层 ID、可见问题和局部修法。不要把有意的入场、退场判为缺失。',

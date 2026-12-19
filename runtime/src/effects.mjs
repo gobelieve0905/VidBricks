@@ -34,9 +34,9 @@ export function checkEffect(f){
   if(f.type!=='stars'&&f.type!=='glow-detail'&&f.type!=='program'&&f.type!=='keys'&&!templates.some(t=>t.type===f.type))throw Error('此版本不支持该效果');
   if(f.program!==undefined||f.type==='program')validateProgram(f.program);
   else if(f.type==='keys'){
-    if(!Array.isArray(f.keys)||f.keys.length<2||f.keys.length>4096||f.keys[0].t!==0||f.keys.at(-1).t!==1)throw Error('关键帧数量无效');
+    if(!Array.isArray(f.keys)||f.keys.length<2||f.keys.length>(f.keys[0]?.rotate!==undefined?36000:4096)||f.keys[0].t!==0||f.keys.at(-1).t!==1)throw Error('关键帧数量无效');
     f.keys.forEach((k,i)=>{
-      if(!finite(k.t,0,1)||(i&&k.t<=f.keys[i-1].t)||!['x','y','scale','opacity'].every(p=>finite(k[p],-1e6,1e6))||
+      if((f.keys[0].rotate!==undefined?!finite(k.rotate,-1e6,1e6):k.rotate!==undefined)||!finite(k.t,0,1)||(i&&k.t<=f.keys[i-1].t)||!['x','y','scale','opacity'].every(p=>finite(k[p],-1e6,1e6))||
         !(Array.isArray(k.ease)?k.ease.length===4&&k.ease.every(n=>finite(n,0,1)):['hold','linear','smooth','in','out'].includes(k.ease)))throw Error('关键帧无效');
     });
     if(f.samples!==undefined){
@@ -104,13 +104,22 @@ export function sampleEffects(stack,time,width,height,observe){
         drawStars(f,p,time-(f.origin??0),overlays);
         break;
       case 'keys':{
-        const index=f.keys.findIndex(k=>k.t>=p);
-        const right=index<0?f.keys.length-1:Math.max(1,index);
+        let left=1,right=f.keys.length-1;
+        while(left<right){
+          const mid=(left+right)>>>1;
+          if(f.keys[mid].t<p)left=mid+1;
+          else right=mid;
+        }
         const a=f.keys[right-1],b=f.keys[right];
         const u=p>=b.t?1:interpolateCurve((p-a.t)/(b.t-a.t),a.ease);
         const v=k=>s*(a[k]+(b[k]-a[k])*u);
         if(observe&&['x','y','scale','opacity'].some(k=>Math.abs(v(k))>1e-7))observe();
         transforms.push('translate('+v('x')+'px,'+v('y')+'px) scale('+Math.max(0,1+v('scale')/100)+')');
+        if(a.rotate!==undefined){
+          const angle=v('rotate');
+          if(Math.abs(angle)>1e-7)observe?.();
+          transforms.push('rotate('+angle+'deg)');
+        }
         opacity*=Math.max(0,1+v('opacity')/100);break;
       }
     }

@@ -7,21 +7,26 @@ import {selectScene} from './scene.mjs';
 import {createStage} from './Stage';
 
 declare global {
-  interface Window {seekFrame:(at:number,subject?:string,move?:boolean)=>Promise<unknown>}
+  interface Window {seekFrame:(at:number,subject?:string,move?:boolean|'hide'|'move')=>Promise<unknown>}
 }
 
 async function initialize() {
   const response = await fetch('/input.json');
   if (!response.ok) throw Error('工程快照加载失败 '+response.status);
-  const {project,manifest,values,scene:{id},mode,only,reviewIds,timeoutMs} = await response.json();
+  const {project,manifest,values,scene:{id},mode,only,reviewIds,timeoutMs,canvasAudit} = await response.json();
   const scene = selectScene(manifest,id);
   const registry=extendCatalog(builtins,manifest,drawings);
   const bound = validateProject(registry,manifest,values).get(id);
   if (only && (mode!=='check' || !bound.graph.nodes.has(only))) throw Error('无效的单层检查 '+only);
   const render = createStage(document.querySelector('#stage')!,{...scene,mode,timeoutMs,background:manifest.background??options.background});
-  return async (at:number,subject?:string,move?:boolean)=>{
+  return async (at:number,subject?:string,move?:boolean|'hide'|'move')=>{
     try {
       const target=only??subject;
+      if(typeof move==='string'){
+        if(!canvasAudit||only||reviewIds||!target||!bound.graph.nodes.has(target)||!['hide','move'].includes(move))
+          throw Error('无效的合成抽检');
+        return await render(at,()=>movedSubject(registry,scene,values,bound,options,at,target,move));
+      }
       if(target&&(mode!=='check'||!bound.graph.nodes.has(target)))throw Error('无效的单层检查 '+target);
       return await render(at,()=>target&&move?movedSubject(registry,scene,values,bound,options,at,target):bound.frame(at,options,target?[target]:mode==='check'&&reviewIds?reviewIds:[]));
     } catch (error) {

@@ -1,17 +1,20 @@
+import {rotationEffect,sampleSteps,onlyRotation} from './creation-motion.mjs';
+import {expandSeries} from './creation-series.mjs';
 import {formula} from './creation-formula.mjs';
 import {validateLayers} from '../src/layers.mjs';
 import {layerFor} from './src/insert.mjs';
 
 const defaults={x:0,y:0,scale:100,opacity:100,ease:'smooth'};
 export function expand(row,scene,files,i,rows){
-  const {width:w,height:h,timing:{duration}}=scene,env={w,h,i,rows,pi:Math.PI,t:0};
+  const {width:w,height:h,timing:{duration}}=scene,env={w,h,i,rows,pi:Math.PI,t:0,f:0,fps:scene.fps,time:0};
   const num=n=>formula(n)(env);
   const token=s=>s?.replaceAll('{i}',String(i));
-  const {kind,motion,keys}=row,id=token(row.id),name=token(row.name)??id;
+  const {kind,keys}=row,id=token(row.id),name=token(row.name)??id;
   if(!id||!name)throw Error('每层需独立 id 和名称');
   const from=num(row.from??0),to=num(row.to??duration);
   if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to>duration||from>=to)
     throw Error(id+' 图层起止帧越界，结束帧应 ≤ '+duration);
+  env.f=from;
   const pivot=(row.pivot??[w/2,h/2]).map(num);
   const component=kind==='group'?'Group':row.component;
   if(row.paths!==undefined&&(!Array.isArray(row.paths)||!row.paths.length||row.paths.some(p=>typeof p!=='string')))
@@ -66,15 +69,28 @@ export function expand(row,scene,files,i,rows){
       throw Error(id+' 使用了未选中的素材 '+source);
   }
   if(keys)layer.keys=keys.map(key=>({...defaults,...key}));
+  const motion=Array.isArray(row.motion?.x)||Array.isArray(row.motion?.y)
+    ?expandSeries({objects:[{...row,from,to}]}).objects[0].motion:row.motion;
   if(motion){
-    if(keys)throw Error(id+' 请只用 keys 或 motion 中的一种');
-    const steps=Math.min(motion.steps??32,to-from-1);
-    if(!Number.isInteger(steps)||steps<1||steps>360)throw Error(id+' 运动采样需 1–360 步，至少 2 帧');
-    const fields=['x','y','scale','opacity'].map(k=>[k,formula(motion[k]??defaults[k])]);
-    layer.keys=Array.from({length:steps+1},(_,j)=>{
-      const t=j/steps;
-      return {f:from+Math.round((to-from-1)*t),ease:'linear',...Object.fromEntries(fields.map(([k,fn])=>[k,fn({...env,t})]))};
-    });
+    if(keys&&!onlyRotation(motion))throw Error(id+' 请只用 keys 或 motion 中的一种');
+    const steps=sampleSteps(motion,to-from);
+    if(!steps)throw Error(id+' 运动采样需正整数步，至少 2 帧');
+    const fields=['x','y','scale','opacity'];
+    const at=j=>{
+      const t=j/steps,f=from+Math.round((to-from-1)*t);
+      return {...env,t,f,time:(f-from)/scene.fps};
+    };
+    if(motion.rotate!==undefined){
+      if(layer.audio||layer.group)throw Error(id+' 请把旋转设置在画面子层');
+      layer.effects=[rotationEffect(layer,motion,steps,at,scene.fps)];
+    }
+    if(!layer.effects||fields.some(k=>motion[k]!==undefined)){
+      const channels=fields.map(k=>[k,formula(motion[k]??defaults[k])]);
+      layer.keys=Array.from({length:steps+1},(_,j)=>{
+        const sample=at(j);
+        return {f:sample.f,ease:'linear',...Object.fromEntries(channels.map(([k,fn])=>[k,fn(sample)]))};
+      });
+    }
   }
   const outside=layer.keys?.find(k=>k.f<from||k.f>=to);
   if(outside)throw Error(id+' 关键帧应在图层时间范围内，第 '+outside.f+' 帧越界，允许的绝对帧为 '+from+' 至 '+(to-1)+'，结束帧不含在内');

@@ -9,6 +9,22 @@ export const motionTools={
   gridX(i,cols,x,step){numbers([...arguments],4);grid(i,cols);return x+(i%cols)*step;},
   gridY(i,cols,y,step){numbers([...arguments],4);grid(i,cols);return y+Math.floor(i/cols)*step;},
   lerp(a,b,t){numbers([...arguments],3);return a+(b-a)*t;},
+  clamp(value,low,high){
+    numbers([...arguments],3);
+    if(low>high)throw Error('clamp 下限不能超过上限');
+    return Math.max(low,Math.min(high,value));
+  },
+  smoothstep(a,b,x){
+    numbers([...arguments],3);
+    if(a===b)throw Error('smoothstep 起止点不能相同');
+    const u=Math.max(0,Math.min(1,(x-a)/(b-a)));
+    return u*u*(3-2*u);
+  },
+  bezier(a,b,c,d,t){
+    numbers([...arguments],5);
+    const u=1-t;
+    return u**3*a+3*u*u*t*b+3*u*t*t*c+t**3*d;
+  },
   distance(x,y,u,v){numbers([...arguments],4);return Math.hypot(x-u,y-v);},
   touches(x,y,r,u,v,s){
     numbers([...arguments],6);

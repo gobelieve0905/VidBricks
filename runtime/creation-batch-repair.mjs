@@ -1,5 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {checkedSteps} from './repair-sampling.mjs';
+import {onlyRotation} from './creation-motion.mjs';
 // Only include independently provable errors. Links give context, never
 // permission to edit a healthy parent, sibling, cue or shared definition.
 export function batchRepair(primary){
@@ -17,9 +18,8 @@ export function batchRepair(primary){
     if(from>=frames||to<=0||from>=to)continue;
     if(from<0)fields.push('from');
     if(to>frames)fields.push('to');
-    if(Number.isSafeInteger(row.motion?.steps)&&(row.motion.steps<1||
-      (row.motion.steps>360&&to-from>361)))fields.push('motion');
-    const keys=Array.isArray(row.keys)&&!row.motion&&row.keys.length<=120&&
+    if(Number.isSafeInteger(row.motion?.steps)&&row.motion.steps<1)fields.push('motion');
+    const keys=Array.isArray(row.keys)&&(!row.motion||onlyRotation(row.motion))&&row.keys.length<=120&&
       row.keys.every(k=>Number.isSafeInteger(k?.f))?row.keys:undefined;
     if(keys?.some(k=>k.f<Math.max(0,from)||k.f>=Math.min(frames,to)))fields.push('keys');
     if(!fields.length)continue;
@@ -37,7 +37,7 @@ export function batchRepair(primary){
     const {from=0,to=frames,parentId}=byId.get(id);
     return {id,from,to,parentId};
   });
-  const prompt='仅返回 {"deltas":[{"id":"原ID","changes":{}}]}，每个 repairTargets 对象恰好一次，只修 fields 中列出的错误字段。from、to 是绝对整数帧，0≤from<to≤frames，保留原可见时段，motion 仅返回 steps 整数 1–360，根据公式选择采样密度，每周期至少 8 步。keys 返回原数量的完整数组，仅改越界 f，须严格递增且 from≤f<to。related 只读。不要写文件或重发全片。\n'+
+  const prompt='仅返回 {"deltas":[{"id":"原ID","changes":{}}]}，每个 repairTargets 对象恰好一次，只修 fields 中列出的错误字段。from、to 是绝对整数帧，0≤from<to≤frames，保留原可见时段，motion 仅返回 steps 整数 1 至图层帧数减一，根据公式选择采样密度，每周期至少 8 步。keys 返回原数量的完整数组，仅改越界 f，须严格递增且 from≤f<to。related 只读。不要写文件或重发全片。\n'+
     JSON.stringify({frames,repairTargets:targets,related});
   if(Buffer.byteLength(prompt)>8192)return;
   return {program,targets,frames,prompt,settings:primary.settings};
@@ -57,7 +57,7 @@ export function applyBatch({program,targets,frames,settings},answer){
     if(from!==Math.max(0,item.from)||to!==Math.min(frames,item.to))invalid();
     if(item.fields.includes('motion')){
       const steps=patch.motion?.steps;
-      if(!Number.isInteger(steps)||steps<1||steps>360||Object.keys(patch.motion).length!==1)invalid();
+      if(!Number.isInteger(steps)||steps<1||steps>=36000||Object.keys(patch.motion).length!==1)invalid();
     }
     if(item.fields.includes('keys')){
       const keys=patch.keys;

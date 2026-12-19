@@ -3,9 +3,11 @@ import {motionTools} from './src/motion-tools.mjs';
 import {sampleLayer} from '../src/layers.mjs';
 
 // Interpret a small arithmetic grammar. No property access, JS execution or project imports.
-const math=new Map(['sin','cos','abs','min','max','sqrt','pow','floor','ceil','round'].map(k=>[k,Math[k]]));
+const math=new Map(['sin','cos','abs','min','max','sqrt','pow','floor','ceil','round','atan2','hypot'].map(k=>[k,Math[k]]));
 for(const entry of Object.entries(motionTools))math.set(...entry);
-const operators={'+':(a,b)=>a+b,'-':(a,b)=>a-b,'*':(a,b)=>a*b,'/':(a,b)=>a/b,'%':(a,b)=>a%b};
+const operators={'+':(a,b)=>a+b,'-':(a,b)=>a-b,'*':(a,b)=>a*b,'/':(a,b)=>a/b,'%':(a,b)=>a%b,
+  '<':(a,b)=>Number(a<b),'>':(a,b)=>Number(a>b),'<=':(a,b)=>Number(a<=b),'>=':(a,b)=>Number(a>=b),
+  '===':(a,b)=>Number(a===b),'!==':(a,b)=>Number(a!==b)};
 export function formula(source){
   if(Number.isFinite(source))return ()=>source;
   if(typeof source!=='string'||source.length>240)throw Error('运动表达式必须为数字或短算式');
@@ -15,10 +17,14 @@ export function formula(source){
   function compile(n){
     if(mathName(n)==='PI')return ()=>Math.PI;
     if(n.type==='NumericLiteral')return ()=>n.value;
-    if(n.type==='Identifier'&&['t','i','pi','w','h'].includes(n.name))return env=>env[n.name];
+    if(n.type==='Identifier'&&['t','i','pi','w','h','f','fps','time'].includes(n.name))return env=>env[n.name];
     if(n.type==='UnaryExpression'&&['+','-'].includes(n.operator)){
       const operand=compile(n.argument);
       return env=>n.operator==='-'?-operand(env):operand(env);
+    }
+    if(n.type==='ConditionalExpression'){
+      const test=compile(n.test),yes=compile(n.consequent),no=compile(n.alternate);
+      return env=>test(env)?yes(env):no(env);
     }
     if(n.type==='BinaryExpression'&&Object.hasOwn(operators,n.operator)){
       const left=compile(n.left),right=compile(n.right);
@@ -43,7 +49,7 @@ export function formula(source){
       const args=n.arguments.map(compile);
       return env=>math.get(n.callee.name)(...args.map(f=>f(env)));
     }
-    throw Error('运动表达式仅支持四则运算、取余、数学函数及 t i pi w h');
+    throw Error('运动表达式仅支持四则运算、取余、比较、条件表达式、数学函数及 t i pi w h f fps time');
   }
   const fn=compile(parseExpression(source));
   return env=>{

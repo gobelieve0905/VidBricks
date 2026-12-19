@@ -7,8 +7,8 @@ export function format(settings) {
   const {width,height,fps,seconds,count}=settings;
   if(!integer(width,128,4096)||!integer(height,128,4096)||width%2||height%2)
     throw Error('请选择 128–4096 的偶数宽度与高度');
-  if(!integer(fps,1,60)||!integer(seconds,1,600)||!integer(count,1,Math.min(48,seconds)))
-    throw Error('帧率 1–60，时长 1–600 秒，镜头数 1–48 且不超过秒数');
+  if(!integer(fps,1,60)||!integer(seconds,1,600)||!integer(count,1,seconds))
+    throw Error('帧率 1–60，时长 1–600 秒，镜头数为正整数且不超过秒数');
   return {width,height,fps,seconds,count};
 }
 const short=(text,max=120)=>{

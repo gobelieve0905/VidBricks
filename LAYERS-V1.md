@@ -108,6 +108,6 @@ export default {Disk: disk};
 - 准备函数接收 `frame, fps, width, height, layers, assetUrl, signal`。使用 `assetUrl(path)` 加载已声明素材，并在返回前等候解码。切帧会中止旧请求。`draw` 必须同步绘制，使用画布的实际像素坐标，自己应用每层的变换和透明度。
 - `layers` 只含当帧需绘制的实例。每项除组件参数外还可读 `row, scene, values, nodes`。可用 `nodes.get(id)` 查询已离场锚点。请勿修改这些数据。
 - 自定义命中区域可在准备结果内增加 `bounds`，以对象 ID 映射到画布坐标 `{left,top,width,height}`。值为 `null` 时跳过该对象。动态中心通过函数属性 `disk.pivot = (row, time, scene, values) => [x, y]` 同步提供。未提供时使用图层设定。
-- Canvas 准备结果还可提供逐帧 `hitAreas`，以图层 ID 映射到画布坐标矩形数组 `{left,top,width,height}[]`。用于共享绘制面的粒子等稀疏对象。矩形应位于该层 `bounds` 内。空数组表示普通点击穿透，仍能通过右键选层。单层绘制面可采样透明度，共享面未提供区域或像素不可读时回退到声明范围。
+- Canvas 准备结果还可提供逐帧 `hitAreas`，以图层 ID 映射到画布坐标矩形数组 `{left,top,width,height}[]`。用于共享绘制面的粒子等稀疏对象。省略 `bounds` 时用该层所有有效区域的外接矩形定位，区域之间的空隙仍可穿透。显式提供 `bounds` 时以它为准，矩形应位于该层 `bounds` 内。空数组表示普通点击穿透，仍能通过右键选层。单层绘制面可采样透明度，共享面未提供区域或像素不可读时回退到声明范围。
 - 合成可显式设置 `"capture":"opaque-canvas"`。仅当画布独占整个画面且完全不透明时直接读取像素。叠层、透明或滤镜会逐帧切回完整合成。
 - 无尺寸、无内容和属性的 `Group` 可设 `group: true, audio: true`，用于整理音轨。它本身不播放素材。
