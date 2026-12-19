@@ -43,7 +43,7 @@ bash macos/build.sh
 
 ## 提交拉取请求
 
-首次克隆仓库后，在仓库根目录运行 `git config --local core.hooksPath .githooks` 启用提交信息校验。可用 `git config --get core.hooksPath` 确认结果为 `.githooks`。钩子会拒绝不符合下述格式的提交；请编辑提交信息后重试，不要使用 `--no-verify` 绕过校验。
+首次克隆仓库后，在仓库根目录运行 `git config --local core.hooksPath .githooks` 启用提交信息校验和组件库私有文件的提交、推送检查。可用 `git config --get core.hooksPath` 确认结果为 `.githooks`。钩子会拒绝不符合下述格式的提交；请编辑提交信息后重试，不要使用 `--no-verify` 绕过校验。
 
 - Git 提交标题必须使用简体中文，并固定为 `类型: 中文标题` 格式。类型使用小写英文前缀 `feat`、`fix`、`ui`、`chore`、`docs`、`test` 或 `ci`，冒号后恰好一个空格；中文标题应概括实际改动，不得使用全英文标题。代码标识符、文件名、产品名及必要技术术语可保留原文。
 - 每次提交信息必须包含标题和详细正文，标题与正文之间空一行。正文使用简体中文分条说明实际改动，每条以 `- ` 开头；即使只有一项改动也必须写正文。
