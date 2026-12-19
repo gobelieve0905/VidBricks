@@ -11,10 +11,13 @@ function run(name,...args){
 }
 run('tsx-agent');
 if(process.platform!=='win32'&&spawnSync('ffmpeg',['-version']).error?.code==='ENOENT'){
-  const warning='跳过 verify-agent-media，当前环境缺少 ffmpeg';
+  const warning='跳过 verify-agent-media 和 verify-media-effects，当前环境缺少 ffmpeg';
   console.warn('::warning::'+warning);
   if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,warning+'\n');
-}else run('agent-media');
+}else {
+  run('agent-media');
+  run('media-effects');
+}
 run('studio-agent',pi);
 run('ai-sessions');
 run('versions');

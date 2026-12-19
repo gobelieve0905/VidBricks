@@ -273,7 +273,7 @@ export function bindScene(registry,scene,values) {
     for(const row of graph.all){
       const entry=registry.get(row.component);
       if(entry.cue&&entry.legacy)return mixGraph=graph;
-      if(entry.cue||row.component==='Video')include(row);
+      if(entry.cue||row.component==='Video'||row.mediaKind==='video')include(row);
     }
     return mixGraph={...graph,all:graph.all.filter(n=>needed.has(n))};
   }
@@ -311,7 +311,7 @@ export function bindScene(registry,scene,values) {
       const input = {width,height,time:row.time,motion:row.motion,props};
       for (const key of Object.keys(entry.content)) input[key] = contentValue(values,row,key);
       if(row.crop)input.crop=row.crop;
-      if (row.component==='Video' && !entry.legacy) {
+      if ((row.component==='Video' && !entry.legacy)||row.mediaOverride&&row.mediaKind==='video') {
         // Existing manifests without an explicit source offset use absolute source frames.
         input.mediaFrame=videoFrame(row,row.time,props);
       }

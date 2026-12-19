@@ -5,19 +5,21 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import type {ComponentType} from 'react';
 import {frameReady,inspect,soundReady,textReady} from './ready';
-import {assetUrl} from './scene.mjs';
+import {frameDecoder,paintInputs} from './media-frames';
+import {assetUrl,frameUrl} from './scene.mjs';
 import type {Cue} from './component';
 import {planes,paintLayers,type CanvasPrepare} from './canvas-layers';
 
 type Layer = {
-  row:{mediaRadius?:number,fx?:{transform:string,filter:string,opacity:number,overlays:CSSProperties[]},id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,fitSize?:number,font?:string,tr:{pivot:number[],scale:number}},
+  row:{mediaOverride?:boolean,fx?:{transform:string,filter:string,opacity:number,overlays:CSSProperties[]},id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,fitSize?:number,font?:string,tr:{pivot:number[],scale:number}},
   input:{width:number,height:number,asset?:string,text?:string,color?:string,mediaFrame?:number,crop?:{zoom:number}},
 } & ({canvas:true,render:CanvasPrepare}|{canvas?:false,render:ComponentType<Record<string,unknown>>});
 type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
 type Config = {width:number,height:number,fps:number,mode:'preview'|'export'|'check',
-  background?:string,timeoutMs:number,live?:()=>boolean};
+  frames?:[string,Blob][],background?:string,timeoutMs:number,live?:()=>boolean};
 
 export function createStage(container:HTMLElement,config:Config) {
+  const decoder=frameDecoder();
   let renderError:unknown;
   const root = createRoot(container,{onUncaughtError:error=>{renderError=error;}});
   const families = new Map<string,string>();
@@ -56,8 +58,15 @@ export function createStage(container:HTMLElement,config:Config) {
     const live=mode==='preview' && config.live?.();
     if (!live) container.style.visibility='hidden';
     const {wait,finish,layer,publish} = frameReady(signal,timeoutMs);
+    const urls=new Map<string,ReturnType<typeof frameUrl>>();
     try {
-      const {visuals,cues} = evaluate();
+      const {visuals:raw,cues} = evaluate();
+      let visuals=raw;
+      if(raw.some(v=>v.row.mediaOverride&&v.input.mediaFrame!==undefined)){
+        const frames=config.frames??await decoder.sample(raw,fps,signal,timeoutMs);
+        signal.throwIfAborted();
+        visuals=paintInputs(raw,frames,urls);
+      }else decoder.close();
       const groups=planes(visuals);
       const video=groups.find(([l])=>l.input.mediaFrame!==undefined)?.[0];
       const last=previous;
@@ -137,7 +146,7 @@ export function createStage(container:HTMLElement,config:Config) {
         }
         return <div key={row.id} data-layer={row.id} style={{position:'absolute',width:w,height:h,
           left:x-w/2,top:y-h/2,transform:'scale('+row.tr.scale+') '+(row.fx?.transform??''),filter:row.fx?.filter,opacity:row.alpha*(row.fx?.opacity??1),
-          borderRadius:row.mediaRadius,overflow:input.crop||row.mediaRadius?'hidden':undefined,willChange:fadeOnly?'opacity':undefined}}>
+          overflow:input.crop?'hidden':undefined,willChange:fadeOnly?'opacity':undefined}}>
           {rich?<div data-demo-title data-rich data-review={rich.review||undefined} style={textBoxCSS(rich.base,!!row.fitSize) as CSSProperties}>
             {rich.parts.map((part,i)=><span key={i} style={textSpanCSS(part.style,!!row.fitSize) as CSSProperties}>{part.text}</span>)}
           </div>:buffered??<Part {...props}/>}
@@ -156,8 +165,22 @@ export function createStage(container:HTMLElement,config:Config) {
         if(canvas){
           const surface=row.fx?element.firstElementChild:element;
           if(!(surface instanceof HTMLCanvasElement))throw Error('缺少 Canvas 绘制面');
-          layer(row.id)('Canvas',paintLayers(surface,render,group,frame,fps,signal,mode==='export'));
+          layer(row.id)('Canvas',paintLayers(surface,render,group,frame,fps,signal,mode==='export',urls));
           return;
+        }
+        const frameSource=urls.get(row.id)?.url;
+        if(frameSource){
+          const used=Array.from(element.querySelectorAll('img, image')).some(node=>
+            node.getAttribute('src')===frameSource||node.getAttribute('href')===frameSource||
+            node.getAttribute('xlink:href')===frameSource);
+          if(!used){
+            const styled=Array.from(element.querySelectorAll<HTMLElement>('[style]')).some(node=>
+              node.style.backgroundImage.includes(frameSource)||node.style.maskImage.includes(frameSource));
+            if(!styled)throw Error(row.id+' · 组件未使用动态图片');
+            const image=new Image();
+            image.src=frameSource;
+            layer(row.id)('CSS image',image.decode());
+          }
         }
         inspect(element,input.mediaFrame??row.time,fps,signal,layer(row.id));
         if (input.text!==undefined || row.font) {
@@ -184,7 +207,7 @@ export function createStage(container:HTMLElement,config:Config) {
       request.abort(error);
       await finish().catch(()=>{});
       throw error;
-    }
+    }finally{for(const entry of urls.values())entry.release();}
   };
   return Object.assign(render,{preseek});
 }

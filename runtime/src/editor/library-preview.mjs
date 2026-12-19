@@ -1,3 +1,4 @@
+import {frameDecoder,paintInputs} from '../media-frames.ts';
 import {custom} from './custom-parts.mjs';
 import {createElement} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -28,13 +29,23 @@ export function previews(scene,options){
       v<(i?scene.height:scene.width)-(n.size?.[i]??80)/2))??candidates[0];
     if(!row||row.audio)return;
     const frame=row.cutIn+Math.min(8,Math.floor((row.cutOut-row.cutIn-1)/2));
-    const {visuals}=bound.frame(frame,options,[row.id]);
+    let {visuals}=bound.frame(frame,options,[row.id]);
+    const urls=new Map();
+    if(visuals.some(v=>v.row.mediaOverride&&v.input.mediaFrame!==undefined)){
+      const decoder=frameDecoder();
+      try{
+        const frames=await decoder.sample(visuals,scene.fps,token,10000);
+        token.throwIfAborted();
+        cleanups.push(()=>{for(const f of urls.values())f.release();});
+        visuals=paintInputs(visuals,frames,urls);
+      }finally{decoder.close();}
+    }
     const group=custom(row)&&visuals.length&&visuals.every(v=>!v.canvas);
     const v=visuals.find(v=>v.row.id===row.id)??(custom(row)&&visuals[0]);
     if(!v)return;
     if(v.canvas){
       scratch.width=scene.width;scratch.height=scene.height;
-      await paintLayers(scratch,v.render,[v],frame,scene.fps,token);
+      await paintLayers(scratch,v.render,[v],frame,scene.fps,token,false,urls);
       token.throwIfAborted();
       // Custom painters may report only an interaction handle. Crop to visible
       // pixels so a small handle never becomes a blurry full-size thumbnail.
@@ -54,7 +65,7 @@ export function previews(scene,options){
       canvas.width=Math.max(1,width*scale);canvas.height=Math.max(1,height*scale);
       canvas.getContext('2d').drawImage(scratch,left,top,width,height,0,0,canvas.width,canvas.height);
       box.replaceChildren(canvas);
-    }else if(!group&&v.input.asset){
+    }else if(!group&&v.input.asset&&!urls.has(v.row.id)){
       display(box,v.input.asset,v.row.mediaKind??row.content?.asset?.kind);
     }else{
       const host=el('div'),mount=el('div');

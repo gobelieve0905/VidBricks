@@ -1,8 +1,11 @@
+import {frameDecoder} from '../media-frames.ts';
 // Only the isolated frame receives executable drawing bytes. The parent
 // accepts completion/error notifications over a private port, never commands.
 export function drawingPreview(surface,load){
-  let active,sequence=0;
+  let active,sequence=0,seek;
+  const decoder=frameDecoder();
   function close(){
+    seek?.abort();decoder.close();
     if(!active)return;
     active.cancel?.();
     active.port?.close();
@@ -32,7 +35,7 @@ export function drawingPreview(surface,load){
     surface.insertBefore(frame,surface.querySelector('#hits'));
     return ready;
   }
-  async function paint({manifest,values,id,at,solo,playing,settings}){
+  async function paint({manifest,values,id,at,solo,playing,settings,visuals=[]}){
     const serial=++sequence;
     if(!active||active.art!==manifest.art){
       close();
@@ -48,6 +51,15 @@ export function drawingPreview(surface,load){
     await view.ready;
     if(view!==active||serial!==sequence)return;
     view.cancel?.();
+    // Decode on the trusted side. Transfer only local frame pixels to the
+    // sandbox, without granting its scripts access to project files or APIs.
+    seek?.abort();
+    const controller=seek=new AbortController();
+    let frames;
+    try{
+      frames=await decoder.sample(visuals,settings.fps,controller.signal,settings.timeoutMs);
+    }catch(err){if(controller.signal.aborted)return;throw err;}
+    if(view!==active||serial!==sequence)return;
     const doc=view.manifest===manifest&&view.values===values?undefined:{manifest,values};
     view.manifest=manifest;view.values=values;
     return new Promise((resolve,reject)=>{
@@ -58,7 +70,7 @@ export function drawingPreview(surface,load){
         clearTimeout(timer);
         if(data.error)reject(Error(data.error));else resolve(data.bounds);
       };
-      view.port.postMessage({serial,doc,id,at,solo,playing,settings});
+      view.port.postMessage({serial,doc,id,at,solo,playing,settings:{...settings,frames}});
     });
   }
   return {paint,close};

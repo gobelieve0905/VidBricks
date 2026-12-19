@@ -152,7 +152,7 @@ async function paint(values=draft) {
     const separate=generated(source);
     get('art').hidden=separate;
     if(separate){
-      const bounds=await isolated.paint({manifest:source,values:active?.values??values,id:scene.id,at,solo:active?[]:solo,playing,
+      const bounds=await isolated.paint({visuals:result.visuals,manifest:source,values:active?.values??values,id:scene.id,at,solo:active?[]:solo,playing,
         settings:{width,height,fps,background:stageConfig.background,timeoutMs:stageConfig.timeoutMs}});
       if(bounds?.length){
         const boxes=new Map(bounds);
@@ -340,7 +340,7 @@ function select(ids,at){
   pause();layers.reveal(ids);
   if(at!==undefined)seek(at);
 }
-const updateLibrary=library({get,scene,pause,select,controls,revealText,request,recent:job.recent,media:job.media,options,related:plane.related,read,change,commit,error,occupied});
+const updateLibrary=library({registry,get,scene,pause,select,controls,revealText,request,recent:job.recent,media:job.media,options,related:plane.related,read,change,commit,error,occupied});
 const insertion=insertTools({get,scene,controls,read,occupied,pause,select,change,error,updateLibrary});
 const {upload}=insertion;
 updateLibrary.connect(insertion);
@@ -371,7 +371,7 @@ layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{
   protection:(info,ids)=>protectTools({scene,read,ids,commit,warn:error,box:section(info,ui('AI 属性保护','AI property locks'))}),
   quickEdit:(info,row,count)=>quickEdit(info,row,bound,count),
   fields:(row,info,...args)=>{
-    editFields({registry,job:{...job,manifest},scene,read,bound,section},row,info,...args);
+    editFields({registry,request,options,occupied,job:{...job,manifest},scene,read,bound,section},row,info,...args);
     if(!row.audio)updateLibrary.effects(row,section(info,ui('效果','Effects')));
   }
 }});

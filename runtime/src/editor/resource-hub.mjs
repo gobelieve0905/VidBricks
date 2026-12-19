@@ -294,7 +294,7 @@ export function resourceHub({scene,read,select,change,request,error,pause,contro
         if(at!==currentFrame){
           currentFrame=at;
           const {width,height,fps}=scene;
-          reference.paint({...read().current,id:scene.id,at,solo:[target.id],playing,
+          reference.paint({visuals:read().bound.frame(at,{},[target.id]).visuals,...read().current,id:scene.id,at,solo:[target.id],playing,
             settings:{width,height,fps,timeoutMs:10000}}).catch(box.warn);
         }
       }

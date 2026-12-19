@@ -109,10 +109,10 @@ export function layerGraph(scene,values){
       const kind=option?.kind??src.content.asset.kind;
       if(native||kind!==src.content.asset.kind){
         n.mediaKind=kind;
-        n.component=kind==='video'?'Video':'Artwork';
+        if(native||kind==='image')n.component=kind==='video'?'Video':'Artwork';
         if(!native){
           n.mediaOverride=true;
-          if(Number.isFinite(props.radius)&&props.radius>0)n.mediaRadius=props.radius;
+          if(kind==='video')props.volume??=100;
         }
         if(option?.duration||path!==src.content.asset.default)n.mediaDuration=option?.duration;
         if(kind==='video'&&option?.duration)n.holdAfter=option.duration;

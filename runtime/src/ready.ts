@@ -23,7 +23,7 @@ function waitForMedia(media:HTMLMediaElement,signal:AbortSignal,metadataOnly=fal
   });
 }
 
-async function mediaReady(media:HTMLMediaElement,seconds:number,signal:AbortSignal,loop?:boolean) {
+export async function mediaReady(media:HTMLMediaElement,seconds:number,signal:AbortSignal,loop?:boolean) {
   media.pause();
   if (media.readyState<1) await waitForMedia(media,signal,true);
   signal.throwIfAborted();

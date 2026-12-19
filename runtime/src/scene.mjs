@@ -1,6 +1,15 @@
 import {isAssetPath} from '../../src/content.mjs';
 
+// Only URLs minted by the current stage may bypass project path resolution.
+const frameUrls=new Set();
+export function frameUrl(blob){
+  const url=URL.createObjectURL(blob);
+  frameUrls.add(url);
+  return {url,release(){frameUrls.delete(url);URL.revokeObjectURL(url);}};
+}
+
 export function assetUrl(file) {
+  if(frameUrls.has(file))return file;
   if (!isAssetPath(file)) throw Error('无效素材路径 '+file);
   return '/assets/'+file.split('/').map(encodeURIComponent).join('/');
 }

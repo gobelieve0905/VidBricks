@@ -1,3 +1,4 @@
+import {checkMedia} from './media-check.mjs';
 import {custom,detachParts,editShared} from './custom-parts.mjs';
 import {contentValue} from '../../../src/content.mjs';
 import {assetUrl,mediaStyle} from '../scene.mjs';
@@ -10,7 +11,8 @@ import {editResources} from '../../../src/resources.mjs';
 import {copyInstances,compatibleMedia,editableAsset,usageTargets,replaceMedia} from './library-model.mjs';
 import {button,el,dropdown,modal,field,input} from './forms.mjs';
 
-export function resourceActions({get,scene,pause,select,read,change,commit,error,occupied},catalog){
+export function resourceActions(ctx,catalog){
+  const {get,scene,pause,select,read,change,commit,error,occupied}=ctx;
   const dialog=get('preview'),menu=el('div','resourceMenu');
   menu.popover='auto';document.body.append(menu);
   const guard=fn=>(...args)=>{
@@ -46,7 +48,10 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
     async function apply(){
       const media=file.kind==='video'?{...file,...await dimensions(file)}:file;
       if(occupied()||read().generation!==state.generation)throw Error(ui('工程已变更，请重新替换','Project changed. Try again.'));
-      change(replaceMedia(state,scene,targets,media,old,scope));
+      const next=replaceMedia(state,scene,targets,media,old,scope);
+      await checkMedia(ctx,next,targets,media);
+      if(occupied()||read().generation!==state.generation)throw Error(ui('工程已变更，请重新替换','Project changed. Try again.'));
+      change(next);
       select(targets);catalog.hub.record([file]);
     }
     void apply().catch(error);
@@ -240,23 +245,27 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
       field('zoom',ui('宽度 (%)','Width (%)'),zoom),field('zoomY',ui('高度 (%)','Height (%)'),zoomY),
       field('x',ui('水平焦点','Horizontal focus'),x),field('y',ui('垂直焦点','Vertical focus'),y));
     const crop=()=>({fit:fit.value,zoom:+zoom.value,zoomY:+zoomY.value,x:+x.value,y:+y.value});
-    let media,failed,loading,valid;
+    let media,failed,loading,valid,checking,problem;
+    const customImage=!native&&n.content.asset.kind==='image';
+    const candidate=file=>replaceMedia(read(),scene,[id],{...file,duration:media.duration},null,null,visual?crop():undefined);
     const apply=button(ui('确认替换','Replace'),()=>{
       try{
         if(occupied()||generation!==read().generation)throw Error(ui('工程已变更，请重新替换','Project changed. Try again.'));
         const file=catalog.assets.get(choice.value);
-        if(!file||failed)return;
-        const next=replaceMedia(read(),scene,[id],{...file,duration:media.duration},null,null,visual?crop():undefined);
+        if(!file||failed||loading||checking||problem)return;
+        const next=candidate(file);
         change(next);dialog.close();select([id]);catalog.hub.record([file]);
       }catch(err){warn(err);}
     },'primary');
     function render(){
       valid=[zoom,zoomY].every(i=>i.value!==''&&i.checkValidity());
-      apply.disabled=!media||failed||loading||!valid;
+      apply.disabled=!media||failed||loading||!valid||!!checking||!!problem;
       if(visual&&media&&valid)Object.assign(media.style,mediaStyle(crop()));
       const short=media?.tagName==='VIDEO'&&media.duration*scene.fps<(n.cutOut-n.cutIn)+(n.props.trimBefore??0);
       if(failed)warn(ui('素材无法加载，请更换文件','Unable to load media'));
       else if(!valid)warn(ui('缩放范围为 10–400%','Scale must be 10–400%'));
+      else if(problem)warn(problem);
+      else if(checking)warn(ui('正在试绘原组件效果…','Testing the original drawing…'));
       else if(short)warn(ui('视频较短，末帧将保持至轨道结束','Short video. Hold last frame until track end.'));
       else warn('');
     }
@@ -277,6 +286,7 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
       fit.value='cover';linked.checked=true;zoom.value=zoomY.value=100;x.value=y.value=50;render();
     });
     function clear(){
+      checking?.abort();checking=problem=null;
       if(!media)return;
       media.onerror=media.onload=media.onloadedmetadata=null;media.pause?.();media.removeAttribute('src');media.remove();media=null;
     }
@@ -289,7 +299,18 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
         media=el(file.kind==='image'?'img':file.kind);
         if(file.kind!=='image')media.controls=true;
         loading=true;
-        const ready=()=>{loading=false;render();};
+        const ready=async()=>{
+          loading=false;
+          if(customImage&&file.kind==='video'){
+            const task=checking=new AbortController();
+            render();
+            try{await checkMedia(ctx,candidate(file),[id],file,task.signal);}
+            catch(err){if(!task.signal.aborted)problem=err.message;}
+            if(task.signal.aborted)return;
+            checking=null;
+          }
+          render();
+        };
         if(file.kind==='image')media.onload=ready;
         else{
           media.preload='auto';
@@ -301,7 +322,10 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
       render();
     };
     dialog.onclose=clear;
-    if(!native&&n.content.asset.kind!=='audio')main.append(el('small','',ui(
+    if(customImage)main.append(el('small','',ui(
+      '视频将逐帧交给原组件绘制。确认前抽帧检查，替换后请预览完整动效。',
+      'The original component draws video frames. Sample frames are checked before replacing. Review the full animation.')));
+    else if(!native&&n.content.asset.kind!=='audio')main.append(el('small','',ui(
       '图片与视频互换时使用标准画框，保留图层动画。组件内部绘制将暂停，换回原素材可恢复。',
       'Switching media types uses a standard frame with layer motion. Restore the original asset to resume custom drawing.')));
     main.append(el('small','',ui('原素材 · ','Original · ')+contentValue(rangeValues(scene,draft,frame),n,'asset')),choice,box,grid,reset,

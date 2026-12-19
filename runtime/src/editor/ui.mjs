@@ -1,3 +1,4 @@
+import {checkMedia} from './media-check.mjs';
 import {textEditor} from './typography.mjs';
 import {overflows} from '../text-fit.mjs';
 import {reflow} from '../../../src/typography.mjs';
@@ -385,7 +386,8 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
   return {reserveAssistant,get,part,identify,empty,fit,shadow,surface,section,revealText,openCurves};
 }
 const names={text:'Text',color:'Color',asset:'Asset',tint:'Fill',trimBefore:'Source offset (frames)',loop:'Loop',volume:'Original audio (%)'};
-export function editFields({registry,job,scene,read,bound,section:group},row,info,apply,safe) {
+export function editFields(ctx,row,info,apply,safe) {
+  const {registry,job,scene,read,bound,section:group}=ctx;
   const {draft}=read();
   const {controls}=bound.describe(row.id);
   const event=scene.timing?.events?.find(item=>item.id===row.eventId);
@@ -413,8 +415,21 @@ export function editFields({registry,job,scene,read,bound,section:group},row,inf
     if (control==='checkbox') {editor.checked=value;editor.setAttribute('role','switch');}
     else editor.value=value;
     const set=v=>slot==='props'?change('layer',{props:{[key]:v}}):change(key,v);
-    editor.onchange=()=>set(options?options[editor.selectedIndex]:control==='number'?editor.valueAsNumber:
-      control==='checkbox'?editor.checked:editor.value);
+    editor.onchange=async()=>{
+      const next=options?options[editor.selectedIndex]:control==='number'?editor.valueAsNumber:
+        control==='checkbox'?editor.checked:editor.value;
+      const file=key==='asset'&&row.content.asset.options.find(o=>o.path===next);
+      if(file?.kind!=='video'||row.content.asset.kind!=='image'||row.component==='Artwork')return set(next);
+      const {generation,frame}=read();
+      editor.value=value;editor.disabled=true;
+      try{
+        const values=editProject(registry,job.manifest,draft,scene.id,frame,[{op:key,id:row.id,value:next}]).values;
+        await checkMedia(ctx,{manifest:job.manifest,values},[row.id],file);
+        if(generation!==read().generation||ctx.occupied()||!editor.isConnected)throw Error(ui('工程已变更，请重新替换','Project changed. Try again.'));
+        safe(()=>apply(values));
+      }catch(err){safe(()=>{throw err;});}
+      finally{editor.disabled=false;}
+    };
     const reset=document.createElement('button');
     reset.textContent=ui('重置','Reset');
     reset.onclick=()=>set(null);

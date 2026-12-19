@@ -57,11 +57,15 @@ export function planes<T extends {canvas?:boolean,render:unknown,row?:{fx?:unkno
 }
 
 export async function paintLayers(canvas:HTMLCanvasElement,prepare:CanvasPrepare,group:Input[],
-    frame:number,fps:number,signal:AbortSignal,cache=false) {
+    frame:number,fps:number,signal:AbortSignal,cache=false,frames=new Map<string,{url:string}>()) {
   // Load resources before taking ownership of the canvas. An old asynchronous
   // seek must not be able to draw on the newly selected frame.
   const {width,height}=canvas;
-  const plan=await prepare({frame,fps,width,height,layers:group.map(l=>l.input),assetUrl,signal});
+  const pending=new Set(group.map(l=>frames.get(l.row.id)?.url).filter(Boolean));
+  if(pending.size)cache=false;
+  const resolve=(file:string)=>{pending.delete(file);return assetUrl(file);};
+  const plan=await prepare({frame,fps,width,height,layers:group.map(l=>l.input),assetUrl:resolve,signal});
+  if(pending.size)throw Error('Canvas 组件未通过 assetUrl 读取动态图片');
   signal.throwIfAborted();
   if(typeof plan?.draw!=='function')throw Error('Canvas 组件需返回 draw');
   for(const {row} of group) {

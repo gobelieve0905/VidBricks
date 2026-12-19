@@ -146,7 +146,10 @@ test('custom image sequence accepts video and restores its painter after saving'
   const live=state(saved);
   const at=f=>live.bound.frame(f).visuals.find(v=>v.row.id==='card');
   assert.equal(at(17).input.mediaFrame,7);
-  assert.equal(at(17).row.mediaRadius,18);
+  assert.equal(at(17).row.component,'Sequence');
+  assert.equal(at(17).input.props.radius,18);
+  assert.equal(at(17).input.props.volume,100);
+  assert.equal(at(17).input.row.id,'card');
   assert.equal(at(17).input.asset,clip.path);
   assert.equal(at(67).input.mediaFrame,29);
   assert.equal(live.bound.graph.nodes.get('locked').component,'Sequence');
