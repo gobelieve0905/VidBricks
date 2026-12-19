@@ -2,7 +2,7 @@ import {validateResources} from './resources.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {sourceText} from './files.mjs';
-import {contentVersion, isAssetPath, validateContentDefinition} from './content.mjs';
+import {contentVersion, isAssetPath, visualSlot,validateContentDefinition} from './content.mjs';
 
 export function readProjectManifest(root) {
   const text = sourceText(root, 'vidbricks-project.json');
@@ -57,7 +57,7 @@ export function checkProjectContent(root, manifest) {
     for (const object of composition.objects ?? []) {
       if (object.content === undefined) continue;
       if (manifest.contentVersion !== contentVersion) throw Error('请声明内容接口版本');
-      validateContentDefinition(object.content,['Artwork','Video'].includes(object.component));
+      validateContentDefinition(object.content,visualSlot(object));
       definitions.set(object.id, object);
       for (const option of object.content.asset?.options ?? []) {
         try { assetFile(publicRoot,option.path); }

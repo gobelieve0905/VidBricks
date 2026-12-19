@@ -6,7 +6,7 @@
     "": {
       "name": "editable-video",
       "dependencies": {
-        "vidbricks": "file:vendor/vidbricks-0.5.1.tgz"
+        "vidbricks": "file:vendor/vidbricks-0.5.2.tgz"
       }
     },
     "node_modules/@babel/parser": {
@@ -2076,8 +2076,8 @@
       }
     },
     "node_modules/vidbricks": {
-      "version": "0.5.1",
-      "resolved": "file:vendor/vidbricks-0.5.1.tgz",
+      "version": "0.5.2",
+      "resolved": "file:vendor/vidbricks-0.5.2.tgz",
       "dependencies": {
         "@babel/parser": "7.24.1",
         "@modelcontextprotocol/sdk": "1.32.2",

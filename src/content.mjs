@@ -17,6 +17,13 @@ export function isAssetPath(value) {
     value.split('/').every(part => part.trim() === part && part.length && !part.startsWith('.'));
 }
 
+// A custom drawing may consume a sequence of images. Cross-kind choices
+// use a native media surface, never pass an MP4 into the image painter.
+export function visualSlot(layer) {
+  return !!layer && !layer.audio && !layer.group &&
+    ['image','video'].includes(layer.content?.asset?.kind);
+}
+
 export function validateContentDefinition(fields,allowVisualMix=false) {
   if (!record(fields) || !Object.keys(fields).length || Object.keys(fields).some(field => !contentFields.includes(field))) throw Error('内容接口字段无效');
   if (Object.hasOwn(fields, 'text') && !isText(fields.text)) throw Error('文案默认值无效');

@@ -171,7 +171,7 @@ try{
         await click('#libraryInfo .usedBy button:last-child');
         assert.match(await value('#aiPrompt'),/@【图层 · /);
         await click('#assistant');
-        await click('[data-filter=effects]');await click('#effectPresets button');
+        await click('[data-filter=effects]');await page.$$eval('#effectPresets button',buttons=>buttons.find(b=>b.textContent==='淡入').click());
         assert.equal(await page.evaluate(()=>window.vidbricks.sequences()
           .find(n=>n.id===window.vidbricks.selection()[0]).animation.enter.type),'fadeIn');
         await click('#undo');await click('[data-filter=assets]');

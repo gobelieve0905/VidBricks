@@ -221,10 +221,11 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
     const {dialog,main,footer,show,warn}=modal('replaceTrack',ui('替换轨道素材','Replace track media')+' · '+n.name);
     const choice=dropdown([['',ui('选择素材…','Choose media…')],...files.map(f=>[f.path,f.name===f.path?f.name:f.name+' · '+f.path])],initial?.path);
     choice.setAttribute('aria-label',ui('新素材','New media'));
-    const visual=['Artwork','Video'].includes(n.component);
+    const native=['Artwork','Video'].includes(n.component)&&!n.mediaOverride;
+    let visual=native;
     const [w,h]=n.size??[scene.width,scene.height];
     const box=el('div','mediaFrame'),grid=el('div','cropGrid');
-    if(visual){
+    if(n.content.asset.kind!=='audio'){
       box.style.aspectRatio=w+' / '+h;
       box.style.width='min(100%, '+(28*w/h)+'vh)';
     }
@@ -282,6 +283,7 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
     choice.onchange=()=>{
       clear();failed=false;
       const file=catalog.assets.get(choice.value);
+      visual=native||!!file&&file.kind!==n.content.asset.kind;
       grid.hidden=reset.hidden=!visual||!file;box.hidden=!file;
       if(file){
         media=el(file.kind==='image'?'img':file.kind);
@@ -299,6 +301,9 @@ export function resourceActions({get,scene,pause,select,read,change,commit,error
       render();
     };
     dialog.onclose=clear;
+    if(!native&&n.content.asset.kind!=='audio')main.append(el('small','',ui(
+      '图片与视频互换时使用标准画框，保留图层动画。组件内部绘制将暂停，换回原素材可恢复。',
+      'Switching media types uses a standard frame with layer motion. Restore the original asset to resume custom drawing.')));
     main.append(el('small','',ui('原素材 · ','Original · ')+contentValue(rangeValues(scene,draft,frame),n,'asset')),choice,box,grid,reset,
       el('small','',ui('替换此轨道全部时段，保留位置、时长和动画。','Replace all segments. Keep position, timing and animation.')));
     footer.append(button(ui('取消','Cancel'),()=>dialog.close()),apply);

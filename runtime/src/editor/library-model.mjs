@@ -1,5 +1,5 @@
 import {custom,partKey} from './custom-parts.mjs';
-import {contentValue,setContentValue} from '../../../src/content.mjs';
+import {visualSlot,contentValue,setContentValue} from '../../../src/content.mjs';
 import {duplicateLayers,editLayers,layerGraph,layerFrame,sampleLayer,changePose} from '../../../src/layers.mjs';
 import {ui} from '../../../src/language.mjs';
 import {shotAt} from '../insert.mjs';
@@ -50,8 +50,7 @@ export function indexLibrary(scene,bound,values,files,resources={}){
 
 export function compatibleMedia(n,kind){
   const original=n?.content?.asset?.kind;
-  return original===kind||(['Artwork','Video'].includes(n?.component)&&
-    ['image','video'].includes(original)&&['image','video'].includes(kind));
+  return original===kind||(visualSlot(n)&&['image','video'].includes(kind));
 }
 export function editableAsset(bound,n,kind){
   return n&&!n.locked&&!n.disabled&&!n.removed&&compatibleMedia(n,kind)&&

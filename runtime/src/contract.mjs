@@ -2,7 +2,7 @@ import {validatePlayback} from './rule-engine.mjs';
 import {checkEffect,sampleEffects} from './effects.mjs';
 import {autoSize} from './text-fit.mjs';
 import {patch} from '../../src/changes.mjs';
-import {contentValue,record,validateContentDefinition,validateContentOverrides} from '../../src/content.mjs';
+import {contentValue,record,visualSlot,validateContentDefinition,validateContentOverrides} from '../../src/content.mjs';
 import {layerData,layerFrame,layerGraph,sourceTime} from '../../src/layers.mjs';
 import {isPositionId} from '../../src/position.mjs';
 import {eventFrame} from '../../src/timing.mjs';
@@ -131,7 +131,7 @@ function fieldsFor(entry,source,where) {
     fields.set(key,{...field,default:value,slot:'props'});
   }
   if (source.content!==undefined) {
-    try { validateContentDefinition(source.content,!entry.legacy&&['Artwork','Video'].includes(source.component)); }
+    try { validateContentDefinition(source.content,visualSlot(source)); }
     catch (error) { throw Error(where+' / content · '+error.message,{cause:error}); }
   }
   for (const [key,value] of Object.entries(source.content??{})) {

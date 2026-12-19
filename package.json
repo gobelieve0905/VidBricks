@@ -1,6 +1,6 @@
 {
   "name": "vidbricks",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "license": "SEE LICENSE IN LICENSE",
   "description": "VidBricks · AI video design, editable components, localization and batch rendering",
   "type": "module",

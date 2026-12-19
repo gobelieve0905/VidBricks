@@ -127,3 +127,31 @@ test('native video can be replaced with an image without playing its original au
   assert.equal(visual.input.asset,night);
   assert.deepEqual([visual.row.cutIn,visual.row.cutOut],[5,70]);
 });
+
+test('custom image sequence accepts video and restores its painter after saving',async()=>{
+  const {schema}=await import('../src/schema.mjs');
+  const {validateProject}=await import('../src/contract.mjs');
+  const slot={kind:'image',default:'cards/0.jpg',options:[{name:'card',path:'cards/0.jpg'}]};
+  const card={id:'card',name:'Card',component:'Sequence',size:[120,200],pivot:[70,110],
+    from:10,to:85,props:{radius:18},content:{asset:slot}};
+  const part={...scene,objects:[card,{...card,id:'locked',locked:true}]};
+  const doc={manifest:{art:'src/art.jsx',componentVersions:{Sequence:1},components:[{
+    name:'Sequence',version:1,legacy:true,props:{radius:{type:'number',default:18,editable:true,label:'radius'}},
+    content:{asset:{type:'image',editable:true,label:'image'}}}],compositions:[part]},values:{positions:{},scales:{}}};
+  const state=current=>({current,bound:validateProject(schema(current.manifest),current.manifest,current.values).get(part.id)});
+  const clip={kind:'video',path:'replacement.mp4',duration:1};
+  assert.throws(()=>replaceMedia(state(doc),part,['card','locked'],clip));
+  assert.throws(()=>replaceMedia(state(doc),part,['card'],{kind:'audio',path:'music.wav'}));
+  const saved=JSON.parse(JSON.stringify(replaceMedia(state(doc),part,['card'],clip)));
+  const live=state(saved);
+  const at=f=>live.bound.frame(f).visuals.find(v=>v.row.id==='card');
+  assert.equal(at(17).input.mediaFrame,7);
+  assert.equal(at(17).row.mediaRadius,18);
+  assert.equal(at(17).input.asset,clip.path);
+  assert.equal(at(67).input.mediaFrame,29);
+  assert.equal(live.bound.graph.nodes.get('locked').component,'Sequence');
+  const restored=state(replaceMedia(live,saved.manifest.compositions[0],['card'],{kind:'image',path:slot.default}));
+  assert.equal(restored.bound.graph.nodes.get('card').component,'Sequence');
+  assert.equal(restored.bound.videoSample('card',17),undefined);
+  assert.equal(card.content.asset.options.length,1);
+});

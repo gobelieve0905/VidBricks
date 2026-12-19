@@ -1,4 +1,4 @@
-import {contentValue} from './content.mjs';
+import {visualSlot,contentValue} from './content.mjs';
 import {validTypography} from './typography.mjs';
 import {isPositionId,positionOffset} from './position.mjs';
 import {resolveTransforms,scalePercent} from './transform.mjs';
@@ -100,16 +100,27 @@ export function layerGraph(scene,values){
       check(typeof v===typeof def&&(!src.options?.[k]||src.options[k].includes(v))&&(!['color','tint'].includes(k)||typeof def!=='string'||/^#[\da-f]{6}$/i.test(v)),`图层属性无效 ${id} / ${k}`);
     }
     const n={...src,...e,id,source:src.id,family,props,order:e.order??src.order??order,parentId:e.parentId===null?undefined:e.parentId??src.parentId};
-    if(e.crop)check(['Artwork','Video'].includes(src.component),'此图层不支持裁剪');
+    if(e.crop)check(visualSlot(src),'此图层不支持裁剪');
     // Each instance (including region overrides) selects its own renderer.
-    if(['Artwork','Video'].includes(src.component)&&src.content?.asset){
+    const native=['Artwork','Video'].includes(src.component);
+    if(visualSlot(src)){
       const path=contentValue(values,n,'asset');
       const option=src.content.asset.options.find(o=>o.path===path);
-      n.mediaKind=option?.kind??src.content.asset.kind;
-      n.component=n.mediaKind==='video'?'Video':'Artwork';
-      if(option?.duration||path!==src.content.asset.default)n.mediaDuration=option?.duration;
-      if(n.mediaKind==='video'&&option?.duration)n.holdAfter=option.duration;
-      if(n.component==='Video'&&(src.component==='Artwork'||n.holdAfter))props.trimBefore??=0;
+      const kind=option?.kind??src.content.asset.kind;
+      if(native||kind!==src.content.asset.kind){
+        n.mediaKind=kind;
+        n.component=kind==='video'?'Video':'Artwork';
+        if(!native){
+          n.mediaOverride=true;
+          if(Number.isFinite(props.radius)&&props.radius>0)n.mediaRadius=props.radius;
+        }
+        if(option?.duration||path!==src.content.asset.default)n.mediaDuration=option?.duration;
+        if(kind==='video'&&option?.duration)n.holdAfter=option.duration;
+        if(kind==='video'&&(src.component==='Artwork'||n.mediaOverride||n.holdAfter))props.trimBefore??=0;
+      }else if(e.crop){
+        // Keep the replacement crop in edits, out of the original painter.
+        delete n.crop;
+      }
     }
     for(const key of ['animation','timeMode','sync']){
       if(Object.hasOwn(e,key))check(scene.animationVersion===1,'请先迁移工程以启用动画接口');
