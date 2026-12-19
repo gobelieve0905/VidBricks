@@ -43,6 +43,7 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
     [ui('沿单轴拖动','Constrain drag'),'Shift'],
     [ui('微移 1 / 10 像素','Nudge 1 / 10 px'),ui('Alt + 方向键','Alt + arrows')+'|Shift'],
     [ui('添加或删除关键帧','Toggle keyframe'),'K'],[ui('上一 / 下一关键帧','Previous / next key'),'[|]'],
+    [ui('缩放画布','Zoom canvas'),ui('捏合或 Ctrl / ⌘ + 滚轮','Pinch or Ctrl / ⌘ + wheel')],
     [ui('缩放时间轴','Zoom timeline'),ui('⌘ + 滚轮','⌘ + wheel')],
     [ui('曲线编辑器','Curve editor'),'Alt+K'],[ui('关键帧连选 / 加选','Range / toggle keys'),'Shift|⌘'],
     [ui('全选本层关键帧','Select all keys'),'⌘A'],
@@ -218,19 +219,58 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
   function translate(){
     get('bounds').style.translate=dx+'px '+dy+'px';
   }
-  function fit() {
-    const {width,height}=displayScene();
-    const best=Math.max(.01,Math.min((viewport.clientWidth-56)/width,(viewport.clientHeight-56)/height));
-    const scale=get('zoom').value==='fit'?best:Number(get('zoom').value)/100;
-    get('zoom').options[0].textContent=ui('适应','Fit')+' '+Math.round(best*100)+'%';
-    dx=dy=0;translate();
+  const zoom=get('zoom');
+  let customZoom;
+  function setZoom(value){
+    const percent=Number(value);
+    if(!Number.isFinite(percent)||percent<1||percent>400){zoom.value='fit';return;}
+    customZoom?.remove();
+    zoom.value=String(percent);
+    if(!zoom.value){
+      customZoom=new Option(percent+'%',String(percent));
+      zoom.add(customZoom,[...zoom.options].find(o=>Number(o.value)>percent)??null);
+      zoom.value=customZoom.value;
+    }
+  }
+  function resize(width,height,scale){
     Object.assign(get('bounds').style,{width:width*scale+'px',height:height*scale+'px'});
     Object.assign(surface.style,{width:width+'px',height:height+'px',transform:'scale('+scale+')'});
     surface.style.setProperty('--px',1/scale+'px');
   }
+  function fit(){
+    const {width,height}=displayScene();
+    const best=Math.max(.01,Math.min((viewport.clientWidth-56)/width,(viewport.clientHeight-56)/height));
+    zoom.options[0].textContent=ui('适应','Fit')+' '+Math.round(best*100)+'%';
+    dx=dy=0;translate();
+    resize(width,height,zoom.value==='fit'?best:Number(zoom.value)/100);
+  }
+  function move(x,y){
+    const maxX=Math.max(0,(viewport.clientWidth+get('bounds').offsetWidth)/2-45);
+    const maxY=Math.max(0,(viewport.clientHeight+get('bounds').offsetHeight)/2-45);
+    dx=Math.min(maxX,Math.max(-maxX,x));dy=Math.min(maxY,Math.max(-maxY,y));translate();
+  }
+  // Chromium sends trackpad pinches as Ctrl+wheel. Cancel page magnification
+  // only over the canvas and keep the point beneath the pointer stationary.
+  viewport.addEventListener('wheel',e=>{
+    if(!e.ctrlKey&&!e.metaKey)return;
+    e.preventDefault();
+    if(!e.deltaY||pan||e.buttons)return;
+    const rect=surface.getBoundingClientRect();
+    if(!rect.width)return;
+    const {width,height}=displayScene();
+    const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1);
+    const scale=rect.width/width;
+    const factor=Math.exp(-Math.max(-70,Math.min(70,delta))/100);
+    const percent=Math.max(1,Math.min(400,Math.round(scale*factor*1000)/10));
+    setZoom(percent);
+    resize(width,height,percent/100);
+    const next=surface.getBoundingClientRect(),ratio=next.width/rect.width;
+    move(dx+e.clientX-next.left-(e.clientX-rect.left)*ratio,
+      dy+e.clientY-next.top-(e.clientY-rect.top)*ratio);
+  },{passive:false});
   new ResizeObserver(fit).observe(viewport);
-  get('zoom').onchange=fit;
-  get('zoom').title=ui('画布缩放 · 按 0 适应窗口','Canvas zoom · Press 0 to fit');
+  zoom.onchange=fit;
+  zoom.title=ui('捏合或 Ctrl / ⌘ + 滚轮缩放画布，按 0 适应窗口','Pinch or Ctrl / ⌘ + wheel to zoom, 0 to fit');
   function hand(on){
     viewport.classList.toggle('pan',on);
     get('hand').setAttribute('aria-pressed',on);
@@ -247,9 +287,7 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
   };
   viewport.onpointermove=e=>{
     if(!pan)return;
-    const x=(viewport.clientWidth+get('bounds').offsetWidth)/2-45;
-    const y=(viewport.clientHeight+get('bounds').offsetHeight)/2-45;
-    dx=Math.min(x,Math.max(-x,e.clientX-pan.x));dy=Math.min(y,Math.max(-y,e.clientY-pan.y));translate();
+    move(e.clientX-pan.x,e.clientY-pan.y);
   };
   viewport.onlostpointercapture=()=>{pan=null;};
   viewport.ondblclick=e=>{if(viewport.classList.contains('pan')||e.target===viewport)fit();};
@@ -383,7 +421,7 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
     if(shell.hidden)get('expand').click();
     showPane('curve');
   }
-  return {reserveAssistant,get,part,identify,empty,fit,shadow,surface,section,revealText,openCurves};
+  return {reserveAssistant,get,part,identify,empty,fit,setZoom,shadow,surface,section,revealText,openCurves};
 }
 const names={text:'Text',color:'Color',asset:'Asset',tint:'Fill',trimBefore:'Source offset (frames)',loop:'Loop',volume:'Original audio (%)'};
 export function editFields(ctx,row,info,apply,safe) {

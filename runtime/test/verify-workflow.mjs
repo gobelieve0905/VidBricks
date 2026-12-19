@@ -23,6 +23,7 @@ run('ai-sessions');
 run('versions');
 run('versions','--fail-index');
 run('notes');
+run('canvas-zoom');
 run('detail-edit');
 run('rule-hub');
 run('assistant-panel');

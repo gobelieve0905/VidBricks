@@ -42,7 +42,7 @@ const resumeKey='vidbricks.session';
 const resume=JSON.parse(sessionStorage.getItem(resumeKey)??'null');
 const scene=structuredClone(selectScene(manifest,manifest.compositions.find(s=>s.id===resume?.scene)?.id??new URL(location.href).searchParams.get('composition')??job.scene.id));
 let proposalView;
-const {reserveAssistant,get,part,fit,identify,empty,shadow,surface,section,revealText,openCurves}=createUI(job,scene,language,()=>proposalView?.source??scene);
+const {reserveAssistant,get,part,fit,identify,empty,setZoom,shadow,surface,section,revealText,openCurves}=createUI(job,scene,language,()=>proposalView?.source??scene);
 document.title=scene.id+' · VidBricks #'+location.port;
 const editionSession='vidbricks.edition.'+scene.id;
 let choice=resume?.choice??JSON.parse(sessionStorage.getItem(editionSession)??'{}');
@@ -558,7 +558,7 @@ if (resume) {
     conflict=true;
     error(Error(ui('草稿版本冲突，已保留会话副本','Draft conflict. Session copy retained.')));
   } else sessionStorage.removeItem(resumeKey);
-  get('zoom').value=resume.zoom;
+  setZoom(resume.zoom);
 }
 try{setDocument(master,false);}
 catch(err){setDocument(master,false,{});error(err);}
