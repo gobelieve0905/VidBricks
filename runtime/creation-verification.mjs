@@ -177,7 +177,8 @@ export function verifyCategories(scene,values,expected,sets=[]){
     const actual=graph.all.filter(n=>(declared.has(n.id)||n.role===spec.name||n.name?.replace(/[-_#\s]*\d+$/,'')===spec.name)&&
       !results.has(n.id));
     const ids=new Set(actual.map(n=>n.id));
-    const repair='请用独立 ID 和同名 editableSets 分组，按实际层级绑定，勿重复计数';
+    const repair=spec.count===1?'单个对象或组请用独立 ID 并设置同名 role，不要创建单成员 editableSets':
+      '请用独立 ID 和同名 editableSets 分组，按实际层级绑定，勿重复计数';
     if(actual.length!==spec.count)fail(spec.name,0,'需要 '+spec.count+' 个独立主体，实际 '+actual.length+' 个',repair,'CATEGORY');
     const children=new Map();
     for(const n of actual){

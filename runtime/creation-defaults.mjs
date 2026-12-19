@@ -1,6 +1,8 @@
+import {normalizeNative} from './creation-native.mjs';
+import {expandSeries} from './creation-series.mjs';
 // Only independent native layers may omit identity. Persist the expansion before review.
 export function creationDefaults(program,{settings,files}){
-  program=expandRepeatSyntax(program);
+  program=expandSeries(expandRepeatSyntax(normalizeNative(program)));
   // CSS scales all four identical percentage radii down to 50% when
   // adjacent corners overlap. Store the equivalent editable native value.
   const oversized=o=>o?.kind==='rectangle'&&!o.component&&!o.resourceId&&
@@ -8,12 +10,18 @@ export function creationDefaults(program,{settings,files}){
   if(Array.isArray(program?.objects)&&program.objects.some(oversized)){
     program={...program,objects:program.objects.map(o=>oversized(o)?{...o,props:{...o.props,radius:50}}:o)};
   }
-  // Native shapes use tint. Preserve any explicit native setting and
-  // never reinterpret typography or a custom component's color field.
+  // Resolve only unambiguous native color aliases. Explicit tint wins.
+  const color=o=>o?.props?.fill??o?.fill??o?.color;
   const alias=o=>['rectangle','ellipse'].includes(o?.kind)&&!o.component&&!o.resourceId&&!o.part&&
-    typeof o.color==='string'&&/^#[0-9a-f]{6}$/i.test(o.color)&&o.props?.tint===undefined;
-  if(Array.isArray(program?.objects)&&program.objects.some(alias))
-    program={...program,objects:program.objects.map(o=>alias(o)?{...o,props:{...o.props,tint:o.color}}:o)};
+    typeof color(o)==='string'&&/^#[0-9a-f]{6}$/i.test(color(o))&&
+    (o.props?.fill!==undefined||o.props?.tint===undefined);
+  if(Array.isArray(program?.objects)&&program.objects.some(alias)){
+    program={...program,objects:program.objects.map(o=>{
+      if(!alias(o))return o;
+      const {fill,...props}=o.props??{};
+      return {...o,props:{tint:color(o),...props}};
+    })};
+  }
   const rows=program?.objects;
   if(!Array.isArray(rows)||!rows.some(r=>r&&!r.component&&!r.resourceId&&(r.text!==undefined||r.path!==undefined)&&(r.id===undefined||r.kind===undefined)))return program;
   if(rows.length>2||Object.keys(program).some(k=>!['objects','width','height','seconds','duration','fps','name','references'].includes(k)))return program;

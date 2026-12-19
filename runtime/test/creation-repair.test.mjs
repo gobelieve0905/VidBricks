@@ -66,3 +66,25 @@ test('局部回复越界时不写入错误对象，最后一次仍可完整恢�
     assert.deepEqual(result.scene.objects,scene.objects);
   });
 });
+
+test('关联对象按字段原子修复，保留父轨、正常兄弟、运动曲线及其他时间边界',()=>{
+  const siblings=[{id:'frame',kind:'group'},other,{...row,parentId:'frame',from:2},
+    {id:'pin',kind:'ellipse',parentId:'frame',to:91},{id:'note',kind:'text',anchor:'pin',from:-1}];
+  const original=structuredClone(siblings);
+  const plan=planRepair({objects:siblings},{object:'stripe',reason:'stripe 运动采样需 1–360 步'},settings);
+  const deltas=[{id:'stripe',changes:{motion:{steps:32}}},{id:'pin',changes:{to:90}},{id:'note',changes:{from:0}}];
+  assert.equal(plan.targets.length,3);
+  assert(!plan.prompt.includes(other.text));
+  const out=repairProgram(plan,{deltas}).objects;
+  assert.equal(out[0],siblings[0]);
+  assert.equal(out[1],siblings[1]);
+  assert.deepEqual(out[2].motion,{steps:32,y:'15*t'});
+  assert.equal(out[3].parentId,'frame');
+  assert.equal(out[4].anchor,'pin');
+  const replace=change=>({deltas:[deltas[0],change,deltas[2]]});
+  for(const bad of [{deltas:deltas.slice(1)},replace(deltas[0]),replace({id:'frame',changes:{to:90}}),
+    replace({id:'pin',changes:{to:89}}),replace({id:'pin',changes:{to:90,from:0}})]){
+    assert.throws(()=>repairProgram(plan,bad));
+  }
+  assert.deepEqual(siblings,original);
+});

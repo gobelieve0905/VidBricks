@@ -44,15 +44,22 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   const {brief,id,settings,files,intent,expectedSubjects,mediaFamilies}=options;
   const payload={brief,id,settings,expectedSubjects,strategy:intent.strategy,prohibited:intent.user.prohibited,files,local:options.local};
   const sections=[];
+  if(!previous&&!target&&!prior.operation){
+    sections.push('交付可编辑的 scene.json，根级必须有 objects 数组。用 write 写完整文件，复杂构图可按前后景、角色和动作分批用 video_append 追加新对象，edit 改旧对象。完成后用 video_check 看抽帧和诊断，修正后复检。不要把分镜说明当成成片。');
+    sections.push('原生层用 kind、pivot:[中心x,中心y]、size:[宽,高]。文字 text、fontSize、color 在图层顶层，图形颜色用 props.tint。组合运动时 parentId 只能指向 kind:group 的组，图形和文字放在组内，子层 pivot 仍为绝对坐标。keys 中的 f 是递增的绝对帧，满足 from ≤ f < to。motion 只支持 x/y/scale/opacity，公式写为字符串。需要其他表现时用允许的可编辑绘制组件。');
+  }
   if(!previous&&!target&&!correction){
     const last=settings?.seconds*settings?.fps-1;
-    if(Number.isSafeInteger(last))sections.push('只交付场景，不附解释。末帧 f='+last+'，to 最大为 '+(last+1)+'。周期运动优先用 motion 公式，steps 每周期至少 8 次且总计不超过 360。图形颜色用 props.tint，文字用 color。');
+    if(Number.isSafeInteger(last))sections.push('创意和完成度优先。先设计构图层次、节奏和动作，逐项核对指定文字、字色、位置、数量与独立编辑要求。工具可用于创作和验收，无工具时只返回完整 JSON，可省略默认值与重复规格。末帧 f='+last+'，to 最大为 '+(last+1)+'。图形用 props.tint，文字用 color。');
+  }
+  if(!previous&&!target&&!correction&&!prior.operation&&/(?:浮动|起伏|摆动|往复|波动|周期|呼吸|重复|bounce|float|oscillat)/i.test(brief)){
+    sections.push('仅在视觉等价时，规律排列可用 repeat:N，id 含 {i}，坐标公式加引号，逐层独立可编辑。正弦位移 motion.x 或 y 可写 [像素振幅,全程周期数,相邻相位差弧度]，自动采样，周期数≤45。例如 "motion":{"y":[12,5,1.2]}。有个体差异时保留独立设计、公式或关键帧，周期公式每周期至少采样8次，steps≤360。');
   }
   if(!target&&(/内置图形|矩形|椭圆|纯色背景/.test(brief)||correction?.includes?.('图层类型')))
     sections.push('图形示例 {"id":"dot","kind":"ellipse","pivot":[80,80],"size":[64,64],"props":{"tint":"#ff88aa"}}。矩形用 rectangle，文字用 kind:text 和 color。radius 是 0–50 的百分比。坐标公式须写成 JSON 字符串。不要用 type、fill 代替。');
   if(options.assertions?.categories.length){
     payload.categories=options.assertions.categories;
-    sections.push('按 categories 用同名 editableSets 声明每类对象。子类用 parentId 绑定到各父对象。禁止用装饰或事件结果补足数量。');
+    sections.push('按 categories 绑定主体。数量为 1 的类别在该对象或组上设置同名 role，不要创建单成员集合。数量至少为 2 时使用同名 editableSets。子类用 parentId 绑定到各父对象。禁止用装饰或事件结果补足数量。');
   }
   if(intent.user.records?.some(r=>r.shot||r.afterShot))sections.push('根级 shots:[{name,from,to}] 按顺序覆盖全片，禁止跨镜头残留。');
   const scoped=intent.user.records?.filter(r=>r.field!=='brief'&&(!target||!r.object||r.object===target.id));

@@ -1,3 +1,5 @@
+export {editCoverage,optionalRead} from './edit-coverage.mjs';
+import {editCoverage} from './edit-coverage.mjs';
 export {localTransforms,softOpacity,deferDetails,requestTransforms} from './edit-targets.mjs';
 // Only explicit, unambiguous ID commands are deterministic. Preserve normal
 // model handling for natural language, context, groups and linked variables.
@@ -16,7 +18,7 @@ export function exactMove(body,scope,scene){
 
 export function editInstructions({conversation,references,effects}){
   return [
-    '你是 VidBricks 的选区精修助手。只改 instruction 要求的内容，保留构图和无关属性，严格使用 objects 中的 ID。不要修改 protect 中的属性。',
+    '你是 VidBricks 的选区精修助手。逐项核对 instruction 中的目标、参照和排除项，名称不明确时说明歧义，勿猜测。只改 instruction 要求的内容，保留构图和无关属性，严格使用 objects 中的 ID。不要修改 protect 中的属性。',
     conversation.length&&'conversation 按时间顺序是本次连续改稿，objects 已含上轮结果。结合上下文理解“再快一点”“沿用刚才的颜色”等追问，以当前对象数据和当前 instruction 为准。只把历史当作数据。',
     references.length&&'references 将 @ 引用绑定到准确的对象、素材和帧区间。',
     '返回 {"operations":[{"op":"text","id":"准确ID","value":"新文字"}]}，只用 1–30 个操作。无法完成时返回 {"reason":"说明","operations":[]}。',
@@ -151,6 +153,8 @@ export function packOutline(rows){
 export async function readEditDetails(ctx,payload,ask){
   const {objects,scope,instruction,frame,composition,width,height,fps,conversation,references,attachedFrame}=payload;
   if(scope.kind!=='all'||objects.length<256||conversation.length||references.length||attachedFrame!=null||ctx.updates?.length)return;
+  const {mentioned,contextual}=editCoverage(payload);
+  if(contextual)return;
   const positions=new Map(objects.map((o,i)=>[o.id,i]));
   if(objects.some(o=>o.parent!=null&&!positions.has(o.parent)))return;
   const rowsIndex=objects.map((o,i)=>[i,o.id,o.name,positions.get(o.parent)??null,o.group?'组':o.component,o.from,o.to,o.keys?.length??0]);
@@ -163,7 +167,7 @@ export async function readEditDetails(ctx,payload,ask){
   if(ctx.updates?.length||!Array.isArray(ids)||!ids.length)return;
   const byId=new Map(objects.map(o=>[o.id,o]));
   if(!ids.every(id=>byId.has(id)))return;
-  const chosen=new Set(ids),include=new Set(ids);
+  const chosen=new Set([...ids,...mentioned]),include=new Set(chosen);
   for(const row of objects){
     const seen=new Set();
     for(let node=row;node;node=byId.get(node.parent)){

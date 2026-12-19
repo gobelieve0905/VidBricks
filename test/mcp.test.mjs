@@ -39,6 +39,12 @@ test('MCP HTTP initializes, lists tools, stages nested source, applies, undoes a
   assert.match(fs.readFileSync(path.join(root,'scenes/three-dimensional.jsx'),'utf8'),/durationInFrames/);
   await call('video_undo');
   assert.equal(fs.existsSync(path.join(root,'scenes/three-dimensional.jsx')),false);
+  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+  assert.equal((await call('video_check')).isError,undefined);
+  fs.appendFileSync(path.join(root,'src/art.tsx'),"\nexport const load=()=>import('./components/Ribbon');\n");
+  const blocked=await call('video_check');
+  assert.equal(blocked.isError,true);
+  assert.match(text(blocked),/动态导入/);
 });
 
 test('MCP stdio transport is supported without leaking diagnostics to JSON-RPC stdout',async t=>{

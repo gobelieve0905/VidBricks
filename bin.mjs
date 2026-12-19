@@ -120,7 +120,7 @@ async function initProject(args) {
 const generateUsage = 'vidbricks generate <新目录> (--prompt "视频需求" | --brief <文件>) [--asset <文件>]… [--group-by type|object|auto] [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
 async function generateProject(args) {
   const {requestPiText} = await import('./src/pi.mjs');
-  const {checkPositionProject} = await import('./src/position-check.mjs');
+  const {checkDesktopProject} = await import('./src/migration.mjs');
   const {generationPrompt} = await import('./src/video-guide.mjs');
   const prompt = take(args, '--prompt');
   const brief = take(args, '--brief');
@@ -165,7 +165,7 @@ async function generateProject(args) {
   process.on('SIGINT', cancel);
   process.on('SIGTERM', cancel);
   function validateGenerated(){
-    diagnostics(checkPositionProject(root,{requireLayers:true,edits:true}));
+    diagnostics(checkDesktopProject(root,{edits:true}));
     const scenes=readJson(path.join(root,'vidbricks-project.json')).compositions;
     if(scenes.some(s=>s.animationVersion!==1))throw Error('新工程需要 animationVersion:1 以启用可编辑动画');
   }
@@ -308,9 +308,11 @@ try {
   else if (command === 'check') {
     const {checkPositionProject} = await import('./src/position-check.mjs');
     const frames=args.includes('--frames'),edits=frames||args.includes('--edits');
-    const result = checkPositionProject(process.cwd(),{requireLayers:edits||args.includes('--layers'),edits});
+    const layers=edits||args.includes('--layers');
+    const result=layers?(await import('./src/migration.mjs')).checkDesktopProject(process.cwd(),{edits})
+      :checkPositionProject(process.cwd());
     diagnostics(result);
-    if(edits||args.includes('--layers')) {
+    if(layers) {
       const {checkDrawings}=await import('./src/check-drawings.mjs');
       await checkDrawings(process.cwd());
     }

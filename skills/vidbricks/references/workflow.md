@@ -26,7 +26,7 @@
 
 ## 工程入口
 
-已有工程先看清单文件名和 runtimeVersion。旧工程用 vidbricks scan 只读扫描，vidbricks migrate <新目录> 转换副本。已开窗口用 studio_projects、studio_layers、studio_preview、studio_apply，传相同的窗口、合成、帧、revision 和操作。以最新草稿为准，应用后由设计师保存。新工程选一种入口，不重复初始化或调用模型。
+已有工程先看清单文件名和 runtimeVersion。用目标桌面版附带的 CLI 在工程根目录运行 `vidbricks scan`。结果为 `current` 时直接打开，即使 Skill、工程依赖和 App 的版本号不同也无需重建。仅 `convertible` 用 `vidbricks migrate <新目录>` 转换独立副本。遇到 `blocked` 按报告排查，保留原件，禁止仅改版本号绕过校验。已开窗口用 studio_projects、studio_layers、studio_preview、studio_apply，传相同的窗口、合成、帧、revision 和操作。以最新草稿为准，应用后由设计师保存。新工程选一种入口，不重复初始化或调用模型。
 
 - CLI 用 `vidbricks init <新目录>`，源码用 `node bin.mjs init <新目录>`，独立 ZIP 完整复制 `assets/project/` 到新目录，勿改原件。
 - `generate` 已初始化，用 `video_write` 写入，`video_check` 检查。
@@ -40,6 +40,8 @@
 
 - L0 查画面和时长，L1 加查主体移动与改字。
 - L2 加查调时、隔离和音画同步，L3 加查父子联动、复制与保存重开。
+
+交付完整工程目录，至少保留根目录的 `vidbricks-project.json`、`vidbricks-refine.json`（新工程无精修时为 `{"positions":{},"landings":{}}`）、所有画面源码和素材目录。不要遗漏未选用的备选素材、字体和子模块。入口与 Stage 为内置别名。保留样板的 CLI 文件及验收文件。压缩交付时，先解压到独立目录再验收，告知用户在「打开工程」中选择含两份 JSON 的目录。用目标桌面版或其 CLI 查验实际交付副本，无法运行时注明未实测导入。
 
 需要交付成片才运行 `npm run render`，复用未变的渲染结果。简要说明路径、可编辑项、素材限制和未验证项，勿交付凭据或会话记录。
 

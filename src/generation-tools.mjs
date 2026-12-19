@@ -4,7 +4,7 @@ import {inspectAssets} from './asset-analysis.mjs';
 import {Type} from 'typebox';
 import {workspacePath,createWorkspace} from './project-workspace.mjs';
 import {guides,videoGuide} from './video-guide.mjs';
-import {checkPositionProject} from './position-check.mjs';
+import {checkDesktopProject} from './migration.mjs';
 
 export default function register(pi){registerTools(pi,false);}
 export function registerTools(pi,studio) {
@@ -45,13 +45,13 @@ export function registerTools(pi,studio) {
       if(workspace.read(args.path)===args.content)return result({written:[]});
     }
     workspacePath(process.cwd(),args.path);workspace.stage(args.path,args.content);return result({written:workspace.apply()});}});
-  pi.registerTool({name:'video_check',label:'Check video contracts',description:studio?'Validate scene.json, simulate edits and inspect rendered frames. Correct the scene if needed.':'Check declared editable objects and timing events against saved refinement values. Runs vidbricks-checks.json when present. Reports source animation timing warnings. Does not render.',parameters:Type.Object({}),
+  pi.registerTool({name:'video_check',label:'Check video contracts',description:studio?'Validate scene.json, simulate edits and inspect rendered frames. Correct the scene if needed.':'Check desktop import compatibility, editable objects, drawings and timing against saved refinement values. Runs vidbricks-checks.json when present. Reports source animation timing warnings. Does not render.',parameters:Type.Object({}),
     execute:async(_id,_args,signal)=>{
       if(studio){
         const {checkWorkspace}=await import('../runtime/agent-review.mjs');
         return checkWorkspace(process.cwd(),signal);
       }
-      const report=checkPositionProject(process.cwd(),{requireLayers:true,acceptance:true});
+      const report=checkDesktopProject(process.cwd(),{acceptance:true});
       const {checkDrawings}=await import('./check-drawings.mjs');
       await checkDrawings(process.cwd());
       return result(report);

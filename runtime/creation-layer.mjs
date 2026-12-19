@@ -1,0 +1,72 @@
+import {formula} from './creation-formula.mjs';
+import {validateLayers} from '../src/layers.mjs';
+import {layerFor} from './src/insert.mjs';
+
+const defaults={x:0,y:0,scale:100,opacity:100,ease:'smooth'};
+export function expand(row,scene,files,i,rows){
+  const {width:w,height:h,timing:{duration}}=scene,env={w,h,i,rows,pi:Math.PI,t:0};
+  const num=n=>formula(n)(env);
+  const token=s=>s?.replaceAll('{i}',String(i));
+  const {kind,motion,keys}=row,id=token(row.id),name=token(row.name)??id;
+  if(!id||!name)throw Error('每层需独立 id 和名称');
+  const from=num(row.from??0),to=num(row.to??duration);
+  if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to>duration||from>=to)
+    throw Error(id+' 图层起止帧越界，结束帧应 ≤ '+duration);
+  const pivot=(row.pivot??[w/2,h/2]).map(num);
+  const component=kind==='group'?'Group':row.component;
+  if(row.paths!==undefined&&(!Array.isArray(row.paths)||!row.paths.length||row.paths.some(p=>typeof p!=='string')))
+    throw Error(id+' 的 paths 应为非空素材路径数组');
+  if(row.paths&&row.path!=null)throw Error(id+' 请只使用 path 或 paths 中的一种');
+  if(component&&(row.path!=null||row.paths))
+    throw Error(id+' 的 path/paths 只适用于原生素材层，请改用 kind:image、video 或 audio，组件使用 content.asset');
+  const source=row.paths?row.paths[i%row.paths.length]:row.path;
+  const file=files.get(token(source));
+  const layer=component?{id,name,component,pivot,from,to,...(component==='Group'?{group:true}:{}),
+    ...(row.audio||['Music','AgentSfx'].includes(component)?{audio:true}:{scalable:true})}:
+    layerFor(scene,{id,name,kind,pivot,frame:from,to,file,text:token(row.text)});
+  if(row.paths){
+    if(!layer.content?.asset)throw Error(id+' 的 paths 仅适用于原生素材层');
+    // Keep siblings available in the inspector without changing any other instance.
+    layer.content.asset.options=[...new Set(row.paths.map(token))].map(path=>{
+      const option=files.get(path);
+      if(option?.kind!==kind)throw Error(id+' 素材类型不符或未选中 '+path);
+      return {name:option.name||path.split('/').pop(),path};
+    });
+  }
+  if(row.size)layer.size=row.size.map(num);
+  for(const k of ['parentId','family','link','anchor','sync','role'])if(row[k]!=null)layer[k]=token(row[k]);
+  for(const k of ['props','content','animation','related','typography','timeMode','ranges','font','batch'])
+    if(row[k]!=null){
+      const value=structuredClone(row[k]);
+      layer[k]=layer[k]&&['props','content'].includes(k)?{...layer[k],...value}:value;
+    }
+  if(kind==='text'){
+    const text=layer.content.text;
+    if(row.color)layer.content.color=row.color;
+    const [width,height]=layer.size;
+    const fontSize=row.fontSize??Math.max(4,Math.floor(Math.min(height*.76,width/Math.max(1,[...text].length),1024)));
+    layer.typography??={basis:text,style:{fontSize},runs:[]};
+  }
+  if(layer.content?.asset){
+    const {options,kind,default:source}=layer.content.asset;
+    if(!kind||files.get(source)?.kind!==kind||!Array.isArray(options)||!options.some(opt=>opt?.path===source)||
+      options.some(opt=>files.get(opt?.path)?.kind!==kind))
+      throw Error(id+' 使用了未选中的素材 '+source);
+  }
+  if(keys)layer.keys=keys.map(key=>({...defaults,...key}));
+  if(motion){
+    if(keys)throw Error(id+' 请只用 keys 或 motion 中的一种');
+    const steps=Math.min(motion.steps??32,to-from-1);
+    if(!Number.isInteger(steps)||steps<1||steps>360)throw Error(id+' 运动采样需 1–360 步，至少 2 帧');
+    const fields=['x','y','scale','opacity'].map(k=>[k,formula(motion[k]??defaults[k])]);
+    layer.keys=Array.from({length:steps+1},(_,j)=>{
+      const t=j/steps;
+      return {f:from+Math.round((to-from-1)*t),ease:'linear',...Object.fromEntries(fields.map(([k,fn])=>[k,fn({...env,t})]))};
+    });
+  }
+  const outside=layer.keys?.find(k=>k.f<from||k.f>=to);
+  if(outside)throw Error(id+' 关键帧应在图层时间范围内，第 '+outside.f+' 帧越界，允许的绝对帧为 '+from+' 至 '+(to-1)+'，结束帧不含在内');
+  if(layer.keys||layer.typography)validateLayers({[scene.id]:{components:{},edits:{[id]:{
+    ...(layer.keys?{keys:layer.keys}:{}),...(layer.typography?{typography:layer.typography}:{})}}}});
+  return layer;
+}

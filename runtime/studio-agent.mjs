@@ -145,14 +145,23 @@ async function generate(ctx,body,media,initial,source,intent){
       const prompt=patch?.prompt??creationPrompt(local?{...options,files:local.allowed,local:local.facts}:options,prior,projectResources,components,previous?.program,edit,correction);
       let wrote=false,supportsImages=false;
       const run=local?args=>local.run(invoke,args):invoke;
-      const text=await run({studio:true,cwd:folder,model:model||undefined,executable,signal,thinking,prompt,images,
-        report:event=>{
-          if(event.phase==='request')supportsImages=event.supportsImages;
-          report?.(event);
-        },
-        onProgress:tool=>report?.({phase:'tool',tool}),
-        onWrite:()=>{wrote=true;},
-        onSteer});
+      let text;
+      try{
+        text=await run({studio:true,cwd:folder,model:model||undefined,executable,signal,thinking,prompt,images,
+          report:event=>{
+            if(event.phase==='request')supportsImages=event.supportsImages;
+            report?.(event);
+          },
+          onProgress:tool=>report?.({phase:'tool',tool}),
+          onWrite:()=>{wrote=true;},
+          onSteer});
+      }catch(error){
+        signal.throwIfAborted();
+        if(error.code!=='PI_OUTPUT_LIMIT'||attempt>=3||local||scoped||previous)throw error;
+        correction='上一轮达到长度上限。保留原要求，先检查 scene.json，若无文件则从头分批提交，每批用 video_append 添加一组新对象，edit 修正已有对象，最后运行 video_check。';
+        report?.({phase:'retry',attempt:attempt+1,reason:error.message});
+        continue;
+      }
       signal.throwIfAborted();
       report?.({phase:'validate'});
       const current=config();
@@ -191,15 +200,28 @@ async function generate(ctx,body,media,initial,source,intent){
         report?.({phase:'stagePreview',image:checked.image,frames:checked.report.frames});
         // Custom drawings can hide many subjects behind one editable layer. Compare
         // the actual image and layer tree even on briefs without reference media.
-        const audit=(supportsImages||samples.length)&&(families.length||checked.report.customLayers);
+        const audit=(supportsImages&&body.newVideo)||(supportsImages||samples.length)&&(families.length||checked.report.customLayers);
         if(audit||visualRefs.length&&readLocal(path.join(folder,'.inspected.json'))!==reviewId(current,program,checked.files)){
           checkingVisuals=true;
           report?.({phase:'compare'});
-          const check=await run({cwd:folder,executable,model:model||undefined,thinking,signal,
-            ...visualRequest({samples,images,checked,local,current,visualRefs,files,program})});
+          const visual=visualRequest({samples,images,checked,local,current,visualRefs,files,program});
+          let verdict;
+          for(let pass=0;pass<2;pass++){
+            let check;
+            try{
+              check=await run({cwd:folder,executable,model:model||undefined,thinking,signal,...visual});
+              verdict=parseAnswer(check);
+              if(typeof verdict.pass!=='boolean')throw Error('缺少视觉验收结论');
+              break;
+            }catch(error){
+              signal.throwIfAborted();
+              if(pass||check===undefined&&error.code!=='PI_OUTPUT_LIMIT')throw error;
+              report?.({phase:'retry',reason:'复审答复不完整，仅重新检查同一份画面'});
+              visual.prompt='仅返回一份简短 JSON，必须含布尔字段 pass。\n'+visual.prompt;
+            }
+          }
           checkingVisuals=false;
-          const verdict=parseAnswer(check);
-          if(verdict.pass!==true)throw Error('画面与分层验收未通过 '+(verdict.issues?.join(' / ')||'请重新核对画面和可编辑对象'));
+          if(verdict.pass!==true)throw Error('画面与分层验收未通过 '+((Array.isArray(verdict.issues)?verdict.issues.join(' / '):verdict.issues)||'请重新核对画面和可编辑对象'));
         }
         const {layers,animated,frames}=checked.report;
         report?.({phase:'verified',layers,animated,frames:frames.length,assets:checked.report.assets.length});
@@ -217,7 +239,7 @@ async function generate(ctx,body,media,initial,source,intent){
         if(error.site)report?.({phase:'stagePreview',...error.site,problem:issue});
         const at=[issue.object,issue.frame==null?'':'第 '+issue.frame+' 帧'].filter(Boolean).join(' ');
         const reason='['+issue.code+'] '+(at?at+' ':'')+issue.reason+'。'+issue.fix;
-        const repeated=lastFailure===reason;
+        const repeated=!patch&&lastFailure===reason;
         lastFailure=reason;
         if(attempt===3||repeated){
           report?.({phase:'invalid',reason,issue});
@@ -228,7 +250,8 @@ async function generate(ctx,body,media,initial,source,intent){
           if(plan)repair={...plan,brief:current.brief};
         }
         const visible=local?{code:issue.code,frame:issue.frame,object:local.selected.has(issue.object)?issue.object:edit?.id,fix:issue.fix}:issue;
-        correction='只修改冲突对象及必要依赖，保留其余轨道。'+JSON.stringify(visible);
+        correction=patch?'局部纠错未通过。请按原要求返回完整场景，重新核对以下错误。'+correction+'\n'+JSON.stringify(visible):
+          '只修改冲突对象及必要依赖，保留其余轨道。'+JSON.stringify(visible);
         report?.({phase:'retry',attempt:attempt+1,reason,issue,partial:!!repair});
       }
     }

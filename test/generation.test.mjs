@@ -113,6 +113,8 @@ test('two writes produce a checked single-layer composition without replacing th
   scene.layerEntry='src/Stage.tsx';await manifest();
   await write('src/art.tsx','import {unknown} from "unsupported"; export default {Caption:unknown}');
   await assert.rejects(check,/未支持依赖/);
+  await write('src/art.tsx',"export const load=()=>import('./components/Ribbon'); export default {Caption:()=>null};");
+  await assert.rejects(check,/动态导入/);
 });
 
 test('生成入口缺少规格时先追问，非交互调用不创建工程',t=>{

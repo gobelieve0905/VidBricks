@@ -57,7 +57,7 @@ function transformTargets(text,objects,strict=false){
         if(group&&o.parent!==group.id)return false;
         const fields=parts(o);
         if(area)return /^(左|右)(上|下)$/.test(name)&&fields.length===2&&fields[0]===name&&fields[1]===area;
-        return o.id===name||o.name===name||fields[0]===name||
+        return o.id===name||o.name===name||((group||container)&&fields[0]===name)||
           (fields.length===2&&fields[1]+' '+fields[0]===name);
       }));
       if(!row||row.group||expectedOps.has(row.id)||(container&&row.parent!==container.id))return;

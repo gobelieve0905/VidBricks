@@ -6,7 +6,7 @@ const mac = fs.readFileSync(new URL('macos/Studio.swift', root), 'utf8');
 const windows = fs.readFileSync(new URL('windows/Studio.cs', root), 'utf8');
 const theme = fs.readFileSync(new URL('windows/Theme.cs', root), 'utf8');
 
-const macStatus = mac.slice(mac.indexOf('@Published var status'), mac.indexOf('@Published var failed'));
+const macStatus = mac.slice(mac.indexOf('private final class Library:'), mac.indexOf('@Published var failed'));
 const macHome = mac.slice(mac.indexOf('private struct Home: View'), mac.indexOf('private class Delegate'));
 const windowsHome = windows.slice(windows.indexOf('internal Library(Preferences'), windows.indexOf('int LogicalWidth'));
 const windowsHeader = theme.slice(theme.indexOf('internal static void Header'), theme.indexOf('internal static void Empty'));
@@ -17,9 +17,8 @@ const sharedCopy = [
   'VidBricks',
   '拖入工程文件夹或工程清单',
   '最近使用',
-  '工程保存在原位置',
-  '打开第一个视频工程',
-  '选择含工程清单的文件夹，或新建一个分层样板。',
+  '开始制作第一条视频',
+  '点「新建工程」编辑样板，或打开已有的工程文件夹。',
   '选择工程文件夹后，VidBricks 会在默认浏览器中打开编辑器。',
   '插件与工具',
   '新建工程',
@@ -36,13 +35,23 @@ for (const [platform, source] of [
   for (const phrase of sharedCopy) {
     assert.ok(source.includes(phrase), `${platform} first-launch screen is missing shared copy: ${phrase}`);
   }
-  const positions = ['插件与工具', '新建工程', '打开工程'].map(label => source.indexOf(label));
-  assert.ok(positions.every(position => position >= 0), `${platform} first-launch actions are incomplete`);
-  assert.ok(positions[0] < positions[1] && positions[1] < positions[2], `${platform} first-launch actions changed order`);
 }
 
+// Tools moved to the recent-projects row. Windows assigns the labels in
+// declaration order, so check the actual button bounds there.
+assert(macHome.indexOf('新建工程') < macHome.indexOf('打开工程'));
+assert(macHome.indexOf('打开工程') < macHome.indexOf('最近使用'));
+assert(macHome.indexOf('最近使用') < macHome.indexOf('插件与工具'));
+function buttonPosition(name) {
+  const match=windowsHome.match(new RegExp('var '+name+'=AddButton[(]header,"",\\w+,(\\d+),(\\d+)'));
+  assert(match,name);
+  return {x:Number(match[1]),y:Number(match[2])};
+}
+const create=buttonPosition('newButton'),open=buttonPosition('openButton'),tools=buttonPosition('toolsButton');
+assert(create.x<open.x&&create.y===open.y&&tools.y>open.y);
+
 const dialogs=fs.readFileSync(new URL('windows/Dialogs.cs', root), 'utf8');
-for(const phrase of ['将旧工程转换为可编辑副本？','另存副本…','信任并打开','准备离线渲染']) {
+for(const phrase of ['将旧工程转换为可编辑副本？','原件保留在原位置，副本包含素材和转换报告。','另存副本…','信任并打开','准备离线渲染']) {
   assert(mac.includes(phrase)&&(windows+dialogs).includes(phrase),phrase);
 }
 assert(dialogs.includes('导入离线包'));

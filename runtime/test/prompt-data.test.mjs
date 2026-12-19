@@ -107,3 +107,14 @@ test('内置矩形归一化过大的百分比圆角，不改组件和原始提�
   assert.equal(base.props.radius,55);
   assert.equal(output.objects[0].props.tint,base.props.tint);
 });
+
+test('周期简写逐帧等效，显式采样与原生透明度保留，非法元组不能静默丢失',()=>{
+  const config={id:'orbit',brief:'',settings:{width:480,height:480,seconds:8,fps:30},files:[]};
+  const base={kind:'ellipse',id:'k{i}',repeat:4,pivot:['60+i*100',200],size:[45,45]};
+  const compile=row=>compileScene({objects:[row]},config).scene.objects;
+  const short={...base,props:{fill:'#55aa44',opacity:70},motion:{x:[8,3,-1],y:[6,1],steps:55}};
+  const original=structuredClone(short);
+  assert.deepEqual(compile(short),compile({...base,props:{tint:'#55aa44'},motion:{x:'8*sin(2*pi*3*t-i)',y:'6*sin(2*pi*t)',steps:55,opacity:70}}));
+  assert.deepEqual(short,original);
+  for(const y of [[],[10,0],[5,60],[30,5,'i'],[5000,1]])assert.throws(()=>compile({...base,motion:{y}}));
+});

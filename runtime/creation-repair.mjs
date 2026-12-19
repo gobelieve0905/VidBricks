@@ -1,3 +1,5 @@
+import {checkedSteps} from './repair-sampling.mjs';
+import {batchRepair,applyBatch} from './creation-batch-repair.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {applyDelta} from './creation-context.mjs';
 
@@ -19,20 +21,27 @@ export function planRepair(program,issue,settings){
   if(!field)return;
   if(field==='motion'&&!target.motion)return;
   const fields=field==='timing'?['from','to']:[field];
+  const batch=batchRepair({program,target,fields,settings,frames:settings.fps*settings.seconds});
+  if(batch)return batch;
   const constraint=field==='motion'?'仅返回 motion.steps 整数 1–360，不改公式。':
     field==='keys'?'保持各键数量、顺序和属性，只修正越界帧号。':'只修正起止帧。';
   const prompt=constraint+'只返回 {"delta":{"id":"原ID","changes":{}}}，changes 仅含需要修正的允许字段。数组整项替换。不要写文件或重发场景。帧区间左闭右开。\n'+
     JSON.stringify({repairTarget:target,fields,reason:issue.reason,frames:settings.fps*settings.seconds});
   if(Buffer.byteLength(prompt)>8192)return;
-  return {program,target,fields,prompt,frames:settings.fps*settings.seconds};
+  return {program,target,fields,prompt,settings,frames:settings.fps*settings.seconds};
 }
 
 export function repairProgram(plan,answer){
+  if(plan.targets)return applyBatch(plan,answer);
   const changes=answer?.delta?.changes;
   if(!changes||Object.keys(answer).length!==1||!Object.keys(changes).length||
     Object.keys(changes).some(k=>!plan.fields.includes(k)))throw Error('局部纠错只能修改指定图层的错误字段');
   if(plan.fields[0]==='motion'&&(!Number.isInteger(changes.motion?.steps)||
     Object.keys(changes.motion).length!==1))throw Error('只需修正 motion.steps，保留原运动公式');
+  if(plan.fields[0]==='motion'){
+    const steps=checkedSteps(plan.target,changes.motion.steps,plan.settings);
+    return applyDelta(plan.program,plan.target,{...answer.delta,changes:{motion:{steps}}});
+  }
   if(plan.fields[0]==='keys'){
     const keys=changes.keys,original=plan.target.keys;
     if(!Array.isArray(keys)||!Array.isArray(original)||keys.length!==original.length||

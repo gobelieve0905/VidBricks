@@ -53,7 +53,7 @@ export async function ask({directory,executable,model,signal,images,thinking,rep
     report?.({phase:'validate',characters:text.length});
     try{return validate(parseAnswer(text));}
     catch(error) {
-      if(attempt)throw Error('已自动重试一次。'+error.message,{cause:error});
+      if(attempt)throw Object.assign(Error('已自动重试一次。'+error.message,{cause:error}),{invalidModelAnswer:true});
       report?.({phase:'invalid',reason:error.message.slice(0,200)});
       correction='\n上次方案未通过校验，请修正并返回完整对象。'+error.message.slice(0,400);
     }

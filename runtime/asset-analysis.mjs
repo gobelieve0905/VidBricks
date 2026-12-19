@@ -44,7 +44,9 @@ export async function analyzeAssets(ctx,body,ask){
     pending.push({cache,index,row});
   }
   if(pending.length){
-    const fresh=await ask({...ctx,model,images},instructions,{assets:pending.map(p=>p.row)},answer=>{
+    const known=results.filter(Boolean).map(({meta})=>({name:meta.name,folder:meta.folder,tags:meta.tags}));
+    const prompt=known.length?instructions+'\nknown 是已分析的同批命名与分类参考，不代表看过对应画面，仅返回 assets 的结果。':instructions;
+    const fresh=await ask({...ctx,model,images},prompt,{assets:pending.map(p=>p.row),...(known.length?{known}:{})},answer=>{
       if(!Array.isArray(answer?.items)||answer.items.length!==pending.length)throw Error('逐项返回完整描述');
       return pending.map(({index},i)=>validate(items[index].path,answer.items.find(r=>r.index===i)));
     });

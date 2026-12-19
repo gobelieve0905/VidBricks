@@ -9,13 +9,13 @@ import {validateResources} from './resources.mjs';
 import {assetFile,checkProjectContent} from './content-project.mjs';
 import {validateRefinement} from './refine-store.mjs';
 import {checkPositionProject} from './position-check.mjs';
-import {checkDrawings} from './check-drawings.mjs';
 import {schema} from '../runtime/src/schema.mjs';
 import {validateProject} from '../runtime/src/contract.mjs';
 import {isAssetPath} from './content.mjs';
 
 const plan='vidbricks-project.json',refine='vidbricks-refine.json';
 const known={
+  inline:'a79bb86b6d5d2e58680b06adc454d21a1d50370682d25aba1c1dce5dd5305d15',
   entry:'a534f5a97d16ac07c2f9b96b71de3718dd0529512563ff2ca53ffe9e32164bf3',
   stage:new Set(['2b38648cdbb1f44f4ee42261235f71892855d36fbb6dd65a6d650d1eb3de1ad7',
     'ba10a520d018a6a7f814e6a5f85cb3d2d3a6bae88cf1c39798d430f11066f1b4',
@@ -101,7 +101,7 @@ function inspectModules(root,entry,read,report,issues,legacy) {
         replacements.push([n.source.start,n.source.end,JSON.stringify('vidbricks'+dep.slice(legacyPackage.length))]);
       } else if(!['react','react/jsx-runtime','vidbricks/timing','vidbricks/transform',
         'vidbricks/position','vidbricks/legacy-drawing'].includes(dep)) {
-        issue(n,'需要适配依赖 '+dep);
+        issue(n,'未支持依赖 '+dep);
       }
     });
     let result=text;
@@ -112,7 +112,32 @@ function inspectModules(root,entry,read,report,issues,legacy) {
   return {modules,names,background};
 }
 
-function inspect(source) {
+// v0.3.4–v0.4.1 stored these defaults in the single reviewed entry, not
+// the manifest. Never execute that entry or infer defaults for custom JSX.
+function adaptInlineStarter(original) {
+  const manifest=structuredClone(original);
+  const [scene]=manifest.compositions;
+  if(manifest.compositions.length!==1||scene.layerEntry!==undefined||manifest.art!==undefined||
+     (scene.fps!==undefined&&scene.fps!==30)||!scene.timing?.events?.length)
+    throw Error('旧版单文件样板的合成或时序已定制，需要单独适配');
+  const sizes={Backdrop:[640,360],Platform:[510,26],Group:[162,100],Disc:[48,48],
+    Tile:[52,46],Title:[470,50],Artwork:[110,84]};
+  const colors=['#244066','#47688a','#713e46','#fc876e','#ffc45e','#26486c','#78b9f2','#7fead8'];
+  scene.fps=30;
+  for(const [index,row] of scene.objects.entries()){
+    if(!Object.hasOwn(sizes,row.component)||row.audio||!row.scalable)
+      throw Error('无法映射旧版单文件图层 '+row.id);
+    row.size??=sizes[row.component];
+    if(['Platform','Group','Disc','Tile'].includes(row.component)){
+      if(!colors[index])throw Error('无法确定旧版图层颜色 '+row.id);
+      row.props??={tint:colors[index]};
+    }
+    if(row.id==='cards:a:tile')row.eventId??=scene.timing.events[0].id;
+  }
+  return manifest;
+}
+
+function inspect(source,checks) {
   const root=fs.realpathSync(source);
   const report={version:1,status:'blocked',kind:'unknown',files:{},imports:[],dependencies:[],compositions:[],issues:[]};
   const {issues}=report;
@@ -135,10 +160,13 @@ function inspect(source) {
     publicDir=original.publicDir??'public';
     if(!isAssetPath(publicDir)||/^(src|node_modules|vendor|exports)$/i.test(publicDir.split('/')[0]))
       throw Error('素材目录必须位于独立的工程子目录');
-    for(const file of validateResources(original.resources)){
-      const key=publicDir+'/'+file;
-      report.files[key]=hash(fs.readFileSync(assetFile(root,key)));
-    }
+    // Delivery checks need the same paths as desktop import, without
+    // retaining or hashing entire videos for a migration report.
+    const asset=name=>{
+      if(checks)assetFile(root,name);
+      else report.files[name]??=hash(fs.readFileSync(assetFile(root,name)));
+    };
+    for(const file of validateResources(original.resources))asset(publicDir+'/'+file);
     for (const scene of original.compositions) {
       report.compositions.push({id:scene.id,entry:scene.layerEntry,duration:scene.duration??scene.timing?.duration,
         ids:(scene.objects??[]).map(n=>n.id)});
@@ -147,7 +175,7 @@ function inspect(source) {
         const paths=[...new Set([...(row.content?.asset?.options??[]).map(o=>o.path),row.font].filter(Boolean))];
         for(const file of paths) {
           const key=publicDir+'/'+file;
-          try {report.files[key]??=hash(fs.readFileSync(assetFile(root,key)));}
+          try {asset(key);}
           catch(e){issues.push({file,scene:scene.id,object:row.id,message:e.message});}
         }
       }
@@ -163,10 +191,11 @@ function inspect(source) {
         if(!issues.length)report.status='convertible';
         return {root,report,manifest:original,publicDir,rewrites:drawing.modules};
       }
-      checkPositionProject(root,{requireLayers:true});
+      const checked=checkPositionProject(root,{...checks,requireLayers:true});
       if(!issues.length)report.status='current';
-      return {root,report,manifest:original,publicDir};
+      return {root,report,manifest:original,publicDir,checked};
     }
+    if(checks)throw Error('旧工程请先执行 vidbricks scan，再迁移到新目录');
     report.kind='legacy';
     if(original.entry===legacyEngine+'/level1/index.jsx'&&publicDir===legacyEngine+'/public'&&
        original.compositions.length===1&&original.compositions[0].id==='BubbleWordDropLevel1'&&
@@ -189,29 +218,37 @@ function inspect(source) {
       return {root,report,manifest,modules,publicDir};
     }
     const entry=read(original.entry);
-    if(normalized(entry)!==known.entry) {
-      issues.push({file:original.entry,message:'手写入口需要单独适配'});
-      inspectModules(root,original.entry,read,report,issues,true);
-    }
-    for(const scene of original.compositions) {
-      if(!known.stage.has(normalized(read(scene.layerEntry)))) {
-        issues.push({file:scene.layerEntry,scene:scene.id,message:'Stage 已定制，保留原件'});
-        if(normalized(entry)===known.entry)inspectModules(root,scene.layerEntry,read,report,issues,true);
+    if(original.entry==='src/index.jsx'&&normalized(entry)===known.inline){
+      report.kind='starter';
+      manifest=adaptInlineStarter(original);
+      modules=new Map();
+    }else{
+      if(normalized(entry)!==known.entry) {
+        issues.push({file:original.entry,message:'手写入口需要单独适配'});
+        inspectModules(root,original.entry,read,report,issues,true);
       }
-      for (const row of scene.objects) if(!row.audio&&!row.scalable)issues.push({scene:scene.id,object:row.id,message:'图层缺少缩放能力'});
+      for(const scene of original.compositions) {
+        if(!scene.layerEntry)throw Error('缺少独立 Stage，定制的单文件入口需要手动适配');
+        if(!known.stage.has(normalized(read(scene.layerEntry)))) {
+          issues.push({file:scene.layerEntry,scene:scene.id,message:'Stage 已定制，保留原件'});
+          if(normalized(entry)===known.entry)inspectModules(root,scene.layerEntry,read,report,issues,true);
+        }
+        for (const row of scene.objects) if(!row.audio&&!row.scalable)issues.push({scene:scene.id,object:row.id,message:'图层缺少缩放能力'});
+      }
+      const art=['src/art.jsx','src/art.tsx','src/art.js','src/art.ts'].filter(f=>fs.existsSync(path.join(root,f)));
+      if(art.length!==1) throw Error('缺少唯一的画面组件入口');
+      const graph=inspectModules(root,art[0],read,report,issues,true);
+      const stock=normalized(read(art[0]))===known.art;
+      report.kind=stock?'starter':'drawing';
+      modules=stock?new Map():graph.modules;
+      manifest=structuredClone(original);
+      if(!stock) {
+        manifest.art=art[0];
+        manifest.components=infer(original,graph.names);
+        if (graph.background) manifest.background=graph.background;
+      }
     }
-    const art=['src/art.jsx','src/art.tsx','src/art.js','src/art.ts'].filter(f=>fs.existsSync(path.join(root,f)));
-    if(art.length!==1) throw Error('缺少唯一的画面组件入口');
-    const graph=inspectModules(root,art[0],read,report,issues,true);
-    const stock=normalized(read(art[0]))===known.art;
-    report.kind=stock?'starter':'drawing';
-    modules=stock?new Map():graph.modules;
-    manifest={...structuredClone(original),runtimeVersion:1,entry:'src/index.tsx',componentVersions:{}};
-    if(!stock) {
-      manifest.art=art[0];
-      manifest.components=infer(original,graph.names);
-      if (graph.background) manifest.background=graph.background;
-    }
+    Object.assign(manifest,{runtimeVersion:1,entry:'src/index.tsx',componentVersions:{}});
     for(const scene of manifest.compositions) {
       scene.layerEntry='src/Stage.tsx';
       for (const n of scene.objects) manifest.componentVersions[n.component]=1;
@@ -223,6 +260,16 @@ function inspect(source) {
     }
   } catch(e) {issues.push({message:e.message});}
   return {root,report,manifest,modules,publicDir};
+}
+
+// Use the desktop's current/convertible/blocked decision for Skill delivery.
+// A valid migration candidate is not yet an editable native project.
+export function checkDesktopProject(source,options={}) {
+  const {report,checked}=inspect(source,options);
+  if(report.status==='convertible')throw Error('旧工程请先执行 vidbricks scan，再迁移到新目录');
+  if(report.status!=='current')throw Error(report.issues.map(i=>
+    [i.file,i.line,i.scene,i.object,i.message].filter(Boolean).join(' · ')).join('\n'));
+  return checked;
 }
 
 export function scanProject(source) {return inspect(source).report;}
@@ -289,6 +336,7 @@ async function writeCopy({root,report,manifest,modules,publicDir,rewrites},desti
     fs.copyFileSync(path.join(root,sourceRefine),path.join(stage,refine));
     saveJson(path.join(stage,plan),manifest);
     const result=checkPositionProject(stage,{requireLayers:true,edits:true});
+    const {checkDrawings}=await import('./check-drawings.mjs');
     await checkDrawings(stage);
     const after=scanProject(root);
     if(after.status!==report.status||JSON.stringify(after.files)!==JSON.stringify(report.files))throw Error('转换期间原件变化，已停止');

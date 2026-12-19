@@ -168,7 +168,19 @@ if(import.meta.main) {
     assert.equal(digest(path.join(skillRoot,'SKILL.md')),digest(path.join(source,'skills/vidbricks/SKILL.md')));
     for(const file of fs.readdirSync(path.join(source,'skills/vidbricks/references')))
       assert.equal(digest(path.join(skillRoot,'references',file)),digest(path.join(source,'skills/vidbricks/references',file)));
-    assert.equal(json(path.join(skillRoot,'assets/project/vidbricks-project.json')).runtimeVersion,1);
+    // Open the actual ZIP scaffold with the shipped desktop code on both
+    // platforms. No project dependencies or network access are required.
+    const project=path.join(skillRoot,'assets/project');
+    const plan=path.join(project,'vidbricks-project.json');
+    const manifest=json(plan);
+    assert.equal(manifest.runtimeVersion,1);
+    const scene=manifest.compositions[0];
+    scene.objects.find(n=>n.component==='Title').content.text='导入验收';
+    fs.writeFileSync(plan,JSON.stringify(manifest));
+    const imported=JSON.parse(execFileSync(process.execPath,[path.join(resources,'workspace.mjs'),'inspect',project],{encoding:'utf8'}));
+    assert.deepEqual(imported,{composition:scene.id,editable:true,install:false,migrate:false,
+      layers:manifest.compositions.reduce((sum,c)=>sum+c.objects.length,0)});
+    execFileSync(process.execPath,[path.join(source,'bin.mjs'),'check','--edits'],{cwd:project});
     const codex=extract(path.join(release,'VidBricks-Codex.zip'),'Codex');
     for(const name of ['.mcp.json','.codex-plugin/plugin.json','start.mjs','skills/studio-editor/SKILL.md'])
       assert.equal(digest(path.join(codex.dir,name)),digest(path.join(source,'plugins',own.name,name)),name);

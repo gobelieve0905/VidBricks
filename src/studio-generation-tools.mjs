@@ -1,3 +1,6 @@
+import {fileURLToPath} from 'node:url';
+import {guides,videoGuide} from './video-guide.mjs';
+import {appendTool} from './scene-append.mjs';
 import {limitReads,queryContext} from './creation-query.mjs';
 import {Type} from 'typebox';
 import {registerTools} from './generation-tools.mjs';
@@ -14,8 +17,22 @@ export default function register(client){
     execute:async(_,args)=>({content:[{type:'text',text:JSON.stringify(queryContext(root,args))}],details:{}})});
   const tools=new Map();
   registerTools({registerTool:tool=>{tools.set(tool.name,tool);pi.registerTool(tool);}},true);
-  for(const [name,source] of [['read','video_read'],['write','video_write'],['ls','video_list']])
-    pi.registerTool({...tools.get(source),name});
+  pi.registerTool(appendTool(root,tools.get('video_write')));
+  // Pi's skill index advertises absolute paths. Resolve only the bundled
+  // documents by exact identity. All other paths stay workspace-relative.
+  const documents=new Map(Object.entries(guides).filter(([,p])=>p.startsWith('skills/vidbricks/'))
+    .map(([key,p])=>[fileURLToPath(new URL('../'+p,import.meta.url)),key]));
+  const read=tools.get('video_read');
+  pi.registerTool({...read,name:'read',execute(id,args){
+    const key=documents.get(args.path);
+    if(key)return {content:[{type:'text',text:videoGuide(key)}],details:{}};
+    return read.execute(id,args);
+  }});
+  pi.registerTool({...tools.get('video_write'),name:'write'});
+  const list=tools.get('video_list');
+  pi.registerTool({...list,name:'ls',execute(id,args){
+    return list.execute(id,args.directory===root?{directory:'.'}:args);
+  }});
   pi.registerTool({name:'edit',label:'Edit project source',description:'Replace one exact, unique source fragment in a writable project file.',
     parameters:Type.Object({path:Type.String(),oldText:Type.String(),newText:Type.String()}),
     execute:async(id,{path,oldText,newText})=>{

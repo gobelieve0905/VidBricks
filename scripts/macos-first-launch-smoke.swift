@@ -69,7 +69,7 @@ try FileManager.default.createDirectory(at: screenshotURL.deletingLastPathCompon
 try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: screenshotURL)
 let text = try recognizedText(image)
 let compact = text.filter { !$0.isWhitespace }
-let phrases = english ? ["VidBricks", "Recent projects", "Open your first video project"] : ["VidBricks", "新建工程", "打开工程", "最近使用", "打开第一个视频工程"]
+let phrases = english ? ["VidBricks", "Recent projects", "Create your first video"] : ["VidBricks", "新建工程", "打开工程", "最近使用", "开始制作第一条视频"]
 for phrase in phrases {
     try require(compact.contains(phrase.filter { !$0.isWhitespace }), "First-launch window is missing visible text: \(phrase)\n\(text)")
 }

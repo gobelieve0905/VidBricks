@@ -12,7 +12,7 @@ import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {z} from 'zod';
 import {createWorkspace} from './project-workspace.mjs';
-import {checkPositionProject} from './position-check.mjs';
+import {checkDesktopProject} from './migration.mjs';
 import {inspectAssets} from './asset-analysis.mjs';
 import {guides, videoGuide} from './video-guide.mjs';
 
@@ -45,7 +45,7 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
   server.registerTool('video_assets',{description:'Inspect saved media paths and available metadata without transmitting file contents.',
     inputSchema:{offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(100).optional()},annotations:readable},
     async args=>result(inspectAssets(root,args)));
-  server.registerTool('video_check',{description:'Validate the saved project object and timing contracts. Runs vidbricks-checks.json when present. Reports source animation timing warnings. Does not render.',inputSchema:{},annotations:readable},async()=>result(checkPositionProject(root,{requireLayers:true,acceptance:true})));
+  server.registerTool('video_check',{description:'Check the saved project against desktop import, object and timing rules. Runs vidbricks-checks.json when present. Reports source animation timing warnings. Does not render.',inputSchema:{},annotations:readable},async()=>result(checkDesktopProject(root,{acceptance:true})));
   return server;
 }
 

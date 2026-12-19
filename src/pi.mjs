@@ -88,7 +88,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
   const videoTools='video_list,video_assets,video_resources,video_read,video_write,video_check,video_guide';
   const args = generation || studio ? [
     ...(studio?['--no-session','--skill',productionSkill]:['--session-dir','.video-agent-sessions']),
-    '--no-builtin-tools','--tools',studio?videoTools+',video_context,read,write,edit,ls,find,grep':videoTools,
+    '--no-builtin-tools','--tools',studio?videoTools+',video_append,video_context,read,write,edit,ls,find,grep':videoTools,
     '--extension',studio?studioTools:generationTools
   ] : ['--no-session', '--no-tools'];
   if (model) args.push('--model', model);
@@ -124,7 +124,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       if(typeof image==='string'&&image.length<4000000&&Array.isArray(details?.frames)&&details.frames.length)
         report({phase:'stagePreview',image,frames:details.frames});
     }
-    if (studio && event.type==='tool_execution_end' && ['write','edit','video_write'].includes(event.toolName) && !event.isError)wrote=true;
+    if (studio && event.type==='tool_execution_end' && ['write','edit','video_write','video_append'].includes(event.toolName) && !event.isError)wrote=true;
     if (event.type === 'message_end' && event.message?.role === 'assistant') {
       reply=event.message;
       // Only publish user-facing text blocks from tool turns, never reasoning blocks.
@@ -149,7 +149,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     if(images?.length&&state.model.input&&!state.model.input.includes('image'))throw Error('模型不支持图像，请切换模型或取消附带预览图');
     // Ordinary steering waits for the current answer. Interrupt only that answer,
     // then continue in the very same Pi process with its original context and images.
-    let message=prompt,first=true;
+    let message=prompt,first=true,continued=false;
     for(;;){
       signal.throwIfAborted();
       finished=false;reply=undefined;characters=lastUpdate=0;
@@ -167,6 +167,17 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       if(result.limit)throw Error(result.limit);
       if(!result.redirect){
         if(result.aborted)throw Error('生成已停止');
+        // Resume once in the *same* RPC session. Never concatenate partial JSON
+        // or assume an earlier write represents a finished scene.
+        if(studio&&reply?.stopReason==='length'&&!continued){
+          continued=true;
+          first=false;
+          report?.({phase:'retry',reason:'上次输出被截断，保留工具会话并从已写入的进度继续'});
+          message='上次输出达到长度上限。保持用户原要求和质量标准。'+
+            (wrote?'先检查已写入的文件，只补齐未完成的部分。':'未完成的工具调用未保存，请重新提交完整数据。')+
+            '复杂场景可用 video_append 分批添加独立图层，已存在的用 edit。完成后运行 video_check。若要求只返回差量，请只重发完整差量 JSON。';
+          continue;
+        }
         break;
       }
       report?.({phase:'redirecting'});
@@ -178,7 +189,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       const reason=String(reply.errorMessage??'').replace(/Bearer\s+\S+|sk-[A-Za-z0-9_-]+/gi,'[redacted]').slice(0,600);
       throw Error(`模型请求失败。${reason||'请检查模型的登录、额度与网络。'}`);
     }
-    if(reply?.stopReason==='length')throw Error('模型输出达到长度上限，结果被截断。请减少单次镜头数或换用支持更长输出的模型。');
+    if(reply?.stopReason==='length')throw Object.assign(Error('模型输出达到长度上限，结果被截断。请减少单次镜头数或换用支持更长输出的模型。'),{code:'PI_OUTPUT_LIMIT'});
     const answer = reply?.content?.filter(block => block.type === 'text').map(block => block.text).join('\n');
     if(wrote){onWrite?.();return answer??'';}
     if (!answer?.trim()) throw Error('模型未返回结果，请重试');

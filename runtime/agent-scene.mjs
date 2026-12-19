@@ -1,123 +1,11 @@
 import {creationDefaults} from './creation-defaults.mjs';
 import {temporary,placeholder,checkDeliveryScene} from './src/delivery-check.mjs';
 import {materialize} from './src/rule-engine.mjs';
-import {motionTools} from './src/motion-tools.mjs';
+import {expand} from './creation-layer.mjs';
 import {objectTracks} from './object-tracks.mjs';
 import {importPart} from './src/editor/custom-parts.mjs';
 import {checkEffect,templates} from './src/effects.mjs';
-import {parseExpression} from '@babel/parser';
-import {layerGraph,validateLayers,sampleLayer} from '../src/layers.mjs';
-import {layerFor} from './src/insert.mjs';
-
-// Interpret a small arithmetic grammar. No property access, JS execution or project imports.
-const math=new Map(['sin','cos','abs','min','max','sqrt','pow','floor','ceil','round'].map(k=>[k,Math[k]]));
-for(const entry of Object.entries(motionTools))math.set(...entry);
-const operators={'+':(a,b)=>a+b,'-':(a,b)=>a-b,'*':(a,b)=>a*b,'/':(a,b)=>a/b,'%':(a,b)=>a%b};
-function formula(source){
-  if(Number.isFinite(source))return ()=>source;
-  if(typeof source!=='string'||source.length>240)throw Error('运动表达式必须为数字或短算式');
-  function compile(n){
-    if(n.type==='NumericLiteral')return ()=>n.value;
-    if(n.type==='Identifier'&&['t','i','pi','w','h'].includes(n.name))return env=>env[n.name];
-    if(n.type==='UnaryExpression'&&['+','-'].includes(n.operator)){
-      const operand=compile(n.argument);
-      return env=>n.operator==='-'?-operand(env):operand(env);
-    }
-    if(n.type==='BinaryExpression'&&Object.hasOwn(operators,n.operator)){
-      const left=compile(n.left),right=compile(n.right);
-      return env=>operators[n.operator](left(env),right(env));
-    }
-    if(n.type==='CallExpression'&&n.callee.type==='Identifier'&&['objectX','objectY'].includes(n.callee.name)){
-      const [ref,at]=n.arguments;
-      if(n.arguments.length!==2||ref.type!=='StringLiteral')throw Error('对象查询需要 ID 字符串及绝对帧');
-      const frame=compile(at),axis=n.callee.name==='objectX'?0:1;
-      return env=>{
-        const row=env.rows.get(ref.value),f=frame(env);
-        if(!row||row.audio||!Number.isSafeInteger(f)||f<row.from||f>=row.to)
-          throw Error('无法查询 '+ref.value+' 第 '+f+' 帧，请引用前面已定义的有效画面层');
-        return row.pivot[axis]+sampleLayer(row,{},f,f)[axis?'y':'x'];
-      };
-    }
-    if(n.type==='CallExpression'&&n.callee.type==='Identifier'&&math.has(n.callee.name)){
-      const args=n.arguments.map(compile);
-      return env=>math.get(n.callee.name)(...args.map(f=>f(env)));
-    }
-    throw Error('运动表达式仅支持四则运算、取余、数学函数及 t i pi w h');
-  }
-  const fn=compile(parseExpression(source));
-  return env=>{
-    const value=fn(env);
-    if(!Number.isFinite(value))throw Error('运动表达式结果无效 '+source);
-    return Math.round(value*1000)/1000;
-  };
-}
-const defaults={x:0,y:0,scale:100,opacity:100,ease:'smooth'};
-function expand(row,scene,files,i,rows){
-  const {width:w,height:h,timing:{duration}}=scene,env={w,h,i,rows,pi:Math.PI,t:0};
-  const num=n=>formula(n)(env);
-  const token=s=>s?.replaceAll('{i}',String(i));
-  const {kind,motion,keys}=row,id=token(row.id),name=token(row.name)??id;
-  if(!id||!name)throw Error('每层需独立 id 和名称');
-  const from=num(row.from??0),to=num(row.to??duration);
-  if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to>duration||from>=to)
-    throw Error(id+' 图层起止帧越界，结束帧应 ≤ '+duration);
-  const pivot=(row.pivot??[w/2,h/2]).map(num);
-  const component=kind==='group'?'Group':row.component;
-  if(row.paths!==undefined&&(!Array.isArray(row.paths)||!row.paths.length||row.paths.some(p=>typeof p!=='string')))
-    throw Error(id+' 的 paths 应为非空素材路径数组');
-  if(row.paths&&row.path!=null)throw Error(id+' 请只使用 path 或 paths 中的一种');
-  if(component&&(row.path!=null||row.paths))
-    throw Error(id+' 的 path/paths 只适用于原生素材层，请改用 kind:image、video 或 audio，组件使用 content.asset');
-  const source=row.paths?row.paths[i%row.paths.length]:row.path;
-  const file=files.get(token(source));
-  const layer=component?{id,name,component,pivot,from,to,...(component==='Group'?{group:true}:{}),
-    ...(row.audio||['Music','AgentSfx'].includes(component)?{audio:true}:{scalable:true})}:
-    layerFor(scene,{id,name,kind,pivot,frame:from,to,file,text:token(row.text)});
-  if(row.paths){
-    if(!layer.content?.asset)throw Error(id+' 的 paths 仅适用于原生素材层');
-    // Keep siblings available in the inspector without changing any other instance.
-    layer.content.asset.options=[...new Set(row.paths.map(token))].map(path=>{
-      const option=files.get(path);
-      if(option?.kind!==kind)throw Error(id+' 素材类型不符或未选中 '+path);
-      return {name:option.name||path.split('/').pop(),path};
-    });
-  }
-  if(row.size)layer.size=row.size.map(num);
-  for(const k of ['parentId','family','link','anchor','sync','role'])if(row[k]!=null)layer[k]=token(row[k]);
-  for(const k of ['props','content','animation','related','typography','timeMode','ranges','font','batch'])
-    if(row[k]!=null){
-      const value=structuredClone(row[k]);
-      layer[k]=layer[k]&&['props','content'].includes(k)?{...layer[k],...value}:value;
-    }
-  if(kind==='text'){
-    const text=layer.content.text;
-    if(row.color)layer.content.color=row.color;
-    const [width,height]=layer.size;
-    const fontSize=row.fontSize??Math.max(4,Math.floor(Math.min(height*.76,width/Math.max(1,[...text].length),1024)));
-    layer.typography??={basis:text,style:{fontSize},runs:[]};
-  }
-  if(layer.content?.asset){
-    const {options,kind,default:source}=layer.content.asset;
-    if(!kind||files.get(source)?.kind!==kind||!Array.isArray(options)||!options.some(opt=>opt?.path===source)||
-      options.some(opt=>files.get(opt?.path)?.kind!==kind))
-      throw Error(id+' 使用了未选中的素材 '+source);
-  }
-  if(keys)layer.keys=keys.map(key=>({...defaults,...key}));
-  if(motion){
-    if(keys)throw Error(id+' 请只用 keys 或 motion 中的一种');
-    const steps=Math.min(motion.steps??32,to-from-1);
-    if(!Number.isInteger(steps)||steps<1||steps>360)throw Error(id+' 运动采样需 1–360 步，至少 2 帧');
-    const fields=['x','y','scale','opacity'].map(k=>[k,formula(motion[k]??defaults[k])]);
-    layer.keys=Array.from({length:steps+1},(_,j)=>{
-      const t=j/steps;
-      return {f:from+Math.round((to-from-1)*t),ease:'linear',...Object.fromEntries(fields.map(([k,fn])=>[k,fn({...env,t})]))};
-    });
-  }
-  if(layer.keys?.some(k=>k.f<from||k.f>=to))throw Error(id+' 关键帧应在图层时间范围内，结束帧不含在内');
-  if(layer.keys||layer.typography)validateLayers({[scene.id]:{components:{},edits:{[id]:{
-    ...(layer.keys?{keys:layer.keys}:{}),...(layer.typography?{typography:layer.typography}:{})}}}});
-  return layer;
-}
+import {layerGraph} from '../src/layers.mjs';
 
 // A reusable part expands into an ordinary group and individually editable children.
 // Each instance has independent ids and relative offsets from the group centre.
@@ -156,7 +44,12 @@ function checkInstances(scene,sets,repeated,expected){
   if(subjects.size&&[...subjects].some(id=>!visible.has(id)||graph.ancestors(graph.nodes.get(id)).some(n=>subjects.has(n.id))))
     throw Error('模拟主体必须绑定可见且互不嵌套的独立图层');
   for(const set of [...repeated,...sets]){
-    if(!set||!Number.isInteger(set.count)||set.count<2||set.count>2000)throw Error('重复主体的 count 应为实际实例数，至少 2');
+    // A named singleton is an explicit binding, never a count inferred
+    // from a prefix. It still has to resolve to a visible editable root.
+    const single=set?.count===1&&typeof set.name==='string'&&set.name.trim()&&
+      set.prefix===undefined&&Array.isArray(set.ids)&&set.ids.length===1&&typeof set.ids[0]==='string';
+    if(!set||!Number.isInteger(set.count)||(!single&&set.count<2)||set.count>2000)
+      throw Error('重复主体的 count 应为实际实例数，至少 2。单对象请设置 role 或用名称和唯一的明确 ID 绑定');
     let ids=set.ids;
     if(typeof set.prefix==='string'&&set.prefix){
       const matches=n=>n.id.startsWith(set.prefix);
@@ -298,6 +191,14 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
     scene.trackIds=program.trackIds;
     for(const item of program.simulation.objects)if(item.team!==undefined)
       rows.get(item.id).logic={team:item.team.trim()};
+  }
+  for(const child of scene.objects){
+    const parent=child.parentId&&rows.get(child.parentId);
+    if(parent&&!parent.group){
+      const reason=child.id+' 的父级必须是组，当前指向 '+parent.id;
+      throw Object.assign(Error(reason),{issue:{code:'TRACK_BINDING',object:child.id,frame:child.from,reason,
+        fix:'将 parentId 指向现有组，或新增 kind:group 并将原父层和子层放入组，保留原父层的画面和运动。'}});
+    }
   }
   const {paths,subjects}=checkInstances(scene,program.editableSets??[],repeated,expectedSubjects);
   const visuals=scene.objects.filter(l=>!l.audio&&!l.group);
