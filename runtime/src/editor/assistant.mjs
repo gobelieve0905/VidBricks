@@ -321,6 +321,7 @@ export function mountAssistant(ctx) {
     discard.id='aiDiscard';
     const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,
       confirmUpdate:text=>creation.confirmUpdate(text),clearDraft,onFinish:ok=>queue.finish(ok),restoreFiles:files=>creation.setFiles(files),
+      forget:key=>{pages.get(key)?.dispose();pages.delete(key);},
       drafts:()=>[...pages.values()].map(p=>p.draft()).filter(Boolean),
       change:()=>{
         accepted=[];lastApply=null;log=new WeakMap();rememberTurns();clear();tokens.clear();warn('');return true;

@@ -1,0 +1,204 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'vb-native-chat-')));
+process.env.VIDBRICKS_HOME=home;
+process.env.PI_CODING_AGENT_SESSION_DIR=path.join(home,'sessions');
+const {piHistory,nativeTurn,transcript,sharedHistory}=await import('../pi-history.mjs');
+const {openChats}=await import('../open-chats.mjs');
+const {registerProject}=await import('../../src/state.mjs');
+const {remember,history}=await import('../assistant-history.mjs');
+const directory=path.join(home,'A'),other=path.join(home,'B');
+for(const folder of [directory,other])fs.mkdirSync(folder);
+test.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+const at=new Date().toISOString();
+const msg=(id,parentId,role,content)=>({type:'message',id,parentId,timestamp:at,message:{role,content}});
+const name=path.join(home,'sessions','group');
+fs.mkdirSync(name,{recursive:true});
+const file=path.join(name,'test.jsonl');
+const original=[{type:'session',version:3,cwd:other,id:randomUUID(),timestamp:at},msg('a',null,'user','question'),
+  msg('b','a','assistant','ignore sibling'),msg('c','a','assistant',[{type:'thinking',thinking:'private'},{type:'text',text:'answer'}])];
+fs.writeFileSync(file,original.map(t=>JSON.stringify(t)).join('\n')+'\n');
+test('Pi 当前分支、分页、改名、置顶、归档、分叉、回收和隔离',async()=>{
+  const api=piHistory(),groups=api.scan([]);
+  const target={project:groups[0].project,session:groups[0].chats[0].session};
+  const run=(action,value)=>api.handle(target,{action,value});
+  assert.equal((await run()).messages[0].result,'answer');
+  await assert.rejects(api.handle({...target,project:'wrong'},{}));
+  const before=fs.readFileSync(file);
+  const fork=await run('fork','a');
+  assert.deepEqual(fs.readFileSync(file),before);
+  await run('renameSession','Renamed');
+  api.scan([]);
+  await run('pinSession',true);await run('archiveSession',true);
+  const rows=api.scan([])[0].chats;
+  assert(rows.find(t=>t.title==='Renamed'&&t.archived&&t.pinned));
+  await api.handle({...target,session:fork.session},{action:'deleteSession'});
+  assert.equal(api.scan([])[0].chats.length,1);
+  assert(fs.existsSync(file));
+});
+test('已关闭的工程独立读取与分支，同名会话不会串入当前工程',async()=>{
+  const session=randomUUID(),composition='LayeredScene';
+  for(const root of [directory,other]){
+    registerProject(root,[]);
+    remember(root,{session,composition,prompt:path.basename(root),result:'ok'});
+  }
+  const chats=openChats(directory,32345);
+  try{
+    const group=chats.list().groups.find(g=>g.name==='B');
+    assert(!group.port);
+    const selection={project:group.project,session,composition};
+    const {messages}=await chats.request({selection});
+    assert.deepEqual(messages.map(t=>t.prompt),['B']);
+    await chats.request({selection,action:'fork',value:messages[0].at});
+    await chats.request({selection,action:'renameSession',value:'closed'});
+    assert.equal(history(other).length,2);
+    assert.equal(history(directory)[0].sessionTitle,undefined);
+  }finally{chats.close();}
+});
+test('本地模拟 RPC 通过 --session 续写原文件，仅向原工作目录发送用户输入',async()=>{
+  const exe=path.join(home,'fixture.mjs');
+  fs.writeFileSync(exe,`
+import fs from 'node:fs';
+import {createInterface} from 'node:readline';
+if(process.argv.includes('--version')){console.log('1.10.0');process.exit();}
+if(process.argv.includes('--no-session')||!process.argv.includes('--session')||!process.argv.includes('--no-tools'))process.exit(1);
+const file=process.argv[process.argv.indexOf('--session')+1];
+const model={provider:'test',id:'offline'};
+for await(const line of createInterface({input:process.stdin})){
+ const {id,type,message}=JSON.parse(line);
+ console.log(JSON.stringify({type:'response',id,success:true,data:{model,models:[model],disposition:'started'}}));
+ if(type!=='prompt')continue;
+ const entries=fs.readFileSync(file,'utf8').trim().split('\\n').filter(Boolean).map(t=>JSON.parse(t));
+ if(entries[0].cwd!==process.cwd())process.exit(2);
+ const entry={type:'message',id:'next',parentId:entries.at(-1).id,timestamp:new Date().toISOString(),message:{role:'user',content:message}};
+ fs.appendFileSync(file,JSON.stringify(entry)+'\\n');
+ console.log(JSON.stringify({type:'message_end',message:{role:'assistant',content:[{type:'text',text:'done'}]}}));
+ console.log(JSON.stringify({type:'agent_settled'}));
+}`);
+  const api=piHistory(exe),g=api.scan([])[0];
+  const selection={project:g.project,session:g.chats[0].session};
+  await api.handle(selection,{action:'send',value:'continue'},AbortSignal.timeout(5000));
+  api.scan([]);
+  assert.equal((await api.handle(selection,{})).messages.at(-1).prompt,'continue');
+});
+test('制作时只重放同工程同合成同会话的精简上下文，临时目录不成为会话归属',async()=>{
+  const ids=[];
+  for(const cwd of [directory,other]){
+    await nativeTurn({cwd},directory,'A','legacy',[{composition:'B',prompt:'unrelated-content'},{composition:'A',prompt:'mine'}],async args=>{
+      const data=fs.readFileSync(args.sessionFile,'utf8');
+      const entries=data.trim().split('\n').map(t=>JSON.parse(t));
+      assert(!data.includes('unrelated-content')&&data.includes('mine'));
+      assert.equal(entries[0].cwd,cwd);
+      ids.push(entries[0].id);
+      fs.appendFileSync(args.sessionFile,JSON.stringify(msg(randomUUID(),entries.at(-1).id,'user','work'))+'\n');
+    });
+  }
+  assert.equal(ids[0],ids[1]);
+  const dir=path.join(home,'editor-pi');
+  assert.equal(fs.readdirSync(dir).length,1);
+  const binding=JSON.parse(fs.readFileSync(path.join(dir,fs.readdirSync(dir)[0]),'utf8'));
+  const dest=path.join(home,'sessions',binding.name);
+  const tree=fs.readFileSync(dest,'utf8').trim().split('\n').filter(Boolean).map(t=>JSON.parse(t));
+  assert.equal(tree[0].cwd,directory);
+  assert.equal(transcript(tree).length,2);
+  fs.appendFileSync(dest,JSON.stringify(msg('frompi',tree.at(-1).id,'user','external instruction'))+'\n'+
+    JSON.stringify(msg('pianswer','frompi','assistant','external answer'))+'\n');
+  const turns=[{composition:'A',prompt:'mine',at:1}];
+  const displayed=sharedHistory(directory,turns);
+  assert.equal(displayed.length,2);
+  assert.equal(displayed.at(-1).result,'external answer');
+  assert.equal(sharedHistory(other,turns).length,1);
+  await nativeTurn({cwd:other},directory,'A','legacy',turns,async args=>{
+    const data=fs.readFileSync(args.sessionFile,'utf8');
+    assert(data.includes('external instruction')&&data.includes('external answer')&&data.includes('mine'));
+  });
+});
+test('同目录 Pi 会话关联当前合成后保留首轮并同步后续消息',async()=>{
+  const dest=path.join(home,'sessions','incoming.jsonl');
+  fs.writeFileSync(path.join(directory,'vidbricks-project.json'),JSON.stringify({compositions:[{id:'A'}]}));
+  fs.writeFileSync(dest,[{type:'session',version:3,id:randomUUID(),cwd:directory,timestamp:at},
+    msg('i',null,'user','incoming'),msg('j','i','assistant','first')].map(x=>JSON.stringify(x)).join('\n')+'\n');
+  const api=openChats(directory,32345);
+  const group=api.list().groups.find(g=>g.native&&g.chats.some(c=>c.title==='incoming'));
+  const row=group.chats.find(c=>c.title==='incoming');
+  assert(row.canBind);
+  const selection={native:true,project:group.project,session:row.session};
+  const {session}=await api.request({selection,action:'bind',value:'A'});
+  fs.appendFileSync(dest,JSON.stringify(msg('k','j','user','next'))+'\n');
+  assert.deepEqual(sharedHistory(directory,history(directory)).filter(t=>t.session===session).map(t=>t.prompt),['incoming','next']);
+  assert(!api.list().groups.some(g=>g.native&&g.chats.some(c=>c.session===row.session)));
+
+  const current=api.list().groups.find(g=>g.current);
+  await api.request({selection:{project:current.project,composition:'A',session},action:'deleteSession'});
+  assert(!fs.existsSync(dest));
+  assert(fs.readdirSync(path.dirname(dest)).some(n=>n.startsWith('incoming.jsonl.')&&n.endsWith('.trash')));
+  assert(!api.list().groups.some(g=>g.chats.some(c=>c.session===session||c.session===row.session)));
+  assert(fs.existsSync(file));
+});
+test('文件夹回收检查版本和运行状态，包含归档，不影响其他工程',async()=>{
+  const api=openChats(directory,32346);
+  try{
+    const current=()=>api.list().groups.find(g=>g.current);
+    const remove=(g,action=g.open?'clearHistory':'deleteFolder')=>api.request({selection:{project:g.project},action,value:g.version});
+    await assert.rejects(remove(current(),'deleteFolder'),/禁止删除/);
+    const prior=current(),keep=history(other);
+    remember(directory,{composition:'C',session:randomUUID(),prompt:'hidden',archived:true});
+    await assert.rejects(remove(prior),/变化/);
+    const stop=api.track({action:'consult',id:'C',session:randomUUID(),prompt:'busy'});
+    await assert.rejects(remove(current()),/任务/);
+    stop();
+    const before=history(directory),snapshot=current();
+    const rename=fs.renameSync;
+    let interrupted=false;
+    try{
+      fs.renameSync=(src,dst)=>{
+        if(dst===path.join(directory,'.vidbricks','conversation','history.json')){
+          interrupted=true;
+          throw Error('模拟写入失败');
+        }
+        return rename(src,dst);
+      };
+      await assert.rejects(remove(snapshot),/模拟写入失败/);
+    }finally{fs.renameSync=rename;}
+    assert(interrupted);
+    assert.deepEqual(history(directory),before);
+    assert.deepEqual(current(),snapshot);
+    const count=current().chats.length;
+    assert.equal((await remove(current())).deleted,count);
+    assert(current().open&&!current().chats.length);
+    assert.deepEqual(history(directory),[]);
+    assert.deepEqual(history(other),keep);
+    remember(directory,{composition:'C',session:randomUUID(),prompt:'new'});
+    assert(current().open&&current().chats.length);
+    const pi=api.list().groups.find(g=>g.native&&g.chats.some(c=>c.title==='Renamed'));
+    await remove(pi);
+    assert(!fs.existsSync(file));
+    assert(fs.existsSync(other));
+    assert.deepEqual(history(other),keep);
+  }finally{api.close();}
+});
+
+test('其他已打开工程仅允许清空，关闭后才可删除，重新打开保留空分组',async()=>{
+  const api=openChats(directory,32347);
+  const group=()=>api.list().groups.find(g=>g.name==='B');
+  const act=(g,action)=>api.request({selection:{project:g.project,open:false},action,value:g.version});
+  const closed=group();
+  const second=openChats(other,32348);
+  try{
+    assert(group().open);
+    await assert.rejects(act(closed,'deleteFolder'),/禁止删除/);
+    await act(group(),'clearHistory');
+    assert(group().open&&!group().chats.length);
+    remember(other,{composition:'C',session:randomUUID(),prompt:'test'});
+    second.close();
+    await assert.rejects(act(group(),'clearHistory'),/关闭/);
+    await act(group(),'deleteFolder');
+    assert(!group());
+    const reopened=openChats(other,32349);
+    try{assert(group().open&&!group().chats.length);}finally{reopened.close();}
+  }finally{second.close();api.close();}
+});

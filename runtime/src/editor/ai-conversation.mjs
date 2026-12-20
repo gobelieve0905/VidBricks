@@ -79,14 +79,14 @@ function response(t){
   return content;
 }
 
-export function aiConversation({api,id,store,switchChat,drafts,model,prompt,footer,lifetime,warn,change,reuse,confirmUpdate,clearDraft,restoreFiles,onFinish}){
+export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,confirmUpdate,clearDraft,restoreFiles,onFinish}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
   picker.id='aiSession';picker.setAttribute('aria-label',ui('历史会话','Chat history'));
   const fresh=button(ui('新会话','New chat'),()=>choose(crypto.randomUUID()));
   fresh.ariaLabel=fresh.title=fresh.textContent;fresh.id='aiNewChat';bar.append(picker,fresh);
   const tools=el('div','aiSessionTools');
-  const manage=button('···',()=>menu(tools.hidden?'options':''));
+  const manage=button('···',()=>list().length?menu(tools.hidden?'options':''):sidebar.manage());
   manage.id='aiManage';manage.disabled=true;
   manage.title=ui('管理会话','Manage chat');manage.setAttribute('aria-label',manage.title);
   bar.append(manage);
@@ -132,8 +132,8 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
       field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();save.click();}};
       row.append(field,save,cancel);
     }else{
-      tools.append(el('p','',ui('永久删除此会话的消息和生成进度？工程、素材和恢复快照会保留。','Permanently delete this chat and its generation progress? Project files, media and snapshots will remain.')));
-      const remove=button(ui('确认删除','Delete permanently'),()=>update('deleteSession'),'danger');
+      tools.append(el('p','',ui('删除消息和生成进度？关联的 Pi 会话也会移入本地回收文件。工程、素材和快照保留。','Move this chat, progress and linked Pi session to local recovery files? Project files, media and snapshots will remain.')));
+      const remove=button(ui('确认删除','Confirm deletion'),()=>update('deleteSession'),'danger');
       remove.id='aiConfirmDelete';row.append(remove,cancel);
     }
     tools.append(row);
@@ -142,15 +142,15 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
   }
   tools.onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing){e.preventDefault();menu('');manage.focus();}};
   menu('');
-  async function update(action,title,enabled){
+  async function update(action,title,enabled,session=store.id){
     if(saving||active)return;
-    const session=store.id;
     saving=true;box.inert=true;warn('');
     try{
       await api({action,id,session,title,enabled},lifetime);
       if(lifetime.aborted)return;
       menu('');
       if(action==='deleteSession'){
+        if(session!==store.id){forget(session);await reload();return;}
         change();store.unsent='';store.deleted=true;
         turns=turns.filter(t=>group(t)!==session);
         switchChat(turns.length?group(turns.at(-1)):crypto.randomUUID());
@@ -169,7 +169,8 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
     if(grip)grip.textContent=picker.title;
     sidebar.update();
     const messages=list();
-    history.hidden=!messages.length;manage.disabled=active||!messages.length;
+    history.hidden=!messages.length;manage.disabled=active;
+    manage.title=manage.ariaLabel=messages.length?ui('管理会话','Manage chat'):ui('查找和管理历史会话','Find and manage chats');
     history.ariaLabel=ui('会话消息','Messages');
     rows.replaceChildren();
     for(const t of messages){
@@ -180,6 +181,7 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
         !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
       row.append(el('small','',details.filter(Boolean).join(' · ')),use,
         response(t));
+      if(!active&&t.at)row.append(button(ui('从这里分支','Branch here'),()=>sidebar.fork(t),'chatFork'));
       rows.append(row);
     }
     if(!active&&messages.length>1&&rows.closest('.dialogBody')?.scrollTop===0)
@@ -190,7 +192,15 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
     menu('');
     switchChat(key);
   }
-  const sidebar=chatSidebar({shell:footer.parentElement,lifetime,id,store,drafts,choose,busy:()=>saving,
+  function resetFolder(rows){
+    for(const c of rows)if(c.session!==store.id)forget(c.session);
+    if(!rows.some(c=>c.session===store.id))return false;
+    change();store.unsent='';store.deleted=true;
+    turns=[];switchChat(crypto.randomUUID());
+    return true;
+  }
+  const sidebar=chatSidebar({resetFolder,shell:footer.parentElement,lifetime,id,store,drafts,choose,remove:key=>update('deleteSession',undefined,undefined,key),forget,locked:()=>active||saving,busy:()=>saving,
+    sync:()=>{if(!active&&!saving)void reload();},preferences:()=>({model:model.value,thinking:thinking.value}),
     format:t=>t.running?ui('生成中…','Generating…'):response(t)});
   bar.prepend(sidebar.toggle);
   sidebar.place(fresh);

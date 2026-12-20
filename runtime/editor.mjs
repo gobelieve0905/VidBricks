@@ -317,7 +317,11 @@ export async function startEditor({directory=root,port=0,executable,language,end
         if(body.command&&!['stop','release'].includes(body.command))return res.writeHead(400).end();
         return json(poll(body));
       }
-      if(req.url==='/chats')return json(chats.list(body.selection));
+      if(req.url==='/chats'){
+        const control=new AbortController();
+        res.once('close',()=>control.abort());
+        return json(await chats.request(body,control.signal));
+      }
       const {version,revision,values,manifest,id,solo,frame,token}=body;
       if(req.url==='/batch') {
         const starting=['start','retry'].includes(body.action);
@@ -553,7 +557,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
     });
   });
   await new Promise((ok,fail)=>server.once('error',fail).listen(port,'127.0.0.1',ok));
-  const chats=openChats(directory,server.address().port);
+  const chats=openChats(directory,server.address().port,executable);
   const releaseArt=retainArt(directory);
   return {url:'http://127.0.0.1:'+server.address().port,async close(){for(const check of checks.values())check.close();for(const poll of jobs.values())poll({command:'shutdown'});chats.close();releaseArt();server.close();server.closeAllConnections();await batch?.close();}};
 }

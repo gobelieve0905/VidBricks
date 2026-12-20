@@ -68,7 +68,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, 
     if (ended) return Promise.reject(ended);
     const id = randomUUID();
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { pending.delete(id); reject(Error(`Pi 未及时回应 ${type}`)); }, 15_000);
+      const timer = setTimeout(() => { pending.delete(id); reject(Error(`Pi 未及时回应 ${type}`)); }, type==='compact'?180_000:15_000);
       pending.set(id, {resolve, reject, timer});
       child.stdin.write(JSON.stringify({id, type, ...data}) + '\n');
     });
@@ -83,7 +83,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, 
   return {call, close, exit};
 }
 
-export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, reuse = false, onProgress = () => {}}) {
+export async function requestPiText({executable, cwd, sessionFile, compact=false, model, prompt, signal, images, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, reuse = false, onProgress = () => {}}) {
   signal.throwIfAborted();
   const videoTools='video_list,video_assets,video_resources,video_read,video_write,video_check,video_guide';
   const args = generation || studio ? [
@@ -91,6 +91,11 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     '--no-builtin-tools','--tools',studio?videoTools+',video_append,video_patch,video_context,read,write,edit,ls,find,grep':videoTools,
     '--extension',studio?studioTools:generationTools
   ] : ['--no-session', '--no-tools'];
+  if(sessionFile){
+    if(args[0]!=='--no-session')throw Error('当前模式不允许切换会话');
+    args.splice(0,1,'--session',sessionFile);
+  }
+  if(model&&(typeof model!=='string'||model.length>300||model.startsWith('-')))throw Error('模型选项无效');
   if (model) args.push('--model', model);
   if (thinking) {
     if (!['off','minimal','low','medium','high','xhigh','max'].includes(thinking)) throw Error('推理强度无效');
@@ -177,6 +182,10 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
     report?.({phase:'request',model:state.model.provider+'/'+state.model.id,thinking:state.thinkingLevel,
       supportsImages:state.model.input?.includes('image')});
     if(thinking && state.thinkingLevel!==thinking)throw Error('该模型不支持所选推理强度，请改用默认强度');
+    if(compact&&sessionFile){
+      await pi.call('compact');
+      return '';
+    }
     if(images?.length&&state.model.input&&!state.model.input.includes('image'))throw Error('模型不支持图像，请切换模型或取消附带预览图');
     // Ordinary steering waits for the current answer. Interrupt only that answer,
     // then continue in the very same Pi process with its original context and images.

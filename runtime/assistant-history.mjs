@@ -1,6 +1,7 @@
+import {renameShared,recycleChat} from './pi-history.mjs';
 import path from 'node:path';
 import {saveJson} from '../src/files.mjs';
-import {activeChats,creationLocks,clearCheckpoint,localFolder,readLocal,checkDocument,sampleDocument} from './trial.mjs';
+import {activeChats,creationLocks,localFolder,readLocal,checkDocument,sampleDocument} from './trial.mjs';
 
 function logFile(directory) {return path.join(localFolder(directory,'conversation'),'history.json');}
 export function history(directory) {return readLocal(logFile(directory),[]);}
@@ -19,19 +20,21 @@ export function manageSession(directory,body,file){
   if(action==='renameSession'){
     const title=typeof body.title==='string'?body.title.trim():'';
     if(!title||title.length>80||/[\x00-\x1F]/.test(title))throw Error('会话标题应为 1 到 80 个字符');
+    renameShared(directory,id,session,title);
     for(const turn of turns)if(matches(turn))turn.sessionTitle=title;
     saveJson(logFile(directory),turns);
     return {title};
   }
   // Only the private checkpoint belongs to this chat. Shared project files
   // and independent restore snapshots may still be in use after an edit.
-  const bytes=clearCheckpoint(file)+clearCheckpoint(file+'.checked');
-  saveJson(logFile(directory),turns.filter(t=>!matches(t)));
+  if(action!=='deleteSession')throw Error('未知操作');
+  const bytes=recycleChat(directory,id,session,file,turns.filter(matches),
+    ()=>saveJson(logFile(directory),turns.filter(t=>!matches(t))));
   return {deleted:true,checkpointBytes:bytes};
 }
 export function remember(directory,turn) {
   const turns=history(directory);
-  const record={...turn,at:Date.now()};
+  const record={...turn,at:turn.piEntry?turn.at:Date.now()};
   const previous=turns.find(t=>belongs(t,turn.composition,turn.session??'legacy'));
   if(previous)for(const field of ['sessionTitle','pinned','archived'])if(previous[field]!=null)record[field]=previous[field];
   const index=turn.run?turns.findIndex(t=>t.run===turn.run):-1;
@@ -44,7 +47,7 @@ export function remember(directory,turn) {
     turns.push({...prior,...record});
   }
   else turns.push(record);
-  saveJson(logFile(directory),turns.slice(-300));
+  saveJson(logFile(directory),turns);
 }
 
 export async function versionAction(ctx,body){

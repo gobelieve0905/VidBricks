@@ -1,3 +1,4 @@
+import {nativeTurn,sharedHistory} from './pi-history.mjs';
 import {adDirection} from '../src/video-guide.mjs';
 import {history as readHistory,remember as recordTurn,manageSession,versionAction,restorePreview} from './assistant-history.mjs';
 import {ask as request,parseAnswer as parseResponse} from './assistant-request.mjs';
@@ -80,7 +81,20 @@ export async function assistant(ctx,body) {
     activeChats.set(file,task);
   }
   try {
-    const result=await execute({...ctx,allowOnline:!ctx.invoke,invoke:meter.wrap(ctx.invoke??requestPiText),thinking,report,record,onSteer,updates,brief},body);
+    let persisted=false;
+    const invoke=ctx.invoke??(async args=>{
+      // Validation, repair, private notes and scoped modifications never inherit unrelated tools or artifacts.
+      if(!tracked||!id||body.privateNotes||persisted||action==='plan'&&!args.studio)
+        return requestPiText(args);
+      persisted=true;
+      let turns=history(ctx.directory);
+      if(body.sourceRun){
+        const end=turns.findIndex(t=>t.run===body.sourceRun&&t.composition===id&&(t.session??'legacy')===meta.session);
+        turns=turns.slice(0,end+1);
+      }
+      return nativeTurn({...args,userBrief:brief()},ctx.directory,id,meta.session,turns);
+    });
+    const result=await execute({...ctx,allowOnline:!ctx.invoke,invoke:meter.wrap(invoke),thinking,report,record,onSteer,updates,brief},body);
     if(action==='plan'){
       const {run,settings,shots}=result.progress;
       record(ctx.directory,{action,prompt,composition:id,run,settings,sourceRun:body.sourceRun,result:result.progress.interruption??shots.map(s=>s.name)});
@@ -106,7 +120,7 @@ async function execute(ctx,body) {
   if(action==='models')return inspectPi(executable,directory);
   if(action==='history'){
     const result={turns:[],snapshots:[]};
-    try{result.turns=history(directory);}catch{result.historyUnavailable=true;}
+    try{result.turns=sharedHistory(directory,history(directory));}catch{result.historyUnavailable=true;}
     try{result.snapshots=snapshots(directory);}catch{result.snapshotsUnavailable=true;}
     return result;
   }

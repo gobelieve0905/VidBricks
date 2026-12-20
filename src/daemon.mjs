@@ -92,6 +92,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (!origin && matches(token, adminToken)) {
       const body = await readBody(req);
+      if(req.url==='/admin/open-chat')return send(200,await openProject(checkedProject(projects(),body.project),body.composition));
       if(req.url==='/admin/app')return send(200,await hub.dispatch(body));
       if (req.url === '/admin/ping') return send(200, {protocol, pid: process.pid});
       if (req.url === '/admin/register') {

@@ -1091,3 +1091,24 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #librarySubmission button{padding:0 12px;background:#36363d}
 #librarySubmission .primary{background:var(--accent);color:#18181c}
 #librarySubmission output{color:#ffb97f;user-select:text;overflow-wrap:anywhere}
+#aiSheet .chatLine{display:flex;align-items:center;min-width:0}
+#aiSheet .chatLine .chatRow{flex:1;min-width:0}
+#aiSheet .chatLine .chatMore{width:26px;justify-content:center;color:var(--muted);padding:0}
+#aiSheet .chatLine:hover .chatMore{color:var(--ink)}
+#aiSheet .chatActions{display:flex;gap:4px;flex-wrap:wrap;margin:10px 0;color:var(--muted)}
+#aiSheet .chatActions button,#aiSheet .piCompose button{padding:5px 9px;background:var(--well);font-size:12px}
+#aiSheet .chatReader .aiLog>div{max-height:none}
+#aiSheet .chatReader .aiAnswer,#aiSheet .chatReader .chatQuestion{white-space:pre-wrap}
+#aiSheet .chatReader:not([hidden]):has(.piCompose:not([hidden])){display:flex;flex-direction:column;align-items:start}
+#aiSheet .chatReader:not([hidden]) .aiLog{width:100%;min-height:100px;overflow:auto;flex:1}
+#aiSheet .aiLog button.chatFork{font-size:11px;color:var(--muted);justify-self:end}
+#aiSheet .piCompose{width:100%;padding-top:8px;color:var(--muted)}
+#aiSheet .piCompose textarea{width:100%;margin:6px 0;box-sizing:border-box;resize:vertical;font:inherit;color:var(--ink);background:var(--well);border:1px solid var(--line);border-radius:8px;padding:9px}
+#aiSheet .piCompose button{float:right;color:var(--accent)}
+#aiSheet .chatNotice{color:var(--accent);overflow-wrap:anywhere}
+#aiSheet .chatLine .chatDelete{width:24px;flex:none;padding:0;justify-content:center;color:var(--muted)}
+#aiSheet .chatLine .chatDelete:is(:hover,:focus-visible){color:#ff857a;background:#ff857a18}
+#aiSheet .chatFolderLine{margin:10px 0 3px}
+#aiSheet .chatFolderLine .chatFolder{flex:1;min-width:0;margin:0}
+#aiSheet .chatFolderLine .chatClearHistory{width:auto;flex:none;padding:0 4px;font-size:11px;color:var(--muted)}
+#aiSheet .chatFolderLine .chatClearHistory:enabled:is(:hover,:focus-visible){color:#ff857a;background:#ff857a18}
