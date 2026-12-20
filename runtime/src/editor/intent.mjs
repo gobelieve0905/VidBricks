@@ -1,4 +1,4 @@
-import {hypothetical,cleanBrief} from '../creation-requirements.mjs';
+import {hypothetical,cleanBrief,wholeVideoBrief} from '../creation-requirements.mjs';
 // Scope is resolved locally before sharing the request. Ambiguous edits on
 // existing layers stay scoped. Explicit overrides always take precedence.
 export function intent(text,{selected=false,master=true,preview=false,video=false,empty=false}={}){
@@ -10,7 +10,7 @@ export function intent(text,{selected=false,master=true,preview=false,video=fals
   if(master&&hypothetical(value)&&/改|调整|换|what if/i.test(value)&&!/只提建议|只分析|不要修改/.test(value))return 'generate';
   if(/只提建议|只分析|不要修改|不要改动|给.{0,6}建议|有什么问题|怎么样|怎么看|如何|为什么|你觉得|能否|是否|[?？]$|^(why|what|how|can you explain|review|suggest)\b/i.test(value))return 'consult';
   if(master&&/(?:^|[。；，,])\s*(?:(?:请|这次)\s*)?(?:沿用旧玩法|沿用已有玩法|基于已有工程|只(?:提取|复用|取)\s*Q\s*弹)|(?:第.\s*镜|首镜).*(?:后面|之后|后续|第二镜)/i.test(cleanBrief(value)))return 'generate';
-  if(master&&/(?:生成|制作|创建|做|设计|重做).{0,24}(?:视频|广告|影片|整片|短片)|整片重做|重新生成|\b(generate|create|make|produce)\b.*\b(video|film|ad)\b/i.test(value))return 'generate';
+  if(master&&(wholeVideoBrief(value)||/整片重做|重新生成/.test(value)))return 'generate';
   if(/重构|重新设计|重新布局|重排|替换场景|rebuild|redesign|rearrange/i.test(value))return 'rebuild';
   if(selected||/@【(?:图层|镜头|组件|Shot|Layer|Part) · /i.test(text)||!master)return 'refine';
   if(/第\s*[一二三四五六七八九十\d]+\s*个?镜头|\bshot\s*#?\d+/i.test(value))return 'refine';

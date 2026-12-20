@@ -264,7 +264,10 @@ export async function checkWorkspace(folder,signal,shot){
     return {content:[{type:'text',text:JSON.stringify(report)}],details:report};
   }
   if(config.referenceAnalysis&&program.references===undefined)program.references=config.referenceAnalysis;
-  if(shot!==undefined){
+  // Without a shot list there is only one continuous timeline. A request
+  // for a shot must still validate the entire scene, not a fabricated cut.
+  const continuous=program.shots===undefined&&Number.isSafeInteger(shot)&&shot>0&&!config.reviewIds;
+  if(shot!==undefined&&!continuous){
     if(config.reviewIds||!Number.isSafeInteger(shot)||shot<1||!Array.isArray(program.shots)||shot>program.shots.length)
       throw Error('请指定已追加的镜头序号，从 1 开始');
     const {from,to}=program.shots[shot-1],end=program.shots.at(-1).to;
@@ -277,11 +280,14 @@ export async function checkWorkspace(folder,signal,shot){
       {...program,shots},signal,undefined,{index:shot,frames});
     return {content:[{type:'text',text:JSON.stringify(report)},{type:'image',mimeType:'image/png',data:image}],details:report};
   }
-  const {image,report,files}=await review(folder,config,program,signal).catch(error=>{
+  const {image,report,files,scene}=await review(folder,config,program,signal).catch(error=>{
     signal?.throwIfAborted();
     throw Error(JSON.stringify(creationIssue(error,config,program,folder)),{cause:error});
   });
-  saveJson(path.join(folder,'.inspected.json'),reviewId(config,program,files));
+  if(continuous)report.message='未分镜，已检查整片。';
+  // Later tool writes may leave scene.json or the drawing tree incomplete.
+  // Publish both together and only after a full (never a shot) check.
+  saveJson(path.join(folder,'.inspected.json'),{id:reviewId(config,program,files),program,files,scene,report},0);
   return {content:[{type:'text',text:JSON.stringify(report)},{type:'image',mimeType:'image/png',data:image}],details:report};
 }
 

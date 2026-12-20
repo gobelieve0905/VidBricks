@@ -1,6 +1,14 @@
 // Only user messages enter this ledger. Old rows remain available for
 // attribution. Range resolution always takes the newest matching row.
 export const cleanBrief=text=>text.replace(/@【[^】]*】|“[^”]*”|「[^」]*」|"[^"]*"|‘[^’]*’|`[^`]*`/g,' ').trim();
+// The timeline, shots and objects in a production brief belong to the
+// requested film. Never infer a resize from the output resolution alone.
+export function wholeVideoBrief(prompt=''){
+  const text=cleanBrief(prompt).split(/[，,。；;\n]/).filter(s=>!/^\s*(?:请\s*)?(?:不要|别|禁止|不得|勿|do not|don't)/i.test(s)).join('，');
+  if(/(?:只|仅|单独|局部)\s*(?:改|修改|调整|编辑|精修)|\bonly\s+(?:change|edit|adjust)\b/i.test(text))return false;
+  return /(?:生成|制作|创建|创作|做|设计)[^，]{0,32}(?:视频|广告|影片|整片|短片)|\b(?:generate|create|make|produce)\b[^.，]{0,64}\b(?:video|film|ad)\b/i.test(text)
+    ||/(?:制作|生成|创作)/.test(text)&&/\d{2,5}\s*[x×*乘]\s*\d{2,5}/i.test(text)&&/\d\s*(?:秒|分钟|s\b|fps)/i.test(text);
+}
 export const hypothetical=text=>/(?:假如|假设|试想|会怎样|会怎么样|只预览|what if|suppose|preview only|(?:如果|要是).{0,60}(?:改|换|呢|[?？]))/i.test(cleanBrief(text));
 const num=s=>/^\d+$/.test(s)?Number(s):'零一二三四五六七八九十'.indexOf(s==='两'?'二':s);
 const terms=/^(?:但(?:是)?|不过|然后|而且|请|就|还是|but\b|then\b)\s*/i;
@@ -29,7 +37,8 @@ function clausesOf(text){
   return [...out,text.slice(start)];
 }
 export function requirements(body,revisions){
-  const scene=body.doc?.manifest.compositions.find(c=>c.id===body.id);
+  const scene=body.newVideo||!body.selection?.length&&wholeVideoBrief(body.prompt)?undefined:
+    body.doc?.manifest.compositions.find(c=>c.id===body.id);
   const records=[],shots=scene?.shots??[],duration=scene?.timing?.duration??scene?.duration;
   const messages=[body.prompt,...revisions];
   if(messages.length>128||messages.some(m=>typeof m!=='string'||m.length>8000))throw Error('创作要求过长，请精简后重试');

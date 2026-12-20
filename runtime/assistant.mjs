@@ -62,8 +62,18 @@ export async function assistant(ctx,body) {
       report({phase:'interactive',task:task.token});
     }
   }:undefined;
-  const record=(directory,turn)=>body.privateNotes&&action==='refine'?undefined:remember(directory,action==='createShot'?{session:meta.session,durationMs:Date.now()-started,...turn}:
-    {...meta,activity,metrics:meter.snapshot(),durationMs:Date.now()-started,...turn,...(updates.length?{prompt:brief(),updates}:{})});
+  let historyUnavailable=false;
+  const record=(directory,turn)=>{
+    if(body.privateNotes&&action==='refine')return;
+    try{
+      return remember(directory,action==='createShot'?{session:meta.session,durationMs:Date.now()-started,...turn}:
+        {...meta,activity,metrics:meter.snapshot(),durationMs:Date.now()-started,...turn,...(updates.length?{prompt:brief(),updates}:{})});
+    }catch(error){
+      // History is secondary to a persisted preview or the original failure.
+      if(!turn.status&&action!=='plan'&&action!=='createShot')throw error;
+      historyUnavailable=true;
+    }
+  };
   if(tracked){
     if(activeChats.has(file))throw Error('该会话正在生成，请在当前任务中发送消息');
     activeChats.set(file,task);
@@ -75,6 +85,7 @@ export async function assistant(ctx,body) {
       record(ctx.directory,{action,prompt,composition:id,run,settings,sourceRun:body.sourceRun,result:shots.map(s=>s.name)});
     }
     if(action==='plan')result.metrics=meter.snapshot();
+    if(historyUnavailable)result.historyUnavailable=true;
     return updates.length?{...result,updatedBrief:brief()}:result;
   } catch(error) {
     if(tracked && typeof id==='string' && id.length<=180){
@@ -92,7 +103,12 @@ async function execute(ctx,body) {
   const {action,id,doc,model,frame=0,scope:options,prompt}=body;
   const {directory,executable,signal,record:remember}=ctx;
   if(action==='models')return inspectPi(executable,directory);
-  if(action==='history')return {turns:history(directory),snapshots:snapshots(directory)};
+  if(action==='history'){
+    const result={turns:[],snapshots:[]};
+    try{result.turns=history(directory);}catch{result.historyUnavailable=true;}
+    try{result.snapshots=snapshots(directory);}catch{result.snapshotsUnavailable=true;}
+    return result;
+  }
   if(['versions','editVersion','versionUsage','cleanupVersion','resumeCleanup','compareVersions','checkpoint'].includes(action))
     return versionAction(ctx,body);
   if(action==='organize')return analyzeAssets(ctx,body,ask);

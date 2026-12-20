@@ -242,7 +242,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     lock(true);proceed.hidden=true;warn('');
     stage.start();
     chat.begin(ui('正在读取项目素材','Reading project media'),entry);
-    let planned=resume,completed=false;
+    let planned=resume,completed=false,historyUnavailable=false;
     try {
       if(!resume) {
         let response;
@@ -256,6 +256,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
             conversation:chat.fromVersion(sourceRun()),...selection},signal,report);
         }
         planned=true;
+        historyUnavailable=!!response.historyUnavailable;
         progress=response.progress;
         applySettings(progress.settings);
       }
@@ -278,7 +279,10 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
           warn('');
           const result=await chat.follow(response,{prompt:progress.prompt,conversation:chat.context()},signal);
           signal.throwIfAborted();ready(base,result);progress=null;completed=true;
-          if(result.updateError)warn(result.updateError);
+          const notices=[result.updateError];
+          if(response.snapshotPending)notices.push(ui('预览已保存。恢复快照暂不可用，应用时将重试。','Preview saved. Backup unavailable. Applying will retry.'));
+          if(historyUnavailable||response.historyUnavailable)notices.push(ui('预览已保存，会话记录写入失败。','Preview saved. Chat history could not be saved.'));
+          if(notices.some(Boolean))warn(notices.filter(Boolean).join(' '));
           return;
         }
         if(response.image?.src)stage.show(response.image.src,[response.image.frame],ui('镜头 ','Shot ')+progress.done+' / '+progress.shots.length);

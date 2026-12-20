@@ -192,6 +192,10 @@ export function aiConversation({api,id,store,switchChat,drafts,model,prompt,foot
     try{
       const data=await api({action:'history'});
       if(lifetime.aborted||seq!==token)return;
+      if(data.historyUnavailable){
+        warn(ui('会话记录暂不可用，已保存的生成预览不受影响。','Chat history unavailable. Saved previews are unaffected.'));
+        return;
+      }
       turns=data.turns.filter(t=>t.composition===id&&typeof t.prompt==='string');
     }catch(error){warn(error);}
     if(!lifetime.aborted&&seq===token)display();

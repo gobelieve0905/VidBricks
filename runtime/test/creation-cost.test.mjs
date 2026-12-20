@@ -42,6 +42,13 @@ test('无可靠身份的重复终态用量不确定，同量不同 ID 与跨请�
   assert.equal((await measure(['a','a'])).input,30);
   assert.equal((await measure(['a','b'])).input,60);
   assert.equal((await measure(['a'],true)).input,60);
+  const responses=modelUsage();
+  await responses.wrap(async({onModelEvent})=>{
+    for(const responseId of ['resp-1','resp-1','resp-2'])
+      onModelEvent({type:'message_end',message:{responseId,usage,role:'assistant'}});
+  })({prompt:''});
+  assert.equal(responses.snapshot().messages,2);
+  assert.equal(responses.snapshot().input,60);
   const cancelled=modelUsage();
   await assert.rejects(cancelled.wrap(async()=>{throw Error('取消');})({prompt:''}),/取消/);
   assert.equal(cancelled.snapshot().input,null);

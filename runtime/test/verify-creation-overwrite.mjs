@@ -61,12 +61,22 @@ try{
     };
     try{
       await open();
-      await send('制作视频，尺寸640x360，总时长3秒，标题缓慢移动');
+      const snapshots=path.join(directory,'.vidbricks','snapshots');
+      if(fs.existsSync(snapshots))fs.renameSync(snapshots,snapshots+'-before');
+      fs.writeFileSync(snapshots,'temporarily unavailable');
+      await send('制作视频，尺寸640x360，总时长4秒，30fps，只需内置图形和文字，第100帧标题缓慢移动');
       await page.waitForSelector('.aiSettingsConflict .primary, .aiPending + .aiTrace');
       if(await page.$('.aiSettingsConflict .primary'))await page.click('.aiSettingsConflict .primary');
       await page.waitForSelector('#aiAccept:enabled',{visible:true});
       assert.match(await page.$eval('.aiConflict',n=>n.innerText),/窗景底色/);
       assert.equal(await original(),'scene:backdrop');
+      await page.waitForFunction(()=>document.querySelector('#aiSheet').innerText.includes('恢复快照暂不可用'));
+      await page.click('#aiAccept');
+      await page.waitForFunction(()=>document.querySelector('#aiSheet').innerText.includes('无法创建恢复快照'));
+      assert.equal(dialogs.length,0);
+      assert.equal(await original(),'scene:backdrop');
+      fs.unlinkSync(snapshots);
+      if(fs.existsSync(snapshots+'-before'))fs.renameSync(snapshots+'-before',snapshots);
       await page.click('#aiAccept');
       await page.waitForFunction(()=>window.overwriteCancelled);
       assert.match(dialogs[0],/确认覆盖.*手调/s);

@@ -24,12 +24,16 @@ export function modelUsage(clock=()=>performance.now(),operationId){
       let received=false,anonymous=false;
       try{
         return await invoke({...args,onModelEvent:event=>{
+          args.onModelEvent?.(event);
           if(event.type==='tool_execution_start')tools++;
           if(event.type==='tool_execution_end'&&!event.isError)
             images+=event.result?.content?.filter?.(x=>x.type==='image').length??0;
           if(event.type==='auto_retry_start')retries++;
           if(event.type!=='message_end'||event.message?.role!=='assistant')return;
-          const {usage,id}=event.message;
+          const {usage,responseId}=event.message;
+          // Pi Responses may omit the message ID while supplying a stable
+          // provider response ID. Deduplicate only within this invocation.
+          const id=event.message.id??responseId;
           const identified=(typeof id==='string'&&id.trim().length>0)||Number.isSafeInteger(id);
           if(identified&&seen.has(id))return;
           if(identified)seen.add(id);

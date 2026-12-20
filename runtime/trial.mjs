@@ -4,7 +4,7 @@ import {generated} from './src/generated.mjs';
 import {approvedRegistry,stagedArt} from './generated-art.mjs';
 export {approvedRegistry};
 export {requestScope,changedLayers} from './src/creation-impact.mjs';
-export {captureBaseline,verifyBaseline,candidateDigest,rebaseCreation} from './creation-baseline.mjs';
+export {captureBaseline,startBaseline,verifyBaseline,candidateDigest,rebaseCreation} from './creation-baseline.mjs';
 export {preflight,mergeTracks} from './src/linked-tracks.mjs';
 export {protectEdits} from './object-tracks.mjs';
 import {validateResources} from '../src/resources.mjs';

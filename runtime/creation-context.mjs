@@ -3,10 +3,11 @@ import {relatedIssues} from './creation-diagnostics.mjs';
 import {compactRuns,directoryGroups,compactFamilies,compactTurns} from './prompt-data.mjs';
 import {queryLimits} from '../src/creation-query.mjs';
 import {selectKnowledge} from './creation-knowledge.mjs';
+import {wholeVideoBrief} from './src/creation-requirements.mjs';
 // Small explicit changes can be returned as a patch. The host owns the rest
 // of scene.json, and applies exactly one replacement before full validation.
 export function changeTarget(brief,program){
-  if(!program||!/(只|仅|单独|局部|only)/i.test(brief))return;
+  if(!program||!/(只|仅|单独|局部|only)/i.test(brief)||wholeVideoBrief(brief))return;
   const words=new Set(brief.match(/[a-zA-Z0-9][\w:-]*/g));
   const targets=program.objects.filter(n=>words.has(n.id)&&!n.repeat);
   if(targets.length===1)return targets[0];

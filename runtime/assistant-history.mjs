@@ -25,7 +25,7 @@ export function manageSession(directory,body,file){
   }
   // Only the private checkpoint belongs to this chat. Shared project files
   // and independent restore snapshots may still be in use after an edit.
-  const bytes=clearCheckpoint(file);
+  const bytes=clearCheckpoint(file)+clearCheckpoint(file+'.checked');
   saveJson(logFile(directory),turns.filter(t=>!matches(t)));
   return {deleted:true,checkpointBytes:bytes};
 }

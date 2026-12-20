@@ -23,7 +23,10 @@ export function fileDigest(file){
 }
 
 // Baselines are kept by the host, outside the author's working copy.
-function resources(root,manifest,paths){
+function fingerprint(manifest,files){
+  return digest([manifest.resources,manifest.components,manifest.art,manifest.publicDir,files]);
+}
+function resources(root,manifest,paths,record){
   const files=paths.map(p=>[p,fileDigest(assetFile(root,(manifest.publicDir??'public')+'/'+p))]);
   const pending=stagedArt(root,manifest);
   if(manifest.art){
@@ -39,9 +42,10 @@ function resources(root,manifest,paths){
     if(fs.lstatSync(src,{throwIfNoEntry:false})?.isDirectory())scan(src);
     for(const [key,text] of pending??[])files.push([key,hash(text)]);
   }
-  return digest([manifest.resources,manifest.components,manifest.art,manifest.publicDir,files]);
+  record?.(files);
+  return fingerprint(manifest,files);
 }
-export function captureBaseline(root,body,media=[]){
+export function captureBaseline(root,body,media=[],record){
   const {doc,version,revision,prompt,id}=body;
   const paths=validateResources(doc.manifest.resources);
   for(const scene of doc.manifest.compositions)for(const n of scene.objects){
@@ -51,14 +55,40 @@ export function captureBaseline(root,body,media=[]){
   for(const item of media)paths.add(item.path);
   const list=[...paths].sort();
   return {doc:structuredClone(doc),id,version,revision,request:digest([prompt,body.files,body.resources]),
-    paths:list,resources:resources(root,doc.manifest,list)};
+    paths:list,resources:resources(root,doc.manifest,list,record)};
+}
+
+// The result determines which library entries matter. Keep their ORIGINAL
+// hashes, including scripts and explicitly referenced inputs, across review.
+export function startBaseline(root,body,media){
+  let original;
+  const base=captureBaseline(root,body,media,files=>{original=files;});
+  return plan=>{
+    const used=new Set([...(body.files??[]),...(plan.report?.assets??[])]);
+    for(const file of plan.files??[])if(file.reference||file.required)used.add(file.path);
+    for(const scene of [...base.doc.manifest.compositions,plan.scene]){
+      for(const row of [...scene.objects,...(scene.dormantLayers??[])]){
+        if(row.font)used.add(row.font);
+        for(const option of row.content?.asset?.options??[])used.add(option.path);
+      }
+    }
+    const paths=base.paths.filter(p=>used.has(p));
+    const files=original.slice(0,base.paths.length).filter(([p])=>used.has(p));
+    for(const file of plan.generatedSounds??[])if(!base.paths.includes(file.path)){
+      paths.push(file.path);
+      files.push([file.path,fileDigest(assetFile(root,(base.doc.manifest.publicDir??'public')+'/'+file.path))]);
+    }
+    files.push(...original.slice(base.paths.length));
+    return {...base,paths,resources:fingerprint(base.doc.manifest,files)};
+  };
 }
 export function verifyBaseline(root,base,body){
   if(body.id!==base.id||body.version!==base.version||body.revision!==base.revision||digest(body.doc)!==digest(base.doc))
     throw Error('草稿或版本已变化，已保留本地修改，请重新预览');
   if(resources(root,body.doc.manifest,base.paths)!==base.resources)throw Error('生成期间素材或绘制脚本已变化，请重新预览');
 }
-export const candidateDigest=run=>digest([run.run,run.digest,run.intent?.revision,run.baseline,run.request,run.assertions,run.scene,run.drawings,run.program,run.final,run.impact,run.proposal,run.conflict,run.previewOnly,run.previewDigest]);
+export const candidateDigest=run=>digest([run.run,run.digest,run.intent?.revision,run.baseline,run.request,run.assertions,run.scene,run.drawings,run.program,run.final,run.impact,run.proposal,run.conflict,run.previewOnly,run.previewDigest,
+  ...(run.checkConfig?[run.checkConfig,run.selectedResources]:[])]);
 
 // Compare effective fields (including region and family overrides), then
 // replay the original proposal through all scope, binding and lock checks.
