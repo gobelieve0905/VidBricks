@@ -259,14 +259,17 @@ try {
   }else if(command==='preview'||command==='render'){
     const {prepare}=await import('./runtime/host.mjs');
     const {deliver}=await import('./runtime/delivery.mjs');
-    const id=take(args,'--composition'),at=take(args,'--frame');
+    const {exportRate}=await import('./runtime/src/export-rate.mjs');
+    const id=take(args,'--composition'),at=take(args,'--frame'),rate=take(args,'--fps');
+    if(command==='preview'&&rate!==undefined)throw Error('只有 render 接受 --fps');
+    const fps=rate===undefined?undefined:exportRate(Number(rate));
     if (args.length>1 || (command==='render'&&at!==undefined)) throw Error('请指定一个输出文件，只有 preview 接受 --frame');
     const dest=path.resolve(args[0]??(command==='preview'?'preview.png':'video.mp4'));
     const controller=new AbortController();
     process.once('SIGINT',()=>controller.abort());
     process.once('SIGTERM',()=>controller.abort());
     const snapshot=await prepare({directory:process.cwd(),mode:'export',id});
-    await deliver(snapshot,dest,{frame:command==='preview'?Number(at??0):undefined,signal:controller.signal,
+    await deliver(snapshot,dest,{fps,frame:command==='preview'?Number(at??0):undefined,signal:controller.signal,
       onProgress:(stage,n,total)=>{if(stage!=='frames'||n%30===0||n===total)console.log(stage,n+'/'+total);}});
     console.log(dest);
   }else if (command === 'studio') await studio(args);
@@ -338,7 +341,7 @@ try {
     const service = await probe(true);
     if (service) await stage(service, 'stop');
     console.log('VidBricks 本地后台已停止');
-  } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks hotfix status | diagnose | check | update | install <file> | rollback\nvidbricks studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成]\nvidbricks setup\n' + generateUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--port 43924]\nvidbricks assets [--offset 0] [--limit 30]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
+  } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks hotfix status | diagnose | check | update | install <file> | rollback\nvidbricks studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成] [--fps 帧率]\nvidbricks setup\n' + generateUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--port 43924]\nvidbricks assets [--offset 0] [--limit 30]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
 } catch (error) {
   if (error.startup && process.connected) process.send({startupError:error.message},()=>{});
   else console.error(error.message);

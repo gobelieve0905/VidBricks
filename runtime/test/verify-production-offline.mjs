@@ -94,6 +94,16 @@ try{
         await page.click('[data-edition="'+items[0].id+'"]');
         assert.ok((await page.$eval('.editingTarget',n=>n.innerText)).includes(items[0].name));
       }
+      await page.click('[data-page=variant]');
+      await page.click('[data-edition="'+data.variants[0].id+'"]');
+      await page.type('#variantNames','B');
+      await page.click('#forkVariants');
+      assert.match(await page.$eval('.editingTarget',n=>n.innerText),/B$/);
+      assert.equal(await page.$$eval('.editionDiff article',rows=>rows.length),data.variants[0].changes.length);
+      await page.click('[data-reset="0"]');
+      assert.equal(await page.$$eval('.editionDiff article',rows=>rows.length),data.variants[0].changes.length-1);
+      await page.click('[data-edition="'+data.variants[0].id+'"]');
+      assert.equal(await page.$$eval('.editionDiff article',rows=>rows.length),data.variants[0].changes.length);
       await page.click('.productionGuide button');
       assert.equal(await page.$eval('.editionTabs .active',n=>n.dataset.page),'batch');
       await page.waitForSelector('#combinationCount',{visible:true});

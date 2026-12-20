@@ -201,6 +201,8 @@ With the CLI installed, replace `Intro` with a composition ID from your project.
 vidbricks render --composition Intro Intro.mp4
 ```
 
+Add `--fps 24` to set the output frame rate (1–120, up to three decimal places). Omit it to use the project rate. In the editor, save a named version in Version history, edit and save another version, then choose Export → Saved versions to render a separate MP4 for each selection.
+
 ## Media, grouping and edit checks
 
 Pass `--asset ./cup.png --asset ./logo.png` to `generate` to import copies. The model receives relative paths and available metadata. Inspect images, video frames and audio in a client with access to the originals. Run `vidbricks assets` in a project to list media. Use `--group-by type` for similar layers, `object` (default) for subjects, effects and attached audio, or `auto` for intent-based grouping. Local instructions can override this per shot independently of L0–L3.

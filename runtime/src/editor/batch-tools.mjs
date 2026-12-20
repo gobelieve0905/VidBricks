@@ -1,3 +1,4 @@
+import {frameRateField} from './export-options.mjs';
 import {ui} from '../../../src/language.mjs';
 import {el,field,input,button,dropdown} from './forms.mjs';
 import {row,heading} from './production.mjs';
@@ -22,7 +23,7 @@ function bar(value) {
   const p=el('progress');p.max=100;p.value=value;p.setAttribute('aria-label',value+'%');return p;
 }
 export function queueClient({get,read}) {
-  let state,listener,timer,seq=0;
+  let state,listener,timer,observer,seq=0;
   async function call(action='status',args={}) {
     const {version,revision}=read(),ticket=++seq;
     const response=await fetch('/batch',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -37,6 +38,7 @@ export function queueClient({get,read}) {
       get('production').dataset.queue=state.percent+'%';
       timer=setTimeout(poll,850);
     } else delete get('production').dataset.queue;
+    observer?.(state,inProgress);
     if(listener?.node.isConnected)listener.notify(state);else listener=null;
     return state;
   }
@@ -44,7 +46,7 @@ export function queueClient({get,read}) {
     try {await call();}
     catch {if(active(state?.status))timer=setTimeout(poll,2500);}
   }
-  return {call,get:()=>state,watch(node,notify) {listener={node,notify};}};
+  return {call,get:()=>state,observe(fn){observer=fn;},watch(node,notify) {listener={node,notify};}};
 }
 function queueView(ctx,client,node) {
   const {read,warn,safe}=ctx;
@@ -65,7 +67,7 @@ function queueView(ctx,client,node) {
       phaseKey=current;tools.replaceChildren();
       const add=(id,name,action,args)=>{
         const btn=button(name,safe(async()=>{
-          if(action==='retry'&&read().dirty)throw Error(ui('重试前请保存修复','Save fixes before retrying'));
+          if(action==='retry'&&!state.jobs[0]?.point&&read().dirty)throw Error(ui('重试前请保存修复','Save fixes before retrying'));
           await client.call(action,args);
         }));
         btn.id=id;tools.append(btn);
@@ -89,7 +91,7 @@ function queueView(ctx,client,node) {
       entry.append(text,bar(job.percent),el('span','',phase(job.status)+' · '+job.percent+'%'));
       if(!active(status)&&['failed','cancelled'].includes(job.status)) {
         entry.append(button(ui('重试','Retry'),safe(async()=>{
-          if(read().dirty)throw Error(ui('重试前请保存修复','Save fixes before retrying'));
+          if(!job.point&&read().dirty)throw Error(ui('重试前请保存修复','Save fixes before retrying'));
           await client.call('retry',{keys:[job.key]});
         })));
       }
@@ -146,7 +148,11 @@ export function batchTools(ctx,client,prefs) {
   let all=[],planned=[],page=0,renderId=0,thumbControl;
   const preflight=button(ui('预检与缩略图','Check and preview'),safe(()=>inspect()));
   preflight.id='inspectBatch';
+  const rate=frameRateField('batchFps');
+  rate.control.value=prefs.fps??'';
+  rate.control.oninput=()=>{prefs.fps=rate.control.value;};
   const start=button(ui('开始批量导出','Start batch'),safe(async()=>{
+    if(!rate.control.reportValidity())return;
     if(read().dirty)throw Error(ui('请先保存工程，批量交付使用已保存版本','Save the project before exporting'));
     if(!planned.length)throw Error(ui('请选择要导出的组合','Select combinations to export'));
     if(planned.some(item=>!results.has(item.key)))await inspect();
@@ -154,7 +160,7 @@ export function batchTools(ctx,client,prefs) {
     const flagged=planned.filter(item=>results.get(item.key)?.issues.length);
     if(flagged.length&&!confirm(ui('有 '+flagged.length+' 个组合需要复核，仍要开始吗？缺失素材会单独记为失败，其余继续。',
       flagged.length+' combinations need review. Start anyway? Missing media will fail independently.')))return;
-    await client.call('start',{id,choices:planned.map(v=>v.choice),template:template.value});
+    await client.call('start',{id,choices:planned.map(v=>v.choice),template:template.value,fps:rate.value()});
     work.scrollTop=0;
   }),'primary');
   start.id='startBatch';
@@ -192,7 +198,7 @@ export function batchTools(ctx,client,prefs) {
   work.append(heading(ui('选择交付组合','Choose combinations'),
     ui('各维度独立勾选。筛选只改变显示范围，取消勾选才会排除导出。','Filtering changes the list. Uncheck items to exclude them.')),
     axesBox,field('naming',ui('命名模板 · {seq} {id} {variant} {size} {locale} {width} {height}','Filename · {seq} {id} {variant} {size} {locale} {width} {height}'),template),
-    row(filter,labelFor(problems,ui('仅问题项','Issues only')),exclude,include),row(count,preflight,start),pages,grid);
+    row(filter,labelFor(problems,ui('仅问题项','Issues only')),exclude,include),row(count,rate.label,preflight,start),pages,grid);
   queueView(ctx,client,queue);
   function labelFor(control,name){const label=el('label','inlineCheck');label.append(control,name);return label;}
   function draw() {

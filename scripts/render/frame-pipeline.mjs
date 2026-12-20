@@ -14,10 +14,11 @@ const hash=buf=>createHash('sha256').update(buf).digest('hex');
 
 // The caller owns an isolated job directory and provides only finalized scene inputs.
 // No previous output, fixture path or project-specific layers are consulted here.
-export async function renderStream({raw,job,assets,script,count,makeAudio,mode='screen',reuseScreen=false,
+export async function renderStream({raw,job,assets,script,count,timing,makeAudio,mode='screen',reuseScreen=false,
   signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
   signal?.throwIfAborted();
-  const {width,height,fps}=job.scene;
+  const {width,height}=job.scene;
+  const fps=timing?.fps??job.scene.fps;
   assert(Number.isFinite(fps)&&fps>0);
   assert([width,height,count].every(n=>Number.isSafeInteger(n)&&n>0));
   assert(width%2===0&&height%2===0&&[1,2].includes(channels));
@@ -42,7 +43,15 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
   const audio=path.join(raw,'audio.wav'),digest=createHash('sha256');
   const blocks=samples[Symbol.asyncIterator]?samples:[samples];
   let audioBytes=0;
-  for await(const chunk of waveBlocks(blocks,Math.round(rate*count/fps)*channels,channels)){
+  const length=Math.round(rate*count/fps)*channels;
+  async function* soundtrack(){
+    yield* blocks;
+    if(timing&&fps!==job.scene.fps){
+      const extra=length-Math.round(rate*job.scene.duration/job.scene.fps)*channels;
+      if(extra>0)yield new Float32Array(extra);
+    }
+  }
+  for await(const chunk of waveBlocks(soundtrack(),length,channels)){
     signal?.throwIfAborted();
     fs.appendFileSync(audio,chunk);
     digest.update(chunk);
@@ -94,8 +103,8 @@ export async function renderStream({raw,job,assets,script,count,makeAudio,mode='
     const t=performance.now(),slot={captured};
     waiting.set(i,slot);
     try{
-      const f=i+(job.componentExport?.offset??0);
-      const route=await page.evaluate(seekAndCapture,{f,width,height,mode,reuseScreen:compare});
+      const f=(timing?timing.frame(i):i)+(job.componentExport?.offset??0);
+      const route=await page.evaluate(seekAndCapture,{f,index:i,width,height,mode,reuseScreen:compare});
       if(route==='repeat'){
         assert(compare&&previous);
         slot.bytes=previous;

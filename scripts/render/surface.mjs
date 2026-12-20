@@ -1,5 +1,5 @@
 // Runs in the isolated renderer page. Only an explicitly opted-in plain surface can bypass composition.
-export async function seekAndCapture({f,width,height,mode,reuseScreen}){
+export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen}){
   await window.seekFrame(f);
   await document.fonts.ready;
   await Promise.all([...document.images].map(image=>image.decode()));
@@ -54,7 +54,7 @@ export async function seekAndCapture({f,width,height,mode,reuseScreen}){
   try{pixels=ctx.getImageData(0,0,width,height).data}
   catch(e){if(e.name==='SecurityError')return 'screen';throw e}
   for(let j=3;j<pixels.length;j+=4)if(pixels[j]!==255)return 'screen';
-  const response=await fetch('/'+f,{method:'POST',body:pixels,signal:AbortSignal.timeout(20000)});
+  const response=await fetch('/'+index,{method:'POST',body:pixels,signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw Error(await response.text());
   return 'canvas';
 }

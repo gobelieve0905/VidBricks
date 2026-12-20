@@ -4,6 +4,8 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {saveJson} from '../src/files.mjs';
 import {deliver} from './delivery.mjs';
+import {historyRows,historySnapshot,holdVersions} from './version-export.mjs';
+import {exportRate} from './src/export-rate.mjs';
 import {editionSnapshot} from './host.mjs';
 import {editionKey} from './src/editions.mjs';
 import {planRows,filename} from './src/matrix.mjs';
@@ -53,10 +55,11 @@ export class BatchQueue {
       if(recent) {
         const dir=publishPath(directory,recent.folder);
         const saved=readLocal(path.join(dir,'manifest.json'));
+        exportRate(saved?.fps);
         if(saved?.schema===1&&saved.folder===recent.folder&&typeof saved.token==='string'&&
           Array.isArray(saved.jobs)&&saved.jobs.length<=5000&&new Set(saved.jobs.map(j=>j.key)).size===saved.jobs.length&&
           saved.jobs.every(j=>j.params&&typeof j.file==='string'&&j.file===filename(path.basename(j.file,'.mp4'))+'.mp4'&&
-            j.key===editionKey(j.choice)&&['running','queued','failed','done','cancelled'].includes(j.status))) {
+            (j.point?typeof j.point==='string'&&j.key==='history:'+j.point:j.key===editionKey(j.choice))&&['running','queued','failed','done','cancelled'].includes(j.status))) {
           saved.manifest=path.join(dir,'manifest.json');
           for(const job of saved.jobs)if(job.destination)job.destination=path.join(dir,job.file);
           this.record=saved;
@@ -80,14 +83,16 @@ export class BatchQueue {
     this.record.manifest=file;this.record.updated=date();
     saveJson(file,this.status());
   }
-  start(state,{id,choices,template}) {
+  start(state,{id,choices,template,points,fps}) {
     if(this.busy)throw Error('当前批次仍在导出');
     const base=state.snapshots.get(id);
-    if(!base||!choices?.length)throw Error('请先保存并选择待导出组合');
-    const rows=planRows(base.job,id,choices,template);
+    exportRate(fps);
+    if(points!==undefined&&choices!==undefined)throw Error('不能混合提交历史版本和组合');
+    if(!base||(!choices?.length&&points===undefined))throw Error('请先保存并选择待导出组合');
+    const rows=points===undefined?planRows(base.job,id,choices,template):historyRows(this.directory,id,points);
     const dir=fs.mkdtempSync(path.join(outputs(this.directory,true),'VidBricks-'+Date.now()+'-'));
     const folder=path.basename(dir);
-    this.record={schema:1,token:randomUUID(),id,folder,created:date(),status:'running',template,
+    this.record={schema:1,token:randomUUID(),id,folder,created:date(),status:'running',template,fps,
       jobs:rows.map(row=>({...row,status:'queued',percent:0,attempts:0}))};
     this.launch(state);
     saveJson(this.index,{folder});
@@ -122,29 +127,38 @@ export class BatchQueue {
     if(!base)throw Error('当前合成已不存在');
     const dir=publishPath(this.directory,folder);
     const captured=new Map(),shared={...base,assets:new Map(base.assets)};
+    const queued=jobs.filter(j=>j.status==='queued');
+    const held=holdVersions(this.directory,queued.filter(j=>j.point).map(j=>j.point));
     // Retain one copy of each referenced asset for the batch. Capture errors
     // are per item and never prevent independent combinations from running.
-    for(const job of jobs.filter(j=>j.status==='queued')) {
-      job.attempts++;job.version=state.version;job.revision=base.job.revision;
+    for(const job of queued) {
+      job.attempts++;
+      job.version=job.point??state.version;
+      job.revision=job.point?undefined:base.job.revision;
       try {
-        const fresh=planRows(base.job,id,[job.choice])[0];
-        job.params={...fresh.params,seq:job.params.seq};
-        const snapshot=editionSnapshot(this.directory,shared,job.choice);
-        checkDeliveryJob(snapshot.job);
-        for(const [url,item] of snapshot.assets)shared.assets.set(url,item);
+        if(job.point){
+          if(!held.ids.has(job.point))throw Error('版本已不存在');
+        }else{
+          const fresh=planRows(base.job,id,[job.choice])[0];
+          job.params={...fresh.params,seq:job.params.seq};
+          const snapshot=editionSnapshot(this.directory,shared,job.choice);
+          checkDeliveryJob(snapshot.job);
+          for(const [url,item] of snapshot.assets)shared.assets.set(url,item);
+          captured.set(job.key,{...snapshot,job:{...snapshot.job,mode:'export'}});
+        }
         job.file=nameAvailable(dir,job.file);
         job.destination=path.join(dir,job.file);
-        captured.set(job.key,{...snapshot,job:{...snapshot.job,mode:'export'}});
       } catch(error){job.status='failed';job.error=error.message;}
     }
     this.abort=new AbortController();
-    this.persist();
+    const {release}=held;
+    try{this.persist();}catch(error){release();throw error;}
     this.worker=this.run(captured).catch(error=>{
       this.record.status='interrupted';
       for(const job of jobs)if(pending.includes(job.status))Object.assign(job,{status:'failed',error:error.message});
       this.record.error=error.message;
       try {this.persist();} catch{/* The in-memory report remains available if the disk is full. */}
-    }).finally(()=>{this.worker=null;this.wake=undefined;});
+    }).finally(()=>{this.worker=null;this.wake=undefined;release();});
   }
   async checkpoint() {
     while(this.record.status==='paused')await new Promise(resolve=>this.wake=resolve);
@@ -162,7 +176,16 @@ export class BatchQueue {
           if(total)job.percent=Math.max(0,Math.min(99,Math.round(100*n/total)));
           await this.checkpoint();
         };
-        await this.render(captured.get(job.key),job.destination,{signal,onProgress:progress});
+        let snapshot=captured.get(job.key);
+        if(job.point){
+          snapshot=await historySnapshot(this.directory,r.id,job.point);
+          job.revision=snapshot.job.revision;
+          checkDeliveryJob(snapshot.job);
+          await this.checkpoint();
+        }
+        const {width,height,fps}=snapshot.job.scene;
+        Object.assign(job.params,{width,height,fps:r.fps??fps});
+        await this.render(snapshot,job.destination,{signal,onProgress:progress,fps:r.fps});
         job.status='done';job.percent=100;job.bytes=fs.statSync(job.destination).size;
       } catch(error) {
         job.status=signal.aborted?'cancelled':'failed';

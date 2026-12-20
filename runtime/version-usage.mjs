@@ -6,13 +6,33 @@ import {lockedHistory,location,updateHistory,recordFor,versionFile} from './vers
 import {fileDigest} from './creation-baseline.mjs';
 
 // A reader may outlive a single HTTP request, including undoable drafts.
+function pin(root,id){
+  const file=path.join(location(root,'active'),randomUUID());
+  fs.writeFileSync(file,JSON.stringify({pid:process.pid,id}),{flag:'wx'});
+  return ()=>fs.rmSync(file,{force:true});
+}
 export function lease(root,id){
   return lockedHistory(root,data=>{
     if(id!=='write'&&!data.entries.some(e=>e.id===id))throw Error('版本不存在');
-    const file=path.join(location(root,'active'),randomUUID());
-    fs.writeFileSync(file,JSON.stringify({pid:process.pid,id}),{flag:'wx'});
-    return ()=>fs.rmSync(file,{force:true});
+    return pin(root,id);
   });
+}
+// Read the history index once, keeping the existing per-version lease format.
+export function holdVersions(root,points){
+  const ids=new Set(),leases=[];
+  const release=()=>{for(const close of leases)close();};
+  if(points.length){
+    try{
+      lockedHistory(root,data=>{
+        const available=new Set(data.entries.map(e=>e.id));
+        for(const id of points)if(available.has(id)){
+          leases.push(pin(root,id));
+          ids.add(id);
+        }
+      });
+    }catch(error){release();throw error;}
+  }
+  return {ids,release};
 }
 function active(root){
   const dir=location(root,'active'),ids=new Set();

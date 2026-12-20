@@ -225,6 +225,8 @@ npm run studio
 vidbricks render --composition Intro Intro.mp4
 ```
 
+可加 `--fps 24` 指定导出帧率（1–120，最多三位小数），省略时沿用工程帧率。编辑器中可先在「版本历史」保存命名版本，继续改稿后保存另一版，再从「导出 → 多个历史版本」勾选各版，分别生成 MP4。
+
 ## Codex 插件
 
 安装 VidBricks 桌面应用，并确保 Codex 可以运行 Node.js 22.19+ 的 `node`。插件自带编辑 Skill 和本地 MCP 配置，适用于所有已打开的工程，无需 Pi。以下两种安装方式任选一种。

@@ -22,7 +22,7 @@ const dependencies={
     'node:path','./assistant-context.mjs','../src/pi.mjs','../src/files.mjs','./trial.mjs','./src/guard.mjs',
     './translation.mjs','./variants.mjs','./creation.mjs','./framing.mjs','./reconstruction.mjs'],
   'batch.mjs':['./src/delivery-check.mjs','node:fs','node:path','node:crypto','../src/files.mjs','./delivery.mjs','./host.mjs',
-    './src/editions.mjs','./src/matrix.mjs','./trial.mjs'],
+    './src/editions.mjs','./src/matrix.mjs','./trial.mjs','./src/export-rate.mjs','./version-export.mjs'],
   'creation.mjs':['node:path','node:crypto','node:stream','../src/video-guide.mjs','../src/files.mjs',
     '../scripts/render/pcm.mjs','./media-library.mjs','./trial.mjs','./src/story.mjs','./src/brief.mjs','./src/sound.mjs','./studio-agent.mjs','./generated-art.mjs'],
   'translation.mjs':['./src/editions.mjs','./src/localization.mjs'],

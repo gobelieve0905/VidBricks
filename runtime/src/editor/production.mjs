@@ -137,6 +137,8 @@ export function mountProduction(ctx) {
     }
     draw();shell.show();
   };
+  queue.show=()=>{last='batch';get('production').click();};
+  return queue;
 }
 
 async function preview(ctx,doc,choices) {
@@ -189,19 +191,27 @@ function editSummary({choice,id,master,work,target,bound,save,safe,draw}) {
 function creatives(ctx) {
   const {master,id,save,safe,work,api,run,frame,base,studio,read,warn,draw}=ctx;
   const names=el('textarea');names.id='variantNames';names.placeholder=ui('每行一个名称，例如「悬念开场」','One name per line');
-  const add=button(ui('从母版创建','Create from master'),safe(()=>{
+  function create(changes=[]){
     const list=names.value.split('\n').map(s=>s.trim()).filter(Boolean);
     if(!list.length)throw Error(ui('请填写版本名','Enter version names'));
     let doc=master,first;
     for(const name of list) {
-      const made=addEdition(doc,id,'variant',name);
+      const made=addEdition(doc,id,'variant',name,{changes:structuredClone(changes)});
       doc=made.doc;first??=made.item;
     }
     save(doc,{variant:first.id});
-  }));
+  }
+  const add=button(ui('从母版创建','Create from master'),safe(()=>create()));
   add.id='addVariants';
+  const actions=row(add);
+  if(ctx.target==='variant'){
+    const fork=button(ui('从当前版创建','Create from current'),safe(()=>create(ownChanges(master,id,ctx.choice))),'primary');
+    fork.id='forkVariants';
+    fork.title=ui('沿用当前版的独立修改，之后可分别编辑。','Copy the current overrides and edit independently.');
+    actions.append(fork);
+  }
   work.append(heading(ui('新建创意版本','New creative versions'),ui('每行一个名字。价格、素材和公共片段从母版继承。','One name per line. Inherit media, copy and timing from the master.')),
-    names,row(add));
+    names,actions);
   const ai=el('details','editionAI');ai.id='createVariants';
   ai.append(el('summary','',ui('AI 批量创作','Generate multiple versions')));
   const fields=el('div','editionFields'),grid=el('div','twoFields');

@@ -325,7 +325,7 @@ async function save() {
   if (occupied()||conflict||!dirty) return;
   pause();busy=true;status();
   try {
-    const result=await request('/save',{version,revision,...master,restoredFrom:restored.get(master),manual:ownership.get(master)});
+    const result=await request('/save',{version,revision,id:scene.id,choice,...master,restoredFrom:restored.get(master),manual:ownership.get(master)});
     revision=result.revision;version=result.version;
     saved={...master,values:result.values};busy=false;setDocument(saved,false);
     error(result.historyError?Error(ui('工程已保存，历史登记失败。','Saved. History registration failed. ')+result.historyError):
@@ -421,7 +421,7 @@ function syncSavedBase(base){
 }
 refreshAssistant=mountAssistant({...context,syncSavedBase,reserveAssistant,collisions,previewProposal,undo,canUndo:()=>past.length>0,
   captureFrame:()=>proposalView?{at:proposalView.frame,doc:{manifest:proposalView.manifest,values:proposalView.values}}:{at:frame,doc:current}});
-mountProduction(context);
+const queue=mountProduction(context);
 installHints(shadow,get('agent-layers').shadowRoot);
 mountCommands(get,()=>[
   ...document.querySelectorAll('#tools [data-command],.resourceMenu [data-command],#help,#transport [data-command],.controls button,#viewOptions'),
@@ -429,7 +429,7 @@ mountCommands(get,()=>[
   ...shadow.querySelectorAll('[data-command]'),
   ...get('agent-layers').shadowRoot.querySelectorAll('[data-command]')
 ],occupied);
-const exportMedia=exportPanel({get,pause,request,status,read:()=>{
+const exportMedia=exportPanel({get,pause,request,status,queue,draft:read,read:()=>{
   const sceneSaved=selectScene(projectView(saved,scene.id,choice).manifest,scene.id);
   const duration=sceneSaved.duration??sceneSaved.timing.duration;
   return {version,revision,choice,title:editionTitle(saved,scene.id,choice,ui('母版','Master')),dirty,frame:Math.min(frame,duration-1),scene:sceneSaved,duration};

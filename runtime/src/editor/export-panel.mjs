@@ -1,8 +1,9 @@
+import {frameRateField,historyPicker} from './export-options.mjs';
 import {ui} from '../../../src/language.mjs';
 import {componentRange} from '../component-export.mjs';
 import {icon} from './icons.mjs';
 
-export function exportPanel({get,pause,request,status,read}) {
+export function exportPanel({get,pause,request,status,read,queue,draft}) {
   const dialog=document.createElement('dialog');
   dialog.id='delivery';
   dialog.setAttribute('aria-labelledby','deliveryTitle');
@@ -12,6 +13,10 @@ export function exportPanel({get,pause,request,status,read}) {
       <form method="dialog"><button aria-label="${ui('关闭','Close')}">${icon('close')}</button></form></header>
     <div class="deliveryBody">
       <strong></strong><div class="spec"></div>
+      <label>${ui('导出范围','Source')}<select id="exportSource">
+        <option value="saved">${ui('当前已保存版本','Current saved version')}</option>
+        <option value="history">${ui('多个历史版本','Saved versions')}</option>
+      </select></label>
       <label hidden>${ui('实例','Instance')}<select id="mediaInstance"></select></label>
       <label>${ui('格式','Format')}<select id="format">
         <option value="mp4">MP4 · H.264 / AAC</option>
@@ -29,11 +34,27 @@ export function exportPanel({get,pause,request,status,read}) {
   const button=get('export'),label=button.querySelector('span'),original=label.textContent;
   const instance=get('mediaInstance'),still=get('mediaFrame'),heading=find('#deliveryTitle span');
   const savedTitle=heading.textContent;
-  let running=false,token,component,savedFormat=format.value;
+  const source=get('exportSource'),rate=frameRateField('exportFps');
+  const history=historyPicker(draft,render,text=>{message.className='failure';message.textContent=text;});
+  source.parentElement.after(history.box);
+  format.parentElement.after(rate.label);
+  let running=false,token,component,savedFormat=format.value,batchToken;
+  queue.observe((state,active)=>{
+    if(batchToken&&batchToken!==state?.token){batchToken=undefined;reset();}
+    if(!state?.jobs[0]?.point||running||(!active&&state.token!==batchToken))return;
+    batchToken=state.token;
+    const done=state.done+'/'+state.total;
+    task(active?'batch':state.failed?'failed':state.cancelled?'cancelled':'done',
+      active?state.percent+'%':done);
+    const detail=ui('版本导出 · ','Version export · ')+done+ui(' 已完成，点击查看队列',' delivered. View queue');
+    button.title=detail;button.setAttribute('aria-label',detail);button.disabled=false;
+  });
+  void queue.call().catch(()=>{});
   function refreshMedia(){
     clear();
     const {graph,scene,instances,ids,frame}=component;
     const png=format.value==='png';
+    rate.label.hidden=png;
     still.parentElement.hidden=!png;
     try{
       const chosen=instances?[instance.value]:ids;
@@ -58,11 +79,12 @@ export function exportPanel({get,pause,request,status,read}) {
   function reset() {
     task('');
     status();
-    format.disabled=instance.disabled=still.disabled=false;
+    source.disabled=rate.control.disabled=format.disabled=instance.disabled=still.disabled=false;
     render.hidden=false;
     stop.hidden=true;
   }
   dialog.oncancel=find('form').onsubmit=()=>{
+    if(batchToken)return;
     if (!running && button.dataset.task) reset();
   };
   const clear=()=>{
@@ -71,11 +93,31 @@ export function exportPanel({get,pause,request,status,read}) {
     message.className='';
     render.textContent=start;
   };
+  source.onchange=()=>{
+    clear();
+    const multiple=source.value==='history';
+    format.parentElement.hidden=find('.spec').hidden=multiple;
+    rate.label.hidden=!multiple&&format.value==='png';
+    render.disabled=false;
+    if(multiple){
+      find('strong').textContent=read().scene.id+' · '+ui('版本导出','Version export');
+      find('p').classList.remove('warning');
+      find('p').textContent=ui('每版单独生成 MP4，帧率留空时沿用各版设置。导出期间可继续编辑。','One MP4 per version. Leave fps blank for original rates. Keep editing during export.');
+      history.open();
+    }else{
+      history.close();showSaved();
+    }
+  };
   format.onchange=()=>{
+    rate.label.hidden=format.value==='png';
     if(component)return refreshMedia();
     savedFormat=format.value;clear();
   };
   button.onclick=()=>{
+    if(batchToken){
+      if(button.dataset.task!=='batch'){batchToken=undefined;reset();}
+      queue.show();return;
+    }
     if (button.dataset.task) {
       dialog.showModal();
       return;
@@ -84,6 +126,11 @@ export function exportPanel({get,pause,request,status,read}) {
     component=undefined;format.value=savedFormat;render.disabled=false;
     heading.textContent=savedTitle;
     instance.parentElement.hidden=still.parentElement.hidden=true;
+    source.parentElement.hidden=false;
+    source.value='saved';source.onchange();
+    dialog.showModal();
+  };
+  function showSaved(){
     const {scene,duration,title,dirty,frame}=read();
     find('strong').textContent=scene.id+' · '+title;
     find('.spec').textContent=[scene.width+' × '+scene.height,scene.fps+' fps',(duration/scene.fps).toFixed(2)+' s'].join('   ·   ');
@@ -91,8 +138,7 @@ export function exportPanel({get,pause,request,status,read}) {
     find('p').classList.toggle('warning',dirty);
     find('p').textContent=dirty?ui('有未保存的修改。导出将使用上次保存的完整合成。','Unsaved changes. Export uses the last saved composition.'):
       ui('完整合成将保存到工程的 exports 文件夹。','The full composition will be saved in the project’s exports folder.');
-    dialog.showModal();
-  };
+  }
   stop.onclick=async()=>{
     const current=token;
     stop.disabled=true;
@@ -100,7 +146,7 @@ export function exportPanel({get,pause,request,status,read}) {
     catch(err){if(running && current===token){message.textContent=err.message;stop.disabled=false;}}
   };
   render.onclick=async()=>{
-    if (running)return;
+    if (running||batchToken)return;
     if (button.dataset.task) {
       reset();
       dialog.close();
@@ -108,13 +154,26 @@ export function exportPanel({get,pause,request,status,read}) {
       return;
     }
     const {scene,choice,version,revision,frame}=read();
-    const png=format.value==='png';
+    const multiple=!component&&source.value==='history';
+    const png=!multiple&&format.value==='png';
+    if(!png&&!rate.control.reportValidity())return;
+    const fps=png?undefined:rate.value();
+    if(multiple){
+      render.disabled=source.disabled=true;
+      history.box.inert=true;
+      try{
+        await queue.call('start',{id:scene.id,points:history.selected(),fps});
+        dialog.close();
+      }catch(error){message.className='failure';message.textContent=error.message;}
+      finally{history.box.inert=false;render.disabled=source.disabled=false;}
+      return;
+    }
     if(component&&png&&!still.reportValidity())return;
     const componentExport=component?{doc:component.doc,ids:component.instances?[instance.value]:component.ids}:undefined;
     clear();
     running=true;
     token=undefined;
-    format.disabled=instance.disabled=still.disabled=stop.disabled=render.hidden=true;
+    source.disabled=rate.control.disabled=format.disabled=instance.disabled=still.disabled=stop.disabled=render.hidden=true;
     stop.hidden=false;
     task('running',ui('导出中','Running'));
     dialog.close();
@@ -123,7 +182,7 @@ export function exportPanel({get,pause,request,status,read}) {
     message.textContent=ui('正在准备…','Preparing…');
     try {
       const response=await fetch('/export',{method:'POST',headers:{'content-type':'application/json'},
-        body:JSON.stringify({id:scene.id,choice,version,revision,componentExport,frame:png?(component?still.valueAsNumber:frame):undefined})});
+        body:JSON.stringify({id:scene.id,choice,version,revision,componentExport,fps,frame:png?(component?still.valueAsNumber:frame):undefined})});
       if (!response.ok) throw Error(await response.text());
       let pending='';
       const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -168,7 +227,11 @@ export function exportPanel({get,pause,request,status,read}) {
   };
   return target=>{
     if(running){dialog.showModal();return;}
+    if(batchToken&&button.dataset.task==='batch'){queue.show();return;}
+    batchToken=undefined;
     reset();component=target;
+    history.close();source.parentElement.hidden=true;
+    format.parentElement.hidden=find('.spec').hidden=false;
     heading.textContent=ui('导出图片或视频','Export image or video');
     find('strong').textContent=target.name;
     find('p').classList.remove('warning');

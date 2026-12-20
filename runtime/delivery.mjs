@@ -1,3 +1,4 @@
+import {exportTiming} from './src/export-rate.mjs';
 import {checkDeliveryJob} from './src/delivery-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,7 +27,7 @@ function staticImage([type,data]){
   return /^\s*<svg\s/.test(svg)&&!/<(?!(?:\/)?(?:svg|g|path|rect|circle|ellipse|line|polyline|polygon)(?:\s|\/?>))|style|url\(|&|\x00/i.test(svg);
 }
 
-export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,decoder,channels=2}) {
+export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,decoder,channels=2,fps}) {
   audit('scripts/render');
   const {job,assets}=snapshot;
   if (job.mode!=='export' || job.only) throw Error('需要已保存的导出快照');
@@ -36,7 +37,8 @@ export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,d
   const canvas=!job.componentExport&&job.manifest.compositions.find(s=>s.id===job.scene.id)?.capture==='opaque-canvas';
   const reuseScreen=!canvas&&!job.manifest.art&&[...assets.values()].every(asset=>
     !asset[0].startsWith('image/')||staticImage(asset));
-  return renderStream({...snapshot,reuseScreen,raw,signal,onProgress,channels,count:job.scene.duration,mode:canvas?'opaque-canvas':'screen',
+  const timing=exportTiming(job.scene,fps);
+  return renderStream({...snapshot,reuseScreen,raw,signal,onProgress,channels,timing,count:timing.count,mode:canvas?'opaque-canvas':'screen',
     makeAudio:()=>makeAudio?makeAudio(job,assets):mixChunks(snapshot,{signal,decoder})});
 }
 
@@ -66,7 +68,7 @@ export function recoverJobs(parent) {
   }
 }
 
-export async function deliver(snapshot,destination,{frame,signal,onProgress,decoder}={}) {
+export async function deliver(snapshot,destination,{frame,signal,onProgress,decoder,fps}={}) {
   const {job}=snapshot;
   if (job.mode!=='export' || job.only) throw Error('只能导出已保存版本');
   checkDeliveryJob(job);
@@ -89,7 +91,7 @@ export async function deliver(snapshot,destination,{frame,signal,onProgress,deco
       fs.mkdirSync(raw);
       onProgress?.('frames',0,1);
       fs.writeFileSync(file,await still(snapshot,frame));
-    } else record=await renderSnapshot(snapshot,{raw,signal,onProgress,decoder});
+    } else record=await renderSnapshot(snapshot,{raw,signal,onProgress,decoder,fps});
     signal?.throwIfAborted();
     // Atomic creation on the same volume. Even a competing writer wins safely.
     fs.linkSync(file,destination);

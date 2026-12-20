@@ -6,6 +6,7 @@ import {projectText,hash,sourceText} from '../src/files.mjs';
 import {assetFile} from '../src/content-project.mjs';
 import {isAssetPath} from '../src/content.mjs';
 import {validateResources} from '../src/resources.mjs';
+import {sanitizeChoice,editionKey,isMaster} from './src/editions.mjs';
 import {bundle} from './build.mjs';
 import {projectArt} from './project-art.mjs';
 import {stagedArt} from './generated-art.mjs';
@@ -62,7 +63,12 @@ export async function captureVersion(root,doc,options){
   const release=lease(root,'write');
   try{return await capture(root,doc,options);}finally{release();}
 }
-async function capture(root,doc,{manual={},source='named',name='检查点',pinned=false,parent,restoredFrom,signal}={}){
+async function capture(root,doc,{manual={},source='named',name='检查点',pinned=false,parent,restoredFrom,view,signal}={}){
+  if(view){
+    const choice=sanitizeChoice(doc,view.id,view.choice);
+    if(editionKey(choice)!==editionKey(view.choice))throw Error('创意版本已变化');
+    view=isMaster(choice)?undefined:{id:view.id,choice};
+  }
   const original=stamp(root);
   const {manifest,values}=structuredClone({manifest:doc.manifest,values:doc.values});
   if(manifest.runtimeVersion!==1||manifest.entry!=='src/index.tsx')throw Error('历史暂不支持该运行时');
@@ -97,7 +103,7 @@ async function capture(root,doc,{manual={},source='named',name='检查点',pinne
   if(original!==stamp(root)||checks.some(check=>!check())||JSON.stringify([manifest,values])!==JSON.stringify([doc.manifest,doc.values]))
     throw Error('登记历史时工程已变化，请刷新后重试');
   signal?.throwIfAborted();
-  return publishVersion(root,{source,name,pinned,parent,restoredFrom,files,missing,runtimeVersion:manifest.runtimeVersion,
+  return publishVersion(root,{source,name,pinned,parent,restoredFrom,view,files,missing,runtimeVersion:manifest.runtimeVersion,
     revision:hash(JSON.stringify(files))});
 }
 

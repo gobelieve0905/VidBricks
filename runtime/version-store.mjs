@@ -103,7 +103,7 @@ export function editVersion(root,id,patch){
     return Object.assign(entry,patch);
   });
 }
-export function publishVersion(root,{source,name,pinned=false,parent,restoredFrom,files,missing=[],runtimeVersion,revision}){
+export function publishVersion(root,{source,name,pinned=false,parent,restoredFrom,view,files,missing=[],runtimeVersion,revision}){
   if(!types.has(source)||!label(name)||typeof pinned!=='boolean'||runtimeVersion!==1||!digest(revision)||
     !Array.isArray(files)||!files.some(f=>f.path==='vidbricks-project.json')||!files.some(f=>f.path==='vidbricks-refine.json')||
     files.some(f=>!digest(f.digest)||!Number.isSafeInteger(f.size)||f.size<0)||new Set(files.map(f=>f.path)).size!==files.length)
@@ -112,7 +112,7 @@ export function publishVersion(root,{source,name,pinned=false,parent,restoredFro
     for(const ref of [parent,restoredFrom])if(ref!==undefined&&!entries.some(n=>n.id===ref))throw Error('来源版本已变化');
     for(const file of files)checkedFile(root,file);
     const id=randomUUID(),date=new Date().toISOString();
-    const record={version:1,id,date,source,parent:parent??entries[0]?.id,restoredFrom,revision,runtimeVersion,files,missing};
+    const record={version:1,id,date,source,parent:parent??entries[0]?.id,restoredFrom,revision,runtimeVersion,files,missing,...(view?{view}:{})};
     const key=sum(record);
     const entry={id,date,source,parent:record.parent,restoredFrom,name,pinned,digest:key,status:missing.length?'incomplete':'complete'};
     const target=path.join(location(root,'records'),id+'.json');

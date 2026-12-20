@@ -82,7 +82,7 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
   }
   const create=button(ui('保存命名版本','Save named version'),safe(async()=>{
     const state=read();
-    await request({action:'checkpoint',id:state.composition,doc:state.master,manual:state.manual,name:title.value});
+    await request({action:'checkpoint',id:state.composition,doc:state.master,choice:state.choice,manual:state.manual,name:title.value});
     title.value='';filter.value='all';await load();
   }));
   const compare=button(ui('比较当前帧','Compare at playhead'),safe(async()=>{
@@ -115,7 +115,8 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
     more];
   const resume=button(ui('继续中断的清理','Resume interrupted cleanup'),safe(()=>load({action:'resumeCleanup'})));
   resume.hidden=true;
-  panel.append(el('h3','',ui('版本历史','Version history')),controls(title,create),...optional,
+  panel.append(el('h3','',ui('版本历史','Version history')),controls(title,create),
+    el('small','',ui('保存当前稿后可继续修改。在「导出」中选择多个版本一起导出。','Keep editing after saving a version. Select multiple versions in Export.')),...optional,
     el('small','',ui('复制工程目录会包含旧素材和私人意见。','Copying the project folder includes historical assets and private notes.')),resume);
   await load();
 }

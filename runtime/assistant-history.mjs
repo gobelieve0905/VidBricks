@@ -72,6 +72,7 @@ export async function versionAction(ctx,body){
     const protect=body.protect===true;
     if(protect&&body.restoredFrom)(await import('./version-restore.mjs')).verifyRestore(directory,body.restoredFrom);
     return {point:await captureVersion(directory,doc,{manual:body.manual,source:protect?'protect':'named',
+      view:!protect&&body.choice?{id,choice:body.choice}:undefined,
       name:protect?'采用前 · '+id.slice(0,90):body.name?.trim()||'检查点',pinned:!protect&&body.pinned===true,signal})};
   }
 }

@@ -88,6 +88,13 @@ test('switch capture on overlay and transparency without changing the final pixe
     const hashes=dir=>JSON.parse(fs.readFileSync(path.join(dir,'rgba-hashes.json')));
     assert.deepEqual(hashes(raw),hashes(control));
     assert.equal(new Set(hashes(raw)).size,options.count);
+    const {exportTiming}=await import('../../runtime/src/export-rate.mjs');
+    const scene={...options.job.scene,duration:options.count};
+    const timing=exportTiming(scene,60),twice=path.join(base,'twice');
+    const doubled=await renderStream({...options,job:{scene,mode:'export'},timing,count:timing.count,raw:twice,mode:'opaque-canvas'});
+    assert.deepEqual(hashes(twice),hashes(raw).flatMap(key=>[key,key]));
+    assert.equal(doubled.fps,60);
+    assert.equal(doubled.audioSha256,auto.audioSha256);
     await assert.rejects(renderStream({...options,raw}),/empty render directory/);
     const failed=path.join(base,'failed');
     await assert.rejects(renderStream({...options,raw:failed,workers:2}),/verified RGBA/);

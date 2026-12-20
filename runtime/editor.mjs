@@ -19,6 +19,7 @@ import {nodeModules} from './node-hotfix.mjs';
 import {projectArt} from './project-art.mjs';
 import {prepare,editionSnapshot} from './host.mjs';
 import {mixChunks,sessionDecoder} from './audio.mjs';
+import {exportRate} from './src/export-rate.mjs';
 import {componentRange} from './src/component-export.mjs';
 import {layerGraph} from '../src/layers.mjs';
 import {deliver} from './delivery.mjs';
@@ -443,6 +444,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
           }
         }
         const component=body.componentExport;
+        const fps=frame===undefined?exportRate(body.fps):undefined;
         if(component===undefined)snapshot=editionSnapshot(directory,snapshot,body.choice);
         if (active||batch?.busy) return res.writeHead(409).end('已有导出任务，请稍后重试');
         if (values!==undefined || solo!==undefined) throw Error('导出不接受草稿和独显');
@@ -464,7 +466,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
             job.componentExport={ids,offset:frame===undefined?from:0,transparent:frame!==undefined};
             if(frame===undefined)job.scene.duration=to-from;
           }
-          await deliver({...snapshot,job:{...snapshot.job,mode:'export'}},destination,{frame,signal,decoder,
+          await deliver({...snapshot,job:{...snapshot.job,mode:'export'}},destination,{frame,fps,signal,decoder,
             onProgress:(stage,n,total)=>send({stage,n,total})});
           send({stage:'done',destination});
         } catch (err) {
@@ -480,7 +482,9 @@ export async function startEditor({directory=root,port=0,executable,language,end
         if(updated.job.revision!==saved.revision)throw Error('工程已变化');
         const {captureVersion}=await import('./version-files.mjs');
         const {manifest,values}=updated.job;
-        const point=await captureVersion(directory,{manifest,values},{source:body.restoredFrom?'restore':'save',restoredFrom:body.restoredFrom,name:body.restoredFrom?'恢复后保存':'保存',manual:body.manual});
+        const point=await captureVersion(directory,{manifest,values},{
+          view:body.choice?{id,choice:body.choice}:undefined,source:body.restoredFrom?'restore':'save',
+          restoredFrom:body.restoredFrom,name:body.restoredFrom?'恢复后保存':'保存',manual:body.manual});
         saved.historyId=point.id;
         if(point.status!=='complete')saved.historyIncomplete=true;
       }catch(error){saved.historyError=error.message;}
