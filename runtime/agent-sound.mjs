@@ -1,3 +1,4 @@
+import {audioError} from './creation-sound.mjs';
 import {createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {importMedia} from './media-library.mjs';
@@ -43,7 +44,9 @@ export function arrange(program,config){
     const key=JSON.stringify(sound);
     if(!cache.has(key)){
       if(cache.size>=512)throw Error('单次独立合成素材超过 512 个，请复用相同声部');
-      const bytes=Buffer.from(synth(sound));
+      let bytes;
+      try{bytes=Buffer.from(synth(sound));}
+      catch(error){throw audioError(row,'sound',error.message);}
       duration+=bytes.readUInt32LE(40)/96000;
       if(duration>2048)throw Error('独立声部 PCM 总量超出 2048 秒');
       const name='VB-'+sound.kind+'-'+createHash('sha256').update(bytes).digest('hex').slice(0,24)+'.wav';
@@ -51,12 +54,17 @@ export function arrange(program,config){
       cache.set(key,file);sounds.set(file.path,bytes);files.push(file);
     }
     const file=cache.get(key);
-    if(sound.kind==='music')return {...layer,path:file.path};
     const length=Math.ceil(sounds.get(file.path).readUInt32LE(40)*fps/96000);
-    if(!row.anchor)return {...layer,path:file.path,to:row.to??Math.min(Math.round(seconds*fps),(row.from??0)+length)};
+    const end=row.to??Math.round(seconds*fps);
+    // A one-shot cannot play past the last PCM sample. Preserve intentional
+    // cuts and loops. Never shorten the containing scene or stretch the hit.
+    const to=layer.props?.loop||!Number.isSafeInteger(end)||end>Math.round(seconds*fps)||!Number.isSafeInteger(row.from??0)?
+      end:Math.min(end,(row.from??0)+length-(layer.props?.trimBefore??0));
+    if(sound.kind==='music')return {...layer,path:file.path,to};
+    if(!row.anchor)return {...layer,path:file.path,to};
     layer.related=true;
     delete layer.kind;
-    return {...layer,component:'AgentSfx',to:row.to??Math.min(Math.round(seconds*fps),(row.from??0)+length),
+    return {...layer,component:'AgentSfx',to,
       content:{asset:{kind:'audio',default:file.path,options:[{name:file.name,path:file.path}]}}};
   });
   return {program:{...program,objects},config:{...config,files},sounds,split};

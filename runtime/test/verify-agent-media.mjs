@@ -34,7 +34,12 @@ for await(const line of createInterface({input:process.stdin})){
     await new Promise(resolve=>setTimeout(resolve,1800));
     const review=JSON.parse(message.split('\n').at(-1));
     if(!review.layers.some(([id,parent,,asset])=>id==='bubble-1:disc'&&parent==='bubble-1'&&asset==='item_2.svg'))throw Error('missing independent media binding');
-    const verdict=message.includes('"layers":10')?{pass:true}:{pass:false,objective:true,requirement:'三个独立的泡泡',frame:review.report.frames[0],issues:['需要三个独立主体']};
+    const verdict=review.layers.filter(([id])=>/^bubble-\d+:disc$/.test(id)).length===3?{pass:true}:{pass:false,objective:true,requirement:'三个独立的泡泡',frame:review.report.frames[0],issues:['需要三个独立主体']};
+    if(verdict.pass){
+      const assets=review.report.assets;
+      if(!['artwork/sunrise.svg','item_1.svg','item_2.svg','item_3.svg'].every(name=>assets.includes(name)))throw Error('missing picture asset');
+      fs.writeFileSync(new URL('./verified-count',import.meta.url),String(assets.length));
+    }
     send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:JSON.stringify(verdict)}]}});
     send({type:'agent_settled'});continue;
   }
@@ -57,8 +62,20 @@ for await(const line of createInterface({input:process.stdin})){
     editableSets:[{prefix:'bubble-',count:fix?3:2}],
     objects:[{id:'bg',kind:'image',path:'artwork/sunrise.svg',size:['w','h']},
       {id:'bubble-{i}',part:'Badge',repeat:fix?3:2,pivot:['w/2','500+260*i'],motion:{x:'180*sin(2*pi*t)',y:'-200*t'}}]};
+  if(!retry){
+    for(const [i,tint] of ['#ff0000','#0000ff'].entries()){
+      fs.writeFileSync('scene.json',JSON.stringify({objects:[{id:'fill',kind:'rectangle',size:['w','h'],props:{tint,radius:0}}]}));
+      send({type:'tool_execution_end',toolName:i?'edit':'video_write',isError:false,
+        result:{content:[{text:JSON.stringify({written:['scene.json'],revision:tint})}]}});
+      send({type:'tool_execution_end',toolName:'video_check',isError:true,
+        result:{content:[{text:JSON.stringify({code:'CONTROL_UNCHANGED',object:'fill',field:'radius',frame:105,reason:'unchanged'})}]}});
+      const done=new URL('./viewed-'+i,import.meta.url);
+      for(let j=0;j<400&&!fs.existsSync(done);j++)await new Promise(resolve=>setTimeout(resolve,100));
+      if(!fs.existsSync(done))throw Error('draft was not shown');
+    }
+  }
   fs.writeFileSync('scene.json',JSON.stringify(program));
-  send({type:'tool_execution_end',toolName:'video_write',isError:false});
+  send({type:'tool_execution_end',toolName:'video_write',isError:false,result:{content:[{text:JSON.stringify({written:['scene.json']})}]}});
   send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:'已完成字母泡泡动画。'}]}});
   send({type:'agent_settled'});
 }
@@ -105,14 +122,23 @@ try{
       n.dispatchEvent(new Event('input'));
     },names);
     await page.click('#aiRequest');
-    await page.waitForSelector('.aiSettingsConflict');
-    assert.match(await page.$eval('.aiSettingsConflict',n=>n.textContent),/1080 × 1920 · 59 s · 30 fps/);
-    await page.click('.aiSettingsConflict .buttonRow button:first-child');
-    await page.waitForSelector('.aiSettingsConflict',{hidden:true});
-    await page.click('#aiRequest');
-    await page.waitForSelector('.aiSettingsConflict .primary');
-    await page.click('.aiSettingsConflict .primary');
+    // An explicit width, height and duration proceed without a second prompt.
+    assert.equal(await page.$('.aiSettingsConflict'),null);
     await page.waitForFunction(()=>document.querySelector('#viewport .stagePreview.showFrames')?.innerText.includes('参考素材'));
+    const revisions=[];
+    for(const [i,channel] of [0,2].entries()){
+      await page.waitForFunction(channel=>{
+        const layer=document.querySelector('#viewport .stagePreview.showFrames');
+        if(!layer?.innerText.includes('工作稿 · 未验收'))return false;
+        const c=layer.querySelector('canvas'),pixel=c.getContext('2d').getImageData(c.width>>1,c.height>>1,1,1).data;
+        return pixel[channel]===255&&pixel[2-channel]===0;
+      },{timeout:process.env.VB_LONG_TEST?150000:30000},channel);
+      revisions.push(await page.$eval('.stagePreviewBar span',n=>n.title.split(' · ')[0]));
+      assert.equal(await page.$eval('#currentFrame',n=>n.max),'89');
+      assert(!await page.evaluate(()=>document.querySelector('#aiAccept')?.getClientRects().length));
+      fs.writeFileSync(path.join(out,'viewed-'+i),'');
+    }
+    assert.notEqual(revisions[0],revisions[1]);
     try{await page.waitForFunction(()=>document.querySelector('#viewport .stagePreview.showFrames')?.innerText.includes('抽检画面'),{timeout:process.env.VB_LONG_TEST?150000:30000});}
     catch(error){console.error(await page.$eval('#aiSheet',n=>n.innerText.slice(-900)));throw error;}
     assert(await page.$eval('.stagePreview canvas',c=>c.width>0&&c.width<c.height&&c.getContext('2d').getImageData(0,0,1,1).data[3]>0));
@@ -130,7 +156,8 @@ try{
     assert.match(await page.$eval('.aiLog .aiAnswer',n=>n.innerText),/已完成字母泡泡动画/);
     await page.click('.aiLog .aiTrace summary');
     assert.match(await page.$eval('.aiLog .aiTrace',n=>n.innerText),/我会把字母和泡泡分层/);
-    assert.match(await page.$eval('.aiLog .aiTrace',n=>n.innerText),/已绑定 4 份项目素材/);
+    const verifiedCount=fs.readFileSync(path.join(out,'verified-count'),'utf8');
+    assert((await page.$eval('.aiLog .aiTrace',n=>n.innerText)).includes('已绑定 '+verifiedCount+' 份项目素材'));
     assert.equal(await page.$('footer .aiTrace'),null);
     assert(!await page.$eval('#aiSheet',n=>n.textContent.includes('private fixture')));
     const frameMax=()=>page.$eval('#currentFrame',n=>n.max);
@@ -159,7 +186,7 @@ try{
     assert.match(await page.$eval('.aiLog .aiAnswer',n=>n.innerText),/已完成字母泡泡动画/);
     assert.match(await page.$eval('.aiLog .aiTrace',n=>n.textContent),/已抽检/);
 
-    console.log('PASS two referenced videos, 16 samples, corrected width and missing subject, portrait preview, 1770 frames, apply and undo');
+    console.log('PASS two unchecked pixel revisions, two referenced videos, 16 samples, corrected width and missing subject, portrait preview, 1770 frames, apply and undo');
   });
 }finally{await editor.close();}
 }finally{fs.rmSync(out,{recursive:true,force:true});}

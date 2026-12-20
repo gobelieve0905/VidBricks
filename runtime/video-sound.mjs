@@ -42,7 +42,7 @@ function accentScore(recipe,frames,fps){
   const {bpm,seconds}=recipe;
   const accents=new Map();
   for(const frame of frames){
-    const at=(frame/fps%seconds)*bpm/60;
+    const at=frame/fps*bpm/60;
     if(at<seconds*bpm/60)accents.set(at,[at,.18,57,.36,36]);
   }
   if(!accents.size)return;
@@ -57,6 +57,48 @@ function accentScore(recipe,frames,fps){
     recipe.beats=length;
   }
   recipe.tracks.push({wave:'sine',notes:[...accents.values()]});
+}
+
+// Keep long-form hits at absolute times. A looping bed cannot carry
+// non-repeating accents. Render independent, editable percussion phrases.
+function accentPhrases(objects,frames,fps,duration,unique){
+  const phrases=new Map();
+  for(const f of frames){
+    const from=Math.floor(f/(fps*60))*fps*60;
+    if(!phrases.has(from))phrases.set(from,[]);
+    phrases.get(from).push([(f-from)*2/fps,.18,57,.36,36]);
+  }
+  for(const [from,notes] of phrases){
+    const to=Math.min(duration,from+60*fps),seconds=(to-from)/fps;
+    objects.push({id:unique('vb-accent'),kind:'audio',name:'配乐重音',from,to,
+      sound:{kind:'music',seconds,bpm:120,beats:Math.max(.25,seconds*2),gain:.65,tracks:[{wave:'sine',notes}]}});
+  }
+}
+
+// Preserve the authored melody, instruments and tempo. For a full-span
+// editable ad score only, orchestrate missing action accents in a separate
+// percussion voice. Never touch supplied media, trims or explicit short cues.
+function syncScore(objects,frames,fps,duration,unique){
+  const music=objects.filter(n=>n?.sound?.kind==='music');
+  if(!frames.size||music.length!==1)return;
+  const row=music[0],s=row.sound,bpm=s.bpm??120;
+  const seconds=duration/fps;
+  if((row.from??0)!==0||(row.to??duration)!==duration||row.props?.trimBefore||
+    row.props?.loop===false||row.keys||row.motion||s.seconds!=null&&s.seconds!==Math.min(seconds,60)||
+    !Number.isFinite(s.beats)||s.beats<.25||s.beats>512||!Number.isFinite(bpm)||bpm<40||bpm>240||
+    !Array.isArray(s.tracks)||s.tracks.some(t=>!Array.isArray(t?.notes)))return;
+  const onsets=new Set();
+  for(const t of s.tracks)for(const [at,,,gain=.3] of t.notes)
+    if(gain>0)onsets.add(Math.round(at*60*fps/bpm));
+  const missing=[...frames].filter(f=>f>=0&&f<duration&&![f-1,f,f+1].some(k=>onsets.has(k)));
+  if(!missing.length)return;
+  if(seconds>60)return accentPhrases(objects,missing,fps,duration,unique);
+  const length=seconds*bpm/60;
+  const cycles=Math.ceil(length/s.beats);
+  if(s.tracks.some(t=>t.notes.length*cycles>8192))return;
+  const recipe={...structuredClone(s),bpm,seconds};
+  accentScore(recipe,missing,fps);
+  objects[objects.indexOf(row)]={...row,sound:recipe};
 }
 
 // Complete only missing roles on the first full video. Preserve explicit
@@ -96,7 +138,7 @@ export function completeSound(program,config,recovered){
       ...(bed?{path:bed.path}:{sound:recipe})});
   }
   const existing=audio.filter(n=>effect(n)&&(!ad||!speech(n)));
-  if(ad?effects||addBed&&!bed:effects&&!existing.length){
+  if(ad?effects||music&&!bed:effects&&!existing.length){
     const resolved=ad?resolveEvents(events,duration):events;
     const candidates=resolved.map((e,i)=>({from:e?.f,id:e?.result,tag:ad?e.name??e.id:e?.id,event:events[i]}))
       .filter(e=>Number.isInteger(e.from));
@@ -127,13 +169,16 @@ export function completeSound(program,config,recovered){
     const covered=new Set(existing.map(n=>triggerFrames.get(n.id)??n.from??0));
     const accents=new Set([...covered].filter(Number.isInteger));
     let last=-Infinity,count=0;
-    for(const {from,id,tag,event} of candidates.sort((a,b)=>a.from-b.from)){
+    const ordered=candidates.sort((a,b)=>a.from-b.from);
+    for(const [pos,{from,id,tag,event}] of ordered.entries()){
       if(!Number.isInteger(from)||from<0||from>=duration)continue;
       if(ad){
-        if(covered.has(from)||from-last<fps*.09||count>=64)continue;
+        if(covered.has(from))continue;
+        covered.add(from);
         accents.add(from);
         if(!effects){last=from;count++;continue;}
-      }else if(from-last<fps*.35||count>=12)continue;
+      }else if(!event&&from-last<fps*.35)continue;
+      const dense=ad&&Math.min(from-last,(ordered[pos+1]?.from??Infinity)-from)<fps*.09;
       const index=objects.findIndex(n=>n?.id===id&&id&&!n.repeat);
       const owner=objects[index];
       const reward=/奖励|胜利|升级|win|reward|level/i.test(tag);
@@ -145,7 +190,7 @@ export function completeSound(program,config,recovered){
       if(ad&&cue&&tone==='sweep')cue.tracks[0].attack=.006;
       const fx={id:unique('vb-cue'),kind:'audio',name:'动作音效 '+(++count),from,...(ad?{role:'sfx'}:{}),
         ...(local?{path:local.path,to:Math.min(Math.round(config.settings.fps*config.settings.seconds),from+Math.ceil((local.duration||.5)*config.settings.fps))}:
-          {sound:{...cue,gain:.55}})};
+          {sound:{...cue,gain:dense?.28:.55}})};
       if(owner&&!recovered){
         const link=owner.link??owner.id;
         objects[index]={...owner,link};
@@ -161,7 +206,10 @@ export function completeSound(program,config,recovered){
       objects.push(fx);
       last=from;
     }
-    if(ad&&addBed&&!bed)accentScore(recipe,accents,fps);
+    if(ad&&addBed&&!bed){
+      if(seconds>60)accentPhrases(objects,accents,fps,duration,unique);
+      else accentScore(recipe,accents,fps);
+    }else if(ad&&music&&!addBed)syncScore(objects,accents,fps,duration,unique);
   }
   const result={...program,objects};
   delete result.soundtrack;

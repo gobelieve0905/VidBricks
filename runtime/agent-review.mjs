@@ -1,5 +1,7 @@
+import {draftFrames} from './draft-preview.mjs';
 import {auditControls,auditDrawingChange} from './control-audit.mjs';
-import {repairLinks} from './sound-links.mjs';
+import {normalizeSounds} from './creation-sound.mjs';
+import {prepareDraft} from './creation-draft.mjs';
 import {arrange} from './agent-sound.mjs';
 import {occlusionAudit} from './creation-occlusion.mjs';
 import {reviewColumns} from './src/creation-limits.mjs';
@@ -144,8 +146,25 @@ function noteControls(validation,controls){
     (c.status==='isolated'?' 仅独显时有效，请核对遮挡或混音':' 缺少替换选项，未验证'));
 }
 
+// Draft frames are local, silent and advisory. Use the same isolated source
+// compiler and rendering path, without writing scene.json or .inspected.json.
+export function renderDraft(folder,config,draft,signal){
+  const {id,settings,files}=config;
+  // Reference analysis and required-asset coverage are delivery checks.
+  // Keep exactly the same path inventory for the isolated render.
+  const options={id,settings,files:files.map(f=>({...f,reference:false,required:false})),
+    brief:'',intent:{user:{previewOnly:true}}};
+  let program=draft.program;
+  const duration=Math.round(settings.seconds*settings.fps);
+  const end=program.shots?.at(-1)?.to;
+  if(Number.isSafeInteger(end)&&end<duration)
+    program={...program,shots:[...program.shots,{name:'未完成',from:end,to:duration}]};
+  return review(folder,options,program,signal,undefined,{draft});
+}
+
 // The Pi extension and the host run the same checks. Always verify the final bytes again.
 export async function review(folder,config,program,signal,host,shotPreview){
+  program=normalizeSounds(program);
   const musicRows=config.finalAudio?program.objects?.filter?.(n=>n?.sound?.kind==='music'):undefined;
   let sounds,split;
   if(Array.isArray(program?.objects)&&program.objects.some(row=>row?.sound!==undefined)){
@@ -157,7 +176,7 @@ export async function review(folder,config,program,signal,host,shotPreview){
   if(config.intent&&!shotPreview)reviewChoices(program,scene,config.intent,{portable:doc.manifest.resources?.portable??[],explicit:new Set()},assets);
   // The restricted agent can overwrite files, but cannot delete a previous
   // attempt's drawing tree. An explicit empty declaration retires that tree.
-  const files=Array.isArray(program.components)&&!program.components.length?{}:readDrawings(folder);
+  const files=Array.isArray(program.components)&&!program.components.length?{}:shotPreview?.draft?.files??readDrawings(folder);
   let impact;
   if(host&&!host.drawing&&(Object.keys(files).length||program.components?.length))
     throw Error('局部修改不能重写共享绘制源码，请保留组件并只提交目标属性或事件');
@@ -200,15 +219,26 @@ export async function review(folder,config,program,signal,host,shotPreview){
   return inCopy(host?.directory??folder,next,async root=>{
     signal?.throwIfAborted();
     if(!shotPreview)stageChecks(root,config.id,program.checks);
-    const {simulated,verified:structure=[],pending=[],warnings}=checkPositionProject(root,{requireLayers:true,edits:true});
-    if(sources)await checkDrawings(root);
+    const {simulated,verified:structure=[],pending=[],warnings}=checkPositionProject(root,{requireLayers:true,edits:!shotPreview?.draft});
+    if(sources&&!shotPreview?.draft)await checkDrawings(root);
+    signal?.throwIfAborted();
     config.measure?.('prepare');
     const snapshot=await prepare({directory:root,id:config.id});
     if(shotPreview){
-      const {frames,image,flat}=await inspect(snapshot,preview,signal,[],shotPreview.frames);
+      const {draft}=shotPreview;
+      const selected=draft?draftFrames(preview,draft.changed,draft.problem?.frame):shotPreview.frames;
+      const {frames,image,flat}=await inspect(snapshot,preview,signal,[],selected);
       return {image,report:{status:'preview',shot:shotPreview.index,frames,flat,final:false}};
     }
-    const controls=await auditControls(snapshot,{pending,signal});
+    const controls=await auditControls(snapshot,{pending,signal,drawings:files}).catch(async error=>{
+      if(config.previewFailures&&Number.isSafeInteger(error.issue?.frame)){
+        try{
+          const {frames,image}=await inspect(snapshot,preview,signal,[],error.issue.frame);
+          error.site={frames,image};
+        }catch{signal?.throwIfAborted();}
+      }
+      throw error;
+    });
     const verified=[...structure,...controls.filter(c=>c.status==='verified')];
     let validation;
     try{
@@ -265,14 +295,17 @@ export const reviewId=(config,program,files)=>hash(JSON.stringify([config,progra
 export async function checkWorkspace(folder,signal,shot){
   const config=readLocal(path.join(folder,'.studio.json'));
   const original=readLocal(path.join(folder,'scene.json'));
-  const program=config.local?original:repairLinks(original);
+  let program=original,normalized;
+  if(!config.local)try{
+    normalized=prepareDraft(original,config,{local:config.adEdit});
+    program=normalized.program;
+  }catch(error){throw Error(JSON.stringify(creationIssue(error,config,original,folder)),{cause:error});}
   if(!program)throw Error('请先写入 scene.json');
   if(config.local){
     if(program.delta&&program.delta.id!==config.target)throw Error('差量超出当前可修改目标');
     const report={status:'pending',message:'局部副本仅预检目标，完整合并与画面验收由宿主执行'};
     return {content:[{type:'text',text:JSON.stringify(report)}],details:report};
   }
-  if(config.referenceAnalysis&&program.references===undefined)program.references=config.referenceAnalysis;
   // Without a shot list there is only one continuous timeline. A request
   // for a shot must still validate the entire scene, not a fabricated cut.
   const continuous=program.shots===undefined&&Number.isSafeInteger(shot)&&shot>0&&!config.reviewIds;
@@ -297,9 +330,15 @@ export async function checkWorkspace(folder,signal,shot){
     const target=path.join(folder,'scene.json');
     if(hash(JSON.stringify(readLocal(target)))!==hash(JSON.stringify(original)))throw Error('校验期间场景已变化，请重新验收');
     saveJson(target,program,0);
-    report.linkRepair=true;
+    if(normalized.linkRepair)report.linkRepair=true;
+    if(normalized.soundRepair)report.soundRepair=true;
   }
   if(continuous)report.message='未分镜，已检查整片。';
+  if(config.casualAd&&!config.adEdit&&!scene.timing.events.length){
+    const {missingGameplay}=await import('./creative-quality.mjs');
+    if(missingGameplay(report.validation,config.brief))
+      report.next='缺少玩法事件。先核实图层上的操作、结果与反馈，使用 video_patch 的 events:[{id,name,base,min,max}] 提交对应操作帧，音效与配乐由宿主按事件补齐。';
+  }
   // Later tool writes may leave scene.json or the drawing tree incomplete.
   // Publish both together and only after a full (never a shot) check.
   saveJson(path.join(folder,'.inspected.json'),{id:reviewId(config,program,files),program,files,scene,report},0);

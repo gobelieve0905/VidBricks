@@ -12,8 +12,6 @@ function inputs(body,media,intent){
   const images=[],files=[];
   const info=new Map((body.library??[]).map(r=>[r.path,r]));
   const chosen=new Set(body.files??[]);
-  if([...info.values()].filter(row=>row.reference&&media.some(f=>f.path===row.path&&f.kind!=='audio')).length>12)
-    throw Error('最多引用 12 个画面素材，请减少引用后再试');
   const ordered=[...media].sort((a,b)=>Number(!!info.get(b.path)?.reference)-Number(!!info.get(a.path)?.reference));
   for(const file of ordered){
     const row=info.get(file.path);
@@ -30,7 +28,7 @@ function inputs(body,media,intent){
     if(row){
       const {image:data,times,width,height,duration,change}=row;
       Object.assign(item,{times,width,height,duration,change});
-      if(data&&typeof data==='string'&&data.length<=380000&&images.length<12&&/^\/9j\/[A-Za-z0-9+/]+=*$/.test(data))
+      if(data&&typeof data==='string'&&data.length<=380000&&/^\/9j\/[A-Za-z0-9+/]+=*$/.test(data))
         item.image=images.push({type:'image',mimeType:'image/jpeg',data});
       if(item.reference&&file.kind!=='audio'&&!item.image)throw Error('缺少引用画面 '+file.name);
     }

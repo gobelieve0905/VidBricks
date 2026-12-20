@@ -5,6 +5,55 @@ import {withPage} from '../scripts/render/browser.mjs';
 import {validateProject} from './src/contract.mjs';
 import {editProject} from './src/edit.mjs';
 import {mixChunks,sessionDecoder} from './audio.mjs';
+import {parse} from '@babel/parser';
+import {sourceTime} from '../src/layers.mjs';
+
+// A clamp is a reason to test a binding first, never proof that it is broken.
+// A component may also use the same property for another visible purpose.
+function lifetimeClamps(files){
+  const found=new Map();
+  for(const [file,source] of Object.entries(files)){
+    if(!source.includes('time')||!source.includes('min'))continue;
+    let tree;
+    try{tree=parse(source,{sourceType:'module',plugins:['jsx','typescript']});}catch{continue;}
+    function visit(n,component){
+      if(!n?.type)return;
+      if(n.type==='FunctionDeclaration'||n.type==='VariableDeclarator'&&
+        ['ArrowFunctionExpression','FunctionExpression'].includes(n.init?.type))component=n.id?.name;
+      if(n.type==='ObjectProperty'&&['ArrowFunctionExpression','FunctionExpression'].includes(n.value.type))component=n.key.name;
+      if(component&&n.type==='CallExpression'&&n.callee.object?.name==='Math'&&n.callee.property?.name==='min'&&
+        n.arguments.length===2&&n.arguments[0].value===1){
+        const div=n.arguments[1],clock=div.left,prop=div.right;
+        const offset=clock?.name==='time'?0:clock?.operator==='+'&&clock.left.name==='time'?clock.right.value:null;
+        if(div.operator==='/'&&Number.isFinite(offset)&&prop?.object?.name==='props'&&prop.property.name&&!prop.computed)
+          found.set(component+'.'+prop.property.name,{offset,file,line:n.loc.start.line});
+      }
+      for(const v of Object.values(n)){
+        if(Array.isArray(v))for(const child of v)visit(child,component);
+        else if(v?.type)visit(v,component);
+      }
+    }
+    visit(tree.program);
+  }
+  return found;
+}
+
+function controlFailure(failures,instances=1){
+  const message='控件未验证到稳定的实际输出变化 '+failures.slice(0,12).map(r=>r.id+'.'+r.key+' ('+r.status+')').join('、')+
+    '。请让绘制或混音读取对应参数，条件控件在 checks 指定有效 frame 和 value';
+  const {id,key,status,probe,component,clamp}=failures[0];
+  if(status!=='unchanged'||!probe)return Error(message);
+  const {frame,time,localFrame,before,after,transparent}=probe;
+  const values=typeof before==='number'&&typeof after==='number'?'（'+before+' → '+after+'）':'';
+  const timing=clamp&&time+clamp.offset>=Math.max(before,after)&&Math.min(before,after)>0;
+  const group=instances>1?'。该组件有 '+instances+' 个实例，先核对共享绘制代码':'';
+  const reason=component+'.'+key+values+' 在实际试改帧输出未变化'+(transparent?'，该层独显完全透明':'')+group+
+    (timing?'。'+clamp.file+' 第 '+clamp.line+' 行的进度可能已达到上限，time='+time+'，motion.localFrame='+localFrame:'');
+  const fix=timing?'请修正共享组件 '+component+' 的生命周期，用 motion.localFrame / props.'+key+
+    ' 从入场计时，保留独立图层和原控件。':'检查组件是否读取该参数，条件控件在 checks 指定生效帧和值。延迟入场用 motion.localFrame 计时。';
+  return Object.assign(Error(message),{issue:{code:'CONTROL_UNCHANGED',object:id,component,field:key,frame,reason,fix,
+    ...(timing&&transparent?{clock:'saturated'}:{})}});
+}
 
 // Test one field at a time. A neighbouring working property must never
 // establish that another control works. A conditional field can specify its
@@ -94,13 +143,14 @@ function sameResponse(a,b){
   return true;
 }
 
-export async function auditControls(snapshot,{pending=[],target,frame,signal,strict=true,hints=[]}={}){
+export async function auditControls(snapshot,{pending=[],target,frame,signal,strict=true,hints=[],drawings}={}){
   const {registry,job}=snapshot,{manifest,values,scene:{id:composition}}=job;
   const bound=validateProject(registry,manifest,values).get(composition);
   if(target&&!bound.graph.nodes.has(target))throw Error('未找到待验证图层 '+target);
   const custom=new Set(manifest.components?.map(c=>c.name));
   const requests=pending.filter(c=>c.composition===composition&&(!target||target===c.id));
   const tasks=[],results=[];
+  const clamps=drawings&&strict?lifetimeClamps(drawings):new Map();
   for(const row of bound.graph.all){
     const {id,cutIn,cutOut}=row;
     if(target&&target!==id)continue;
@@ -143,6 +193,9 @@ export async function auditControls(snapshot,{pending=[],target,frame,signal,str
             examples.set(hint.frame,candidate);
           }catch{} // Old examples may no longer be legal in the current draft.
         }
+        const clamp=op==='props'&&clamps.get(row.component+'.'+key);
+        if(clamp&&row.clock&&row.cutIn>0&&field.value>0&&sourceTime(row,row.cutIn)+clamp.offset>=field.value)
+          result.clamp=clamp;
         tasks.push({check,result,frames:check?[check.frame]:frames,sound,examples,
           changes:variants.map(operation)});
       }
@@ -150,6 +203,7 @@ export async function auditControls(snapshot,{pending=[],target,frame,signal,str
   }
   for(const check of requests)for(const key of check.op==='props'?Object.keys(check.value):[check.op])
     if(!results.some(r=>r.id===check.id&&r.key===key&&r.op===check.op))throw Error(check.id+' 未找到可验证控件 '+key);
+  if(clamps.size)tasks.sort((a,b)=>Number(!!b.result.clamp)-Number(!!a.result.clamp));
   const audit=async page=>{
     const decoder=sessionDecoder();
     const capture=(f,id,op,pass)=>captureFrame(page,f,id,op,pass,signal);
@@ -158,16 +212,26 @@ export async function auditControls(snapshot,{pending=[],target,frame,signal,str
     const compare=async(f,id,op,pass,keep)=>{
       const before=await capture(f,id,undefined,pass);
       const after=await capture(f,id,op,pass);
-      if(before.equals(after))return 'unchanged';
+      if(before.equals(after)){
+        if(id&&keep)keep.before=before;
+        return 'unchanged';
+      }
       if(keep){keep.before=before;keep.after=after;}
       // A/B/A alone can be fooled by a painter toggling on every draw.
       if(!after.equals(await capture(f,id,op,pass))||
          !before.equals(await capture(f,id,undefined,pass)))return 'unstable';
       return 'verified';
     };
-    const visual=async(f,id,op,check)=>{
+    const visual=async(f,id,op,check,result)=>{
       const pixels={};
       const solo=await compare(f,id,op,'export',pixels);
+      if(!result.probe&&strict&&solo==='unchanged'&&result.op==='props'){
+        const row=bound.graph.nodes.get(id);
+        result.component=row.component;
+        result.probe={frame:f,time:sourceTime(row,f),localFrame:f-row.cutIn,
+          before:row.props[result.key],after:op.value.props[result.key],
+          transparent:words(pixels.before).every(pixel=>pixel===0)};
+      }
       if(solo!=='verified')return solo;
       const output={},preview={};
       const movie=await compare(f,undefined,op,'export',output);
@@ -200,7 +264,7 @@ export async function auditControls(snapshot,{pending=[],target,frame,signal,str
           signal?.throwIfAborted();
           let state;
           try{
-            state=sound?await audioChanged(snapshot,op,f,signal,decoder):await visual(f,result.id,op,check);
+            state=sound?await audioChanged(snapshot,op,f,signal,decoder):await visual(f,result.id,op,check,result);
           }catch(error){
             signal?.throwIfAborted();
             if(strict)throw Error(result.id+'.'+result.key+' 第 '+f+' 帧 '+error.message,{cause:error});
@@ -215,13 +279,18 @@ export async function auditControls(snapshot,{pending=[],target,frame,signal,str
         }
         if(sound)break;
       }
+      if(result.clamp&&result.status==='unchanged'){
+        const count=bound.graph.all.filter(n=>n.component===result.component).length;
+        throw controlFailure([result],count);
+      }
+      if(result.status!=='unchanged'){delete result.probe;delete result.component;}
+      delete result.clamp;
     }
   };
   if(tasks.some(t=>!t.sound))await withAuditPage(snapshot,audit);
   else await audit();
   const failures=results.filter(r=>!['verified','untested'].includes(r.status)&&
     (r.status!=='isolated'||requests.some(c=>c.id===r.id&&c.op===r.op&&(c.op!=='props'||Object.hasOwn(c.value,r.key)))));
-  if(strict&&failures.length)throw Error('控件未验证到稳定的实际输出变化 '+failures.slice(0,12).map(r=>r.id+'.'+r.key+' ('+r.status+')').join('、')+
-    '。请让绘制或混音读取对应参数，条件控件在 checks 指定有效 frame 和 value');
+  if(strict&&failures.length)throw controlFailure(failures);
   return results;
 }

@@ -3,7 +3,8 @@ import path from 'node:path';
 import {hash,saveJson} from './files.mjs';
 import {readWorkspace} from './project-workspace.mjs';
 
-export const queryLimits=Object.freeze({single:16384,total:65536,calls:24,repeats:2,frames:120,prompt:98304});
+// Transport page sizes and a hint for lazy loading, never a task quota.
+export const queryLimits=Object.freeze({single:16384,prompt:98304});
 const budgetFile=root=>path.join(root,'.query-budget.json');
 const indexFile=root=>path.join(root,'.query-index.json');
 const signature=root=>hash(JSON.stringify([fs.realpathSync(root),readWorkspace(root,'vidbricks-project.json'),
@@ -17,10 +18,8 @@ export function indexQueries(root,objects,duration,budget){
   saveJson(budgetFile(root),budget);
 }
 export const queryBudget=root=>read(budgetFile(root));
-// Scoped reads are charged for the JSON envelope, including escaping.
-// Leave space for page numbers and never split a Unicode code point.
-export function scopedPage(root,text,page){
-  if(!fs.existsSync(indexFile(root)))return;
+// UTF-8 safe transport pages. Continuations are always available.
+export function scopedPage(root,text,page=1){
   if(page===1&&Buffer.byteLength(JSON.stringify([{type:'text',text}]))<=queryLimits.single)return text;
   const width=/[\x00-\x07\x0b\x0e-\x1f]/.test(text)?6:3;
   const size=Math.floor((queryLimits.single-128)/width);
@@ -33,39 +32,66 @@ export function scopedPage(root,text,page){
   return 'Page '+page+' / '+offsets.length+'\n'+fragment;
 }
 export function queryContext(root,{id,fields,from,to}){
-  const data=read(indexFile(root));
-  if(data.signature!==signature(root))throw Error('补读范围已变化，不能复用旧索引');
-  const row=data.objects.find(n=>n.id===id);
+  const indexed=fs.existsSync(indexFile(root));
+  const data=indexed?read(indexFile(root)):{objects:[]};
+  if(indexed&&data.signature!==signature(root))throw Error('补读范围已变化，不能复用旧索引');
+  const draft=JSON.parse(readWorkspace(root,'scene.json')??'null');
+  const rows=Array.isArray(draft?.objects)?draft.objects:data.objects;
+  const base=data.objects.find(n=>n.id===id);
+  const matches=rows.filter(n=>n?.id===id);
+  if(matches.length>1)throw Error('重复 ID '+id);
+  let row=matches[0];
+  if(!row&&typeof id==='string'){
+    for(const t of rows){
+      if(!t?.id?.includes('{i}')||!Number.isSafeInteger(t.repeat))continue;
+      const digits=id.slice(t.id.indexOf('{i}')).match(/^\d+/)?.[0]??'';
+      for(let k=1;k<=Math.min(String(t.repeat).length,digits.length);k++){
+        const i=Number(digits.slice(0,k));
+        if(i<t.repeat&&t.id.replaceAll('{i}',String(i))===id){
+          if(row)throw Error('重复 ID '+id);
+          const {instances,...parent}=t;
+          row={...parent,...instances?.[i],id,template:t.id,index:i};
+        }
+      }
+    }
+  }
   if(!row)throw Error('对象不在当前补读范围');
-  if(!Array.isArray(fields)||!fields.length||fields.length>8||fields.some(k=>!Object.hasOwn(row,k)))
-    throw Error('请指定目标已有的 1–8 个字段');
+  const states=draft?.simulation?.objects?.find?.(r=>r.id===id)?.states??row.states??base?.states;
+  if(states)row={...row,states};
+  fields??=Object.keys(row);
+  if(!Array.isArray(fields)||!fields.length||fields.some(k=>typeof k!=='string'||!Object.hasOwn(row,k)))
+    throw Error('请指定目标已有字段 '+Object.keys(row).join(','));
   const limited=from!==undefined||to!==undefined;
-  if(limited&&(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from||to>data.duration||to-from>queryLimits.frames))
-    throw Error('补读帧段应为合成内不超过 120 帧的左闭右开区间');
-  return Object.fromEntries(fields.map(k=>[k,limited&&['keys','states'].includes(k)?
+  if(limited&&(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from||to>data.duration))
+    throw Error('补读帧段应为合成内的左闭右开区间');
+  return Object.fromEntries(fields.map(k=>[k,limited&&['keys','states'].includes(k)&&Array.isArray(row[k])?
     row[k].filter(n=>n.f>=from&&n.f<to):row[k]]));
 }
 
-// All read aliases share a synchronous ledger. Reserve a call before awaiting
-// a tool and re-read the cumulative bytes when concurrent responses arrive.
-export function limitReads(root,tool){
-  if(!fs.existsSync(indexFile(root))||!['video_context','video_resources','video_read','video_assets','video_guide','video_list','grep','find','read','ls'].includes(tool.name))return tool;
-  return {...tool,async execute(id,args,...rest){
-    const name=({read:'video_read',ls:'video_list'})[tool.name]??tool.name;
-    const key=hash(JSON.stringify([name,Object.entries(args).sort(([a],[b])=>a.localeCompare(b))]));
-    const budget=queryBudget(root);
-    if(budget.calls>=queryLimits.calls)throw Error('达到补读次数上限，请缩小范围');
-    if((budget.seen[key]??0)>=queryLimits.repeats)throw Error('请勿重复补读相同内容');
-    budget.calls++;
-    budget.seen[key]=(budget.seen[key]??0)+1;
-    saveJson(budgetFile(root),budget);
-    const result=await tool.execute(id,args,...rest);
-    const bytes=Buffer.byteLength(JSON.stringify(result.content));
-    const current=queryBudget(root);
-    if(bytes>queryLimits.single||current.bytes+bytes>queryLimits.total)
-      throw Error('补读超出上下文预算，请缩小字段、页数或帧段');
-    current.bytes+=bytes;
-    saveJson(budgetFile(root),current);
+// Telemetry observes delivered bytes only. Read the current revision first,
+// even when the path or tool arguments match a prior request.
+export function limitReads(root,tool,telemetry=true){
+  if(!['video_task','video_context','video_resources','video_read','video_assets','video_guide','video_list','grep','find','read','ls'].includes(tool.name))return tool;
+  const source=['read','video_read'].includes(tool.name);
+  const schema=tool.parameters;
+  const parameters=!schema?undefined:{...schema,properties:{...schema.properties,
+    page:{type:'integer',minimum:1},ifRevision:{type:'string'}}};
+  return {...tool,parameters,async execute(id,args,...rest){
+    const {ifRevision,...input}=args??{};
+    if(!source)delete input.page;
+    const result=await tool.execute(id,input,...rest);
+    const part=result.content?.[0];
+    if(part?.type==='text'){
+      const revision=source&&result.details?.revision||hash(part.text);
+      if(revision===ifRevision)part.text=JSON.stringify({unchanged:true,revision});
+      else if(!source)part.text=scopedPage(root,part.text,args?.page);
+      result.details={...result.details,contentRevision:revision,revision:result.details?.revision??revision};
+    }
+    if(telemetry&&fs.existsSync(budgetFile(root))){
+      const b=queryBudget(root);
+      b.calls++;b.bytes+=Buffer.byteLength(JSON.stringify(result.content));
+      saveJson(budgetFile(root),b);
+    }
     return result;
   }};
 }

@@ -14,7 +14,7 @@
 
 ## 自绘动效与验收
 
-- TSX 用清单的 art 入口，App 制作副本用 drawings/art.tsx。组件声明与默认导出的键一致。每个实例在 objects 记录 id、component、pivot、size 和初始 props。声明如 `radius: {type:"number", label:"半径", default:12, range:[1,60], editable:true}`，实例设 `props:{radius:12}`，绘制使用 `r={props.radius}`。SVG 定义和引用以 layerId 区分实例。time 为映射后的局部帧，frame 为合成帧，秒数用 time/fps。
+- TSX 用清单的 art 入口，App 制作副本用 drawings/art.tsx。组件声明与默认导出的键一致。每个实例在 objects 记录 id、component、pivot、size 和初始 props。声明如 `radius: {type:"number", label:"半径", default:12, range:[1,60], editable:true}`，实例设 `props:{radius:12}`，绘制使用 `r={props.radius}`。SVG 定义和引用以 layerId 区分实例。frame 是合成帧，time 是映射后的源帧，可能从非零值开始。图层从入场到当前经过的帧数用 motion.localFrame，秒数用 motion.localFrame/fps。短时特效用 Math.min(1,motion.localFrame/props.life)，整层进度用 motion.progress。Canvas 取 row.motion。
 - Canvas 在组件声明设 `renderer:"canvas"`。绘制函数接收 `{frame,fps,width,height,layers,assetUrl,signal}`，返回 `{draw(canvas),bounds,hitAreas}`，可异步准备，draw 同步。遍历本次传入的 layers，每项直接读 row、props、time。按 row.tr.pivot、row.tr.scale、row.alpha 逐实例绘制，逐项 save/restore，勿再遍历原工程补回隐藏层。按 row.id 返回画布坐标的 bounds，矩形含 left、top、width、height，无画面用 null，离散区域另用 hitAreas 数组。缓存键涵盖时间、实例、变换和参数。详细签名见 video_guide 的 component、canvas。
 - 同一绑定可在同一实例内重复绘制，例如纹理平铺。需要分别移动或替换的元素保留独立实例和绑定，即使使用相同原件。
 - 对每个可调字段分别改变一个值，同一帧核对实际结果，再恢复原值。条件字段用 checks 指明生效帧。测试独显、隐藏、位移、遮挡和同组件的另一个实例，禁止把固定值或仅改元数据的字段标为可用。

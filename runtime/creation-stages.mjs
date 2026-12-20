@@ -1,14 +1,15 @@
 import {casualAd} from './src/game-creative.mjs';
 import {candidateDigest,readLocal,saveCheckpoint,verifyBaseline} from './trial.mjs';
-import {hash} from '../src/files.mjs';
+export {fingerprint} from '../src/creation-loop.mjs';
 
 export function stageOf(run){
   if(!run)return;
+  const audio=/音效|配乐|声部|音符|音轨|SFX_LINK|audio/i.test(run.interruption);
+  if(run.stage?.name==='scene'&&audio)return {...run.stage,name:'audio'};
   if(run.stage)return run.stage.name==='ready'?undefined:run.stage;
   if(!run.previewOnly||!run.checkConfig)return;
   const ad=run.checkConfig.casualAd||casualAd(run.prompt);
-  const sound=/音效|配乐|SFX_LINK|audio/i.test(run.interruption);
-  return {name:sound?'audio':'scene',ad:!!ad,legacy:true};
+  return {name:audio?'audio':'scene',ad:!!ad,legacy:true};
 }
 
 export function resumeInfo(run){
@@ -45,19 +46,17 @@ export function keepOrigin(file,run){
   saveCheckpoint(file,run);
 }
 
-export function fingerprint(issue){
-  return hash(JSON.stringify([issue.code,issue.object,issue.field,issue.frame,issue.expression,issue.reason,issue.anchor,issue.link])).slice(0,16);
-}
-
 export function continuation(run){
   const stage=stageOf(run);
   const program=run.program;
   const gameplay=stage.ad&&run.report?.validation?.gameplay!=='passed';
-  const focus=stage.name==='audio'?'原音效关联失败。只绑定明确画面主体，动作与音效同一 link。若保存点没有失败音轨，按真实动作补回并对拍，不猜原始对象。':
+  const focus=stage.name==='audio'&&!stage.binding&&!/需要关联同一 link/.test(run.interruption)?
+    '先核对已有操作与结果事件，再修正报错的音轨。sound 用 tracks:[{wave,notes}]，音乐 beats 是完整乐段总拍数。缺失声音由宿主按事件补齐。':
+    stage.name==='audio'?'原音效关联失败。只绑定明确画面主体，动作与音效同一 link。若保存点没有失败音轨，按真实动作补回并对拍，不猜原始对象。':
     stage.name==='quality'?'只修复未通过的验收项及依赖，配合报告中的具体帧号逐项核查。':'从已保存的场景继续，修复失败处。';
   return [focus,gameplay&&'玩法尚未验证。检查实际操作、参与层、因果、结果和反馈，补齐缺少的动作，明确 events 的 id/name/base/min/max 或 simulation.events，不得用静止布局或只加音轨替代玩法。',
     'scene.json 已还原，保留原构图、组件和未受影响的图层。优先按 ID 局部修改。不要删除验收项或减少声部掩盖错误，最后做整片 video_check。缺失音轨可交宿主按事件合成。',
-    '只读恢复点可用 video_context({id,fields,from,to}) 补读原轨道，帧段不超过 120。用 video_patch 按 ID 修正，完成后复查。',
+    '用 video_task({section:"layers"}) 分页查看全部 ID，video_context 查询当前工作稿。用 video_patch 按 ID 修正，重复实例用展开的 ID。可用 events:[{id,name,base,min,max}] 更新真实操作时刻，完成后复查。',
     JSON.stringify({stage:stage.name,binding:stage.binding,problem:run.interruption,issues:run.report?.quality?.issues,objects:program.objects.slice(0,80).map(n=>n.id),
       total:program.objects.length,previousFrames:run.report?.frames}),
     '验收必须保留原始要求、规格、必用素材和禁止项。额外素材可用 video_assets 按需查询。'

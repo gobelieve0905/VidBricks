@@ -35,9 +35,9 @@ try{
   server=await startEditor({directory,executable,hotfixes:{current:()=>undefined}});
   await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1480,height:980}}},async({page})=>{
     page.setDefaultTimeout(40000);
-    const errors=[],dialogs=[];
+    const errors=[],dialogs=[],dismissed=Promise.withResolvers();
     page.on('pageerror',e=>errors.push(e.message));
-    page.on('dialog',async d=>{dialogs.push(d.message());if(dialogs.length===1)await d.dismiss();else await d.accept();});
+    page.on('dialog',async d=>{dialogs.push(d.message());if(dialogs.length===1){await d.dismiss();dismissed.resolve();}else await d.accept();});
     try{
       await page.goto(server.url);
       await page.waitForFunction(()=>window.vidbricks);
@@ -47,6 +47,9 @@ try{
       await page.click('#aiRequest');
       await page.waitForSelector('.aiSettingsConflict .primary, .aiPending + .aiTrace');
       if(await page.$('.aiSettingsConflict .primary'))await page.click('.aiSettingsConflict .primary');
+      await page.waitForSelector('#aiSavedPreview',{visible:true});
+      assert(!await page.$('.stagePreview'));
+      await page.click('#aiSavedPreview');
       await page.waitForSelector('#aiRevalidate',{visible:true});
       assert.match(await page.$eval('.aiConflict',n=>n.innerText),/offline disconnect/);
       assert(await page.$eval('#aiAccept',n=>n.hidden));
@@ -79,7 +82,10 @@ try{
       assert.equal(await page.$eval('#currentFrame',n=>n.value),'0');
       await page.click('#aiAfter');
       await page.click('#aiAccept');
-      await page.waitForFunction(()=>document.querySelector('#aiAccept:enabled'));
+      await Promise.race([dismissed.promise,new Promise((_,reject)=>{
+        setTimeout(()=>reject(Error('未出现恢复确认')),10000).unref();
+      })]);
+      await page.waitForSelector('#aiAccept:enabled',{visible:true});
       assert.match(dialogs[0],/恢复版本/);
       assert.equal(await page.evaluate(()=>window.vidbricks.composition().objects[0].id),'scene:backdrop');
       await page.click('#aiAccept');

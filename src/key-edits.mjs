@@ -1,3 +1,6 @@
+// The patch tool and compiler allow the same per-instance overrides.
+export const instanceFields=new Set(['keys','motion','from','to','pivot','size','x','y','scale','opacity','rotate','rotation','link','anchor','related','sync']);
+
 // Sparse updates never synthesize missing keys or replace a partial track.
 export function expandKeyEdits(row,changes){
   if(!Object.hasOwn(changes,'keyEdits'))return changes;

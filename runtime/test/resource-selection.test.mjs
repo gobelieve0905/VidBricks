@@ -184,12 +184,12 @@ test('制作工具只在启用时提供批量检索，不重复读库或泄露�
       const tool=tools.get('video_resources');
       assert.equal('queries' in tool.parameters.properties,enabled);
       const query=async()=> (await tool.execute('trial',{queries:[motion,tap]})).content[0].text;
-      if(!enabled)assert.match(await query(),/无需/);
+      if(!enabled)assert.match(await query(),/未启用/);
       else{
         const response=await query();
         assert.equal(JSON.parse(response).results[0][0].id,'bounce');
         assert(!/sha256|notice|peaks|wav|bytes/.test(response));
-        assert.match(await query(),/无需/);
+        assert.equal(await query(),response);
       }
     }
     assert.deepEqual(hits,[{action:'catalog'}]);

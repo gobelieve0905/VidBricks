@@ -57,7 +57,7 @@ export async function auditMix(snapshot,scene,config,signal){
   const notes=new Set();
   for(const row of config.musicRows??[]){
     const s=row.sound;
-    for(const t of s.tracks)for(const [at,, ,gain] of t.notes)if(gain>0)
+    for(const t of s.tracks)for(const [at,, ,gain=.3] of t.notes)if(gain>0)
       notes.add((row.from??0)+Math.round(at*60/(s.bpm??120)*scene.fps));
   }
   const beats=events.length?events:hits.length?hits:[...actions].filter(f=>f>0);
@@ -69,6 +69,11 @@ export async function auditMix(snapshot,scene,config,signal){
   if(music&&!beats.length&&!effects&&!notes.size&&!silent)faults.push('缺少配乐卡点依据');
   return {status:faults.length?'unverified':'passed',music:beds.filter(n=>first.has(n.id)).length,
     cues:hits.length,events:events.length,peak:Math.round(peak),clipped,issues:faults.slice(0,8)};
+}
+
+export function missingGameplay(validation,brief){
+  return /玩法|游戏机制|gameplay/i.test(cleanBrief(brief))&&
+    validation.gameplay!=='passed'&&!validation.audio?.events;
 }
 
 export function creativeQuality(report,verdict,brief=''){
@@ -86,8 +91,7 @@ export function creativeQuality(report,verdict,brief=''){
   };
   const gates={structure:validation.structure,gameplay:check('gameplay','玩法',2),art:check('art','美术',1),
     motion:check('motion','动作',2),audio:validation.audio?.status??'unverified',creative:check('creative','广告表达',1)};
-  const needsGameplay=/玩法|游戏机制|gameplay/i.test(cleanBrief(brief))&&
-    validation.gameplay!=='passed'&&!validation.audio?.events;
+  const needsGameplay=missingGameplay(validation,brief);
   if(needsGameplay){
     gates.gameplay='unverified';issues.push('缺少与参考玩法对应的操作事件，请补齐动作和反馈时刻');
   }

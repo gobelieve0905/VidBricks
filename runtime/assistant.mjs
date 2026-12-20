@@ -22,7 +22,7 @@ export async function assistant(ctx,body) {
   const {session,thinking,action,id,prompt,model}=body;
   if(session!==undefined && (typeof session!=='string'||!/^(legacy|[a-f0-9-]{36})$/.test(session)))throw Error('会话标识无效');
   if(thinking && !['off','minimal','low','medium','high','xhigh','max'].includes(thinking))throw Error('推理强度无效');
-  const tracked=['plan','refine','rebuild','consult'].includes(action)&&typeof prompt==='string'&&prompt.trim()&&prompt.length<=8000;
+  const tracked=['plan','refine','rebuild','consult'].includes(action)&&typeof prompt==='string'&&prompt.trim();
   const command=['steer','renameSession','deleteSession','pinSession','archiveSession'].includes(action);
   if(command&&(!session||typeof id!=='string'||!id||id.length>180))throw Error('请选择会话');
   const file=command||tracked?creationFile(ctx.directory,id,session):null;
@@ -32,7 +32,7 @@ export async function assistant(ctx,body) {
     if(task.token!==body.task)throw Error('任务已切换，消息未发送');
     if(!task.send)return {settled:true};
     const message=typeof body.message==='string'?body.message.trim():'';
-    if(!message||message.length>2000||task.brief().length+1+message.length>8000)throw Error('补充消息过长或为空');
+    if(!message)throw Error('补充消息为空');
     task.send(message);
     task.send=null;
     task.updates.push(message);
@@ -88,15 +88,16 @@ export async function assistant(ctx,body) {
     let persisted=false;
     const invoke=ctx.invoke??(async args=>{
       // Validation, repair, private notes and scoped modifications never inherit unrelated tools or artifacts.
-      if(!tracked||!id||body.privateNotes||persisted||action==='plan'&&!args.studio)
+      if(!tracked||!id||body.privateNotes||persisted&&!args.continuation||action==='plan'&&!args.studio)
         return requestPiText(args);
+      const userBrief=persisted?'继续修复工作稿。'+args.continuation:brief();
       persisted=true;
       let turns=history(ctx.directory);
       if(body.sourceRun){
         const end=turns.findIndex(t=>t.run===body.sourceRun&&t.composition===id&&(t.session??'legacy')===meta.session);
         turns=turns.slice(0,end+1);
       }
-      return nativeTurn({...args,userBrief:brief()},ctx.directory,id,meta.session,turns);
+      return nativeTurn({...args,userBrief},ctx.directory,id,meta.session,turns);
     });
     const result=await execute({...ctx,allowOnline:!ctx.invoke,invoke:meter.wrap(invoke),thinking,report,record,onSteer,updates,brief},body);
     if(action==='plan'){
@@ -177,7 +178,7 @@ async function execute(ctx,body) {
       return {suggestions:[...new Set(items.map(t=>t.trim()))]};
     });
   }
-  if(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000)throw Error('请填写要求，最多 8000 字');
+  if(typeof prompt!=='string'||!prompt.trim())throw Error('请填写要求');
   const context={...ctx,model};
   if(action==='framing') {
     const {framing}=await import('./framing.mjs');
@@ -211,7 +212,7 @@ async function execute(ctx,body) {
   const objects=describeScope(scene,doc.values,readScope,at);
   const {conversation,references,withMedia}=assistantContext(directory,body,scene,scope,objects);
   if(body.visuals!==undefined){
-    if(!Array.isArray(body.visuals)||body.visuals.length>12)throw Error('画面引用无效');
+    if(!Array.isArray(body.visuals))throw Error('画面引用无效');
     context.images=[...context.images??[]];
     const seen=new Set();
     for(const {path,image} of body.visuals){
@@ -259,7 +260,7 @@ async function execute(ctx,body) {
     };
     const answer=await ask(context,(direction?direction+'\n':'')+'只回答用户问题，根据工程数据给出具体建议。请勿生成修改操作。返回 {"answer":"回答"}。',payload,value=>{
       if(typeof value?.answer!=='string'||!value.answer.trim())throw Error('缺少回答');
-      return value.answer.slice(0,8000);
+      return value.answer;
     });
     return finish(answer);
   }

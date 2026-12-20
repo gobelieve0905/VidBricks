@@ -139,7 +139,7 @@ export function piHistory(executable,currentRoot){
         settings(hash(dest),{title:'分支 · '+target.title});
         return {session:hash(dest)};
       }else if(action==='send'||action==='compact'){
-        if(action==='send'&&(typeof value!=='string'||!value.trim()||value.length>8000)||!safeDir(cwd))throw Error('请确认原工作目录存在，消息不超过 8000 字');
+        if(action==='send'&&(typeof value!=='string'||!value.trim())||!safeDir(cwd))throw Error('请确认原工作目录存在');
         active.add(file);
         try{await requestPiText({executable,cwd,signal,prompt:value,compact:action==='compact',sessionFile:file,model:body.model,thinking:body.thinking});}
         finally{active.delete(file);}

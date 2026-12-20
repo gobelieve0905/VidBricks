@@ -275,7 +275,6 @@ export function aiConversation({api,id,store,nativeDrafts,switchChat,forget,draf
     if(!active||!text)return;
     try{text=await confirmUpdate(text);}catch(error){warn(error);return;}
     if(!active||!text||lifetime.aborted)return;
-    if(queued.join('\n').length+text.length>2000){warn(ui('补充消息最多 2000 字','Up to 2,000 characters'));return;}
     queued.push(text);
     if(prompt.value===original){prompt.value='';prompt.dispatchEvent(new Event('input'));}
     prompt.focus();warn('');

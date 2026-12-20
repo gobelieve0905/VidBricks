@@ -176,3 +176,138 @@ test('本地音频写入中断，原始画面、证据与模型一致时通过�
   assert.equal(result.metrics.calls,0);
   assert(result.progress.report.quality.passed);
 });
+
+test('单次提交玩法广告，缺失事件时自动回到草稿补齐，真实混音、预览与应用校验完整通过',async t=>{
+  const {file,ctx,call}=await context(t);
+  const {patchTool}=await import('../../src/scene-patch.mjs');
+  const {appendTool}=await import('../../src/scene-append.mjs');
+  const prompt='做一条三消游戏广告，展示点击消除玩法，原创';
+  let studio=0,audit=0;
+  ctx.invoke=async args=>{
+    if(!args.studio){
+      audit++;
+      const {report}=JSON.parse(args.prompt.split('\n').at(-1));
+      return JSON.stringify({pass:true,evidence:evidence(report.frames.slice(0,2))});
+    }
+    assert(args.ad);
+    args.report({phase:'request',supportsImages:true});
+    const target=path.join(args.cwd,'scene.json');
+    const writer={execute(_,o){fs.writeFileSync(target,o.content);args.onWrite();}};
+    const tool=patchTool(args.cwd,writer);
+    if(++studio===1){
+      saveJson(target,{objects:[{id:'tile-{i}',repeat:3,kind:'ellipse',size:[70,70],pivot:['120+i*110',150]}]});
+      await tool.execute('local',{patches:[{id:'tile-1',changes:{keys:[{f:0},{f:35},{f:47,y:-90,opacity:0}]}}]});
+      await appendTool(args.cwd,writer).execute('local',{objects:[{id:'tap',kind:'audio',from:35,to:90,role:'sfx',
+        sound:{kind:'sfx',wave:'bell',notes:[[0,.15,79,.24]]}}]});
+      const result=await checkWorkspace(args.cwd,args.signal);
+      assert(result.details.soundRepair);
+      args.onModelEvent({type:'tool_execution_end',toolName:'video_check',result});
+    }else{
+      assert.match(args.prompt,/GAMEPLAY_EVENTS/);
+      await tool.execute('local',{events:[{id:'tap-tile',name:'点击中间泡泡',base:35,min:35,max:35}]});
+    }
+    return '';
+  };
+  const {progress}=await call('plan',{prompt});
+  assert.equal(studio,2);assert.equal(audit,1);
+  assert(progress.report.quality?.passed,JSON.stringify(progress.report.quality));
+  assert.equal(progress.report.validation.audio.events,1);
+  const run=readLocal(file);
+  assert.equal(run.scene.objects.find(o=>o.id==='tile-1').keys.at(-1).opacity,0);
+  assert(!run.scene.objects.find(o=>o.id==='tile-0').keys);
+  assert.equal(run.scene.objects.find(o=>o.id==='tap').to,40);
+  const candidate=await call('createShot',{prompt,run:progress.run,done:0});
+  assert(candidate.candidate&&!candidate.previewOnly);
+  assert((await call('verifyCreation',{prompt,run:progress.run,candidate:candidate.candidate,
+    intentRevision:progress.intent.revision,resultDigest:hash(JSON.stringify(candidate.next))})).verified);
+});
+
+test('恢复点保存最新工作稿，较早的预览回执不能覆盖失败声部',async t=>{
+  const {file,ctx,call}=await context(t);
+  let turn=0;
+  ctx.invoke=async args=>{
+    const target=path.join(args.cwd,'scene.json');
+    if(!turn++){
+      saveJson(target,{objects:[visual]});
+      const result=await checkWorkspace(args.cwd,args.signal);
+      args.onModelEvent({type:'tool_execution_end',toolName:'video_check',result});
+      saveJson(target,{objects:[visual,{...cue,sound:{kind:'sfx',tracks:[]}}]});
+      args.onWrite();return '';
+    }
+    const issue=await checkWorkspace(args.cwd,args.signal).catch(e=>JSON.parse(e.message));
+    assert.equal(issue.code,'AUDIO_RECIPE');
+    assert.equal(issue.object,'drop');
+    args.onModelEvent({type:'tool_execution_end',toolName:'video_check',isError:true,result:{content:[{text:JSON.stringify(issue)}]}});
+    throw Error(issue.reason);
+  };
+  const {progress}=await call('plan');
+  assert.equal(turn,2);
+  assert.equal(readLocal(file+'.checked').program.objects.length,1);
+  assert.equal(readLocal(file+'.work').program.objects[1].id,'drop');
+  assert.equal(progress.repair.stage.name,'audio');
+});
+
+test('单声部简写和整小节乐谱保留所有音符，自动卡点可重复执行，有歧义时定位全部错误',async()=>{
+  const {normalizeSounds}=await import('../creation-sound.mjs');
+  const {completeSound}=await import('../video-sound.mjs');
+  const s={kind:'sfx',wave:'bell',attack:.008,notes:[[0,.1,79,.2],[.08,.22,86,.17]]};
+  const music={kind:'music',bpm:108,beats:4,tracks:[{wave:'sine',notes:Array.from({length:16},(_,i)=>[i*4,4,48,.2])}]};
+  const taps=[35,350,700,1050];
+  const source={objects:[visual,...taps.map(from=>({id:'cue-'+from,from,role:'sfx',kind:'audio',sound:s})),{id:'music',kind:'audio',sound:music}]};
+  const config={casualAd:true,brief:'游戏广告',files:[],settings:{seconds:59,fps:30}};
+  const p=normalizeSounds(source);
+  assert.equal(p.objects.at(-1).sound.beats,64);
+  assert.equal(music.beats,4);
+  assert.equal(p.objects[1].sound.tracks[0].attack,s.attack);
+  assert.deepEqual(p.objects[1].sound.tracks[0].notes,s.notes);
+  const arranged=completeSound(p,config);
+  const bed=arranged.objects.at(-1).sound;
+  assert.deepEqual(bed.tracks[0].notes.slice(0,16),music.tracks[0].notes);
+  assert.deepEqual(bed.tracks.at(-1).notes.map(([at])=>Math.round(at*60*30/108)),taps);
+  assert.deepEqual(completeSound(arranged,config),arranged);
+  const broken=[{id:'a',sound:{...s,tracks:[]}},{id:'b',sound:{...music,tracks:[{wave:'sine',notes:[[0,.1,60],[9,.5,69]]}]}}];
+  assert.throws(()=>normalizeSounds({objects:broken}),e=>e.issue.object==='a'&&e.issue.related[0].field==='sound.beats');
+});
+
+test('音频定点修正不重发整片，单声部换成 tracks 后可编译，失败修改不写盘',async t=>{
+  const {patchTool}=await import('../../src/scene-patch.mjs');
+  const {normalizeSounds}=await import('../creation-sound.mjs');
+  const {indexQueries,limitReads,queryLimits}=await import('../../src/creation-query.mjs');
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-patch-ad-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const file=path.join(root,'scene.json');
+  saveJson(file,{objects:[visual,{id:'tap',kind:'audio',sound:{kind:'sfx',wave:'bad',notes:[],gain:.65}}]});
+  const tool=patchTool(root,{execute(_,o){fs.writeFileSync(file,o.content);}});
+  const tracks=JSON.parse(JSON.stringify(score('coin').tracks));
+  await tool.execute('local',{patches:[{id:'tap',changes:{sound:{tracks}}}]});
+  const good=readLocal(file);
+  assert.deepEqual(normalizeSounds(good).objects[1].sound,{kind:'sfx',gain:.65,tracks});
+  await assert.rejects(tool.execute('local',{events:[{id:'e',name:'hit',base:1,min:1,max:1}],
+    patches:[{id:'tile',changes:{sound:{tracks}}}]}),/原创音轨/);
+  assert.deepEqual(readLocal(file),good);
+  indexQueries(root,good.objects,90,{calls:1000,bytes:100000,seen:{}});
+  const read=name=>limitReads(root,{name,execute:async()=>({content:[]})}).execute('local',{});
+  await read('video_list');
+  await read('video_context');
+  await read('video_context');
+});
+
+test('普通视频一次提交连续处理不同诊断，保留已完成图层，跨过旧重试上限',async t=>{
+  const {file,ctx,call}=await context(t);
+  let rounds=0;
+  const layers=Array.from({length:6},(_,i)=>({id:'point-'+i,kind:'ellipse',size:[32,32],pivot:[64+86*i,140],
+    keys:[{f:0},{f:70,y:55}]}));
+  ctx.invoke=async args=>{
+    if(!args.studio)return '{"pass":true}';
+    assert(!args.ad);
+    if(rounds)assert.equal(readLocal(path.join(args.cwd,'scene.json')).objects[0].id,layers[0].id);
+    const objects=structuredClone(layers);
+    if(rounds<layers.length)objects[rounds].motion={x:'invalid'+rounds+'(t)'};
+    rounds++;
+    return JSON.stringify({objects});
+  };
+  const {progress}=await call('plan',{prompt:'制作一条六个圆点同时下移的课堂演示，原创'});
+  assert.equal(rounds,7);
+  assert.equal(progress.repair,undefined);
+  assert.deepEqual(readLocal(file).program.objects,layers);
+});

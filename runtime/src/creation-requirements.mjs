@@ -44,7 +44,7 @@ export function requirements(body,revisions){
     body.doc?.manifest.compositions.find(c=>c.id===body.id);
   const records=[],shots=scene?.shots??[],duration=scene?.timing?.duration??scene?.duration;
   const messages=[body.prompt,...revisions];
-  if(messages.length>128||messages.some(m=>typeof m!=='string'||m.length>8000))throw Error('创作要求过长，请精简后重试');
+  if(messages.some(m=>typeof m!=='string'))throw Error('创作要求格式不正确');
   let previousTerm,previousCount;
   messages.forEach((message,turn)=>{
     let shot,afterShot,window;

@@ -49,7 +49,7 @@ for await(const line of createInterface({input:process.stdin})){
  const studio=process.argv.some(a=>a.endsWith('studio-generation-tools.mjs'))&&!body.brief.endsWith('失败');
  if(studio)fs.writeFileSync('scene.json',JSON.stringify({name:'夏日广告',soundtrack:false,objects:[{id:'back',kind:'rectangle',name:'背景',size:['w','h']},{id:'heading',name:'标题',kind:'text',text:'测试镜头1',motion:{y:'100*t'}}],
    shots:shots.map((shot,i)=>({name:shot.title,from:Math.round(body.settings.seconds*body.settings.fps*i/shots.length),to:Math.round(body.settings.seconds*body.settings.fps*(i+1)/shots.length)}))}));
- if(studio)send({type:'tool_execution_end',toolName:'video_write',isError:false});
+ if(studio)send({type:'tool_execution_end',toolName:'video_write',isError:false,result:{content:[{type:'text',text:JSON.stringify({written:['scene.json']})}]}});
  const text=studio?'已完成':body.brief.endsWith('失败')?'{"shots":[':'方案如下：'+JSON.stringify({shots})+'。';
  send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text}]}});
  send({type:'agent_settled'});

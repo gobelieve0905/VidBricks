@@ -57,7 +57,7 @@ test('追加图层保留完整根级信息，重复和残缺批次不能部分�
   assert.equal(fs.readFileSync(file,'utf8'),saved);
 });
 
-test('Pi 长度中止后仅在原 Studio 会话续写一次，拒绝未完成输出',async t=>{
+test('Pi 长度中止后在原 Studio 会话随工作稿进度续写，拒绝未完成输出',async t=>{
   const cwd=temp(t),executable=path.join(cwd,'offline.cjs');
   fs.writeFileSync(executable,`
 if(process.argv.includes('--version')){console.log('1.10.0');process.exit(0)}

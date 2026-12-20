@@ -75,7 +75,7 @@
 | source | 源帧只随移时变化，修剪不会重置播放头，适合媒体 |
 | custom | 保持线性源帧，组件用 motion 自定义内部时序 |
 
-`row.time` 是映射后的源帧。`row.motion` 同时作为 motion 参数传给标准样板画面组件。localFrame 从实际入点开始，duration 为有效时长，progress 为 0–1，remaining 为距离排他出点的帧数。enterProgress、exitProgress 为阶段进度。避免用绝对合成帧再次控制整层显隐。用 `sourceToFrame(row, f)` 可从源帧定位合成中的首次触发位置。
+`row.time` 是映射后的源帧。未移时的图层从第 98 帧入场时，第 105 帧的 time 为 105，motion.localFrame 为 7。自绘层的生命周期用 motion.localFrame，按整层时长归一化用 motion.progress。`row.motion` 同时作为 motion 参数传给标准样板画面组件。localFrame 从实际入点开始，duration 为有效时长，progress 为 0–1，remaining 为距离排他出点的帧数。enterProgress、exitProgress 为阶段进度。避免用绝对合成帧再次控制整层显隐。用 `sourceToFrame(row, f)` 可从源帧定位合成中的首次触发位置。
 
 绑定音效用 sync 选择触发点。action 默认跟随源动作帧与 eventId 偏移。start 从有效入点播放。exit 跟随退场起点，没有退场时按末尾对齐。end 将音效末尾贴到主层出点。独立 shift 微调延迟，in/out 裁剪源素材。声音保持原速且不会越过主层有效区间。循环声音到下一次触发时截断上一段。对象配乐绑定主体，短动作音效绑定具体操作。
 

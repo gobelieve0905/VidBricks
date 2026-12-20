@@ -26,7 +26,7 @@ import path from 'node:path';
 import {indexQueries,queryContext,limitReads,queryBudget,queryLimits} from '../../src/creation-query.mjs';
 import {creationPrompt} from '../creation-context.mjs';
 
-test('T2.3 局部索引按对象、字段和帧读取，删除资源、换工程、重复和超限均拒绝',async t=>{
+test('T2.3 局部索引按对象、字段和帧读取，拒绝越权，允许重复读取和长轨道',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-query-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   const other=path.join(root,'other');
@@ -39,7 +39,7 @@ test('T2.3 局部索引按对象、字段和帧读取，删除资源、换工程
   const request={id:row.id,fields:['keys'],from:5,to:10};
   const query=args=>queryContext(root,{...request,...args});
   assert.deepEqual(query().keys.map(n=>n.f),[5,9]);
-  for(const args of [{id:'gel-24'},{fields:['__proto__']},{from:0,to:121},{to:201},{from:10}])
+  for(const args of [{id:'gel-24'},{fields:['__proto__']},{to:201},{from:10}])
     assert.throws(()=>query(args));
   fs.cpSync(root+'/.query-index.json',other+'/.query-index.json');
   fs.copyFileSync(manifest,path.join(other,'vidbricks-project.json'));
@@ -48,21 +48,17 @@ test('T2.3 局部索引按对象、字段和帧读取，删除资源、换工程
   assert.throws(()=>query(),/变化/);
   reset();
   const run=(name='read',n=12)=>limitReads(root,{name,execute:async()=>({content:[{text:'x'.repeat(n)}]})}).execute('test',{path:'scene.json'});
-  await run();await run('video_read');
-  await assert.rejects(run(),/重复/);
-  assert.equal(queryBudget(root).calls,2);
-  await assert.rejects(run('grep',queryLimits.single),/预算/);
-  reset({calls:0,bytes:queryLimits.total-1,seen:{}});
-  await assert.rejects(run(),/预算/);
-  reset({calls:queryLimits.calls,bytes:0,seen:{}});
-  await assert.rejects(run(),/次数/);
+  for(let i=0;i<100;i++)await run(i%2?'read':'video_read',8192);
+  assert.equal(queryBudget(root).calls,100);
+  assert(queryBudget(root).bytes>65536);
+  assert.deepEqual(query({from:0,to:200}).keys,row.keys);
 });
 
-test('T2.3 没有工具时保留最小目标，超长硬约束整单阻止',()=>{
+test('T2.3 没有工具时保留最小目标，超长硬约束保留',()=>{
   const target={id:'gel-23',size:[32,32]};
   const prompt=brief=>creationPrompt({id:'A',brief,files:[],intent:{user:{prohibited:['禁止换皮']}}},{},[],[],{objects:[target]},target);
   assert.match(prompt('只改尺寸'),/禁止换皮.*gel-23.*32/);
-  assert.throws(()=>prompt('长'.repeat(queryLimits.prompt)),/未截断/);
+  assert(prompt('长'.repeat(queryLimits.prompt)).includes('长'.repeat(queryLimits.prompt)));
 });
 
 import {guides,videoGuide} from '../../src/video-guide.mjs';

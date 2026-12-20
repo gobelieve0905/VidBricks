@@ -6,7 +6,7 @@ export function allowReuse(brief='',strategy){
   return !/不复用|离线|不联网|禁止联网|原创|从零|自行生成|自由创作|(?:不|禁|别|勿|无须|无需)[^，。；,;\n]{0,12}(?:公开库|公共库|在线库|素材库|资源库|联网|外部素材)|(?:仅|只)[^，。；,;\n]{0,8}(?:本地|工程|项目|已有|现有|指定素材)|from scratch|offline|no reuse|(?:no|without|avoid|don't|do not|never) (?:use )?(?:the )?(?:online|public|external|library)|(?:local|project) only/i.test(text);
 }
 
-export const reuseHint='先完成原创，再按需在合成顶层写 resourcePlan:[{kind:"motion",target:"层ID",query:"果冻弹入",duration:0.6}]。audio 指向原创音效层或填 frame。宿主自动试用，最多6项，冲突留原创。需要查候选时仅批量一次 video_resources({queries:[{kind,query}]})，详见 resource-selection。';
+export const reuseHint='先完成原创，再按需在合成顶层写 resourcePlan:[{kind:"motion",target:"层ID",query:"果冻弹入",duration:0.6}]。audio 指向原创音效层或填 frame。宿主自动试用，最多6项，冲突留原创。需要查候选时可分批调用 video_resources({queries:[{kind,query}]})，详见 resource-selection。';
 
 export function resourceNeeds(program,cues,prohibited=[]){
   const requested=Array.isArray(program.resourcePlan)?program.resourcePlan.slice(0,6):[];

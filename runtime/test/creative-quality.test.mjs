@@ -90,7 +90,7 @@ test('抽帧保留既有锚点并覆盖瞬时层和运动转折，轨道证据�
   assert.equal(tracks.get('shuttle')[2][0]-tracks.get('shuttle')[0][0],80);
 });
 
-test('Pi 有写入且出现新诊断才追加校验机会，未写入、重复和第五次失败均停止',async t=>{
+test('Pi 对重复状态停止，对新诊断和有效工作不设调用上限',async t=>{
   const {requestPiText}=await import('../../src/pi.mjs');
   const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'vb-progress-'));
   t.after(()=>fs.rmSync(cwd,{recursive:true,force:true}));
@@ -107,14 +107,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
  if(['checkpoint','pending','unchanged','ceiling'].includes(r.message)){
    const start=()=>send({type:'tool_execution_start',toolName:'read'});
    const fail=()=>end('video_check',true,'same error');
-   fail();fail();
+   fail();
    for(let i=0;i<64;i++)start();
    end('video_patch',false,r.message==='unchanged'?'{"written":[]}':'{"written":["scene.json"]}');
    if(r.message==='pending')end('video_check',false,'pending');
    else send({type:'tool_execution_end',toolName:'video_check',isError:false,
      result:{content:[{type:'image',mimeType:'image/png',data:'AA=='}],details:{frames:[0,1]}}});
    for(let i=0;i<(r.message==='ceiling'?65:1);i++)start();
-   fail();fail();
+   fail();
  }else if(r.message==='motion'){
    for(let i=0;i<7;i++){
      end('edit',false,'{"written":["scene.json"]}');
@@ -132,12 +132,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
     onWrite:()=>{wrote=true;},signal:new AbortController().signal});
   assert.equal(await run('new'),'ok');
   assert(wrote);
-  for(const mode of ['same','repeat'])await assert.rejects(run(mode),/失败 3 次/);
-  await assert.rejects(run('limit'),/失败 5 次/);
+  await assert.rejects(run('repeat'),/均无变化/);
+  assert.equal(await run('same'),'ok');
+  assert.equal(await run('limit'),'ok');
   assert.equal(await run('motion'),'ok');
   assert.equal(await run('checkpoint'),'ok');
-  for(const mode of ['pending','unchanged'])await assert.rejects(run(mode),/超过 64 次/);
-  await assert.rejects(run('ceiling'),/超过 128 次/);
+  await assert.rejects(run('unchanged'),/均无变化/);
+  assert.equal(await run('pending'),'ok');
+  assert.equal(await run('ceiling'),'ok');
 });
 
 test('独立集合拒绝缺失、重复、不可见和嵌套成员，分别报告原因且不改变原稿',()=>{

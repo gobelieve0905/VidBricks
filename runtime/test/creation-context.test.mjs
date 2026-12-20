@@ -49,7 +49,7 @@ test('工程内缓存按内容、模型、分析选项、协议版本失效，�
   assert.equal((await ref(1)).read(String),'A');
   assert.equal((await ref(2)).read(String),undefined);
 });
-test('引用优先于候选上限，重复引用视频可复用分析，缺图或超过明确上限时报错',async t=>{
+test('全部引用按身份保留，相同画面复用，缺图报错',async t=>{
   const {body,ctx,directory}=setup(t);
   const media=Array.from({length:13},(_,i)=>({path:i+'.mp4',kind:'video',name:'v'+i}));
   for(const f of media)fs.writeFileSync(path.join(directory,'public',f.path),'fixture');
@@ -57,7 +57,7 @@ test('引用优先于候选上限，重复引用视频可复用分析，缺图�
   const stop=Error('stop before render');
   const run=()=>studioAgent({...ctx,invoke:async({prompt,images})=>{
     const data=JSON.parse(prompt.split('\n').find(s=>s.startsWith('{"brief"')));
-    assert.equal(images.length,12);
+    assert.equal(images.length,new Set(library.map(f=>f.image)).size);
     assert.equal(data.files.find(f=>f.reference).image,1);
     throw stop;
   }},{...body,library},media,{});
@@ -66,12 +66,12 @@ test('引用优先于候选上限，重复引用视频可复用分析，缺图�
   await assert.rejects(studioAgent({...ctx,invoke:async({prompt,images})=>{
     const data=JSON.parse(prompt.split('\n').find(s=>s.startsWith('{"brief"')));
     assert.equal(images.length,1);
-    assert.equal(data.files.filter(f=>f.image===1).length,12);
+    assert.equal(data.files.filter(f=>f.image===1).length,13);
     assert.equal(data.files.find(f=>f.reference).image,1);
     throw stop;
   }},{...body,library},media,{}),stop);
   library.forEach(r=>r.reference=true);
-  await assert.rejects(run(),/12/);
+  await assert.rejects(run(),stop);
   library.pop();library[0].image='';
   await assert.rejects(run(),/缺少引用画面/);
 });
@@ -407,13 +407,13 @@ test('极简标题与商品图在隔离预览前固定身份，重复差量保�
     assert.throws(()=>compileScene({objects},config));
 });
 
-test('T2.4 不同错误最多纠正两次，原稿保留',async t=>{
+test('T2.4 连续不同错误允许继续，原稿及诊断重复时停止',async t=>{
   const {body,ctx}=setup(t);
   let calls=0;
   await assert.rejects(studioAgent({...ctx,invoke:async()=>JSON.stringify({width:++calls,objects:[{id:'ad',kind:'text',text:'晨光'}],height:9,
     ...(calls>1?{width:body.settings.width}:{}),...(calls>2?{height:body.settings.height,seconds:20}:{})})},
-    {...body,prompt:'标题晨光'},body.media,{}),/已自动修正两次/);
-  assert.equal(calls,3);
+    {...body,prompt:'标题晨光'},body.media,{}),/重复出现/);
+  assert.equal(calls,4);
 });
 
 test('批次重排和部分命中只分析变化项，相同预览复用附件且结果按原顺序返回',async t=>{

@@ -4,7 +4,16 @@ import {validateResources} from '../src/resources.mjs';
 
 export async function analyzeAssets(ctx,body,ask){
   const {items,model}=body;
-  if(!Array.isArray(items)||!items.length||items.length>12)throw Error('每次请选择 1–12 项素材');
+  if(!Array.isArray(items)||!items.length)throw Error('请选择素材');
+  if(items.length>12){
+    const combined=[];
+    for(let i=0;i<items.length;i+=12){
+      ctx.signal?.throwIfAborted();
+      const batch=await analyzeAssets(ctx,{...body,items:items.slice(i,i+12)},ask);
+      combined.push(...batch.items);
+    }
+    return {items:combined};
+  }
   const files=new Map(listMedia(ctx.directory,ctx.state.job.manifest).map(f=>[f.path,f]));
   const assets=items.map((item,index)=>{
     const file=files.get(item.path);

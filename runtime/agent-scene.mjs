@@ -9,6 +9,7 @@ import {importPart} from './src/editor/custom-parts.mjs';
 import {checkEffect,templates,supportsField} from './src/effects.mjs';
 import {layerGraph} from '../src/layers.mjs';
 import {bindingSummary} from './creation-diagnostics.mjs';
+import {instanceFields} from '../src/key-edits.mjs';
 import {expandParts} from './creation-parts.mjs';
 
 // Validate actual editor nodes, not the number of elements drawn inside JSX.
@@ -134,12 +135,19 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
     return layer;
   }
   const repeated=[];
-  for(const row of program.objects){
-    if(!row||typeof row.id!=='string')throw Error('每个对象需提供有效的图层 ID');
-    const n=row.repeat??1;
-    if(!Number.isInteger(n)||n<1||n>maxLayers||n>1&&!row.id?.includes('{i}'))throw Error('repeat 需为 1–'+maxLayers+' 的整数，重复层的 id 需含 {i}');
+  for(const template of program.objects){
+    if(!template||typeof template.id!=='string')throw Error('每个对象需提供有效的图层 ID');
+    const n=template.repeat??1;
+    if(!Number.isInteger(n)||n<1||n>maxLayers||n>1&&!template.id?.includes('{i}'))throw Error('repeat 需为 1–'+maxLayers+' 的整数，重复层的 id 需含 {i}');
     const ids=[];
+    const {instances,...base}=template;
+    if(instances!==undefined&&(!instances||typeof instances!=='object'||Array.isArray(instances)||n===1||
+      Object.entries(instances).some(([key,changes])=>!/^([1-9]\d*|0)$/.test(key)||Number(key)>=n||
+        !changes||typeof changes!=='object'||Array.isArray(changes)||Object.keys(changes).some(field=>
+          !instanceFields.has(field)))))
+      throw Error(template.id+' 实例修改字段或序号无效');
     for(let i=0;i<n;i++){
+      const row=instances?.[i]?{...base,...instances[i]}:base;
       const layer=add(row.part||row.resourceId?{...row,kind:'group'}:row,i);
       if(row.resourceId){
         const item=resources.get(row.resourceId);
@@ -167,8 +175,8 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
       ids.push(layer.id);
       if(row.part)expandParts(row,layer,i,program.parts,scene,rows,add);
     }
-    if(n>1&&(row.part?program.parts[row.part].some(c=>c.kind!=='audio'&&!c.audio):row.kind!=='audio'&&row.kind!=='group'&&!row.audio))
-      repeated.push({name:row.part,count:n,ids});
+    if(n>1&&(base.part?program.parts[base.part].some(c=>c.kind!=='audio'&&!c.audio):base.kind!=='audio'&&base.kind!=='group'&&!base.audio))
+      repeated.push({name:base.part,count:n,ids});
   }
   if(program.playback){
     const owned=new Set(program.playback.segments.flatMap(s=>[...s.bodies.map(b=>b.id),...s.rules.flatMap(r=>r.targets??[])]));

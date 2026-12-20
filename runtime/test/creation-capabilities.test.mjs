@@ -104,7 +104,7 @@ test('创作与纠错都可取得绘制协议，单目标修改不扩展到整�
   }
 });
 
-test('多对象和联动纠错仅推迟可查询的原轨道，未知详情或超长指令保持硬限制',()=>{
+test('多对象和联动纠错仅推迟可查询的原轨道，完整保留不可推迟的内容',()=>{
   const states=Array.from({length:3600},(_,f)=>({f,position:[f,175]}));
   const row={...star,states},trackIndex=new Map([[row.id,row]]);
   const options={id:'Scene',brief:'只改本次事件',files:[],local:{},trackIndex,intent:{user:{prohibited:[]}}};
@@ -116,8 +116,8 @@ test('多对象和联动纠错仅推迟可查询的原轨道，未知详情或�
     assert.match(prompt,/night/);
     assert.doesNotMatch(prompt,/完整文件|单标题和单图/);
   }
-  assert.throws(()=>build({objects:structuredClone(objects)}),/未截断/);
-  assert.throws(()=>build({objects},{brief:'长'.repeat(queryLimits.prompt)}),/未截断/);
+  assert.match(build({objects:structuredClone(objects)}),/3599/);
+  assert(build({objects},{brief:'长'.repeat(queryLimits.prompt)}).includes('长'.repeat(queryLimits.prompt)));
 });
 
 test('超长轨道按授权索引补读，原指令、原始键和范围保留，中文源码可无损翻页',async t=>{
@@ -130,7 +130,7 @@ test('超长轨道按授权索引补读，原指令、原始键和范围保留�
   const local=localWorkspace({...config,target,prior:{},previous:{program},scope:{portable:[]},
     manifest,values,request:{},change:{fields:['keys'],window:{from:2850,to:2860}}});
   const options={...config,brief:'只改星星末尾轨迹',local:local.facts,intent:{user:{prohibited:['禁止换色']}}};
-  assert.throws(()=>creationPrompt(options,{},[],[],program,target),/未截断/);
+  assert.match(creationPrompt(options,{},[],[],program,target),/2999/);
   const prompt=creationPrompt({...options,trackIndex:local.trackIndex},{},[],[],program,target);
   assert.match(prompt,/只改星星末尾轨迹.*禁止换色.*2850.*2860/);
   assert.match(prompt,/"deferred":\[{"id":"star","field":"keys","count":3000,"first":0,"last":2999}/);

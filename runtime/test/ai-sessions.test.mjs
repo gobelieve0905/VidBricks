@@ -19,11 +19,11 @@ test('reject ambiguous, broken or partial proposals',()=>{
     ['{"shots": [',/不完整/],['{"shots": bad}',/语法/]])assert.throws(()=>parseAnswer(text),reason);
 });
 
-test('validation retries only once and progress does not include raw model output',async()=>{
+test('validation detects an identical invalid answer and progress does not include raw model output',async()=>{
   const events=[],prompts=[];
   const ctx={signal:new AbortController().signal,report:e=>events.push(e),
     invoke:async({prompt})=>{prompts.push(prompt);return '{"private-text":[';}};
-  await assert.rejects(ask(ctx,'plan',{}),/已自动重试一次.*不完整/);
+  await assert.rejects(ask(ctx,'plan',{}),/重复返回.*不完整/);
   assert.equal(prompts.length,2);
   assert.match(prompts[1],/上次方案未通过校验/);
   assert(!JSON.stringify(events).includes('private-text'));

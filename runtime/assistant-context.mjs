@@ -4,7 +4,7 @@ import {layerGraph} from '../src/layers.mjs';
 
 export function assistantContext(directory,body,scene,scope,objects){
   const {doc,references=[],conversation=[]}=body;
-  if(!Array.isArray(references)||references.length>40||!Array.isArray(conversation))throw Error('引用或对话无效');
+  if(!Array.isArray(references)||!Array.isArray(conversation))throw Error('引用或对话无效');
   const media=new Map();
   if(references.some(r=>r.type==='asset')){
     for(const file of listMedia(directory,doc.manifest))media.set(file.path,file);

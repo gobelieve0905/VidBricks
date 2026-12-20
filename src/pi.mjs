@@ -1,3 +1,5 @@
+import {creationLoop} from './creation-loop.mjs';
+import {hash} from './files.mjs';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
@@ -85,12 +87,12 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, 
   return {call, close, exit};
 }
 
-export async function requestPiText({executable, cwd, sessionFile, compact=false, model, prompt, signal, images, onImages, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, reuse = false, onProgress = () => {}}) {
+export async function requestPiText({controller,executable, cwd, sessionFile, compact=false, model, prompt, signal, images, onImages, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, reuse = false, onProgress = () => {}}) {
   signal.throwIfAborted();
   const videoTools='video_list,video_assets,video_resources,video_read,video_write,video_check,video_guide';
   const args = generation || studio ? [
     ...(studio?['--no-session','--skill',productionSkill]:['--session-dir','.video-agent-sessions']),
-    '--no-builtin-tools','--tools',studio?videoTools+',video_append,video_patch,video_context,read,write,edit,ls,find,grep':videoTools,
+    '--no-builtin-tools','--tools',studio?videoTools+',video_append,video_patch,video_compute,video_task,video_context,read,write,edit,ls,find,grep':videoTools,
     '--extension',studio?studioTools:generationTools
   ] : ['--no-session', '--no-tools'];
   if(sessionFile){
@@ -103,8 +105,8 @@ export async function requestPiText({executable, cwd, sessionFile, compact=false
     if (!['off','minimal','low','medium','high','xhigh','max'].includes(thinking)) throw Error('推理强度无效');
     args.push('--thinking',thinking);
   }
-  let failedChecks=0,toolCalls=0,changedSinceCheck=false,toolLimit=64;
-  const failures=new Set();
+  const loop=controller??creationLoop();
+  let revision='',changedSinceCheck=false;
   let complete,reply,reasoning=0,characters=0,lastUpdate=0,finished=false,wrote=false;
   const pi = connectPi(executable, cwd, args, undefined, event => {
     onModelEvent?.(event);
@@ -119,51 +121,37 @@ export async function requestPiText({executable, cwd, sessionFile, compact=false
     }
     if (event.type === 'tool_execution_start'){
       onProgress(event.toolName);
-      if(studio&&++toolCalls>toolLimit)complete({limit:'单轮工具调用超过 '+toolLimit+' 次，请缩小修改范围'});
     }
+    if(event.type==='auto_compaction_start')report?.({phase:'commentary',text:'Pi 正在压缩历史，当前工作稿保留'});
     if(studio&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&event.isError){
-      let reason=String(event.result?.content?.[0]?.text??'请检查图层和素材').slice(0,500);
-      // Only extend the normal three checks for a changed draft and a new
-      // diagnostic. Keep an absolute limit even if errors keep changing.
-      let signature=reason,motion=false,soundLink=false;
-      try{
-        const {code,object,field,expression,frame,reason:message,fix,anchor,link}=JSON.parse(event.result.content[0].text);
-        soundLink=code==='SFX_LINK';
-        motion=code==='MOTION_EXPRESSION'&&!!object&&!!field&&!!expression;
-        if(code&&message){
-          signature=JSON.stringify([code,object,field,expression,frame,message,anchor,link]);
-          reason=[object,field,frame==null?'':'第 '+frame+' 帧',expression,message,fix].filter(Boolean).join(' · ').slice(0,560);
-        }
-      }catch{} // Some diagnostics are plain text.
-      const repeated=failures.has(signature);
-      const progress=changedSinceCheck&&!repeated;
-      failures.add(signature);
+      const probe=loop.probe(event.result?.content?.[0]?.text,revision);
       changedSinceCheck=false;
-      if(++failedChecks>=(motion?10:5)||failedChecks>=3&&!progress||repeated&&soundLink)complete({limit:'本轮场景校验已失败 '+failedChecks+' 次，保留原草稿。'+reason});
-      else report?.({phase:'retry',attempt:failedChecks+1,reason});
+      if(probe.repeat){
+        if(controller&&wrote)complete({handoff:probe.reason});
+        else complete({limit:'工作稿与诊断均无变化，保留现有进度。'+probe.reason});
+      }else report?.({phase:'retry',attempt:probe.failures+1,reason:probe.reason});
     }
     if(studio&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&!event.isError){
       const {content,details}=event.result??{};
       const image=Array.isArray(content)&&content.find(b=>b?.type==='image'&&b.mimeType==='image/png')?.data;
       if(typeof image==='string'&&image.length&&Array.isArray(details?.frames)&&details.frames.length){
-        // A rendered, changed draft starts a new refinement pass. A local
-        // precheck, an unchanged write or a repeated check earns no credit.
-        if(changedSinceCheck){
-          failedChecks=0;
-          failures.clear();
-          toolLimit=Math.min(128,toolCalls+64);
-        }
+        if(changedSinceCheck)loop.rendered();
         if(image.length<4000000)report?.({phase:'stagePreview',image,frames:details.frames});
       }
       changedSinceCheck=false;
     }
-    if (studio && event.type==='tool_execution_end' && ['write','edit','video_write','video_append','video_patch'].includes(event.toolName) && !event.isError){
-      wrote=true;
+    if (studio && event.type==='tool_execution_end' && ['write','edit','video_write','video_append','video_patch','video_compute'].includes(event.toolName) && !event.isError){
       const result=event.result?.content?.[0]?.text;
       try{
-        const written=JSON.parse(result).written;
-        if(Array.isArray(written)&&written.length)changedSinceCheck=true;
-      }catch{} // A tool response without a write receipt is not evidence of progress.
+        const receipt=JSON.parse(result);
+        if(Array.isArray(receipt.written)){
+          wrote=true;
+          if(receipt.written.length){
+            changedSinceCheck=true;
+            revision=receipt.revision??hash(JSON.stringify(receipt.written));
+          }
+        }
+      }catch{} // Never promote diagnostic text to a write receipt.
     }
     if (event.type === 'message_end' && event.message?.role === 'assistant') {
       reply=event.message;
@@ -194,7 +182,7 @@ export async function requestPiText({executable, cwd, sessionFile, compact=false
     // Forward explicit attachments to Pi and surface actual provider errors.
     // Ordinary steering waits for the current answer. Interrupt only that answer,
     // then continue in the very same Pi process with its original context and images.
-    let message=prompt,first=true,continued=false;
+    let message=prompt,first=true;
     for(;;){
       signal.throwIfAborted();
       finished=false;reply=undefined;characters=lastUpdate=0;
@@ -209,13 +197,25 @@ export async function requestPiText({executable, cwd, sessionFile, compact=false
       });
       const result=await Promise.race([boundary,pi.exit]);
       onSteer?.(null);
+      if(result.handoff){
+        signal.throwIfAborted();
+        report?.({phase:'commentary',text:'校验结果未变化，转到本地编译并定位失败阶段'});
+        onWrite?.();return '';
+      }
       if(result.limit)throw Error(result.limit);
       if(!result.redirect){
         if(result.aborted)throw Error('生成已停止');
-        // Resume once in the *same* RPC session. Never concatenate partial JSON
-        // or assume an earlier write represents a finished scene.
-        if(studio&&reply?.stopReason==='length'&&!continued){
-          continued=true;
+        const overflow=reply?.stopReason==='error'&&/context[_ ]length|context window|prompt is too long|too many input tokens|context.*exceed|上下文.*超/i.test(reply.errorMessage);
+        if(studio&&overflow&&!loop.stalled('compact',revision)){
+          report?.({phase:'commentary',text:'正在压缩 Pi 历史，保留当前要求、进度和待验收项'});
+          await pi.call('compact',{customInstructions:'保留用户全部要求、素材身份、当前工作阶段、决策、未修复问题与验证结果。不要重写已通过的图层。'});
+          first=false;
+          message='压缩后从当前工作稿继续。先用 video_task 读取状态，section="instruction" 分页取回完整本轮要求。'+
+            (images?.length?'本轮共有 '+images.length+' 张图，按编号用 video_task({image:编号}) 分批查看全部所需原图。':'')+
+            '保留已有修改，重新验收。';
+          continue;
+        }
+        if(studio&&reply?.stopReason==='length'&&!loop.stalled('output',revision)){
           first=false;
           report?.({phase:'retry',reason:'上次输出被截断，保留工具会话并从已写入的进度继续'});
           message='上次输出达到长度上限。保持用户原要求和质量标准。'+

@@ -40,9 +40,9 @@ export function appendTool(root,writer){
     description:'Append new scene.json layers with unique IDs. Optional shot appends a contiguous absolute frame interval [from,to). Only in that batch, top-level layer from, to and keys.f are shot-relative integers. Formulas use global f. Omit shot for absolute or cross-shot layers. Use video_patch for edits and video_check when complete.',
     parameters:Type.Object({
       shot:Type.Optional(Type.Object({name:Type.String({minLength:1}),from:Type.Integer({minimum:0}),to:Type.Integer({minimum:1})})),
-      objects:Type.Array(Type.Object({id:Type.String({minLength:1})},{additionalProperties:true}),{minItems:1,maxItems:64})}),
+      objects:Type.Array(Type.Object({id:Type.String({minLength:1})},{additionalProperties:true}),{minItems:1})}),
     async execute(id,{objects,shot}){
-      if(!Array.isArray(objects)||objects.length<1||objects.length>64)throw Error('一次追加 1–64 个对象');
+      if(!Array.isArray(objects)||objects.length<1)throw Error('请追加至少一个对象');
       const path='scene.json';
       const current=JSON.parse(readWorkspace(root,path)??'{"objects":[]}');
       if(!Array.isArray(current?.objects)||current.delta)throw Error('只能追加到包含 objects 的完整场景');

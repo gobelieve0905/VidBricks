@@ -72,7 +72,6 @@ function deferTracks(payload,index){
 
 export function creationPrompt(options,prior,resources,components,previous,target,correction){
   const {brief,id,settings,files,intent,expectedSubjects,mediaFamilies}=options;
-  if(Buffer.byteLength(brief)>queryLimits.prompt)throw Error('创作上下文超限，请拆分任务或减少引用，原要求未截断');
   const payload={brief,id,settings,expectedSubjects,strategy:intent.strategy,prohibited:intent.user.prohibited,files,local:options.local};
   const sections=['结合最新要求、参考和现稿判断创作范围。局改保留无关精修，整体重设计可重构叙事与构图。表现手法自主选择，勿擅改品牌、价格或产品事实。验收时检查连带变化。'];
   const direction=adDirection(brief,{active:options.casualAd,conversation:prior.conversation,
@@ -81,12 +80,14 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   if(direction){
     sections.push(direction);
     if(!target&&!options.local&&!options.adEdit&&!correction)
-      sections.push('关键动作标明 simulation.events 的 f，或 events 的 id、name、base、min、max。动作音效用 role:sfx，按实际事件帧填写 from。');
+      sections.push('关键动作标明 simulation.events 的 f，或 events 的 id、name、base、min、max。动作音效用 role:sfx，按实际事件帧填写 from。优先完成可验证的操作与结果，宿主会按事件补齐缺失的音效、配乐和卡点。自编音轨用 sound:{kind:"sfx",tracks:[{wave:"bell",notes:[[0,0.2,72,0.3]]}]}，music 另写 bpm 和完整乐段总拍数 beats。');
   }
-  if(!previous&&!target&&!prior.operation&&!options.local){
+  if(!previous&&!target&&!prior.operation&&!options.local&&!correction){
     sections.push('直接创作整片。复杂场景可用 video_append 分批追加新对象，edit 改旧对象。');
     if(settings?.seconds>60||/分镜|分段|多镜头/.test(brief))sections.push('分段时 video_append 可带 shot:{name,from,to}，从0连续追加绝对帧区间。本批对象的 from、to、keys.f 用镜内帧，公式 f 仍是全片帧。跨镜层另批追加且不带 shot。video_check({shot:序号}) 从1起预览本镜和相邻切点，最后须无参数验收整片。');
     sections.push('检查首尾、转折和短暂动作，一次修复 related 关联问题。video_patch 可按 ID 改多层，如 {"patches":[{"id":"a","changes":{"to":30}}]}。keyEdits:[{f:12,x:30}] 仅改已有帧，keys 替换整轨。');
+  }
+  if(!previous&&!target&&!prior.operation&&!options.local){
     sections.push('pivot:[中心x,中心y]、size:[宽,高]。文字字段在图层顶层，图形用 props.tint。组的 size 仅作布局，底板用独立子层，子层 pivot 仍为绝对坐标。from ≤ keys.f < to。公式写为字符串。画面层可设 blendMode 如 screen、multiply。');
   }
   if(!previous&&!target&&!correction&&!options.local&&!prior.operation){
@@ -168,21 +169,27 @@ export function creationPrompt(options,prior,resources,components,previous,targe
     if(Array.isArray(payload[key])&&!payload[key].length)delete payload[key];
   const items=selectKnowledge({brief,prior,target,previous,expectedSubjects,correction,
     resources:resources.length,reference:files.some(f=>f.reference),prohibited:intent.user.prohibited});
-  if(options.local)sections.push('按需 video_context(id,fields,from,to) 补读，区间左闭右开。');
-  const build=data=>[...items.map(item=>item.text),...sections,JSON.stringify(data),correction].filter(Boolean).join('\n');
+  sections.push('用 video_context 查询当前草稿。大结果按 page 翻页。批量计算用 video_compute，局改用 video_patch。');
+  const build=data=>[...new Set([...items.map(item=>item.text),...sections,JSON.stringify(data),correction].filter(Boolean))].join('\n');
   let prompt=build(payload);
   if(options.local&&options.trackIndex&&Buffer.byteLength(prompt)>queryLimits.prompt){
     const reduced=deferTracks(payload,options.trackIndex);
     if(reduced){
-      sections.push('deferred 列出未内联的已索引轨道。按 id 和 field 用 video_context 分段读取，每段最多 120 帧。保留未修改的键，不要用局部片段替换整轨。');
+      sections.push('deferred 列出未内联的已索引轨道。按 id 和 field 用 video_context 分段读取，支持翻页。保留未修改的键，不要用局部片段替换整轨。');
       prompt=build(reduced);
     }
   }
-  if(Buffer.byteLength(prompt)>queryLimits.prompt)throw Error('创作上下文超限，请拆分任务或减少引用，原要求未截断');
+  if(!options.local&&!target&&!prior.operation&&options.taskIndex&&Buffer.byteLength(prompt)>queryLimits.prompt){
+    // The full media index remains accessible to the creation tools.
+    const required=files.filter(f=>f.required||f.reference||f.image);
+    sections.push('素材索引较长。下列仅为已选项，完整路径和属性通过 video_task({section:"assets",page:1}) 补读。');
+    prompt=build({...payload,files:required,mediaFamilies:undefined});
+  }
   return prompt;
 }
 
 export function creationIssue(error,config,program,folder){
+  if(['AUDIO_RECIPE','AUDIO_MIX','GAMEPLAY_EVENTS'].includes(error.issue?.code))return error.issue;
   const related=config.local?[]:relatedIssues(program,config.settings);
   const evidence=related.length?{related}:{};
   if(error.issue?.object&&error.issue.fix)return {shot:program?.name??config.id,...error.issue,...evidence};

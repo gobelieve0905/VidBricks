@@ -23,14 +23,19 @@ function stagePreview(viewport){
   bar.append(caption,toggle);layer.append(canvas,bar);
   layer.onpointerdown=e=>e.stopPropagation();
   function clear(){
-    serial++;clearInterval(timer);layer.remove();canvas.width=0;original=false;
+    serial++;clearInterval(timer);layer.remove();canvas.width=0;original=false;caption.title='';
   }
   function start(){
     clear();sync();
     caption.textContent=ui('正在准备素材，等待首版画面','Preparing media · Waiting for first preview');
     viewport.append(layer);
   }
-  function show(src,frames,label){
+  function pending(status){
+    serial++;clearInterval(timer);
+    caption.textContent=(canvas.width?ui('保留上次画面 · ','Previous view · '):'')+
+      (status==='incomplete'?ui('等待可渲染的工作稿','Waiting for a renderable draft'):ui('正在更新工作稿','Updating draft'));
+  }
+  function show(src,frames,label,draft){
     if(!Array.isArray(frames)||!frames.length||frames.length>maxShotProbes+48||!frames.every(Number.isFinite))return;
     const id=++serial,image=new Image();
     image.onload=()=>{
@@ -41,28 +46,34 @@ function stagePreview(viewport){
       clearInterval(timer);
       canvas.width=w;canvas.height=h;sync();
       const context=canvas.getContext('2d');
-      let i=Math.floor(frames.length/2);
+      let i=draft?0:Math.floor(frames.length/2);
+      caption.title=draft?ui('未验收工作稿 ','Unchecked draft ')+draft.revision+' · '+new Date(draft.updated).toLocaleTimeString():'';
       function draw(){
         context.clearRect(0,0,w,h);
         context.drawImage(image,(i%cols)*w,Math.floor(i/cols)*h,w,h,0,0,w,h);
-        caption.textContent=label+(frames.length>1?' · '+(i+1)+' / '+frames.length:'');
+        caption.textContent=label+(draft?ui(' · 第 '+frames[i]+' 帧',' · Frame '+frames[i]):'')+(frames.length>1?' · '+(i+1)+' / '+frames.length:'');
         i=(i+1)%frames.length;
       }
       draw();
       if(frames.length>1&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
         timer=setInterval(()=>{if(layer.isConnected&&!original&&!document.hidden)draw();},1400);
     };
+    image.onerror=()=>{if(id===serial&&draft)pending('incomplete');};
     image.src=src;
   }
-  return {start,show,clear,hide:()=>layer.remove(),resume:()=>viewport.append(layer)};
+  return {start,show,pending,clear,hide:()=>layer.remove(),resume:()=>viewport.append(layer)};
 }
 
 export function creationTools({ctx,store={},tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,mediaChanged,sourceRun,refreshPreview,branch}) {
   const {scene,read,upload,updateLibrary}=ctx;
   const stage=stagePreview(ctx.get('viewport'));
   function report(event){
-    if(event.phase==='stagePreview'){
-      if(controller&&!controller.signal.aborted)stage.show('data:image/png;base64,'+event.image,event.frames,event.problem?ui('验收问题 · ','Check failed · ')+(event.problem.object??event.problem.code):ui('生成中 · 抽检画面','Generating · Sampled frames'));
+    if(event.phase==='draftStatus'||event.phase==='stagePreview'){
+      if(!controller||controller.signal.aborted)return;
+      if(event.phase==='draftStatus')return stage.pending(event.status);
+      const label=event.draft?ui('工作稿 · 未验收','Draft · Unchecked'):
+        event.problem?ui('验收问题 · ','Check failed · ')+(event.problem.object??event.problem.code):ui('生成中 · 抽检画面','Generating · Sampled frames');
+      stage.show('data:image/png;base64,'+event.image,event.frames,label,event.draft?event:undefined);
       return;
     }
     chat.report(event);
@@ -83,7 +94,7 @@ export function creationTools({ctx,store={},tokens,api,chat,left,right,footer,pr
   const search=el('input');search.type='search';search.placeholder=ui('搜索项目素材','Search project media');
   search.ariaLabel=search.placeholder;
   const previews=input(!!store.previews,'checkbox'),previewLabel=el('label','withImages');
-  previewLabel.append(previews,ui('允许附带其他素材预览（共 12 项以内）','Share additional media previews (up to 12 total)'));
+  previewLabel.append(previews,ui('允许附带其他素材预览（自动精选）','Share additional media previews (automatic selection)'));
   const chosen=new Set(store.files);
   media.append(search,el('small','',ui('引用会发送参考画面。勾选必用，制作时会直接使用原件。','References share frames. Check Required to use the original.')),files,previewLabel);
   function showFiles(){
@@ -145,9 +156,8 @@ export function creationTools({ctx,store={},tokens,api,chat,left,right,footer,pr
     const pool=entry.repair?[...references]:all;
     const visuals=pool.filter(item=>item.kind!=='audio');
     const samples=new Set(visuals.filter(item=>references.has(item)));
-    if(samples.size>12)throw Error(ui('每次最多引用 12 个画面素材','Reference at most 12 visual assets'));
     if(entry.previews)for(const file of previewCandidates(visuals,new Set(entry.files),brief)){
-      if(samples.size>=12)break;
+      if(samples.size>=references.size+12)break;
       samples.add(file);
     }
     const info=[];

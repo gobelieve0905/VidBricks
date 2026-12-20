@@ -37,7 +37,8 @@ function num(x,min,max){
 // looping stems keep their phase even when their final notes differ.
 export function stems(recipe){
   const {tracks}=recipe;
-  if(!Array.isArray(tracks)||!tracks.length||tracks.length>32)throw Error('需要 1–32 条声部');
+  // Arrangement splits each voice into a single-track synth call.
+  if(!Array.isArray(tracks)||!tracks.length)throw Error('至少需要一条声部');
   if(tracks.length===1)return [recipe];
   const seconds=recipe.seconds??(recipe.kind==='sfx'?tracks.reduce((end,t)=>
     t.notes.reduce((max,[at,len])=>Math.max(max,at+len),end),0):undefined);

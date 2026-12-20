@@ -24,7 +24,7 @@ export function chatSidebar({shell,lifetime,id,store,nativeDrafts,drafts,choose,
   const open=button(ui('打开原工程继续','Open project'),()=>operate(remote,'open'));
   const send=button(ui('发送','Send'),()=>operate(remote,'send',input.value));
   input.placeholder=ui('继续 Pi 会话，回车发送','Continue in Pi');
-  input.rows=3;input.maxLength=8000;
+  input.rows=3;
   input.oninput=()=>draftsByThread.set(remote.session,input.value);
   input.onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}

@@ -15,6 +15,7 @@ type Motion = Readonly<Record<'localFrame'|'duration'|'progress'|'remaining'|'en
   'exitProgress'|'scale'|'opacity',number>>;
 type Input<D extends Data> = Readonly<{
   props:{readonly [K in keyof D['props']]:Types[D['props'][K]['type']]},
+  // time is the mapped source frame. Use motion.localFrame for elapsed frames since cut-in.
   width:number, height:number, time:number, motion?:Motion,
   event?:Readonly<{id:string,frame:number}>,
   anchor?:Readonly<{id:string,time:number}>

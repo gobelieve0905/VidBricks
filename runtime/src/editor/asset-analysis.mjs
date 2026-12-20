@@ -83,7 +83,7 @@ async function sampleFrames(source,video,reference,signal){
 
 export function analyzeSelection({read,change,pause},items){
   if(!isMaster(read().choice))throw Error(ui('请在母版中整理资源','Organize in the master'));
-  if(!items.length||items.length>12)throw Error(ui('每次请选择 1–12 项素材','Select 1–12 media files'));
+  if(!items.length)throw Error(ui('请选择素材','Select media files'));
   pause();
   const api=aiService(read),box=modal('organizeAssets',ui('AI 素材整理','AI organization'),'spark');
   const {generation}=read(),controller=new AbortController();
@@ -112,13 +112,17 @@ export function analyzeSelection({read,change,pause},items){
     box.main.inert=true;start.disabled=true;apply.hidden=true;
     const {signal}=controller;
     try{
-      const payload=[];
-      for(const item of items){
-        box.warn(ui('正在取样 ','Sampling ')+(payload.length+1)+' / '+items.length);
-        payload.push(await sample(item,images.checked,signal));
+      const result={items:[]};
+      for(let offset=0;offset<items.length;offset+=12){
+        const payload=[];
+        for(const item of items.slice(offset,offset+12)){
+          box.warn(ui('正在取样 ','Sampling ')+(offset+payload.length+1)+' / '+items.length);
+          payload.push(await sample(item,images.checked,signal));
+        }
+        box.warn(ui('分析中…','Analyzing…'));
+        const batch=await api({action:'organize',items:payload,model:model.value,language:document.documentElement.lang},signal);
+        result.items.push(...batch.items);
       }
-      box.warn(ui('分析中…','Analyzing…'));
-      const result=await api({action:'organize',items:payload,model:model.value,language:document.documentElement.lang},signal);
       signal.throwIfAborted();list.replaceChildren();review.length=0;
       for(const {path,meta} of result.items){
         const checked=input(true,'checkbox'),name=input(meta.name),folder=input(meta.folder);

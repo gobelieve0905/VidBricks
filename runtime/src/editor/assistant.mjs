@@ -155,7 +155,7 @@ export function mountAssistant(ctx) {
       if(store.range)return {kind:'range',...store.range,...(ids.length?{targets:ids}:{})};
       return ids.length?{kind:'selection',ids}:{kind:'all',ids:[]};
     };
-    const prompt=el('textarea');prompt.maxLength=8000;prompt.id='aiPrompt';prompt.value=store.text??'';
+    const prompt=el('textarea');prompt.id='aiPrompt';prompt.value=store.text??'';
     const refs=referencePicker(ctx,prompt,tokens,()=>drawChips());
     let draftSelection=false;
     prompt.addEventListener('referencerange',e=>{
@@ -458,7 +458,6 @@ export function mountAssistant(ctx) {
         if(!ticket&&!restore){
           const files=new Map(ctx.updateLibrary.files().map(f=>[f.path,f]));
           const paths=new Set(params.references?.filter(r=>r.type==='asset'&&['image','video'].includes(files.get(r.path)?.kind)).map(r=>r.path));
-          if(paths.size>12)throw Error(ui('最多引用 12 个画面素材','Reference at most 12 visual assets'));
           for(const path of paths){
             const {image}=await sample({rows:[],...files.get(path)},true,controller.signal,true);
             if(!image||image.length>380000)throw Error(ui('无法读取引用画面','Cannot sample reference')+' '+path);

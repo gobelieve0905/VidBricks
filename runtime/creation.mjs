@@ -59,7 +59,7 @@ export async function creation(ctx,body) {
   busy.add(primary);
   try {
     if(action==='plan') {
-      if(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000)throw Error('请填写要求，最多 8000 字');
+      if(typeof prompt!=='string'||!prompt.trim())throw Error('请填写要求');
       const resumeSource=body.resumeStage?[work,available?checked:null,origin].find(r=>r&&r.run===body.sourceRun):undefined;
       if(body.resumeStage)body=resumeBody(directory,resumeSource,body);
       if(available&&(checked.interruption||checked.stage))keepOrigin(originFile,checked);

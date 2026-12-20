@@ -44,9 +44,18 @@ test('generation loads only the skill; optional contracts can be fetched individ
   assert.ok(prompt.endsWith('只做三秒预览'));
   const tools=new Map();
   register({registerTool:tool=>tools.set(tool.name,tool)});
-  const guide=document=>tools.get('video_guide').execute('doc',{document});
+  const guide=(document,page=1)=>tools.get('video_guide').execute('doc',{document,page});
   for(const name of Object.keys(guides).filter(name=>name!=='skill')){
-    const text=(await guide(name)).content[0].text;
+    let text=(await guide(name)).content[0].text;
+    const pages=text.match(/^Page 1 \/ (\d+)\n/);
+    if(pages){
+      text=text.slice(pages[0].length);
+      for(let i=2;i<=Number(pages[1]);i++){
+        const part=(await guide(name,i)).content[0].text;
+        assert.ok(part.startsWith('Page '+i+' / '+pages[1]+'\n'));
+        text+=part.slice(part.indexOf('\n')+1);
+      }
+    }
     assert.equal(text,videoGuide(name));
     assert.ok(!prompt.includes(text));
   }
