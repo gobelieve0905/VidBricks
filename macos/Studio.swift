@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ScriptingBridge
 import CryptoKit
 
 private let languageKey = "vidbricks.language"
@@ -523,11 +524,55 @@ private final class Library: ObservableObject {
         if NSWorkspace.shared.open(u) {status = ui("编辑器已在默认浏览器打开，可在此切换工程。", "The editor opened in your browser. Switch projects here."); failed = false}
         else {issue(ui("无法打开系统浏览器。请设置默认浏览器后重试。", "Cannot open the browser. Set a default browser and try again."))}
     }
+    func resumeEditor(_ path:String, reopen:Bool=false) {
+        guard busy == nil else {return}
+        guard let worker=sessions[path], worker.process.isRunning, let u=worker.studio else {
+            issue(ui("工程已停止，请重新打开工程。","Project stopped. Open it again."));return
+        }
+        if reopen {show(u)} else {returnToEditor(u)}
+    }
+    // A bundle identifier can resolve to a different Chrome instance.
+    private func focusChrome(_ app:NSRunningApplication,port:Int)->Bool {
+        guard let browser=SBApplication(processIdentifier:app.processIdentifier) else {return false}
+        browser.timeout=120
+        let windowsKey=NSSelectorFromString("windows")
+        guard browser.responds(to:windowsKey),
+              let windows=browser.perform(windowsKey)?.takeUnretainedValue() as? SBElementArray else {return false}
+        let origins=["http://127.0.0.1:\(port)/","http://localhost:\(port)/"]
+        func matches(_ address:String)->Bool {origins.contains{address.hasPrefix($0)}}
+        for case let window as SBObject in windows {
+            guard let tabs=window.value(forKey:"tabs") as? SBElementArray else {continue}
+            let addresses=tabs.array(byApplying: NSSelectorFromString("URL"))
+            guard let i=addresses.firstIndex(where:{matches($0 as? String ?? "")}),
+                  i<tabs.count,let tab=tabs[i] as? SBObject,
+                  matches(tab.value(forKey:"URL") as? String ?? "") else {continue}
+            if window.value(forKey:"minimized") as? Bool == true {window.setValue(false,forKey:"minimized")}
+            window.setValue(i+1,forKey:"activeTabIndex")
+            window.setValue(1,forKey:"index")
+            app.activate(options:[])
+            for _ in 0..<20 {
+                if app.isActive,let front=windows.firstObject as? SBObject,
+                   let selected=front.value(forKey:"activeTab") as? SBObject,
+                   matches(selected.value(forKey:"URL") as? String ?? "") {return true}
+                Thread.sleep(forTimeInterval:0.05)
+            }
+        }
+        return false
+    }
     private func returnToEditor(_ u:URL) {
+        let missing=ui("未找到原标签页。如果已关闭，请在更多操作中选择「重新打开编辑器」。","Tab not found. If closed, choose Reopen editor in More actions.")
         guard let port=u.port, let app=NSWorkspace.shared.urlForApplication(toOpen:u),
               let id=Bundle(url:app)?.bundleIdentifier,
               ["com.google.Chrome","com.apple.Safari","com.microsoft.edgemac","com.brave.Browser"].contains(id),
-              !NSRunningApplication.runningApplications(withBundleIdentifier:id).isEmpty else {show(u);return}
+              !NSRunningApplication.runningApplications(withBundleIdentifier:id).isEmpty else {issue(missing);return}
+        if id=="com.google.Chrome" {
+            let instances=NSRunningApplication.runningApplications(withBundleIdentifier:id)
+            for app in instances where focusChrome(app,port:port) {
+                failed=false
+                status=ui("已回到当前工程。","Returned to the project.")
+                return
+            }
+        }
         let safari=id=="com.apple.Safari"
         let choose=safari ? "set current tab of w to tab i of w" : "set active tab index of w to i"
         let minimized=safari ? "miniaturized" : "minimized"
@@ -537,11 +582,12 @@ private final class Library: ObservableObject {
         with timeout of 8 seconds
             tell application id "\(id)"
                 set origin to "http://127.0.0.1:\(port)/"
-                repeat with candidate in windows
+                set localOrigin to "http://localhost:\(port)/"
+                repeat with candidate in (get windows)
                     set i to 0
                     repeat with address in (get URL of tabs of candidate)
                         set i to i + 1
-                        if (address as text) starts with origin then
+                        if ((address as text) starts with origin) or ((address as text) starts with localOrigin) then
                             set targetID to id of candidate
                             set w to window id targetID
                             if \(minimized) of w then set \(minimized) of w to false
@@ -550,7 +596,8 @@ private final class Library: ObservableObject {
                             activate
                             repeat 20 times
                                 if frontmost and not (\(minimized) of w) and (id of front window is targetID) then
-                                    if (URL of \(selected) of front window as text) starts with origin then return true
+                                    set frontAddress to URL of \(selected) of front window as text
+                                    if (frontAddress starts with origin) or (frontAddress starts with localOrigin) then return true
                                 end if
                                 delay 0.05
                             end repeat
@@ -570,7 +617,7 @@ private final class Library: ObservableObject {
             issue(ui("请在系统设置的隐私与安全性 → 自动化中允许 VidBricks 切换浏览器标签页。","Allow VidBricks to switch browser tabs in Privacy & Security → Automation."))
         } else if error != nil || script == nil {
             issue(ui("未能切回工程，请重试。","Could not focus the editor. Please retry."))
-        } else {show(u)}
+        } else {issue(missing)}
     }
     func inspect(_ folder:URL){
         guard busy == nil else {return}
@@ -735,10 +782,13 @@ private struct Home: View {
                                 Image(systemName:live ? "play.circle.fill":"folder.fill").font(.system(size:22)).foregroundStyle(live ? Color.green:accent)
                                 VStack(alignment:.leading,spacing:5){Text(folder.lastPathComponent).font(.headline).lineLimit(1);Text((path as NSString).abbreviatingWithTildeInPath).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)}
                                 Spacer()
-                                Button(live ? ui("回到编辑器", "Return to editor"):ui("打开", "Open")){library.inspect(folder)}
+                                Button(live ? ui("回到编辑器", "Return to editor"):ui("打开", "Open")){if live {library.resumeEditor(path)} else {library.inspect(folder)}}
                                 Menu {
                                     Button(ui("在访达中显示", "Show in Finder")){NSWorkspace.shared.activateFileViewerSelecting([folder])}
-                                    if live {Button(ui("停止工程", "Stop project")){library.close(path)}}
+                                    if live {
+                                        Button(ui("重新打开编辑器", "Reopen editor")){library.resumeEditor(path,reopen:true)}
+                                        Button(ui("停止工程", "Stop project")){library.close(path)}
+                                    }
                                     else {Button(ui("从列表移除", "Remove from list")){library.forget(path)}}
                                 } label: {Image(systemName:"ellipsis.circle")}.menuStyle(.borderlessButton).frame(width:30)
                             }.padding(16).background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:12))

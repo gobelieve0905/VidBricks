@@ -286,6 +286,10 @@ internal sealed partial class Library : Form
             else menu.Items.Add(Language.T("从列表移除", "Remove from list"),null,(s,e)=>{
                 settings.recent.Remove(dir); settings.entries.Remove(dir); Persist(); RefreshRows();
             });
+            if(live) menu.Items.Add(Language.T("重新打开编辑器", "Reopen editor"),null,(s,e)=>{
+                Workspace target;
+                if(current==null && sessions.TryGetValue(dir,out target)) ShowStudio(target.Url);
+            });
             card.ContextMenuStrip=menu;
             card.Disposed+=(s,e)=>menu.Dispose();
             AddButton(card,Language.T("更多操作", "More actions"),()=>menu.Show(card,card.Width-Theme.Px(48),Theme.Px(48)),621,20,34,26,"more").BackColor=Theme.Row;
@@ -340,7 +344,7 @@ internal sealed partial class Library : Form
                 var handle=await Task.Run(()=>FindEditor(live.Url));
                 Workspace active;
                 if(worker.Stopped || !sessions.TryGetValue(dir,out active) || active!=live) return;
-                if(handle==IntPtr.Zero) ShowStudio(live.Url);
+                if(handle==IntPtr.Zero) Status(Language.T("未找到原标签页。如果已关闭，请在更多操作中选择「重新打开编辑器」。","Tab not found. If closed, choose Reopen editor in More actions."),true);
                 else {
                     if(IsIconic(handle)) ShowWindowAsync(handle,9);
                     for(int i=0;i<20 && IsIconic(handle);i++) await Task.Delay(50);
