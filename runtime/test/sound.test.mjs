@@ -73,7 +73,17 @@ test('只描述画面时整片创作同步生成配乐与动作音效，不增�
   const voiceOnly={objects:[...program.objects,...narration.objects]};
   assert.deepEqual(completeSound(voiceOnly,{...config,brief:'只保留旁白'}),voiceOnly);
   assert.throws(()=>completeSound(narration,{...config,brief:'整片静音'}),/明确禁止/);
-  assert.deepEqual(completeSound({...program,soundtrack:false},config).objects,program.objects);
+  for(const soundtrack of [false,{music:false,effects:false}]){
+    const input={...program,soundtrack};
+    const filled=completeSound(input,config);
+    assert.equal(filled.objects[1].path,'bgm.wav');
+    assert.equal(filled.objects[2].anchor,'title');
+    assert.deepEqual(completeSound(filled,config),filled);
+    assert.deepEqual(completeSound(input,{...config,brief:'无声'}).objects,program.objects);
+    const musicOnly=completeSound(input,{...config,brief:'no sound effects'});
+    assert.equal(musicOnly.objects.length,2);
+    assert.equal(musicOnly.objects[1].path,'bgm.wav');
+  }
 });
 test('音频页仅从现有音频进入参数编辑，支持试听、调整和另存配乐',async t=>{
   const directory=temp(t);

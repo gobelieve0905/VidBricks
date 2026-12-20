@@ -69,6 +69,19 @@ try{
       if(await page.$('.aiSettingsConflict .primary'))await page.click('.aiSettingsConflict .primary');
       await page.waitForSelector('#aiAccept:enabled',{visible:true});
       assert.match(await page.$eval('.aiConflict',n=>n.innerText),/窗景底色/);
+      const panel=()=>page.evaluate(()=>{
+        const root=document.querySelector('#agent-layers').shadowRoot;
+        return {rows:[...root.querySelectorAll('.row[data-id]')].map(n=>n.dataset.id),
+          end:root.querySelector('.ruler .track').dataset.end,readonly:root.querySelector('nav').textContent.includes('只读'),
+          audio:root.querySelectorAll('.bar.audio').length};
+      });
+      const preview=await panel();
+      assert(preview.readonly&&preview.rows.includes('heading')&&preview.audio>0);
+      assert.equal(preview.end,'120');
+      await page.click('#aiBefore');
+      assert.deepEqual((await panel()).rows,['scene:backdrop']);
+      await page.click('#aiAfter');
+      assert.deepEqual(await panel(),preview);
       assert.equal(await original(),'scene:backdrop');
       await page.waitForFunction(()=>document.querySelector('#aiSheet').innerText.includes('恢复快照暂不可用'));
       await page.click('#aiAccept');

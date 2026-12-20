@@ -7,15 +7,15 @@ import {layerFor} from './src/insert.mjs';
 const defaults={x:0,y:0,scale:100,opacity:100,ease:'smooth'};
 export function expand(row,scene,files,i,rows){
   const {width:w,height:h,timing:{duration}}=scene,env={w,h,i,rows,pi:Math.PI,t:0,f:0,fps:scene.fps,time:0};
-  const num=n=>formula(n)(env);
+  const num=(n,field)=>formula(n,id,field,env.f)(env);
   const token=s=>s?.replaceAll('{i}',String(i));
   const {kind,keys}=row,id=token(row.id),name=token(row.name)??id;
   if(!id||!name)throw Error('每层需独立 id 和名称');
-  const from=num(row.from??0),to=num(row.to??duration);
+  const from=num(row.from??0,'from'),to=num(row.to??duration,'to');
   if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to>duration||from>=to)
     throw Error(id+' 图层起止帧越界，结束帧应 ≤ '+duration);
   env.f=from;
-  const pivot=(row.pivot??[w/2,h/2]).map(num);
+  const pivot=(row.pivot??[w/2,h/2]).map((v,k)=>num(v,'pivot.'+k));
   const component=kind==='group'?'Group':row.component;
   if(row.paths!==undefined&&(!Array.isArray(row.paths)||!row.paths.length||row.paths.some(p=>typeof p!=='string')))
     throw Error(id+' 的 paths 应为非空素材路径数组');
@@ -41,7 +41,7 @@ export function expand(row,scene,files,i,rows){
     });
   }
   if(row.size){
-    const size=row.size.map(num);
+    const size=row.size.map((v,k)=>num(v,'size.'+k));
     // In the saved format a sized Group paints its own surface. A structural
     // group in scene.json only describes layout, unless a fill was requested.
     // Preserve explicit component instances, including reopened projects.
@@ -86,7 +86,7 @@ export function expand(row,scene,files,i,rows){
   for(const k of pose){
     if(layer.audio)throw Error(id+' 音频不支持画面参数 '+k);
     if(row.motion?.[k]!==undefined)throw Error(id+' 重复定义 '+k);
-    initial[k]=num(row[k]);
+    initial[k]=num(row[k],k);
   }
   if(keys!==undefined&&!Array.isArray(keys))throw Error(id+' keys 需要关键帧数组');
   if(!keys?.length&&pose.length)layer.keys=[{...initial,f:from}];
@@ -116,13 +116,13 @@ export function expand(row,scene,files,i,rows){
     const steps=single?1:sampleSteps(motion,to-from);
     if(!steps)throw Error(id+' 运动采样需正整数步，至少 2 帧');
     const fields=['x','y','scale','opacity'];
-    const samples=motionSamples(motion,env,from,to,steps);
+    const samples=motionSamples(motion,env,from,to,steps,id);
     if(motion.rotate!==undefined){
       if(layer.audio)throw Error(id+' 旋转只适用于画面层或组');
       layer.effects=[rotationEffect(layer,motion,samples,scene.fps)];
     }
     if(!layer.effects||fields.some(k=>motion[k]!==undefined)){
-      const channels=fields.map(k=>[k,formula(motion[k]??initial[k])]);
+      const channels=fields.map(k=>[k,formula(motion[k]??initial[k],id,'motion.'+k,from)]);
       layer.keys=(single?samples.slice(0,1):samples).map(sample=>{
         return {f:sample.f,ease:'linear',...Object.fromEntries(channels.map(([k,fn])=>[k,fn(sample)]))};
       });

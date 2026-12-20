@@ -115,6 +115,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
      result:{content:[{type:'image',mimeType:'image/png',data:'AA=='}],details:{frames:[0,1]}}});
    for(let i=0;i<(r.message==='ceiling'?65:1);i++)start();
    fail();fail();
+ }else if(r.message==='motion'){
+   for(let i=0;i<7;i++){
+     end('edit',false,'{"written":["scene.json"]}');
+     end('video_check',true,JSON.stringify({code:'MOTION_EXPRESSION',object:'dot',field:'motion.x',frame:3,reason:'invalid',expression:'bad'+i}));
+   }
  }else for(let i=0;i<(r.message==='limit'?5:4);i++){
    end('video_patch',false,r.message==='same'?'{"written":[]}':'{"written":["scene.json"]}');
    end('video_check',true,r.message==='repeat'?'same error':'error '+i);
@@ -129,6 +134,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   assert(wrote);
   for(const mode of ['same','repeat'])await assert.rejects(run(mode),/失败 3 次/);
   await assert.rejects(run('limit'),/失败 5 次/);
+  assert.equal(await run('motion'),'ok');
   assert.equal(await run('checkpoint'),'ok');
   for(const mode of ['pending','unchanged'])await assert.rejects(run(mode),/超过 64 次/);
   await assert.rejects(run('ceiling'),/超过 128 次/);

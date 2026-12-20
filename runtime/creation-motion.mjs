@@ -12,14 +12,14 @@ export function sampleSteps(motion,duration){
 // Explicit steps describe the author's interpolation. For automatic
 // sampling compare the interpolated pose to real source frames, including
 // one-frame accents that are invisible at both ends of a segment.
-export function motionSamples(motion,env,from,to,steps){
+export function motionSamples(motion,env,from,to,steps,id){
   const span=to-from-1;
   const sample=f=>({...env,f,t:span?(f-from)/span:0,time:(f-from)/env.fps});
   if(!span)return [sample(from),sample(from)];
   const points=Array.from({length:steps+1},(_,i)=>from+Math.round(i*span/steps));
   if(motion.steps!==undefined)return points.map(sample);
   const channels=['x','y','scale','opacity','rotate'].filter(k=>typeof motion[k]==='string'&&
-    /\b(?:f|t|time)\b/.test(motion[k])).map(k=>formula(motion[k]));
+    /\b(?:f|t|time)\b/.test(motion[k])).map(k=>formula(motion[k],id,'motion.'+k,from));
   const ends=[sample(from),sample(to-1)];
   if(!channels.length)return ends;
   // Automatically generated intermediate keys are redundant if the same
@@ -60,7 +60,7 @@ export function onlyRotation(motion){
 }
 
 export function rotationEffect(layer,motion,samples,fps){
-  const rotate=formula(motion.rotate),span=Math.max(1,layer.to-layer.from-1);
+  const rotate=formula(motion.rotate,layer.id,'motion.rotate',layer.from),span=Math.max(1,layer.to-layer.from-1);
   const keys=samples.map((sample,j)=>{
     return {t:layer.to-layer.from===1?j:(sample.f-layer.from)/span,rotate:rotate(sample),x:0,y:0,opacity:0,scale:0,ease:'linear'};
   });

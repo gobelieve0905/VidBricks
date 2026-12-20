@@ -41,7 +41,7 @@ export async function creation(ctx,body) {
   const resume=available&&(action==='resumeCreation'||body.run===checked.run);
   const file=resume?recovery:primary;
   const existing=resume?checked:priorRun;
-  const describe=run=>({run:run.run,prompt:run.prompt,settings:run.settings,files:run.files,shots:run.shots,
+  const describe=run=>({interruption:run.interruption,run:run.run,prompt:run.prompt,settings:run.settings,files:run.files,shots:run.shots,
     scoped:!!run.proposal&&!!run.impact,agent:run.agent,intent:run.intent,choices:run.choices,report:run.report,autoMedia:!!run.autoMedia,effects:run.effects,done:run.parts.length,snapshot:run.snapshot,stale:run.digest!==digest});
   if(action==='resumeCreation')return {progress:existing&&describe(existing),busy:busy.has(primary)};
   if(busy.has(primary))throw Error('该合成正在生成，请稍后再试');
@@ -79,16 +79,30 @@ export async function creation(ctx,body) {
       };
       const discardChecked=()=>{
         if(!fallback)return;
-        clearCheckpoint(recovery);
+        if(available)saveCheckpoint(recovery,checked);
+        else clearCheckpoint(recovery);
         fallback=undefined;
       };
       let plan;
       try{
-        plan=await studioAgent({...ctx,onChecked,discardChecked},body,media,prior,body.session?source:undefined);
+        const continueChecked=!!(available&&source===checked&&body.sourceRun===checked.run&&
+          !checked.intent?.user?.previewOnly&&!body.newVideo&&checked.baseline&&
+          requestScope(current,checked.request,doc.values).kind==='legacy');
+        if(continueChecked){
+          if(candidateDigest(checked)!==checked.candidate)throw Error('候选已变化，请重新预览');
+          verifyBaseline(directory,checked.baseline,body);
+          body={...body,autoSound:checked.checkConfig?.autoSound!==false};
+        }
+        plan=await studioAgent({...ctx,onChecked,discardChecked,continueChecked},body,media,prior,body.session?source:undefined);
         signal.throwIfAborted();
       }catch(error){
         if(signal.aborted&&signal.reason?.message!=='编辑器连接已中断')discardChecked();
         if(!fallback||signal.aborted||error.scopeConflict)throw error;
+        const detail=String(error.message??error).replaceAll(directory,'工程').replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,500);
+        fallback.interruption='生成中断，'+detail;
+        fallback.conflict.reason=fallback.interruption+'。已恢复上次通过全片检查的版本，重新验收前仅供预览。';
+        fallback.candidate=candidateDigest(fallback);
+        try{saveCheckpoint(recovery,fallback);}catch{ /* Keep the last valid receipt. */ }
         return {progress:describe(fallback)};
       }
       if(!plan.final&&!plan.previewOnly){
@@ -128,7 +142,8 @@ export async function creation(ctx,body) {
     }
     const refresh=action==='verifyCreation'&&body.allowRebase===true&&existing?.impact&&existing.proposal&&(
       existing.digest!==digest||existing.baseline?.version!==body.version||existing.baseline?.revision!==body.revision);
-    if(!['createShot','verifyCreation'].includes(action)||!existing||existing.run!==body.run||!refresh&&existing.digest!==digest)
+    const revalidate=action==='revalidateCreation';
+    if(!['createShot','verifyCreation','revalidateCreation'].includes(action)||!existing||existing.run!==body.run||!refresh&&existing.digest!==digest)
       throw Error('草稿或生成任务已变化，请重新规划。已保留合成 '+id+' 的原结果 '+(existing?.scene?.objects?.map(n=>n.id).join('、')??''));
     if(existing.baseline){
       if(!refresh){
@@ -156,12 +171,30 @@ export async function creation(ctx,body) {
       const {reviewMerged}=await import('./studio-agent.mjs');
       run.report.validation=await reviewMerged(directory,run.final,id,signal,run.assertions,run.report.validation?.categories,run.program?.checks);
     }
+    const recoverable=!!(resume&&run.agent&&run.baseline&&run.program&&!run.intent?.user?.previewOnly&&
+      requestScope(doc.manifest.compositions.find(c=>c.id===id),run.request,doc.values).kind==='legacy');
     const index=run.parts.length;
     if(!refresh&&index!==body.done)throw Error('生成进度已变化，请重新打开任务');
     if(run.agent){
-      if(resume&&run.checkConfig){
+      const originalBase=run.baseline;
+      if(revalidate){
+        if(!recoverable||!index||!run.previewDigest)throw Error('请先查看可恢复的整片预览');
+        protectEdits(doc,id);
+      }
+      if(revalidate||resume&&!index&&run.checkConfig){
+        const finish=startBaseline(directory,{...body,prompt:run.prompt,files:originalBase.paths},listMedia(directory,doc.manifest));
         const {reviewRecovery}=await import('./studio-agent.mjs');
-        await reviewRecovery(ctx,run);
+        await reviewRecovery(ctx,run,revalidate);
+        verifyBaseline(directory,originalBase,body);
+        run.baseline=finish(run);
+      }
+      if(revalidate){
+        run.run=randomUUID();
+        run.revalidated=true;
+        run.previewOnly=false;
+        delete run.parent;
+        delete run.conflict;
+        delete run.interruption;
       }
       const {attachDrawings,rememberArt}=await import('./generated-art.mjs');
       const {next,sources}=run.final&&run.program?attachDrawings(directory,doc,run.program,run.drawings,id):
@@ -185,6 +218,14 @@ export async function creation(ctx,body) {
         run.previewDigest=hash(JSON.stringify(next));
         run.candidate=candidateDigest(run);
       }
+      if(revalidate){
+        await ctx.assertCurrent?.();
+        signal.throwIfAborted();
+        verifyBaseline(directory,originalBase,body);
+        run.snapshot=backUp(directory,doc,'重新验收前 · '+id);
+        saveCheckpoint(primary,run);
+        try{clearCheckpoint(recovery);}catch{}
+      }
       if(refresh){
         await ctx.assertCurrent?.();
         saveCheckpoint(file,run);
@@ -194,7 +235,7 @@ export async function creation(ctx,body) {
         saveCheckpoint(file,run);
         remember(directory,{action:'generate',answer:run.answer,run:run.run,prompt:run.prompt,composition:id,result:[run.shots[0].name]});
       }
-      const result={sounds:run.generatedSounds,refreshed:!!refresh,candidate:run.previewOnly?undefined:run.candidate,progress:describe(run),snapshotPending:!run.snapshot&&!run.previewOnly,drawings:run.drawings,image,next,compare:[original,image],adjacent:before.map((part,i)=>[part,after[i]]),conflict:run.conflict,previewOnly:run.previewOnly};
+      const result={recoverable:recoverable&&!revalidate,revalidated:run.revalidated,sounds:run.generatedSounds,refreshed:!!refresh,candidate:run.previewOnly?undefined:run.candidate,progress:describe(run),snapshotPending:!run.snapshot&&!run.previewOnly,drawings:run.drawings,image,next,compare:[original,image],adjacent:before.map((part,i)=>[part,after[i]]),conflict:run.conflict,previewOnly:run.previewOnly};
       if(changes){
         const affected=[...new Set(changes.map(e=>e.id))],outside=[...new Set(run.impact.entries.filter(e=>e.kind==='outside').map(e=>e.id))];
         const direct=changes.filter(e=>e.kind==='direct');

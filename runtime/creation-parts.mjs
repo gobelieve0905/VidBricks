@@ -31,7 +31,7 @@ export function expandParts(root,layer,index,parts,scene,rows,add){
         const env={i,rows,w:scene.width,h:scene.height,pi:Math.PI,t:0,f:parent.from,time:0,fps:scene.fps};
         const offset=item.offset??[0,0];
         if(!Array.isArray(offset)||offset.length!==2)throw Error('组件偏移需要两个坐标 '+key);
-        const pivot=offset.map((value,k)=>parent.pivot[k]+formula(value)(env));
+        const pivot=offset.map((value,k)=>parent.pivot[k]+formula(value,group.id+':'+key,'offset.'+k,parent.from)(env));
         const node={...item,...(item.part?{kind:'group'}:{}),id:group.id+':'+key,
           parentId:parent.id,family:row.part+':'+key,pivot,from:item.from??parent.from,to:item.to??parent.to};
         const part=add(expandSeries({objects:[node]}).objects[0],i);

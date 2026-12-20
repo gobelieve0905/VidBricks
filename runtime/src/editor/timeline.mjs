@@ -102,10 +102,10 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
     if(frame.max!==String(frames-1))frame.max=frames-1;
     const formatted='/ '+time(frames,source.fps);
     if(length.textContent!==formatted)length.textContent=formatted;
-    syncKeys(value);
+    syncKeys(view?.frame??value);
     frame.value=view?.frame??value;
     elapsed.textContent=time(view?.frame??value,source.fps);
-    if(view||level===0)return;
+    if(level===0)return;
     const box=position();
     if(!box||box.fraction<0||box.fraction>=1)return;
     const {tree,width,visible,fraction}=box;
@@ -182,6 +182,7 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
     audio.dataset.hint=mode==='audio'?audio.dataset.command:ui('只显示音频图层','Show audio layers only');
     audio.setAttribute('aria-pressed',mode==='audio');
     nav.append(magnet,audio);
+    if(preview?.())nav.replaceChildren(document.createTextNode(ui('AI 预览 · 只读','AI preview · Read only')),fill,audio);
     const slider=document.createElement('input');
     slider.type='range';slider.min=0;slider.max=100;slider.step=1;slider.value=level;
     slider.setAttribute('aria-label',ui('时间轴缩放','Timeline zoom'));
@@ -264,10 +265,11 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
     const width=track.getBoundingClientRect().width;
     if(!width)return;
     const span=to-from;
-    const minStep=span*(to>=scene.fps*60?96:70)/width;
+    const fps=preview?.()?.source.fps??scene.fps;
+    const minStep=span*(to>=fps*60?96:70)/width;
     const seconds=[1,2,5,10,15,30,60,120,300,600,1200,1800,3600];
-    const frames=[1,2,3,4,5,6,8,10,12,15,20,24,25,30].filter(n=>Math.round(scene.fps)%n===0);
-    const step=[...frames,...seconds.map(n=>Math.round(n*scene.fps))].find(n=>n>=minStep)??Math.ceil(minStep);
+    const frames=[1,2,3,4,5,6,8,10,12,15,20,24,25,30].filter(n=>Math.round(fps)%n===0);
+    const step=[...frames,...seconds.map(n=>Math.round(n*fps))].find(n=>n>=minStep)??Math.ceil(minStep);
     const unit=width/span;
     const minor=unit>=8?1:step/[5,4,3,2,1].find(n=>step%n===0);
     tree.style.setProperty('--minor',minor*unit+'px');
@@ -283,10 +285,10 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
     const ticks=document.createDocumentFragment();
     for(let i=first;i<limit;i+=step){
       const f=from+i-origin;
-      if(width*(1-i/span)<(Math.abs(f)<scene.fps*60?46:68))break;
+      if(width*(1-i/span)<(Math.abs(f)<fps*60?46:68))break;
       const mark=document.createElement('span');
       if(i===0)mark.dataset.start='';
-      mark.textContent=time(Math.abs(f)).slice(Math.abs(f)<scene.fps*60?3:0);
+      mark.textContent=time(Math.abs(f),fps).slice(Math.abs(f)<fps*60?3:0);
       if(f<0)mark.prepend('−');
       mark.style.left=100*i/span+'%';
       ticks.append(mark);
@@ -294,12 +296,14 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
     marks.replaceChildren(ticks);
   }
   let origin;
+  const currentFps=()=>preview?.()?.source.fps??scene.fps;
   function ruler(track,start,end,offset){
     divisions.disconnect();
     track.dataset.start=start;track.dataset.end=end;
     rulerTrack=track;from=start;to=end;origin=offset;
     const marks=document.createElement('div');
     marks.className='marks';
+    const fps=currentFps();
     const preview=document.createElement('output');
     preview.hidden=true;
     preview.setAttribute('aria-hidden','true');
@@ -314,7 +318,7 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
       const x=index*box.width/count;
       const frame=start+index-offset;
       if(!e.buttons&&e.pointerType!=='touch')anticipate(start+index);
-      preview.value=(frame<0?'−':'')+time(Math.abs(frame));
+      preview.value=(frame<0?'−':'')+time(Math.abs(frame),fps);
       preview.hidden=false;
       const right=tree.getBoundingClientRect().left+tree.clientWidth-box.left;
       preview.style.left=Math.max(tree.scrollLeft,Math.min(x-36,right-76))+'px';

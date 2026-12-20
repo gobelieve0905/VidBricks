@@ -115,18 +115,22 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       if(studio&&++toolCalls>toolLimit)complete({limit:'单轮工具调用超过 '+toolLimit+' 次，请缩小修改范围'});
     }
     if(studio&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&event.isError){
-      const reason=String(event.result?.content?.[0]?.text??'请检查图层和素材').slice(0,500);
+      let reason=String(event.result?.content?.[0]?.text??'请检查图层和素材').slice(0,500);
       // Only extend the normal three checks for a changed draft and a new
       // diagnostic. Keep an absolute limit even if errors keep changing.
-      let signature=reason;
+      let signature=reason,motion=false;
       try{
-        const {code,object,frame,reason:message}=JSON.parse(event.result.content[0].text);
-        if(code&&message)signature=JSON.stringify([code,object,frame,message]);
+        const {code,object,field,expression,frame,reason:message,fix}=JSON.parse(event.result.content[0].text);
+        motion=code==='MOTION_EXPRESSION'&&!!object&&!!field&&!!expression;
+        if(code&&message){
+          signature=JSON.stringify([code,object,field,expression,frame,message]);
+          reason=[object,field,frame==null?'':'第 '+frame+' 帧',expression,message,fix].filter(Boolean).join(' · ').slice(0,560);
+        }
       }catch{} // Some diagnostics are plain text.
       const progress=changedSinceCheck&&!failures.has(signature);
       failures.add(signature);
       changedSinceCheck=false;
-      if(++failedChecks>=5||failedChecks>=3&&!progress)complete({limit:'本轮场景校验已失败 '+failedChecks+' 次，保留原草稿。'+reason});
+      if(++failedChecks>=(motion?10:5)||failedChecks>=3&&!progress)complete({limit:'本轮场景校验已失败 '+failedChecks+' 次，保留原草稿。'+reason});
       else report?.({phase:'retry',attempt:failedChecks+1,reason});
     }
     if(studio&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&!event.isError){

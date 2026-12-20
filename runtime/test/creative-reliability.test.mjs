@@ -211,3 +211,20 @@ test('分批创作校验指出出错的绝对帧、子层和父层，不擅自�
   program.objects.push({id:'pair',kind:'group'});
   assert.deepEqual(compileScene(program,config).scene.objects.map(o=>o.id),['base','glow','pair']);
 });
+
+test('运动表达式支持有限数学与短路逻辑，拒绝任意调用并定位到实例、通道和帧',async()=>{
+  const {compileScene}=await import('../agent-scene.mjs');
+  const {creationIssue}=await import('../creation-context.mjs');
+  const config={id:'test',files:[],brief:'',settings:creative[1].settings};
+  assert.equal(formula('!i && t==0.5 ? Math.sign(t)*2**3 : 0')({i:0,t:.5}),8);
+  assert.equal(formula('t || 7')({t:0}),7);
+  for(const [expression,frame] of [['t?1:globalThis.fetch(0)',4],['1/(f-11)',11],['t +',4]]){
+    const program={objects:[{id:'disk-{i}',repeat:2,kind:'ellipse',from:4,to:25,motion:{x:expression}}]};
+    assert.throws(()=>compileScene(program,config),e=>{
+      const issue=creationIssue(e,config,program,'/work');
+      assert.deepEqual([issue.code,issue.object,issue.field,issue.expression,issue.frame],
+        ['MOTION_EXPRESSION','disk-0','motion.x',expression,frame]);
+      return true;
+    });
+  }
+});

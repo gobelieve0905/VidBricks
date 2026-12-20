@@ -318,6 +318,21 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     if(!progress||progress.stale)throw Error(ui('没有匹配当前草稿的生成进度，请描述要生成的内容。','No matching progress. Describe the video to generate.'));
     return start(true,entry);
   }
+  async function revalidate(result){
+    if(controller||!result.recoverable)return;
+    const base=read();
+    controller=new AbortController();
+    lock(true);
+    warn(ui('正在重新检查全片、图层和声音…','Rechecking frames, layers and sound…'));
+    try{
+      const verified=await api({action:'revalidateCreation',...params(),run:result.progress.run,done:result.progress.done},controller.signal);
+      if(verified.sounds?.length)updateLibrary.add(verified.sounds);
+      warn('');
+      ready(base,verified);
+    }finally{
+      controller=null;lock(false);
+    }
+  }
   async function confirmUpdate(text){
     if(!enabled())return text;
     const current=configured,next=briefSettings(text,current,customCount);
@@ -327,7 +342,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     if(choice===next)return text;
     return text+'\n'+ui('最终规格 ','Final settings ')+choice.width+'x'+choice.height+', duration '+choice.seconds+'s, '+choice.fps+' fps, '+choice.count+' shots';
   }
-  return {question,reconnect,hideStage:stage.hide,showStage:()=>{if(controller)stage.resume();},confirmUpdate,start,open,resume,enabled,
+  return {question,revalidate,reconnect,hideStage:stage.hide,showStage:()=>{if(controller)stage.resume();},confirmUpdate,start,open,resume,enabled,
     media,showFiles,proceed,applySettings,busy:()=>!!controller,upload:()=>picker.click(),
     required:()=>[...chosen],removeRequired:path=>{chosen.delete(path);showFiles();mediaChanged();},
     selection:()=>({files:[...chosen],previews:previews.checked}),

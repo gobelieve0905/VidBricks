@@ -38,25 +38,39 @@ function stageDrawings(folder,drawings){
 
 // A tool receipt is not an approval. Recompile in a fresh copy, without
 // calling a model or trusting scene.json from the interrupted last write.
-export async function reviewRecovery({directory,signal},run){
+export async function reviewRecovery({directory,signal},run,accept=false){
   const {doc}=run.baseline;
-  const {workspace}=resourceScope(doc,run.intent,run.files,run.selectedResources);
-  const checked=await inCopy(directory,workspace,async folder=>{
+  const scope=resourceScope(doc,run.intent,run.files,run.selectedResources);
+  // Older receipts dropped the options after their first preview.
+  const config=run.checkConfig??{id:run.baseline.id,brief:run.prompt,settings:run.settings,
+    intent:run.intent,assertions:run.assertions,files:run.files,mediaFamilies:mediaFamilies(run.files)};
+  const paths=new Set(run.baseline.paths);
+  if(config.autoSound??accept){
+    const {completeSound}=await import('./video-sound.mjs');
+    run.program=completeSound(run.program,config,run.scene);
+    for(const row of run.program.objects)if(row.kind==='audio'&&row.path)paths.add(row.path);
+  }
+  const checked=await inCopy(directory,scope.workspace,async folder=>{
     stageDrawings(folder,run.drawings);
-    return review(folder,run.checkConfig,run.program,signal);
-  },run.baseline.paths);
+    return review(folder,config,run.program,signal);
+  },paths);
+  signal.throwIfAborted();
+  if(accept)run.choices=reviewChoices(run.program,checked.scene,run.intent,scope,checked.report.assets);
   if(checked.sounds?.size){
     const {publishSounds}=await import('./agent-sound.mjs');
     run.generatedSounds=await publishSounds(directory,doc.manifest,checked.sounds,checked.scene,checked.report.assets);
   }
   run.scene=checked.scene;
   run.report=checked.report;
-  run.report.validation.warnings.unshift(run.conflict.reason);
-  delete run.checkConfig;
+  if(accept){
+    run.report.validation.warnings.unshift('已重新检查全片和图层，请在应用前人工核对画面、声音及原始要求。');
+    run.references=run.program.references;
+    delete run.checkConfig;
+  }else run.report.validation.warnings.unshift(run.conflict.reason);
 }
 export async function studioAgent(ctx,body,media,prior,previous){
   // A what-if or rejected branch is not the next draft's starting point.
-  if(previous?.previewOnly||previous?.intent?.user?.previewOnly){
+  if((previous?.previewOnly&&!ctx.continueChecked)||previous?.intent?.user?.previewOnly){
     previous=undefined;
     prior={};
   }
@@ -186,7 +200,7 @@ async function generate(ctx,body,media,initial,source,intent){
           if(!receipt||receipt.id===saved||receipt.id!==reviewId(options,receipt.program,receipt.files))return;
           const {scene,program,report,files:drawings}=receipt;
           ctx.onChecked({agent:true,scene,program,drawings,report,request,intent,assertions,files,
-            checkConfig:options,selectedResources:body.resources,settings:options.settings,
+            checkConfig:{...options,autoSound:body.autoSound},selectedResources:body.resources,settings:options.settings,
             shots:scene.shots??[{name:id,from:0,to:scene.duration??scene.timing.duration}],
             previewOnly:true,conflict:{reason:'生成中断，已恢复上次全片检查通过的版本。未完成最终验收，仅供预览。',options:[]}});
           saved=receipt.id;
@@ -237,7 +251,8 @@ async function generate(ctx,body,media,initial,source,intent){
         program=creationDefaults(program,current);
         if(body.autoSound&&!scoped&&!local&&!edit&&!drawing){
           const {completeSound}=await import('./video-sound.mjs');
-          program=completeSound(program,current);
+          const soundConfig=ctx.continueChecked&&previous?{...current,brief:previous.prompt+'\n'+current.brief}:current;
+          program=completeSound(program,soundConfig);
         }
         if(edit&&program&&!scoped){
           const rest=p=>({...p,objects:p.objects?.map(n=>n.id===edit.id?edit.id:n)});
@@ -313,13 +328,13 @@ async function generate(ctx,body,media,initial,source,intent){
         if(checkingVisuals||error.scopeConflict)throw error;
         const issue=creationIssue(error,current,program,folder);
         if(error.site)report?.({phase:'stagePreview',...error.site,problem:issue});
-        const at=[issue.object,issue.frame==null?'':'第 '+issue.frame+' 帧'].filter(Boolean).join(' ');
+        const at=[issue.object,issue.field,issue.expression,issue.frame==null?'':'第 '+issue.frame+' 帧'].filter(Boolean).join(' ');
         const reason='['+issue.code+'] '+(at?at+' ':'')+issue.reason+'。'+issue.fix;
         const repeated=lastFailure===reason;
         lastFailure=reason;
-        if(attempt===3||repeated){
+        if(attempt===3||repeated&&!issue.expression){
           report?.({phase:'invalid',reason,issue});
-          throw Object.assign(Error((repeated?'重复出现相同错误，停止修正，保留原草稿。':'场景验收未通过，已自动修正两次，保留原草稿。')+reason,{cause:error}),{issue});
+          throw Object.assign(Error((repeated&&!issue.expression?'重复出现相同错误，停止修正，保留原草稿。':'场景验收未通过，已自动修正两次，保留原草稿。')+reason,{cause:error}),{issue});
         }
         if(!patch&&!previous&&!local&&!scoped&&!drawing&&!images.length&&attempt===1&&current.brief===options.brief){
           const plan=planRepair(program,issue,current.settings);

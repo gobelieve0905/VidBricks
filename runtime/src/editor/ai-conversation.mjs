@@ -15,6 +15,13 @@ function elapsed(ms){
   const n=Math.floor(ms/1000),m=Math.floor(n/60);
   return (m?m+ui(' 分钟 ',' min '):'')+n%60+ui(' 秒',' s');
 }
+function diagnostic(text){
+  try{
+    const {object,field,frame,expression,reason,fix}=JSON.parse(text);
+    if(reason)return [object,field,frame==null?'':ui('第 '+frame+' 帧','Frame '+frame),expression,reason,fix].filter(Boolean).join(' · ');
+  }catch{}
+  return text;
+}
 function eventLabel(e){
     if(e.phase==='commentary')return e.text;
     if(e.phase==='brief'){
@@ -25,7 +32,7 @@ function eventLabel(e){
     if(e.phase==='verified')return ui(`已抽检 ${e.frames} 帧。当前方案包含 ${e.layers} 个图层，其中 ${e.animated} 个有动画。`,`Checked ${e.frames} frames across ${e.layers} layers, including ${e.animated} animated layers.`)+
       (e.assets?ui(`已绑定 ${e.assets} 份项目素材。`,` Linked ${e.assets} project assets.`):'');
     if(e.phase==='preview')return ui('已生成预览','Preview ready');
-    if(e.phase==='retry'&&e.text)return ui('检查时发现以下问题，正在修正。','Correcting a problem found during review.')+' '+e.text;
+    if(e.phase==='retry'&&e.text)return ui('检查时发现以下问题，正在修正。','Correcting a problem found during review.')+' '+diagnostic(e.text);
     const text={
       reconnecting:ui('连接中断，正在重新获取进度','Reconnecting to task'),
       reasoning:ui('Pi 正在思考','Pi is reasoning'),

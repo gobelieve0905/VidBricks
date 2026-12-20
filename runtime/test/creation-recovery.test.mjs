@@ -72,7 +72,8 @@ test('全片检查后再写坏文件并断线，只读恢复最近检查结果�
   assert.equal((await call('resumeCreation')).progress.run,progress.run);
   const result=await preview(progress);
   assert.ok(result.previewOnly&&!result.candidate);
-  assert.match(result.conflict.reason,/中断/);
+  assert.match(result.conflict.reason,/中断.*上游模拟断线/);
+  assert(result.recoverable);
   assert.equal(result.next.manifest.compositions[0].objects[0].id,'last-good');
   await assert.rejects(verify(result),/预览/);
   assert.ok((await preview(old.progress)).candidate);
@@ -150,4 +151,67 @@ test('整片帧号按新时长检查，越界不请求；未越界通过后可�
   fs.writeFileSync(used,initial);
   assert.ok((await preview(progress)).candidate);
   assert.equal(calls,1);
+});
+
+test('恢复后必须显式重新验收，验收失败保留检查点，通过后再核对应用凭据',async t=>{
+  const {ctx,plan,call,preview,verify,file}=await setup(t);
+  let calls=0;
+  ctx.invoke=async({cwd,signal,onModelEvent})=>{
+    calls++;
+    saveJson(path.join(cwd,'scene.json'),{...program,soundtrack:false});
+    const result=await checkWorkspace(cwd,signal);
+    onModelEvent({type:'tool_execution_end',toolName:'video_check',result});
+    throw Error('断线 sk-private');
+  };
+  const {progress}=await plan({autoSound:true});
+  const recheck=()=>call('revalidateCreation',{run:progress.run,done:1});
+  await assert.rejects(recheck(),/进度|先查看/);
+  const result=await preview(progress);
+  assert(result.recoverable&&!result.candidate);
+  assert(result.next.manifest.compositions[0].objects.some(n=>n.audio));
+  assert(!result.conflict.reason.includes('sk-private'));
+  const receipt=readLocal(file+'.checked');
+  const wrong=structuredClone(receipt);
+  wrong.program.objects[0].id='changed';
+  saveJson(file+'.checked',wrong);
+  await assert.rejects(recheck(),/候选/);
+  assert(!fs.existsSync(file));
+  saveJson(file+'.checked',receipt);
+  const next=await recheck();
+  assert(next.revalidated&&!next.previewOnly&&next.candidate);
+  assert.deepEqual(next.next.manifest.compositions[0].objects.filter(n=>n.audio),result.next.manifest.compositions[0].objects.filter(n=>n.audio));
+  assert.deepEqual(next.next.manifest.compositions[0].objects.filter(n=>!n.audio),result.next.manifest.compositions[0].objects.filter(n=>!n.audio));
+  assert((await verify(next)).verified);
+  assert.equal(calls,1);
+  assert(!fs.existsSync(file+'.checked'));
+  await assert.rejects(recheck(),/已变化/);
+});
+
+test('明确继续制作时读取通过全片检查的源码，取消新一轮不删除原检查点',async t=>{
+  const {ctx,plan,file,preview,call}=await setup(t);
+  const check=async({cwd,signal,onModelEvent},value)=>{
+    saveJson(path.join(cwd,'scene.json'),value);
+    const result=await checkWorkspace(cwd,signal);
+    onModelEvent({type:'tool_execution_end',toolName:'video_check',result});
+  };
+  ctx.invoke=async args=>{await check(args,program);throw Error('断线');};
+  const {progress}=await plan();
+  await preview(progress);
+  const original=readLocal(file+'.checked');
+  const controller=new AbortController();
+  ctx.signal=controller.signal;
+  let resumed=false;
+  ctx.invoke=async args=>{
+    const saved=readLocal(path.join(args.cwd,'previous.json'));
+    assert.equal(saved.objects[0].id,'new-shape');
+    resumed=true;
+    await check(args,{objects:[{...program.objects[0],id:'v2'}]});
+    controller.abort();
+    throw Error('取消');
+  };
+  await assert.rejects(plan({sourceRun:progress.run,prompt:'基于上次版本继续制作'}),/abort/i);
+  assert(resumed);
+  assert.deepEqual(readLocal(file+'.checked'),original);
+  ctx.signal=AbortSignal.timeout(10000);
+  assert.equal((await call('resumeCreation')).progress.run,progress.run);
 });

@@ -82,7 +82,7 @@ export async function assistant(ctx,body) {
     const result=await execute({...ctx,invoke:meter.wrap(ctx.invoke??requestPiText),thinking,report,record,onSteer,updates,brief},body);
     if(action==='plan'){
       const {run,settings,shots}=result.progress;
-      record(ctx.directory,{action,prompt,composition:id,run,settings,sourceRun:body.sourceRun,result:shots.map(s=>s.name)});
+      record(ctx.directory,{action,prompt,composition:id,run,settings,sourceRun:body.sourceRun,result:result.progress.interruption??shots.map(s=>s.name)});
     }
     if(action==='plan')result.metrics=meter.snapshot();
     if(historyUnavailable)result.historyUnavailable=true;
@@ -131,7 +131,7 @@ async function execute(ctx,body) {
     const {previews}=await import('./variants.mjs');
     return previews(ctx,body);
   }
-  if(['plan','resumeCreation','createShot','verifyCreation'].includes(action)) {
+  if(['plan','resumeCreation','createShot','verifyCreation','revalidateCreation'].includes(action)) {
     const {creation}=await import('./creation.mjs');
     return creation({...ctx,ask,remember},body);
   }

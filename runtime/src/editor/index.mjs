@@ -139,7 +139,7 @@ function previewProposal(next){
     proposalView={...view,sample,source,frame:Math.min(sample.graph.duration-1,Math.round(frame*source.fps/scene.fps))};
   }else proposalView=null;
   get('viewport').classList.toggle('proposal',!!proposalView);
-  fit();controls.tick(frame);
+  fit();layers.refresh(true);
   void paint();
 }
 let noteFrameView;
@@ -179,9 +179,9 @@ async function paint(values=draft) {
 }
 function seek(at,previewFrame) {
   if (occupied() || !Number.isFinite(at)) return;
-  frame=Math.min(duration-1,Math.max(0,Math.round(at)));
+  if(!proposalView)frame=Math.min(duration-1,Math.max(0,Math.round(at)));
   if(proposalView)proposalView.frame=Math.min(proposalView.sample.graph.duration-1,
-    previewFrame??Math.round(frame*proposalView.source.fps/scene.fps));
+    Math.max(0,previewFrame??Math.round(at*proposalView.source.fps/scene.fps)));
   // Start a cold jump from the actual requested time, before sampling
   // transforms, keyframes and text for all other layers.
   if(!playing&&!proposalView&&!manifest.art&&!solo.length)stage.preseek(id=>bound.videoSample(id,frame),frame);
@@ -357,7 +357,7 @@ updateLibrary.connect(insertion);
 get('viewport').addEventListener('pointerdown',e=>{
   if(e.target===get('viewport')&&!e.target.classList.contains('pan'))select([]);
 });
-layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked,view:{error,
+layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked:()=>!!proposalView||locked(),view:{error,proposal:()=>proposalView,
   assistantRange(from,to){
     if(occupied()||proposalView)return;
     const trigger=get('assistant');

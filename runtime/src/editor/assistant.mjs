@@ -224,6 +224,23 @@ export function mountAssistant(ctx) {
       controller?.abort();compareBar.remove();refresh=undefined;
       if(page.isConnected){previewProposal(null);pages.clear();}
     });
+    const continueVideo=button(ui('继续制作','Continue creating'),safe(()=>{
+      if(!fresh()||busy())return;
+      mode.value='generate';
+      setup(false);
+      if(!prompt.value.trim())writePrompt(ui('基于上次通过检查的版本继续制作，保留已有图层，','Continue from the checked version, keeping existing layers. '));
+      prompt.focus();
+    }));
+    continueVideo.id='aiContinueChecked';
+    continueVideo.hidden=true;
+    const recheck=button(ui('重新验收','Revalidate'),safe(async()=>{
+      if(busy()||occupied()||!fresh())return;
+      mode.value='generate';
+      recheck.disabled=true;
+      try{await creation.revalidate(latest().result);}finally{recheck.disabled=false;}
+    }),'primary');
+    recheck.id='aiRevalidate';
+    recheck.hidden=true;
     const accept=button(ui('应用到草稿','Apply to draft'),safe(async()=>{
       if(occupied()||controller||creation.busy())return;
       const current=latest();
@@ -249,6 +266,7 @@ export function mountAssistant(ctx) {
         }
         if(!checked.verified||read().conflict)throw Error(ui('草稿已变化，请重新预览','Draft changed. Refresh preview.'));
       }
+      if(current.result.revalidated&&!confirm(ui('请确认画面、声音和图层符合要求。将恢复版本应用到草稿？','Reviewed the recovered frames, audio and layers? Apply to draft?')))return;
       const hits=collisions(current.result.next,current.result.replacesScene);
       if(hits.length){
         const lines=hits.slice(0,8).map(conflictText);
@@ -340,6 +358,10 @@ export function mountAssistant(ctx) {
       if(entry.scope.kind!=='range'&&mode.value!=='restore'&&chat.hasVideo()&&!Object.keys(read().choice).length&&
         /^(?:请|帮我)?(?:继续生成|继续制作|恢复生成|查看成片|继续上次生成)(?:(?:这个|该|上次的)?(?:视频|影片|成片))?[。！!？?]?$|^(?:resume|continue)(?: generating)?(?: (?:the |this )?video)?$/i.test(text.trim())){
         if(latest()?.result.progress?.run&&fresh()){
+          if(latest().result.recoverable&&!text.includes('查看成片')){
+            mode.value='generate';
+            return creation.start(false,entry);
+          }
           entry.handled=true;if(!entry.preserve)writePrompt('');togglePreview(true);return;
         }
         if(!creation.enabled()){mode.value='generate';clear();setup(false);}
@@ -468,6 +490,7 @@ export function mountAssistant(ctx) {
       const current=latest(),result=current?.result;
       const live=!!result?.next&&fresh();
       compareBar.hidden=!live;conflict.hidden=true;conflict.replaceChildren();
+      continueVideo.hidden=recheck.hidden=!live||!result?.recoverable;
       accept.hidden=!result?.next||!!result.previewOnly;accept.disabled=(!live&&!result?.progress?.scoped)||!!result?.previewOnly;
       accept.textContent=!live&&result?.candidate?ui('重新核对预览','Refresh preview'):ui('应用到草稿','Apply to draft');discard.hidden=!result;
       if(!controller&&!creation.busy())sendLabel();
@@ -576,7 +599,7 @@ export function mountAssistant(ctx) {
         else run.click();
       }
     };
-    creation.proceed.before(discard,accept);
+    creation.proceed.before(discard,continueVideo,recheck,accept);
     function setup(load=true){
       const restore=mode.value==='restore';
       refs.hide();

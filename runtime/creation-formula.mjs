@@ -3,24 +3,45 @@ import {motionTools} from './src/motion-tools.mjs';
 import {sampleLayer} from '../src/layers.mjs';
 
 // Interpret a small arithmetic grammar. No property access, JS execution or project imports.
-const math=new Map(['sin','cos','abs','min','max','sqrt','pow','floor','ceil','round','atan2','hypot'].map(k=>[k,Math[k]]));
+const math=new Map(['sin','cos','abs','min','max','sqrt','pow','floor','ceil','round','atan2','hypot','tan','atan','asin','acos','trunc','sign','exp','log','log2','log10','cbrt'].map(k=>[k,Math[k]]));
 for(const entry of Object.entries(motionTools))math.set(...entry);
 const operators={'+':(a,b)=>a+b,'-':(a,b)=>a-b,'*':(a,b)=>a*b,'/':(a,b)=>a/b,'%':(a,b)=>a%b,
   '<':(a,b)=>Number(a<b),'>':(a,b)=>Number(a>b),'<=':(a,b)=>Number(a<=b),'>=':(a,b)=>Number(a>=b),
+  '**':(a,b)=>a**b,'==':(a,b)=>Number(a===b),'!=':(a,b)=>Number(a!==b),
   '===':(a,b)=>Number(a===b),'!==':(a,b)=>Number(a!==b)};
-export function formula(source){
+export function formula(source,object,field,from){
+  if(!object||Number.isFinite(source))return parse(source);
+  function fail(error,frame){
+    const expression=String(source??'').slice(0,240);
+    const reason=String(error.message).slice(0,230);
+    const fix='请修正 '+field+'，使用受支持的数值算式，或改用关键帧';
+    const issue={code:'MOTION_EXPRESSION',object,field,expression,frame,reason,fix};
+    throw Object.assign(Error(object+' '+field+' 第 '+frame+' 帧 '+reason),{issue,cause:error});
+  }
+  let fn;
+  try{fn=parse(source);}catch(error){fail(error,from);}
+  return env=>{
+    try{return fn(env);}catch(error){fail(error,env.f);}
+  };
+}
+function parse(source){
   if(Number.isFinite(source))return ()=>source;
   if(typeof source!=='string'||source.length>240)throw Error('运动表达式必须为数字或短算式');
   // Recognize the literal spelling only. No property lookup on user data.
   const mathName=n=>n.type==='MemberExpression'&&!n.computed&&n.object.type==='Identifier'&&
     n.object.name==='Math'&&n.property.type==='Identifier'?n.property.name:undefined;
   function compile(n){
+    if(mathName(n)==='E')return ()=>Math.E;
     if(mathName(n)==='PI')return ()=>Math.PI;
     if(n.type==='NumericLiteral')return ()=>n.value;
     if(n.type==='Identifier'&&['t','i','pi','w','h','f','fps','time'].includes(n.name))return env=>env[n.name];
-    if(n.type==='UnaryExpression'&&['+','-'].includes(n.operator)){
+    if(n.type==='UnaryExpression'&&['+','-','!'].includes(n.operator)){
       const operand=compile(n.argument);
-      return env=>n.operator==='-'?-operand(env):operand(env);
+      return env=>n.operator==='!'?Number(!operand(env)):n.operator==='-'?-operand(env):operand(env);
+    }
+    if(n.type==='LogicalExpression'&&['&&','||'].includes(n.operator)){
+      const left=compile(n.left),right=compile(n.right);
+      return n.operator==='&&'?env=>left(env)&&right(env):env=>left(env)||right(env);
     }
     if(n.type==='ConditionalExpression'){
       const test=compile(n.test),yes=compile(n.consequent),no=compile(n.alternate);
@@ -49,12 +70,12 @@ export function formula(source){
       const args=n.arguments.map(compile);
       return env=>math.get(n.callee.name)(...args.map(f=>f(env)));
     }
-    throw Error('运动表达式仅支持四则运算、取余、比较、条件表达式、数学函数及 t i pi w h f fps time');
+    throw Error('运动表达式不支持 '+source.slice(n.start,n.end)+'，仅限算术、比较、逻辑、条件、白名单函数及 t i pi w h f fps time');
   }
   const fn=compile(parseExpression(source));
   return env=>{
     const value=fn(env);
-    if(!Number.isFinite(value))throw Error('运动表达式结果无效 '+source);
+    if(!Number.isFinite(value*1000))throw Error('运动表达式结果无效 '+source);
     return Math.round(value*1000)/1000;
   };
 }

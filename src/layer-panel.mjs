@@ -230,20 +230,25 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       });
     };
   }
-  const span=()=>{const n=graph.nodes.get(scope);return n&&n.cutIn<n.cutOut?[n.cutIn,n.cutOut]:[0,graph.duration]};
+  let proposal,scroll;
+  const span=()=>{if(proposal)return [0,proposal.graph.duration];const n=graph.nodes.get(scope);return n&&n.cutIn<n.cutOut?[n.cutIn,n.cutOut]:[0,graph.duration]};
   const pct=(f,relative=false)=>{const [a,b]=span();return `${100*(f-(relative?0:a))/(b-a)}%`};
-  function seek(f){return studio.seek(Math.max(0,Math.min(graph.duration-1,Math.round(f))))}
+  function seek(f){if(proposal)return studio.seekPreview(Math.max(0,Math.min(proposal.graph.duration-1,Math.round(f))));return studio.seek(Math.max(0,Math.min(graph.duration-1,Math.round(f))))}
   // Keep changing playhead variables off the shadow host: inheriting
   // them through every keyframe button forces a full timeline restyle.
   let playheads=[];
   function positionPlayheads(){
-    const left=pct(frame),[start,end]=span(),opacity=frame>=start&&frame<end?'1':'0';
+    const at=proposal?.view.frame??frame;
+    const left=pct(at),[start,end]=span(),opacity=at>=start&&at<end?'1':'0';
     for(const marker of playheads){
       marker.style.setProperty('--play',left);
       marker.style.setProperty('--play-opacity',opacity);
     }
   }
   function renderTree(){
+    renderRows(proposal??{graph,scene,ids,solo,scope,filter,expanded,mode});
+  }
+  function renderRows({graph,scene,ids,solo,scope,filter,expanded,mode}){
     const top=tree.scrollTop,frag=document.createDocumentFragment(),matches=new Set();
     const base=graph.nodes.get(scope),query=filter.trim().toLowerCase();
     for(const n of graph.all){
@@ -271,7 +276,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     const band=el('span',null,'assistantRange');
     function rangeAt(x){return Math.max(start,Math.min(end-1,frameAt(track,x)));}
     track.onpointerdown=e=>{
-      if(e.shiftKey&&e.button===0&&view.assistantRange){
+      if(!proposal&&e.shiftKey&&e.button===0&&view.assistantRange){
         studio.pause();rangeStart=rangeAt(e.clientX);
         pointer=e.pointerId;track.setPointerCapture(pointer);
         band.style.left=pct(rangeStart);band.style.width='2px';track.append(band);return;
@@ -302,7 +307,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     }
     for(const event of ['pointerup','pointercancel','lostpointercapture'])track.addEventListener(event,finishScrub);
     track.title=base?ui('组的源帧（拖动定位）', 'Group source frame (drag to seek)'):ui('合成帧（拖动定位）', 'Composition frame (drag to seek)');
-    if(view.assistantRange)track.title+=ui(' · Shift 拖动引用时段到 AI 助手',' · Shift-drag to reference a range in AI assistant');
+    if(!proposal&&view.assistantRange)track.title+=ui(' · Shift 拖动引用时段到 AI 助手',' · Shift-drag to reference a range in AI assistant');
     view.controls.ruler(track,start,end,offset);
     playheads=[track];
     const columns=el('div',null,'info');
@@ -320,22 +325,33 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         if(twice){lastClick=null;enter(n)}else select(n.id,e.shiftKey||e.metaKey||e.ctrlKey);
       },'name',`${n.name} · ${n.component} · ${n.id}`);
       title.onmousedown=e=>{if(e.detail>1)e.preventDefault()};
-      title.draggable=true;title.ondragstart=e=>e.dataTransfer.setData('application/x-layer',n.id);
-      item.oncontextmenu=e=>context(e,n);
-      label.ondragover=e=>{if(!e.dataTransfer.types.includes('application/x-layer'))return;e.preventDefault();label.dataset.place=placement(e,n)};
-      label.ondragleave=e=>{if(!label.contains(e.relatedTarget))delete label.dataset.place};
-      label.ondrop=e=>{
-        e.preventDefault();delete label.dataset.place;
-        const id=e.dataTransfer.getData('application/x-layer');if(!id||id===n.id)return;
-        const where=placement(e,n);safe(()=>arrange(where,n.id,ids.includes(id)?ids:[id]));
-      };
+      if(proposal){
+        for(const control of label.children)control.disabled=true;
+        title.onclick=()=>n.group?toggle.click():seek(n.cutIn);
+      }else{
+        title.draggable=true;title.ondragstart=e=>e.dataTransfer.setData('application/x-layer',n.id);
+        item.oncontextmenu=e=>context(e,n);
+        label.ondragover=e=>{if(!e.dataTransfer.types.includes('application/x-layer'))return;e.preventDefault();label.dataset.place=placement(e,n)};
+        label.ondragleave=e=>{if(!label.contains(e.relatedTarget))delete label.dataset.place};
+        label.ondrop=e=>{
+          e.preventDefault();delete label.dataset.place;
+          const id=e.dataTransfer.getData('application/x-layer');if(!id||id===n.id)return;
+          const where=placement(e,n);safe(()=>arrange(where,n.id,ids.includes(id)?ids:[id]));
+        };
+      }
       label.append(toggle,title);
       const line=el('div',null,'track');line.onclick=point;
       if(n.cutIn<n.cutOut){
         const bar=el('div',null,`bar ${n.group?'group':n.audio?'audio':''}`);bar.title=ui(`${n.start} – ${n.end} 帧 · 拖动移时，拖两端裁剪`, `Frames ${n.start} – ${n.end} · Drag to move, edges to trim`);
 
-        for(const edge of ['start','end']){const handle=el('i');handle.dataset.edge=edge;bar.append(handle)}
-        bar.onpointerdown=e=>timeDrag(e,n,bar);bar.onclick=e=>e.stopPropagation();line.append(bar);
+        if(proposal){
+          bar.title=n.name+' · '+n.cutIn+' – '+n.cutOut;
+          bar.style.cursor='pointer';
+        }else{
+          for(const edge of ['start','end']){const handle=el('i');handle.dataset.edge=edge;bar.append(handle)}
+          bar.onpointerdown=e=>timeDrag(e,n,bar);bar.onclick=e=>e.stopPropagation();
+        }
+        line.append(bar);
         if(n.period)line.append(el('div',null,'repeat'));
         placeBar(bar,n);
       }
@@ -348,6 +364,14 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         dot.setAttribute('aria-pressed',view.curves.selection.selected(n).has(k.f));
         dot.title=ui('关键帧 · 点击定位，拖动移时','Keyframe · Click to seek, drag to retime')+' · '+f;
         dot.setAttribute('aria-label',dot.title);
+        if(proposal){
+          dot.title=ui('定位到第 ','Seek to frame ')+f;
+          dot.setAttribute('aria-label',dot.title);
+          dot.setAttribute('aria-pressed','false');
+          dot.onclick=e=>{e.stopPropagation();void seek(f);};
+          line.append(dot);
+          continue;
+        }
         dot.disabled=n.disabled;
         dot.onpointerdown=e=>timeDrag(e,n,dot,k);
         dot.onclick=e=>{
@@ -421,7 +445,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     if(frag.childElementCount===1)frag.append(el('div',mode==='audio'?ui('当前范围没有音频图层','No audio layers in this view'):ui('未找到图层','No matching layers'),'empty'));
     positionPlayheads();
     tree.replaceChildren(frag);tree.scrollTop=top;
-    if(focusRow){tree.querySelector(`[data-id="${focusRow}"]`)?.scrollIntoView({block:'nearest'});focusRow=null}
+    if(!proposal&&focusRow){tree.querySelector(`[data-id="${focusRow}"]`)?.scrollIntoView({block:'nearest'});focusRow=null}
   }
   function field(title,value,fn,type='number',options,range){
     const label=el('label',title),input=el(options?'select':'input');
@@ -533,7 +557,23 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     taskProgress.hidden=!s.busy;
     status.replaceChildren(taskProgress,el('span',error||s.error||(s.busy?ui('处理中…', 'Working…'):s.dirty?ui('● 未保存', '● Unsaved'):ui('已同步', 'Synced')),error||s.error?'error':''),el('small',`　${frame} / ${graph?.duration}${ui(' 帧',' frames')}　${ids.length} ${ui('个选中','selected')}　${solo.length?ui('临时隔离中　', 'Solo　'):''}${clip?ui('已复制 ', 'Copied ')+clip.ids.length+ui(' 层', ' layers'):''}`));
   }
+  // Preview has its own tree state. Never feed proposal IDs to the draft
+  // selection, inspector, curve editor, undo stack or drag handlers.
+  function drawProposal(){
+    menu.hidden=true;
+    const search=el('input');search.type='search';
+    search.placeholder=ui('查找预览图层','Find preview layer');
+    search.setAttribute('aria-label',search.placeholder);
+    search.value=proposal.filter;
+    search.oninput=()=>{proposal.filter=search.value;renderTree();};
+    view.controls.toolbar({...proposal,nav,head,tree,search,button,actions:{
+      render:renderTree,audio:()=>{proposal.mode=proposal.mode==='audio'?'layers':'audio';drawProposal();}
+    }});
+    renderTree();
+    status.textContent=ui('AI 预览 · 应用到草稿后可编辑','AI preview · Apply to edit');
+  }
   function draw(){
+    if(proposal)return drawProposal();
     menu.hidden=true;if(!graph)return;
     const search=el('input');search.type='search';search.placeholder=ui('查找图层或组件', 'Find layer or component');search.setAttribute('aria-label',search.placeholder);search.value=filter;search.oninput=()=>{filter=search.value;renderTree()};
     view.controls.toolbar({nav,head,tree,search,button,graph,mode,ids,solo,clip,expanded,scope,actions:{
@@ -548,6 +588,21 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   }
   view.controls.resize(grip,height=>{host.style.height=height+'px'});
   function refresh(force=false){
+    const current=view.proposal?.();
+    if(current){
+      if(proposal?.view!==current){
+        if(!proposal)scroll=[tree.scrollLeft,tree.scrollTop];
+        const graph=current.sample.graph;
+        proposal={view:current,graph,scene:current.source,ids:[],solo:[],filter:'',mode:'layers',
+          expanded:new Set(graph.all.filter(n=>n.group).map(n=>n.id))};
+        host.hidden=false;
+        tree.scrollLeft=tree.scrollTop=0;
+        drawProposal();
+      }else positionPlayheads();
+      view.controls.tick(current.frame);
+      return;
+    }
+    if(proposal){proposal=undefined;force=true;}
     const s=state(),next=s.catalog?.find(c=>c.layerVersion===1&&c.id===s.composition);
     host.hidden=!next||!s.draft;
     if(next!==scene){scene=next;ids=[];scope=clip=undefined;expanded.clear();solo=[];isolate();force=true}
@@ -559,6 +614,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       ids=ids.filter(id=>graph.nodes.has(id)&&!graph.nodes.get(id).removed);
       if(graph.nodes.get(scope)?.removed||!graph.nodes.has(scope))scope=undefined;
       draw();
+      if(scroll){[tree.scrollLeft,tree.scrollTop]=scroll;scroll=undefined;}
     }else{
       const focus=info.getRootNode().activeElement;
       const editing=info.contains(focus)&&focus.matches('input,textarea,select,[contenteditable=true]');
