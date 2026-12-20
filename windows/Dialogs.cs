@@ -31,6 +31,50 @@ internal sealed partial class Library
         return label;
     }
 
+    string ChooseCanvasSize()
+    {
+        using(var box=Sheet(Language.T("画布尺寸","Canvas size"),400,242)) {
+            var sizes=new[]{"640x360","1920x1080","1080x1920","1080x1080","1080x1350","3840x2160"};
+            var ratios=new[]{"16:9","16:9","9:16","1:1","4:5","16:9"};
+            var preset=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Bounds=Theme.Box(22,20,356,30),
+                AccessibleName=box.Text};
+            for(int i=0;i<sizes.Length;i++)preset.Items.Add(ratios[i]+"    "+sizes[i].Replace("x"," × "));
+            preset.Items.Add(Language.T("自定义","Custom"));
+            var width=new TextBox {Bounds=Theme.Box(22,88,141,28),AccessibleName=Language.T("宽度（像素）","Width (px)")};
+            var height=new TextBox {Bounds=Theme.Box(237,88,141,28),AccessibleName=Language.T("高度（像素）","Height (px)")};
+            var left=Caption(box,width.AccessibleName,57,26);left.Width=Theme.Box(0,0,141,1).Width;
+            var right=Caption(box,height.AccessibleName,57,26);right.Bounds=Theme.Box(237,57,141,26);
+            box.Controls.AddRange(new Control[]{preset,width,height});
+            var hint=Caption(box,Language.T("画布宽高须为 128–4096 之间的偶数。","Enter even dimensions from 128 to 4096 px."),124,44);
+            Action update=()=>{
+                hint.ForeColor=Theme.Muted;
+                int index=Array.IndexOf(sizes,width.Text+"x"+height.Text);
+                preset.SelectedIndex=index<0?sizes.Length:index;
+            };
+            width.TextChanged+=(s,e)=>update();
+            height.TextChanged+=(s,e)=>update();
+            preset.SelectionChangeCommitted+=(s,e)=>{
+                if(preset.SelectedIndex==sizes.Length){width.Focus();width.SelectAll();return;}
+                var parts=sizes[preset.SelectedIndex].Split('x');
+                width.Text=parts[0];height.Text=parts[1];
+            };
+            width.Text="640";height.Text="360";
+            AddButton(box,"⇄",()=>{var w=width.Text;width.Text=height.Text;height.Text=w;},178,85,44,30)
+                .AccessibleName=Language.T("交换宽高","Swap width and height");
+            box.CancelButton=AddButton(box,Language.T("取消","Cancel"),()=>box.DialogResult=DialogResult.Cancel,180,187,80,32);
+            box.AcceptButton=AddButton(box,Language.T("新建","Create"),()=>{
+                foreach(var field in new[]{width,height}) {
+                    int n;
+                    if(!int.TryParse(field.Text,out n)||n.ToString()!=field.Text||n<128||n>4096||n%2!=0) {
+                        hint.ForeColor=Color.Firebrick;field.Focus();field.SelectAll();return;
+                    }
+                }
+                box.DialogResult=DialogResult.OK;
+            },272,187,106,32,"primary");
+            return box.ShowDialog(this)==DialogResult.OK ? width.Text+"x"+height.Text : null;
+        }
+    }
+
     bool Confirm(string title,string description,string accept)
     {
         using(var box=Sheet(title,470,221)) {

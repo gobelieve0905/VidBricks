@@ -73,7 +73,16 @@ export async function copyWindowsRuntime(source,destination,progress,signal){
   });
 }
 const cancellation=new AbortController();
-async function createFromTemplate(folder){
+function newCanvasSize(spec){
+  if(spec===undefined||spec==='')return;
+  if(typeof spec==='string'&&/^\d{3,4}x\d{3,4}$/.test(spec)){
+    const [width,height]=spec.split('x').map(Number);
+    if([width,height].every(n=>n>=128&&n<=4096&&n%2===0))return {width,height};
+  }
+  fail(ui('画布宽高须为 128–4096 之间的偶数。','Enter even dimensions from 128 to 4096 px.'));
+}
+export async function createFromTemplate(folder,spec,template=base){
+  const size=newCanvasSize(spec);
   let created=false;
   try {
     send({progress:ui('正在创建空白工程…', 'Creating blank project…')});
@@ -84,7 +93,13 @@ async function createFromTemplate(folder){
     for (const name of ['package.json','package-lock.json','vidbricks-project.json',
       'vidbricks-refine.json','vendor','README.md']) {
       cancellation.signal.throwIfAborted();
-      await fs.promises.cp(path.join(base,name),path.join(folder,name),{recursive:true,errorOnExist:true,force:false});
+      await fs.promises.cp(path.join(template,name),path.join(folder,name),{recursive:true,errorOnExist:true,force:false});
+    }
+    if(size){
+      const file=path.join(folder,'vidbricks-project.json');
+      const manifest=JSON.parse(fs.readFileSync(file,'utf8'));
+      Object.assign(manifest.compositions[0],size);
+      fs.writeFileSync(file,JSON.stringify(manifest,null,2)+'\n');
     }
   } catch (error) {
     if (!created && error.code==='EEXIST') fail(ui('这个名称已被使用，请换个名字。不会覆盖原文件。', 'Name already in use. Choose another name. Existing files are unchanged.'));
@@ -189,7 +204,7 @@ async function main(){
     } finally { input.close(); process.stdin.resume(); }
   });
   if(!proceed || cancellation.signal.aborted)return;
-  if(mode==='new')await createFromTemplate(folder);
+  if(mode==='new')await createFromTemplate(folder,override);
   if(mode==='migrate') {
     send({progress:ui('正在检查原件并转换独立副本…','Checking the original and creating a copy…')});
     const result=await migrateProject(override,folder,{release:archive});

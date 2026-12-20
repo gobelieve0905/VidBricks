@@ -8,6 +8,7 @@ import {mountProduction} from './production.mjs';
 import {mountAssistant,protectTools} from './assistant.mjs';
 import {insertTools} from './insert.mjs';
 import {connectEditor} from '../../../src/live-editor.mjs';
+import {canvasSize} from './canvas-size.mjs';
 import {mountLayers} from '../../../src/layer-panel.mjs';
 import {initializeLanguage,ui} from '../../../src/language.mjs';
 import {createStage} from '../Stage.tsx';
@@ -292,6 +293,23 @@ function change(next,origin='manual',history) {
   setDocument(changeEdition(master,scene.id,choice,current,next),true,choice,origin);
   layers.refresh(true);
 }
+function resizeCanvas(){
+  if(occupied())return;
+  if(proposalView||Object.keys(choice).length){
+    error(Error(ui('请切回母版草稿修改画布尺寸。','Switch to the master draft to resize the canvas.')));
+    return;
+  }
+  pause();
+  const base=current;
+  canvasSize(scene,({width,height})=>{
+    if(occupied()||proposalView||current!==base)throw Error(ui('草稿已变化，请重新打开画布尺寸。','Draft changed. Reopen canvas size.'));
+    if(width===scene.width&&height===scene.height)return;
+    const compositions=manifest.compositions.map(n=>n.id===scene.id?{...n,width,height}:n);
+    change({...current,manifest:{...manifest,compositions}});
+    get('zoom').value='fit';
+    fit();
+  });
+}
 function setDraft(values) {setDocument(changeEdition(master,scene.id,choice,current,{...current,values}),true,choice,'manual');}
 function commit(next) { setDraft(next);layers.refresh(true); }
 function stepHistory(from,to) {
@@ -365,7 +383,7 @@ layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked:()=>!!prop
     get('aiPrompt')?.dispatchEvent(new CustomEvent('referencerange',{detail:{from,to}}));
   },
   hitMode:plane.hitMode,canReplace:updateLibrary.canReplace,replaceTrack:updateLibrary.replaceTrack,
-  createPart:updateLibrary.createPart,timeline:get('timeline'),curves,inspector:part('inspector'),surface,identify,empty,controls,selection(ids){plane.selection(ids);updateLibrary(bound,ids);refreshAssistant?.();},
+  createPart:updateLibrary.createPart,timeline:get('timeline'),curves,inspector:part('inspector'),surface,identify,empty:(info,values,seek)=>empty(info,values,seek,resizeCanvas),controls,selection(ids){plane.selection(ids);updateLibrary(bound,ids);refreshAssistant?.();},
   isolate:ids=>{pause();solo=ids;void paint();},preview:paint,
   section,snapping,alignments(section){
     const row=document.createElement('div');

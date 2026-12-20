@@ -55,5 +55,17 @@ for(const phrase of ['将旧工程转换为可编辑副本？','原件保留在�
   assert(mac.includes(phrase)&&(windows+dialogs).includes(phrase),phrase);
 }
 assert(dialogs.includes('导入离线包'));
+
+// Keep new-project presets in sync with the editable master canvas.
+const editor=fs.readFileSync(new URL('runtime/src/editor/canvas-size.mjs',root),'utf8');
+const presets=editor.match(/\b\d{3,4}x\d{3,4}\b/g);
+assert(presets?.includes('640x360')&&presets.includes('1080x1920'));
+const macCanvas=mac.slice(mac.indexOf('class CanvasFields:'),mac.indexOf('private final class Library:'));
+const winCanvas=dialogs.slice(dialogs.indexOf('string ChooseCanvasSize()'),dialogs.indexOf('bool Confirm('));
+assert.deepEqual(Array.from(macCanvas.matchAll(/\((\d{3,4}),\s*(\d{3,4})\)/g),m=>m[1]+'x'+m[2]),presets);
+assert.deepEqual(winCanvas.match(/\b\d{3,4}x\d{3,4}\b/g),presets);
+for(const label of ['画布尺寸','自定义','交换宽高']){
+  assert([macCanvas,winCanvas,editor].every(s=>s.includes(label)),label);
+}
 assert(!windows.includes('registerRoot'));
 console.log('PASS macOS and Windows first-launch content and primary actions match');

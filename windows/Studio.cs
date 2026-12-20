@@ -310,7 +310,10 @@ internal sealed partial class Library : Form
         if(current!=null) return;
         using(var dialog=new SaveFileDialog { Title=Language.T("新建视频工程", "New video project"),InitialDirectory=Documents,
             FileName=Language.T("我的视频工程", "My video"),AddExtension=false,OverwritePrompt=false,RestoreDirectory=true })
-            if(dialog.ShowDialog(this)==DialogResult.OK) Launch(dialog.FileName,"new","");
+            if(dialog.ShowDialog(this)==DialogResult.OK) {
+                var size=ChooseCanvasSize();
+                if(size!=null) Launch(dialog.FileName,"new",size);
+            }
     }
 
     async void Open(string input,bool drop=false)

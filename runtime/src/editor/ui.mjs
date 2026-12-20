@@ -388,7 +388,7 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
   }
   viewport.classList.add('dots','snapping');
   switches(get('viewMenu'));
-  function empty(info,values,seek) {
+  function empty(info,values,seek,resizeCanvas) {
     const duration=scene.duration??scene.timing.duration;
     const settings=document.createElement('section');
     const items=[
@@ -400,6 +400,15 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
     settings.innerHTML=`<h3>${ui('合成信息','Composition')}</h3>
       <dl>${items.map(([name,value,glyph])=>`<dt>${icon(glyph,15)}${name}</dt><dd>${value}</dd>`).join('')}</dl>
       <h3>${ui('画布辅助','View options')}</h3>`;
+    const value=settings.querySelector('dd');
+    const resize=document.createElement('button');
+    resize.id='resizeCanvas';
+    resize.title=ui('修改画布尺寸','Resize canvas');
+    resize.setAttribute('aria-label',resize.title+' · '+value.textContent);
+    resize.textContent=value.textContent;
+    resize.insertAdjacentHTML('beforeend',icon('right',13));
+    resize.onclick=resizeCanvas;
+    value.replaceChildren(resize);
     switches(settings);
     const events=scene.timing?.events??[];
     if(events.length){

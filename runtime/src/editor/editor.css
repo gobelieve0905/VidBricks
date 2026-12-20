@@ -185,6 +185,14 @@ input[type=color]::-webkit-color-swatch{border:none;border-radius:4px}
 #inspector dl,dialog dl{display:grid;grid-template-columns:1fr auto;gap:16px 0;margin:0 0 21px;font-size:12.5px}
 #inspector dt,dialog dt{color:#ababba;display:flex;align-items:center;gap:9px}
 #inspector dd,dialog dd{text-align:right;margin:0;font-variant-numeric:tabular-nums}
+#inspector #resizeCanvas{display:inline-flex;align-items:center;gap:5px;color:var(--accent);font-variant-numeric:tabular-nums}
+#canvasSize{width:min(408px,94vw)}
+#canvasSize .dialogBody{display:grid;gap:14px}
+#canvasSize .canvasDimensions{display:grid;grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr);gap:10px;align-items:end}
+#canvasSize .canvasDimensions button{padding:0;height:34px;font-size:20px}
+#canvasSize .canvasSample{display:grid;place-items:center;height:114px;border-radius:8px;background:radial-gradient(#34343c 1px,transparent 1px) center/14px 14px #151519}
+#canvasSize .canvasSample span{background:var(--wash);border:1.5px solid var(--accent);border-radius:2px}
+#canvasSize .invalid{color:#ffb97f}
 #inspector label:has([role=switch]){margin-bottom:16px}
 #inspector .marker{width:100%;height:34px;padding-inline:10px;margin-bottom:5px;gap:9px}
 #inspector .marker svg{color:var(--accent)}

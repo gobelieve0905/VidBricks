@@ -5,7 +5,7 @@ import {copyLegacyFixture} from '../runtime/test/legacy-fixture.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {copyWindowsRuntime,inspect} from '../macos/workspace.mjs';
+import {copyWindowsRuntime,inspect,createFromTemplate} from '../macos/workspace.mjs';
 
 function fixture(t){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'工程库 test '));
@@ -96,4 +96,29 @@ test('独立命令行离线按需还原，校验失败不会发布不完整的�
   checkOfflineCopy(modules,path.join(cli,'offline'));
   fs.appendFileSync(path.join(cli,'offline/node_modules/vidbricks/bin.mjs'),'//changed');
   assert.throws(()=>checkOfflineCopy(modules,path.join(cli,'offline')));
+});
+
+test('new projects accept even canvas dimensions without changing the template or existing folders',async t=>{
+  const root=fixture(t),template=path.join(root,'standard'),file='vidbricks-project.json';
+  fs.mkdirSync(template);
+  fs.mkdirSync(path.join(template,'vendor'));
+  for(const name of ['package.json','package-lock.json','vidbricks-refine.json','README.md'])
+    fs.writeFileSync(path.join(template,name),'{}');
+  const scene={id:'LayeredScene',width:640,height:360,fps:30,timing:{duration:90,events:[]},objects:[]};
+  const original=JSON.stringify({compositions:[scene]});
+  fs.writeFileSync(path.join(template,file),original);
+  for(const spec of ['640x360','1080x1920','832x1344','128x4096','']){
+    const out=path.join(root,spec||'default');
+    await createFromTemplate(out,spec,template);
+    const [width,height]=(spec||'640x360').split('x').map(Number);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out,file))).compositions,[{...scene,width,height}]);
+    await assert.rejects(createFromTemplate(out,'1920x1080',template));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(out,file))).compositions[0].width,width);
+  }
+  for(const spec of ['127x720','1080x1921','4100x200','640x','0x0','720.5x1280','720x1280junk']){
+    const out=path.join(root,'invalid');
+    await assert.rejects(createFromTemplate(out,spec,template),/128/);
+    assert(!fs.existsSync(out));
+  }
+  assert.equal(fs.readFileSync(path.join(template,file),'utf8'),original);
 });

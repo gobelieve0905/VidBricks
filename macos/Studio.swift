@@ -362,6 +362,72 @@ private final class UpdateManager: ObservableObject {
     }
 }
 
+// Keep the size with the name and destination until the user confirms creation.
+private final class CanvasFields: NSObject, NSOpenSavePanelDelegate, NSTextFieldDelegate {
+    private let sizes = [(640,360),(1920,1080),(1080,1920),(1080,1080),(1080,1350),(3840,2160)]
+    private let width = NSTextField(string:"640"), height = NSTextField(string:"360")
+    private let presets = NSPopUpButton(frame:.zero,pullsDown:false)
+    let view = NSStackView()
+    var spec: String { "\(width.stringValue)x\(height.stringValue)" }
+    override init() {
+        super.init()
+        let names = ["16:9","16:9","9:16","1:1","4:5","16:9"]
+        for (i,size) in sizes.enumerated() {
+            presets.addItem(withTitle:"\(names[i])    \(size.0) × \(size.1)")
+        }
+        presets.addItem(withTitle:ui("自定义","Custom"))
+        presets.target=self; presets.action=#selector(selectSize)
+        let swap=NSButton(title:"⇄",target:self,action:#selector(swapSize))
+        swap.toolTip=ui("交换宽高","Swap width and height")
+        swap.setAccessibilityLabel(swap.toolTip)
+        let row=NSStackView()
+        for (field,name) in [(width,ui("宽","Width")),(height,ui("高","Height"))] {
+            if field === height { row.addArrangedSubview(swap) }
+            field.delegate=self
+            field.setAccessibilityLabel(name)
+            field.widthAnchor.constraint(equalToConstant:74).isActive=true
+            row.addArrangedSubview(NSTextField(labelWithString:name))
+            row.addArrangedSubview(field)
+        }
+        row.addArrangedSubview(NSTextField(labelWithString:"px"))
+        let title=ui("画布尺寸","Canvas size")
+        presets.setAccessibilityLabel(title)
+        view.orientation = .vertical
+        view.spacing=9
+        view.addArrangedSubview(NSStackView(views:[NSTextField(labelWithString:title),presets]))
+        view.addArrangedSubview(row)
+        let hint=NSTextField(labelWithString:ui("宽高须为 128–4096 之间的偶数。","Use even dimensions from 128 to 4096 px."))
+        hint.font = .systemFont(ofSize:NSFont.smallSystemFontSize)
+        hint.textColor = .secondaryLabelColor
+        view.addArrangedSubview(hint)
+        view.frame.size=view.fittingSize
+    }
+    @objc private func selectSize(){
+        let index=presets.indexOfSelectedItem
+        guard sizes.indices.contains(index) else {width.selectText(nil);return}
+        width.stringValue=String(sizes[index].0)
+        height.stringValue=String(sizes[index].1)
+    }
+    @objc private func swapSize(){
+        let w=width.stringValue
+        width.stringValue=height.stringValue
+        height.stringValue=w
+        updatePreset()
+    }
+    private func updatePreset(){
+        presets.selectItem(at:sizes.firstIndex(where:{"\($0.0)x\($0.1)" == spec}) ?? sizes.count)
+    }
+    func controlTextDidChange(_ obj: Notification){updatePreset()}
+    func panel(_ sender: Any, validate url: URL) throws {
+        for field in [width,height] {
+            guard let n=Int(field.stringValue),String(n)==field.stringValue,(128...4096).contains(n),n%2==0 else {
+                field.selectText(nil)
+                throw NSError(domain:"VidBricks",code:1,userInfo:[NSLocalizedDescriptionKey:ui("画布宽高须为 128–4096 之间的偶数。","Enter even dimensions from 128 to 4096 px.")])
+            }
+        }
+    }
+}
+
 private final class Library: ObservableObject {
     static let shared = Library()
     let updates = UpdateManager()
@@ -444,10 +510,12 @@ private final class Library: ObservableObject {
     func create() {
         guard busy == nil else {return}
         let p = NSSavePanel(); p.prompt = ui("新建", "New"); p.nameFieldStringValue = ui("我的视频工程", "My video"); p.directoryURL = documents
+        let canvas=CanvasFields()
+        p.accessoryView=canvas.view; p.delegate=canvas
         p.message = ui("为工程命名并选择保存位置。打开后可以添加素材，或向 AI 描述想法。", "Name your project and choose where to save it. Then add media or describe your idea to AI.")
         if p.runModal() == .OK, let u = p.url {
             guard !fm.fileExists(atPath:u.path) else { issue(ui("该名称已存在，请换个名称。原文件未改动。", "Name already in use. Choose another name. Existing files are unchanged.")); return }
-            launch(u.path,mode:"new",entry:"")
+            launch(u.path,mode:"new",entry:canvas.spec)
         }
     }
     private func issue(_ text:String){status = text; failed = true; busy = nil; current = nil}

@@ -71,6 +71,12 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
   const seconds=Math.min(maxSeconds,read().bound.graph.duration/scene.fps);
   const shotsFor=n=>Math.min(48,Math.max(1,Math.floor(n)),Math.max(3,Math.ceil(n/5)));
   let configured={width:scene.width,height:scene.height,fps:scene.fps,seconds,count:shotsFor(seconds)};
+  let canvasWidth=scene.width,canvasHeight=scene.height;
+  function syncCanvas(){
+    if(canvasWidth===scene.width&&canvasHeight===scene.height)return;
+    canvasWidth=scene.width;canvasHeight=scene.height;
+    configured={...configured,width:canvasWidth,height:canvasHeight};
+  }
   let customCount=false;
   const picker=el('input'),media=el('section','chatMedia'),files=el('div','briefMedia');
   picker.type='file';picker.id='briefFiles';picker.hidden=true;picker.multiple=true;picker.accept='image/*,audio/*,video/*';
@@ -214,6 +220,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     if(!resume&&!brief.trim())throw Error(ui('请填写创作要求','Enter a brief first'));
     if(!resume&&progress&&!progress.stale&&progress.done<progress.shots.length&&
       !confirm(ui('重新规划会替换未完成的生成记录，继续吗？','Replace the unfinished plan?')))return;
+    if(!resume)syncCanvas();
     const requested=resume?null:briefSettings(brief,configured,customCount);
     const newVideo=/(?:另做|新做|另起|再做|再生成|再制作|重新做)(?:一条|一个|一部)|(?:新|另一)(?:的)?(?:视频|短片|广告)|\b(?:new|another) (?:video|film|ad)\b/i.test(brief.replace(/@【[^】]*】/g,' '));
     const local=!resume&&!newVideo&&(['operation','visual','structure','feedback','rule'].includes(requestScope(scene,{prompt:brief,newVideo,frame:entry.frame,selection:entry.scope?.ids},base.current.values).kind)||
@@ -335,6 +342,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
   }
   async function confirmUpdate(text){
     if(!enabled())return text;
+    syncCanvas();
     const current=configured,next=briefSettings(text,current,customCount);
     const choice=await question.ask(next,current);
     if(!choice)return;
