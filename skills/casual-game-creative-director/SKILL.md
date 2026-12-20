@@ -28,3 +28,4 @@ description: 仅在用户明确要求策划、制作、评审或迭代休闲游�
 - [动作与物理](references/animation-physics.md) · [声音与卡点](references/sound-design.md)
 - [参考拆解](references/reference-analysis.md) · [投放验证](references/commercial-testing.md)
 - [成片验收](references/quality-review.md) · [记忆与训练](references/creative-memory.md)
+- [公开库与原创取舍](references/game-resource-selection.md)

@@ -8,7 +8,7 @@ import {guides,videoGuide,adGuides} from './video-guide.mjs';
 import {checkDesktopProject} from './migration.mjs';
 
 export default function register(pi){registerTools(pi,false);}
-export function registerTools(pi,studio) {
+export function registerTools(pi,studio,library) {
   const workspace = createWorkspace(process.cwd());
   const result = value => {
     const text=typeof value==='string'?value:JSON.stringify(value);
@@ -23,10 +23,21 @@ export function registerTools(pi,studio) {
       if(!allowGuide(document))throw Error('当前任务未启用广告创作');
       return result(videoGuide(document));
     }});
-  pi.registerTool({name:'video_resources',label:'Search project resources',description:'Find reusable component and effect IDs in this project without reading source or raw media.',
-    parameters:Type.Object({query:Type.Optional(Type.String()),kind:Type.Optional(Type.Union([Type.Literal('effect'),Type.Literal('component')])),
+  const reuse=process.env.VIDBRICKS_LIBRARY==='1';
+  let searched=false;
+  pi.registerTool({name:'video_resources',label:'Search project resources',description:reuse?'Search project IDs, or use queries [{kind:"motion"|"audio",query}] once for compact project and public suggestions.':'Find reusable component and effect IDs in this project without reading source or raw media.',
+    parameters:Type.Object({...(reuse?{queries:Type.Optional(Type.Array(Type.Unknown(),{minItems:1,maxItems:6}))}:{}),query:Type.Optional(Type.String()),kind:Type.Optional(Type.Union([Type.Literal('effect'),Type.Literal('component')])),
       offset:Type.Optional(Type.Integer({minimum:0})),limit:Type.Optional(Type.Integer({minimum:1,maximum:80}))}),
-    execute:async(_,args)=>result(searchResources(JSON.parse(workspace.read('vidbricks-project.json')??'{}'),args))});
+    execute:async(_,args,signal)=>{
+      const manifest=JSON.parse(workspace.read('vidbricks-project.json')??'{}');
+      if(!args.queries)return result(searchResources(manifest,args));
+      if(!reuse||searched)return result('无需重复检索，直接原创或声明 resourcePlan');
+      searched=true;
+      const {localRows,searchCandidates}=await import('../runtime/resource-selection.mjs');
+      const files=studio?(await import('../runtime/trial.mjs')).readLocal('.studio.json',{}).files:
+        (await import('../runtime/media-library.mjs')).listMedia(process.cwd(),manifest);
+      return result(await searchCandidates(args.queries,localRows(manifest,files),library,signal));
+    }});
   pi.registerTool({name:'video_assets',label:'Inspect media',description:'Read local media paths and available metadata including PNG alpha bounds. No raw media bytes are sent.',
     parameters:Type.Object({offset:Type.Optional(Type.Integer({minimum:0})),limit:Type.Optional(Type.Integer({minimum:1,maximum:100}))}),
     execute:async(_,args)=>result(inspectAssets(process.cwd(),args))});

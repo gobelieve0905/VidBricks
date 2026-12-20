@@ -1,3 +1,4 @@
+import {reuseHint} from './resource-plan.mjs';
 import {adDirection} from '../src/video-guide.mjs';
 import {expandKeyEdits} from '../src/key-edits.mjs';
 import {relatedIssues} from './creation-diagnostics.mjs';
@@ -74,6 +75,7 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   const sections=['结合最新要求、参考和现稿判断创作范围。局改保留无关精修，整体重设计可重构叙事与构图。表现手法自主选择，勿擅改品牌、价格或产品事实。验收时检查连带变化。'];
   const direction=adDirection(brief,{active:options.casualAd,conversation:prior.conversation,
     local:target||options.local||prior.operation||correction||options.adEdit});
+  if(options.reuse&&!correction&&!previous&&!target&&!options.local)sections.push(reuseHint);
   if(direction){
     sections.push(direction);
     if(!target&&!options.local&&!options.adEdit&&!correction)

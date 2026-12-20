@@ -7,9 +7,9 @@ const key=`-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEA8EtHbKH6EsZWxHPQRR8x3iXUI93uvDvSanSVvpnk9So=
 -----END PUBLIC KEY-----`;
 
-async function download(path,limit){
+async function download(path,limit,timeout=18000){
   let response;
-  try{response=await fetch(origin+path,{redirect:'error',signal:AbortSignal.timeout(18000)});}
+  try{response=await fetch(origin+path,{redirect:'error',signal:AbortSignal.timeout(timeout)});}
   catch{throw Error('无法连接在线组件库，请检查网络后重试');}
   if(!response.ok)throw Error('组件库暂不可用 · '+response.status);
   const chunks=[];
@@ -22,11 +22,10 @@ async function download(path,limit){
   return Buffer.concat(chunks);
 }
 
-export function onlineLibrary(load=download,publicKey=key){
+export function onlineLibrary(load=download,publicKey=key,{store,ttl=0,now=Date.now,timeout}={}){
   let current,pending;
   const cache=new Map();
-  async function refresh(){
-    const [raw,sig]=await Promise.all([load('/library/v1/catalog.json',2<<20),load('/library/v1/catalog.sig',128)]);
+  function accept(raw,sig,time){
     if(!verify(null,raw,publicKey,sig))throw Error('在线目录签名不匹配，请刷新重试');
     const {schema,revision,items}=JSON.parse(raw);
     if(schema!==1||!Number.isSafeInteger(revision)||revision<(current?.revision??0)||!Array.isArray(items))
@@ -35,8 +34,36 @@ export function onlineLibrary(load=download,publicKey=key){
       /^[a-z0-9.-]+$/.test(t.id)&&Number.isFinite(t.duration)&&t.duration>0&&t.duration<=60&&t.package&&
       typeof t.name==='string'&&typeof t.version==='string'&&
       (t.kind!=='audio'||Array.isArray(t.peaks)&&t.peaks.length<=512&&t.peaks.every(Number.isFinite)));
-    current={revision,rows};
-    return {revision,items:rows.map(({id,name,displayName,tags,kind,duration,version,author,license,peaks})=>({id,name:displayName||name,tags,kind,duration,version,author,license,peaks}))};
+    current={revision,rows,time};
+    return {revision,items:rows.map(({id,name,displayName,tags,kind,duration,version,author,license,peaks,package:pkg})=>({id,name:displayName||name,tags,kind,duration,version,author,license,peaks,sha256:pkg.sha256}))};
+  }
+  let catalog;
+  async function refresh(){
+    const saved=store?.read('catalog',(2<<20)+64);
+    if(saved&&saved.time>(current?.time??0)){
+      try{catalog=accept(saved.bytes.subarray(64),saved.bytes.subarray(0,64),saved.time);}catch{}
+    }
+    const age=()=>now()-(current?.time??0);
+    if(catalog&&age()>=0&&age()<ttl)return catalog;
+    let pair;
+    try{pair=await Promise.all([load('/library/v1/catalog.json',2<<20,timeout),load('/library/v1/catalog.sig',128,timeout)]);}
+    catch(error){
+      if(store&&catalog&&age()>=0&&age()<7*86400000)return catalog;
+      throw error;
+    }
+    const [raw,sig]=pair;
+    catalog=accept(raw,sig,now());
+    store?.write('catalog',Buffer.concat([sig,raw]));
+    return catalog;
+  }
+  const pendingFiles=new Map();
+  async function packageBytes(url,size,sha256){
+    const saved=store?.read(sha256,size)?.bytes;
+    if(saved?.length===size&&digest(saved)===sha256)return {bytes:saved,cached:true};
+    if(!pendingFiles.has(sha256))pendingFiles.set(sha256,Promise.resolve(load(url,size,timeout)).finally(()=>pendingFiles.delete(sha256)));
+    const bytes=await pendingFiles.get(sha256);
+    if(bytes.length!==size||digest(bytes)!==sha256)throw Error('组件校验失败');
+    return {bytes};
   }
   return async body=>{
     if(body.action==='submit'){
@@ -56,8 +83,7 @@ export function onlineLibrary(load=download,publicKey=key){
       !Number.isSafeInteger(size)||size<1||size>10*1024*1024)throw Error('无效的组件地址或大小');
     const cacheKey=[current.revision,item.id,item.version,sha256].join(':');
     if(cache.has(cacheKey))return cache.get(cacheKey);
-    const bytes=await load(url,size);
-    if(bytes.length!==size||digest(bytes)!==sha256)throw Error('组件校验失败');
+    const {bytes,cached}=await packageBytes(url,size,sha256);
     const {items,media}=unpack(bytes),entry=items[0];
     if(items.length!==1||entry.part||entry.name!==item.name||(motion&&entry.effect?.duration!==item.duration))
       throw Error('不支持的组件内容');
@@ -73,8 +99,9 @@ export function onlineLibrary(load=download,publicKey=key){
       const wav=Buffer.from(media[0].bytes,'base64');
       if(wav.length>10*1024*1024||wav.toString('ascii',0,4)!=='RIFF'||wav.toString('ascii',8,12)!=='WAVE')
         throw Error('无效的音效');
-      result={wav:media[0].bytes,bytes:bytes.toString('base64')};
+      result={credit:entry.credit,wav:media[0].bytes,bytes:bytes.toString('base64')};
     }
+    if(!cached)store?.write(sha256,bytes);
     if(cache.size>=4)cache.delete(cache.keys().next().value);
     cache.set(cacheKey,result);
     return result;

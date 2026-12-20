@@ -145,10 +145,11 @@ function noteControls(validation,controls){
 
 // The Pi extension and the host run the same checks. Always verify the final bytes again.
 export async function review(folder,config,program,signal,host,shotPreview){
-  let sounds;
+  let sounds,split;
   if(Array.isArray(program?.objects)&&program.objects.some(row=>row?.sound!==undefined)){
-    ({program,config,sounds}=arrange(program,config));
+    ({program,config,sounds,split}=arrange(program,config));
   }
+  if(config.librarySounds?.size)sounds=new Map([...sounds??[],...config.librarySounds]);
   const doc={manifest:readLocal(path.join(folder,'vidbricks-project.json')),values:readLocal(path.join(folder,'vidbricks-refine.json'))};
   const {scene,metrics,subjects,needsMotion,animated,assets}=compileScene(program,config,doc.manifest.resources?.portable);
   if(config.intent&&!shotPreview)reviewChoices(program,scene,config.intent,{portable:doc.manifest.resources?.portable??[],explicit:new Set()},assets);
@@ -249,6 +250,7 @@ export async function review(folder,config,program,signal,host,shotPreview){
       localImage=(await inspect({...snapshot,job:{...snapshot.job,mode:'check',reviewIds}},preview,signal,[])).image;
     }
     const tracks=config.local||config.reviewIds?undefined:trackEvidence(preview,next.values,frames);
+    config.captureSnapshot?.(snapshot,split);
     return {sounds,scene,image,localImage,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,metrics,tracks,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified:verified.length?verified:undefined,
         warnings:warnings?.filter(w=>w.code!=='PENDING_RENDER')}};
   },[],sources,sounds);

@@ -59,7 +59,7 @@ export function arrange(program,config){
     return {...layer,component:'AgentSfx',to:row.to??Math.min(Math.round(seconds*fps),(row.from??0)+length),
       content:{asset:{kind:'audio',default:file.path,options:[{name:file.name,path:file.path}]}}};
   });
-  return {program:{...program,objects},config:{...config,files},sounds};
+  return {program:{...program,objects},config:{...config,files},sounds,split};
 }
 export async function publishSounds(directory,manifest,sounds,scene,assets){
   const files=[];

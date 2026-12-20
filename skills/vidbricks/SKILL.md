@@ -31,6 +31,7 @@ description: 根据需求或素材制作、修改和导出 VidBricks 视频，�
 有工具时用 `video_guide` 传下列 document 名称，独立安装按链接读文件，单文件版查对应附录。只读本次任务用到的部分。
 
 - 有素材时读 [assets](references/assets.md)。先看原件与关键帧，核对主体、透明区域、时段和声音。只有文件名或元数据时不要声称看过或听过。
+- 需要智能复用时读 [resource-selection](references/resource-selection.md)。不适合就原创，先保证成片质量。
 - 新建工程、导入素材或定义可复用组件时读 [resources](references/resources.md)，在清单根级填写资源名称、用途、分类和真实引用，保留用户的文件夹及现有元数据。
 - 分组见 [grouping](references/grouping.md)。默认按对象，按用户指定范围覆盖。局改先用 video_layers 的 summary、query 和分页定位，再用 video_edit_layers 传 revision 和 scope，video_proposal 可传 changesOnly:true。
 - 要求可替换、独立调参、成组联动或不影响其他对象时读 [editability](references/editability.md)。将真实要求写成 `vidbricks-checks.json` 验收动作，区分模拟结果与实际画面效果。

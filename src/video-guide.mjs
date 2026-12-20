@@ -1,9 +1,10 @@
+import {allowReuse,reuseHint} from '../runtime/resource-plan.mjs';
 import fs from 'node:fs';
 import {casualAd} from '../runtime/src/game-creative.mjs';
 
 export const director='casual-game-creative-director';
 const topics=['creative-strategy','gameplay-design','art-direction','directing-editing','animation-physics',
-  'sound-design','reference-analysis','commercial-testing','quality-review','creative-memory'];
+  'sound-design','reference-analysis','commercial-testing','quality-review','creative-memory','game-resource-selection'];
 export const adGuides={
   [director]:'skills/'+director+'/SKILL.md',
   ...Object.fromEntries(topics.map(name=>['ad-'+name,'skills/'+director+'/references/'+name+'.md']))
@@ -17,6 +18,7 @@ export const guides = {
   motion: 'skills/vidbricks/references/motion.md',
   grouping: 'skills/vidbricks/references/grouping.md',
   assets: 'skills/vidbricks/references/assets.md',
+  'resource-selection':'skills/vidbricks/references/resource-selection.md',
   resources: 'skills/vidbricks/references/resources.md',
   editability: 'skills/vidbricks/references/editability.md',
   position: 'POSITION-V1.md',
@@ -87,6 +89,7 @@ export function generationPrompt(instruction, preferences = {}) {
     '当前为 generate 新工程。用 video_write 修改清单，按需增加 src 下的 TSX 画面组件。保留入口、Stage、依赖、脚本、精修文件和 vendor。勿添加生命周期脚本、凭据或本机绝对路径，勿虚构素材。仅按需用 video_list、video_assets、video_read、video_guide。新合成必须保留 animationVersion:1。按需使用声明式动画或 TSX、Canvas。持续可见的关键层标记 verifyVisible:true。用 video_check 检查结构，技术问题修复后复测，审美建议由用户决定。工具不能执行命令或渲染，由 CLI 安装依赖。入口是运行时内置别名，工程无需创建 index 或 Stage。',
     videoGuide('skill'),
     direction,
+    allowReuse(instruction)?reuseHint.replace('合成顶层','compositions[] 顶层'):'',
     direction?'CLI 生成时在 timing.events 标出关键动作的 base 帧，已有音效用 role:sfx。宿主会补齐缺失音轨，勿虚构路径。':'',
     layerPreferences(preferences),
     preferences.groupBy?'全片分组偏好（局部明确要求优先）'+groups.get(preferences.groupBy):

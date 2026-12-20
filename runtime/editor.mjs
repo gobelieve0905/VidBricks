@@ -4,6 +4,7 @@ import {buildIdentity} from './build-identity.mjs';
 import {openChats} from './open-chats.mjs';
 import {generated} from './src/generated.mjs';
 import {rememberArt,approvedRegistry,stagedArt,persistArt,retainArt} from './generated-art.mjs';
+import {libraryCache} from './library-cache.mjs';
 import {onlineLibrary} from './online-library.mjs';
 import {recentResources,resourceStore} from './resource-store.mjs';
 import fs from 'node:fs';
@@ -102,7 +103,7 @@ async function compile(directory) {
 }
 
 export async function startEditor({directory=root,port=0,executable,language,endpoint,hotfixes=hotfixStore()}={}) {
-  const online=onlineLibrary();
+  const online=onlineLibrary(undefined,undefined,{store:libraryCache()});
   const decoder=sessionDecoder();
   let current=await compile(directory),pending,active,batch,operations=0;
   // Optional local provenance follows the exact saved document across ports.

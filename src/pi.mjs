@@ -21,10 +21,10 @@ async function requireModel(pi) {
   return state;
 }
 
-export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, ad=false) {
+export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, ad=false,reuse=false) {
   const {command, prefix} = resolvePi(executable === 'pi' ? undefined : executable);
   const child = spawn(command, [...prefix, ...flags, ...args], {
-    cwd, env: {...process.env, VIDBRICKS_AD_GUIDES:ad?'1':'0', VIDBRICKS_CANDIDATE: candidate ?? ''},
+    cwd, env: {...process.env, VIDBRICKS_LIBRARY:reuse?'1':'0', VIDBRICKS_AD_GUIDES:ad?'1':'0', VIDBRICKS_CANDIDATE: candidate ?? ''},
     stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
   });
   const pending = new Map();
@@ -83,7 +83,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, 
   return {call, close, exit};
 }
 
-export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, onProgress = () => {}}) {
+export async function requestPiText({executable, cwd, model, prompt, signal, images, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, reuse = false, onProgress = () => {}}) {
   signal.throwIfAborted();
   const videoTools='video_list,video_assets,video_resources,video_read,video_write,video_check,video_guide';
   const args = generation || studio ? [
@@ -168,7 +168,7 @@ export async function requestPiText({executable, cwd, model, prompt, signal, ima
       }
     }
     if (event.type === 'agent_settled') {finished=true;complete(event);}
-  },ad);
+  },ad,reuse);
   const cancel = () => { void pi.close(); };
   signal.addEventListener('abort', cancel, {once: true});
   try {

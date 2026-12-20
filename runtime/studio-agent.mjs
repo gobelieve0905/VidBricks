@@ -1,3 +1,4 @@
+import {allowReuse,resourceNeeds} from './resource-plan.mjs';
 import {casualAd} from './src/game-creative.mjs';
 import {planRepair,repairProgram} from './creation-repair.mjs';
 import {visualRequest,documentedViolation} from './visual-request.mjs';
@@ -159,7 +160,8 @@ async function generate(ctx,body,media,initial,source,intent){
     const settings=briefSettings(body.keepSettings?brief.slice(body.prompt.length):brief,body.settings,body.manualCount);
     if(!scoped&&!local&&intent.user.records.some(r=>r.range?.to>Math.round(settings.fps*settings.seconds)))
       throw Error('帧区间超出本次成片时长，请核对起止帧');
-    return {brief,id,intent,assertions,...(ad?{casualAd:true,adEdit}:{}),referenceAnalysis:cached,expectedSubjects,mediaFamilies:families,settings,files};
+    const reuse=!adEdit&&!previous&&!intent.user.previewOnly&&allowReuse(brief,intent.strategy);
+    return {brief,id,intent,assertions,reuse,...(ad?{casualAd:true,adEdit}:{}),referenceAnalysis:cached,expectedSubjects,mediaFamilies:families,settings,files};
   };
   report?.({phase:'preparing'});
   report?.({phase:'brief',references:visualRefs.length,samples:visualRefs.reduce((n,f)=>n+(f.times?.length??0),0),settings:config().settings});
@@ -216,7 +218,7 @@ async function generate(ctx,body,media,initial,source,intent){
       const run=local?args=>local.run(invoke,args):invoke;
       let text;
       try{
-        text=await run({studio:true,ad,cwd:folder,model:model||undefined,executable,signal,thinking,prompt:requestPrompt,images:requestImages,
+        text=await run({studio:true,ad,reuse:options.reuse&&!correction,cwd:folder,model:model||undefined,executable,signal,thinking,prompt:requestPrompt,images:requestImages,
           report:event=>{
             if(event.phase==='request')supportsImages=event.supportsImages;
             report?.(event);
@@ -254,10 +256,12 @@ async function generate(ctx,body,media,initial,source,intent){
         if(patch&&(wrote||current.brief!==patch.brief))throw Error('工作区或要求已变化，请重新生成完整方案');
         program=patch?repairProgram(patch,answerData):answerData?.delta?applyDelta(previous?.program,edit,answerData.delta):answerData;
         program=creationDefaults(program,current);
+        const cues=[];
         if(autoSound){
           const {completeSound}=await import('./video-sound.mjs');
           const soundConfig=ctx.continueChecked&&previous?{...current,brief:previous.prompt+'\n'+current.brief}:current;
-          program=completeSound(program,{...soundConfig,replayCache:ctx.replayCache});
+          program=completeSound(program,{...soundConfig,replayCache:ctx.replayCache,
+            onCue:ad&&current.reuse?q=>cues.push(q):undefined});
         }
         if(edit&&program&&!scoped){
           const rest=p=>({...p,objects:p.objects?.map(n=>n.id===edit.id?edit.id:n)});
@@ -267,11 +271,43 @@ async function generate(ctx,body,media,initial,source,intent){
         if(program&&cached&&program.references===undefined)program.references=cached;
         if(!program)throw Error('请用工具写入 scene.json 和所需组件');
         if(Buffer.byteLength(JSON.stringify(program))>2_000_000)throw Error('场景超过 2 MB，请使用重复图层及运动公式');
+        const plans=current.reuse?resourceNeeds(program,cues,intent.user.prohibited):[];
+        if(!adEdit&&program.resourcePlan!==undefined){
+          program={...program};
+          delete program.resourcePlan;
+        }
         saveJson(target,program);
         report?.({phase:'inspect'});
         if(drawing&&!isDeepStrictEqual(program,previous.program))throw Error('调整绘制颜色时请保持图层、事件和组件接口不变');
         const reviewIds=local&&(visualRefs.length||supportsImages||samples.length)?local.targets:undefined;
-        const checked=await review(folder,{...current,reviewIds,replayCache:ctx.replayCache,measure:ctx.measure},program,signal,scoped?{directory,doc,request,scope:change,drawing:!!drawing,delta:answerData?.delta?.id}:undefined);
+        let snapshot,split,resourceTrials;
+        const validation={...current,reviewIds,replayCache:ctx.replayCache,measure:ctx.measure};
+        const captureSnapshot=plans.length?(s,ids)=>{snapshot=s;split=ids;}:undefined;
+        let checked=await review(folder,{...validation,captureSnapshot},program,signal,scoped?{directory,doc,request,scope:change,drawing:!!drawing,delta:answerData?.delta?.id}:undefined);
+        if(snapshot){
+          try{
+            const {chooseResources,applyWinners}=await import('./library-trial.mjs');
+            const online=ctx.allowOnline??!ctx.invoke;
+            const library=ctx.library!==undefined?ctx.library:online?(await import('./resource-selection.mjs')).publicLibrary:null;
+            const trial=await chooseResources({snapshot,plans,files,directory,library,signal,split});
+            if(trial.winners.size){
+              const candidate=applyWinners(program,trial.winners);
+              if(Buffer.byteLength(JSON.stringify(candidate))>2_000_000)throw Error('候选资源超过场景容量');
+              const extra=[...trial.winners.values()].filter(w=>w.bytes).map(w=>w.file);
+              const verified=await review(folder,{...validation,files:[...files,...extra],librarySounds:trial.sounds},candidate,signal);
+              reviewChoices(candidate,verified.scene,intent,scope,verified.report.assets);
+              if(verified.report.validation.warnings.some(w=>!checked.report.validation.warnings.includes(w)))
+                throw Error('候选增加验收警告');
+              checked=verified;
+              program=candidate;
+            }
+            resourceTrials=trial.decisions;
+          }catch{
+            signal.throwIfAborted();
+            resourceTrials=plans.map(({target})=>({target,from:'original',reason:'试用未通过'}));
+          }
+          snapshot=undefined;
+        }
         if(edit&&!isDeepStrictEqual(previous.drawings??{},checked.files))
           throw Error('局部修改不能改动共享绘制源码，请只提交目标轨道的 delta');
         const choices=reviewChoices(program,checked.final?.manifest.compositions.find(s=>s.id===id)??checked.scene,intent,scope,checked.report.assets,checked.final?.values);
@@ -310,6 +346,13 @@ async function generate(ctx,body,media,initial,source,intent){
         }
         const {layers,animated,frames}=checked.report;
         report?.({phase:'verified',layers,animated,frames:frames.length,assets:checked.report.assets.length});
+        if(resourceTrials)checked.report.resourceTrials=resourceTrials;
+        const imported=resourceTrials?.filter(t=>t.from==='public')??[];
+        if(imported.length){
+          const fallback=choices.findIndex(t=>!t.id&&!t.path);
+          if(fallback>=0)choices.splice(fallback,1);
+          for(const t of imported)choices.push({id:t.id,name:t.name,reason:'公开库试用通过，已绑定 '+t.target+' · 第 '+t.frame+' 帧'});
+        }
         checked.report.reuseNotice=scope.extraction?.note;
         const answer=scope.extraction?.note??(wrote&&typeof text==='string'&&!/^[{`[<]/.test(text.trim())?text.trim().slice(0,2400):'');
         if(cache)cache.write(program.references.map(({path,composition,motion,rhythm})=>({path,composition,motion,rhythm})));
@@ -319,9 +362,17 @@ async function generate(ctx,body,media,initial,source,intent){
           signal.throwIfAborted();
           const {publishSounds}=await import('./agent-sound.mjs');
           generatedSounds=await publishSounds(directory,doc.manifest,checked.sounds,accepted,checked.report.assets);
-          for(const entry of choices)if(entry.path){
-            const i=[...checked.sounds.keys()].indexOf(entry.path);
-            if(i>=0)entry.path=generatedSounds[i].path;
+          const paths=new Map([...checked.sounds.keys()].map((key,i)=>[key,generatedSounds[i]]));
+          for(const entry of choices)if(paths.has(entry.path))entry.path=paths.get(entry.path).path;
+          // Keep the editable source in sync with deduplicated or renamed imports.
+          for(const row of program.objects){
+            if(paths.has(row.path))row.path=paths.get(row.path).path;
+            const asset=row.content?.asset;
+            const file=paths.get(asset?.default);
+            if(file&&file.path!==asset.default){
+              asset.default=file.path;
+              asset.options=[{name:file.name,path:file.path}];
+            }
           }
           for(const file of generatedSounds)if(!files.some(f=>f.path===file.path))files.push(file);
         }

@@ -80,7 +80,7 @@ export async function assistant(ctx,body) {
     activeChats.set(file,task);
   }
   try {
-    const result=await execute({...ctx,invoke:meter.wrap(ctx.invoke??requestPiText),thinking,report,record,onSteer,updates,brief},body);
+    const result=await execute({...ctx,allowOnline:!ctx.invoke,invoke:meter.wrap(ctx.invoke??requestPiText),thinking,report,record,onSteer,updates,brief},body);
     if(action==='plan'){
       const {run,settings,shots}=result.progress;
       record(ctx.directory,{action,prompt,composition:id,run,settings,sourceRun:body.sourceRun,result:result.progress.interruption??shots.map(s=>s.name)});
