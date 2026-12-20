@@ -1,7 +1,17 @@
 import fs from 'node:fs';
+import {casualAd} from '../runtime/src/game-creative.mjs';
+
+export const director='casual-game-creative-director';
+const topics=['creative-strategy','gameplay-design','art-direction','directing-editing','animation-physics',
+  'sound-design','reference-analysis','commercial-testing','quality-review','creative-memory'];
+export const adGuides={
+  [director]:'skills/'+director+'/SKILL.md',
+  ...Object.fromEntries(topics.map(name=>['ad-'+name,'skills/'+director+'/references/'+name+'.md']))
+};
 
 export const guides = {
   skill: 'skills/vidbricks/SKILL.md',
+  ...adGuides,
   workflow: 'skills/vidbricks/references/workflow.md',
   authoring: 'skills/vidbricks/references/authoring.md',
   motion: 'skills/vidbricks/references/motion.md',
@@ -23,6 +33,27 @@ export function videoGuide(document) {
   if (!Object.hasOwn(guides,document)) throw Error('未知制作文档');
   try{return fs.readFileSync(new URL('../'+guides[document],import.meta.url),'utf8');}
   catch(error){throw Error('无法读取离线制作文档 '+guides[document]+'，请检查安装是否完整',{cause:error});}
+}
+
+// Tool-less consultation can use one matching chapter. Edits and retries
+// need only the scope and sync rules, never the entire reference library.
+export function adDirection(brief,{conversation,local,consult,active=casualAd(brief,conversation)}={}){
+  if(!active)return '';
+  const body=videoGuide(director).replace(/^---[^]*?---\s*/,'');
+  const [intro,creative,sound,work]=body.split(/^## .*$/m).map(s=>s.trim());
+  if(local)return intro;
+  if(consult){
+    const topic=[
+      [/CTR|CVR|ROAS|CPI|IPM|投放数据|测试|留存/i,'commercial-testing'],
+      [/参考|拆解/,'reference-analysis'],[/评审|评价|复盘|改进/,'quality-review'],
+      [/音效|音乐|配乐|卡点|BGM|SFX/i,'sound-design'],[/美术|首帧|构图/,'art-direction'],
+      [/物理|动画|爽感/,'animation-physics'],[/关卡|规则/,'gameplay-design'],
+      [/分镜|镜头|剪辑/,'directing-editing'],[/训练|记忆/,'creative-memory']
+    ].find(([pattern])=>pattern.test(brief))?.[1]??'creative-strategy';
+    return [intro,creative,sound,work,videoGuide('ad-'+topic)].join('\n');
+  }
+  return body.replace(/\[([^\]]+)\]\(references\/([\w-]+)\.md\)/g,'$1 ad-$2')
+    .replace(/只取当前问题.*$/m,'仅按需用 video_guide 取对应 document。');
 }
 
 function layerLevel(value) {
@@ -51,9 +82,12 @@ function layerPreferences({level, overrides = []}) {
 export function generationPrompt(instruction, preferences = {}) {
   const groups=new Map([['type','按同类元素分组'],['object','按对象分组，专属效果和动作音效随主体，全局配乐独立'],['auto','结合现有结构和操作意图分组']]);
   if(preferences.groupBy!==undefined&&!groups.has(preferences.groupBy))throw Error('--group-by 应为 type、object 或 auto');
+  const direction=adDirection(instruction);
   return [
     '当前为 generate 新工程。用 video_write 修改清单，按需增加 src 下的 TSX 画面组件。保留入口、Stage、依赖、脚本、精修文件和 vendor。勿添加生命周期脚本、凭据或本机绝对路径，勿虚构素材。仅按需用 video_list、video_assets、video_read、video_guide。新合成必须保留 animationVersion:1。按需使用声明式动画或 TSX、Canvas。持续可见的关键层标记 verifyVisible:true。用 video_check 检查结构，技术问题修复后复测，审美建议由用户决定。工具不能执行命令或渲染，由 CLI 安装依赖。入口是运行时内置别名，工程无需创建 index 或 Stage。',
     videoGuide('skill'),
+    direction,
+    direction?'CLI 生成时在 timing.events 标出关键动作的 base 帧，已有音效用 role:sfx。宿主会补齐缺失音轨，勿虚构路径。':'',
     layerPreferences(preferences),
     preferences.groupBy?'全片分组偏好（局部明确要求优先）'+groups.get(preferences.groupBy):
       '用户未指定分组时，默认'+groups.get('object')+'。',

@@ -1,3 +1,4 @@
+import {adGuides} from '../../src/video-guide.mjs';
 import {legacyEngine} from '../../src/legacy-identity.mjs';
 // Audit an extracted desktop build against its standalone distribution files.
 // Use only archives produced by this workspace. The npm CLI may be hoisted
@@ -165,6 +166,8 @@ if(import.meta.main) {
     const skill=extract(path.join(release,'VidBricks-Skill-v'+own.version+'.zip'),'Skill');
     assert.equal(skill.record.embedded.length,1);
     const skillRoot=path.join(skill.dir,fs.readdirSync(skill.dir)[0],'skills/vidbricks');
+    for(const file of Object.values(adGuides))
+      assert.equal(digest(path.resolve(skillRoot,'../..',file)),digest(path.join(source,file)),file);
     assert.equal(digest(path.join(skillRoot,'SKILL.md')),digest(path.join(source,'skills/vidbricks/SKILL.md')));
     for(const file of fs.readdirSync(path.join(source,'skills/vidbricks/references')))
       assert.equal(digest(path.join(skillRoot,'references',file)),digest(path.join(source,'skills/vidbricks/references',file)));

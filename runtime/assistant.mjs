@@ -1,3 +1,4 @@
+import {adDirection} from '../src/video-guide.mjs';
 import {history as readHistory,remember as recordTurn,manageSession,versionAction,restorePreview} from './assistant-history.mjs';
 import {ask as request,parseAnswer as parseResponse} from './assistant-request.mjs';
 import {editCoverage,optionalRead,localTransforms,softOpacity,deferDetails,requestTransforms,readEditDetails,editInstructions,editFocus,exactMove} from './edit-context.mjs';
@@ -181,15 +182,16 @@ async function execute(ctx,body) {
     .map(t=>({id:t.hash,name:t.name,type:t.effect.type,duration:t.effect.duration}));
   const payload={instruction:prompt,effects,conversation,references,attachedFrame:body.attachment?.at,frame:at,composition:id,scope:readScope,
     width:scene.width,height:scene.height,fps:scene.fps,objects};
+  const direction=adDirection(prompt,{conversation,consult:action==='consult',local:action!=='consult'});
   if(action==='consult'){
-    const answer=await ask(context,'只回答用户问题，根据工程数据给出具体建议。请勿生成修改操作。返回 {"answer":"回答"}。',payload,value=>{
+    const answer=await ask(context,(direction?direction+'\n':'')+'只回答用户问题，根据工程数据给出具体建议。请勿生成修改操作。返回 {"answer":"回答"}。',payload,value=>{
       if(typeof value?.answer!=='string'||!value.answer.trim())throw Error('缺少回答');
       return value.answer.slice(0,8000);
     });
     remember(directory,{action,composition:id,prompt,result:answer});
     return {answer};
   }
-  const operations=editInstructions(payload);
+  const operations=(direction?direction+'\n':'')+editInstructions(payload);
   if(action==='variants') {
     const {variants}=await import('./variants.mjs');
     return variants({...context,ask,remember},body,payload,operations);

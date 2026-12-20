@@ -1,3 +1,4 @@
+import {casualAd} from './src/game-creative.mjs';
 import {planRepair,repairProgram} from './creation-repair.mjs';
 import {visualRequest,documentedViolation} from './visual-request.mjs';
 import {knowledge} from './creation-knowledge.mjs';
@@ -135,6 +136,10 @@ async function generate(ctx,body,media,initial,source,intent){
   const {files,images,scope,local,localTarget,drawing,prior,previous}=prepareScope({
     ctx,body,media,intent,scene,request,change,scoped,prior:initial,previous:source
   });
+  const turns=body.conversation?.length?body.conversation:source?[source]:[];
+  const ad=casualAd(ctx.brief?.()??body.prompt,body.newVideo?[]:turns);
+  const adEdit=scoped||!!local||!!drawing||!!localTarget;
+  const autoSound=!adEdit&&(body.autoSound||ad&&(body.newVideo||body.fresh||!source&&body.autoSound===undefined));
   const families=mediaFamilies(local?.allowed??files);
   const visualRefs=files.filter(f=>f.reference&&f.image);
   const samples=files.filter(f=>f.image);
@@ -154,7 +159,7 @@ async function generate(ctx,body,media,initial,source,intent){
     const settings=briefSettings(body.keepSettings?brief.slice(body.prompt.length):brief,body.settings,body.manualCount);
     if(!scoped&&!local&&intent.user.records.some(r=>r.range?.to>Math.round(settings.fps*settings.seconds)))
       throw Error('帧区间超出本次成片时长，请核对起止帧');
-    return {brief,id,intent,assertions,referenceAnalysis:cached,expectedSubjects,mediaFamilies:families,settings,files};
+    return {brief,id,intent,assertions,...(ad?{casualAd:true,adEdit}:{}),referenceAnalysis:cached,expectedSubjects,mediaFamilies:families,settings,files};
   };
   report?.({phase:'preparing'});
   report?.({phase:'brief',references:visualRefs.length,samples:visualRefs.reduce((n,f)=>n+(f.times?.length??0),0),settings:config().settings});
@@ -200,7 +205,7 @@ async function generate(ctx,body,media,initial,source,intent){
           if(!receipt||receipt.id===saved||receipt.id!==reviewId(options,receipt.program,receipt.files))return;
           const {scene,program,report,files:drawings}=receipt;
           ctx.onChecked({agent:true,scene,program,drawings,report,request,intent,assertions,files,
-            checkConfig:{...options,autoSound:body.autoSound},selectedResources:body.resources,settings:options.settings,
+            checkConfig:{...options,autoSound:ad?autoSound:body.autoSound},selectedResources:body.resources,settings:options.settings,
             shots:scene.shots??[{name:id,from:0,to:scene.duration??scene.timing.duration}],
             previewOnly:true,conflict:{reason:'生成中断，已恢复上次全片检查通过的版本。未完成最终验收，仅供预览。',options:[]}});
           saved=receipt.id;
@@ -211,7 +216,7 @@ async function generate(ctx,body,media,initial,source,intent){
       const run=local?args=>local.run(invoke,args):invoke;
       let text;
       try{
-        text=await run({studio:true,cwd:folder,model:model||undefined,executable,signal,thinking,prompt:requestPrompt,images:requestImages,
+        text=await run({studio:true,ad,cwd:folder,model:model||undefined,executable,signal,thinking,prompt:requestPrompt,images:requestImages,
           report:event=>{
             if(event.phase==='request')supportsImages=event.supportsImages;
             report?.(event);
@@ -249,10 +254,10 @@ async function generate(ctx,body,media,initial,source,intent){
         if(patch&&(wrote||current.brief!==patch.brief))throw Error('工作区或要求已变化，请重新生成完整方案');
         program=patch?repairProgram(patch,answerData):answerData?.delta?applyDelta(previous?.program,edit,answerData.delta):answerData;
         program=creationDefaults(program,current);
-        if(body.autoSound&&!scoped&&!local&&!edit&&!drawing){
+        if(autoSound){
           const {completeSound}=await import('./video-sound.mjs');
           const soundConfig=ctx.continueChecked&&previous?{...current,brief:previous.prompt+'\n'+current.brief}:current;
-          program=completeSound(program,soundConfig);
+          program=completeSound(program,{...soundConfig,replayCache:ctx.replayCache});
         }
         if(edit&&program&&!scoped){
           const rest=p=>({...p,objects:p.objects?.map(n=>n.id===edit.id?edit.id:n)});

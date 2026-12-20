@@ -1,3 +1,4 @@
+import {casualAd} from '../game-creative.mjs';
 import {hypothetical,cleanBrief,wholeVideoBrief} from '../creation-requirements.mjs';
 // Scope is resolved locally before sharing the request. Ambiguous edits on
 // existing layers stay scoped. Explicit overrides always take precedence.
@@ -9,6 +10,13 @@ export function intent(text,{selected=false,master=true,preview=false,video=fals
   if(/^(?:恢复|回到|退回|还原)(?:上一个版本|上一版|上版|上次预览)|^(restore previous|previous version)/i.test(value))return preview?'previous':'restore';
   if(master&&hypothetical(value)&&/改|调整|换|what if/i.test(value)&&!/只提建议|只分析|不要修改/.test(value))return 'generate';
   if(/只提建议|只分析|不要修改|不要改动|给.{0,6}建议|有什么问题|怎么样|怎么看|如何|为什么|你觉得|能否|是否|[?？]$|^(why|what|how|can you explain|review|suggest)\b/i.test(value))return 'consult';
+  if(casualAd(value)){
+    const request=cleanBrief(value);
+    const produce=/制作|直接做|生成|拍一|剪一|做成|重做|\b(?:make|generate|produce)\b/i.test(request);
+    if(!produce&&/^(?:休闲游戏|三消游戏?)广告创意$|分析|评审|复盘|评价|评估|拆解|构思|策划|方案|思路|帮我想|\b(?:analy[sz]e|review|pitch|plan)\b/i.test(request))return 'consult';
+    if(master&&!selected&&/我要|我需要|来一|出一|买量|投放|获客|\b(?:create|make|generate|produce)\b/i.test(request)
+      &&!/只改|调整|优化|精修|迭代|修改|评估/.test(request))return 'generate';
+  }
   if(master&&/(?:^|[。；，,])\s*(?:(?:请|这次)\s*)?(?:沿用旧玩法|沿用已有玩法|基于已有工程|只(?:提取|复用|取)\s*Q\s*弹)|(?:第.\s*镜|首镜).*(?:后面|之后|后续|第二镜)/i.test(cleanBrief(value)))return 'generate';
   if(master&&(wholeVideoBrief(value)||/整片重做|重新生成/.test(value)))return 'generate';
   if(/重构|重新设计|重新布局|重排|替换场景|rebuild|redesign|rearrange/i.test(value))return 'rebuild';

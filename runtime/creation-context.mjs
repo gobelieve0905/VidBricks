@@ -1,3 +1,4 @@
+import {adDirection} from '../src/video-guide.mjs';
 import {expandKeyEdits} from '../src/key-edits.mjs';
 import {relatedIssues} from './creation-diagnostics.mjs';
 import {compactRuns,directoryGroups,compactFamilies,compactTurns} from './prompt-data.mjs';
@@ -71,6 +72,13 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   const {brief,id,settings,files,intent,expectedSubjects,mediaFamilies}=options;
   const payload={brief,id,settings,expectedSubjects,strategy:intent.strategy,prohibited:intent.user.prohibited,files,local:options.local};
   const sections=['结合最新要求、参考和现稿判断创作范围。局改保留无关精修，整体重设计可重构叙事与构图。表现手法自主选择，勿擅改品牌、价格或产品事实。验收时检查连带变化。'];
+  const direction=adDirection(brief,{active:options.casualAd,conversation:prior.conversation,
+    local:target||options.local||prior.operation||correction||options.adEdit});
+  if(direction){
+    sections.push(direction);
+    if(!target&&!options.local&&!options.adEdit&&!correction)
+      sections.push('关键动作标明 simulation.events 的 f，或 events 的 id、name、base、min、max。动作音效用 role:sfx，按实际事件帧填写 from。');
+  }
   if(!previous&&!target&&!prior.operation&&!options.local){
     sections.push('直接创作整片。复杂场景可用 video_append 分批追加新对象，edit 改旧对象。');
     if(settings?.seconds>60||/分镜|分段|多镜头/.test(brief))sections.push('分段时 video_append 可带 shot:{name,from,to}，从0连续追加绝对帧区间。本批对象的 from、to、keys.f 用镜内帧，公式 f 仍是全片帧。跨镜层另批追加且不带 shot。video_check({shot:序号}) 从1起预览本镜和相邻切点，最后须无参数验收整片。');

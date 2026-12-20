@@ -4,7 +4,7 @@ import {drawingPath} from '../runtime/generated-art.mjs';
 import {inspectAssets} from './asset-analysis.mjs';
 import {Type} from 'typebox';
 import {workspacePath,createWorkspace} from './project-workspace.mjs';
-import {guides,videoGuide} from './video-guide.mjs';
+import {guides,videoGuide,adGuides} from './video-guide.mjs';
 import {checkDesktopProject} from './migration.mjs';
 
 export default function register(pi){registerTools(pi,false);}
@@ -16,9 +16,13 @@ export function registerTools(pi,studio) {
     const output={content,truncated:content!==text};
     return {content:[{type:'text',text:output.content+(output.truncated?'\nOutput truncated at 50 KiB / 2000 lines. Read a smaller source file.':'')}],details:{}};
   };
+  const allowGuide=name=>process.env.VIDBRICKS_AD_GUIDES!=='0'||!Object.hasOwn(adGuides,name);
   pi.registerTool({name:'video_guide',label:'Read one video contract',description:'Optional reference for advanced edits. The production skill is already in the prompt.',
-    parameters:Type.Object({document:Type.Union(Object.keys(guides).filter(name=>name!=='skill').map(name=>Type.Literal(name)))}),
-    execute:async(_,{document})=>result(videoGuide(document))});
+    parameters:Type.Object({document:Type.Union(Object.keys(guides).filter(name=>name!=='skill'&&allowGuide(name)).map(name=>Type.Literal(name)))}),
+    execute:async(_,{document})=>{
+      if(!allowGuide(document))throw Error('当前任务未启用广告创作');
+      return result(videoGuide(document));
+    }});
   pi.registerTool({name:'video_resources',label:'Search project resources',description:'Find reusable component and effect IDs in this project without reading source or raw media.',
     parameters:Type.Object({query:Type.Optional(Type.String()),kind:Type.Optional(Type.Union([Type.Literal('effect'),Type.Literal('component')])),
       offset:Type.Optional(Type.Integer({minimum:0})),limit:Type.Optional(Type.Integer({minimum:1,maximum:80}))}),

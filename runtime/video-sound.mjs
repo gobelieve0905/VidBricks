@@ -1,9 +1,20 @@
 import {cleanBrief} from './src/creation-requirements.mjs';
+import {casualAd} from './src/game-creative.mjs';
+import {replay} from './src/rule-engine.mjs';
+import {resolveEvents} from './src/track-events.mjs';
 import {score} from './src/sound.mjs';
 
 // Use only the project audio already allowed by creation-scope. Unclassified
 // recordings (especially speech) are never guessed to be backing music.
-export function soundtrack(brief,files,settings){
+export function soundtrack(brief,files,settings,ad=casualAd(brief)){
+  if(ad)brief=cleanBrief(brief)
+    .replace(/(?:在)?(?:静音|无声)(?:的)?(?:模式|状态|条件|环境)?(?:下|时|也|仍|依然)|(?:静音|无声)(?:观看|播放)(?:也|仍|依然)|(?:should work|readable|understandable) (?:on mute|without sound)/gi,' ')
+    .replace(/(?:不要|不用|不加|去掉|关闭|不需要|无需|禁用|无|no |without )\s*(?:背景音乐|音乐|配乐|bgm|music|音效|sfx|sound effects?)\s*(?:和|及|与|、|or|and|&|\/)\s*(?:背景音乐|音乐|配乐|bgm|music|音效|sfx|sound effects?)/gi,' 不要BGM 不要音效 ')
+    .replace(/(?:不要|不用|不加|关闭|去掉)\s*(音效|BGM|配乐|音乐)\s*[，,]\s*(音效|BGM|配乐|音乐)(?=\s*(?:$|[，,。！]))/gi,'不要$1 不要$2')
+    .replace(/(?:不需要|取消|禁用|移除|别加|无需|without |remove )\s*(?=声音|音乐|背景音乐|音效|配乐|BGM|audio|music|sfx|sound)/gi,'不要')
+    .replace(/(?:只保留|仅保留|只用|仅用|只留)(?=音效|背景音乐|音乐|配乐|BGM)/gi,'只要')
+    .replace(/只要背景音乐/g,'只要音乐')
+    .replace(/不要(?:audio|sound(?! effects?))/gi,'无声');
   brief=cleanBrief(brief).replace(/(?:不要|不用|取消|解除|关闭)\s*(?:静音|无声)|\bnot silent\b/gi,' ');
   const silent=/静音|无声|(?:不要|不用|不加|关闭|无|去掉)(?:任何)?(?:声音|音频)|纯画面|\bsilent\b|no (?:audio|sound\b(?!\s+effects?\b))/i.test(brief);
   const voiceOnly=/(?:只(?:要|用|保留|留)|仅(?:要|保留|用)?)\s*(?:人声|旁白|对白|配音)|\b(?:voiceover|narration|dialogue) only\b/i.test(brief);
@@ -15,8 +26,9 @@ export function soundtrack(brief,files,settings){
   // A generated WAV is a single stem, not the complete mix.
   const bed=library.find(f=>(f.required||!/^VB-music-[0-9a-f]{24}\.wav$/i.test(f.name))&&
     /配乐|背景音乐|bgm|music|arcade|dream/i.test([f.label,f.name,f.usage,f.tags].join(' ')));
-  const game=/游戏|闯关|合成球|街机|战斗|game|arcade/i.test(brief);
-  const recipe=score(game?'arcade':'dream');
+  const game=ad||/游戏|闯关|合成球|街机|战斗|game|arcade/i.test(brief);
+  const calm=ad&&/收纳|整理|解压|舒缓|安静|relax|calm/i.test(brief);
+  const recipe=score(game&&!calm?'arcade':'dream');
   recipe.seconds=Math.min(settings.seconds,60);
   // A very short cut can end before a percussion voice's first note.
   recipe.tracks=recipe.tracks.filter(t=>t.notes.some(([at])=>at*60/recipe.bpm<recipe.seconds));
@@ -24,14 +36,46 @@ export function soundtrack(brief,files,settings){
   return {silent,music,effects,bed,recipe,pick};
 }
 
+// Keep the original music loop. Give accents their own full-length phrase
+// so a hit at 17s doesn't also sound at 2s in a 15s music loop.
+function accentScore(recipe,frames,fps){
+  const {bpm,seconds}=recipe;
+  const accents=new Map();
+  for(const frame of frames){
+    const at=(frame/fps%seconds)*bpm/60;
+    if(at<seconds*bpm/60)accents.set(at,[at,.18,57,.36,36]);
+  }
+  if(!accents.size)return;
+  const length=Math.max(.25,seconds*bpm/60);
+  if(length>recipe.beats){
+    for(const track of recipe.tracks){
+      const phrase=track.notes.slice();
+      for(let start=recipe.beats;start<length;start+=recipe.beats){
+        for(const [at,...note] of phrase)if(start+at<length)track.notes.push([start+at,...note]);
+      }
+    }
+    recipe.beats=length;
+  }
+  recipe.tracks.push({wave:'sine',notes:[...accents.values()]});
+}
+
 // Complete only missing roles on the first full video. Preserve explicit
 // composition, event targets, timing and existing links.
 export function completeSound(program,config,recovered){
   if(!Array.isArray(program?.objects))return program;
-  const {silent,music,effects,bed,recipe,pick}=soundtrack(config.brief,config.files,config.settings);
+  const ad=config.casualAd??casualAd(config.brief);
+  const {fps,seconds}=config.settings;
+  const duration=Math.round(fps*seconds);
+  const {silent,music,effects,bed,recipe,pick}=soundtrack(config.brief,config.files,config.settings,ad);
   const objects=program.objects.slice();
   const audio=objects.filter(n=>n?.kind==='audio'||n?.audio||['Music','AgentSfx'].includes(n?.component));
+  const events=Array.isArray(program.simulation?.events)?program.simulation.events:[];
+  const triggered=ad&&program.playback?replay(program.playback,duration,{cache:config.replayCache})
+    .flatMap(run=>run.world.events):[];
+  const targets=new Set(ad?[...events,...triggered,...(program.events??[])].flatMap(e=>e?.targets??[]):[]);
+  const triggerFrames=new Map(triggered.flatMap(e=>e.targets.map(id=>[id,e.f])));
   const effect=n=>n.sound?n.sound.kind==='sfx':
+    ad&&(targets.has(n.id)||n.sync==='action'||n.role==='effect'||/音效|\bsfx\b/i.test(n.name))||
     n.component==='AgentSfx'||n.role==='sfx'||(n.anchor&&n.component!=='Music'&&!n.props?.loop);
   const ids=new Set(objects.map(n=>n?.id));
   function unique(base){
@@ -43,13 +87,24 @@ export function completeSound(program,config,recovered){
   const speech=n=>/^(?:voice|voiceover|narration|dialogue|人声|旁白|配音|对白)$/i.test(n.role)||
     !n.role&&!n.sound&&/旁白|配音|对白|人声|narration|voice[ -]?over|dialogue/i.test([n.name,n.path].join(' '));
   if(audio.some(n=>silent||(!speech(n)&&(effect(n)?!effects:!music))))throw Error('请移除用户明确禁止的音轨并保留其他声音');
-  if(music&&!audio.some(n=>!effect(n)&&!speech(n))){
+  if(ad&&audio.some(n=>!speech(n)&&(!n.keys?.length&&!n.motion&&(n.volume===0||n.opacity===0)||n.sound?.gain===0||
+    n.sound?.tracks?.every(t=>t.notes?.every(note=>note[3]===0)))))
+    throw Error('广告配乐和音效不能使用全静音占位，请提供可播放的声音');
+  const addBed=music&&!audio.some(n=>!effect(n)&&!speech(n));
+  if(addBed){
     objects.push({id:unique('vb-bed'),name:'背景音乐',kind:'audio',props:{loop:true},
       ...(bed?{path:bed.path}:{sound:recipe})});
   }
-  if(effects&&!audio.some(effect)){
-    const events=Array.isArray(program.simulation?.events)?program.simulation.events:[];
-    const candidates=events.filter(e=>Number.isInteger(e?.f)).map(e=>({from:e.f,id:e.result,tag:e.id,event:e}));
+  const existing=audio.filter(n=>effect(n)&&(!ad||!speech(n)));
+  if(ad?effects||addBed&&!bed:effects&&!existing.length){
+    const resolved=ad?resolveEvents(events,duration):events;
+    const candidates=resolved.map((e,i)=>({from:e?.f,id:e?.result,tag:ad?e.name??e.id:e?.id,event:events[i]}))
+      .filter(e=>Number.isInteger(e.from));
+    if(ad){
+      for(const e of triggered)candidates.push({from:e.f,tag:e.id});
+      for(const e of program.events??[])if(Number.isInteger(e.base))candidates.push({from:e.base,tag:e.name??e.id});
+      if(!candidates.length)for(const row of existing)candidates.push({from:row.from??0,tag:row.name});
+    }
     // A checked scene already has expanded instances and absolute keys.
     // Place independent cues at the first visible change without rewriting
     // the reviewed visual objects or binding to a template ID.
@@ -62,22 +117,35 @@ export function completeSound(program,config,recovered){
       }
     }
     if(!candidates.length){
-      for(const n of objects)if(n?.id&&n.kind!=='audio'&&!n.audio&&
-        (n.animation?.enter||n.motion||n.keys?.length>1))candidates.push({from:n.from??0,id:n.id,tag:n.name??n.id});
+      for(const n of objects)if(n?.id&&n.kind!=='audio'&&!n.audio&&(!ad||!audio.includes(n))&&
+        (n.animation?.enter||n.motion||n.keys?.length>1||ad&&n.from>0)){
+        const landing=ad&&Array.isArray(n.keys)&&n.keys.length>1?n.keys.at(-1)?.f:undefined;
+        candidates.push({from:landing??n.from??0,id:n.id,tag:n.name??n.id});
+      }
     }
+    if(ad&&!candidates.some(e=>Number.isInteger(e.from)))candidates.push({from:0,tag:'开场'});
+    const covered=new Set(existing.map(n=>triggerFrames.get(n.id)??n.from??0));
+    const accents=new Set([...covered].filter(Number.isInteger));
     let last=-Infinity,count=0;
     for(const {from,id,tag,event} of candidates.sort((a,b)=>a.from-b.from)){
-      if(!Number.isInteger(from)||from-last<config.settings.fps*.35||count>=12)continue;
+      if(!Number.isInteger(from)||from<0||from>=duration)continue;
+      if(ad){
+        if(covered.has(from)||from-last<fps*.09||count>=64)continue;
+        accents.add(from);
+        if(!effects){last=from;count++;continue;}
+      }else if(from-last<fps*.35||count>=12)continue;
       const index=objects.findIndex(n=>n?.id===id&&id&&!n.repeat);
       const owner=objects[index];
       const reward=/奖励|胜利|升级|win|reward|level/i.test(tag);
-      const hit=/合成|碰撞|hit|merge|impact/i.test(tag);
-      const pickup=/金币|收集|coin|collect/i.test(tag);
+      const hit=/合成|碰撞|hit|merge|impact/i.test(tag)||ad&&/接触|落地|contact|fusion|drop/i.test(tag);
+      const pickup=/金币|收集|coin|collect/i.test(tag)||ad&&/吸附|消除|归位|clear|match|snap/i.test(tag);
       const local=pick(pickup?/金币|coin|collect/i:reward?/奖励|升级|reward/i:hit?/冲击|碰撞|impact/i:/轻触|弹出|点击|pop|tap|click/i);
       const tone=reward?'reward':hit?'impact':pickup?'coin':'sweep';
-      const fx={id:unique('vb-cue'),kind:'audio',name:'动作音效 '+(++count),from,
+      const cue=local?null:score(tone);
+      if(ad&&cue&&tone==='sweep')cue.tracks[0].attack=.006;
+      const fx={id:unique('vb-cue'),kind:'audio',name:'动作音效 '+(++count),from,...(ad?{role:'sfx'}:{}),
         ...(local?{path:local.path,to:Math.min(Math.round(config.settings.fps*config.settings.seconds),from+Math.ceil((local.duration||.5)*config.settings.fps))}:
-          {sound:{...score(tone),gain:.55}})};
+          {sound:{...cue,gain:.55}})};
       if(owner&&!recovered){
         const link=owner.link??owner.id;
         objects[index]={...owner,link};
@@ -92,6 +160,7 @@ export function completeSound(program,config,recovered){
       objects.push(fx);
       last=from;
     }
+    if(ad&&addBed&&!bed)accentScore(recipe,accents,fps);
   }
   const result={...program,objects};
   delete result.soundtrack;

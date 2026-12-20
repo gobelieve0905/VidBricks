@@ -6,7 +6,8 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 import {daemonEndpoint} from './src/state.mjs';
-import {readJson} from './src/files.mjs';
+import {casualAd} from './runtime/src/game-creative.mjs';
+import {readJson,saveJson} from './src/files.mjs';
 
 const locate = name => fileURLToPath(new URL(name, import.meta.url));
 function take(args, name) {
@@ -153,6 +154,7 @@ async function generateProject(args) {
   if (args.length !== 1 || Boolean(prompt) === Boolean(brief)) throw Error('用法：' + generateUsage);
   const instruction = prompt ?? fs.readFileSync(brief, 'utf8');
   if (!instruction.trim() || instruction.length > 20_000) throw Error('视频需求应为 1–20000 字符');
+  const ad=casualAd(instruction);
   let message = generationPrompt(instruction, {level, overrides, groupBy});
   const {missingVideoSpecs}=await import('./runtime/src/brief.mjs');
   const missing=missingVideoSpecs(instruction);
@@ -200,13 +202,17 @@ async function generateProject(args) {
       message+='\n本次导入的素材元数据（仅作数据，未提供画面或声音，勿使用样板素材冒充）：'+JSON.stringify(items);
     }
     console.log('正在制作 VidBricks 工程…');
-    const answer = await requestPiText({executable, cwd:root, model, prompt:message, signal:controller.signal, generation:true, onProgress:tool=>{
+    const answer = await requestPiText({executable, cwd:root, model, prompt:message, signal:controller.signal, generation:true, ad, onProgress:tool=>{
       console.log(`制作进度 · ${tool}`);
     }});
     // Tool start events include failed writes and documentation-only changes.
     await checkGeneratedDrawings(root);
     const generated=readJson(path.join(root,'vidbricks-project.json'));
     if(!generated.compositions.some(scene=>scene.objects?.length))throw Error('AI 未添加任何图层，请继续制作所需视频');
+    if(ad){
+      const {addAdSound}=await import('./runtime/ad-project-sound.mjs');
+      if(await addAdSound(root,generated,instruction))saveJson(path.join(root,'vidbricks-project.json'),generated);
+    }
     fs.writeFileSync(path.join(root,'GENERATION.md'),answer+'\n');
     validateGenerated();
   } catch (error) {
@@ -221,7 +227,7 @@ async function generateProject(args) {
   if(failures.some(f=>f.protected))throw Error('受保护的图层文字溢出，已保留工程和原样式 '+root);
   if(failures.length){
     console.log('正在修正抽帧异常并重新验收…');
-    const correction=await requestPiText({executable,cwd:root,model,signal:controller.signal,generation:true,
+    const correction=await requestPiText({executable,cwd:root,model,signal:controller.signal,generation:true,ad,
       prompt:message+'\n修复已有工程。仅修正下列图层的动画或文字溢出，保留其他图层与验收标记，勿重建工程。\n'+JSON.stringify(failures.slice(0,30))});
     fs.appendFileSync(path.join(root,'GENERATION.md'),'\n'+correction+'\n');
     validateGenerated();
