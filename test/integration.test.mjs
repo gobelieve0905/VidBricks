@@ -190,3 +190,54 @@ test('the session model reflects the latest confirmed turn, not a pending overri
   assert.equal(sessionModel({turns: [{model: earlier}, {resolvedModel: actual}, {requestedModel: requested, status: 'queued'}]}), actual);
   assert.equal(sessionModel({turns: [{requestedModel: requested, status: 'failed'}]}), undefined);
 });
+
+test('Pi 制作和只读复核通过本机固定响应实际选帧并回传像素', {timeout:60000}, async t=>{
+  const {requestPiText}=await import('../src/pi.mjs');
+  const {fixture}=await import('../runtime/test/creation-case.mjs');
+  const {observe}=await import('../src/agent-observe.mjs');
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'vb-observe-pi-'));
+  const cwd=path.join(root,'project'),agent=path.join(root,'pi');
+  const {id,settings,media}=fixture(cwd);
+  await fs.writeFile(path.join(cwd,'.studio.json'),JSON.stringify({id,settings,files:media}));
+  const old=process.env.PI_CODING_AGENT_DIR;
+  const calls=[];
+  const server=http.createServer(async(req,res)=>{
+    let data='';
+    for await(const chunk of req)data+=chunk;
+    const {messages,tools}=JSON.parse(data);
+    calls.push({tools:tools.map(t=>t.function.name),image:JSON.stringify(messages).includes('data:image/png;base64,')});
+    const select=messages.at(-1).role==='user'&&messages.every(m=>m.role!=='tool');
+    const delta=select?{tool_calls:[{index:0,id:'call_read',type:'function',function:{name:'video_frames',
+      arguments:JSON.stringify({frames:[37],maxEdge:160})}}]}:{content:'完成'};
+    res.writeHead(200,{'Content-Type':'text/event-stream'});
+    for(const [part,finish] of [[{role:'assistant'},null],[delta,null],[{},select?'tool_calls':'stop']])
+      res.write('data: '+JSON.stringify({id:'demo',object:'chat.completion.chunk',model:'offline',choices:[{index:0,delta:part,finish_reason:finish}]})+'\n\n');
+    res.end('data: [DONE]\n\n');
+  });
+  t.after(async()=>{
+    if(old==null)delete process.env.PI_CODING_AGENT_DIR;else process.env.PI_CODING_AGENT_DIR=old;
+    server.closeAllConnections();server.close();
+    await fs.rm(root,{recursive:true,force:true,maxRetries:3});
+  });
+  const port=await listen(server);
+  await fs.mkdir(agent);
+  await fs.writeFile(path.join(agent,'models.json'),JSON.stringify({providers:{fixture:{
+    baseUrl:'http://127.0.0.1:'+port+'/v1',api:'openai-completions',apiKey:'local-only',
+    models:[{id:'offline',name:'Offline',input:['text','image']}]
+  }}}));
+  await fs.writeFile(path.join(agent,'settings.json'),JSON.stringify({defaultProvider:'fixture',defaultModel:'offline',defaultThinkingLevel:'off'}));
+  process.env.PI_CODING_AGENT_DIR=agent;
+  for(const audit of [false,true]){
+    const events=[];
+    await requestPiText({executable:process.env.VIDBRICKS_PI||'pi',cwd,model:'fixture/offline',prompt:'查看第 37 帧',studio:!audit,audit,
+      observe:audit?(name,args,signal)=>observe(cwd,name,args,signal):undefined,
+      signal:AbortSignal.timeout(25000),onModelEvent:e=>{if(e.type==='tool_execution_end')events.push(e);}});
+    assert.equal(events.length,1);
+    assert(!events[0].isError,events[0].result.content[0].text);
+    assert.equal(events[0].result.details.frames[0].frame,37);
+    const {tools}=calls.at(-1);
+    assert(calls.at(-1).image);
+    if(audit)assert.deepEqual(tools.sort(),['video_audio','video_frames']);
+    else for(const name of ['video_compute','video_patch','video_append','video_frames','video_audio','video_guide'])assert(tools.includes(name),name);
+  }
+});

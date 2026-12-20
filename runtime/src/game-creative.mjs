@@ -50,7 +50,7 @@ function turnIntent(turn,previous){
     }
   }
   const s=signals(turn);
-  if(!s.blocked&&s.author&&s.game&&(s.cut||s.goal&&!/(?:参考|借鉴|模仿).{0,20}(?:广告|买量)/.test(s.text)))active=true;
+  if(!s.blocked&&s.author&&s.game&&s.goal&&!/(?:参考|借鉴|模仿).{0,20}(?:广告|买量)/.test(s.text))active=true;
   return active;
 }
 
@@ -66,7 +66,6 @@ export function casualAd(brief,conversation=[]){
 // assistant replies are never evidence of the requested product or purpose.
 const product=/麻将|消除(?:玩法|游戏|关卡)|连连看|泡泡龙|拼字|单词拼图|三合一|数独|纸牌|倒水排序|找不同|mahjong|bubble[ -]?shooter|solitaire|word puzzle|match[ -]?(?:three|tiles)|tile match/i;
 const acquisition=/买量|投放素材|推广视频|安装引导|下载(?:页|按钮|引导)|引导(?:玩家)?(?:安装|下载)|获客|拉新|call to action|\b(?:CTA|install now|play now|user acquisition)\b/i;
-const ending=/(?:ending|end[ -]?card)\s*(?:页|画面)?|结束页|转化页/i;
 const production=/替换|改成|换成|换皮|改编|改为|更换|重做|reskin|replace/i;
 function signals(brief){
   const text=intentText(brief);
@@ -75,14 +74,13 @@ function signals(brief){
   const goal=acquisition.test(text)||ad.test(text);
   const makeover=/玩法|机制|gameplay/i.test(text)&&/界面|UI|换皮|reskin/i.test(text)&&production.test(text);
   const author=task.test(text)||production.test(text);
-  const cut=ending.test(text)&&makeover&&/(?:时长|秒|\d+\s*s\b|\d{3,4}\s*[x×]\s*\d{3,4})/i.test(text);
-  return {text,game,goal,makeover,author,cut,blocked};
+  return {text,game,goal,makeover,author,blocked};
 }
 export function creativeRoute(brief,conversation=[]){
   if(casualAd(brief,conversation))return 'direct';
   const {text,blocked,game,goal,author,makeover}=signals(brief);
   if(!blocked&&author&&(game||makeover||/游戏|玩法|gameplay/i.test(text))&&
-    (goal||ending.test(text)||/转化|安装|推广|下载|获客|引流|引导页|promot|install/i.test(text)))return 'review';
+    (goal||/转化|安装|推广|下载|获客|引流|引导页|promot|install/i.test(text)))return 'review';
   return 'off';
 }
 export function confirmCreative(brief,proof,files=[]){

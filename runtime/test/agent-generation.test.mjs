@@ -84,6 +84,9 @@ test('新视频必须明确像素尺寸和成片总时长，参考文件、比�
   for(const text of ['制作视频','竖屏 9:16，片头3秒','参考@【素材 · 1080x1920_20s.mp4】 第 5 秒','第一镜头 4 秒']){
     assert.deepEqual(missingVideoSpecs(text),{size:true,duration:true},text);
   }
+  assert.deepEqual(missingVideoSpecs('尺寸和时长由你决定'),{size:false,duration:false});
+  assert.deepEqual(missingVideoSpecs('尺寸按默认，画面自由创作'),{size:false,duration:true});
+  assert.deepEqual(missingVideoSpecs('不要自行决定规格'),{size:true,duration:true});
   assert.deepEqual(missingVideoSpecs('720×1280，前 3 秒放标题'),{size:false,duration:true});
   assert.deepEqual(missingVideoSpecs('时长与商定一致，成片30秒'),{size:true,duration:false});
   assert.deepEqual(missingVideoSpecs(brief),{size:false,duration:false});

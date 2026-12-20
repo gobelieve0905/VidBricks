@@ -31,7 +31,7 @@ export function createHub(studios){
       w.pending={id:randomUUID(),message,resolve:done(resolve),reject:done(reject)};
     });
   }
-  async function dispatch(req){
+  async function dispatch(req,signal){
     const open=fresh();
     const projects=[...new Map([...studios.values()].filter(b=>b.ready).map(b=>[b.project.id,b.project])).values()];
     if(req.method==='projects')return projects.map(({id,name})=>({id,name,windows:open.filter(w=>w.binding.project.id===id).map(({windowId,composition,dirty})=>({windowId,composition,dirty}))}));
@@ -44,6 +44,13 @@ export function createHub(studios){
     if(snap.composition!==w.composition||req.composition&&req.composition!==snap.composition)throw Error('合成已切换');
     const root=project.root;
     if(readRefinement(root)?.revision!==snap.base)throw Error('磁盘已变化，请在 VidBricks 确认草稿后重新载入');
+    if(req.method.startsWith('video_')){
+      const {liveProduction}=await import('./live-production.mjs');
+      if(w.running)throw Error('请等待上次窗口请求完成');
+      w.running=true;
+      try{return await liveProduction(root,w,snap,req,message=>rpc(w,message),signal);}
+      finally{delete w.running;}
+    }
     const context={selection:snap.selection,values:snap.values,manifest:snap.manifest,stamp:[project.id,w.windowId,snap.base,snap.generation,snap.version,snap.choice]};
     const query={...req,composition:snap.composition,frame:req.frame??snap.frame,apply:req.method==='apply'};
     if(!['layers','preview','apply'].includes(req.method))throw Error('未知应用操作');

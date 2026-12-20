@@ -1,16 +1,17 @@
 {
   "name": "vidbricks",
   "version": "0.5.2",
-  "description": "Inspect and edit live video layers in a selected VidBricks window. Changes enter the undoable draft.",
+  "description": "Create and edit layered video in a selected VidBricks window. Inspect reference and draft frames, check audio and review changes before applying them to the undoable draft.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "VidBricks",
-    "shortDescription": "读取并精修 VidBricks 中的实时图层",
-    "longDescription": "Inspect and edit live video layers in a selected VidBricks window. Changes enter the undoable draft.",
+    "shortDescription": "按参考视频和商品素材分层制作、选帧检查和精修",
+    "longDescription": "Create and edit layered video in a selected VidBricks window. Inspect reference and draft frames, check audio and review changes before applying them to the undoable draft.",
     "category": "Productivity",
     "defaultPrompt": [
       "列出已打开的 VidBricks 工程",
+      "查看参考片关键动作，用商品原件制作分层草稿",
       "查看当前选中图层，先预览修改"
     ]
   },

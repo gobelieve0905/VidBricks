@@ -30,7 +30,10 @@ function inputs(body,media,intent){
       Object.assign(item,{times,width,height,duration,change});
       if(data&&typeof data==='string'&&data.length<=380000&&/^\/9j\/[A-Za-z0-9+/]+=*$/.test(data))
         item.image=images.push({type:'image',mimeType:'image/jpeg',data});
-      if(item.reference&&file.kind!=='audio'&&!item.image)throw Error('缺少引用画面 '+file.name);
+      if(item.reference&&file.kind!=='audio'&&!item.image){
+        if(!row.deferred)throw Error('缺少引用画面 '+file.name);
+        item.deferred=true;
+      }
     }
     chosen.delete(file.path);
     files.push(item);

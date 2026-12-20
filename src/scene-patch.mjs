@@ -34,7 +34,7 @@ export function patchTool(root,writer){
     async execute(call,{patches=[],events}){
       if(!Array.isArray(patches)||!patches.length&&!events)throw Error('请指定需修改的对象或事件');
       const path='scene.json';
-      const scene=JSON.parse(readWorkspace(root,path)??'null');
+      const scene=JSON.parse((writer.read?writer.read():readWorkspace(root,path))??'null');
       if(!Array.isArray(scene?.objects)||scene.delta)throw Error('请先写入完整场景');
       const rows=new Map(scene.objects.map(o=>[o.id,o]));
       const seen=new Set();

@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {version}=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
 const name='vidbricks';
-const description='Inspect and edit live video layers in a selected VidBricks window. Changes enter the undoable draft.';
+const description='Create and edit layered video in a selected VidBricks window. Inspect reference and draft frames, check audio and review changes before applying them to the undoable draft.';
 const write=(file,obj)=>{
   fs.mkdirSync(path.dirname(file),{recursive:true});
   fs.writeFileSync(file,JSON.stringify(obj,null,2)+'\n',{flag:'wx'});

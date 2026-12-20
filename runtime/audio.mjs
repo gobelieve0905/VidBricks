@@ -104,7 +104,7 @@ export function addFrame(out,pcm,at,fps,{position,speed=1,gain,loop=false},offse
 
 // Absolute frame and sample clocks survive block boundaries, including at
 // frame rates that do not divide 48 kHz. Only the output index is rebased.
-export async function* mixChunks({job,registry,assets},{signal,solo=[],decoder=decode,blockFrames,onTrack}={}) {
+export async function* mixChunks({job,registry,assets},{signal,solo=[],decoder=decode,blockFrames,onTrack,from=0,to}={}) {
   const {duration,fps,id}=job.scene;
   const bound=validateProject(registry,job.manifest,job.values).get(id);
   const block=blockFrames??Math.round(fps*15);
@@ -113,9 +113,9 @@ export async function* mixChunks({job,registry,assets},{signal,solo=[],decoder=d
   const silent=!bound.graph.all.some(n=>n.audio||n.component==='Video'||n.content?.asset?.options.some(o=>o.kind==='video'));
   const decoded=new Map();
   let bytes=0;
-  for(let start=0;start<duration;start+=block){
+  for(let start=from;start<(to??duration);start+=block){
     signal?.throwIfAborted();
-    const end=Math.min(duration,start+block),offset=Math.round(start*rate/fps);
+    const end=Math.min(to??duration,start+block),offset=Math.round(start*rate/fps);
     const out=new Float32Array(2*(Math.round(end*rate/fps)-offset));
     if(!silent)for(let at=start;at<end;at++){
       if (at%60===0) await setImmediate(undefined,{signal});

@@ -1,3 +1,4 @@
+import {checkpointBytes,projectBytes} from './project-size.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -63,7 +64,10 @@ async function openProject(project, composition, session) {
 async function readBody(req) {
   if (req.headers['content-type'] !== 'application/json') throw Error('需要 application/json');
   const chunks = [];
-  const limit = ['/refine/save','/refine/sync','/admin/app','/refine/suggest'].includes(req.url) ? 4_200_000 : 64_000;
+  // Sync replies now carry both the draft manifest and its refinement.
+  const limit = req.url==='/refine/sync'?checkpointBytes:
+    ['/admin/app','/refine/save'].includes(req.url)?projectBytes+200_000:
+    req.url==='/refine/suggest'?4_200_000:64_000;
   let length = 0;
   for await (const chunk of req) {
     length += chunk.length;
@@ -93,7 +97,11 @@ const server = http.createServer(async (req, res) => {
     if (!origin && matches(token, adminToken)) {
       const body = await readBody(req);
       if(req.url==='/admin/open-chat')return send(200,await openProject(checkedProject(projects(),body.project),body.composition));
-      if(req.url==='/admin/app')return send(200,await hub.dispatch(body));
+      if(req.url==='/admin/app'){
+        const cancel=new AbortController();
+        res.once('close',()=>cancel.abort());
+        return send(200,await hub.dispatch(body,cancel.signal));
+      }
       if (req.url === '/admin/ping') return send(200, {protocol, pid: process.pid});
       if (req.url === '/admin/register') {
         if (!Number.isInteger(body.port) || body.port < 1024 || body.port > 65535 || !Array.isArray(body.args) || !body.args.every(arg => typeof arg === 'string')) throw Error('VidBricks 注册参数无效');

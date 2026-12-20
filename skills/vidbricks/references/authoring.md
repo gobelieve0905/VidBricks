@@ -1,6 +1,6 @@
 ## 清单与画面组件
 
-先改 `vidbricks-project.json`。entry 和 layerEntry 是工具维护的固定入口，保留两个字段。duration 是总帧数，objects 从后向前绘制。id 全工程唯一且稳定，pivot 为画幅内中心，size 为原宽高，默认铺满画幅。from、to 左闭右开。父组用 group:true，子层用 parentId。
+以下清单规则适用于原生工程。App 只写 scene.json 和 drawings/，宿主生成清单。工程 MCP 可暂存 `vidbricks-project.json`。entry 和 layerEntry 是工具维护的固定入口，保留两个字段。duration 是总帧数，objects 从后向前绘制。id 全工程唯一且稳定，pivot 为画幅内中心，size 为原宽高，默认铺满画幅。from、to 左闭右开。父组用 group:true，子层用 parentId。
 
 ```json
 {"runtimeVersion":1,"positionVersion":2,"contentVersion":1,"entry":"src/index.tsx","componentVersions":{"Title":1},"compositions":[{"id":"LayeredScene","layerVersion":1,"animationVersion":1,"layerEntry":"src/Stage.tsx","width":1080,"height":1920,"fps":30,"duration":150,"objects":[{"id":"title","name":"标题","component":"Title","pivot":[540,480],"size":[960,160],"scalable":true,"content":{"text":"晨光","color":"#FFDB85"}}]}]}
@@ -18,3 +18,13 @@
 - Canvas 在组件声明设 `renderer:"canvas"`。绘制函数接收 `{frame,fps,width,height,layers,assetUrl,signal}`，返回 `{draw(canvas),bounds,hitAreas}`，可异步准备，draw 同步。遍历本次传入的 layers，每项直接读 row、props、time。按 row.tr.pivot、row.tr.scale、row.alpha 逐实例绘制，逐项 save/restore，勿再遍历原工程补回隐藏层。按 row.id 返回画布坐标的 bounds，矩形含 left、top、width、height，无画面用 null，离散区域另用 hitAreas 数组。缓存键涵盖时间、实例、变换和参数。详细签名见 video_guide 的 component、canvas。
 - 同一绑定可在同一实例内重复绘制，例如纹理平铺。需要分别移动或替换的元素保留独立实例和绑定，即使使用相同原件。
 - 对每个可调字段分别改变一个值，同一帧核对实际结果，再恢复原值。条件字段用 checks 指明生效帧。测试独显、隐藏、位移、遮挡和同组件的另一个实例，禁止把固定值或仅改元数据的字段标为可用。
+
+## 增量工具
+
+用 video_task 查看当前任务或合成，video_context({id:"sku",fields:["keys"],from:90,to:151}) 读取相关轨道。App 可用 video_task({section:"history"}) 补读续改分支、instruction 补读本轮原文。长文本用 page 翻页。
+
+video_append 支持逐批追加有独立 id 的对象。工程和窗口可直接传原生层，或传 kind 为 rectangle、ellipse、text、group、image、video、audio 的对象，由同一图层编译器展开。video_patch 按 patches:[{id,changes}] 修改，keys 替换整轨，keyEdits 更新已有帧。工程原生层使用 pivot、keys、props、content 等实际字段。避免用整个合成替换局改。
+
+video_compute 的 mode 可为 inspect、append、patch、replace，expression 为返回 JSON 的数据表达式。例如 scene.objects.filter(o=>o.role=="sku").map(o=>o.id)，可用 Math.sin、Math.max(...数组)、??、map、filter、reduce 和对象展开。先 inspect 验证结果，写操作沿用当前 revision。需要更多绘制逻辑时在 App 用 drawings 模块，工程 MCP 用暂存的项目源文件。窗口写入限已注册组件。
+
+App 中自行编排声音时可用 soundtrack:"authored" 保持原音轨，要求自动补声时可用 "auto"。按用户规定的静音时段、节拍和次数核对导出混音。

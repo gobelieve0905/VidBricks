@@ -1,6 +1,6 @@
 import {cleanBrief} from './src/creation-requirements.mjs';
 import {mixChunks} from './audio.mjs';
-import {soundtrack} from './video-sound.mjs';
+import {soundtrack,soundPlan,selectedCues} from './video-sound.mjs';
 
 export const reviewContract='另在顶层给出 evidence，包含 gameplay（玩法、选择和反馈是否符合参考和需求）、art（小屏层级与遮挡）、motion（动画是否连贯、操作前后是否可读）、creative（开场吸引点、结尾及广告承诺）。每项为 {"frames":[抽检绝对帧号],"finding":"可见事实","pass":true}。玩法与运动至少两个不同时刻。证据不足用 pass:null，禁止推测未抽样内容或投放效果。';
 
@@ -11,6 +11,9 @@ const effect=n=>n.component==='AgentSfx'||n.anchor||n.sync==='action'||/^(effect
 // Count stems by audible onset, never by the presence of a file or an ID.
 export async function auditMix(snapshot,scene,config,signal){
   const {music,effects,silent}=soundtrack(config.brief,[],config.settings,true);
+  const plan=soundPlan(config.brief,config.settings);
+  const authored=config.autoSound===false||config.soundtrack==='authored'||config.soundtrack===false||typeof config.soundtrack==='object';
+  const strict=plan.sync;
   const rows=scene.objects.filter(n=>n.audio&&!speech.test(n.role));
   const cues=rows.filter(effect),beds=rows.filter(n=>!effect(n));
   const first=new Map(),envelope=new Float32Array(scene.timing.duration);
@@ -19,10 +22,12 @@ export async function auditMix(snapshot,scene,config,signal){
     if(peak>24&&!first.has(id))first.set(id,f);
     if(bedIds.has(id))envelope[f]=Math.max(envelope[f],peak);
   };
-  let clipped=0,peak=0;
+  let clipped=0,peak=0,cursor=0,early=false;
+  const start=2*Math.round(plan.start*48000/scene.fps);
   for await(const block of mixChunks(snapshot,{signal,onTrack})){
     for(const value of block){
       const level=Math.abs(value);
+      if(cursor++<start&&level>24)early=true;
       if(level>32767)clipped++;
       if(level>peak)peak=level;
     }
@@ -43,16 +48,22 @@ export async function auditMix(snapshot,scene,config,signal){
   }
   const near=(set,f)=>set.has(f)||set.has(f+1)||set.has(f-1);
   const faults=[];
+  if(early)faults.push('开头静音区间有声音');
+  const requestedMusic=/BGM|配乐|背景音乐|music/i.test(plan.text);
+  const requestedEffects=/音效|效果声|sfx/i.test(plan.text);
   if(clipped)faults.push('混音削波 '+clipped+' 个采样');
   if(silent&&peak>24)faults.push('静音要求未满足');
-  if(music&&!beds.some(n=>first.has(n.id)))faults.push('缺少可听配乐');
-  if(effects&&!hits.length)faults.push('缺少可听音效');
+  if(music&&(!authored||requestedMusic)&&!beds.some(n=>first.has(n.id)))faults.push('缺少可听配乐');
+  if(effects&&(!authored&&!plan.selective||requestedEffects&&!plan.selective||plan.last)&&!hits.length)faults.push('缺少可听音效');
   if(!music&&beds.length||!effects&&cues.length)faults.push('存在禁用音轨');
-  for(const n of cues)if((!member.has(n.id)||member.get(n.id)===n.id)&&
+  if(strict)for(const n of cues)if((!member.has(n.id)||member.get(n.id)===n.id)&&
     (!onset.has(n.id)||Math.abs(onset.get(n.id)-n.from)>1||!near(actions,onset.get(n.id))))
     faults.push(n.id+' 第 '+n.from+' 帧起音或动作未对齐');
   const hitSet=new Set(hits);
-  if(effects)for(const f of events)if(!near(hitSet,f))faults.push('第 '+f+' 帧未检测到动作音效');
+  const wanted=selectedCues(scene.timing.events.map(e=>({from:e.base,tag:e.name??e.id})).sort((a,b)=>a.from-b.from),plan);
+  const wantedFrames=new Set(wanted.map(r=>r.from));
+  if(plan.last&&hits.some(f=>!near(wantedFrames,f)))faults.push('仅在最后一次指定动作添加音效');
+  if(effects&&(strict||plan.last))for(const {from:f} of wanted)if(!near(hitSet,f))faults.push('第 '+f+' 帧未检测到动作音效');
   // An authored music accent must also be audible at the actual output time.
   const notes=new Set();
   for(const row of config.musicRows??[]){
@@ -61,12 +72,13 @@ export async function auditMix(snapshot,scene,config,signal){
       notes.add((row.from??0)+Math.round(at*60/(s.bpm??120)*scene.fps));
   }
   const beats=events.length?events:hits.length?hits:[...actions].filter(f=>f>0);
-  if(music)for(const f of beats){
+  if(strict&&music)for(const f of beats){
+    if(f<plan.start)continue;
     const local=Math.max(envelope[f-1]??0,envelope[f]??0,envelope[f+1]??0);
     const transient=local>1.3*Math.max(24,envelope[f-2]??0,envelope[f-3]??0);
     if(local<=24||!near(notes,f)&&!transient)faults.push('第 '+f+' 帧缺少可验证的音乐重音');
   }
-  if(music&&!beats.length&&!effects&&!notes.size&&!silent)faults.push('缺少配乐卡点依据');
+  if(strict&&music&&!beats.length&&!effects&&!notes.size&&!silent)faults.push('缺少配乐卡点依据');
   return {status:faults.length?'unverified':'passed',music:beds.filter(n=>first.has(n.id)).length,
     cues:hits.length,events:events.length,peak:Math.round(peak),clipped,issues:faults.slice(0,8)};
 }
@@ -82,7 +94,7 @@ export function creativeQuality(report,verdict,brief=''){
   const check=(key,label,min)=>{
     const item=verdict?.evidence?.[key];
     const frames=Array.isArray(item?.frames)?[...new Set(item.frames)]:[];
-    if(item?.pass===true&&typeof item.finding==='string'&&item.finding.trim()&&frames.length>=min&&frames.every(f=>report.frames.includes(f))){
+    if(item?.pass===true&&typeof item.finding==='string'&&item.finding.trim()&&frames.length>=min&&frames.every(f=>report.frames.includes(f)||report.observedFrames?.includes(f))){
       evidence[key]={frames,finding:item.finding.slice(0,240)};
       return 'passed';
     }
@@ -95,7 +107,7 @@ export function creativeQuality(report,verdict,brief=''){
   if(needsGameplay){
     gates.gameplay='unverified';issues.push('缺少与参考玩法对应的操作事件，请补齐动作和反馈时刻');
   }
-  if(validation.missing?.length||validation.gameplay==='failed'||validation.samples?.some(s=>s.readability==='indistinct')){
+  if(validation.missing?.length||validation.gameplay==='failed'||validation.samples?.some(s=>!s.cue&&s.readability==='indistinct')){
     gates.gameplay='unverified';
     issues.push(...validation.missing??[],'玩法事件待核实');
   }

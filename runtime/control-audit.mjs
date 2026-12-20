@@ -52,6 +52,7 @@ function controlFailure(failures,instances=1){
   const fix=timing?'请修正共享组件 '+component+' 的生命周期，用 motion.localFrame / props.'+key+
     ' 从入场计时，保留独立图层和原控件。':'检查组件是否读取该参数，条件控件在 checks 指定生效帧和值。延迟入场用 motion.localFrame 计时。';
   return Object.assign(Error(message),{issue:{code:'CONTROL_UNCHANGED',object:id,component,field:key,frame,reason,fix,
+    trial:{before,after,time,localFrame,...(clamp?{file:clamp.file,line:clamp.line}:{})},
     ...(timing&&transparent?{clock:'saturated'}:{})}});
 }
 
@@ -99,6 +100,26 @@ async function captureFrame(page,f,id,op,pass,signal){
   return PNG.sync.read(await page.screenshot({type:'png',omitBackground:true,optimizeForSpeed:true})).data;
 }
 
+// Reproduce the exact failed edit in the export pass. Keep comparison
+// images out of receipts, progress summaries and the persistent project.
+export async function trialImages(snapshot,issue,signal){
+  if(!issue?.trial)return [];
+  const {frame:f,object:id,field,trial}=issue;
+  const op={op:'layer',id,value:{props:{[field]:trial.after}}};
+  const {width,height}=snapshot.job.scene;
+  const scale=Math.min(1,640/Math.max(width,height));
+  const blocks=[];
+  await withAuditPage(snapshot,async page=>{
+    for(const edit of [undefined,op]){
+      signal?.throwIfAborted();
+      await page.evaluate(({f,edit})=>window.seekFrame(f,undefined,false,edit,'export'),{f,edit});
+      const png=await page.screenshot({type:'png',clip:{x:0,y:0,width,height,scale},optimizeForSpeed:true});
+      blocks.push({type:'image',mimeType:'image/png',data:Buffer.from(png).toString('base64')});
+    }
+  });
+  return blocks;
+}
+
 // Source-only local revisions do not necessarily change a declared control.
 // Require a reproducible change on the requested layer and in both outputs.
 export async function auditDrawingChange(before,after,id,frames,signal){
@@ -143,10 +164,21 @@ function sameResponse(a,b){
   return true;
 }
 
-export async function auditControls(snapshot,{pending=[],target,frame,signal,strict=true,hints=[],drawings}={}){
+// Exclude transient folder names. Include every rendering input, including
+// actual media bytes, refinement, the bundled renderer and control probes.
+export function outputRevision({job,assets,script}){
+  return hash(JSON.stringify([job.scene,job.manifest,job.values,hash(script),
+    [...assets].map(([url,[type,data]])=>[url,type,hash(data)])]));
+}
+
+export async function auditControls(snapshot,{pending=[],target,frame,signal,strict=true,hints=[],drawings,onProgress,memo}={}){
   const {registry,job}=snapshot,{manifest,values,scene:{id:composition}}=job;
   const bound=validateProject(registry,manifest,values).get(composition);
   if(target&&!bound.graph.nodes.has(target))throw Error('未找到待验证图层 '+target);
+  signal?.throwIfAborted();
+  const digest=memo&&strict&&!target&&frame===undefined&&!hints.length?
+    hash(JSON.stringify([outputRevision(snapshot),pending,drawings])):undefined;
+  if(digest&&digest===memo.digest)return memo.controls;
   const custom=new Set(manifest.components?.map(c=>c.name));
   const requests=pending.filter(c=>c.composition===composition&&(!target||target===c.id));
   const tasks=[],results=[];
@@ -256,7 +288,10 @@ export async function auditControls(snapshot,{pending=[],target,frame,signal,str
       }
       return 'verified';
     };
+    let completed=0,last=Date.now();
     for(const {check,result,frames,changes,sound,examples} of tasks){
+      if(onProgress&&Date.now()-last>=5000){onProgress(completed,tasks.length);last=Date.now();}
+      completed++;
       result.status='unchanged';
       probe:for(const f of frames){
         const example=!check&&examples?.get(f);
@@ -292,5 +327,6 @@ export async function auditControls(snapshot,{pending=[],target,frame,signal,str
   const failures=results.filter(r=>!['verified','untested'].includes(r.status)&&
     (r.status!=='isolated'||requests.some(c=>c.id===r.id&&c.op===r.op&&(c.op!=='props'||Object.hasOwn(c.value,r.key)))));
   if(strict&&failures.length)throw controlFailure(failures);
+  if(digest)Object.assign(memo,{digest,controls:results});
   return results;
 }

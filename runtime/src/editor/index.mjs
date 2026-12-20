@@ -624,5 +624,5 @@ if (token&&job.endpoint) connectEditor(async (route,data)=>{
   if (!response.ok) throw Error(value.error);
   return value;
 },()=>({composition:scene.id,frame,selection:studio.selection(),dirty,locked:occupied()||conflict||reloading,
-  version,manifest,values:draft,base:revision}),values=>change({...current,values},'ai'));
+  version,manifest,values:draft,base:revision,choice}),(values,proposed)=>change({...current,manifest:proposed??current.manifest,values},'ai'));
 setInterval(watch,700);

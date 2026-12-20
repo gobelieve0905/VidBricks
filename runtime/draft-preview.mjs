@@ -2,7 +2,7 @@ import {hash} from '../src/files.mjs';
 
 // Use only visual inputs. Neither a new test value nor an unfinished audio
 // track changes the picture. Keep the actual draft and its checks untouched.
-function visualProgram(program){
+export function visualProgram(program){
   const {checks,editableSets,soundtrack,references,...picture}=program;
   return {...picture,objects:picture.objects.filter(o=>o.kind!=='audio'&&!o.audio)};
 }

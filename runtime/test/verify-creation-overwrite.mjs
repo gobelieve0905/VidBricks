@@ -29,7 +29,7 @@ try{
       const {id,type}=JSON.parse(line);
       send({type:'response',id,success:true,data:{model,models:[model],disposition:'started'}});
       if(type!=='prompt')continue;
-      const scene={name:'测试',soundtrack:false,objects:[
+      const scene={name:'测试',soundtrack:'auto',objects:[
         {id:'sky',kind:'rectangle',size:['w','h']},
         {id:'heading',kind:'text',text:'Hello',motion:{y:'60*t'}}]};
       send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:JSON.stringify(scene)}]}});

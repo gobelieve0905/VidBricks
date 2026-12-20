@@ -25,10 +25,10 @@ async function requireModel(pi) {
   return state;
 }
 
-export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, ad=false,reuse=false) {
+export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, ad=false,reuse=false,channel="") {
   const {command, prefix} = resolvePi(executable === 'pi' ? undefined : executable);
   const child = spawn(command, [...prefix, ...flags, ...args], {
-    cwd, env: {...process.env, VIDBRICKS_LIBRARY:reuse?'1':'0', VIDBRICKS_AD_GUIDES:ad==='review'?'review':ad?'1':'0', VIDBRICKS_CANDIDATE: candidate ?? ''},
+    cwd, env: {...process.env, VIDBRICKS_OBSERVE:channel, VIDBRICKS_LIBRARY:reuse?'1':'0', VIDBRICKS_AD_GUIDES:ad==='review'?'review':ad?'1':'0', VIDBRICKS_CANDIDATE: candidate ?? ''},
     stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
   });
   const pending = new Map();
@@ -87,14 +87,20 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, 
   return {call, close, exit};
 }
 
-export async function requestPiText({controller,executable, cwd, sessionFile, compact=false, model, prompt, signal, images, onImages, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, reuse = false, onProgress = () => {}}) {
+export async function requestPiText(options){
+  if(!options.observe)return executePi(options);
+  const {withObservationChannel}=await import('./observation-channel.mjs');
+  return withObservationChannel(options.observe,options.signal,channel=>executePi({...options,channel}));
+}
+async function executePi({channel,audit,controller,executable, cwd, sessionFile, compact=false, model, prompt, signal, images, onImages, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, reuse = false, onProgress = () => {}}) {
   signal.throwIfAborted();
-  const videoTools='video_list,video_assets,video_resources,video_read,video_write,video_check,video_guide';
+  const videoTools='video_list,video_assets,video_resources,video_frames,video_audio,video_read,video_write,video_check,video_guide';
   const args = generation || studio ? [
     ...(studio?['--no-session','--skill',productionSkill]:['--session-dir','.video-agent-sessions']),
-    '--no-builtin-tools','--tools',studio?videoTools+',video_append,video_patch,video_compute,video_task,video_context,read,write,edit,ls,find,grep':videoTools,
+    '--no-builtin-tools','--tools',videoTools+',video_append,video_patch,video_compute,video_task,video_context'+(studio?',read,write,edit,ls,find,grep':''),
     '--extension',studio?studioTools:generationTools
-  ] : ['--no-session', '--no-tools'];
+  ] : audit&&channel?['--no-session','--no-builtin-tools','--tools','video_frames,video_audio',
+    '--extension',fileURLToPath(new URL('./observation-tools.mjs',import.meta.url))]:['--no-session', '--no-tools'];
   if(sessionFile){
     if(args[0]!=='--no-session')throw Error('当前模式不允许切换会话');
     args.splice(0,1,'--session',sessionFile);
@@ -122,8 +128,24 @@ export async function requestPiText({controller,executable, cwd, sessionFile, co
     if (event.type === 'tool_execution_start'){
       onProgress(event.toolName);
     }
+    if(studio&&event.type==='tool_execution_end'&&event.toolName==='video_frames'&&!event.isError){
+      const {details,content}=event.result??{};
+      const image=content?.find(b=>b.type==='image')?.data;
+      if(!details?.asset&&!details?.layer&&!details?.box?.x&&!details?.box?.y&&details?.box?.width===details?.width&&
+        details?.box?.height===details?.height&&details?.frames?.length&&image&&image.length<4000000)
+        report?.({phase:'stagePreview',image,frames:[details.frames[0].frame],draft:true,revision:details.revision?.slice(0,8),updated:Date.now()});
+    }
+    if(studio&&event.type==='tool_execution_update'&&event.toolName==='video_check'){
+      const {details,content}=event.partialResult??{};
+      const image=content?.find(b=>b.type==='image')?.data;
+      if(image&&details?.frames?.length&&image.length<4000000)report?.({phase:'stagePreview',image,frames:details.frames});
+      if(details?.progress)report?.({phase:'commentary',text:details.progress});
+    }
     if(event.type==='auto_compaction_start')report?.({phase:'commentary',text:'Pi 正在压缩历史，当前工作稿保留'});
     if(studio&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&event.isError){
+      const image=event.result?.content?.find(b=>b.type==='image')?.data;
+      const frames=event.result?.details?.frames;
+      if(image&&frames?.length&&image.length<4000000)report?.({phase:'stagePreview',image,frames});
       const probe=loop.probe(event.result?.content?.[0]?.text,revision);
       changedSinceCheck=false;
       if(probe.repeat){
@@ -140,7 +162,7 @@ export async function requestPiText({controller,executable, cwd, sessionFile, co
       }
       changedSinceCheck=false;
     }
-    if (studio && event.type==='tool_execution_end' && ['write','edit','video_write','video_append','video_patch','video_compute'].includes(event.toolName) && !event.isError){
+    if (studio && event.type==='tool_execution_end' && ['write','edit','video_write','video_append','video_patch','video_compute'].includes(event.toolName) && !event.isError&&!event.result?.details?.inspect){
       const result=event.result?.content?.[0]?.text;
       try{
         const receipt=JSON.parse(result);
@@ -165,7 +187,7 @@ export async function requestPiText({controller,executable, cwd, sessionFile, co
       }
     }
     if (event.type === 'agent_settled') {finished=true;complete(event);}
-  },ad,reuse);
+  },ad,reuse,channel);
   const cancel = () => { void pi.close(); };
   signal.addEventListener('abort', cancel, {once: true});
   try {

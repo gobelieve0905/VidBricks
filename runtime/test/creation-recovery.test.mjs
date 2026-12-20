@@ -158,7 +158,7 @@ test('恢复后必须显式重新验收，验收失败保留检查点，通过�
   let calls=0;
   ctx.invoke=async({cwd,signal,onModelEvent})=>{
     calls++;
-    saveJson(path.join(cwd,'scene.json'),{...program,soundtrack:false});
+    saveJson(path.join(cwd,'scene.json'),{...program,soundtrack:'auto'});
     const result=await checkWorkspace(cwd,signal);
     onModelEvent({type:'tool_execution_end',toolName:'video_check',result});
     throw Error('断线 sk-private');

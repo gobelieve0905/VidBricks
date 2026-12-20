@@ -26,8 +26,13 @@ function parseBrief(brief){
 
 // Keep explicit answers separate from project defaults and inferred aspect ratios.
 export function missingVideoSpecs(brief){
-  const {size,duration}=parseBrief(brief);
-  return {size:!size,duration:!duration};
+  const {size,duration,text}=parseBrief(brief);
+  const delegated=text.split(/[，。！；,\n]/).filter(s=>
+    /(?:由你|你来|你自己|自行|自主|你看着|交给你|你定|按默认|用默认|沿用当前|沿用工程|you decide|use defaults)/i.test(s)&&
+    !/(?:不|勿|别|禁止|不要|do not|don't)/i.test(s));
+  const both=delegated.some(s=>/规格|所有参数|全部设置|均用默认|use defaults/i.test(s));
+  return {size:!size&&!both&&!delegated.some(s=>/分辨率|尺寸|画幅|像素|宽高|resolution|dimensions/i.test(s)),
+    duration:!duration&&!both&&!delegated.some(s=>/时长|片长|长度|秒数|duration|length/i.test(s))};
 }
 
 export function briefSettings(brief,defaults,manualCount=false){

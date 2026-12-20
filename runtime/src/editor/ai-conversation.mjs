@@ -245,10 +245,10 @@ export function aiConversation({api,id,store,nativeDrafts,switchChat,forget,draf
     // intact, but omit skipped versions when building the model context.
     const rows=list(),branch=[];
     const end=run?rows.findIndex(t=>t.run===run):-1;
-    for(let i=end<0?rows.length-1:end;i>=0&&branch.length<8;){
+    for(let i=end<0?rows.length-1:end;i>=0;){
       const t=rows[i--];
       if(t.status)continue;
-      branch.unshift({prompt:t.prompt.slice(0,2000),result:summary(t).slice(0,1800),status:'preview'});
+      branch.unshift({prompt:t.prompt,result:summary(t),status:'preview'});
       if(t.sourceRun){
         const parent=rows.findIndex(p=>p.run===t.sourceRun);
         i=parent<=i?parent:-1;

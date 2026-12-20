@@ -75,12 +75,13 @@ test('只描述画面时整片创作同步生成配乐与动作音效，不增�
   assert.throws(()=>completeSound(narration,{...config,brief:'整片静音'}),/明确禁止/);
   for(const soundtrack of [false,{music:false,effects:false}]){
     const input={...program,soundtrack};
-    const filled=completeSound(input,config);
+    assert.deepEqual(completeSound(input,config).objects,program.objects);
+    const filled=completeSound(program,config);
     assert.equal(filled.objects[1].path,'bgm.wav');
     assert.equal(filled.objects[2].anchor,'title');
     assert.deepEqual(completeSound(filled,config),filled);
     assert.deepEqual(completeSound(input,{...config,brief:'无声'}).objects,program.objects);
-    const musicOnly=completeSound(input,{...config,brief:'no sound effects'});
+    const musicOnly=completeSound(program,{...config,brief:'no sound effects'});
     assert.equal(musicOnly.objects.length,2);
     assert.equal(musicOnly.objects[1].path,'bgm.wav');
   }

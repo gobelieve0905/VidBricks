@@ -1,5 +1,5 @@
 const contract=[
-  '声音由创作决定。用户混音 path 保持整轨。原创用 kind:audio，配乐、旁白、音效分层，sound.tracks 每声部自动独立。如 sound:{kind:"music",bpm:120,beats:4,tracks:[{wave:"sine",notes:[[0,1,60,0.3]]}]}，音符为起拍、拍长、MIDI、音量、可选结束音高。sfx 用秒，波形 sine/triangle/bell/noise/pulse/saw。动作音效与主体共享 link，设 anchor 为主体 id，sync:"action"。新片默认补齐缺少的配乐和动作音效，仅用户明确要求时关闭。',
+  '声音由创作决定，按用户要求编排。需要宿主自动补声可用 soundtrack:"auto"。用户混音 path 保持整轨。原创用 kind:audio，配乐、旁白、音效分层，sound.tracks 每声部自动独立。如 sound:{kind:"music",bpm:120,beats:4,tracks:[{wave:"sine",notes:[[0,1,60,0.3]]}]}，音符为起拍、拍长、MIDI、音量、可选结束音高。sfx 用秒，波形 sine/triangle/bell/noise/pulse/saw。动作音效与主体共享 link，设 anchor 为主体 id，sync:"action"。按要求保留静音区间与指定次数。',
   'TSX、SVG、Canvas 可自由绘制。绘制的 time 是源帧，延迟入场的生命周期用 motion.localFrame（Canvas 用 row.motion.localFrame），如第 98 帧入场，第 105 帧局部帧为 7。每个 editable 参数必须真正改变输出，条件参数在 checks 给出有效 frame 和 value。Canvas 按每项 row.tr.pivot、row.tr.scale、row.alpha、props 绘制，逐帧提供紧凑 bounds，无内容返回 null，离散区域用 hitAreas。',
   '可操作主体分别保留图层或组与时间范围，重复主体声明 editableSets。允许聚合装饰粒子及用户指定合层。',
   '媒体路径仅放图层槽，自绘用可编辑 content.asset 接收 assetUrl。非必用素材可选，参考和模板不能冒充成片。',
@@ -24,7 +24,7 @@ const guide={
   ].join('\n'),
   rules:'可选根级 playback:{version:1,segments:[{level,from,to,seed,state,params,bodies:[{id,position,velocity,radius,team,tag,dormant}],inputs:[{f,id,position}],rules:[{id,op,when,ids,near,count,sameTeam,outputs,targets}],assertions:[{f,test,message}]}]}。每帧一步，位置为像素。op 可为 hit/merge/split/spawn/remove/force/velocity/set。when 和 test 用二元数组如 ["gt","elapsed",10]。每个输出先声明 dormant:true。对象与效果按 ID 另在 objects 声明外观，宿主计算轨道。',
   tracks:'集中计算状态用 simulation:{unit:"frame",objects:[{id,team,states:[{f,position:[x,y],offset:[dx,dy]}]}],events:[{id,f,sources:[id],result,targets:[效果或音轨ID]}]}。同色、同阵营等要求用 team 记录逻辑阵营，换皮不改变 team。吸引动作在 simulation.events 中写 action:"attract"，sources 依次列吸引者与实际受力对象，不填 result。与 objects 稳定 ID 绑定，绝对帧和绝对逻辑位置，视觉偏移可选，勿同时定义 keys/motion。事件 type 为 contact/hit/arrival/end，可用 after:事件ID 加 offset:整数帧 替代 f。来源 to 可等于事件帧，结果与联动目标 from 等于事件帧。',
-  reference:'每个参考视频需 references:[{path,composition,motion,rhythm}]，按附件分析构图、运动与节奏。image 为附件序号，times 单位秒，change 为画面变化百分比。'
+  reference:'每个参考视频需 references:[{path,composition,motion,rhythm}]，自选 video_frames 补看原片，分析构图、运动与节奏。image 为附件序号，times 单位秒，change 为画面变化百分比。'
 };
 
 function item(id,version,text,requires=[],excludes=[]){
@@ -38,7 +38,7 @@ export const knowledge=Object.freeze({
   tracks:item('tracks',1,guide.tracks,['base']),
   rules:item('rules',1,guide.rules,['tracks'],['local']),
   resources:item('resources',1,guide.resources,['base']),
-  reference:item('reference',1,guide.reference,['base']),
+  reference:item('reference',2,guide.reference,['base']),
   conflict:item('conflict',1,'要求冲突时保留原稿，说明受影响对象与冲突字段，不得放宽范围。',['base']),
   repair:item('repair',1,'仅修复本轮诊断，勿修改无关项。',['base'])
 });

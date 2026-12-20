@@ -184,7 +184,9 @@ export function creationTools({ctx,store={},tokens,api,chat,left,right,footer,pr
           if(row.reference&&!signal.aborted)stage.show('data:image/jpeg;base64,'+image,times??[0],ui('参考素材 · 等待首版','Reference · Waiting for preview'));
         }catch{
           signal.throwIfAborted();
-          if(row.reference)throw Error(ui('无法读取引用画面，请检查格式或更换素材：','Cannot read referenced frames: ')+item.name);
+          // A failed thumbnail is not evidence that the offline decoder
+          // cannot read the file. Keep the actual reference for video_frames.
+          if(row.reference)row.deferred=true;
         }
       }
       info.push(row);
@@ -305,7 +307,7 @@ export function creationTools({ctx,store={},tokens,api,chat,left,right,footer,pr
     if(!resume){
       applySettings(settings);
     }
-    return execute({entry,base,body:{...body,newVideo,fresh,autoSound:fresh,selection:entry.scope?.kind==='selection'?entry.scope.ids:[]},resume,settings,keepSettings});
+    return execute({entry,base,body:{...body,newVideo,fresh,selection:entry.scope?.kind==='selection'?entry.scope.ids:[]},resume,settings,keepSettings});
   }
   function reconnect(entry,ticket){
     const resume=ticket.action==='createShot';

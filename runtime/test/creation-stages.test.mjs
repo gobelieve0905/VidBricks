@@ -19,14 +19,15 @@ const brief='参考素材玩法@【素材 · sample.mp4】，我要将 mahjong U
 const visual={id:'tile',kind:'ellipse',size:[70,70],keys:[{f:0},{f:35,x:130}]};
 const cue={id:'drop',from:35,anchor:'tile',kind:'audio',sound:score('coin')};
 test('以用途、玩法与成片要求判断换皮投放，排除教程、素材名和无关任务',()=>{
-  assert.equal(creativeRoute(brief),'direct');
+  assert.equal(creativeRoute(brief),'off');
+  assert.equal(creativeRoute(brief+'，用于买量'),'direct');
   for(const input of ['制作麻将教学视频，添加 ending 页','做一个普通游戏广告','制作公开视频，参考@【素材 · 三消广告.mp4】','不要做麻将广告，帮我剪录屏','做麻将 UI，时长59s','做一个泡泡龙游戏攻略'])assert.notEqual(creativeRoute(input),'direct',input);
   const input='我要做一个益智玩法推广短片，目的是引导安装';
   assert.equal(creativeRoute(input),'review');
   assert(confirmCreative(input,{product:'益智玩法',goal:'引导安装'}));
   assert(!confirmCreative(input,{product:'麻将',goal:'引导安装'}));
   assert(!confirmCreative('只做游戏玩法教程',{product:'游戏玩法',goal:'下载'}));
-  assert.equal(creativeRoute('继续微调这版',[{prompt:brief}]),'direct');
+  assert.equal(creativeRoute('继续微调这版',[{prompt:brief}]),'off');
   assert.equal(creativeRoute('继续微调这版',[]),'off');
 });
 test('只按明确关联补齐，保留时序与音轨，重复、冲突和同帧候选不能猜',()=>{
@@ -166,7 +167,7 @@ test('本地音频写入中断，原始画面、证据与模型一致时通过�
     const {report}=JSON.parse(args.prompt.split('\n').at(-1));
     return JSON.stringify({pass:true,evidence:evidence(report.frames.slice(0,2))});
   };
-  await assert.rejects(call('plan'));
+  await assert.rejects(call('plan',{autoSound:true}));
   assert.equal(calls,2);
   delete ctx.report;fs.unlinkSync(blocked);
   const {repair}=await call('resumeCreation');
@@ -212,6 +213,7 @@ test('单次提交玩法广告，缺失事件时自动回到草稿补齐，真�
   assert.equal(studio,2);assert.equal(audit,1);
   assert(progress.report.quality?.passed,JSON.stringify(progress.report.quality));
   assert.equal(progress.report.validation.audio.events,1);
+  assert.equal(progress.report.validation.audio.music,0);
   const run=readLocal(file);
   assert.equal(run.scene.objects.find(o=>o.id==='tile-1').keys.at(-1).opacity,0);
   assert(!run.scene.objects.find(o=>o.id==='tile-0').keys);
@@ -254,7 +256,7 @@ test('单声部简写和整小节乐谱保留所有音符，自动卡点可重�
   const music={kind:'music',bpm:108,beats:4,tracks:[{wave:'sine',notes:Array.from({length:16},(_,i)=>[i*4,4,48,.2])}]};
   const taps=[35,350,700,1050];
   const source={objects:[visual,...taps.map(from=>({id:'cue-'+from,from,role:'sfx',kind:'audio',sound:s})),{id:'music',kind:'audio',sound:music}]};
-  const config={casualAd:true,brief:'游戏广告',files:[],settings:{seconds:59,fps:30}};
+  const config={casualAd:true,brief:'游戏广告，逐次卡点',files:[],settings:{seconds:59,fps:30}};
   const p=normalizeSounds(source);
   assert.equal(p.objects.at(-1).sound.beats,64);
   assert.equal(music.beats,4);

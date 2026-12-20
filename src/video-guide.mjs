@@ -37,6 +37,28 @@ export function videoGuide(document) {
   catch(error){throw Error('无法读取离线制作文档 '+guides[document]+'，请检查安装是否完整',{cause:error});}
 }
 
+// Report the actual storage boundary, including cases where a client only
+// has access to a draft or the user's selected layers.
+export function authoringCapabilities(surface){
+  const studio=surface==='studio'||surface==='local';
+  const target={
+    studio:'scene.json + drawings/ in isolated draft',
+    local:'scoped edit of selected layers in isolated draft',
+    generate:'native files in new project',
+    project:'native project proposal, review and confirm before video_apply',
+    window:'master layer proposal, review and confirm before undoable video_apply, save separately'
+  }[surface];
+  if(!target)throw Error('未知工作区');
+  return {surface,target,frames:'video_frames',audio:'video_audio',
+    check:studio?'video_check without shot':'video_check with render:true',
+    frameOrigin:0,interval:'[from,to)',drawingClock:'time = source frame, motion.localFrame = elapsed since entry'};
+}
+
+// Keep the inline brief and the packaged Skill in lockstep.
+export function agentContract(){
+  return videoGuide('skill').split('## 自主制作')[1].split('## ')[0].trim();
+}
+
 // Tool-less consultation can use one matching chapter. Edits and retries
 // need only the scope and sync rules, never the entire reference library.
 export function adDirection(brief,{conversation,local,consult,active=casualAd(brief,conversation)}={}){
@@ -86,11 +108,11 @@ export function generationPrompt(instruction, preferences = {}) {
   if(preferences.groupBy!==undefined&&!groups.has(preferences.groupBy))throw Error('--group-by 应为 type、object 或 auto');
   const direction=adDirection(instruction);
   return [
-    '当前为 generate 新工程。用 video_write 修改清单，按需增加 src 下的 TSX 画面组件。保留入口、Stage、依赖、脚本、精修文件和 vendor。勿添加生命周期脚本、凭据或本机绝对路径，勿虚构素材。仅按需用 video_list、video_assets、video_read、video_guide。新合成必须保留 animationVersion:1。按需使用声明式动画或 TSX、Canvas。持续可见的关键层标记 verifyVisible:true。用 video_check 检查结构，技术问题修复后复测，审美建议由用户决定。工具不能执行命令或渲染，由 CLI 安装依赖。入口是运行时内置别名，工程无需创建 index 或 Stage。',
+    '当前为 generate 新工程。用 video_write 修改清单，按需增加 src 下的 TSX 画面组件。保留入口、Stage、依赖、脚本、精修文件和 vendor。勿添加生命周期脚本、凭据或本机绝对路径，勿虚构素材。仅按需用 video_list、video_assets、video_read、video_guide。新合成必须保留 animationVersion:1。按需使用声明式动画或 TSX、Canvas。持续可见的关键层标记 verifyVisible:true。用 video_check 检查结构，技术问题修复后复测，审美建议由用户决定。用 video_check({render:true}) 检查实际输出。工具不能执行系统命令，由 CLI 安装依赖。入口是运行时内置别名，工程无需创建 index 或 Stage。',
     videoGuide('skill'),
     direction,
     allowReuse(instruction)?reuseHint.replace('合成顶层','compositions[] 顶层'):'',
-    direction?'CLI 生成时在 timing.events 标出关键动作的 base 帧，已有音效用 role:sfx。宿主会补齐缺失音轨，勿虚构路径。':'',
+    direction?'CLI 生成时在 timing.events 标出关键动作的 base 帧，已有音效用 role:sfx。自主安排声音，只有需要自动补声时设 soundtrack:"auto"，勿虚构路径。':'',
     layerPreferences(preferences),
     preferences.groupBy?'全片分组偏好（局部明确要求优先）'+groups.get(preferences.groupBy):
       '用户未指定分组时，默认'+groups.get('object')+'。',

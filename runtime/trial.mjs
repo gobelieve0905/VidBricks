@@ -52,7 +52,7 @@ export function saveCheckpoint(file,data){
 export function readLocal(file,fallback) {
   const stat=fs.lstatSync(file,{throwIfNoEntry:false});
   if(!stat)return fallback;
-  const limit=isProjectData(path.basename(file))?projectBytes:
+  const limit=['.inspected.json','.query-index.json','.history.json'].includes(path.basename(file))?checkpointBytes:isProjectData(path.basename(file))?projectBytes:
     ['snapshots','creation'].includes(path.basename(path.dirname(file)))?checkpointBytes:16_000_000;
   if(!stat.isFile()||stat.size>limit)throw Error('本地记录无效');
   return JSON.parse(fs.readFileSync(file,'utf8'));

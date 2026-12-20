@@ -5,12 +5,12 @@ import {readWorkspace} from './project-workspace.mjs';
 
 // Store normal absolute tracks. No segment-specific playback state, and
 // existing cross-shot layers keep their original clocks and identities.
-function appendShot(root,scene,shot,objects){
+function appendShot(root,scene,shot,objects,context){
   const shots=scene.shots??[];
   const file=path.join(root,'.studio.json');
-  const stat=fs.lstatSync(file,{throwIfNoEntry:false});
+  const stat=!context&&fs.lstatSync(file,{throwIfNoEntry:false});
   if(stat&&(!stat.isFile()||stat.size>16_000_000))throw Error('项目规格记录无效');
-  const settings=stat&&JSON.parse(fs.readFileSync(file,'utf8')).settings;
+  const settings=context||stat&&JSON.parse(fs.readFileSync(file,'utf8')).settings;
   const duration=settings?Math.round(settings.seconds*settings.fps):scene.duration;
   if(!Array.isArray(shots)||!shot||typeof shot.name!=='string'||!shot.name.trim()||
     !Number.isSafeInteger(shot.from)||shot.from!==(shots.at(-1)?.to??0)||
@@ -44,14 +44,14 @@ export function appendTool(root,writer){
     async execute(id,{objects,shot}){
       if(!Array.isArray(objects)||objects.length<1)throw Error('请追加至少一个对象');
       const path='scene.json';
-      const current=JSON.parse(readWorkspace(root,path)??'{"objects":[]}');
+      const current=JSON.parse((writer.read?writer.read():readWorkspace(root,path))??'{"objects":[]}');
       if(!Array.isArray(current?.objects)||current.delta)throw Error('只能追加到包含 objects 的完整场景');
       const ids=new Set(current.objects.map(row=>row.id));
       for(const row of objects){
         if(typeof row?.id!=='string'||!row.id.trim()||ids.has(row.id))throw Error('请提供新的独立 ID，已有对象用 edit 修改');
         ids.add(row.id);
       }
-      current.objects.push(...(shot===undefined?objects:appendShot(root,current,shot,objects)));
+      current.objects.push(...(shot===undefined?objects:appendShot(root,current,shot,objects,writer.settings)));
       return writer.execute(id,{path,content:JSON.stringify(current)});
     }
   };

@@ -18,12 +18,13 @@ export const nodeFiles=new Set(Object.keys(modules).map(name=>'node/'+name));
 // Keep this contract independent of the files being packaged. The release
 // checkout already contains the edits, so it cannot be its own baseline.
 const dependencies={
-  'assistant.mjs':['./assistant-history.mjs','./assistant-request.mjs','./edit-context.mjs',
+  'assistant.mjs':['node:stream','./media-library.mjs','./src/reframe.mjs','./src/creation-requirements.mjs',
+    './pi-history.mjs','../src/video-guide.mjs','./assistant-history.mjs','./assistant-request.mjs','./edit-context.mjs',
     'node:path','./assistant-context.mjs','../src/pi.mjs','../src/files.mjs','./trial.mjs','./src/guard.mjs',
     './translation.mjs','./variants.mjs','./creation.mjs','./framing.mjs','./reconstruction.mjs'],
   'batch.mjs':['./src/delivery-check.mjs','node:fs','node:path','node:crypto','../src/files.mjs','./delivery.mjs','./host.mjs',
     './src/editions.mjs','./src/matrix.mjs','./trial.mjs','./src/export-rate.mjs','./version-export.mjs'],
-  'creation.mjs':['node:path','node:crypto','node:stream','../src/video-guide.mjs','../src/files.mjs',
+  'creation.mjs':['./creation-stages.mjs','node:path','node:crypto','node:stream','../src/video-guide.mjs','../src/files.mjs',
     '../scripts/render/pcm.mjs','./media-library.mjs','./trial.mjs','./src/story.mjs','./src/brief.mjs','./src/sound.mjs','./studio-agent.mjs','./generated-art.mjs'],
   'translation.mjs':['./src/editions.mjs','./src/localization.mjs'],
   'framing.mjs':['./src/reframe.mjs','./src/editions.mjs','./src/scene.mjs','../src/layers.mjs','./src/guard.mjs','./trial.mjs'],

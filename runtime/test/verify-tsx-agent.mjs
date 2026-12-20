@@ -33,7 +33,7 @@ fs.writeFileSync(executable,[
   "if(!follow){fs.writeFileSync('drawings/art.tsx',"+JSON.stringify(source)+");fs.writeFileSync('scene.json',"+JSON.stringify(JSON.stringify(program))+");}",
   "const value=branch?\"'#ff2244'\":follow?\"'#66bbee'\":message.includes('组件类型检查失败')?\"'#ff2244'\":'123';",
   "fs.writeFileSync('drawings/style/color.ts','export const color:string='+value+';');",
-  "send({type:'tool_execution_end',toolName:'write',isError:false});send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[]}});send({type:'agent_settled'});}"
+  "send({type:'tool_execution_end',toolName:'write',isError:false,result:{content:[{type:'text',text:JSON.stringify({written:['drawings/style/color.ts']})}]}});send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[]}});send({type:'agent_settled'});}"
 ].join('\n'));
 const editor=await startEditor({directory,executable,hotfixes:hotfixStore({home:dir})});
 try{

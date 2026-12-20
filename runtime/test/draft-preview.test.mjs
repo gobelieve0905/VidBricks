@@ -42,8 +42,11 @@ test('延迟图层按真实试改帧诊断源帧截断，局部帧修正后通�
   const loop=creationLoop();
   for(const clock of ['time','(time+1)']){
     fs.writeFileSync(source,art(clock));
-    await assert.rejects(checkWorkspace(root,signal),e=>{
+    await assert.rejects(checkWorkspace(root,signal,undefined,true),e=>{
       const issue=JSON.parse(e.message);
+      assert.equal(e.site.pair.length,2);
+      assert.equal(e.site.pair[0].data,e.site.pair[1].data);
+      assert.equal(issue.trial.after,11);
       assert.deepEqual([issue.code,issue.object,issue.field,issue.frame],['CONTROL_UNCHANGED','burst','life',105],e.message);
       assert.equal(issue.clock,'saturated');
       assert.equal(loop.probe(e.message,clock).repeat,clock!=='time');

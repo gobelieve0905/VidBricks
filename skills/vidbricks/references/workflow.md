@@ -31,7 +31,8 @@
 - CLI 用 `vidbricks init <新目录>`，源码用 `node bin.mjs init <新目录>`，独立 ZIP 完整复制 `assets/project/` 到新目录，勿改原件。
 - `generate` 已初始化，用 `video_write` 写入，`video_check` 检查。
 - 工程 MCP 局改优先按 ID 读取图层。源码用 `video_read({path,offset,limit})` 分段读取，沿用 next 偏移。复查已缓存文件传 ifRevision，未变时省略正文。用 `video_stage({path,replace:{revision,before,after}})` 只发唯一匹配的原文和替换内容，沿用返回的新 revision。用 `video_proposal({changesOnly:true})` 复核差异。
-- 工程 MCP 用 `video_stage` 暂存，展示 `video_proposal`，用户确认后 `video_apply`，再 `video_check`。工具不能安装或渲染。
+- 工程 MCP 用 video_stage 或 video_write 暂存。用 video_frames 看暂存稿，video_check({render:true}) 核对实际输出。展示 video_proposal，用户确认后 video_apply。安装和整片导出由本机执行。
+- 窗口插件先 studio_projects 明确 project 和 windowId。用 video_guide 读相同 Skill。video_append、video_patch、video_compute 写入窗口提案，video_frames 查看提案，video_proposal 取 revision。用户确认后 video_apply({project,windowId,revision}) 更新未保存草稿。放弃用 video_discard。精修用 studio_preview 和 studio_apply。
 
 工程 MCP 和 CLI layers 可以读取整个绑定工程或合成。局改优先用 video_edit_layers 传 revision 和 scope，或使用已开窗口。受保护工程禁止通过源码覆盖绕开保护。外部直接编辑仅在独立副本中进行，运行 vidbricks check --edits 并重开核对目标、范围外图层和手调。无法证明保留时，退回编辑器预览。
 

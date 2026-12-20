@@ -1,3 +1,5 @@
+import {nativeTools,nativeTool} from './native-tools.mjs';
+import {observationTools,observe} from './agent-observe.mjs';
 import {externalEdits} from './external-edits.mjs';
 import {searchResources} from './resources.mjs';
 import fs from 'node:fs';
@@ -26,8 +28,21 @@ const layerOptions={summary:z.boolean().optional(),query:z.string().max(200).opt
 
 export function makeMcpServer(root, workspace = createWorkspace(root)) {
   const server = new McpServer({name:'vidbricks',version:metadata.version},{instructions:
-    'Create and refine editable VidBricks video projects in the user-selected directory. Read video_guide before authoring. There is no video duration or genre restriction. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or render process is exposed by these tools.'});
+    'Create and refine editable VidBricks video projects in the user-selected directory. Read video_guide before authoring. There is no video duration or genre restriction. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or unrestricted render process is exposed by these tools.'});
   const edits=externalEdits(root,workspace);
+  for(const [name,[description,inputSchema]] of Object.entries(nativeTools)){
+    const read=['video_context','video_task'].includes(name);
+    server.registerTool(name,{description:description+(read?'':' Writes are staged only. Review with video_proposal.'),inputSchema,annotations:read?readable:writable},
+      async(args,ctx)=>{
+        const {content}=await nativeTool(root,workspace,(file,text)=>edits.stage(()=>workspace.stage(file,text),true),name,args,ctx.signal,'project');
+        return {content};
+      });
+  }
+  for(const [name,{schema,description}] of Object.entries(observationTools))
+    server.registerTool(name,{description,inputSchema:schema.shape,annotations:readable},async(args,ctx)=>{
+      const {content}=await observe(root,name,args,ctx.signal,{allowAudio:true,workspace});
+      return {content};
+    });
   const scope={composition:z.string().optional(),frame:z.number().int().optional()};
   server.registerTool('video_layers',{description:'Read staged layers and revision. Use summary:true to locate IDs, omit for full details.',inputSchema:{...scope,...layerOptions},annotations:readable},async args=>result(layerRequest(root,args,workspace)));
   server.registerTool('video_edit_layers',{description:'Stage a layer change for review. Use revision from video_layers. Use video_proposal before video_apply.',inputSchema:{...scope,scope:z.object({kind:z.enum(['all','selection','range','shot']),ids:z.array(z.string()).optional(),targets:z.array(z.string()).optional(),from:z.number().optional(),to:z.number().optional()}).optional(),revision:z.string(),ids:z.array(z.string()).optional(),target:z.string().optional(),action:z.enum(['up','down','front','back','above','below','inside','out','group','delete']).optional(),operations:z.array(z.object({id:z.string(),op:z.string(),value:z.unknown()})).optional()},annotations:{...writable,destructiveHint:false}},async args=>result(edits.stage(()=>layerRequest(root,args,workspace))));
@@ -37,7 +52,7 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
   server.registerTool('video_read',{description:'Read staged text. For excerpts use offset (UTF-16) or limit. Returns text, next and revision. ifRevision skips unchanged text.',
     inputSchema:{path:z.string(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().optional(),ifRevision:z.string().optional()},annotations:readable},
     async({path:name,...options})=>result(Object.keys(options).length?workspace.excerpt(name,options):workspace.read(name)??'File does not exist.'));
-  server.registerTool('video_stage',{description:'Stage UTF-8 content or replace one unique literal excerpt using the current video_read revision. Does not alter the live project.',
+  for(const name of ['video_stage','video_write'])server.registerTool(name,{description:'Stage UTF-8 content or replace one unique literal excerpt using the current video_read revision. Does not alter the live project.',
     inputSchema:{path:z.string(),content:z.string().optional(),replace:z.object({revision:z.string(),before:z.string().min(1),after:z.string()}).optional()},
     annotations:{...writable,destructiveHint:false}},async({path:name,content,replace})=>{
       if((content===undefined)===(replace===undefined))throw Error('请提供 content 或 replace 中的一项');
@@ -52,13 +67,34 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
   server.registerTool('video_assets',{description:'Inspect saved media paths and available metadata without transmitting file contents.',
     inputSchema:{offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(100).optional()},annotations:readable},
     async args=>result(inspectAssets(root,args)));
-  server.registerTool('video_check',{description:'Check the saved project against desktop import, object and timing rules. Runs vidbricks-checks.json when present. Reports source animation timing warnings. Does not render.',inputSchema:{},annotations:readable},async()=>result(checkDesktopProject(root,{acceptance:true})));
+  server.registerTool('video_check',{description:'Check staged project structure. render:true checks actual controls and returns images, including staged edits. Use video_frames for fast inspection.',inputSchema:{render:z.boolean().optional(),composition:z.string().optional()},annotations:readable},async(args,ctx)=>{
+
+    const {verifyNative}=await import('../runtime/agent-review.mjs');
+    const {withCandidate}=await import('../runtime/observations.mjs');
+    if(!args.render)return withCandidate(root,workspace,dir=>result(checkDesktopProject(dir,{acceptance:true})));
+    const {content,isError}=await withCandidate(root,workspace,dir=>verifyNative(dir,args.composition,ctx.signal));
+    return {content,isError};
+  });
   return server;
 }
 
 export async function serveAppMcp(){
-  const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'Call studio_guide for the shared precision-edit contract. Call studio_projects, then studio_layers for the explicitly requested project. Preview before applying. Save in VidBricks.'});
+  const {liveTools,liveRead}=await import('./live-production.mjs');
+  const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'Select an open window with studio_projects. For production read video_guide and video_task, inspect any draft or reference frames with video_frames, then use video_proposal before video_apply. For precision editing use studio_guide, studio_layers and studio_preview. Confirm with the user before applying. Save in VidBricks.'});
   server.registerTool('studio_guide',{description:'Read exact editing operations, keyframe rules, shared component semantics, hierarchy behavior, and the preview/apply workflow.',inputSchema:{},annotations:readable},async()=>result(fs.readFileSync(path.join(packageRoot,'STUDIO-EDITING-V1.md'),'utf8')));
+  server.registerTool('video_guide',{description:'Read the production skill or a shared guide.',inputSchema:{document:z.enum(Object.keys(guides)).default('skill')},annotations:readable},async({document})=>result(videoGuide(document)));
+  for(const [name,[description,shape]] of Object.entries(liveTools)){
+    const inputSchema={...shape,composition:z.string().optional(),project:z.string(),windowId:z.string().optional()};
+    server.registerTool(name,{description,inputSchema,annotations:liveRead(name)?readable:writable},async(args,ctx)=>{
+      const {content,isError}=await studioRequest(name,args,ctx.signal);
+      return {content,isError};
+    });
+  }
+  for(const [name,{description,schema}] of Object.entries(observationTools))
+    server.registerTool(name,{description,inputSchema:{...schema.shape,project:z.string(),windowId:z.string().optional()},annotations:readable},async(args,ctx)=>{
+      const {content}=await studioRequest(name,args,ctx.signal);
+      return {content};
+    });
   const scope={project:z.string(),windowId:z.string().optional(),composition:z.string().optional(),frame:z.number().int().optional()};
   const change={...scope,changesOnly:z.boolean().optional(),revision:z.string(),action:z.enum(['up','down','front','back','inside','out','above','below','group','delete']).optional(),ids:z.array(z.string()).optional(),target:z.string().optional(),inheritTime:z.boolean().optional(),operations:z.array(z.object({op:z.string(),id:z.string(),value:z.unknown()})).optional()};
   for(const [method,inputSchema,description] of [['projects',{},'List open projects and editing windows'],['layers',{...scope,...layerOptions,selectedOnly:z.boolean().optional()},'Read live draft and selection. Use summary:true to locate IDs, omit for full details. Filter by name/id, selectedOnly or page via offset and limit.'],['preview',change,'Preview without writing. changesOnly:true returns changed rows, falling back to full tree'],['apply',change,'Apply confirmed changes as one undoable edit; save in VidBricks']]){

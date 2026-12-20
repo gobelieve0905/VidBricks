@@ -1,3 +1,6 @@
+import {automaticSound} from './video-sound.mjs';
+import {observeProject,observeSnapshot} from './observations.mjs';
+import {projectBytes} from '../src/project-size.mjs';
 import {allowReuse,resourceNeeds} from './resource-plan.mjs';
 import {creativeQuality,missingGameplay} from './creative-quality.mjs';
 import {continuation,stageOf,fingerprint} from './creation-stages.mjs';
@@ -62,7 +65,7 @@ export async function reviewRecovery({directory,signal},run,accept=false){
   const config=run.checkConfig??{id:run.baseline.id,brief:run.prompt,settings:run.settings,
     intent:run.intent,assertions:run.assertions,files:run.files,mediaFamilies:mediaFamilies(run.files)};
   const paths=new Set(run.baseline.paths);
-  if((config.autoSound??accept)&&!(stageOf(run)?.ad&&!accept)){
+  if(automaticSound(run.program,config.brief,config.autoSound)&&!(stageOf(run)?.ad&&!accept)){
     const {completeSound}=await import('./video-sound.mjs');
     run.program=completeSound(run.program,config,run.scene);
     for(const row of run.program.objects)if(row.kind==='audio'&&row.path)paths.add(row.path);
@@ -169,7 +172,7 @@ async function generate(ctx,body,media,initial,source,intent){
   let ad=route==='direct'||!!(resumed&&stageOf(resumed)?.ad);
   const adEdit=scoped||!!local||!!drawing||!!localTarget;
   const needsDecision=route==='review'&&!adEdit&&!ad;
-  let autoSound=!adEdit&&(body.autoSound||ad);
+  let autoSound=!adEdit&&automaticSound(undefined,request.prompt,body.autoSound);
   const say=text=>report?.({phase:'commentary',text});
   if(ad)say('已加载休闲游戏广告创意 Skill · '+(resumed?'恢复原任务':'根据用户创作要求'));
   else if(needsDecision)say('正在结合玩法与投放目的确认创作类型');
@@ -210,7 +213,7 @@ async function generate(ctx,body,media,initial,source,intent){
       const program={...previous.program};
       if(program.references)program.references=program.references.filter(r=>files.some(f=>f.reference&&f.path===r.path));
       saveJson(path.join(folder,'previous.json'),program);
-      saveJson(target,program);
+      saveJson(target,program,0);
       stageDrawings(folder,previous.drawings);
       if(!local&&!scoped)indexQueries(folder,program.objects,Math.round(config().settings.seconds*config().settings.fps),{calls:0,bytes:0});
     }
@@ -218,6 +221,9 @@ async function generate(ctx,body,media,initial,source,intent){
     const input=path.join(folder,'.studio.json');
     let correction='',repair,feedback,lastIssue,saved;
     const controller=creationLoop();
+    // Only accept proof from the registered checking tool for this task,
+    // never from a model message, project metadata or a saved receipt.
+    const controlMemo={};
     const resumeStage=resumed&&stageOf(resumed);
     const soundOnly=resumeStage?.name==='audio'&&!!resumeStage.binding;
     const linked=soundOnly?repairLinks(resumed.program):undefined;
@@ -227,7 +233,7 @@ async function generate(ctx,body,media,initial,source,intent){
     const saveStage=(name,options,program,issue,checked,proof)=>{
       if(!ctx.onWork||local||scoped||signal.aborted||intent.user.previewOnly||!Array.isArray(program?.objects)||!program.objects.length)return;
       try{
-        if(Buffer.byteLength(JSON.stringify(program))>2_000_000)return;
+        if(Buffer.byteLength(JSON.stringify(program))>projectBytes)return;
         const stage={name,ad,problem:issue&&fingerprint(issue),proof};
         if(issue?.code==='SFX_LINK'){
           const {object,frame,anchor,link,candidates}=issue;
@@ -280,6 +286,9 @@ async function generate(ctx,body,media,initial,source,intent){
           {brief:options.brief,settings:options.settings,images:images.length,
           restrictions:intent.user.prohibited,required:files.filter(f=>f.required||f.reference).map(f=>f.path),
           stage:lastIssue?.code??resumeStage?.name??'scene',issue:lastIssue,correction,referenceAnalysis:cached??previous?.program?.references},0);
+        if(!scoped&&!local&&prior.conversation?.length&&body.conversation?.length&&!body.newVideo&&
+          !intent.user.records.some(r=>r.value==='exclude'))
+          saveJson(path.join(folder,'.history.json'),body.conversation.map(({prompt,result})=>({prompt,result})),0);
         saveJson(path.join(folder,'.instruction.json'),{prompt:requestPrompt,images:requestImages.length},0);
         if(evidence)saveJson(path.join(folder,'.ref-'+requestImages.length+'.json'),evidence.image,0);
         if(attempt===1)for(const [i,image] of images.entries())saveJson(path.join(folder,'.ref-'+(i+1)+'.json'),image,0);
@@ -293,7 +302,7 @@ async function generate(ctx,body,media,initial,source,intent){
           if(!receipt||receipt.id===saved||receipt.id!==reviewId(options,receipt.program,receipt.files))return;
           const {scene,program,report,files:drawings}=receipt;
           ctx.onChecked({agent:true,stage:{name:'scene',ad},scene,program,drawings,report,request,intent,assertions,files,
-            checkConfig:{...options,autoSound:ad?autoSound:body.autoSound},selectedResources:body.resources,settings:options.settings,
+            checkConfig:{...options,autoSound:automaticSound(program,options.brief,body.autoSound)},selectedResources:body.resources,settings:options.settings,
             shots:scene.shots??[{name:id,from:0,to:scene.duration??scene.timing.duration}],
             previewOnly:true,conflict:{reason:'生成中断，已恢复上次全片检查通过的版本。未完成最终验收，仅供预览。',options:[]}});
           saved=receipt.id;
@@ -305,7 +314,16 @@ async function generate(ctx,body,media,initial,source,intent){
           report?.({phase:'commentary',text:'无法暂存检查结果，将继续尝试保存最终候选。'});
         }
       };
-      const run=local?args=>local.run(invoke,args):invoke;
+      const observeLocal=async(name,q,stop,cwd,answer)=>{
+        if(q.asset)return observeProject(cwd,name,q,stop,{studio:true});
+        if(!answer)return observeProject(directory,name,{...q,composition:id},stop,{doc});
+        const input=answer.delta?applyDelta(previous?.program,edit,answer.delta):answer;
+        const {program}=prepareDraft(input,options,{local:true});
+        const host=scoped?{directory,doc,request,scope:change,drawing:!!drawing,delta:answer.delta?.id}:undefined;
+        const draft={files:readDrawings(drawing?cwd:folder)};
+        return review(folder,options,program,stop,host,{draft,observe:s=>observeSnapshot(s,name,q,stop)});
+      };
+      const run=local?args=>local.run(invoke,{...args,observeLocal}):invoke;
       let text;
       try{
         const reviewOnly=attempt===1&&(localSound||resumeStage&&['audit','publish'].includes(resumeStage.name));
@@ -320,15 +338,20 @@ async function generate(ctx,body,media,initial,source,intent){
           onModelEvent:event=>{
             if(event.type!=='tool_execution_end')return;
             if(needsDecision&&event.toolName==='video_guide'&&!event.isError&&confirmCreative(options.brief,event.result?.details?.creativeProof,files)){
-              ad=true;autoSound=true;say('已加载休闲游戏广告创意 Skill · 玩法与转化目的已确认');
+              ad=true;say('已加载休闲游戏广告创意 Skill · 玩法与转化目的已确认');
             }
-            if(['video_append','video_patch','edit','write','video_write','video_compute'].includes(event.toolName)&&!event.isError){
+            if(['video_append','video_patch','edit','write','video_write','video_compute'].includes(event.toolName)&&!event.isError&&!event.result?.details?.inspect){
               const program=readLocalDraft(target);
               saveStage('scene',options,program);
               updatePreview(program);
             }
             if(event.toolName==='video_check'){
-              if(!event.isError){checkpoint();lastIssue=undefined;return;}
+              if(!event.isError){
+                const proof=event.result?.details?.controlProof;
+                if(typeof proof?.digest==='string'&&Array.isArray(proof.controls))
+                  Object.assign(controlMemo,{digest:proof.digest,controls:proof.controls});
+                checkpoint();lastIssue=undefined;return;
+              }
               try{
                 const issue=JSON.parse(event.result.content[0].text);
                 if(!issue.code||!issue.reason)return;
@@ -370,7 +393,7 @@ async function generate(ctx,body,media,initial,source,intent){
         else{
           try{answerData=parseAnswer(text);}
           catch(error){
-            if(typeof text!=='string'||text.length>2000000)throw error;
+            if(typeof text!=='string'||Buffer.byteLength(text)>projectBytes)throw error;
             const quoted=quotePivotFormulas(text);
             if(quoted===text)throw error;
             answerData=parseAnswer(quoted);
@@ -384,6 +407,7 @@ async function generate(ctx,body,media,initial,source,intent){
         if(!adEdit)saveStage('scene',current,program);
         updatePreview(program);
         const cues=[];
+        autoSound=!adEdit&&automaticSound(program,current.brief,body.autoSound);
         if(autoSound){
           const {completeSound}=await import('./video-sound.mjs');
           const soundConfig=ctx.continueChecked&&previous&&!resumed?{...current,brief:previous.prompt+'\n'+current.brief}:current;
@@ -397,20 +421,23 @@ async function generate(ctx,body,media,initial,source,intent){
         }
 
         if(!program)throw Error('请用工具写入 scene.json 和所需组件');
-        if(Buffer.byteLength(JSON.stringify(program))>2_000_000)throw Error('场景超过 2 MB，请使用重复图层及运动公式');
+        if(Buffer.byteLength(JSON.stringify(program))>projectBytes)throw Error('场景超过工程文件预算，请使用重复图层及运动公式');
         const plans=current.reuse?resourceNeeds(program,cues,intent.user.prohibited):[];
         if(!adEdit&&program.resourcePlan!==undefined){
           program={...program};
           delete program.resourcePlan;
         }
-        saveJson(target,program);
+        saveJson(target,program,0);
         report?.({phase:'inspect'});
         if(drawing&&!isDeepStrictEqual(program,previous.program))throw Error('调整绘制颜色时请保持图层、事件和组件接口不变');
         const reviewIds=local&&(visualRefs.length||supportsImages||samples.length)?local.targets:undefined;
-        let snapshot,split,resourceTrials,originalTrial;
+        let snapshot,split,resourceTrials,originalTrial,auditSnapshot;
         const finalAd=ad&&!adEdit;
-        const validation={...current,previewFailures:!!report&&!adEdit,finalAudio:finalAd,reviewIds,replayCache:ctx.replayCache,measure:ctx.measure};
-        const captureSnapshot=plans.length?(s,ids)=>{snapshot=s;split=ids;}:undefined;
+        const validation={...current,controlMemo,previewFailures:!!report&&!adEdit,autoSound,finalAudio:finalAd,reviewIds,replayCache:ctx.replayCache,measure:ctx.measure};
+        const captureSnapshot=(s,ids)=>{
+          auditSnapshot=s;
+          if(plans.length){snapshot=s;split=ids;}
+        };
         let checked=await review(folder,{...validation,captureSnapshot},program,signal,scoped?{directory,doc,request,scope:change,drawing:!!drawing,delta:answerData?.delta?.id}:undefined);
         previews?.checked();
         if(!adEdit)saveStage('audit',current,program,undefined,checked);
@@ -440,15 +467,17 @@ async function generate(ctx,body,media,initial,source,intent){
             const trial=await chooseResources({snapshot,plans,files,directory,library,signal,split});
             if(trial.winners.size){
               const candidate=applyWinners(program,trial.winners);
-              if(Buffer.byteLength(JSON.stringify(candidate))>2_000_000)throw Error('候选资源超过场景容量');
+              if(Buffer.byteLength(JSON.stringify(candidate))>projectBytes)throw Error('候选资源超过场景容量');
               const extra=[...trial.winners.values()].filter(w=>w.bytes).map(w=>w.file);
-              const verified=await review(folder,{...validation,files:[...files,...extra],librarySounds:trial.sounds},candidate,signal);
+              let alternative;
+              const verified=await review(folder,{...validation,captureSnapshot:s=>{alternative=s;},files:[...files,...extra],librarySounds:trial.sounds},candidate,signal);
               if(finalAd&&verified.report.validation.audio?.status!=='passed')throw Error('试用资源未通过混音检查');
               reviewChoices(candidate,verified.scene,intent,scope,verified.report.assets);
               if(verified.report.validation.warnings.some(w=>!checked.report.validation.warnings.includes(w)))
                 throw Error('候选增加验收警告');
               originalTrial={checked,program};
               checked=verified;
+              auditSnapshot=alternative;
               program=candidate;
             }
             resourceTrials=trial.decisions;
@@ -476,9 +505,22 @@ async function generate(ctx,body,media,initial,source,intent){
         if(!approved&&(finalAd&&(supportsImages||images.length||resumed)||audit||visualRefs.length&&readLocal(inspected)?.id!==reviewId(current,program,checked.files))){
           checkingVisuals=true;
           report?.({phase:'compare'});
+          const evidenceFrames=new Set(checked.report.frames);
+          const observe=async(name,q,stop)=>{
+            if(q.asset){
+              if(!(local?.allowed??files).some(f=>f.path===q.asset))throw Error('素材超出任务范围');
+              return observeProject(folder,name,q,stop,{studio:true});
+            }
+            if(local&&q.layer&&!local.selected.has(q.layer))throw Error('图层超出局部范围');
+            const output=await observeSnapshot(auditSnapshot,name,q,stop);
+            if(name==='video_frames'&&!q.layer&&!q.crop)
+              for(const {frame} of output.details.frames)evidenceFrames.add(frame);
+            return output;
+          };
           const visual=visualRequest({samples,images,checked,local,current,visualRefs,files,program});
           try{
-            const check=await run({usageStage:'audit',cwd:folder,executable,model:model||undefined,thinking,signal,...visual});
+            const check=await run({usageStage:'audit',audit:true,observe,cwd:folder,executable,model:model||undefined,thinking,signal,...visual});
+            checked.report.observedFrames=[...evidenceFrames].filter(f=>!checked.report.frames.includes(f));
             verdict=parseAnswer(check);
             if(typeof verdict.pass!=='boolean')throw Error('缺少视觉验收结论');
           }catch(error){
@@ -495,7 +537,7 @@ async function generate(ctx,body,media,initial,source,intent){
             verdict={pass:false,issues:['复用版本未通过，原创版本待复核']};
             report?.({phase:'stagePreview',image:checked.image,frames:checked.report.frames});
           }
-          if(verdict.pass!==true&&!documentedViolation(verdict,current.brief,checked.report.frames)){
+          if(verdict.pass!==true&&!documentedViolation(verdict,current.brief,[...evidenceFrames])){
             const notes=(Array.isArray(verdict.issues)?verdict.issues:[verdict.issues]).filter(Boolean);
             if(!notes.length)notes.push('复核缺少具体依据，请检查预览');
             checked.report.validation.warnings.push(...notes.slice(0,8).map(note=>'视觉复核建议 · '+String(note).slice(0,500)));
@@ -566,8 +608,8 @@ async function generate(ctx,body,media,initial,source,intent){
         lastIssue=issue;
         if(!adEdit){
           saveStage(audioIssue(issue)?'audio':issue.code==='GAMEPLAY_EVENTS'?'quality':'scene',current,program,issue);
-          if(!local&&!scoped&&Array.isArray(program?.objects)&&Buffer.byteLength(JSON.stringify(program))<=2_000_000)
-            saveJson(target,program);
+          if(!local&&!scoped&&Array.isArray(program?.objects)&&Buffer.byteLength(JSON.stringify(program))<=projectBytes)
+            saveJson(target,program,0);
         }
         if(repeated){
           report?.({phase:'invalid',reason,issue});

@@ -362,7 +362,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
         const {auditControls}=await import('./control-audit.mjs');
         const input=sourceText(directory,'vidbricks-checks.json');
         const hints=input===null?[]:JSON.parse(input);
-        if(!Array.isArray(hints)||hints.length>100)throw Error('无效的 vidbricks-checks.json');
+        if(!Array.isArray(hints))throw Error('无效的 vidbricks-checks.json');
         const results=await inCopy(directory,{manifest,values},async root=>
           auditControls(await prepare({directory:root,id}),{strict:false,target:body.target,frame,hints,signal:abort.signal}));
         return json(results);

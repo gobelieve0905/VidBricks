@@ -1,7 +1,20 @@
+import {liveTools} from './live-production.mjs';
+import {guides,videoGuide} from './video-guide.mjs';
+import {registerObservationTools} from './agent-observe.mjs';
+import {z} from 'zod';
 import {Type} from 'typebox';
 import {studioRequest} from './app-plugin.mjs';
 export default function setup(pi){
   pi.registerTool({name:'studio_guide',label:'VidBricks · editing guide',parameters:Type.Object({}),description:'Read shared fine-edit operations, constraints, keyframe and hierarchy rules, with examples.',execute:async()=>({content:[{type:'text',text:await import('node:fs/promises').then(fs=>fs.readFile(new URL('../STUDIO-EDITING-V1.md',import.meta.url),'utf8'))}],details:{}})});
+  pi.registerTool({name:'video_guide',label:'VidBricks · production guide',description:'Read the production skill or a chapter.',
+    parameters:Type.Object({document:Type.Optional(Type.Union(Object.keys(guides).map(k=>Type.Literal(k))))}),
+    execute:async(_,{document='skill'})=>({content:[{type:'text',text:videoGuide(document)}],details:{}})});
+  registerObservationTools(pi,(name,args,signal)=>studioRequest(name,{...args,...(name==='video_audio'?{wav:false}:{})},signal),{project:z.string(),windowId:z.string().optional()});
+  for(const [name,[description,shape]] of Object.entries(liveTools)){
+    const parameters=z.toJSONSchema(z.object({...shape,composition:z.string().optional(),project:z.string(),windowId:z.string().optional()}),{target:'draft-7'});
+    delete parameters.$schema;
+    pi.registerTool({name,label:name,description,parameters,execute:(_,args,signal)=>studioRequest(name,args,signal)});
+  }
   const selector={project:Type.String(),windowId:Type.Optional(Type.String()),composition:Type.Optional(Type.String()),frame:Type.Optional(Type.Integer())};
   for(const method of ['projects','layers','preview','apply']){
     const fields=method==='projects'?{}:method==='layers'?{...selector,

@@ -9,6 +9,9 @@ export function intent(text,{selected=false,master=true,preview=false,video=fals
   if(/^(?:撤回上一步|撤销上一步|撤回上轮|undo)$/i.test(value))return 'undo';
   if(/^(?:恢复|回到|退回|还原)(?:上一个版本|上一版|上版|上次预览)|^(restore previous|previous version)/i.test(value))return preview?'previous':'restore';
   if(master&&hypothetical(value)&&/改|调整|换|what if/i.test(value)&&!/只提建议|只分析|不要修改/.test(value))return 'generate';
+  const creationRequest=master&&!selected&&/^(?:(?:请|麻烦|帮我|请帮我|直接|给我)\s*)*(?:制作|生成|创建|创作|做一|make |create |generate )/i.test(value)&&
+    /视频|动画|广告|短片|video|animation/i.test(value)&&!/建议|分析|不要|不能|如何|为什么|是否|教程|流程|方案|思路|方法|怎么|能否/.test(value);
+  if(creationRequest&&/[?？]$/.test(value))return 'generate';
   if(/只提建议|只分析|不要修改|不要改动|给.{0,6}建议|有什么问题|怎么样|怎么看|如何|为什么|你觉得|能否|是否|[?？]$|^(why|what|how|can you explain|review|suggest)\b/i.test(value))return 'consult';
   if(!selected&&imageRequest(value))return 'consult';
   const canvas=canvasRequest(text,selected);

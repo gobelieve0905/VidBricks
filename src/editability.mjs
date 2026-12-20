@@ -19,7 +19,7 @@ export function checkEditability(root,manifest,values){
   const input=sourceText(root,name);
   if(input===null)return;
   const checks=JSON.parse(input);
-  assert(Array.isArray(checks)&&checks.length>0&&checks.length<=100,name+' 需要 1–100 条验收要求');
+  assert(Array.isArray(checks)&&checks.length>0,name+' 需要非空验收数组');
   const registry=schema(manifest),scenes=new Map(),passed=[],errors=[];
   for(const [i,test] of checks.entries()){
     try{

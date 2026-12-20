@@ -14,10 +14,10 @@ export function connectEditor(request,read,apply){
       }
       reply={id:msg.id};
       if(!now.values||now.locked)reply.error='VidBricks 正在编辑、预览或保存，请稍后重试';
-      else if(msg.type==='snapshot')Object.assign(reply,now,{generation});
+      else if(msg.type==='snapshot')Object.assign(reply,now,{generation,production:true});
       else if(msg.type==='apply'){
         if(msg.generation!==generation||msg.composition!==now.composition||msg.base!==now.base)reply.error='窗口草稿已变化，请重新读取';
-        else try{apply(msg.values);reply.applied=true}catch(e){reply.error=e.message}
+        else try{apply(msg.values,msg.manifest);reply.applied=true}catch(e){reply.error=e.message}
       }
     }catch{/* Disconnected VidBricks should remain editable. */}
     finally{setTimeout(tick,reply?25:500)}

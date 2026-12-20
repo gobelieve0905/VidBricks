@@ -186,3 +186,21 @@ test('预览和导出都变化但方向相反时，不能把该参数验收为�
   const pending=[{composition:id,id:'dot',op:'props',frame:13,value:{real:24}}];
   await assert.rejects(auditControls(snapshot,{pending}),/dot.real .*mismatch/);
 });
+
+test('同一任务只复用完全相同的已通过控件验证，源码和条件帧变化必须重新检查',async t=>{
+  const {directory,id,doc}=modeFixture(t);
+  const layer=doc.manifest.compositions[0].objects.at(-1);
+  layer.props={pulse:12};
+  doc.manifest.components[0].props={pulse:doc.manifest.components[0].props.pulse};
+  saveJson(path.join(directory,'vidbricks-project.json'),doc.manifest);
+  const source=path.join(directory,'src/art.tsx');
+  fs.writeFileSync(source,'export default {Dot:({props,frame}:{props:{pulse:number},frame:number})=><svg width="128" height="128"><circle cx="64" cy="64" r={frame===13?props.pulse:12} fill="red"/></svg>};');
+  const memo={},snapshot=await prepare({directory});
+  const pending=[{composition:id,id:'dot',op:'props',frame:13,value:{pulse:42}}];
+  const first=await auditControls(snapshot,{pending,memo});
+  assert.equal(first[0].status,'verified');
+  assert.equal(await auditControls(snapshot,{pending,memo}),first);
+  await assert.rejects(auditControls(snapshot,{pending:[{...pending[0],frame:14}],memo}),/dot.pulse/);
+  fs.writeFileSync(source,fs.readFileSync(source,'utf8').replace('props.pulse:12','12:12'));
+  await assert.rejects(auditControls(await prepare({directory}),{pending,memo}),/dot.pulse/);
+});

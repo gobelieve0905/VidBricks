@@ -31,11 +31,11 @@ export function scopedPage(root,text,page=1){
   const fragment=text.slice(offsets[page-1]??text.length,offsets[page]);
   return 'Page '+page+' / '+offsets.length+'\n'+fragment;
 }
-export function queryContext(root,{id,fields,from,to}){
-  const indexed=fs.existsSync(indexFile(root));
-  const data=indexed?read(indexFile(root)):{objects:[]};
+export function queryContext(root,{id,fields,from,to},native){
+  const indexed=!native&&fs.existsSync(indexFile(root));
+  const data=indexed?read(indexFile(root)):{objects:[],duration:native?.duration};
   if(indexed&&data.signature!==signature(root))throw Error('补读范围已变化，不能复用旧索引');
-  const draft=JSON.parse(readWorkspace(root,'scene.json')??'null');
+  const draft=native??JSON.parse(readWorkspace(root,'scene.json')??'null');
   const rows=Array.isArray(draft?.objects)?draft.objects:data.objects;
   const base=data.objects.find(n=>n.id===id);
   const matches=rows.filter(n=>n?.id===id);

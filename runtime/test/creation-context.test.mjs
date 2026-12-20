@@ -74,6 +74,13 @@ test('全部引用按身份保留，相同画面复用，缺图报错',async t=>
   await assert.rejects(run(),stop);
   library.pop();library[0].image='';
   await assert.rejects(run(),/缺少引用画面/);
+  library[0].deferred=true;
+  await assert.rejects(studioAgent({...ctx,invoke:async({prompt,images})=>{
+    assert.equal(images.length,1);
+    assert.match(prompt,/deferred 参考素材/);
+    assert.match(prompt,/video_frames/);
+    throw stop;
+  }},{...body,library},media,{}),stop);
 });
 test('局改只发目标，禁止越界，重复失败停止修正并保留旧草稿',async t=>{
   const {body,ctx,directory}=setup(t);

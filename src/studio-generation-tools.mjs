@@ -4,7 +4,7 @@ import {readLocal} from '../runtime/trial.mjs';
 import {computeTool} from './scene-compute.mjs';
 import {patchTool} from './scene-patch.mjs';
 import {fileURLToPath} from 'node:url';
-import {guides,videoGuide} from './video-guide.mjs';
+import {guides,videoGuide,authoringCapabilities} from './video-guide.mjs';
 import {appendTool} from './scene-append.mjs';
 import {limitReads,queryContext,scopedPage} from './creation-query.mjs';
 import {Type} from 'typebox';
@@ -21,8 +21,8 @@ export default function register(client){
       from:Type.Optional(Type.Integer()),to:Type.Optional(Type.Integer())}),
     execute:async(_,args)=>({content:[{type:'text',text:JSON.stringify(queryContext(root,args))}],details:{}})});
   pi.registerTool({name:'video_task',label:'Read task and progress',
-    description:'Load the current task, constraints, repair issue, editable IDs and draft revision after compaction. Use section instruction for exact original instructions, assets for the full media index or image for a numbered reference.',
-    parameters:Type.Object({section:Type.Optional(Type.Union(['task','assets','layers','instruction'].map(k=>Type.Literal(k)))),image:Type.Optional(Type.Integer({minimum:1})),page:Type.Optional(Type.Integer({minimum:1}))}),
+    description:'Load the current task, capabilities, constraints, repair issue, editable IDs and draft revision after compaction. Use section instruction for exact original instructions, history for the current allowed branch of prior prompts and summaries, assets for the full media index or image for a numbered reference.',
+    parameters:Type.Object({section:Type.Optional(Type.Union(['task','assets','layers','instruction','history'].map(k=>Type.Literal(k)))),image:Type.Optional(Type.Integer({minimum:1})),page:Type.Optional(Type.Integer({minimum:1}))}),
     execute:async(_,{section,image})=>{
       if(image!==undefined){
         if(!Number.isSafeInteger(image)||image<1)throw Error('无效图片编号');
@@ -35,9 +35,9 @@ export default function register(client){
       const task=readLocal(path.join(root,'.task.json'),{});
       let rows=[];
       try{rows=JSON.parse(bytes??'{}').objects??[];}catch{/* Source still available through video_read. */}
-      const data=section==='instruction'?readLocal(path.join(root,'.instruction.json'),task):section==='assets'?config.files??[]:section==='layers'?
+      const data=section==='history'?readLocal(path.join(root,'.history.json'),[]):section==='instruction'?readLocal(path.join(root,'.instruction.json'),task):section==='assets'?config.files??[]:section==='layers'?
         rows.map(({id,from,to,kind,parentId,repeat})=>({id,from,to,kind,parentId,repeat})):
-        {...task,revision,objectCount:rows.length,local:!!config.local};
+        {...task,revision,objectCount:rows.length,local:!!config.local,capabilities:authoringCapabilities(config.local?'local':'studio')};
       return {content:[{type:'text',text:JSON.stringify(data)}],details:{revision}};
     }});
   const tools=new Map();
@@ -48,7 +48,7 @@ export default function register(client){
   pi.registerTool(computeTool(root,writer,append,patch));
   // Pi's skill index advertises absolute paths. Resolve only the bundled
   // documents by exact identity. All other paths stay workspace-relative.
-  const documents=new Map(Object.entries(guides).filter(([,p])=>p.startsWith('skills/vidbricks/'))
+  const documents=new Map(Object.entries(guides).filter(([,p])=>p.startsWith('skills/'))
     .map(([key,p])=>[fileURLToPath(new URL('../'+p,import.meta.url)),key]));
   const read=tools.get('video_read');
   pi.registerTool({...read,name:'read',execute(id,args){

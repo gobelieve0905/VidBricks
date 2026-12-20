@@ -33,6 +33,7 @@ test('independent change requests use live editor validation and leave saved dat
   const change={id:'cards:a:tile',op:'props',value:{tint:'#ff00ff'},unchanged:['cards:b:tile']};
   const asset={id:'scene:artwork',op:'asset',value:'artwork/night.svg'};
   const group={id:'cards:a',op:'group',value:move.follows};
+  assert.equal(check(...Array.from({length:101},(_,i)=>({...move,value:[i+1,0]}))).length,101);
   assert.equal(check(move,change,asset,group,{id:'scene:title',op:'text',value:'新价格'}).length,5);
   assert.throws(()=>check({...move,unchanged:['cards:a:tile']}),/受保护/);
   assert.throws(()=>check({...move,follows:['cards:b']}),/未跟随/);

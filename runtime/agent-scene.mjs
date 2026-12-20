@@ -1,3 +1,4 @@
+import {projectBytes} from '../src/project-size.mjs';
 import {cleanBrief} from './src/creation-requirements.mjs';
 import {maxLayers,maxMotionKeys} from './src/creation-limits.mjs';
 import {creationDefaults} from './creation-defaults.mjs';
@@ -15,7 +16,7 @@ import {expandParts} from './creation-parts.mjs';
 // Validate actual editor nodes, not the number of elements drawn inside JSX.
 // A prefix addresses instance roots, excluding their namespaced children.
 function checkInstances(scene,sets,repeated,expected){
-  if(!Array.isArray(sets)||sets.length>200)throw Error('editableSets 应为独立实例集合数组');
+  if(!Array.isArray(sets)||sets.length>maxLayers)throw Error('editableSets 应为独立实例集合数组');
   const graph=layerGraph(scene,{});
   const visible=new Set(),paths=new Set();
   for(const n of graph.all){
@@ -90,12 +91,13 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
     scene.shots=program.shots.map(({name,from,to})=>({name,from,to}));
   }
   if(program.effectDefinitions?.length)scene.effectDefinitions=program.effectDefinitions.map(t=>resources.get(t.id).effect);
-  if(program.references!=null&&(!Array.isArray(program.references)||program.references.length>12||
+  if(program.references!=null&&(!Array.isArray(program.references)||
     program.references.some(r=>!r||typeof r.path!=='string'||!files.some(f=>f.path===r.path&&f.reference))))
     throw Error('references 应列出实际引用的素材路径');
   const assets=new Map(files.map(f=>[f.path,f]));
+  const analyses=new Map(program.references?.map(r=>[r.path,r]));
   for(const f of files.filter(f=>f.reference&&f.kind==='video')){
-    const analysis=program.references?.find(r=>r.path===f.path);
+    const analysis=analyses.get(f.path);
     if(!['composition','motion','rhythm'].every(k=>typeof analysis?.[k]==='string'&&analysis[k].trim()))
       throw Error('需分析引用视频的构图、动作及节奏 '+f.path);
   }
@@ -103,7 +105,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   let total=0,bytes=0;
   function add(row,i){
     bytes+=Buffer.byteLength(JSON.stringify(row));
-    if(bytes>4_000_000||scene.objects.length>=maxLayers)throw Error('请精简重复图层数据，最多 '+maxLayers+' 层');
+    if(bytes>projectBytes||scene.objects.length>=maxLayers)throw Error('请精简重复图层数据，最多 '+maxLayers+' 层');
     const layer=expand(row,scene,assets,i,rows);
     const literal=layer.content?.text;
     if(!isolated&&temporary(row))throw Error('图层 '+row.id+' 仍为临时占位，请换成正式素材或实现');
@@ -168,7 +170,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
           const offset=doc.values.positions?.[child.id],scale=doc.values.scales?.[child.id];
           if(!child.keys&&(offset||scale))child.keys=[{f:0,x:offset?.[0]??0,y:offset?.[1]??0,scale:scale??100,opacity:child.opacity??100,ease:'linear'}];
           bytes+=Buffer.byteLength(JSON.stringify(child));
-          if(bytes>4_000_000||scene.objects.length>=maxLayers)throw Error('展开组件后超出合成限制');
+          if(bytes>projectBytes||scene.objects.length>=maxLayers)throw Error('展开组件后超出合成限制');
           scene.objects.push(child);
         }
       }

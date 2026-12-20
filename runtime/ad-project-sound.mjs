@@ -1,4 +1,4 @@
-import {completeSound} from './video-sound.mjs';
+import {completeSound,automaticSound} from './video-sound.mjs';
 import {arrange,publishSounds} from './agent-sound.mjs';
 import {expand} from './creation-layer.mjs';
 import path from 'node:path';
@@ -7,16 +7,16 @@ import {listMedia} from './media-library.mjs';
 
 // CLI generate writes native layers, not App scene.json. Materialize only the
 // missing tracks on the new project, using the same editable WAVs as the App.
-export async function addAdSound(root,manifest,brief,stage,reuse=false){
+export async function addAdSound(root,manifest,brief,stage,reuse=false,options={}){
   const files=listMedia(root,manifest);
   let changed=false;
   for(const scene of manifest.compositions){
-    if(!scene.objects?.length)continue;
+    if(!scene.objects?.length||options.requestedOnly&&!automaticSound(scene,brief))continue;
     const {fps,timing}=scene;
     const cues=[];
-    const config={onCue:reuse?q=>cues.push(q):undefined,brief,casualAd:true,files,settings:{fps,seconds:(scene.duration??timing.duration)/fps}};
+    const config={onCue:reuse?q=>cues.push(q):undefined,brief,casualAd:options.ad??true,files,settings:{fps,seconds:(scene.duration??timing.duration)/fps}};
     const count=scene.objects.length;
-    const filled=completeSound({objects:scene.objects,events:timing?.events},config);
+    const filled=completeSound({objects:scene.objects,events:timing?.events,soundtrack:scene.soundtrack,resourcePlan:scene.resourcePlan},config);
     if(filled.objects.length===count)continue;
     const prepared=arrange(filled,config);
     const sources=new Map(prepared.config.files.map(f=>[f.path,f]));
@@ -43,7 +43,7 @@ export async function finishResources(root,manifest,brief,{ad,reuse,signal,libra
     prohibited=creationIntent({prompt},parts).user.prohibited;
   }
   const stage=new Map(),report=[];
-  if(ad)await addAdSound(root,manifest,brief,stage,reuse);
+  await addAdSound(root,manifest,brief,stage,reuse,{ad,requestedOnly:true});
   let remaining=6;
   for(const [i,base] of manifest.compositions.entries()){
     signal?.throwIfAborted();

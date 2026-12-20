@@ -6,8 +6,8 @@ import {hash, readJson, saveJson} from './files.mjs';
 
 export const stateDir = path.resolve(process.env.VIDBRICKS_HOME || path.join(os.homedir(), '.vidbricks'));
 export const port = Number(process.env.VIDBRICKS_PORT || 43823);
-// The fragment and project filenames changed together. Never register a new editor with an old daemon.
-export const protocol = 12;
+// Production proposals require a live manifest, generation and undoable apply.
+export const protocol = 13;
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('VIDBRICKS_PORT 无效');
 export function daemonEndpoint(info) {
   const actual=info.port ?? port; // 0.5.1 and earlier did not record the bound port.

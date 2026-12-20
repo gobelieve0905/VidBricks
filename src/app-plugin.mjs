@@ -1,13 +1,29 @@
+import http from 'node:http';
 import {daemonFile,daemonEndpoint,liveDaemon,protocol} from './state.mjs';
 
 // Local plug-in API. No model, shell command, MCP server or project directory required.
-export async function studioRequest(method,args={}){
+export async function studioRequest(method,args={},signal){
   const info=liveDaemon(daemonFile);
   if(!info)throw Error('请先在 VidBricks 打开工程');
   if(info.protocol!==protocol)throw Error('请先保存工程并重启新版 VidBricks');
-  const response=await fetch(daemonEndpoint(info)+'/admin/app',{redirect:'error',method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${info.token}`},body:JSON.stringify({...args,method}),signal:AbortSignal.timeout(16000)});
-  const data=await response.json();
-  if(!response.ok)throw Error(data.error);
-  return data;
+  const render=method==='video_check'&&args.render===true;
+  // Dense control audits can outlast both a preview timeout and fetch's header
+  // timeout. Keep the loopback request cancellable until the audit finishes.
+  const timeout=AbortSignal.timeout(method.startsWith('video_')?95000:16000);
+  const stop=render?signal:signal?AbortSignal.any([timeout,signal]):timeout;
+  return new Promise((resolve,reject)=>{
+    const request=http.request(daemonEndpoint(info)+'/admin/app',{method:'POST',signal:stop,
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+info.token}},async response=>{
+      try{
+        const chunks=[];
+        for await(const chunk of response)chunks.push(chunk);
+        const data=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if(response.statusCode!==200)throw Error(data.error);
+        resolve(data);
+      }catch(error){reject(error);}
+    });
+    request.on('error',reject);
+    request.end(JSON.stringify({...args,method}));
+  });
 }
 export const studio={projects:()=>studioRequest('projects'),layers:q=>studioRequest('layers',q),preview:q=>studioRequest('preview',q),apply:q=>studioRequest('apply',q)};

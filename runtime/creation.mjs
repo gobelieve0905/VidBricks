@@ -119,7 +119,7 @@ export async function creation(ctx,body) {
         if(continueChecked&&!resumeSource){
           if(candidateDigest(checked)!==checked.candidate)throw Error('候选已变化，请重新预览');
           verifyBaseline(directory,checked.baseline,body);
-          body={...body,autoSound:checked.checkConfig?.autoSound!==false};
+          body={...body,autoSound:checked.checkConfig?.autoSound===true};
         }
         if(resumeSource&&requestScope(current,resumeSource.request,doc.values).kind!=='legacy')throw Error('请从原来的局部选区继续');
         plan=await studioAgent({...ctx,onChecked,onWork,discardChecked,continueChecked,resumeSource},body,media,prior,body.session?source:undefined);

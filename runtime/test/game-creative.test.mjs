@@ -80,7 +80,9 @@ test('按事件补缺，保留已有声轨，相对事件的起音、音乐重�
   const program={objects:[{id:'a',kind:'ellipse',size:[40,40]},{id:'click',kind:'audio',from:12,sound:score('coin')}],
     simulation:{unit:'frame',objects:[{id:'a',states:[{f:0,position:[80,80]},{f:30,position:[110,90]}]}],
       events:[{id:'tap',f:12,sources:['a'],targets:['click']},{id:'hit',after:'tap',offset:5,sources:['a']}]}};
-  const result=fill(program);
+  const authored=fill(program);
+  assert.equal(authored.simulation.events[1].targets,undefined);
+  const result=fill(program,'每次动作都要音效卡点');
   assert.deepEqual(result.objects[1],program.objects[1]);
   assert.deepEqual(result.simulation.events[1].targets,['vb-cue']);
   const cue=result.objects.find(o=>o.id==='vb-cue');
@@ -110,7 +112,7 @@ test('规则回放和长配乐的重音对齐实际事件，不提前重复',()=
   assert(pcm.subarray(510*3200).some(v=>Math.abs(v)>.01));
 });
 test('只按用户要求关闭声音，静态场景仍配开场声，明确指定音乐不被替换',()=>{
-  const program={objects:[{id:'x',kind:'rectangle'}],soundtrack:false};
+  const program={objects:[{id:'x',kind:'rectangle'}]};
   const roles=suffix=>fill(program,suffix).objects.slice(1).map(o=>o.sound.kind);
   for(const text of ['','不要配音','不需要人声','静音也要能看懂','静音状态下也能看懂'])assert.deepEqual(roles(text),['music','sfx'],text);
   for(const text of ['不要BGM','不要BGM，音效保留','去掉配乐','只保留音效','no music','without music'])assert.deepEqual(roles(text),['sfx'],text);
@@ -148,7 +150,7 @@ test('CLI 原生工程补声后保留可编辑层，重复检查不叠音',async
   assert.equal(Math.floor(fx.findIndex(v=>v!==0)/3200),17);
   assert(full.subarray(0,17*3200).some(v=>v!==0));
 });
-test('普通制作工具不暴露专业文档，广告咨询只带需要的专题，不写回画面',async t=>{
+test('普通制作工具可按需读取专业文档，广告咨询只带需要的专题，不写回画面',async t=>{
   const {directory,body}=project(t);
   const prior=process.env.VIDBRICKS_AD_GUIDES;
   try{
@@ -158,10 +160,9 @@ test('普通制作工具不暴露专业文档，广告咨询只带需要的专�
       register({registerTool:tool=>tools.set(tool.name,tool)});
       const guide=tools.get('video_guide');
       const key='ad-gameplay-design';
-      assert.equal(JSON.stringify(guide.parameters).includes(key),mode==='1');
+      assert(JSON.stringify(guide.parameters).includes(key));
       const load=()=>guide.execute('test',{document:key});
-      if(mode==='0')await assert.rejects(load(),/未启用/);
-      else assert.equal((await load()).content[0].text,videoGuide(key));
+      assert.equal((await load()).content[0].text,videoGuide(key));
     }
   }finally{
     if(prior===undefined)delete process.env.VIDBRICKS_AD_GUIDES;
@@ -188,7 +189,7 @@ test('App 固定场景不请求额外模型，输出真实分轨 WAV 并在动�
       assert(ad&&prompt.includes('# 休闲游戏广告创意总监'));
       return JSON.stringify({objects:[visual]});
     }};
-  const result=await studioAgent(ctx,{...body,prompt:brief,newVideo:true},body.media,{});
+  const result=await studioAgent(ctx,{...body,prompt:brief+'，自动补声',newVideo:true},body.media,{});
   assert.equal(calls,1);
   const audio=result.scene.objects.filter(n=>n.audio);
   assert(audio.some(n=>n.component==='Music'));

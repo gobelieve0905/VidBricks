@@ -4,10 +4,43 @@ import {replay} from './src/rule-engine.mjs';
 import {resolveEvents} from './src/track-events.mjs';
 import {score} from './src/sound.mjs';
 
+// The genre alone never authorizes adding tracks. Both project and Studio
+// authors can opt into a score or explicitly request a generated cue.
+export function automaticSound(program,brief='',enabled=false){
+  const choice=program?.soundtrack;
+  if(choice===false||choice==='authored')return false;
+  if(choice==='auto'||choice===true||choice?.music===true||choice?.effects===true)return true;
+  if(Array.isArray(program?.resourcePlan)&&program.resourcePlan.some(r=>r?.kind==='audio'&&Number.isInteger(r.frame)))return true;
+  return enabled===true||/(?:^|[，。！,\s])(?:请|需要|帮我)?自动(?:配乐|配音效|补声|补齐声音)|\bauto[ -]?sound\b/i.test(brief);
+}
+
+// Explicit time ranges take precedence over whole-film defaults. For more
+// complex timing the author supplies actual tracks and sets soundtrack:authored.
+export function soundPlan(brief,settings){
+  const text=cleanBrief(brief??'').normalize('NFKC');
+  const intro=/(?:开头|前|片头|起始)\s*(半段|一半|[\d.]+\s*(?:秒|s))\s*(?:保持|为|用)?(?:静音|无声|不要声音|不要音频)/i;
+  const match=intro.exec(text);
+  const seconds=match?(/半/.test(match[1])?settings.seconds/2:parseFloat(match[1])):0;
+  const start=Math.min(Math.round(settings.fps*settings.seconds),Math.round(seconds*settings.fps));
+  const last=/(?:只|仅).{0,8}(?:最后|末次).{0,18}(?:音效|效果声|有声|出声|sfx)|(?:音效|效果声|sfx).{0,8}(?:只|仅).{0,8}(?:最后|末次)/i.test(text);
+  const selective=last||/(?:不要|无需|不用).{0,4}(?:每次|每个|全部|所有).{0,10}(?:音效|声音)|(?:只|仅)在.{1,24}(?:音效|效果声)/.test(text);
+  const sync=/逐次|每次|逐个|每个动作|卡点|每拍|每一次|every (?:action|hit|beat)/i.test(text)&&!selective;
+  return {start,last,selective,sync,text:text.replace(intro,' ')};
+}
+export function selectedCues(rows,plan){
+  const available=rows.filter(r=>r.from>=plan.start);
+  if(!plan.last)return available;
+  const action=[/消除|清除|match|clear|triple/i,/融合|合成|merge/i,/点击|点按|tap|click/i,/落地|land/i,/爆炸|爆破|blast/i]
+    .find(re=>re.test(plan.text.split(/最后|末次/).at(-1)));
+  const matches=action?available.filter(r=>action.test(r.tag??'')):[];
+  return (matches.length?matches:available).slice(-1);
+}
+
 // Use only the project audio already allowed by creation-scope. Unclassified
 // recordings (especially speech) are never guessed to be backing music.
 export function soundtrack(brief,files,settings,ad=casualAd(brief)){
-  if(ad)brief=cleanBrief(brief)
+  brief=soundPlan(brief,settings).text;
+  brief=cleanBrief(brief)
     .replace(/(?:在)?(?:静音|无声)(?:的)?(?:模式|状态|条件|环境)?(?:下|时|也|仍|依然)|(?:静音|无声)(?:观看|播放)(?:也|仍|依然)|(?:should work|readable|understandable) (?:on mute|without sound)/gi,' ')
     .replace(/(?:不要|不用|不加|去掉|关闭|不需要|无需|禁用|无|no |without )\s*(?:背景音乐|音乐|配乐|bgm|music|音效|sfx|sound effects?)\s*(?:和|及|与|、|or|and|&|\/)\s*(?:背景音乐|音乐|配乐|bgm|music|音效|sfx|sound effects?)/gi,' 不要BGM 不要音效 ')
     .replace(/(?:不要|不用|不加|关闭|去掉)\s*(音效|BGM|配乐|音乐)\s*[，,]\s*(音效|BGM|配乐|音乐)(?=\s*(?:$|[，,。！]))/gi,'不要$1 不要$2')
@@ -109,6 +142,7 @@ export function completeSound(program,config,recovered){
   const {fps,seconds}=config.settings;
   const duration=Math.round(fps*seconds);
   const {silent,music,effects,bed,recipe,pick}=soundtrack(config.brief,config.files,config.settings,ad);
+  const plan=soundPlan(config.brief,config.settings);
   const objects=program.objects.slice();
   const audio=objects.filter(n=>n?.kind==='audio'||n?.audio||['Music','AgentSfx'].includes(n?.component));
   const events=Array.isArray(program.simulation?.events)?program.simulation.events:[];
@@ -132,9 +166,10 @@ export function completeSound(program,config,recovered){
   if(ad&&audio.some(n=>!speech(n)&&(!n.keys?.length&&!n.motion&&(n.volume===0||n.opacity===0)||n.sound?.gain===0||
     n.sound?.tracks?.every(t=>t.notes?.every(note=>note[3]===0)))))
     throw Error('广告配乐和音效不能使用全静音占位，请提供可播放的声音');
-  const addBed=music&&!audio.some(n=>!effect(n)&&!speech(n));
+  if(program.soundtrack==='authored'||program.soundtrack===false||plan.start>=duration)return program;
+  const addBed=music&&program.soundtrack?.music!==false&&!audio.some(n=>!effect(n)&&!speech(n));
   if(addBed){
-    objects.push({id:unique('vb-bed'),name:'背景音乐',kind:'audio',props:{loop:true},
+    objects.push({id:unique('vb-bed'),name:'背景音乐',kind:'audio',...(plan.start?{from:plan.start}:{}),props:{loop:true},
       ...(bed?{path:bed.path}:{sound:recipe})});
   }
   const existing=audio.filter(n=>effect(n)&&(!ad||!speech(n)));
@@ -142,7 +177,7 @@ export function completeSound(program,config,recovered){
     const resolved=ad?resolveEvents(events,duration):events;
     const candidates=resolved.map((e,i)=>({from:e?.f,id:e?.result,tag:ad?e.name??e.id:e?.id,event:events[i]}))
       .filter(e=>Number.isInteger(e.from));
-    if(ad){
+    if(ad||plan.selective){
       for(const e of triggered)candidates.push({from:e.f,tag:e.id});
       for(const e of program.events??[])if(Number.isInteger(e.base))candidates.push({from:e.base,tag:e.name??e.id});
       if(!candidates.length)for(const row of existing)candidates.push({from:row.from??0,tag:row.name});
@@ -169,7 +204,13 @@ export function completeSound(program,config,recovered){
     const covered=new Set(existing.map(n=>triggerFrames.get(n.id)??n.from??0));
     const accents=new Set([...covered].filter(Number.isInteger));
     let last=-Infinity,count=0;
-    const ordered=candidates.sort((a,b)=>a.from-b.from);
+    const ordered=selectedCues(candidates.sort((a,b)=>a.from-b.from),plan);
+    if(plan.selective&&!plan.last||program.soundtrack?.effects===false)ordered.length=0;
+    if(!plan.sync&&!plan.last&&program.soundtrack!=='auto'&&Array.isArray(program.resourcePlan)){
+      const frames=new Set(program.resourcePlan.filter(r=>r?.kind==='audio').map(r=>r.frame));
+      if(frames.size)for(let i=ordered.length-1;i>=0;i--)if(!frames.has(ordered[i].from))ordered.splice(i,1);
+    }
+    if(existing.length&&!plan.sync&&!plan.last&&program.soundtrack!=='auto')ordered.length=0;
     for(const [pos,{from,id,tag,event}] of ordered.entries()){
       if(!Number.isInteger(from)||from<0||from>=duration)continue;
       if(ad){
@@ -206,12 +247,12 @@ export function completeSound(program,config,recovered){
       objects.push(fx);
       last=from;
     }
-    if(ad&&addBed&&!bed){
+    if(ad&&addBed&&!bed&&!plan.start){
       if(seconds>60)accentPhrases(objects,accents,fps,duration,unique);
       else accentScore(recipe,accents,fps);
-    }else if(ad&&music&&!addBed)syncScore(objects,accents,fps,duration,unique);
+    }else if(ad&&music&&!addBed&&(plan.sync||program.soundtrack==='auto'))syncScore(objects,accents,fps,duration,unique);
   }
   const result={...program,objects};
-  delete result.soundtrack;
+  if(result.soundtrack===true)result.soundtrack='auto';
   return result;
 }

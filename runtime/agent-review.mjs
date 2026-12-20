@@ -1,5 +1,5 @@
 import {draftFrames} from './draft-preview.mjs';
-import {auditControls,auditDrawingChange} from './control-audit.mjs';
+import {auditControls,auditDrawingChange,outputRevision,trialImages} from './control-audit.mjs';
 import {normalizeSounds} from './creation-sound.mjs';
 import {prepareDraft} from './creation-draft.mjs';
 import {arrange} from './agent-sound.mjs';
@@ -12,7 +12,7 @@ import {reviewChoices} from './creation-intent.mjs';
 import {readDrawings,attachDrawings} from './generated-art.mjs';
 import {checkDrawings} from '../src/check-drawings.mjs';
 import path from 'node:path';
-import {hash,saveJson} from '../src/files.mjs';
+import {hash,saveJson,sourceText} from '../src/files.mjs';
 import {PNG} from 'pngjs';
 import {checkPositionProject} from '../src/position-check.mjs';
 import {withPage} from '../scripts/render/browser.mjs';
@@ -43,14 +43,15 @@ function samples(scene,focus){
   return [...frames].sort((a,b)=>a-b);
 }
 function visualEvidence(validation,scene,frames,flat,differences){
-  const events=scene.timing.events.filter(e=>e.sources&&e.result);
-  const observations=events.map(({id,base})=>{
+  const events=scene.timing.events;
+  const observations=events.map(({id,base,sources,result})=>{
     const index=frames.indexOf(base);
     const complete=frames[index-1]===base-1&&frames[index+1]===base+1;
     const changed=complete&&differences[index]+differences[index+1]>0;
-    return {id,frame:base,readability:!complete?'unverified':changed?'review':'indistinct'};
+    return {id,frame:base,...(!sources||!result?{cue:true}:{}),readability:!complete?'unverified':changed?'review':'indistinct'};
   });
   validation.samples=observations;
+  validation.eventCoverage={total:observations.length,complete:observations.filter(e=>e.readability!=='unverified').length};
   if(scene.shots?.length>1){
     const shots=scene.shots;
     const sampled=shots.filter(s=>frames.some(f=>s.from<=f&&f<s.to));
@@ -61,7 +62,7 @@ function visualEvidence(validation,scene,frames,flat,differences){
     }
   }
   if(flat.length)validation.warnings.push('第 '+flat.join('、')+' 帧对比度低，请检查主体大小与遮挡');
-  for(const row of observations.filter(r=>r.readability!=='review').slice(0,8))
+  for(const row of observations.filter(r=>!r.cue&&r.readability!=='review').slice(0,8))
     validation.warnings.push(row.id+' 第 '+row.frame+' 帧'+(row.readability==='indistinct'?'操作前后无明显变化，请加强交接反馈':'缺少完整前后帧，操作可读性未验证'));
 }
 async function inspect(snapshot,scene,signal,custom,focus,check){
@@ -138,7 +139,7 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
 
 function stageChecks(root,id,checks){
   if(checks==null)return;
-  if(!Array.isArray(checks)||checks.length>100)throw Error('checks 最多 100 项');
+  if(!Array.isArray(checks))throw Error('checks 需要数组');
   if(checks.length)saveJson(path.join(root,'vidbricks-checks.json'),checks.map(test=>({...test,composition:id})));
 }
 function noteControls(validation,controls){
@@ -163,6 +164,12 @@ export function renderDraft(folder,config,draft,signal){
 }
 
 // The Pi extension and the host run the same checks. Always verify the final bytes again.
+async function failureSite(snapshot,scene,signal,issue){
+  const {frames,image}=await inspect(snapshot,scene,signal,[],issue.frame);
+  const pair=await trialImages(snapshot,issue,signal).catch(()=>{signal?.throwIfAborted();return [];});
+  return {frames,image,pair};
+}
+
 export async function review(folder,config,program,signal,host,shotPreview){
   program=normalizeSounds(program);
   const musicRows=config.finalAudio?program.objects?.filter?.(n=>n?.sound?.kind==='music'):undefined;
@@ -215,9 +222,10 @@ export async function review(folder,config,program,signal,host,shotPreview){
   }else ({next,sources}=attachDrawings(folder,mergeTracks(doc,config.id,scene),program,files,config.id));
   const preview=next.manifest.compositions.find(s=>s.id===config.id);
 
-  const custom=checkDrawingBindings(preview,next.manifest.components??[],files,config.files);
+  const custom=shotPreview?.observe?[]:checkDrawingBindings(preview,next.manifest.components??[],files,config.files);
   return inCopy(host?.directory??folder,next,async root=>{
     signal?.throwIfAborted();
+    if(shotPreview?.observe)return shotPreview.observe(await prepare({directory:root,id:config.id}));
     if(!shotPreview)stageChecks(root,config.id,program.checks);
     const {simulated,verified:structure=[],pending=[],warnings}=checkPositionProject(root,{requireLayers:true,edits:!shotPreview?.draft});
     if(sources&&!shotPreview?.draft)await checkDrawings(root);
@@ -230,11 +238,17 @@ export async function review(folder,config,program,signal,host,shotPreview){
       const {frames,image,flat}=await inspect(snapshot,preview,signal,[],selected);
       return {image,report:{status:'preview',shot:shotPreview.index,frames,flat,final:false}};
     }
-    const controls=await auditControls(snapshot,{pending,signal,drawings:files}).catch(async error=>{
+    if(config.onUpdate&&(pending.length>8||custom.length>8)){
+      const {frames,image}=await inspect(snapshot,preview,signal,[],[0,Math.floor(snapshot.job.scene.duration/2),snapshot.job.scene.duration-1]);
+      config.onUpdate({content:[{type:'image',mimeType:'image/png',data:image}],details:{frames,preview:true}});
+    }
+    const controls=await auditControls(snapshot,{pending,signal,drawings:files,memo:config.controlMemo,onProgress:config.onUpdate&&((done,total)=>{
+      const progress='正在验证控件 '+done+'/'+total;
+      config.onUpdate({content:[{type:'text',text:progress}],details:{progress}});
+    })}).catch(async error=>{
       if(config.previewFailures&&Number.isSafeInteger(error.issue?.frame)){
         try{
-          const {frames,image}=await inspect(snapshot,preview,signal,[],error.issue.frame);
-          error.site={frames,image};
+          error.site=await failureSite(snapshot,preview,signal,error.issue);
         }catch{signal?.throwIfAborted();}
       }
       throw error;
@@ -247,8 +261,7 @@ export async function review(folder,config,program,signal,host,shotPreview){
     }catch(error){
       if(Number.isSafeInteger(error.issue?.frame)){
         try{
-          const {frames,image}=await inspect(snapshot,preview,signal,[],error.issue.frame);
-          error.site={frames,image};
+          error.site=await failureSite(snapshot,preview,signal,error.issue);
         }catch{signal?.throwIfAborted();} // Preserve the original violation if capture fails.
       }
       throw error;
@@ -284,7 +297,7 @@ export async function review(folder,config,program,signal,host,shotPreview){
     const tracks=config.local||config.reviewIds?undefined:trackEvidence(preview,next.values,frames);
     if(config.finalAudio){
       const {auditMix}=await import('./creative-quality.mjs');
-      validation.audio=await auditMix(snapshot,preview,{...config,musicRows,split},signal);
+      validation.audio=await auditMix(snapshot,preview,{...config,musicRows,split,soundtrack:program.soundtrack},signal);
     }
     config.captureSnapshot?.(snapshot,split);
     return {sounds,scene,image,localImage,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,metrics,tracks,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified:verified.length?verified:undefined,
@@ -292,7 +305,7 @@ export async function review(folder,config,program,signal,host,shotPreview){
   },[],sources,sounds);
 }
 export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));
-export async function checkWorkspace(folder,signal,shot){
+export async function checkWorkspace(folder,signal,shot,includeSite=false,onUpdate,controlMemo={}){
   const config=readLocal(path.join(folder,'.studio.json'));
   const original=readLocal(path.join(folder,'scene.json'));
   let program=original,normalized;
@@ -322,9 +335,14 @@ export async function checkWorkspace(folder,signal,shot){
       {...program,shots},signal,undefined,{index:shot,frames});
     return {content:[{type:'text',text:JSON.stringify(report)},{type:'image',mimeType:'image/png',data:image}],details:report};
   }
-  const {image,report,files,scene}=await review(folder,config,program,signal).catch(error=>{
+  const {image,report,files,scene}=await review(folder,{...config,previewFailures:includeSite||config.previewFailures,onUpdate,controlMemo},program,signal).catch(error=>{
     signal?.throwIfAborted();
-    throw Error(JSON.stringify(creationIssue(error,config,program,folder)),{cause:error});
+    const issue=creationIssue(error,config,program,folder);
+    if(includeSite&&error.site){
+      issue.frames=error.site.frames;
+      if(error.site.pair?.length)issue.comparison='拼图之后两张为故障帧试改前、后的合成导出画面';
+    }
+    throw Object.assign(Error(JSON.stringify(issue),{cause:error}),{site:includeSite&&error.site});
   });
   if(original!==program){
     const target=path.join(folder,'scene.json');
@@ -337,12 +355,13 @@ export async function checkWorkspace(folder,signal,shot){
   if(config.casualAd&&!config.adEdit&&!scene.timing.events.length){
     const {missingGameplay}=await import('./creative-quality.mjs');
     if(missingGameplay(report.validation,config.brief))
-      report.next='缺少玩法事件。先核实图层上的操作、结果与反馈，使用 video_patch 的 events:[{id,name,base,min,max}] 提交对应操作帧，音效与配乐由宿主按事件补齐。';
+      report.next='缺少玩法事件。先核实图层上的操作、结果与反馈，使用 video_patch 的 events:[{id,name,base,min,max}] 提交对应操作帧，声音设计遵循用户要求。';
   }
   // Later tool writes may leave scene.json or the drawing tree incomplete.
   // Publish both together and only after a full (never a shot) check.
   saveJson(path.join(folder,'.inspected.json'),{id:reviewId(config,program,files),program,files,scene,report},0);
-  return {content:[{type:'text',text:JSON.stringify(report)},{type:'image',mimeType:'image/png',data:image}],details:report};
+  const details=controlMemo.controls?.length?{...report,controlProof:controlMemo}:report;
+  return {content:[{type:'text',text:JSON.stringify(report)},{type:'image',mimeType:'image/png',data:image}],details};
 }
 
 export async function reviewMerged(directory,doc,id,signal,assertions,sets,checks){
@@ -365,4 +384,36 @@ export async function reviewMerged(directory,doc,id,signal,assertions,sets,check
       ({page})=>verifySubjects(page,scene,ids,signal,doc.values));
     return validation;
   });
+}
+
+// Native and authoring callers share the control probe and evidence format.
+// Rendering is explicit on project transports so a structural check stays cheap.
+export function drawingSources(root,snapshot){
+  const sources={};
+  for(const input of snapshot.inputs)if(input.startsWith('drawing:')){
+    const file=input.slice(8);
+    sources[file]=sourceText(root,file);
+  }
+  return sources;
+}
+export async function verifyNative(root,id,signal){
+  const {checkDesktopProject}=await import('../src/migration.mjs');
+  const report=checkDesktopProject(root,{edits:true});
+  const snapshot=await prepare({directory:root,id});
+  snapshot.job.isolated=true;
+  const scene=snapshot.job.manifest.compositions.find(s=>s.id===snapshot.job.scene.id);
+  try{
+    const controls=await auditControls(snapshot,{signal,pending:report.pending,drawings:drawingSources(root,snapshot)});
+    const {frames,image,changed,flat,differences}=await inspect(snapshot,scene,signal,[]);
+    const validation={warnings:[]};
+    visualEvidence(validation,scene,frames,flat,differences);
+    const details={composition:scene.id,frames,controls,changed,flat,validation,revision:outputRevision(snapshot)};
+    return {details,content:[{type:'text',text:JSON.stringify(details)},{type:'image',mimeType:'image/png',data:image}]};
+  }catch(error){
+    if(!Number.isSafeInteger(error.issue?.frame))throw error;
+    const {frames,image,pair}=await failureSite(snapshot,scene,signal,error.issue);
+    const details={...error.issue,frames,revision:outputRevision(snapshot),
+      comparison:pair.length?'拼图之后两张为故障帧试改前、后的合成导出画面':undefined};
+    return {details,isError:true,content:[{type:'text',text:JSON.stringify(details)},{type:'image',mimeType:'image/png',data:image},...pair]};
+  }
 }

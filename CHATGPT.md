@@ -71,7 +71,7 @@ ChatGPT 云端需要可达的 HTTPS 服务或 OpenAI Secure MCP Tunnel。`http:/
 4. 在新会话中启用该 MCP / 插件，让 ChatGPT 读取一次 `video_guide` 的 `skill` 文档，按独立编辑需求确定图层，复用样板并用 `video_stage` 暂存需要改动的文件。仅在需要时读取相应协议。查看 `video_proposal` 后确认 `video_apply`。
 5. 在本机检查生成的依赖和 scripts，运行 `npm ci --ignore-scripts`、`npx --no-install vidbricks prepare`、`npm run check`、`npm run studio`。用 VidBricks 精修并保存，运行工程自己的 `npm run render` 导出。
 
-MCP 工具包括 `video_guide`、`video_list`、`video_read`、`video_stage`、`video_proposal`、`video_apply`、`video_undo` 和 `video_check`。它们只能访问绑定目录的工程文本，不能读取账号凭据、穿过符号链接或执行 shell。`video_apply` 会把 AI 代码写进工程，执行这些代码前请检查。暂存和最后一次撤销记录在当前 MCP 进程内，重启服务后清空，已经应用的源码继续保留。
+用 video_guide 读取共用 Skill，根据用户的要求、SKU 和参考视频分层。video_task、video_assets、video_context 和 video_resources 可查询当前工程，video_frames 自选素材、合成、事件、区间或图层，video_audio 查混音。video_compute、video_append 和 video_patch 用于批量计算与增量创作。video_stage 或 video_write 暂存源码。video_check({render:true}) 检查暂存稿的实际画面。展示 video_proposal，用户确认后 video_apply 写入工程。工具限绑定工程，禁止凭据、越界路径和 shell。执行新源码前审查改动。
 
 本包提供可直接连接的 MCP Server，不含已通过 OpenAI 商店审核的公开插件。安装 npm 包不会自动把它登记到个人 ChatGPT 账号。
 

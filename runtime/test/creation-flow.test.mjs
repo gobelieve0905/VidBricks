@@ -57,7 +57,7 @@ test('工具读取按版本更新，累计调用和字节只做统计',async t=>
 });
 
 test('长时间轴上所有动作都有音效与独立重音，跨分钟不回绕，多声部按原样拆分',t=>{
-  const config={settings:{...settings,seconds:125},brief:'制作消除广告',casualAd:true,files:[]};
+  const config={settings:{...settings,seconds:125},brief:'制作消除广告，所有动作逐次卡点',casualAd:true,files:[]};
   const frames=[...Array.from({length:90},(_,i)=>12+i*2),1811,3721];
   const doc={objects:[{id:'panel',kind:'rectangle'}],events:frames.map(base=>({base}))};
   const filled=completeSound(doc,config);
