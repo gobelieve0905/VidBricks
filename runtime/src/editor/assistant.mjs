@@ -1,3 +1,4 @@
+import {sample} from './asset-analysis.mjs';
 import {taskSummary,showSuggestions} from './assistant-task.mjs';
 import {aiMessage,scopeMessage} from './ai-message.mjs';
 import {propertyChanges} from '../manual-edits.mjs';
@@ -29,7 +30,21 @@ export function mountAssistant(ctx) {
   const api=aiService(read,viewer),panel=assistantPanel(ctx,()=>running());
   const openHistory=historyDialog(ctx,api,assertFresh);
   const pages=new Map(),sessions=new Map();
-  let current,edition;
+  // This editor belongs to one project and composition. Keep detached drafts
+  // by edition and session, without serialising frame documents to storage.
+  const saved=new Map(),nativeDrafts=new Map();
+  let current,edition,stores;
+  function draftRow(store,text,running=false){
+    if(!store.id||store.deleted)return;
+    const title=text?.trim()||store.queue?.[0]?.text||
+      (store.attachment||store.files?.length?ui('附件草稿','Attachments'):store.range?ui('时段草稿','Time range'):'');
+    if(title)return {composition:scene.id,session:store.id,title:chatTitle(title),draft:true,running,at:store.touched};
+  }
+  function forget(key){
+    const page=pages.get(key);
+    if(page){page.store.deleted=true;page.dispose();pages.delete(key);}
+    stores.delete(key);
+  }
   const running=()=>current?.busy()||[...pages.values()].some(page=>page.busy());
   const jump=new URL(location.href).searchParams.get('chat');
   let initial=/^(legacy|[a-f0-9-]{36})$/.test(jump)?jump:undefined;
@@ -46,7 +61,11 @@ export function mountAssistant(ctx) {
     if(existing){
       current=existing;
       existing.show();
-    }else openChat({id:key,thinking:prior?.store.thinking,collapsed:prior?.store.collapsed});
+    }else{
+      const stored=stores.get(key);
+      stores.delete(key);
+      openChat(stored??{id:key,ignoreSelection:true});
+    }
     sessions.set(edition,current.store);
   }
   get('assistant').onclick=()=>{
@@ -54,7 +73,11 @@ export function mountAssistant(ctx) {
     if(panel.visible()){panel.close();return;}
     edition=JSON.stringify(read().choice);
     pages.clear();
-    openChat(sessions.get(edition)??{id:initial});
+    stores=saved.get(edition)??new Map();
+    saved.set(edition,stores);
+    const store=sessions.get(edition)??{id:initial};
+    stores.delete(store.id);
+    openChat(store);
     initial=undefined;
     sessions.set(edition,current.store);
   };
@@ -85,6 +108,7 @@ export function mountAssistant(ctx) {
     if(initial&&!panel.visible())get('assistant').click();
   }
   function openChat(store){
+    const cache=stores;
     const tokens=store.tokens??=new Map();
 
     const compareBar=el('div','aiCompare');
@@ -109,7 +133,8 @@ export function mountAssistant(ctx) {
     const card=el('section','aiVersions');
     conflict.setAttribute('role','alert');
     main.append(left,right);main.after(conflict);
-    let selected=[...studio.selection()],explicitScope=false,controller;
+    let observed=[...studio.selection()];
+    let selected=store.selection??(store.ignoreSelection?[]:observed),explicitScope=store.explicitScope??false,controller;
     let generation=read().generation,revision=read().revision;
     const latest=()=>steps.at(-1);
     const fresh=()=>{
@@ -124,7 +149,7 @@ export function mountAssistant(ctx) {
     const model=modelPicker(api,warn,true);
     const snapshots=dropdown([]);snapshots.id='snapshots';
     const editing=()=>!creation.enabled()&&mode.value!=='restore';
-    function sameSelection(ids){return ids.length===selected.length&&ids.every((v,i)=>v===selected[i]);}
+    function sameSelection(ids){return ids.length===observed.length&&ids.every((v,i)=>v===observed[i]);}
     const baseScope=()=>{
       const ids=explicitScope?[]:[...selected];
       if(store.range)return {kind:'range',...store.range,...(ids.length?{targets:ids}:{})};
@@ -220,14 +245,17 @@ export function mountAssistant(ctx) {
     const after=button(ui('AI 预览','AI preview'),safe(()=>togglePreview(true)));
     before.id='aiBefore';after.id='aiAfter';compareBar.replaceChildren(before,after);
     lifetime.addEventListener('abort',()=>{
-      Object.assign(store,{steps,versions,versionNumber,accepted,text:prompt.value,lastApply});
+      Object.assign(store,{steps,versions,versionNumber,accepted,text:creation.question.draft()??prompt.value,lastApply,selection:selected,explicitScope,
+        taskOpen:task.open,...creation.selection()});
+      if(store.id&&!store.deleted&&(draftRow(store,store.text)||steps.length||lastApply||accepted.length))cache.set(store.id,store);
       controller?.abort();compareBar.remove();refresh=undefined;
-      if(page.isConnected){previewProposal(null);pages.clear();}
+      if(page.isConnected)previewProposal(null);
     });
     const continueVideo=button(ui('继续制作','Continue creating'),safe(()=>{
       if(!fresh()||busy())return;
       mode.value='generate';
       setup(false);
+      if(latest().result.progress?.repair)return creation.retry(latest().result.progress.repair);
       if(!prompt.value.trim())writePrompt(ui('基于上次通过检查的版本继续制作，保留已有图层，','Continue from the checked version, keeping existing layers. '));
       prompt.focus();
     }));
@@ -319,10 +347,11 @@ export function mountAssistant(ctx) {
       render();main.scrollTop=0;if(creation.enabled())await creation.open();
     }));
     discard.id='aiDiscard';
-    const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,
+    const chat=aiConversation({api,id:scene.id,store,nativeDrafts,switchChat,model,prompt,footer,lifetime,warn,
       confirmUpdate:text=>creation.confirmUpdate(text),clearDraft,onFinish:ok=>queue.finish(ok),restoreFiles:files=>creation.setFiles(files),
-      forget:key=>{pages.get(key)?.dispose();pages.delete(key);},
-      drafts:()=>[...pages.values()].map(p=>p.draft()).filter(Boolean),
+      forget,
+      drafts:()=>Array.from(pages.values(),p=>p.draft())
+        .concat(Array.from(cache.values(),s=>draftRow(s,s.text))).filter(Boolean),
       change:()=>{
         accepted=[];lastApply=null;log=new WeakMap();rememberTurns();clear();tokens.clear();warn('');return true;
       },
@@ -361,6 +390,7 @@ export function mountAssistant(ctx) {
         if(latest()?.result.progress?.run&&fresh()){
           if(latest().result.recoverable&&!text.includes('查看成片')){
             mode.value='generate';
+            if(latest().result.progress.repair)return creation.retry(latest().result.progress.repair);
             return creation.start(false,entry);
           }
           entry.handled=true;if(!entry.preserve)writePrompt('');togglePreview(true);return;
@@ -425,12 +455,23 @@ export function mountAssistant(ctx) {
       run.textContent='■';run.ariaLabel=run.title=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading draft and rendering…'));
       try{
         if(!restore){warn('');chat.begin(ui('正在读取草稿','Reading draft'),entry);}
+        if(!ticket&&!restore){
+          const files=new Map(ctx.updateLibrary.files().map(f=>[f.path,f]));
+          const paths=new Set(params.references?.filter(r=>r.type==='asset'&&['image','video'].includes(files.get(r.path)?.kind)).map(r=>r.path));
+          if(paths.size>12)throw Error(ui('最多引用 12 个画面素材','Reference at most 12 visual assets'));
+          for(const path of paths){
+            const {image}=await sample({rows:[],...files.get(path)},true,controller.signal,true);
+            if(!image||image.length>380000)throw Error(ui('无法读取引用画面','Cannot sample reference')+' '+path);
+            (params.visuals??=[]).push({path,image});
+          }
+        }
         let result=await api(params,controller.signal,restore?undefined:chat.report,ticket);
         if(!restore)result=await chat.follow(result,params,controller.signal);
         if(result.updatedBrief)params.prompt=result.updatedBrief;
         controller.signal.throwIfAborted();
         assertFresh(base,read());
         warn('');
+        if(result.images?.length)ctx.updateLibrary.add(result.images);
         if(result.answer){
           accepted.push({prompt:params.prompt,result:result.answer.slice(0,1800),status:'accepted'});
           completed=true;return;
@@ -452,8 +493,12 @@ export function mountAssistant(ctx) {
       }
     }
     run.id='aiRequest';
-    const creation=creationTools({ctx,tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,
-      mediaChanged:drawChips,sourceRun:()=>latest()?.result.progress?.run,refreshPreview:render});
+    const creation=creationTools({ctx,store,tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,
+      branch:item=>{
+        const key=crypto.randomUUID();
+        stores.set(key,{id:key,text:item.prompt,ignoreSelection:true,files:item.files.filter(f=>f.required).map(f=>f.path)});
+        switchChat(key);
+      },mediaChanged:drawChips,sourceRun:()=>latest()?.result.progress?.run,refreshPreview:render});
     function sendLabel(){
       run.ariaLabel=run.title=mode.value==='restore'?ui('预览快照','Preview snapshot'):ui('发送','Send');
       run.textContent='↑';
@@ -491,7 +536,9 @@ export function mountAssistant(ctx) {
       const current=latest(),result=current?.result;
       const live=!!result?.next&&fresh();
       compareBar.hidden=!live;conflict.hidden=true;conflict.replaceChildren();
-      continueVideo.hidden=recheck.hidden=!live||!result?.recoverable;
+      continueVideo.hidden=!live||!result?.recoverable;
+      continueVideo.textContent=result?.progress?.repair?ui('继续修复并生成','Repair and resume'):ui('继续制作','Continue creating');
+      recheck.hidden=continueVideo.hidden||!!result?.progress?.repair?.stage.ad;
       accept.hidden=!result?.next||!!result.previewOnly;accept.disabled=(!live&&!result?.progress?.scoped)||!!result?.previewOnly;
       accept.textContent=!live&&result?.candidate?ui('重新核对预览','Refresh preview'):ui('应用到草稿','Apply to draft');discard.hidden=!result;
       if(!controller&&!creation.busy())sendLabel();
@@ -519,6 +566,15 @@ export function mountAssistant(ctx) {
         if(creation.enabled()||conversation().length)return;
         if(mode.value==='rebuild')right.append(el('h3','',ui('重构前将保留快照','A snapshot will be kept')));
         return;
+      }
+      const quality=result.progress?.report?.quality;
+      if(quality){
+        const labels={structure:'结构',gameplay:'玩法',art:'美术',motion:'动作',audio:'声音',creative:'广告表达'};
+        const info=el('details','aiUsage');
+        info.append(el('summary','',ui('广告验收','Ad review')+' · '+Object.values(quality.gates).filter(v=>v==='passed').length+'/6'));
+        for(const [key,value] of Object.entries(quality.gates))
+          info.append(el('p','',ui(labels[key],key)+' · '+(value==='passed'?ui('通过','Passed'):ui('待处理','Pending'))+' '+(quality.evidence[key]?.finding??'')));
+        right.append(info);
       }
       renderReview({current,live,scene,studio,read,versions,card,right,conflict,prompt,task,
         safe,busy,selectVersion,togglePreview,writePrompt,reset});
@@ -579,9 +635,15 @@ export function mountAssistant(ctx) {
         login:ui('未登录','Login required'),missing:ui('未检测到安装','Installation not found'),disabled:ui('未启用','Disabled'),
         failed:ui('检测失败，请检查版本和终端','Check failed. Check version and terminal')};
       status.textContent='Pi · '+(labels[state]??ui('检测中','Checking'));
+      const current=model.value?model.models?.models.find(m=>m.provider+'/'+m.id===model.value):model.models?.selected;
+      if(current){
+        status.textContent+=' · '+(current.imageInput?ui('图片输入','Image input'):ui('图片输入未声明','Image input unlisted'));
+        status.textContent+=' · '+(current.imageOutput?ui('图片输出','Image output'):ui('图片输出未声明','Image output unlisted'));
+      }
       connection.open=!!state&&state!=='ready';
     };
     model.addEventListener('modelsready',syncConnection);
+    model.addEventListener('change',syncConnection);
     syncConnection();
     composer.append(refs.menu,ideas,task,chips,briefField,strip,connection);
     main.before(chat.box);
@@ -625,7 +687,7 @@ export function mountAssistant(ctx) {
         if(!ideas.hidden&&shownShot!==ideaShot())drawIdeas();
         return;
       }
-      selected=[...ids];generation=state.generation;revision=state.revision;
+      if(changed)observed=selected=[...ids];generation=state.generation;revision=state.revision;
       if(changed){
         if(filled&&prompt.value===filled)writePrompt('');
         explicitScope=false;
@@ -641,6 +703,7 @@ export function mountAssistant(ctx) {
         if(!controller&&!creation.busy())render();
       }else if(edited)renderThread({thread,conversation,editing,steps,safe,back,lastApply,read});
     };
+    task.open=!!store.taskOpen;
     setup();refresh();
     current={store,id:chat.session,dispose,
       reconnect:safe(async ticket=>{
@@ -652,15 +715,18 @@ export function mountAssistant(ctx) {
         if(generate)return creation.reconnect(entry,ticket);
         return execute(entry,{...ticket,conversation:[]},read(),ticket);
       }),
-      retain:()=>!!(creation.question.active()||store.queue?.length||prompt.value||store.attachment||steps.length||lastApply||controller||creation.busy()||chat.recorded()),
+      retain:()=>!!(creation.question.active()||store.queue?.length||prompt.value||store.attachment||store.range||creation.required().length||steps.length||lastApply||controller||creation.busy()||chat.recorded()),
       hide(){creation.hideStage();chat.pause();store.touched=Date.now();compareBar.remove();previewProposal(null);},
-      show(){attach();creation.showStage();get('studio').append(compareBar);chat.resume();refresh();if(latest())render();prompt.focus();},
+      show(){
+        observed=[...studio.selection()];
+        attach();creation.showStage();get('studio').append(compareBar);
+        chat.resume();refresh();if(latest())render();prompt.focus();
+      },
       busy:()=>!!controller||creation.busy(),
       draft:()=>{
         const running=!!controller||creation.busy();
-        const text=running?chat.current.textContent:prompt.value;
-        return text.trim()&&store.id?{composition:scene.id,session:store.id,title:chatTitle(text),
-          draft:true,running,at:store.touched}:null;
+        const text=running?chat.current.textContent:creation.question.draft()??prompt.value;
+        return draftRow({...store,files:creation.required()},text,running);
       },
       update};
     prompt.focus({preventScroll:true});

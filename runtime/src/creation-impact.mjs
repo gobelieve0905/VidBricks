@@ -1,4 +1,4 @@
-import {cleanBrief,hypothetical,requirements,wholeVideoBrief} from './creation-requirements.mjs';
+import {canvasRequest,cleanBrief,hypothetical,requirements,wholeVideoBrief} from './creation-requirements.mjs';
 import {structureScope} from './creation-structure.mjs';
 import {differences,same,patch,atPath} from '../../src/changes.mjs';
 import {layerGraph,layerData,editLayers,layerFrame,frameSubset,sourceTime,sampleLayer} from '../../src/layers.mjs';
@@ -51,6 +51,8 @@ export function instanceScene(scene,values){
 export function requestScope(scene,request={},values){
   const {prompt='',newVideo}=request;
   if(typeof prompt!=='string'||newVideo)return singleScope(scene,request,values);
+  if(!request.range&&canvasRequest(prompt,!!request.selection?.length)&&
+    !/玩法重新想|重想玩法|全新玩法|重新设计玩法|另做一条|新创意|new gameplay/i.test(prompt))return {kind:'legacy'};
   if(!request.selection?.length&&!request.range&&wholeVideoBrief(prompt)&&
     !/玩法重新想|重想玩法|全新玩法|重新设计玩法|另做一条|新创意|new gameplay/i.test(prompt)){
     return {kind:'legacy'};

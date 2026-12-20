@@ -17,14 +17,16 @@ export {modelUsage} from './model-usage.mjs';
 async function requireModel(pi) {
   const state=await pi.call('get_state');
   const {models}=await pi.call('get_available_models');
-  if(!models.some(m=>m.id===state.model?.id&&m.provider===state.model?.provider))throw Error('请在 Pi 终端使用 /login 登录、/model 选择已配置模型。');
+  const catalog=models.find(m=>m.id===state.model?.id&&m.provider===state.model?.provider);
+  if(!catalog)throw Error('请在 Pi 终端使用 /login 登录、/model 选择已配置模型。');
+  if(catalog?.input?.includes('image'))return {...state,model:{...state.model,input:catalog.input}};
   return state;
 }
 
 export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, ad=false,reuse=false) {
   const {command, prefix} = resolvePi(executable === 'pi' ? undefined : executable);
   const child = spawn(command, [...prefix, ...flags, ...args], {
-    cwd, env: {...process.env, VIDBRICKS_LIBRARY:reuse?'1':'0', VIDBRICKS_AD_GUIDES:ad?'1':'0', VIDBRICKS_CANDIDATE: candidate ?? ''},
+    cwd, env: {...process.env, VIDBRICKS_LIBRARY:reuse?'1':'0', VIDBRICKS_AD_GUIDES:ad==='review'?'review':ad?'1':'0', VIDBRICKS_CANDIDATE: candidate ?? ''},
     stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
   });
   const pending = new Map();
@@ -83,7 +85,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, 
   return {call, close, exit};
 }
 
-export async function requestPiText({executable, cwd, sessionFile, compact=false, model, prompt, signal, images, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, reuse = false, onProgress = () => {}}) {
+export async function requestPiText({executable, cwd, sessionFile, compact=false, model, prompt, signal, images, onImages, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, reuse = false, onProgress = () => {}}) {
   signal.throwIfAborted();
   const videoTools='video_list,video_assets,video_resources,video_read,video_write,video_check,video_guide';
   const args = generation || studio ? [
@@ -123,19 +125,21 @@ export async function requestPiText({executable, cwd, sessionFile, compact=false
       let reason=String(event.result?.content?.[0]?.text??'请检查图层和素材').slice(0,500);
       // Only extend the normal three checks for a changed draft and a new
       // diagnostic. Keep an absolute limit even if errors keep changing.
-      let signature=reason,motion=false;
+      let signature=reason,motion=false,soundLink=false;
       try{
-        const {code,object,field,expression,frame,reason:message,fix}=JSON.parse(event.result.content[0].text);
+        const {code,object,field,expression,frame,reason:message,fix,anchor,link}=JSON.parse(event.result.content[0].text);
+        soundLink=code==='SFX_LINK';
         motion=code==='MOTION_EXPRESSION'&&!!object&&!!field&&!!expression;
         if(code&&message){
-          signature=JSON.stringify([code,object,field,expression,frame,message]);
+          signature=JSON.stringify([code,object,field,expression,frame,message,anchor,link]);
           reason=[object,field,frame==null?'':'第 '+frame+' 帧',expression,message,fix].filter(Boolean).join(' · ').slice(0,560);
         }
       }catch{} // Some diagnostics are plain text.
-      const progress=changedSinceCheck&&!failures.has(signature);
+      const repeated=failures.has(signature);
+      const progress=changedSinceCheck&&!repeated;
       failures.add(signature);
       changedSinceCheck=false;
-      if(++failedChecks>=(motion?10:5)||failedChecks>=3&&!progress)complete({limit:'本轮场景校验已失败 '+failedChecks+' 次，保留原草稿。'+reason});
+      if(++failedChecks>=(motion?10:5)||failedChecks>=3&&!progress||repeated&&soundLink)complete({limit:'本轮场景校验已失败 '+failedChecks+' 次，保留原草稿。'+reason});
       else report?.({phase:'retry',attempt:failedChecks+1,reason});
     }
     if(studio&&event.type==='tool_execution_end'&&event.toolName==='video_check'&&!event.isError){
@@ -186,7 +190,8 @@ export async function requestPiText({executable, cwd, sessionFile, compact=false
       await pi.call('compact');
       return '';
     }
-    if(images?.length&&state.model.input&&!state.model.input.includes('image'))throw Error('模型不支持图像，请切换模型或取消附带预览图');
+    // A custom provider can omit modalities even when its endpoint takes images.
+    // Forward explicit attachments to Pi and surface actual provider errors.
     // Ordinary steering waits for the current answer. Interrupt only that answer,
     // then continue in the very same Pi process with its original context and images.
     let message=prompt,first=true,continued=false;
@@ -231,6 +236,13 @@ export async function requestPiText({executable, cwd, sessionFile, compact=false
     }
     if(reply?.stopReason==='length')throw Object.assign(Error('模型输出达到长度上限，结果被截断。请减少单次镜头数或换用支持更长输出的模型。'),{code:'PI_OUTPUT_LIMIT'});
     const answer = reply?.content?.filter(block => block.type === 'text').map(block => block.text).join('\n');
+    if(onImages){
+      const pictures=reply?.content?.filter(b=>b?.type==='image'&&typeof b.data==='string')??[];
+      if(pictures.length){
+        await onImages(pictures);
+        return answer||'';
+      }
+    }
     if(wrote){onWrite?.();return answer??'';}
     if (!answer?.trim()) throw Error('模型未返回结果，请重试');
     return answer;
@@ -248,7 +260,7 @@ export async function inspectPi(executable, cwd) {
   const pi = connectPi(executable, cwd, ['--no-session', '--no-tools']);
   try {
     const [state, available] = await Promise.all([pi.call('get_state'), pi.call('get_available_models')]);
-    const models=available.models.map(m=>({...publicModel(m),reasoning:m.reasoning}));
+    const models=available.models.map(m=>({...publicModel(m),reasoning:m.reasoning,imageInput:m.input?.includes?.('image'),imageOutput:m.output?.includes?.('image')}));
     return {source:runtime.source,thinking:state.thinkingLevel,selected:models.find(m=>m.id===state.model?.id&&m.provider===state.model?.provider),models};
   } finally { await pi.close(); }
 }

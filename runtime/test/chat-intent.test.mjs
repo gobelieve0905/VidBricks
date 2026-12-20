@@ -33,3 +33,13 @@ test('shot numbers target exact frame intervals and missing shots never expand t
 test('chat titles omit long media references and introductory phrases',()=>{
   assert.equal(chatTitle('参考@【素材 · summer.mp4】帮我生成一个字母视频。尺寸 1080x1920'),'字母视频');
 });
+
+test('参考玩法换 UI 时尺寸描述属于整片，保留显式局部修改',async()=>{
+  const {requestScope}=await import('../src/creation-impact.mjs');
+  const scene={objects:[{id:'panel'}]};
+  const prompt='参考这个素材的玩法@【素材 · Mahjong-720 X 1280.mp4】，我要将这个素材的mahjong UI替换成Bubble的UI（字体大小、尺寸保持一致）@【素材 · tank-alt.png】';
+  assert.equal(intent(prompt),'generate');
+  assert.equal(requestScope(scene,{prompt}).kind,'legacy');
+  assert.throws(()=>requestScope(scene,{prompt:'尺寸改为52'}),/无法确定/);
+  assert.equal(intent('参考@【素材 · tank.png】生成一张图片'),'consult');
+});

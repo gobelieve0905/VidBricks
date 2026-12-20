@@ -90,3 +90,8 @@ test('新视频必须明确像素尺寸和成片总时长，参考文件、比�
   assert.deepEqual(missingVideoSpecs('宽1080，高1920，时长1分30秒'),{size:false,duration:false});
   assert.equal(briefSettings('宽1080，高1920，时长1分30秒',defaults).seconds,90);
 });
+
+test('明确的输出尺寸优先于已有画布、素材名和后续按钮尺寸',()=>{
+  const s=briefSettings('参考@【素材 · demo-720x1280.mp4】，把输出尺寸调整为 1920×1080，按钮尺寸200x200',{...defaults,width:1080,height:1920});
+  assert.deepEqual([s.width,s.height],[1920,1080]);
+});

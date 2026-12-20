@@ -1,3 +1,4 @@
+import {assetUrl} from '../scene.mjs';
 import {aiMessage} from './ai-message.mjs';
 import {chatTitle} from './intent.mjs';
 import {chatSidebar} from './chat-sidebar.mjs';
@@ -74,12 +75,33 @@ function response(t){
     const spec=width+' × '+height+' · '+seconds+' s · '+fps+' fps';
     answer=(t.answer||ui('已生成视频预览。','Video preview ready.'))+'\n\n'+spec+'\n'+ui('可对比修改前后的画面，原稿保持不变。','Compare the preview with the original. Your draft is unchanged.');
   }else if(!t.status&&t.action==='consult')answer=result;
-  else if(!t.status&&t.action==='plan')answer=ui('已生成整片方案。','Video ready.')+'\n'+result;
+  else if(!t.status&&t.action==='plan')answer=(t.interrupted||/^生成中断/.test(result)?ui('已保留方案，等待继续。','Plan saved. Resume when ready.'):ui('已生成整片方案。','Video ready.'))+'\n'+result;
   content.append(el('div',t.status==='failed'?'failed':'aiAnswer',answer));
+  if(t.metrics){
+    const m=t.metrics;
+    const detail=el('details','aiUsage');
+    const fmt=v=>Number.isFinite(v)?v.toLocaleString():'—';
+    detail.append(el('summary','',[t.stage?.ad?ui('广告 Skill','Ad Skill'):'',ui('模型用量','Model usage'),fmt(m.calls)+ui(' 次请求',' requests')].filter(Boolean).join(' · ')),
+      el('small','',ui('输入 ','Input ')+fmt(m.input)+ui(' · 输出 ',' · Output ')+fmt(m.output)+ui(' · 缓存读取 ',' · Cached ')+fmt(m.cacheRead)+
+        ui(' · 图片 ',' · Images ')+fmt(m.images)+ui(' · 工具 ',' · Tools ')+fmt(m.tools)+ui(' · 重试 ',' · Retries ')+fmt(m.retries)));
+    for(const row of m.breakdown??[]){
+      const labels={scene:'场景',audio:'声音',quality:'质量',repair:'修复',audit:'验收',publish:'保存'};
+      detail.append(el('p','',ui(labels[row.stage],row.stage)+' · '+fmt(row.calls)+ui(' 次 · 输入 ',' requests · Input ')+fmt(row.input)+ui(' · 输出 ',' · Output ')+fmt(row.output)));
+    }
+    content.append(detail);
+  }
+  if(Array.isArray(t.images))for(const file of t.images.slice(0,8)){
+    if(typeof file?.path!=='string'||!/^Media\/[^/]+\.(png|jpg|webp)$/i.test(file.path))continue;
+    const link=el('a'),img=el('img');
+    try{link.href=img.src=assetUrl(file.path);}catch{continue;}
+    img.loading='lazy';img.alt=file.name;img.style.maxWidth='100%';
+    link.download=file.name;link.title=ui('下载图片','Download image');
+    link.append(img);content.append(link);
+  }
   return content;
 }
 
-export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,confirmUpdate,clearDraft,restoreFiles,onFinish}){
+export function aiConversation({api,id,store,nativeDrafts,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,confirmUpdate,clearDraft,restoreFiles,onFinish}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
   picker.id='aiSession';picker.setAttribute('aria-label',ui('历史会话','Chat history'));
@@ -146,14 +168,14 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     if(saving||active)return;
     saving=true;box.inert=true;warn('');
     try{
-      await api({action,id,session,title,enabled},lifetime);
+      const result=await api({action,id,session,title,enabled},lifetime);
       if(lifetime.aborted)return;
       menu('');
       if(action==='deleteSession'){
         if(session!==store.id){forget(session);await reload();return;}
         change();store.unsent='';store.deleted=true;
         turns=turns.filter(t=>group(t)!==session);
-        switchChat(turns.length?group(turns.at(-1)):crypto.randomUUID());
+        switchChat(result?.nextSession??crypto.randomUUID());
         return;
       }
       await reload();
@@ -188,7 +210,8 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       rows.lastElementChild.scrollIntoView({block:'nearest'});
   }
   function choose(key){
-    if(!key||saving||!store.id)return;
+    if(!key||saving)return;
+    store.id??=crypto.randomUUID();
     menu('');
     switchChat(key);
   }
@@ -199,15 +222,15 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     turns=[];switchChat(crypto.randomUUID());
     return true;
   }
-  const sidebar=chatSidebar({resetFolder,shell:footer.parentElement,lifetime,id,store,drafts,choose,remove:key=>update('deleteSession',undefined,undefined,key),forget,locked:()=>active||saving,busy:()=>saving,
+  const sidebar=chatSidebar({resetFolder,nativeDrafts,shell:footer.parentElement,lifetime,id,store,drafts,choose,remove:key=>update('deleteSession',undefined,undefined,key),forget,locked:()=>active||saving,busy:()=>saving,
     sync:()=>{if(!active&&!saving)void reload();},preferences:()=>({model:model.value,thinking:thinking.value}),
-    format:t=>t.running?ui('生成中…','Generating…'):response(t)});
+    format:t=>t.running?ui('生成中…','Generating…'):response({...t,images:undefined})});
   bar.prepend(sidebar.toggle);
   sidebar.place(fresh);
   async function reload(){
     const token=++seq;
     try{
-      const data=await api({action:'history'});
+      const data=await api({action:'history',id,session:store.id});
       if(lifetime.aborted||seq!==token)return;
       if(data.historyUnavailable){
         warn(ui('会话记录暂不可用，已保存的生成预览不受影响。','Chat history unavailable. Saved previews are unaffected.'));

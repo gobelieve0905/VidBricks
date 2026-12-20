@@ -53,7 +53,7 @@ test('引用优先于候选上限，重复引用视频可复用分析，缺图�
   const {body,ctx,directory}=setup(t);
   const media=Array.from({length:13},(_,i)=>({path:i+'.mp4',kind:'video',name:'v'+i}));
   for(const f of media)fs.writeFileSync(path.join(directory,'public',f.path),'fixture');
-  const library=media.map(({path},i)=>({path,reference:i===12,image:'/9j/QUJD'}));
+  const library=media.map(({path},i)=>({path,reference:i===12,image:'/9j/'+Buffer.from([0,0,i]).toString('base64')}));
   const stop=Error('stop before render');
   const run=()=>studioAgent({...ctx,invoke:async({prompt,images})=>{
     const data=JSON.parse(prompt.split('\n').find(s=>s.startsWith('{"brief"')));
@@ -62,6 +62,14 @@ test('引用优先于候选上限，重复引用视频可复用分析，缺图�
     throw stop;
   }},{...body,library},media,{});
   await assert.rejects(run(),stop);
+  for(const row of library)row.image='/9j/QUJD';
+  await assert.rejects(studioAgent({...ctx,invoke:async({prompt,images})=>{
+    const data=JSON.parse(prompt.split('\n').find(s=>s.startsWith('{"brief"')));
+    assert.equal(images.length,1);
+    assert.equal(data.files.filter(f=>f.image===1).length,12);
+    assert.equal(data.files.find(f=>f.reference).image,1);
+    throw stop;
+  }},{...body,library},media,{}),stop);
   library.forEach(r=>r.reference=true);
   await assert.rejects(run(),/12/);
   library.pop();library[0].image='';

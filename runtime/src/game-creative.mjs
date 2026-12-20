@@ -15,16 +15,20 @@ const separate=/另外|切换任务|另做|另起|新项目|换个任务|改做|
 function request(text){
   if(other.test(text)||reference.test(text))return false;
   const g=text.match(genre),a=text.match(ad);
-  if(!g||!a||Math.abs(g.index-a.index)>64)return false;
+  if(!g||!a)return false;
   if(/(?:关于|讲解|讨论|主题是|提到).{0,14}(?:休闲游戏|三消).{0,8}广告/.test(text))return false;
   const between=text.slice(Math.min(g.index,a.index),Math.max(g.index,a.index));
   if(/风格|元素|画面|录屏|作为|参考|模仿|借鉴|style|footage|reference/i.test(between))return false;
   return task.test(text)||/^(?:休闲游戏|三消游戏?)广告创意(?:方案)?$/.test(text.trim());
 }
 
+function intentText(turn){
+  return cleanBrief(turn).normalize('NFKC')
+    .replace(/《[^》]*》|'[^'\n]+'/g,' ')
+    .replace(/[^\s，,。]+/g,token=>/\.(?:mp4|mov|png|jpe?g|wav)\b/i.test(token)?' ':token);
+}
 function turnIntent(turn,previous){
-  const text=cleanBrief(turn).normalize('NFKC')
-    .replace(/《[^》]*》|'[^'\n]+'|[^\s，,。]+\.(?:mp4|mov|png|jpe?g|wav)\b/gi,' ')
+  const text=intentText(turn)
     .replace(/(?:不要|不需要|不用|无需|禁止|取消|no |without )\s*(?:旁白|字幕|配音|人声|声音|音效|背景音乐|音乐|配乐|BGM|SFX|music|voiceover|sound effects?)/gi,' ');
   let active=previous&&follow.test(text)&&!separate.test(text)&&!other.test(text)&&!reference.test(text)
     &&!/(?:制作|生成|做)(?:一个|一条|一部)/.test(text)
@@ -45,6 +49,8 @@ function turnIntent(turn,previous){
       if(request(part)||linked&&!noTask.test(before)&&request(before+' '+part))active=true;
     }
   }
+  const s=signals(turn);
+  if(!s.blocked&&s.author&&s.game&&(s.cut||s.goal&&!/(?:参考|借鉴|模仿).{0,20}(?:广告|买量)/.test(s.text)))active=true;
   return active;
 }
 
@@ -54,4 +60,38 @@ export function casualAd(brief,conversation=[]){
     if(typeof row?.prompt==='string')active=turnIntent(row.prompt,active);
   }
   return typeof brief==='string'&&turnIntent(brief,active);
+}
+
+// A conversion brief can span several sentences. References, filenames and
+// assistant replies are never evidence of the requested product or purpose.
+const product=/麻将|消除(?:玩法|游戏|关卡)|连连看|泡泡龙|拼字|单词拼图|三合一|数独|纸牌|倒水排序|找不同|mahjong|bubble[ -]?shooter|solitaire|word puzzle|match[ -]?(?:three|tiles)|tile match/i;
+const acquisition=/买量|投放素材|推广视频|安装引导|下载(?:页|按钮|引导)|引导(?:玩家)?(?:安装|下载)|获客|拉新|call to action|\b(?:CTA|install now|play now|user acquisition)\b/i;
+const ending=/(?:ending|end[ -]?card)\s*(?:页|画面)?|结束页|转化页/i;
+const production=/替换|改成|换成|换皮|改编|改为|更换|重做|reskin|replace/i;
+function signals(brief){
+  const text=intentText(brief);
+  const blocked=noTask.test(text.replace(/(?:不要|不用|无需)\s*(?:音效|音乐|配乐|BGM|字幕|配音)/gi,''))||/关于|讲解|讨论|广告风格|关闭广告|没有广告|广告是什么|不含广告/.test(text)||other.test(text)||reference.test(text.replace(/参考素材(?:的)?玩法/g,'玩法'))||/(?:不做|并非|不要|不需要|不是|不用|禁止|不含|无须|取消|非休闲|do not|don't|not a)[^，。；,\n]{0,18}(?:广告|投放|买量|游戏|下载|ending|end card|ads?\b)|(?:游戏|广告).{0,8}(?:仅供参考|仅作参考)|咖啡|汽车广告|宣传片|演示文档|纯录屏|游戏实录/i.test(text);
+  const game=genre.test(text)||product.test(text);
+  const goal=acquisition.test(text)||ad.test(text);
+  const makeover=/玩法|机制|gameplay/i.test(text)&&/界面|UI|换皮|reskin/i.test(text)&&production.test(text);
+  const author=task.test(text)||production.test(text);
+  const cut=ending.test(text)&&makeover&&/(?:时长|秒|\d+\s*s\b|\d{3,4}\s*[x×]\s*\d{3,4})/i.test(text);
+  return {text,game,goal,makeover,author,cut,blocked};
+}
+export function creativeRoute(brief,conversation=[]){
+  if(casualAd(brief,conversation))return 'direct';
+  const {text,blocked,game,goal,author,makeover}=signals(brief);
+  if(!blocked&&author&&(game||makeover||/游戏|玩法|gameplay/i.test(text))&&
+    (goal||ending.test(text)||/转化|安装|推广|下载|获客|引流|引导页|promot|install/i.test(text)))return 'review';
+  return 'off';
+}
+export function confirmCreative(brief,proof,files=[]){
+  if(creativeRoute(brief)!=='review')return false;
+  const {text}=signals(brief);
+  if(![proof?.product,proof?.goal].every(t=>typeof t==='string'&&t.trim().length>=2&&t.length<=100&&text.includes(t)))return false;
+  const grounded=files.some(f=>f.reference&&f.image&&f.image===proof.image)&&
+    typeof proof.mechanic==='string'&&proof.mechanic.trim().length>=4&&proof.mechanic.length<=96&&
+    /游戏|玩法|game/i.test(proof.product);
+  return proof.product!==proof.goal&&(grounded||genre.test(proof.product)||product.test(proof.product)||/休闲|益智|puzzle|casual/i.test(proof.product))&&
+    (ad.test(proof.goal)||acquisition.test(proof.goal)||/转化|推广|安装|下载|获客|引流|promot|install/i.test(proof.goal));
 }

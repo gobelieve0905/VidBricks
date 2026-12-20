@@ -82,7 +82,8 @@ export function videoInterval(row,at) {
 }
 
 // Units are interleaved signed 16-bit scale until the common WAV writer clips once.
-export function addFrame(out,pcm,at,fps,{position,speed=1,gain,loop=false},offset=0) {
+export function addFrame(out,pcm,at,fps,{position,speed=1,gain,loop=false},offset=0,measure=false) {
+  let peak=0;
   const start=Math.round(at*rate/fps),end=Math.round((at+1)*rate/fps);
   const frames=pcm.length/2;
   const origin=position*rate/fps+(start-at*rate/fps)*speed;
@@ -92,14 +93,18 @@ export function addFrame(out,pcm,at,fps,{position,speed=1,gain,loop=false},offse
     if (cursor<0 || cursor>=frames) continue;
     const a=Math.floor(cursor),b=a+1<frames?a+1:loop?0:a;
     const t=cursor-a;
-    for (let ch=0;ch<2;ch++)
-      out[(i-offset)*2+ch]+=(pcm[2*a+ch]*(1-t)+pcm[2*b+ch]*t)*gain*32768;
+    for (let ch=0;ch<2;ch++){
+      const value=(pcm[2*a+ch]*(1-t)+pcm[2*b+ch]*t)*gain*32768;
+      out[(i-offset)*2+ch]+=value;
+      if(measure)peak=Math.max(peak,Math.abs(value));
+    }
   }
+  return peak;
 }
 
 // Absolute frame and sample clocks survive block boundaries, including at
 // frame rates that do not divide 48 kHz. Only the output index is rebased.
-export async function* mixChunks({job,registry,assets},{signal,solo=[],decoder=decode,blockFrames}={}) {
+export async function* mixChunks({job,registry,assets},{signal,solo=[],decoder=decode,blockFrames,onTrack}={}) {
   const {duration,fps,id}=job.scene;
   const bound=validateProject(registry,job.manifest,job.values).get(id);
   const block=blockFrames??Math.round(fps*15);
@@ -133,7 +138,10 @@ export async function* mixChunks({job,registry,assets},{signal,solo=[],decoder=d
             decoded.set(url,pcm);
           }
           const pcm=decoded.get(url);
-          if (pcm) addFrame(out,pcm,at,fps,track,offset);
+          if (pcm) {
+            const peak=addFrame(out,pcm,at,fps,track,offset,!!onTrack);
+            onTrack?.(track.id,at,peak);
+          }
           else if (!track.video) throw Error('素材缺少音轨');
         } catch (cause) {
           throw Error([id,'帧 '+at,track.id,track.asset,cause.message].join(' / '),{cause});

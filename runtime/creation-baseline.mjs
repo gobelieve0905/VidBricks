@@ -66,7 +66,7 @@ export function startBaseline(root,body,media){
   return plan=>{
     const used=new Set([...(body.files??[]),...(plan.report?.assets??[])]);
     for(const file of plan.files??[])if(file.reference||file.required)used.add(file.path);
-    for(const scene of [...base.doc.manifest.compositions,plan.scene]){
+    for(const scene of [...base.doc.manifest.compositions,...(plan.scene?[plan.scene]:[])]){
       for(const row of [...scene.objects,...(scene.dormantLayers??[])]){
         if(row.font)used.add(row.font);
         for(const option of row.content?.asset?.options??[])used.add(option.path);
@@ -88,7 +88,8 @@ export function verifyBaseline(root,base,body){
   if(resources(root,body.doc.manifest,base.paths)!==base.resources)throw Error('生成期间素材或绘制脚本已变化，请重新预览');
 }
 export const candidateDigest=run=>digest([run.run,run.digest,run.intent?.revision,run.baseline,run.request,run.assertions,run.scene,run.drawings,run.program,run.final,run.impact,run.proposal,run.conflict,run.previewOnly,run.previewDigest,
-  ...(run.checkConfig?[run.checkConfig,run.selectedResources]:[])]);
+  ...(run.checkConfig?[run.checkConfig,run.selectedResources]:[]),
+  ...(run.stage?[run.stage,run.interruption,run.report?.quality]:[])]);
 
 // Compare effective fields (including region and family overrides), then
 // replay the original proposal through all scope, binding and lock checks.

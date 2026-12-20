@@ -90,10 +90,10 @@ export function videoQuestion({left,prompt,lifetime}){
         }catch(err){error.textContent=err.message;}
       }
       card.onsubmit=e=>{e.preventDefault();answer('');};
-      pending={cancel,reply:()=>{if(prompt.value.trim())answer(prompt.value.trim());else submit.focus();}};
+      pending={draft,cancel,reply:()=>{if(prompt.value.trim())answer(prompt.value.trim());else submit.focus();}};
       lifetime.addEventListener('abort',cancel,{once:true});
       card.scrollIntoView({block:'nearest'});prompt.focus({preventScroll:true});
     });
   }
-  return {ask,active:()=>!!pending,reply:()=>pending?.reply(),cancel:()=>pending?.cancel()};
+  return {ask,draft:()=>pending?.draft,active:()=>!!pending,reply:()=>pending?.reply(),cancel:()=>pending?.cancel()};
 }

@@ -1,3 +1,4 @@
+import {soundIssue} from './sound-links.mjs';
 import {reuseHint} from './resource-plan.mjs';
 import {adDirection} from '../src/video-guide.mjs';
 import {expandKeyEdits} from '../src/key-edits.mjs';
@@ -71,6 +72,7 @@ function deferTracks(payload,index){
 
 export function creationPrompt(options,prior,resources,components,previous,target,correction){
   const {brief,id,settings,files,intent,expectedSubjects,mediaFamilies}=options;
+  if(Buffer.byteLength(brief)>queryLimits.prompt)throw Error('创作上下文超限，请拆分任务或减少引用，原要求未截断');
   const payload={brief,id,settings,expectedSubjects,strategy:intent.strategy,prohibited:intent.user.prohibited,files,local:options.local};
   const sections=['结合最新要求、参考和现稿判断创作范围。局改保留无关精修，整体重设计可重构叙事与构图。表现手法自主选择，勿擅改品牌、价格或产品事实。验收时检查连带变化。'];
   const direction=adDirection(brief,{active:options.casualAd,conversation:prior.conversation,
@@ -186,6 +188,8 @@ export function creationIssue(error,config,program,folder){
   if(error.issue?.object&&error.issue.fix)return {shot:program?.name??config.id,...error.issue,...evidence};
   const reason=String(error.message??error).replaceAll(folder,'工程副本').replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,500);
   const layers=Array.isArray(program?.objects)?program.objects:[];
+  const binding=soundIssue(reason,layers);
+  if(binding)return binding;
   const object=layers.find(n=>typeof n?.id==='string'&&reason.split(/[^\w:-]/).includes(n.id));
   const time=reason.match(/第\s*(\d+)\s*帧|帧\s+(\d+)/);
   const frame=time?Number(time[1]??time[2]):Number.isSafeInteger(object?.from)?object.from:null;

@@ -5,7 +5,7 @@ export function modelUsage(clock=()=>performance.now(),operationId){
   let calls=0,messages=0,images=0,tools=0,retries=0,previewMs=null,promptBytes=0,missing=false;
   let ambiguous=false;
   const sums={input:0,output:0,cacheRead:0,cacheWrite:0,costUSD:0};
-  const stages=[];
+  const stages=[],usageByStage={};
   function mark(stage){
     if(operationId&&['prepare','render','subjects','localRender','verified','inspect','validate','stagePreview'].includes(stage))
       stages.push({stage,ms:elapsed()});
@@ -17,6 +17,9 @@ export function modelUsage(clock=()=>performance.now(),operationId){
   }
   function wrap(invoke){
     return async args=>{
+      const stage=['scene','audio','quality','audit','repair','publish'].includes(args.usageStage)?args.usageStage:null;
+      const counter=stage?(usageByStage[stage]??={calls:0,input:0,output:0,cacheRead:0,promptBytes:0}):null;
+      if(counter){counter.calls++;counter.promptBytes+=Buffer.byteLength(args.prompt);}
       calls++;
       images+=args.images?.length??0;
       promptBytes+=Buffer.byteLength(args.prompt);
@@ -45,6 +48,8 @@ export function modelUsage(clock=()=>performance.now(),operationId){
           if(!usage||![usage.input,usage.output,usage.cacheRead,usage.cacheWrite].some(n=>n>0))missing=true;
           for(const k of Object.keys(sums)){
             const v=k==='costUSD'?usage?.cost?.total:usage?.[k];
+            if(counter&&['input','output','cacheRead'].includes(k))
+              counter[k]=counter[k]!==null&&Number.isFinite(v)&&v>=0?counter[k]+v:null;
             sums[k]=sums[k]!==null&&Number.isFinite(v)&&v>=0&&(k!=='costUSD'||v>0)?sums[k]+v:null;
           }
         }});
@@ -53,7 +58,8 @@ export function modelUsage(clock=()=>performance.now(),operationId){
   }
   function snapshot(){
     const usage=Object.fromEntries(Object.entries(sums).map(([k,n])=>[k,ambiguous||missing||!messages?null:n]));
-    return {...(operationId?{operationId,stages:stages.slice()}:{}),calls,messages:ambiguous?null:messages,...usage,images,tools,retries,previewMs,totalMs:elapsed(),promptBytes};
+    const breakdown=Object.entries(usageByStage).map(([stage,row])=>({stage,...row,...(missing||ambiguous?{input:null,output:null,cacheRead:null}:{})}));
+    return {...(breakdown.length?{breakdown}:{}),...(operationId?{operationId,stages:stages.slice()}:{}),calls,messages:ambiguous?null:messages,...usage,images,tools,retries,previewMs,totalMs:elapsed(),promptBytes};
   }
   return {observe,wrap,snapshot,mark};
 }

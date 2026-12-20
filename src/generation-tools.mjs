@@ -1,10 +1,13 @@
+import {hash} from './files.mjs';
 import {searchResources} from './resources.mjs';
 import {scopedPage} from './creation-query.mjs';
 import {drawingPath} from '../runtime/generated-art.mjs';
 import {inspectAssets} from './asset-analysis.mjs';
 import {Type} from 'typebox';
 import {workspacePath,createWorkspace} from './project-workspace.mjs';
-import {guides,videoGuide,adGuides} from './video-guide.mjs';
+import {confirmCreative} from '../runtime/src/game-creative.mjs';
+import {readFileSync} from 'node:fs';
+import {guides,videoGuide,adGuides,adDirection} from './video-guide.mjs';
 import {checkDesktopProject} from './migration.mjs';
 
 export default function register(pi){registerTools(pi,false);}
@@ -16,15 +19,24 @@ export function registerTools(pi,studio,library) {
     const output={content,truncated:content!==text};
     return {content:[{type:'text',text:output.content+(output.truncated?'\nOutput truncated at 50 KiB / 2000 lines. Read a smaller source file.':'')}],details:{}};
   };
-  const allowGuide=name=>process.env.VIDBRICKS_AD_GUIDES!=='0'||!Object.hasOwn(adGuides,name);
+  const pending=studio&&process.env.VIDBRICKS_AD_GUIDES==='review';
+  let enabled=!pending&&process.env.VIDBRICKS_AD_GUIDES!=='0';
+  const allowGuide=name=>enabled||!Object.hasOwn(adGuides,name);
   pi.registerTool({name:'video_guide',label:'Read one video contract',description:'Optional reference for advanced edits. The production skill is already in the prompt.',
-    parameters:Type.Object({document:Type.Union(Object.keys(guides).filter(name=>name!=='skill'&&allowGuide(name)).map(name=>Type.Literal(name)))}),
-    execute:async(_,{document})=>{
+    parameters:Type.Object({document:Type.Union([...Object.keys(guides).filter(name=>name!=='skill'&&(pending||allowGuide(name))),...(pending?['creative-intent']:[])].map(name=>Type.Literal(name))),
+      ...(pending?{product:Type.Optional(Type.String()),goal:Type.Optional(Type.String()),image:Type.Optional(Type.Integer({minimum:1,maximum:12})),mechanic:Type.Optional(Type.String({maxLength:96}))}:{})}),
+    execute:async(_,{document,...proof})=>{
+      if(pending&&document==='creative-intent'){
+        const {brief,files}=JSON.parse(readFileSync('.studio.json','utf8'));
+        if(!confirmCreative(brief,proof,files))return result('证据不足，沿用普通创作。');
+        enabled=true;
+        return {...result(adDirection(brief,{active:true})),details:{creativeProof:proof}};
+      }
       if(!allowGuide(document))throw Error('当前任务未启用广告创作');
       return result(videoGuide(document));
     }});
   const reuse=process.env.VIDBRICKS_LIBRARY==='1';
-  let searched=false;
+  let searched=false,lastSheet;
   pi.registerTool({name:'video_resources',label:'Search project resources',description:reuse?'Search project IDs, or use queries [{kind:"motion"|"audio",query}] once for compact project and public suggestions.':'Find reusable component and effect IDs in this project without reading source or raw media.',
     parameters:Type.Object({...(reuse?{queries:Type.Optional(Type.Array(Type.Unknown(),{minItems:1,maxItems:6}))}:{}),query:Type.Optional(Type.String()),kind:Type.Optional(Type.Union([Type.Literal('effect'),Type.Literal('component')])),
       offset:Type.Optional(Type.Integer({minimum:0})),limit:Type.Optional(Type.Integer({minimum:1,maximum:80}))}),
@@ -70,7 +82,19 @@ export function registerTools(pi,studio,library) {
     execute:async(_id,_args,signal)=>{
       if(studio){
         const {checkWorkspace}=await import('../runtime/agent-review.mjs');
-        return checkWorkspace(process.cwd(),signal,_args?.shot);
+        const checked=await checkWorkspace(process.cwd(),signal,_args?.shot);
+        // Deduplicate only consecutive byte-identical evidence in this Pi
+        // session. The host still retains the full proof and re-renders.
+        const image=checked.content.find(b=>b.type==='image');
+        if(image){
+          const digest=hash(image.data+JSON.stringify(checked.details.frames));
+          if(lastSheet===digest){
+            checked.content=checked.content.filter(b=>b!==image);
+            checked.content.push({type:'text',text:'复验抽帧与上次完全相同。'});
+          }
+          lastSheet=digest;
+        }
+        return checked;
       }
       const report=checkDesktopProject(process.cwd(),{acceptance:true});
       const {checkDrawings}=await import('./check-drawings.mjs');

@@ -32,7 +32,7 @@ export function taskSummary({prompt,read,scene,store,writePrompt,selection}){
     const text=prompt.value.trim();
     const state=read(),ids=selection();
     task.hidden=!text;showClauses();
-    if(!text)return;
+    if(!text){task.open=false;taskTitle.textContent=taskTitle.title=taskBody.textContent='';return;}
 
     let scope=ids.map(id=>state.bound.graph.nodes.get(id)?.name??id).join(', ')||ui('当前合成','Composition');
     if(task.open){
@@ -44,7 +44,7 @@ export function taskSummary({prompt,read,scene,store,writePrompt,selection}){
     }
     if(store.range)scope+=ui(' · 所选时段',' · Selected range');
     taskBody.textContent=ui('发送前可移除上方引用，修改将先预览。','Remove references before sending. Preview edits before applying.');
-    taskTitle.textContent=ui('上下文 · ','Context · ')+scope;
+    taskTitle.textContent=ui('本次任务 · ','This task · ')+scope;
     taskTitle.title=scope;
   }
   task.ontoggle=describeTask;

@@ -149,9 +149,9 @@ try{
       await page.select('#aiMode','generate');
       await fill('#aiPrompt','先看分镜，另一个项目，尺寸1080x1920，时长59s');
       await page.click('#aiRequest');
-      await page.waitForSelector('.aiSettingsConflict');
-      await page.click('.aiSettingsConflict .buttonRow button:nth-child(2)');
       await page.waitForFunction(()=>document.querySelector('.aiLog').textContent.includes('另一个项目'));
+      assert.equal(await page.$('.aiSettingsConflict'),null);
+      assert.match(await page.$eval('.aiLog',n=>n.innerText),/1080 × 1920/);
       await wait();
       await page.waitForFunction(()=>document.querySelector('#aiSession').textContent.includes('另一个'));
       await open();

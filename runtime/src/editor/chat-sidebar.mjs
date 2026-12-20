@@ -2,7 +2,7 @@ import {ui} from '../../../src/language.mjs';
 import {el,button} from './forms.mjs';
 import {icon} from './icons.mjs';
 
-export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetFolder,forget,locked,busy,format,preferences,sync}){
+export function chatSidebar({shell,lifetime,id,store,nativeDrafts,drafts,choose,remove,resetFolder,forget,locked,busy,format,preferences,sync}){
   const nav=el('nav','chatNav'),tree=el('div','chatTree'),search=el('input');
   const reader=el('section','chatReader'),body=el('div','aiLog'),caption=el('strong');
   const toggle=button('',()=>show(nav.hidden),'chatToggle');
@@ -20,7 +20,7 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
   const jump=el('a','chatJump',ui('前往所属工程继续 ↗','Continue in project ↗'));
   jump.target='_blank';jump.rel='noopener noreferrer';
   const controls=el('div','chatActions'),compose=el('div','piCompose'),input=el('textarea');
-  const notice=el('small','chatNotice'),draftsByThread=new Map(),sending=new Set();
+  const notice=el('small','chatNotice'),draftsByThread=nativeDrafts??new Map(),sending=new Set();
   const open=button(ui('打开原工程继续','Open project'),()=>operate(remote,'open'));
   const send=button(ui('发送','Send'),()=>operate(remote,'send',input.value));
   input.placeholder=ui('继续 Pi 会话，回车发送','Continue in Pi');

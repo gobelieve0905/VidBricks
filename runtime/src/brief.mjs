@@ -1,4 +1,4 @@
-import {cleanBrief} from './creation-requirements.mjs';
+import {canvasRequest,cleanBrief} from './creation-requirements.mjs';
 import {format} from './story.mjs';
 
 // Ignore resolution and time codes in filenames. Later corrections win per field.
@@ -7,7 +7,12 @@ function parseBrief(brief){
     .replace(/(?:宽度?|width)\s*[:为]?\s*(\d+)\s*(?:px|像素)?\s*[,，]?\s*(?:高度?|height)\s*[:为]?\s*(\d+)/gi,'$1×$2')
     .replace(/(\d+)\s*分(?:钟)?\s*(\d+)\s*秒/g,(_,m,s)=>(Number(m)*60+Number(s))+'秒');
   const last=re=>[...text.matchAll(re)].at(-1);
-  const size=last(/(\d{2,5})\s*(?:px\s*)?[xX×*乘]\s*(\d{2,5})/g);
+  const sizes=[...text.matchAll(/(\d{2,5})\s*(?:px\s*)?[xX×*乘]\s*(\d{2,5})/g)];
+  const size=sizes.filter(m=>{
+    const clause=text.slice(0,m.index).split(/[,。;!\n]/).at(-1);
+    return !/(?:不要|别改|不改|保持|禁止)/.test(clause)&&
+      (!/(?:参考|素材|原图|源视频|图层|按钮|图标|图片|标题|文字|logo)/i.test(clause)||/输出|画布|成片/.test(clause));
+  }).at(-1);
   const ratio=last(/(9\s*:\s*16|16\s*:\s*9|1\s*:\s*1|竖屏|横屏|正方形|portrait|landscape|square)/gi);
   const rate=last(/(\d+(?:\.\d+)?)\s*(?:fps\b|帧每秒|帧\s*\/\s*秒)|(?:帧率|fps)\s*[:为]?\s*(\d+(?:\.\d+)?)/gi);
   const total=text
@@ -34,6 +39,10 @@ export function briefSettings(brief,defaults,manualCount=false){
     const expected=/^(9:16|竖屏|portrait)$/i.test(value)?[1080,1920]:
       /^(16:9|横屏|landscape)$/i.test(value)?[1920,1080]:[1080,1080];
     if(width*expected[1]!==height*expected[0])[width,height]=expected;
+  }
+  const canvas=canvasRequest(brief);
+  if(canvas&&(!ratio||!size||ratio.index<size.index||!text.slice(size.index,ratio.index).includes('\n'))){
+    width=canvas.width;height=canvas.height;
   }
   if(rate)fps=Number(rate[1]??rate[2]);
   if(duration)seconds=Number(duration[1])*(/^(分|m)/i.test(duration[2])?60:1);

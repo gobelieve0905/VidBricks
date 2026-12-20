@@ -1,3 +1,4 @@
+import {stageOf,resumeInfo,resumeBody,keepOrigin} from './creation-stages.mjs';
 import {randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {hash} from '../src/files.mjs';
@@ -35,20 +36,33 @@ export async function creation(ctx,body) {
   const recovery=primary+'.checked';
   const digest=hash(JSON.stringify(doc));
   const priorRun=readLocal(primary);
-  const needsChecked=action==='resumeCreation'||(body.sourceRun??body.run)!==priorRun?.run;
+  const originFile=primary+'.origin',workFile=primary+'.work';
+  const browse=action==='resumeCreation';
+  const origin=browse||body.original||body.resumeStage?readLocal(originFile):undefined;
+  const pending=browse||action==='plan'?readLocal(workFile):undefined;
+  const work=pending?.parent===priorRun?.run&&pending?.digest===digest?pending:undefined;
+  const needsChecked=browse||action==='plan'||(body.sourceRun??body.run)!==priorRun?.run;
   const checked=needsChecked?readLocal(recovery):undefined;
   const available=checked&&checked.parent===priorRun?.run&&checked.digest===digest&&checked.previewOnly;
-  const resume=available&&(action==='resumeCreation'||body.run===checked.run);
+  const archived=!!(body.original&&origin&&origin.digest===digest&&body.run===origin.run&&action==='createShot');
+  const resume=archived||available&&(browse||body.run===checked.run);
   const file=resume?recovery:primary;
-  const existing=resume?checked:priorRun;
-  const describe=run=>({interruption:run.interruption,run:run.run,prompt:run.prompt,settings:run.settings,files:run.files,shots:run.shots,
+  const existing=archived?origin:resume?checked:priorRun;
+  const describe=run=>({repair:resumeInfo(run),stage:run.stage,interruption:run.interruption,run:run.run,prompt:run.prompt,settings:run.settings,files:run.agent?run.files.filter(f=>f.reference||f.required||run.report?.assets?.includes(f.path)):run.files,shots:run.shots,
     scoped:!!run.proposal&&!!run.impact,agent:run.agent,intent:run.intent,choices:run.choices,report:run.report,autoMedia:!!run.autoMedia,effects:run.effects,done:run.parts.length,snapshot:run.snapshot,stale:run.digest!==digest});
-  if(action==='resumeCreation')return {progress:existing&&describe(existing),busy:busy.has(primary)};
+  if(browse){
+    const progress=existing&&describe(existing);
+    const repair=resumeInfo(work)??(!progress?.stale?progress?.repair:undefined);
+    return {progress,repair,origin:origin?.digest===digest?describe(origin):undefined,busy:busy.has(primary)};
+  }
   if(busy.has(primary))throw Error('该合成正在生成，请稍后再试');
   busy.add(primary);
   try {
     if(action==='plan') {
       if(typeof prompt!=='string'||!prompt.trim()||prompt.length>8000)throw Error('请填写要求，最多 8000 字');
+      const resumeSource=body.resumeStage?[work,available?checked:null,origin].find(r=>r&&r.run===body.sourceRun):undefined;
+      if(body.resumeStage)body=resumeBody(directory,resumeSource,body);
+      if(available&&(checked.interruption||checked.stage))keepOrigin(originFile,checked);
       const settings=briefSettings(body.keepSettings?'':prompt,body.settings,body.manualCount);
       const media=listMedia(directory,doc.manifest).filter(f=>!doc.manifest.resources?.assets?.[f.path]?.removed);
       const prior={},current=doc.manifest.compositions.find(c=>c.id===id);
@@ -64,12 +78,21 @@ export async function creation(ctx,body) {
       let source=existing;
       if(body.sourceRun&&body.sourceRun!==existing?.run)
         source=available&&body.sourceRun===checked.run?checked:existing?.versions?.find(v=>v.run===body.sourceRun);
+      if(resumeSource)source=resumeSource;
       if(body.sourceRun&&(!source||source.digest!==digest))throw Error('选中的版本已过期，请重新选择预览');
-      if(source && body.session)prior.previousShots=source.shots.map(({name,title,seconds,body,layout,background,accent,media})=>
+      if(source?.shots && body.session&&!resumeSource)prior.previousShots=source.shots.map(({name,title,seconds,body,layout,background,accent,media})=>
         ({name,title,seconds,body,layout,background,accent,media:source.files[media]?.name}));
       const {studioAgent}=await import('./studio-agent.mjs');
       const runId=randomUUID();
-      let fallback;
+      let fallback,partialWork;
+      const onWork=partial=>{
+        if(signal.aborted)return;
+        const item={...partial,run:runId,parent:existing?.run,digest,parts:[],prompt:ctx.brief?.()??prompt,
+          baseline:finishBaseline(partial),previewOnly:true};
+        item.candidate=candidateDigest(item);
+        saveCheckpoint(workFile,item);
+        partialWork=item;
+      };
       const onChecked=partial=>{
         const item={...partial,run:runId,parent:existing?.run,digest,parts:[],prompt:ctx.brief?.()??prompt,
           baseline:finishBaseline(partial)};
@@ -78,6 +101,11 @@ export async function creation(ctx,body) {
         fallback=item;
       };
       const discardChecked=()=>{
+        if(partialWork){
+          if(work)saveCheckpoint(workFile,work);
+          else clearCheckpoint(workFile);
+          partialWork=undefined;
+        }
         if(!fallback)return;
         if(available)saveCheckpoint(recovery,checked);
         else clearCheckpoint(recovery);
@@ -85,24 +113,44 @@ export async function creation(ctx,body) {
       };
       let plan;
       try{
-        const continueChecked=!!(available&&source===checked&&body.sourceRun===checked.run&&
+        const continueChecked=!!resumeSource||!!(available&&source===checked&&body.sourceRun===checked.run&&
           !checked.intent?.user?.previewOnly&&!body.newVideo&&checked.baseline&&
           requestScope(current,checked.request,doc.values).kind==='legacy');
-        if(continueChecked){
+        if(continueChecked&&!resumeSource){
           if(candidateDigest(checked)!==checked.candidate)throw Error('候选已变化，请重新预览');
           verifyBaseline(directory,checked.baseline,body);
           body={...body,autoSound:checked.checkConfig?.autoSound!==false};
         }
-        plan=await studioAgent({...ctx,onChecked,discardChecked,continueChecked},body,media,prior,body.session?source:undefined);
+        if(resumeSource&&requestScope(current,resumeSource.request,doc.values).kind!=='legacy')throw Error('请从原来的局部选区继续');
+        plan=await studioAgent({...ctx,onChecked,onWork,discardChecked,continueChecked,resumeSource},body,media,prior,body.session?source:undefined);
         signal.throwIfAborted();
       }catch(error){
-        if(signal.aborted&&signal.reason?.message!=='编辑器连接已中断')discardChecked();
-        if(!fallback||signal.aborted||error.scopeConflict)throw error;
+        if(signal.aborted&&signal.reason?.message!=='编辑器连接已中断'&&!partialWork?.stage?.ad)discardChecked();
         const detail=String(error.message??error).replaceAll(directory,'工程').replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,500);
+        if(!fallback||signal.aborted||error.scopeConflict){
+          if(partialWork&&!signal.aborted){
+            partialWork.interruption=detail;
+            partialWork.candidate=candidateDigest(partialWork);
+            saveCheckpoint(workFile,partialWork);
+          }
+          throw error;
+        }
         fallback.interruption='生成中断，'+detail;
         fallback.conflict.reason=fallback.interruption+'。已恢复上次通过全片检查的版本，重新验收前仅供预览。';
         fallback.candidate=candidateDigest(fallback);
         try{saveCheckpoint(recovery,fallback);}catch{ /* Keep the last valid receipt. */ }
+        if(!partialWork)clearCheckpoint(workFile);
+        if(partialWork){
+          partialWork.interruption=fallback.interruption;
+          partialWork.candidate=candidateDigest(partialWork);
+          saveCheckpoint(workFile,partialWork);
+        }
+        return {progress:{...describe(fallback),repair:resumeInfo(partialWork??fallback)}};
+      }
+      if(plan.report?.quality&&!plan.report.quality.passed){
+        const interruption='验收未完成，'+plan.report.quality.issues.join(' · ');
+        onChecked({...plan,previewOnly:true,interruption,conflict:{reason:interruption,options:[]}});
+        clearCheckpoint(workFile);
         return {progress:describe(fallback)};
       }
       if(!plan.final&&!plan.previewOnly){
@@ -131,7 +179,7 @@ export async function creation(ctx,body) {
       // createShot and verifyCreation still check all dependencies before use.
       saveCheckpoint(file,run);
       // Parent/run matching keeps an obsolete receipt inert even if cleanup fails.
-      try{clearCheckpoint(recovery);}catch{}
+      try{clearCheckpoint(recovery);clearCheckpoint(workFile);}catch{}
       try{
         run.snapshot=backUp(directory,doc,'生成前 · '+id);
         saveCheckpoint(file,run);
@@ -147,6 +195,13 @@ export async function creation(ctx,body) {
       throw Error('草稿或生成任务已变化，请重新规划。已保留合成 '+id+' 的原结果 '+(existing?.scene?.objects?.map(n=>n.id).join('、')??''));
     if(existing.baseline){
       if(!refresh){
+        if(resume&&action==='createShot'&&existing.baseline.version!==body.version&&existing.checkConfig){
+          if(candidateDigest(existing)!==existing.candidate)throw Error('候选已变化，请重新预览');
+          verifyBaseline(directory,existing.baseline,{...body,version:existing.baseline.version});
+          if(!archived)keepOrigin(originFile,existing);
+          existing.baseline={...existing.baseline,version:body.version};
+          existing.candidate=candidateDigest(existing);
+        }
         try{verifyBaseline(directory,existing.baseline,body);}
         catch(error){throw Error('候选已保存。'+error.message,{cause:error});}
       }
@@ -154,7 +209,7 @@ export async function creation(ctx,body) {
     }else if(!existing.agent||!preflight(doc,id))protectEdits(doc,id);
     let run=existing;
     if(action==='verifyCreation'){
-      if(!run.previewDigest||run.previewOnly||!run.parts.length||run.candidate!==body.candidate||
+      if(run.stage?.ad&&run.report?.quality?.passed!==true||!run.previewDigest||run.previewOnly||!run.parts.length||run.candidate!==body.candidate||
         run.intent?.revision!==body.intentRevision||run.previewDigest!==body.resultDigest)
         throw Error('方案、需求或预览已变化，已保留草稿，请重新预览');
       if(!run.snapshot){
@@ -177,11 +232,17 @@ export async function creation(ctx,body) {
     if(!refresh&&index!==body.done)throw Error('生成进度已变化，请重新打开任务');
     if(run.agent){
       const originalBase=run.baseline;
+      if(resume&&!archived&&run.interruption)keepOrigin(originFile,run);
       if(revalidate){
+        if(stageOf(run)?.ad)throw Error('广告需继续完成玩法、画面与声音验收，请选择继续修复并生成');
         if(!recoverable||!index||!run.previewDigest)throw Error('请先查看可恢复的整片预览');
         protectEdits(doc,id);
       }
-      if(revalidate||resume&&!index&&run.checkConfig){
+      // Opening a protected preview cannot promote it. Use its exact saved
+      // layers when no generated WAV needs reconstruction. Final acceptance
+      // always recompiles and reviews the whole resumed version.
+      const storedPreview=resume&&stageOf(run)?.ad&&(!run.program.objects.some(n=>n.sound)||run.generatedSounds?.length>0);
+      if(revalidate||resume&&!storedPreview&&(!index||stageOf(run)?.ad)&&run.checkConfig){
         const finish=startBaseline(directory,{...body,prompt:run.prompt,files:originalBase.paths},listMedia(directory,doc.manifest));
         const {reviewRecovery}=await import('./studio-agent.mjs');
         await reviewRecovery(ctx,run,revalidate);
@@ -232,10 +293,10 @@ export async function creation(ctx,body) {
       }
       if(!index){
         run.parts=[{}];
-        saveCheckpoint(file,run);
-        remember(directory,{action:'generate',answer:run.answer,run:run.run,prompt:run.prompt,composition:id,result:[run.shots[0].name]});
+        if(!archived&&!(resume&&stageOf(run)?.ad))saveCheckpoint(file,run);
+        if(!archived&&!run.interruption)remember(directory,{action:'generate',answer:run.answer,run:run.run,prompt:run.prompt,composition:id,result:[run.shots[0].name]});
       }
-      const result={recoverable:recoverable&&!revalidate,revalidated:run.revalidated,sounds:run.generatedSounds,refreshed:!!refresh,candidate:run.previewOnly?undefined:run.candidate,progress:describe(run),snapshotPending:!run.snapshot&&!run.previewOnly,drawings:run.drawings,image,next,compare:[original,image],adjacent:before.map((part,i)=>[part,after[i]]),conflict:run.conflict,previewOnly:run.previewOnly};
+      const result={original:archived,recoverable:recoverable&&!revalidate,revalidated:run.revalidated,sounds:run.generatedSounds,refreshed:!!refresh,candidate:run.previewOnly?undefined:run.candidate,progress:describe(run),snapshotPending:!run.snapshot&&!run.previewOnly,drawings:run.drawings,image,next,compare:[original,image],adjacent:before.map((part,i)=>[part,after[i]]),conflict:run.conflict,previewOnly:run.previewOnly};
       if(changes){
         const affected=[...new Set(changes.map(e=>e.id))],outside=[...new Set(run.impact.entries.filter(e=>e.kind==='outside').map(e=>e.id))];
         const direct=changes.filter(e=>e.kind==='direct');

@@ -1,5 +1,5 @@
 import {casualAd} from '../game-creative.mjs';
-import {hypothetical,cleanBrief,wholeVideoBrief} from '../creation-requirements.mjs';
+import {canvasRequest,hypothetical,cleanBrief,wholeVideoBrief,imageRequest} from '../creation-requirements.mjs';
 // Scope is resolved locally before sharing the request. Ambiguous edits on
 // existing layers stay scoped. Explicit overrides always take precedence.
 export function intent(text,{selected=false,master=true,preview=false,video=false,empty=false}={}){
@@ -10,6 +10,9 @@ export function intent(text,{selected=false,master=true,preview=false,video=fals
   if(/^(?:恢复|回到|退回|还原)(?:上一个版本|上一版|上版|上次预览)|^(restore previous|previous version)/i.test(value))return preview?'previous':'restore';
   if(master&&hypothetical(value)&&/改|调整|换|what if/i.test(value)&&!/只提建议|只分析|不要修改/.test(value))return 'generate';
   if(/只提建议|只分析|不要修改|不要改动|给.{0,6}建议|有什么问题|怎么样|怎么看|如何|为什么|你觉得|能否|是否|[?？]$|^(why|what|how|can you explain|review|suggest)\b/i.test(value))return 'consult';
+  if(!selected&&imageRequest(value))return 'consult';
+  const canvas=canvasRequest(text,selected);
+  if(master&&canvas)return canvas.only?'refine':'generate';
   if(casualAd(value)){
     const request=cleanBrief(value);
     const produce=/制作|直接做|生成|拍一|剪一|做成|重做|\b(?:make|generate|produce)\b/i.test(request);

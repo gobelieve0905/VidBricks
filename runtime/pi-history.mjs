@@ -323,6 +323,7 @@ export function recycleChat(directory,id,session,checkpoint,turns,commit,undo){
   write(backup,turns);
   try{
     bytes=move(checkpoint,path.join(trash,'progress'+suffix))+move(checkpoint+'.checked',path.join(trash,'checked'+suffix));
+    for(const suffixKey of ['.origin','.work'])bytes+=move(checkpoint+suffixKey,path.join(trash,'progress'+suffixKey+suffix));
     if(link){
       if(stamp(link.file)!==link.revision)throw Error('Pi 会话已更新，请刷新');
       move(link.file);

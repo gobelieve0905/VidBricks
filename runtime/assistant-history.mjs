@@ -30,7 +30,8 @@ export function manageSession(directory,body,file){
   if(action!=='deleteSession')throw Error('未知操作');
   const bytes=recycleChat(directory,id,session,file,turns.filter(matches),
     ()=>saveJson(logFile(directory),turns.filter(t=>!matches(t))));
-  return {deleted:true,checkpointBytes:bytes};
+  const next=turns.findLast(t=>t.composition===id&&!matches(t)&&!t.archived);
+  return {deleted:true,checkpointBytes:bytes,nextSession:next?(next.session??'legacy'):undefined};
 }
 export function remember(directory,turn) {
   const turns=history(directory);

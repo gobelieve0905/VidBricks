@@ -215,3 +215,15 @@ test('明确继续制作时读取通过全片检查的源码，取消新一轮�
   ctx.signal=AbortSignal.timeout(10000);
   assert.equal((await call('resumeCreation')).progress.run,progress.run);
 });
+
+test('提示词改画布尺寸直接预览，保留图层和时长，不调用模型',async t=>{
+  const {ctx,doc,call}=await setup(t);
+  ctx.invoke=()=>assert.fail('resize must stay local');
+  const scene=doc.manifest.compositions[0];
+  const prompt='请把当前画布尺寸改成 1920×1080';
+  assert.equal(intent(prompt,{video:true}),'refine');
+  const result=await call('refine',{prompt,scope:{kind:'all'}});
+  assert.deepEqual(result.next.manifest.compositions[0],{...scene,width:1920,height:1080});
+  assert.deepEqual(result.next.values,doc.values);
+  await assert.rejects(call('refine',{prompt:'尺寸改为1081x1920',scope:{kind:'all'}}),/偶数/);
+});

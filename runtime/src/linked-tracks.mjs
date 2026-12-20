@@ -1,3 +1,4 @@
+import {canvasRequest} from './creation-requirements.mjs';
 import {maxLayers} from './creation-limits.mjs';
 import {acceptInputs} from './playback-edits.mjs';
 import {trackImpact} from './track-impact.mjs';
@@ -181,7 +182,10 @@ export function mergeTracks(doc,id,proposal,request,onImpact){
   }
   if(!preflight(doc,id))return replaceScene(doc,id,proposal);
   const state=stateOf(scene),detached=new Set(state.detached),issues=[],overrides=[];
-  if(proposal.id!==id||!proposal.trackIds?.length||['layerVersion','animationVersion','fps','width','height'].some(k=>proposal[k]!==scene[k])||
+  const canvas=canvasRequest(request?.prompt,!!request?.selection?.length);
+  const resize=canvas&&canvas.width===proposal.width&&canvas.height===proposal.height;
+  if(proposal.id!==id||!proposal.trackIds?.length||['layerVersion','animationVersion','fps'].some(k=>proposal[k]!==scene[k])||
+    (!resize&&(scene.width!==proposal.width||scene.height!==proposal.height))||
     proposal.timing?.duration!==scene.timing.duration)conflict([id+' 合成规格、版本或逻辑关联变化，影响 '+scene.trackIds.join('、')]);
   stateOf(proposal);
   const incoming=index(proposal.objects),previous=index(scene.objects),ids=new Set(proposal.trackIds);

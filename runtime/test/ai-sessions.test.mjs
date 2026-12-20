@@ -57,3 +57,13 @@ test('session changes stay in the current composition and protect active work',a
   assert(fs.existsSync(creationFile(directory,'B',session)));
   assert.deepEqual(history(directory).map(t=>t.composition),['B']);
 });
+
+test('新会话读取不到历史消息，同名会话在不同合成间隔离',async t=>{
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'vb-chat-isolation-'));
+  t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
+  const first=randomUUID(),second=randomUUID();
+  for(const composition of ['A','B'])remember(folder,{composition,session:first,prompt:composition,result:'saved'});
+  const load=session=>assistant({directory:folder,signal:AbortSignal.timeout(3000)},{action:'history',id:'A',session});
+  assert.deepEqual((await load(second)).turns,[]);
+  assert.deepEqual((await load(first)).turns.map(t=>t.prompt),['A']);
+});

@@ -24,7 +24,7 @@ export function soundtrack(brief,files,settings,ad=casualAd(brief)){
   const library=files.filter(f=>f.kind==='audio'&&!f.reference&&(f.required||!original));
   const pick=(re,required=false)=>library.find(f=>(!required||f.required)&&re.test([f.label,f.name,f.usage,f.tags].join(' ')));
   // A generated WAV is a single stem, not the complete mix.
-  const bed=library.find(f=>(f.required||!/^VB-music-[0-9a-f]{24}\.wav$/i.test(f.name))&&
+  const bed=library.find(f=>(!ad||f.required)&&(f.required||!/^VB-music-[0-9a-f]{24}\.wav$/i.test(f.name))&&
     /配乐|背景音乐|bgm|music|arcade|dream/i.test([f.label,f.name,f.usage,f.tags].join(' ')));
   const game=ad||/游戏|闯关|合成球|街机|战斗|game|arcade/i.test(brief);
   const calm=ad&&/收纳|整理|解压|舒缓|安静|relax|calm/i.test(brief);
@@ -139,7 +139,7 @@ export function completeSound(program,config,recovered){
       const reward=/奖励|胜利|升级|win|reward|level/i.test(tag);
       const hit=/合成|碰撞|hit|merge|impact/i.test(tag)||ad&&/接触|落地|contact|fusion|drop/i.test(tag);
       const pickup=/金币|收集|coin|collect/i.test(tag)||ad&&/吸附|消除|归位|clear|match|snap/i.test(tag);
-      const local=pick(pickup?/金币|coin|collect/i:reward?/奖励|升级|reward/i:hit?/冲击|碰撞|impact/i:/轻触|弹出|点击|pop|tap|click/i,!!config.onCue);
+      const local=pick(pickup?/金币|coin|collect/i:reward?/奖励|升级|reward/i:hit?/冲击|碰撞|impact/i:/轻触|弹出|点击|pop|tap|click/i,ad||!!config.onCue);
       const tone=reward?'reward':hit?'impact':pickup?'coin':'sweep';
       const cue=local?null:score(tone);
       if(ad&&cue&&tone==='sweep')cue.tracks[0].attack=.006;

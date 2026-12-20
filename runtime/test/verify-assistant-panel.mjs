@@ -72,7 +72,7 @@ try {
       await page.keyboard.sendCharacter(text);
       await page.click('.taskScope summary');
       assert.ok(await page.$eval('.taskScope',n=>n.open));
-      assert.match(await page.$eval('.taskScope summary',n=>n.innerText),/上下文.*当前合成/);
+      assert.match(await page.$eval('.taskScope summary',n=>n.innerText),/本次任务.*当前合成/);
       await page.click('.taskScope summary');
       assert.equal(await page.$eval('.taskScope',n=>n.open),false);
       assert.equal(await page.$eval('#aiMode',n=>n.getClientRects().length),0);

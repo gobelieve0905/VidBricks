@@ -6,6 +6,9 @@ export const cleanBrief=text=>text.replace(/@【[^】]*】|“[^”]*”|「[^�
 export function wholeVideoBrief(prompt=''){
   const text=cleanBrief(prompt).split(/[，,。；;\n]/).filter(s=>!/^\s*(?:请\s*)?(?:不要|别|禁止|不得|勿|do not|don't)/i.test(s)).join('，');
   if(/(?:只|仅|单独|局部)\s*(?:改|修改|调整|编辑|精修)|\bonly\s+(?:change|edit|adjust)\b/i.test(text))return false;
+  // A reference game reskin describes a production, including its UI sizes.
+  if(/(?:参考|参照|沿用|借鉴|按照|仿照|照着)[^。\n]{0,60}(?:玩法|游戏机制|游戏逻辑)/i.test(text)&&
+    /(?:UI|界面|美术|皮肤|主题|风格).{0,24}(?:替换|换成|改成|改为|换为|换掉|更换|重做)|(?:替换|改成|换成|更换|换皮|重做).{0,40}(?:UI|界面|美术|皮肤|主题|风格)/i.test(text))return true;
   return /(?:生成|制作|创建|创作|做|设计)[^，]{0,32}(?:视频|广告|影片|整片|短片)|\b(?:generate|create|make|produce)\b[^.，]{0,64}\b(?:video|film|ad)\b/i.test(text)
     ||/(?:制作|生成|创作)/.test(text)&&/\d{2,5}\s*[x×*乘]\s*\d{2,5}/i.test(text)&&/\d\s*(?:秒|分钟|s\b|fps)/i.test(text);
 }
@@ -146,4 +149,35 @@ export function applies(record,{frame,shot,last}={}){
 }
 export function requirementAt(rows,field,where={},object){
   return rows.findLast(r=>r.field===field&&(!r.object||r.object===object)&&applies(r,where));
+}
+
+export function imageRequest(prompt=''){
+  const text=cleanBrief(prompt);
+  return !/视频|动画|镜头|video|animation|不要生成|只分析|如何|怎么|能否|是否|为什么|[?？]|提示词|prompt|how to/i.test(text)&&
+    /(?:生成|画|绘制|创建|输出|制作|做)(?:一张|一幅|个|一组|几张)?[^，。！？\n]{0,32}(?:图片|图像|插画|海报|效果图|概念图|参考图|张图|图$)|(?:generate|draw|create) .{0,32}\b(?:image|picture|illustration|poster)\b/i.test(text);
+}
+
+// Only a named output or a standalone size clause can override the canvas.
+// Never take a layer's dimensions, a quoted caption or a reference filename.
+export function canvasRequest(prompt='',selected=false){
+  const text=cleanBrief(prompt).normalize('NFKC').trim()
+    .replace(/(?:宽度?|width)\s*[:为]?\s*(\d+)\s*(?:px|像素)?\s*,?\s*(?:高度?|height)\s*[:为]?\s*(\d+)/gi,'$1×$2');
+  const clauses=text.split(/[,。;!\n]/).map(s=>s.trim()).filter(Boolean);
+  let result;
+  for(const clause of clauses){
+    if(/不要|不用|别改|不改|保持|禁止|能否|如何|怎么|[?？]|do not|don't/i.test(clause))continue;
+    const match=clause.match(/(\d{2,5})\s*(?:px\s*)?[x×*乘]\s*(\d{2,5})(?!\d)|(?<!\d)(9:16|16:9|1:1)(?!\d)/i);
+    if(!match)continue;
+    const prefix=clause.slice(0,match.index).trim();
+    const named=/(?:画布|画幅|分辨率|成片|输出|合成|视频|canvas|resolution|output)/i.test(prefix);
+    const rest=prefix.replace(/合成|请|帮我|给我|麻烦|我想|我要|需要|仅|只|直接|现在|当前|把|将|的|为|成|到|修改|更改|设置|调整|改|换|设|调|使用|用|画布|画幅|分辨率|成片|输出|合成|视频|尺寸|大小|宽高|比例|横屏|竖屏|[:\s]|\b(?:please|set|change|resize|the|canvas|size|resolution|output|to)\b/gi,'');
+    if(/(?:参考|素材|原始|原图|源视频|输入|图层|按钮|图标|图片|标题|文字|logo)/i.test(prefix)&&!/输出|画布|成片/.test(prefix))continue;
+    if(rest&&(!named||!/(?:画布|画幅|分辨率|成片|输出|合成|视频|canvas|resolution|output)(?:尺寸|大小|宽高|比例|分辨率|的|改|成|调|整|设|置|为|到|[:\s])*$/i.test(prefix)))continue;
+    if(!named&&(selected||!prefix&&clauses.length>1))continue;
+    const suffix=clause.slice(match.index+match[0].length).trim();
+    if(/^\s*\.(?:png|jpg|mp4|mov|webp)/i.test(suffix))continue;
+    const [width,height]=match[3]?({'9:16':[1080,1920],'16:9':[1920,1080],'1:1':[1080,1080]})[match[3]]:[+match[1],+match[2]];
+    result={width,height,only:!rest&&clauses.length===1&&!/@【/.test(prompt)&&/^(?:px|像素|即可|就行|吧|。|\s)*$/i.test(suffix)};
+  }
+  return result;
 }

@@ -57,7 +57,7 @@ function stagePreview(viewport){
   return {start,show,clear,hide:()=>layer.remove(),resume:()=>viewport.append(layer)};
 }
 
-export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,mediaChanged,sourceRun,refreshPreview}) {
+export function creationTools({ctx,store={},tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,mediaChanged,sourceRun,refreshPreview,branch}) {
   const {scene,read,upload,updateLibrary}=ctx;
   const stage=stagePreview(ctx.get('viewport'));
   function report(event){
@@ -82,9 +82,9 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
   picker.type='file';picker.id='briefFiles';picker.hidden=true;picker.multiple=true;picker.accept='image/*,audio/*,video/*';
   const search=el('input');search.type='search';search.placeholder=ui('搜索项目素材','Search project media');
   search.ariaLabel=search.placeholder;
-  const previews=input(false,'checkbox'),previewLabel=el('label','withImages');
+  const previews=input(!!store.previews,'checkbox'),previewLabel=el('label','withImages');
   previewLabel.append(previews,ui('允许附带其他素材预览（共 12 项以内）','Share additional media previews (up to 12 total)'));
-  const chosen=new Set();
+  const chosen=new Set(store.files);
   media.append(search,el('small','',ui('引用会发送参考画面。勾选必用，制作时会直接使用原件。','References share frames. Check Required to use the original.')),files,previewLabel);
   function showFiles(){
     files.replaceChildren();
@@ -108,23 +108,41 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     if(!files.childElementCount)files.append(el('small','',ui('没有匹配的素材','No matching media')));
   }
   search.oninput=showFiles;
-  picker.onchange=safe(async()=>{
-    const list=[...picker.files];picker.value='';
+  const importReferences=safe(async list=>{
     if(!list.length)return;
     const {imported,failed}=await upload(list);
     prompt.dispatchEvent(new CustomEvent('resources',{detail:imported.map(file=>({type:'asset',key:file.path}))}));
     prompt.focus();warn(failed.join(' · '));
   });
+  picker.onchange=()=>{const list=[...picker.files];picker.value='';return importReferences(list);};
+  prompt.addEventListener('paste',event=>{
+    const images=[...event.clipboardData?.files??[]].filter(file=>file.type.startsWith('image/'));
+    if(!images.length||prompt.disabled)return;
+    event.preventDefault();event.stopPropagation();void importReferences(images);
+  });
+  prompt.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});
+  prompt.addEventListener('drop',e=>{
+    if(e.defaultPrevented||prompt.disabled||!e.dataTransfer.files.length)return;
+    e.preventDefault();e.stopPropagation();void importReferences([...e.dataTransfer.files]);
+  });
   async function libraryInfo(signal,brief,entry){
     const all=updateLibrary.files();
     const references=new Set();
-    for(const [token,name] of brief.matchAll(/@【(?:素材|Media) · ([^】]+)】/g)){
+    if(!entry.repair)for(const [token,name] of brief.matchAll(/@【(?:素材|Media) · ([^】]+)】/g)){
       const path=tokens.get(token)?.path;
       const matches=all.filter(f=>path?f.path===path:name===f.name||name===f.name+' · '+f.path);
       if(matches.length!==1)throw Error(ui('请重新选择引用素材：','Reselect referenced media: ')+name);
       references.add(matches[0]);
     }
-    const pool=all;
+    if(entry.repair){
+      references.clear();
+      for(const row of entry.repair.files.filter(f=>f.reference)){
+        const file=all.find(f=>f.path===row.path);
+        if(!file)throw Error(ui('引用素材已变化，请检查原方案','Source media changed. Check the saved plan.'));
+        references.add(file);
+      }
+    }
+    const pool=entry.repair?[...references]:all;
     const visuals=pool.filter(item=>item.kind!=='audio');
     const samples=new Set(visuals.filter(item=>references.has(item)));
     if(samples.size>12)throw Error(ui('每次最多引用 12 个画面素材','Reference at most 12 visual assets'));
@@ -166,7 +184,43 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
   footer.append(picker);
   const proceed=button('',safe(()=>start(true)),'primary');
   proceed.id='continueCreation';footer.append(proceed);
-  let progress,controller,revision=0;
+  let progress,controller,revision=0,repair,origin;
+  function saved(data){
+    progress=data?.progress;repair=data?.repair??progress?.repair;origin=data?.origin;
+  }
+  async function retry(item=repair){
+    if(!item||controller||lifetime.aborted)return;
+    const entry={text:item.prompt,files:item.files.filter(f=>f.required).map(f=>f.path),preserve:true,repair:item};
+    applySettings(item.settings);
+    return execute({entry,base:read(),body:params(),resume:false,settings:item.settings,keepSettings:true});
+  }
+  function actions(){
+    const labels={audio:ui('动作与声音','Action and sound'),scene:ui('场景校验','Scene checks'),
+      audit:ui('成片复核','Review'),quality:ui('质量修复','Quality repair'),publish:ui('保存预览','Save preview')};
+    const card=el('section','aiRecovery');
+    card.append(el('strong','',ui('已暂停 · ','Paused · ')+(labels[repair.stage.name]??repair.stage.name)),
+      el('small','',[repair.layers?repair.layers+ui(' 层',' layers'):repair.objects+ui(' 个对象',' objects'),repair.settings.seconds+' s',repair.stage.ad?ui('续做启用广告 Skill','Ad Skill on resume'):''].filter(Boolean).join(' · ')));
+    const detail=el('details');
+    detail.append(el('summary','',ui('查看详细原因','Show details')),el('p','',repair.interruption||ui('未完成最终验收','Final review pending')));
+    const buttons=el('div');
+    const resumeButton=button(ui('继续修复并生成','Repair and resume'),safe(()=>retry()),'primary');
+    resumeButton.id='aiRepair';buttons.append(resumeButton);
+    if(progress&&!progress.stale){
+      const preview=button(ui('查看已保存预览','View saved preview'),safe(()=>start(true)));
+      preview.id='aiSavedPreview';buttons.append(preview);
+    }
+    buttons.append(button(ui('创建新分支','New branch'),()=>branch(repair)));
+    if(repair.stage.binding){
+      const {object,frame}=repair.stage.binding;
+      card.append(el('small','warning',ui('音效 ','SFX ')+object+' · '+ui('第 '+frame+' 帧','Frame '+frame)));
+    }
+    card.append(detail,buttons);right.append(card);
+  }
+  async function viewOriginal(){
+    if(!origin||controller)return;
+    progress=origin;
+    return execute({entry:{text:progress.prompt,preserve:true,files:[]},base:read(),body:{...params(),original:true},resume:true});
+  }
   const enabled=()=>mode.value==='generate';
   function label() {
     run.textContent=controller?'■':'↑';
@@ -175,7 +229,12 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
   const params=()=>({id:scene.id,doc:read().current,session:chat.session()});
   function display(image) {
     right.replaceChildren();
-    proceed.hidden=!progress||progress.stale||!!controller;
+    proceed.hidden=!progress||progress.stale||!!controller||!!repair;
+    if(!controller){
+      if(repair)actions();
+      if(origin&&origin.run!==progress?.run)right.append(button(ui('查看最初保存的方案','View original plan'),safe(viewOriginal)));
+      if(repair)return;
+    }
     if(!progress||progress.stale) {
       if(progress?.stale&&!controller)right.append(el('small','',ui('上次任务的草稿已变动，请重新规划。','The source has changed. Generate a new plan.')));
       return;
@@ -195,15 +254,15 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     const seq=++revision;
     proceed.hidden=true;
     if(!enabled())return;
-    progress=null;label();display();
+    saved();label();display();
     await chat.loaded;
     if(seq!==revision||!enabled()||lifetime.aborted)return;
     const res=await api({action:'resumeCreation',...params()});
     if(seq!==revision||!enabled()||controller||lifetime.aborted)return;
-    progress=res.progress;
+    saved(res);
     if(progress&&!progress.stale) {
       applySettings(progress.settings);
-      if(progress.done<progress.shots.length){
+      if(!repair&&progress.done<progress.shots.length){
         if(!prompt.value)prompt.value=progress.prompt;
         label();
       }
@@ -226,8 +285,11 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     const local=!resume&&!newVideo&&(['operation','visual','structure','feedback','rule'].includes(requestScope(scene,{prompt:brief,newVideo,frame:entry.frame,selection:entry.scope?.ids},base.current.values).kind)||
       scene.objects?.length&&/(?:第一镜|首镜).*(?:后面|之后|后续|第二镜)|沿用旧玩法/.test(brief));
     const fresh=!local&&!resume&&(newVideo||!sourceRun()&&!chat.hasVideo());
-    const missing=fresh?missingVideoSpecs(brief):{};
-    const settings=resume?null:await question.ask(requested,configured,missing,brief,customCount);
+    const specs=missingVideoSpecs(brief);
+    const missing=fresh?specs:{};
+    // Pixel dimensions in the brief take precedence over the canvas preset.
+    // Keep the missing-duration question without offering to revert the size.
+    const settings=resume?null:await question.ask(requested,specs.size?configured:requested,missing,brief,customCount);
     if(lifetime.aborted||controller||(!resume&&!settings))return;
     const keepSettings=!resume&&requested!==settings;
     if(!resume){
@@ -243,7 +305,7 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
   async function execute({entry,base,body,resume,settings,keepSettings,ticket}){
     const brief=entry.text;
     revision++;controller=new AbortController();
-    if(!resume||ticket)progress=null;
+    if(!resume||ticket)saved();
     display();
     const {signal}=controller;
     lock(true);proceed.hidden=true;warn('');
@@ -259,13 +321,19 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
           const selection={engine:'agent',autoMedia:true,library,keepSettings,manualCount:customCount,files:entry.files};
           signal.throwIfAborted();
           chat.report({phase:ui('正在设计画面与节奏','Planning the video')});
-          response=await api({action:'plan',...body,...chat.params(),attachment:entry.attachment,sourceRun:sourceRun(),frame:entry.frame??base.frame,model:model.value,prompt:brief,settings,
-            conversation:chat.fromVersion(sourceRun()),...selection},signal,report);
+          response=await api({action:'plan',...body,...chat.params(),attachment:entry.attachment,sourceRun:entry.repair?.run??sourceRun(),resumeStage:!!entry.repair,frame:entry.frame??base.frame,model:model.value,prompt:brief,settings,
+            conversation:entry.repair?[]:chat.fromVersion(sourceRun()),...selection},signal,report);
         }
         planned=true;
         historyUnavailable=!!response.historyUnavailable;
-        progress=response.progress;
+        saved(response);
         applySettings(progress.settings);
+        if(repair){
+          warn(progress.interruption||ui('方案已保存，等待继续','Saved for later'));
+          const state=await api({action:'resumeCreation',...params()});
+          saved(state);
+          return;
+        }
       }
       while(true) {
         signal.throwIfAborted();
@@ -285,7 +353,9 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
         if(response.next) {
           warn('');
           const result=await chat.follow(response,{prompt:progress.prompt,conversation:chat.context()},signal);
-          signal.throwIfAborted();ready(base,result);progress=null;completed=true;
+          signal.throwIfAborted();
+          if(repair&&result.recoverable&&!body.original)result.progress.repair=repair;
+          ready(base,result);saved();completed=true;
           const notices=[result.updateError];
           if(response.snapshotPending)notices.push(ui('预览已保存。恢复快照暂不可用，应用时将重试。','Preview saved. Backup unavailable. Applying will retry.'));
           if(historyUnavailable||response.historyUnavailable)notices.push(ui('预览已保存，会话记录写入失败。','Preview saved. Chat history could not be saved.'));
@@ -301,27 +371,29 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
       if(!planned && !signal.aborted){
         progress=null;proceed.hidden=true;right.replaceChildren(el('h3','',ui('本次生成失败','Generation failed')),
           el('p','',ui('之前的方案未被覆盖。调整要求后重试，或重新进入生成模式查看上次方案。','Previous plan retained. Revise and retry or reopen generation to see it.')));
-      }else if(!lifetime.aborted&&(signal.aborted||progress)){
+      }
+      if(!lifetime.aborted){
         try{
-          let saved=await api({action:'resumeCreation',...body});
+          let snapshot=await api({action:'resumeCreation',...body});
           // Closing a streaming response can precede the Pi worker releasing its lock.
-          for(let i=0;saved.busy&&signal.aborted&&!lifetime.aborted&&i<50;i++){
+          for(let i=0;snapshot.busy&&signal.aborted&&!lifetime.aborted&&i<50;i++){
             await new Promise(resolve=>setTimeout(resolve,100));
-            saved=await api({action:'resumeCreation',...body});
+            snapshot=await api({action:'resumeCreation',...body});
           }
-          progress=saved.progress;
+          if(planned||signal.aborted||snapshot.repair)saved(snapshot);
         }
         catch{/* Retain the last known checkpoint and original error. */}
       }
     } finally {
       stage.clear();controller=undefined;lock(false);question.cancel();chat.end(planned,completed);mediaChanged();
-      if(progress)display();else if(sourceRun())refreshPreview();
+      if(progress||repair)display();else if(sourceRun())refreshPreview();
     }
   }
   lifetime.addEventListener('abort',()=>{stage.clear();controller?.abort();});
   async function resume(entry){
     await open();
     if(!enabled()||lifetime.aborted||controller)return;
+    if(repair&&!/查看成片/.test(entry.text))return retry();
     if(!progress||progress.stale)throw Error(ui('没有匹配当前草稿的生成进度，请描述要生成的内容。','No matching progress. Describe the video to generate.'));
     return start(true,entry);
   }
@@ -344,13 +416,13 @@ export function creationTools({ctx,tokens,api,chat,left,right,footer,prompt,mode
     if(!enabled())return text;
     syncCanvas();
     const current=configured,next=briefSettings(text,current,customCount);
-    const choice=await question.ask(next,current);
+    const choice=missingVideoSpecs(text).size?await question.ask(next,current):next;
     if(!choice)return;
     applySettings(choice);
     if(choice===next)return text;
     return text+'\n'+ui('最终规格 ','Final settings ')+choice.width+'x'+choice.height+', duration '+choice.seconds+'s, '+choice.fps+' fps, '+choice.count+' shots';
   }
-  return {question,revalidate,reconnect,hideStage:stage.hide,showStage:()=>{if(controller)stage.resume();},confirmUpdate,start,open,resume,enabled,
+  return {question,retry,revalidate,reconnect,hideStage:stage.hide,showStage:()=>{if(controller)stage.resume();},confirmUpdate,start,open,resume,enabled,
     media,showFiles,proceed,applySettings,busy:()=>!!controller,upload:()=>picker.click(),
     required:()=>[...chosen],removeRequired:path=>{chosen.delete(path);showFiles();mediaChanged();},
     selection:()=>({files:[...chosen],previews:previews.checked}),

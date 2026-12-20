@@ -1,4 +1,5 @@
 import {auditControls,auditDrawingChange} from './control-audit.mjs';
+import {repairLinks} from './sound-links.mjs';
 import {arrange} from './agent-sound.mjs';
 import {occlusionAudit} from './creation-occlusion.mjs';
 import {reviewColumns} from './src/creation-limits.mjs';
@@ -145,6 +146,7 @@ function noteControls(validation,controls){
 
 // The Pi extension and the host run the same checks. Always verify the final bytes again.
 export async function review(folder,config,program,signal,host,shotPreview){
+  const musicRows=config.finalAudio?program.objects?.filter?.(n=>n?.sound?.kind==='music'):undefined;
   let sounds,split;
   if(Array.isArray(program?.objects)&&program.objects.some(row=>row?.sound!==undefined)){
     ({program,config,sounds,split}=arrange(program,config));
@@ -250,6 +252,10 @@ export async function review(folder,config,program,signal,host,shotPreview){
       localImage=(await inspect({...snapshot,job:{...snapshot.job,mode:'check',reviewIds}},preview,signal,[])).image;
     }
     const tracks=config.local||config.reviewIds?undefined:trackEvidence(preview,next.values,frames);
+    if(config.finalAudio){
+      const {auditMix}=await import('./creative-quality.mjs');
+      validation.audio=await auditMix(snapshot,preview,{...config,musicRows,split},signal);
+    }
     config.captureSnapshot?.(snapshot,split);
     return {sounds,scene,image,localImage,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{validation,metrics,tracks,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated,assets,frames,changed,simulated,verified:verified.length?verified:undefined,
         warnings:warnings?.filter(w=>w.code!=='PENDING_RENDER')}};
@@ -258,7 +264,8 @@ export async function review(folder,config,program,signal,host,shotPreview){
 export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));
 export async function checkWorkspace(folder,signal,shot){
   const config=readLocal(path.join(folder,'.studio.json'));
-  const program=readLocal(path.join(folder,'scene.json'));
+  const original=readLocal(path.join(folder,'scene.json'));
+  const program=config.local?original:repairLinks(original);
   if(!program)throw Error('请先写入 scene.json');
   if(config.local){
     if(program.delta&&program.delta.id!==config.target)throw Error('差量超出当前可修改目标');
@@ -286,6 +293,12 @@ export async function checkWorkspace(folder,signal,shot){
     signal?.throwIfAborted();
     throw Error(JSON.stringify(creationIssue(error,config,program,folder)),{cause:error});
   });
+  if(original!==program){
+    const target=path.join(folder,'scene.json');
+    if(hash(JSON.stringify(readLocal(target)))!==hash(JSON.stringify(original)))throw Error('校验期间场景已变化，请重新验收');
+    saveJson(target,program,0);
+    report.linkRepair=true;
+  }
   if(continuous)report.message='未分镜，已检查整片。';
   // Later tool writes may leave scene.json or the drawing tree incomplete.
   // Publish both together and only after a full (never a shot) check.
