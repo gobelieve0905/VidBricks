@@ -546,93 +546,13 @@ private final class Library: ObservableObject {
         }
         if reopen {show(u)} else {returnToEditor(u)}
     }
-    // A bundle identifier can resolve to a different Chrome instance.
-    private func focusChrome(_ app:NSRunningApplication,port:Int)->Bool {
-        guard let browser=SBApplication(processIdentifier:app.processIdentifier) else {return false}
-        browser.timeout=120
-        let windowsKey=NSSelectorFromString("windows")
-        guard browser.responds(to:windowsKey),
-              let windows=browser.perform(windowsKey)?.takeUnretainedValue() as? SBElementArray else {return false}
-        let origins=["http://127.0.0.1:\(port)/","http://localhost:\(port)/"]
-        func matches(_ address:String)->Bool {origins.contains{address.hasPrefix($0)}}
-        for case let window as SBObject in windows {
-            guard let tabs=window.value(forKey:"tabs") as? SBElementArray else {continue}
-            let addresses=tabs.array(byApplying: NSSelectorFromString("URL"))
-            guard let i=addresses.firstIndex(where:{matches($0 as? String ?? "")}),
-                  i<tabs.count,let tab=tabs[i] as? SBObject,
-                  matches(tab.value(forKey:"URL") as? String ?? "") else {continue}
-            if window.value(forKey:"minimized") as? Bool == true {window.setValue(false,forKey:"minimized")}
-            window.setValue(i+1,forKey:"activeTabIndex")
-            window.setValue(1,forKey:"index")
-            app.activate(options:[])
-            for _ in 0..<20 {
-                if app.isActive,let front=windows.firstObject as? SBObject,
-                   let selected=front.value(forKey:"activeTab") as? SBObject,
-                   matches(selected.value(forKey:"URL") as? String ?? "") {return true}
-                Thread.sleep(forTimeInterval:0.05)
-            }
-        }
-        return false
-    }
     private func returnToEditor(_ u:URL) {
-        let missing=ui("未找到原标签页。如果已关闭，请在更多操作中选择「重新打开编辑器」。","Tab not found. If closed, choose Reopen editor in More actions.")
-        guard let port=u.port, let app=NSWorkspace.shared.urlForApplication(toOpen:u),
-              let id=Bundle(url:app)?.bundleIdentifier,
-              ["com.google.Chrome","com.apple.Safari","com.microsoft.edgemac","com.brave.Browser"].contains(id),
-              !NSRunningApplication.runningApplications(withBundleIdentifier:id).isEmpty else {issue(missing);return}
-        if id=="com.google.Chrome" {
-            let instances=NSRunningApplication.runningApplications(withBundleIdentifier:id)
-            for app in instances where focusChrome(app,port:port) {
-                failed=false
-                status=ui("已回到当前工程。","Returned to the project.")
-                return
-            }
-        }
-        let safari=id=="com.apple.Safari"
-        let choose=safari ? "set current tab of w to tab i of w" : "set active tab index of w to i"
-        let minimized=safari ? "miniaturized" : "minimized"
-        let selected=safari ? "current tab" : "active tab"
-        // Keep a stable window ID while restoring it changes the window order.
-        let script=NSAppleScript(source:"""
-        with timeout of 8 seconds
-            tell application id "\(id)"
-                set origin to "http://127.0.0.1:\(port)/"
-                set localOrigin to "http://localhost:\(port)/"
-                repeat with candidate in (get windows)
-                    set i to 0
-                    repeat with address in (get URL of tabs of candidate)
-                        set i to i + 1
-                        if ((address as text) starts with origin) or ((address as text) starts with localOrigin) then
-                            set targetID to id of candidate
-                            set w to window id targetID
-                            if \(minimized) of w then set \(minimized) of w to false
-                            \(choose)
-                            set index of w to 1
-                            activate
-                            repeat 20 times
-                                if frontmost and not (\(minimized) of w) and (id of front window is targetID) then
-                                    set frontAddress to URL of \(selected) of front window as text
-                                    if (frontAddress starts with origin) or (frontAddress starts with localOrigin) then return true
-                                end if
-                                delay 0.05
-                            end repeat
-                            error "Editor not foreground" number -2700
-                        end if
-                    end repeat
-                end repeat
-            end tell
-        end timeout
-        return false
-        """)
-        var error:NSDictionary?
-        if script?.executeAndReturnError(&error).booleanValue == true {
+        if NSWorkspace.shared.open(u) {
             failed=false
-            status=ui("已回到当前工程。","Returned to the project.")
-        } else if (error?[NSAppleScript.errorNumber] as? Int) == -1743 {
-            issue(ui("请在系统设置的隐私与安全性 → 自动化中允许 VidBricks 切换浏览器标签页。","Allow VidBricks to switch browser tabs in Privacy & Security → Automation."))
-        } else if error != nil || script == nil {
-            issue(ui("未能切回工程，请重试。","Could not focus the editor. Please retry."))
-        } else {issue(missing)}
+            status=ui("编辑器已打开。","The editor is open.")
+        } else {
+            issue(ui("无法打开编辑器，请重试。","Could not open the editor. Please retry."))
+        }
     }
     func inspect(_ folder:URL){
         guard busy == nil else {return}
@@ -975,6 +895,7 @@ private class Delegate:NSObject,NSApplicationDelegate {
         }
         Library.shared.stopAll();return .terminateNow
     }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { true }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {if !flag {sender.windows.first(where:{$0.canBecomeMain})?.makeKeyAndOrderFront(nil)};return true}
 }
 @main struct StudioApp: App {

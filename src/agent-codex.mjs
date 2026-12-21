@@ -74,7 +74,7 @@ export function codexClient(entry,ctx){
         const list=await io.setup('thread/list',{cwd:ctx.cwd,limit:50,...(ctx.cursor?{cursor:ctx.cursor}:{})});
         return {sessions:list.data.filter(t=>sameDirectory(t.cwd,ctx.cwd)).map(t=>({id:t.id,title:publicText(t.name||t.preview||t.id).slice(0,160)})),cursor:list.nextCursor};
       }
-      const account=await io.setup('account/read',{refreshToken:false});
+      const account=ctx.inspect==='catalog'?{}:await io.setup('account/read',{refreshToken:false});
       const models=[];
       let cursor;
       do{
@@ -85,12 +85,19 @@ export function codexClient(entry,ctx){
       return {status:!account.account&&account.requiresOpenaiAuth?'login':'ready',models,auth:account.account?'authenticated':'unknown'};
     }
     const native=ctx.session?await io.request('thread/resume',{threadId:ctx.session}):
-      await io.request('thread/start',{cwd:ctx.cwd});
+      await io.request('thread/start',{cwd:ctx.cwd,ephemeral:false});
     thread=native.thread.id;
     if(ctx.session&&thread!==ctx.session)throw Error('返回的 Codex 会话不一致，未发送');
     for(const dir of [native.cwd,native.thread.cwd])if(dir&&!sameDirectory(dir,ctx.cwd))throw Error('Codex 会话工作目录不同，请在原工程连接');
     if(native.thread.status?.type==='active')throw Error('此 Codex 会话仍在执行任务，请稍后连接');
     ctx.bound(thread);
+    // Use only the original brief. Do not expose tool credentials or change
+    // the name of a conversation that belongs to the user.
+    if(!ctx.session&&!native.thread.name&&ctx.threadTitle){
+      const name=publicText(ctx.threadTitle).trim().replace(/\s+/g,' ').slice(0,72);
+      if(name)await io.request('thread/name/set',{threadId:thread,name},2500).catch(()=>{});
+      ctx.signal.throwIfAborted();
+    }
     announce(ctx,ctx.model||native.model,ctx.thinking||native.reasoningEffort,entry);
     const input=[{type:'text',text:ctx.prompt,text_elements:[]},...(ctx.images??[]).map(b=>({type:'image',url:'data:'+b.mimeType+';base64,'+b.data}))];
     io.interrupt(()=>{if(turn)io.notify('turn/interrupt',{threadId:thread,turnId:turn});});

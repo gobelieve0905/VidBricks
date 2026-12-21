@@ -94,7 +94,7 @@ for await(const line of createInterface({input:process.stdin})){
   }else if(protocol==='codex'){
     if(m.method==='initialize')reply({});
     if(m.method==='account/read')reply({account:{type:'apiKey'}});
-    if(m.method==='model/list')reply({data:[{id:'local',displayName:'Offline'}]});
+    if(m.method==='model/list')reply({data:[{id:'local',displayName:'Offline',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]}]});
     if(m.method==='thread/list')reply({data:[{id:session,cwd:process.cwd()}]});
     if(['thread/start','thread/resume'].includes(m.method)){
       active=p.threadId??session;

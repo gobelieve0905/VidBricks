@@ -927,6 +927,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .briefRows button:first-child{flex:1;min-width:0;white-space:normal;height:auto;text-align:left;overflow-wrap:anywhere}
 .briefReview small{display:block;overflow-wrap:anywhere}
 .agentConnection{font-size:11px;color:#c9c9d2}
+.nativeThread{color:#ffac73;font-size:12px;text-underline-offset:3px}
 .agentConnection summary{cursor:pointer;line-height:22px;overflow-wrap:anywhere}
 .agentConnection[open]{padding:6px 9px;background:#29292f;border-radius:8px;max-height:min(35vh,330px);overflow:auto}
 .agentConnection[open] .formField{display:grid!important;gap:4px;font-size:11px!important}

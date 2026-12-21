@@ -154,11 +154,42 @@ export function modelPicker(api,warn,compact=false,chat={}){
   const info=el('small');
   const selectLabel=ui('选择 Agent','Choose agent');
   const scope=el('div','agentSession');
-  scope.append(list,session,manual);
+  const codex=el('a','nativeThread',ui('在 Codex 中打开','Open in Codex'));
+  codex.rel='noreferrer noopener';
+  let pending;
+  function modelMenu(){
+    const protocol=current?.protocol;
+    if(!current?.available||!['codex','pi','claude'].includes(protocol))return;
+    function action(label,key){
+      const option=new Option(label,'');
+      option.dataset.action=key;
+      model.add(option);
+    }
+    if(protocol!=='claude')action(ui('重新读取模型…','Reload models…'),'load');
+    action(ui('输入模型 ID…','Enter model ID…'),'custom');
+  }
+  let chosen='';
+  model.addEventListener('change',()=>{
+    const action=model.selectedOptions[0]?.dataset.action;
+    if(action){
+      model.value=chosen;
+      if(action==='load'){void model.reloadModels();return;}
+      const hint=current.protocol==='pi'?'provider/model':ui('原生模型 ID','Native model ID');
+      const id=window.prompt(hint,chosen)?.trim();
+      if(!id)return;
+      if(![...model.options].some(o=>o.value===id))model.add(new Option(id,id),model.options[1]);
+      model.value=id;
+    }
+    chosen=model.value;
+  });
+  scope.append(list,session,manual,codex);
   function show(row,preserve=false){
     const same=!!row?.identity&&row.identity===current?.identity&&row.available;
     const keep=preserve&&same;
     epoch++;
+    pending?.abort();
+    pending=undefined;
+    check.disabled=false;
     current=row;
     preferenceButton();
     const external=row?.protocol==='external';
@@ -178,8 +209,14 @@ export function modelPicker(api,warn,compact=false,chat={}){
     session.hidden=true;session.length=1;nextPage=undefined;
     list.hidden=!!saved||!['codex','acp'].includes(row?.protocol);
     manual.value=saved?.session??(keep&&!saved?manual.value:'');manual.readOnly=!!saved;
-    if(!keep){
+    codex.hidden=row?.protocol!=='codex'||!!row.wsl||!(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(saved?.session));
+    if(!codex.hidden)codex.href='codex://threads/'+saved.session;
+    else codex.removeAttribute('href');
+    if(!keep||model.getAttribute('aria-busy')==='true'){
+      chosen='';
+      model.removeAttribute('aria-busy');
       model.replaceChildren(new Option(defaultLabel,''));
+      modelMenu();
       model.models={models:[],protocol:row?.protocol,identity:row?.identity};
     }
     model.dispatchEvent(new Event('modelsready'));
@@ -219,29 +256,48 @@ export function modelPicker(api,warn,compact=false,chat={}){
       agent.onchange=()=>{
         const row=data.agents.find(a=>a.id===agent.value);
         show(row);
+        if(row?.available&&['codex','pi'].includes(row.protocol))void model.reloadModels(true);
         filter.value='';filter.oninput();
         if(row&&(!needsConnection||row.protocol==='external'))panel.open=false;
       };
     }catch(e){warn(e);panel.open=true;}
   }
-  model.reloadModels=async()=>{
+  model.reloadModels=async(catalogOnly=false)=>{
+    if(pending)return;
     const turn=epoch;
+    pending=new AbortController();
     check.disabled=true;
+    model.setAttribute('aria-busy','true');
+    model.options[0].text=ui('正在读取模型…','Loading models…');
     try{
-      const data=await api({action:'inspectAgent',...value()});
+      const data=await api({action:catalogOnly?'models':'inspectAgent',...value()},pending.signal);
       if(turn!==epoch)return;
-      const selected=model.value;
+      let selected=model.value;
       model.replaceChildren(new Option(defaultLabel+(data.selected?' · '+data.selected.id:''),''));
       for(const m of data.models){
         const name=modelKey(m,current.protocol);
         const option=new Option(m.name||name,name);option.title=name;model.add(option);
       }
-      if([...model.options].some(o=>o.value===selected))model.value=selected;
+      const fallback=data.selected?.id??(data.models[0] ? modelKey(data.models[0],current.protocol) : undefined);
+      if(!selected)selected=fallback??'';
+      if(selected&&![...model.options].some(o=>o.value===selected))model.add(new Option(selected,selected));
+      model.value=chosen=selected;
+      modelMenu();
       model.models={...data,protocol:current.protocol,identity:current.identity};
       model.dispatchEvent(new Event('modelsready'));
       state.textContent=data.status==='login'?ui('请先在原生客户端登录','Sign in using your client'):
         data.status==='ready'?ui('已连接','Connected'):ui('请在客户端确认状态','Check your client');
-    }catch(e){warn(e);}finally{check.disabled=false;}
+      if(!data.models.length&&data.status!=='login'&&['codex','pi','claude'].includes(current.protocol)){
+        state.textContent=ui('客户端未列出模型。可输入模型 ID 或沿用原生设置。','No models listed. Enter a model ID or keep client defaults.');
+        panel.open=true;
+      }
+    }catch(e){
+      if(turn!==epoch)return;
+      model.options[0].text=defaultLabel;
+      state.textContent=String(e.message??e);panel.open=true;
+    }finally{
+      if(turn===epoch){pending=undefined;check.disabled=false;model.removeAttribute('aria-busy');}
+    }
   };
   actions.append(refresh,check,prefer);
   agent.setAttribute('aria-label',selectLabel);

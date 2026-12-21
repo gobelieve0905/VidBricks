@@ -536,11 +536,9 @@ internal sealed partial class Library : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if(!quitting && e.CloseReason==CloseReason.UserClosing && (current!=null || sessions.Count>0)) {
+        if(!quitting && e.CloseReason==CloseReason.UserClosing) {
             e.Cancel=true;
-            tray.Visible=true;
-            Hide();
-            tray.ShowBalloonTip(2500,Language.T("工程仍在运行", "Projects still running"),Language.T("双击托盘图标回到工程库，右键可退出。", "Double-click the tray icon to return. Right-click to quit."),ToolTipIcon.Info);
+            Quit();
             return;
         }
         if(current!=null) current.Stop();

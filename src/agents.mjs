@@ -76,5 +76,5 @@ export async function agentAction(ctx,body){
     const saved=binding(ctx.directory,body.id,body.session);
     return {...catalog,binding:saved,...body.action==='chooseAgent'?{preferred:body.agent??''}:{}};
   }
-  return runAgent({...options,inspect:body.action==='agentSessions'?'sessions':'models',cursor:body.cursor});
+  return runAgent({...options,inspect:body.action==='agentSessions'?'sessions':body.action==='models'?'catalog':'models',cursor:body.cursor});
 }

@@ -71,6 +71,9 @@ try{
       assert.match(await page.$eval('#aiPrompt',n=>n.value),/只提建议/);
       assert(!fs.existsSync(log),'Clicking an idea should only populate the composer');
       await choose('offline');
+      await page.waitForFunction(()=>[...document.querySelectorAll('#aiModel option')].some(o=>o.value==='local'));
+      assert.equal(await page.$eval('#aiModel',el=>el.value),'local');
+      assert.equal(await page.$eval('#aiThinking',el=>el.disabled),false);
       const title=text=>page.waitForFunction(text=>document.querySelector('[data-demo-title]')?.textContent===text,{},text);
       await send('把选中的标题改成第一版');await accepted();await title('第一版');await snap(page,'first');
       assert.equal(turns().length,1);

@@ -11,7 +11,7 @@
 <key>CFBundleShortVersionString</key><string>0.5.2</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>用于切回已打开的工程标签页，避免重复打开编辑器。</string>
+
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSDocumentsFolderUsageDescription</key><string>用于打开你选择的视频工程，并保存新工程与精修记录。</string>
 <key>NSDesktopFolderUsageDescription</key><string>用于打开或创建你选择的桌面工程。</string>
