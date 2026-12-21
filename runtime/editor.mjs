@@ -409,13 +409,19 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const {assistant}=(await business())['assistant.mjs']??await import('./assistant.mjs');
+        const liveHistory=(composition,session)=>{
+          if(typeof composition!=='string'||typeof session!=='string')return [];
+          try{return chats.list({project:hash(directory),composition,session}).messages??[];}
+          catch{return [];} // A transient history read must not break the request.
+        };
         if((res.destroyed||controller.signal.aborted)&&!(body.live===true&&body.detached===true))return;
         if(state!==current)throw Error('工程已变化，请重新预览');
         if(body.live===true&&body.detached===true){
           return json(launch(body,async(signal,report,interactions)=>{
             const finish=chats.track(body);
             try{
-              const result=await assistant({directory,executable,agent,state,signal,report,...interactions},body);
+              const result=await assistant({directory,executable,agent,state,signal,liveHistory,
+                report:event=>{finish.update?.(event);report(event);},...interactions},body);
               if((await refresh()).version!==version)
                 throw Error('工程已变化，请重新预览');
               return result;
@@ -429,11 +435,12 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
           res.write(JSON.stringify(event)+'\n');
         };
         const finish=chats.track(body);
+        const publish=event=>{finish.update?.(event);report(event);};
         try {
           const assertCurrent=async()=>{
             if((await refresh()).version!==body.version)throw Error('工程已变化，请重新预览');
           };
-          const result=await assistant({directory,executable,agent,state,signal:controller.signal,report,assertCurrent},body);
+          const result=await assistant({directory,executable,agent,state,signal:controller.signal,liveHistory,report:publish,assertCurrent},body);
           await assertCurrent();
           if(stale&&recheck&&result.refreshed)result.savedBase={doc:body.doc,version:body.version,revision:body.revision,manual:manualEdits(state.job)};
           if(!stream)return json(result);

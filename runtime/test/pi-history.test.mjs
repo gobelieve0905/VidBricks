@@ -200,6 +200,34 @@ test('其他已打开工程仅允许清空，关闭后才可删除，重新打�
   }finally{second.close();api.close();}
 });
 
+test('运行中的会话持久化增量进度并可从会话列表读取',async()=>{
+  const live=path.join(home,'live-progress');
+  fs.mkdirSync(live);
+  const api=openChats(live,32349),session=randomUUID();
+  const finish=api.track({action:'plan',id:'LayeredScene',session,prompt:'制作一条视频'});
+  try{
+    finish.update({phase:'commentary',text:'正在分析素材'});
+    finish.update({phase:'tool',tool:'video_frames'});
+    const group=api.list().groups.find(item=>item.current);
+    const result=await api.request({selection:{project:group.project,composition:'LayeredScene',session}});
+    const running=result.messages.find(item=>item.running);
+    assert.deepEqual(running.activity.map(item=>item.tool||item.text),['正在分析素材','video_frames']);
+  }finally{finish();api.close();}
+});
+
+test('历史查询合并运行中的会话快照',async()=>{
+  const live=path.join(home,'history-live');
+  fs.mkdirSync(live);
+  const session=randomUUID();
+  remember(live,{composition:'LayeredScene',session,prompt:'旧一轮',status:'paused'});
+  const {assistant}=await import('../assistant.mjs');
+  const result=await assistant({directory:live,signal:new AbortController().signal,
+    liveHistory:()=>[{composition:'LayeredScene',session,prompt:'新一轮',running:true,activity:[{phase:'tool',tool:'video_frames'}]}]},
+    {action:'history',id:'LayeredScene',session});
+  assert.deepEqual(result.turns.map(item=>item.prompt),['旧一轮','新一轮']);
+  assert.equal(result.turns.at(-1).activity[0].tool,'video_frames');
+});
+
 test('分析中断只恢复同任务的帧回执，切换 brief 不泄露，完成后删除检查点',async()=>{
   const cwd=fs.mkdtempSync(path.join(home,'research-'));
   fs.writeFileSync(path.join(cwd,'.studio.json'),JSON.stringify({files:[{path:'sku.png'}]}));

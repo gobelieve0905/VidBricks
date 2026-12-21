@@ -9,6 +9,8 @@ import {activeChats,creationLocks,creationFile} from './trial.mjs';
 import {stateDir,projects as registry,daemonEndpoint,liveDaemon,daemonFile} from '../src/state.mjs';
 import {readLocal} from './trial.mjs';
 
+const progressPhases=new Set(['brief','commentary','tool','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render','reconnecting']);
+
 // Editors may run in separate processes and on different ports. Only live
 // editors register roots. Never resolve a path supplied by the browser.
 export function openChats(directory,port){
@@ -33,9 +35,32 @@ export function openChats(directory,port){
     if(action==='createShot')prompt='…';
     if(!['plan','refine','rebuild','consult','createShot'].includes(action)||typeof prompt!=='string'||typeof id!=='string')return ()=>{};
     const key=randomUUID();
-    tasks.set(key,{composition:id,session:session??'legacy',prompt:chatTitle(prompt),model,thinking,at:Date.now(),running:true});
+    const task={composition:id,session:session??'legacy',prompt:chatTitle(prompt),model,thinking,at:Date.now(),running:true,activity:[]};
+    tasks.set(key,task);
     publish();
-    return ()=>{tasks.delete(key);publish();};
+    const finish=()=>{tasks.delete(key);publish();};
+    // Detached requests can outlive the browser stream. Keep a small, safe
+    // progress trace in the shared open-chats record so another editor window
+    // can replay the current work instead of showing the last stale history.
+    finish.update=event=>{
+      if(!event||typeof event.phase!=='string')return;
+      if(!progressPhases.has(event.phase))return;
+      const item={phase:event.phase};
+      for(const key of ['tool','settings','references','samples','layers','animated','frames','assets','text']){
+        const value=event[key];
+        if(value===undefined)continue;
+        if(key==='text')item.text=typeof value==='string'?value.slice(0,600):undefined;
+        else if(['string','number','boolean'].includes(typeof value))item[key]=value;
+        else if(Array.isArray(value))item[key]=value.slice(0,64);
+      }
+      if(event.phase==='retry'&&typeof event.reason==='string')item.text=event.reason.slice(0,600);
+      if(JSON.stringify(task.activity.at(-1))===JSON.stringify(item))return;
+      task.activity.push(item);
+      while(task.activity.length>60||Buffer.byteLength(JSON.stringify(task.activity))>12000)task.activity.splice(1,1);
+      task.at=Date.now();
+      publish();
+    };
+    return finish;
   }
   function list(selection){
     const ports=new Map([[root,port]]);

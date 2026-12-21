@@ -75,7 +75,15 @@ private final class Worker {
             DispatchQueue.main.async { deliver(nil) }
         }
     }
-    func stop() { try? input.fileHandleForWriting.close() }
+    func stop() {
+        guard process.isRunning else { return }
+        // Closing stdin alone can leave workspace.mjs orphaned when the host
+        // app exits before its EOF handler runs. Send the signal explicitly
+        // and wait for the workspace to release its editor and daemon.
+        try? input.fileHandleForWriting.close()
+        process.terminate()
+        process.waitUntilExit()
+    }
 }
 
 // Use a delegate-backed task so byte callbacks and the temporary file's

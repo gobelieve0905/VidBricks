@@ -88,7 +88,7 @@ function response(t){
     content.append(trace);
   }
   const result=t.status==='failed'||t.action==='refine'?aiMessage(summary(t)):summary(t);
-  let answer=t.answer||[title(t),result].filter(Boolean).join(' · ');
+  let answer=t.running?ui('正在生成…','Generating…'):t.answer||[title(t),result].filter(Boolean).join(' · ');
   if(!t.status&&t.action==='generate'&&t.settings){
     const {width,height,seconds,fps}=t.settings;
     const spec=width+' × '+height+' · '+seconds+' s · '+fps+' fps';
@@ -259,7 +259,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   }
   const sidebar=chatSidebar({resetFolder,shell:footer.parentElement,lifetime,id,store,drafts,choose,remove:key=>update('deleteSession',undefined,undefined,key),forget,locked:()=>active||saving,busy:()=>saving,
     sync:()=>{if(!active&&!saving)void reload();},preferences:()=>({model:model.value,thinking:thinking.value}),
-    format:t=>t.running?ui('生成中…','Generating…'):response({...t,images:undefined})});
+    format:t=>response({...t,images:undefined})});
   bar.prepend(sidebar.toggle);
   sidebar.place(fresh);
   async function reload(){

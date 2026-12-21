@@ -147,7 +147,9 @@ async function execute(ctx,body) {
     try{
       const rows=history(directory).filter(t=>(!id||t.composition===id)&&
         (!body.session||(t.session??'legacy')===body.session));
-      result.turns=rows;
+      const live=ctx.liveHistory?.(id,body.session)??[];
+      const seen=new Set(rows.map(t=>JSON.stringify([t.run,t.at,t.prompt,t.session??'legacy'])));
+      result.turns=[...rows,...live.filter(t=>!seen.has(JSON.stringify([t.run,t.at,t.prompt,t.session??'legacy'])))];
       if(hasAgentDraft(directory,id,body.session))result.hasAgentDraft=true;
     }catch{result.historyUnavailable=true;}
     try{result.snapshots=snapshots(directory);}catch{result.snapshotsUnavailable=true;}
