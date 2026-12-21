@@ -421,7 +421,9 @@ export function mountAssistant(ctx) {
       const restore=params.action==='restore';
       const sentScope={baseScope:entry.scope};
       let completed=false;
-      refs.hide();main.inert=true;
+      refs.hide();
+      // Lock editing controls while keeping the live progress details collapsible.
+      left.inert=right.inert=true;
       mode.disabled=prompt.disabled=model.disabled=accept.disabled=discard.disabled=true;
       controller=new AbortController();
       run.textContent='■';run.ariaLabel=run.title=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading draft and rendering…'));
@@ -447,7 +449,7 @@ export function mountAssistant(ctx) {
         if(result.updateError)warn(result.updateError);
       }catch(err){warn(controller.signal.aborted?ui('已停止，草稿未改动','Stopped. Draft unchanged.'):err);}
       finally{
-        controller=undefined;main.inert=false;
+        controller=undefined;left.inert=right.inert=false;
         creation.clearStage();
         if(!restore)void model.refreshConnection();
         mode.disabled=prompt.disabled=model.disabled=discard.disabled=false;
@@ -591,7 +593,9 @@ export function mountAssistant(ctx) {
     main.after(options);
     mode.hidden=true;
     left.prepend(mode,snapshotField,thread);
-    left.append(chat.history,chat.current,chat.trace);
+    left.append(chat.history,chat.current);
+    // The progress details must stay outside inert regions so it can be collapsed during a run.
+    main.insertBefore(chat.trace,left);
     footer.prepend(card,queue.list,composer);
     briefField.firstChild.remove();
     prompt.onkeydown=e=>{
