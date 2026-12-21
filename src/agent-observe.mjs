@@ -2,26 +2,52 @@
 import {z} from 'zod';
 
 const index=z.number().int().nonnegative(), positive=index.positive();
-const common={composition:z.string().optional(),asset:z.string().min(1).optional(),layer:z.string().optional(),
-  fps:z.number().positive().max(1000).optional(),from:index.optional(),to:positive.optional()};
+// Explicit null in a nullable optional field means omitted. Never coerce an
+// empty asset path to a draft, or choose between two different frame lists.
+const common={composition:z.string().nullish(),asset:z.string().min(1).nullish(),layer:z.string().nullish(),
+  fps:z.number().positive().max(1000).nullish(),from:index.nullish(),to:positive.nullish()};
 export const observationTools={
-  video_frames:{schema:z.object({...common,frames:z.array(index).min(1).optional(),seconds:z.array(z.number().nonnegative()).min(1).optional(),
-    step:positive.optional(),event:z.string().optional(),offsets:z.array(z.number().int()).min(1).optional(),
-    crop:z.object({x:index,y:index,width:positive,height:positive}).optional(),maxEdge:positive.optional(),offset:index.optional()}),
-    description:'See any frames of the current composition or an allowed asset path. Use frames:[105], seconds:[1.2,3], from/to (exclusive) with step, or event ID with offsets. Select layer to isolate. Default original pixels, optional crop before maxEdge scaling. MP4 uses presentation order when available; otherwise project fps. Set fps to override, or seconds for timestamps. No selector gives overview and duration. Continue with offset=next. Read-only, independent of validation.'},
-  video_audio:{schema:z.object({...common,wav:z.boolean().optional()}),
-    description:'Measure actual per-frame stereo peak, RMS and clipping of the mix, solo layer or project audio/video asset over [from,to). Continue at next. MCP supports wav:true to hear a clip. Measurements alone cannot establish listening quality.'}
+  video_pick:{schema:z.object({source:z.string().min(1),frames:z.array(index).min(1)}),
+    description:'Read exactly the specified absolute frames. Only two fields: source is a listed asset path or "draft" for the current composition, frames is an array of zero-based frame numbers. For a still image use [0]. Up to 12 per page at 720px, resend remaining numbers if next is returned. For full resolution, seconds, crop or solo layers use video_frames.'},
+  video_frames:{schema:z.object({...common,frames:z.array(index).min(1).nullish(),seconds:z.array(z.number().nonnegative()).min(1).nullish(),
+    step:positive.nullish(),event:z.string().nullish(),offsets:z.array(z.number().int()).min(1).nullish(),
+    crop:z.object({x:index,y:index,width:positive,height:positive}).nullish(),maxEdge:positive.nullish(),offset:index.nullish()}),
+    description:'Omit unused fields. Choose exactly ONE selector. For simple frame lists prefer video_pick. See any frames of the current composition or an allowed asset path. Use frames:[105], seconds:[1.2,3], from/to (exclusive) with step, or event ID with offsets. Select layer to isolate. Default original pixels, optional crop before maxEdge scaling. MP4 uses presentation order when available; otherwise project fps. Set fps to override, or seconds for timestamps. No selector gives overview and duration. Continue with offset=next. Read-only, independent of validation.'},
+  video_audio:{schema:z.object({...common,wav:z.boolean().nullish()}),
+    description:'Measure actual per-frame stereo peak, RMS and clipping of the mix, solo layer or project audio/video asset over [from,to). A short asset ends at availableTo with truncated:true. Continue at next. MCP supports wav:true to hear a clip. Measurements alone cannot establish listening quality.'}
 };
+export function pickQuery({source,frames}){
+  return {frames,maxEdge:720,...(source==='draft'?{}:{asset:source})};
+}
+export function observationQuery(name,input){
+  const args=Object.fromEntries(Object.entries(input).filter(([,v])=>v!=null));
+  if(name==='video_frames'){
+    const selectors=['frames','seconds','event'].filter(key=>args[key]);
+    if(args.from!==undefined||args.to!==undefined)selectors.push('from/to');
+    const orphan=args.offsets&&!args.event||args.step&&!selectors.includes('from/to');
+    if(selectors.length>1||orphan){
+      const tip=args.frames?'video_pick('+JSON.stringify({source:args.asset||'draft',frames:args.frames.slice(0,12)})+')':
+        'video_frames('+JSON.stringify({asset:args.asset,seconds:args.seconds?.slice(0,12)??[0]})+')';
+      throw Error('FRAME_SELECTOR_CONFLICT 选帧方式冲突 '+selectors.join(' + ')+
+        '。只传一种。offsets 仅搭配 event，step 仅搭配 from/to。若按'+(args.frames?'帧号':'秒数')+'，改用 '+tip+'。不要重复原参数。');
+    }
+  }
+  return args;
+}
 export function registerObservationTools(pi,run,extra={}){
   for(const [name,{schema,description}] of Object.entries(observationTools)){
     const shape=schema.extend(extra).strict();
     const parameters=z.toJSONSchema(shape,{target:'draft-7'});
     delete parameters.$schema;
-    pi.registerTool({name,label:name,description,parameters,execute:(_,args,signal)=>run(name,shape.parse(args),signal)});
+    pi.registerTool({name,label:name,description,parameters,execute:(_,args,signal)=>run(name,observationQuery(name,shape.parse(args)),signal)});
   }
 }
 export async function observe(root,name,args,signal,options){
+  if(name==='video_pick'){
+    const {composition,...input}=args;
+    return observe(root,'video_frames',{composition,...pickQuery(observationTools.video_pick.schema.strict().parse(input))},signal,options);
+  }
   const spec=observationTools[name];
   const {observeProject}=await import('../runtime/observations.mjs');
-  return observeProject(root,name,spec.schema.strict().parse(args),signal,options);
+  return observeProject(root,name,observationQuery(name,spec.schema.strict().parse(args)),signal,options);
 }

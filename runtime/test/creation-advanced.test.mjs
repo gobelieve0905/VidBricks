@@ -179,3 +179,26 @@ test('3800 个独立粒子保留线性运动和手动调整粒度，不为自动
   assert(Math.abs(sampleLayer(graph.nodes.get('p8'),edits,23,23).x-30)<1e-9);
   assert(Math.abs(sampleLayer(graph.nodes.get('p9'),edits,23,23).x-23)<1e-9);
 });
+
+test('实际手势轨道的 192 个位置键可混入旋转，角度稀疏、延迟入场和单帧均可还原',()=>{
+  const keys=Array.from({length:192},(_,i)=>({f:i===191?1614:Math.floor(i*1596/190),
+    x:i===0?20:i*1.2,y:497-i,scale:i===0?108:95,...(i===191?{opacity:0}:{rotate:i===0?-10:-4})}));
+  const scene=compile({objects:[{...dot,id:'finger',to:1615,keys}]},{...settings,seconds:59});
+  const row=scene.objects[0];
+  assert.equal(keys[0].rotate,-10);
+  assert.equal(row.keys.length,192);
+  assert(!row.keys.some(k=>'rotate' in k));
+  const angle=(o,f)=>Number(sampleEffects(o.effects,f/30,96,20).transform.match(/rotate\(([^d]+)deg/)[1]);
+  assert.equal(angle(row,0),-10);
+  assert.equal(angle(row,1614),-4);
+  assert(Math.abs(angle(row,4)+7)<.001);
+  const delayed={...dot,from:10,to:40,keys:[{f:12,rotate:20,ease:'linear'},{f:17,x:80},{f:22,rotation:80}]};
+  const later=compile({objects:[delayed]}).objects[0];
+  assert.equal(angle(later,0),20);
+  assert(Math.abs(angle(later,7)-50)<.001);
+  assert.equal(angle(later,29),80);
+  const single=compile({objects:[{...dot,from:4,to:5,keys:[{f:4,rotate:45}]}]}).objects[0];
+  assert.equal(angle(single,0),45);
+  assert.throws(()=>compile({objects:[{...delayed,rotate:10}]}),/旋转通道/);
+  assert.throws(()=>compile({objects:[{...dot,keys:[{f:45,rotate:1,rotation:2}]}]}),/第 45 帧/);
+});

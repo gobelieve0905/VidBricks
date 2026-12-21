@@ -24,6 +24,8 @@ function inspectTools(cwd,first){
     if(${first})await assert.rejects(run('video_context',{id:'gel-24',fields:['keys']}));
     result.grep=await run('grep',{pattern:'gel-24'});
     result.find=await run('find',{pattern:'private'});
+    assert.match(await run('grep',{path:'scene.json',pattern:'gel-23'}),/scene[.]json:[0-9]+ .*gel-23/);
+    for(const path of ['../scene.json','/scene.json','.studio.json'])await assert.rejects(run('grep',{path,pattern:'gel'}));
     for(const path of ['previous.json','scene.json','vidbricks-project.json','vidbricks-refine.json'])
       result[path]=await run('read',{path});
     if(${first})for(const path of ['../scene.json','/scene.json','.studio.json'])

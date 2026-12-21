@@ -34,7 +34,7 @@ export function resumeBody(root,source,body){
   });
   return {...body,files:source.files.filter(f=>f.required).map(f=>f.path),resources:source.selectedResources,
     settings:source.settings,keepSettings:true,strategy:source.intent.strategy,autoMedia:true,library,
-    newVideo:false,fresh:false,frame:source.request.frame,selection:source.request.selection,
+    newVideo:source.request.newVideo===true,fresh:false,frame:source.request.frame,selection:source.request.selection,
     autoSound:source.checkConfig?.autoSound,conversation:[]};
 }
 

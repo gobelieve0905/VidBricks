@@ -64,7 +64,32 @@ export function rotationEffect(layer,motion,samples,fps){
   const keys=samples.map((sample,j)=>{
     return {t:layer.to-layer.from===1?j:(sample.f-layer.from)/span,rotate:rotate(sample),x:0,y:0,opacity:0,scale:0,ease:'linear'};
   });
+  return rotationTrack(layer,keys,span/fps);
+}
+
+// Native transform keys and angular effects have different clocks. Preserve
+// each authored angle and easing, holding endpoints outside the keyed span.
+export function extractRotation(layer,fps){
+  const angles=[];
+  if(!layer.keys?.some(k=>k.rotate!==undefined||k.rotation!==undefined))return;
+  if(layer.audio)throw Error(layer.id+' 音轨不支持旋转关键帧');
+  const span=Math.max(1,layer.to-layer.from-1);
+  layer.keys=layer.keys.map(({rotate,rotation,...key})=>{
+    if(rotate===undefined&&rotation===undefined)return key;
+    const value=rotate===undefined?rotation:rotate;
+    if(rotate!==undefined&&rotation!==undefined||!Number.isFinite(value)||Math.abs(value)>1e6)
+      throw Error(layer.id+' 第 '+key.f+' 帧请只提供一个有效的 rotate 角度');
+    angles.push({t:(key.f-layer.from)/span,rotate:value,x:0,y:0,opacity:0,scale:0,ease:key.ease??'smooth'});
+    return key;
+  });
+  if(angles[0].t>0)angles.unshift({...angles[0],t:0});
+  if(angles.at(-1).t<1)angles.push({...angles.at(-1),t:1});
+  const effect=rotationTrack(layer,angles,span/fps);
+  layer.effects=[effect,...layer.effects??[]];
+}
+
+function rotationTrack(layer,keys,duration){
   const id='vb-rotate-'+hash(JSON.stringify([layer.id,keys])).slice(0,24);
-  return checkEffect({...templates[0],id,type:'keys',name:'旋转',...(layer.group?{orbit:true}:{}),duration:span/fps,loop:false,
+  return checkEffect({...templates[0],id,type:'keys',name:'旋转',...(layer.group?{orbit:true}:{}),duration,loop:false,
     program:undefined,strength:1,keys});
 }

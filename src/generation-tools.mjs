@@ -1,3 +1,5 @@
+import {evidenceLedger} from './agent-feedback.mjs';
+import {piTransport} from './agent-wire.mjs';
 import {projectBytes} from './project-size.mjs';
 import {registerNative} from './native-tools.mjs';
 import {registerObservationTools,observe} from './agent-observe.mjs';
@@ -13,18 +15,18 @@ import {readFileSync} from 'node:fs';
 import {guides,videoGuide,adDirection} from './video-guide.mjs';
 import {checkDesktopProject} from './migration.mjs';
 
-export default function register(pi){registerTools(pi,false);}
-export function registerTools(client,studio,library) {
+export default function register(pi){registerTools(piTransport(pi),false);}
+export function registerTools(client,studio,library,ledger=evidenceLedger()) {
   const pi=studio?client:{registerTool:tool=>client.registerTool(limitReads(process.cwd(),tool,false))};
   const workspace = createWorkspace(process.cwd());
   if(!studio)registerNative(pi,process.cwd(),workspace,(file,text)=>{
     workspace.stage(file,text);
     return {written:workspace.apply()};
-  });
-  registerObservationTools(pi,(name,args,signal)=>studio&&process.env.VIDBRICKS_OBSERVE?
+  },ledger);
+  registerObservationTools(pi,(name,args,signal)=>ledger.capture(name,()=>studio&&process.env.VIDBRICKS_OBSERVE?
     import('./observation-channel.mjs').then(m=>m.requestObservation(name,args,signal)):
-    observe(process.cwd(),name,args,signal,{studio}));
-  const result=value=>({content:[{type:'text',text:typeof value==='string'?value:JSON.stringify(value)}],details:{}});
+    observe(process.cwd(),name,args,signal,{studio})));
+  const result=value=>({content:[{type:'text',text:typeof value==='string'?value:JSON.stringify(value)}],details:value?.written?value:{}});
   const pending=studio&&process.env.VIDBRICKS_AD_GUIDES==='review';
   pi.registerTool({name:'video_guide',label:'Read one video contract',description:'Optional reference for advanced edits. Read skill for the common production contract, then fetch only relevant guides.',
     parameters:Type.Object({document:Type.Union([...Object.keys(guides),...(pending?['creative-intent']:[])].map(name=>Type.Literal(name))),
@@ -78,6 +80,8 @@ export function registerTools(client,studio,library) {
     workspacePath(process.cwd(),args.path);workspace.stage(args.path,args.content);
     const written=workspace.apply();
     return result({written,...(studio?{revision:hash(args.content)}:{})});}});
+  if(!studio)pi.registerTool({name:'video_verify',label:'Verify',description:'Full validation with frames.',parameters:Type.Object({}),
+    execute:async(_,args,signal)=>ledger.capture('video_verify',async()=> (await import('../runtime/agent-review.mjs')).verifyNative(process.cwd(),undefined,signal,ledger))});
   pi.registerTool({name:'video_check',label:'Check video contracts',description:studio?'Validate scene.json, simulate edits and inspect rendered frames. Optional shot (1-based) previews a single shot and adjacent cuts in an unfinished sequence. Use refresh:true to resend a sheet. Always call without shot for final validation.':'Check desktop import compatibility, editable objects, drawings and timing against saved refinement values. Runs vidbricks-checks.json when present. Set render:true to verify output and receive frames, otherwise structure only.',
     parameters:studio?Type.Object({shot:Type.Optional(Type.Integer({minimum:1})),refresh:Type.Optional(Type.Boolean())}):Type.Object({render:Type.Optional(Type.Boolean()),composition:Type.Optional(Type.String())}),
     execute:async(_id,_args,signal,onUpdate)=>{
@@ -105,7 +109,7 @@ export function registerTools(client,studio,library) {
       }
       if(_args?.render){
         const {verifyNative}=await import('../runtime/agent-review.mjs');
-        return verifyNative(process.cwd(),_args.composition,signal);
+        return verifyNative(process.cwd(),_args.composition,signal,ledger);
       }
       const report=checkDesktopProject(process.cwd(),{acceptance:true});
       const {checkDrawings}=await import('./check-drawings.mjs');

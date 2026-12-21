@@ -64,10 +64,15 @@ try {
     const production=(name,args)=>studioRequest(name,{...scope,...args});
     const frame=async()=>(await production('video_frames',{frames:[18],maxEdge:320})).content[1].data;
     const original=await frame();
+    const picked=await production('video_pick',{source:'draft',frames:[18]});
+    assert.equal(picked.details.frames[0].frame,18);
+    assert.equal(picked.content[1].type,'image');
+    const evidence=JSON.parse((await production('video_task',{section:'evidence'})).content[0].text);
+    assert.equal(evidence.counts.frameRequests,2);
     await production('video_append',{objects:[{id:'new-sku',name:'Product',kind:'ellipse',color:'#00ff00',size:[80,80]}]});
     const staged=await frame();
     assert.notEqual(staged,original);
-    const audit=await production('video_check',{render:true});
+    const audit=await production('video_verify',{});
     assert.equal(audit.content[1].type,'image');
     assert(!audit.isError,audit.content[0].text);
     const {revision}=JSON.parse((await production('video_proposal')).content[0].text);

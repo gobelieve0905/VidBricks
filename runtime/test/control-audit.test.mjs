@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {fixture} from './creation-case.mjs';
 import {prepare} from '../host.mjs';
-import {auditControls,auditDrawingChange} from '../control-audit.mjs';
+import {auditControls,auditDrawingChange,sameResponse} from '../control-audit.mjs';
 import {checkDesktopProject} from '../../src/migration.mjs';
 import {saveJson} from '../../src/files.mjs';
 
@@ -203,4 +203,25 @@ test('同一任务只复用完全相同的已通过控件验证，源码和条�
   await assert.rejects(auditControls(snapshot,{pending:[{...pending[0],frame:14}],memo}),/dot.pulse/);
   fs.writeFileSync(source,fs.readFileSync(source,'utf8').replace('props.pulse:12','12:12'));
   await assert.rejects(auditControls(await prepare({directory}),{pending,memo}),/dot.pulse/);
+});
+
+test('第 463 帧内光试改保留真实响应，四个像素的稀疏色阶漂移不能冒充修改或阻止验证',()=>{
+  const before=Buffer.alloc(1080*1920*4,128),after=Buffer.from(before);
+  for(let i=0;i<12230;i++)after[4*i]=224;
+  const a={before,after},noisy=Buffer.from(after);
+  for(const x of [288,289])for(const y of [464,465])noisy[4*(1080*y+x)]++;
+  const b={before,after:noisy};
+  for(const cross of [false,true]){
+    assert(sameResponse(a,b,cross));
+    assert(!sameResponse({before:after,after},{before:after,after:noisy},cross));
+    assert(!sameResponse(a,{before:after,after:before},cross));
+    const flicker=Buffer.from(noisy);
+    flicker[4*50000]+=4;
+    assert(!sameResponse(a,{before,after:flicker},cross));
+    flicker[4*50000]-=4;flicker[4*50000+3]++;
+    assert(!sameResponse(a,{before,after:flicker},cross));
+    for(let i=0;i<64;i++)noisy[4*(50000+i)]++;
+    assert(!sameResponse(a,b,cross));
+    for(let i=0;i<64;i++)noisy[4*(50000+i)]--;
+  }
 });

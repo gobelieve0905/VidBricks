@@ -21,7 +21,9 @@
 
 ## 增量工具
 
-用 video_task 查看当前任务或合成，video_context({id:"sku",fields:["keys"],from:90,to:151}) 读取相关轨道。App 可用 video_task({section:"history"}) 补读续改分支、instruction 补读本轮原文。长文本用 page 翻页。
+场景 keys 可同时给出位移、缩放、透明度和 rotate 角度。角度编译为独立旋转效果，按绝对帧和 ease 插值，首尾延续最近角度。同一层只用一种角度来源。原生合成之后修改对应的 effects 轨道。
+
+用 video_task 查看当前任务或合成，section 选 evidence 查已读帧和声音测量，内置 video_image 另取编号附件。video_context({id:"sku",fields:["keys"],from:90,to:151}) 读取相关轨道。App 可用 video_task({section:"history"}) 补读续改分支、instruction 补读本轮原文。长文本用 page 翻页。
 
 video_append 支持逐批追加有独立 id 的对象。工程和窗口可直接传原生层，或传 kind 为 rectangle、ellipse、text、group、image、video、audio 的对象，由同一图层编译器展开。video_patch 按 patches:[{id,changes}] 修改，keys 替换整轨，keyEdits 更新已有帧。工程原生层使用 pivot、keys、props、content 等实际字段。避免用整个合成替换局改。
 

@@ -217,9 +217,11 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   const animated=scene.objects.filter(l=>!l.audio&&(l.from>0||l.to<scene.timing.duration||l.keys?.length>1||l.effects?.length||l.animation||l.component==='Video'||program.components?.some(c=>c.name===l.component)));
   const needsMotion=[brief,...(intent?.user?.revisions??[])].reduce((prior,message)=>{
     const text=cleanBrief(message??'').replace(/(?:动画|运动)(?:海报|风格|风|感|主题|设计|插画|原画|艺术)|旋转(?:木马|门|餐厅)|\b(?:animation|animated)\s+(?:style|poster|film|look)\b/gi,' ');
+    const still=/(?:全片|只要|只需|仅做|做成|保持)?(?:静态(?:画面|海报|图片|示意图)|静止不动|不要动画|无动画|static (?:image|poster))/i.test(text);
     const positive=text.split(/[，,。；;！!\n]/).some(part=>
       !/(?:不要|不需要|无需|不用|取消|禁止|静态|静止|无动画|不动|\b(?:no|without|static|still)\b)/i.test(part)&&
-      /动画|旋转|旋出|飞入|弹跳|运动(?!会|鞋|员|衫|装|服|场|风|品牌)|\b(?:animate|animation|rotate|bounce)\b/i.test(part));
+      (!still&&/参考[^。]{0,24}玩法|演示玩法|玩法演示|游戏操作|gameplay\s+(?:demo|video)/i.test(part)||
+      /动画|旋转|旋出|飞入|弹跳|运动(?!会|鞋|员|衫|装|服|场|风|品牌)|\b(?:animate|animation|rotate|bounce)\b/i.test(part)));
     return positive||(!/(?:静态|静止|不要动画|取消动画|无动画|no animation|static)/i.test(text)&&prior);
   },false);
   if(needsMotion&&!animated.length)throw Error('需求包含动作，请添加可编辑关键帧或动画');

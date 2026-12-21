@@ -237,7 +237,85 @@ test('Pi 制作和只读复核通过本机固定响应实际选帧并回传像�
     assert.equal(events[0].result.details.frames[0].frame,37);
     const {tools}=calls.at(-1);
     assert(calls.at(-1).image);
-    if(audit)assert.deepEqual(tools.sort(),['video_audio','video_frames']);
+    if(audit)assert.deepEqual(tools.sort(),['video_audio','video_frames','video_pick']);
     else for(const name of ['video_compute','video_patch','video_append','video_frames','video_audio','video_guide'])assert(tools.includes(name),name);
+  }
+});
+
+test('Pi Responses 实际序列化、空字段、冲突恢复、只读复核与同因止损',{timeout:90000},async t=>{
+  const {requestPiText}=await import('../src/pi.mjs');
+  const {fixture}=await import('../runtime/test/creation-case.mjs');
+  const {observe}=await import('../src/agent-observe.mjs');
+  const q=await fs.mkdtemp(path.join(os.tmpdir(),'vb-responses-')),agent=path.join(q,'pi'),cwd=path.join(q,'project');
+  const old=process.env.PI_CODING_AGENT_DIR;
+  t.after(async()=>{
+    if(old==null)delete process.env.PI_CODING_AGENT_DIR;else process.env.PI_CODING_AGENT_DIR=old;
+    await fs.rm(q,{recursive:true,force:true,maxRetries:3});
+  });
+  await fs.mkdir(agent);
+  process.env.PI_CODING_AGENT_DIR=agent;
+  const json=(f,data)=>fs.writeFile(path.join(f),JSON.stringify(data));
+  const {id,settings,media}=fixture(cwd);
+  await json(path.join(cwd,'.studio.json'),{id,settings,files:media});
+  await json(path.join(cwd,'.task.json'),{brief:'fixture-only-task',images:1});
+  await json(path.join(cwd,'.ref-1.json'),{type:'image',mimeType:'image/png',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='});
+  const {samples}=JSON.parse(await fs.readFile(new URL('../runtime/test/fixtures/agent-incident.json',import.meta.url)));
+  const conflicts=samples.map(x=>['video_frames',x.arguments]);
+  const pick=['video_pick',{source:'gel-0.svg',frames:[0]}];
+  const server=http.createServer();
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  let number,tools,afterImage,cases;
+  server.on('request',async(req,res)=>{
+   let body='';for await(const data of req)body+=data;
+   const request=JSON.parse(body);assert.equal(req.url,'/v1/responses');assert.equal(request.model,'offline');
+   if(!number)tools=request.tools;
+   afterImage ||= JSON.stringify(request.input).includes('data:image/png;base64,');
+   const action=cases[number++];
+   const item=action?{type:'function_call',name:action[0],call_id:'call_'+number,arguments:JSON.stringify(action[1]),id:'fc_'+number,status:'completed'}:{type:'message',id:'msg_1',role:'assistant',status:'completed',content:[{type:'output_text',text:'finished',annotations:[]}]};
+   res.writeHead(200,{'Content-Type':'text/event-stream'});
+   const send=(type,props)=>res.write('event: '+type+'\ndata: '+JSON.stringify({type,...props})+'\n\n');
+   const base={id:'resp_'+number,object:'response',model:'offline',created_at:Math.floor(Date.now()/1000),output:[],status:'in_progress'};
+   send('response.created',{response:base});
+   send('response.output_item.added',{output_index:0,item:{...item,status:'in_progress',...(action?{arguments:''}:{content:[]})}});
+   if(action)send('response.function_call_arguments.delta',{output_index:0,item_id:item.id,delta:item.arguments});
+   else {send('response.content_part.added',{item_id:item.id,output_index:0,content_index:0,part:{type:'output_text',text:'',annotations:[]}});send('response.output_text.delta',{output_index:0,item_id:item.id,content_index:0,delta:'finished'});}
+   send('response.output_item.done',{output_index:0,item});
+   send('response.completed',{response:{...base,status:'completed',output:[item],usage:{input_tokens:10,output_tokens:10,total_tokens:20}}});res.end();
+  });
+  t.after(()=>{server.closeAllConnections();server.close();});
+  for(const mode of ['default','explicit','audit','stall']){
+    const audit=mode==='audit',explicit=mode==='explicit';
+    cases=audit?[pick]:mode==='stall'?[conflicts[0],conflicts[3],conflicts[0],conflicts[3]]:
+      [conflicts[0],conflicts[3],pick,['video_frames',{asset:'gel-0.svg',frames:[0],seconds:null,from:null,to:null}],
+       ['video_task',{section:'layers',image:1}],['video_task',{section:'task',image:1}],['video_image',{image:1}]];
+    number=0;tools=undefined;afterImage=false;
+   const provider={baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',api:'openai-responses',apiKey:'loopback-only',models:[{id:'offline',name:'Local simulated data',input:['text','image']}],...(explicit?{compat:{supportsStrictMode:true}}:{})};
+   await json(path.join(q,'pi/models.json'),{providers:{fixture:provider}});
+   await json(path.join(q,'pi/settings.json'),{defaultProvider:'fixture',defaultModel:'offline',defaultThinkingLevel:'off'});
+
+    const events=[],progress=[];
+    const run=requestPiText({executable:process.env.VIDBRICKS_PI||'pi',cwd,model:'fixture/offline',prompt:'fixture',studio:!audit,audit,
+      observe:audit?(name,args,signal)=>observe(cwd,name,args,signal):undefined,signal:AbortSignal.timeout(20000),
+      report:e=>progress.push(e.text),onModelEvent:e=>{if(e.type==='tool_execution_end')events.push(e);}});
+    if(mode==='stall')await assert.rejects(run,/暂停同因重试/);
+    else await run;
+    assert.equal(events.length,cases.length);
+    for(const t of tools.filter(t=>t.name.startsWith('video_')))assert.equal(t.strict,false,t.name);
+    const schema=tools.find(t=>t.name==='video_pick').parameters;
+    assert.deepEqual(Object.keys(schema.properties).sort(),['frames','source']);
+    assert.deepEqual(schema.required.sort(),['frames','source']);
+    if(mode==='stall'){
+      assert.equal(number,4);
+      assert(progress.some(s=>s?.includes('重复 4 次')));
+      continue;
+    }
+    assert(afterImage);
+    if(audit){assert.deepEqual(events[0].result.details.frames.map(f=>f.frame),[0]);continue;}
+    for(const e of events.slice(0,2))assert.match(e.result.content[0].text,/FRAME_SELECTOR_CONFLICT.*video_pick/);
+    for(const e of events.slice(2))assert(!e.isError,e.result.content[0].text);
+    for(const e of events.slice(2,4))assert.equal(e.result.content[1].type,'image');
+    assert.equal(events[4].result.content[0].text,'[]');
+    assert.match(events[5].result.content[0].text,/fixture-only-task/);
+    assert.equal(events[6].result.content[0].type,'image');
   }
 });

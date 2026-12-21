@@ -1,3 +1,5 @@
+import {evidenceLedger} from './agent-feedback.mjs';
+const windowEvidence=new WeakMap();
 import {z} from 'zod';
 import {nativeTools,nativeTool} from './native-tools.mjs';
 import {observationTools,observe} from './agent-observe.mjs';
@@ -13,12 +15,13 @@ export const liveTools={
   ...nativeTools,
   video_assets:['Inspect the open project media index.',page],
   video_resources:['Find available components and effects.',{...page,query:z.string().optional(),kind:z.enum(['component','effect']).optional()}],
+  video_verify:['Check the complete proposal and return rendered frames.',{}],
   video_check:['Check the proposed composition, render:true verifies actual output.',{render:z.boolean().optional()}],
   video_proposal:['Review all pending changes before confirmation. Returns the exact proposal revision.',{page:z.number().int().positive().optional()}],
   video_apply:['Apply only a reviewed, user-confirmed proposal to the window as one undoable edit. Never saves.',{revision:z.string()}],
   video_discard:['Discard the staged proposal only.',{revision:z.string()}]
 };
-export const liveRead=name=>['video_context','video_task','video_assets','video_resources','video_check','video_proposal'].includes(name);
+export const liveRead=name=>['video_context','video_task','video_assets','video_resources','video_check','video_verify','video_proposal'].includes(name);
 const result=data=>({content:[{type:'text',text:JSON.stringify(data)}],details:data});
 const file='vidbricks-project.json';
 
@@ -34,22 +37,24 @@ export async function liveProduction(root,w,snap,req,apply,stop){
     throw Error('窗口已变化，旧提案已失效，请重新读取');
   }
   const stage=w.stage,manifest=stage?.manifest??original;
-  const signal=method==='video_check'&&input.render===true?(stop??new AbortController().signal):
+  if(!windowEvidence.has(w))windowEvidence.set(w,evidenceLedger());
+  const ledger=windowEvidence.get(w);
+  const signal=method==='video_verify'||method==='video_check'&&input.render===true?(stop??new AbortController().signal):
     stop?AbortSignal.any([stop,AbortSignal.timeout(90000)]):AbortSignal.timeout(90000);
   signal.throwIfAborted();
   if(Object.hasOwn(observationTools,method))
-    return observe(root,method,{...input,composition:id},signal,{doc:{manifest,values},allowAudio:true});
+    return ledger.capture(method,()=>observe(root,method,{...input,composition:id},signal,{doc:{manifest,values},allowAudio:true}));
   if(!Object.hasOwn(liveTools,method))throw Error('未知制作工具');
   const args=z.object({...liveTools[method][1],composition:z.string().optional()}).strict().parse(input);
   const scene=m=>m.compositions.find(s=>s.id===id);
   if(method==='video_assets')return result(inspectAssets(root,args));
   if(method==='video_resources')return result(searchResources(manifest,args));
-  if(method==='video_check'){
+  if(method==='video_check'||method==='video_verify'){
     validateProject(schema(manifest),manifest,values);
-    if(!args.render)return result({composition:id,valid:true,revision:stage?.revision});
+    if(method==='video_check'&&!args.render)return result({composition:id,valid:true,revision:stage?.revision});
     const {inCopy}=await import('../runtime/trial.mjs');
     const {verifyNative}=await import('../runtime/agent-review.mjs');
-    return inCopy(root,{manifest,values},dir=>verifyNative(dir,id,signal));
+    return ledger.capture(method,()=>inCopy(root,{manifest,values},dir=>verifyNative(dir,id,signal,ledger)));
   }
   if(method==='video_proposal'){
     if(!stage)return result({pending:false});
@@ -86,5 +91,5 @@ export async function liveProduction(root,w,snap,req,apply,stop){
     const revision=hash(stamp+text);
     w.stage={stamp,manifest:candidate,revision};
     return {revision,staged:true,saved:false};
-  },method,{...args,composition:id},signal,'window');
+  },method,{...args,composition:id},signal,'window',ledger);
 }

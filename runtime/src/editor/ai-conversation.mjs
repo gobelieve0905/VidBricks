@@ -43,7 +43,11 @@ function eventLabel(e){
         edit:ui('正在修改源码','Editing source'),ls:ui('正在查看工程目录','Listing files'),find:ui('正在定位文件','Finding files'),grep:ui('正在搜索源码','Searching source'),
         video_assets:ui('正在分析素材','Inspecting media'),video_guide:ui('正在查阅制作规范','Reading production guide'),
         video_read:ui('正在读取工程','Reading project'),video_list:ui('正在查看工程文件','Listing files'),
-        video_write:ui('正在编排图层与动作','Building layers and motion'),video_check:ui('正在检查画面与可编辑性','Checking frames and editability')})[e.tool],
+        video_compute:ui('正在计算场景数据','Computing scene data'),video_append:ui('正在追加图层','Appending layers'),
+        video_patch:ui('正在修改图层','Updating layers'),video_task:ui('正在核对任务','Checking task'),
+        video_pick:ui('正在自主选帧','Reading selected frames'),video_frames:ui('正在读取画面','Reading frames'),
+        video_verify:ui('正在验收整片','Checking full video'),video_image:ui('正在复看初始附件','Reopening attachment'),
+        video_audio:ui('正在测量音频','Measuring audio'),video_write:ui('正在编排图层与动作','Building layers and motion'),video_check:ui('正在检查画面与可编辑性','Checking frames and editability')})[e.tool],
       compare:ui('正在核对画面、素材与分层','Checking visuals, media and layers'),
       inspect:ui('正在抽帧验收并模拟编辑','Inspecting rendered frames and testing edits'),
       receiving:ui('正在接收方案','Receiving proposal'),validate:ui('正在校验方案','Validating'),
@@ -84,6 +88,15 @@ function response(t){
     detail.append(el('summary','',[t.stage?.ad?ui('广告 Skill','Ad Skill'):'',ui('模型用量','Model usage'),fmt(m.calls)+ui(' 次请求',' requests')].filter(Boolean).join(' · ')),
       el('small','',ui('输入 ','Input ')+fmt(m.input)+ui(' · 输出 ',' · Output ')+fmt(m.output)+ui(' · 缓存读取 ',' · Cached ')+fmt(m.cacheRead)+
         ui(' · 图片 ',' · Images ')+fmt(m.images)+ui(' · 工具 ',' · Tools ')+fmt(m.tools)+ui(' · 重试 ',' · Retries ')+fmt(m.retries)));
+    const e=m.evidence;
+    if(e)detail.append(el('p','',[
+      ui('成功选帧 ','Frame requests succeeded ')+(e.frameRequests-e.frameErrors)+'/'+e.frameRequests,
+      ui('不同帧 ','Distinct ')+e.uniqueFrames,ui('重读帧 ','Repeat ')+e.repeatFrames,
+      ui('输入附件 ','Attachments ')+e.initialImages,ui('复看附件 ','Reopened ')+e.thumbnails,
+      ui('检查拼图 ','Sheets ')+e.sheets,ui('音频测量 ','Measurements ')+e.measurements,
+      ui('音频片段 ','Audio clips ')+e.clips,ui('试算 ','Calculations ')+e.calculations,ui('写入 ','Writes ')+e.writes,
+      ui('工具出错 ','Tool errors ')+e.toolErrors,ui('重复错误 ','Repeated errors ')+e.repeatedErrors
+    ].join(' · ')));
     for(const row of m.breakdown??[]){
       const labels={scene:'场景',audio:'声音',quality:'质量',repair:'修复',audit:'验收',publish:'保存'};
       detail.append(el('p','',ui(labels[row.stage],row.stage)+' · '+fmt(row.calls)+ui(' 次 · 输入 ',' requests · Input ')+fmt(row.input)+ui(' · 输出 ',' · Output ')+fmt(row.output)));

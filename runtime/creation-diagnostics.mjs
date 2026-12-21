@@ -42,8 +42,8 @@ export function relatedIssues(program,settings){
       for(const [field,[lo,hi]] of Object.entries(limits)){
         if(Object.hasOwn(k,field)&&(!Number.isFinite(k[field])||k[field]<lo||k[field]>hi))put(id,key+'.'+field,'允许 '+lo+' 至 '+hi);
       }
-      const extra=Object.keys(k).find(n=>n!=='f'&&n!=='ease'&&!Object.hasOwn(limits,n));
-      if(extra)put(id,key,'不支持 '+extra.slice(0,80)+'，关键帧仅含 f、x、y、scale、opacity、ease');
+      const extra=Object.keys(k).find(n=>!['f','ease','rotate','rotation'].includes(n)&&!Object.hasOwn(limits,n));
+      if(extra)put(id,key,'不支持 '+extra.slice(0,80)+'，关键帧仅含 f、x、y、scale、opacity、rotate、ease');
     }
   }
   return issues;

@@ -1,3 +1,4 @@
+import {mediaRole} from './production-evidence.mjs';
 import {layerGraph} from '../src/layers.mjs';
 import {instanceScene} from './src/creation-impact.mjs';
 import {retime} from './src/track-events.mjs';
@@ -25,6 +26,7 @@ function inputs(body,media,intent){
       ['gameplay','template'].includes(meta?.category))continue;
     const item={...file,reference:!!row?.reference,required:chosen.has(file.path),
       label:meta?.name,tags:meta?.tags,usage:meta?.usage};
+    if(item.reference||item.required)item.role=mediaRole(item,body.prompt);
     if(row){
       const {image:data,times,width,height,duration,change}=row;
       Object.assign(item,{times,width,height,duration,change});
@@ -50,7 +52,7 @@ export function prepareScope({ctx,body,media,intent,scene,request,change,scoped,
   if(intent.user.records.some(r=>r.field==='tracks'&&r.value==='keep'))
     scope.retainedTracks=previous?.layerIds??(previous?.scene?.objects??previous?.program?.objects??sources).map(n=>n.id);
   if(intent.strategy!=='project')scope.workspace.manifest.compositions=scope.workspace.manifest.compositions.filter(c=>c.id===id);
-  if(scope.extraction||intent.user.records.some(r=>r.value==='exclude'&&conflict(intent,[JSON.stringify(previous?.program??{})]))||previous?.intent?.strategy!==undefined&&previous.intent.strategy!==intent.strategy||change.kind==='new'){
+  if(scope.extraction||intent.user.records.some(r=>r.value==='exclude'&&conflict(intent,[JSON.stringify(previous?.program??{})]))||previous?.intent?.strategy!==undefined&&previous.intent.strategy!==intent.strategy||change.kind==='new'&&!ctx.resumeSource){
     previous=undefined;
     prior={};
   }
@@ -114,7 +116,7 @@ export function prepareScope({ctx,body,media,intent,scene,request,change,scoped,
     }
     previous={program:{name:scene.id,objects}};
   }
-  const localTarget=drawing||change.edits?undefined:change.kind==='visual'?previous.program.objects.find(n=>n.id===change.target):
+  const localTarget=ctx.resumeSource||drawing||change.edits?undefined:change.kind==='visual'?previous.program.objects.find(n=>n.id===change.target):
     scoped?undefined:changeTarget(body.prompt,previous?.program);
   if(change.kind==='draft'&&!localTarget)throw Error('已保留原稿。找不到草稿目标，请核对图层 ID');
   const local=localTarget||scoped?localWorkspace({target:localTarget,prior,previous,drawing,scope,files,

@@ -12,7 +12,7 @@ export function expandKeyEdits(row,changes){
   for(const patch of keyEdits){
     const f=patch?.f;
     if(!Number.isSafeInteger(f)||!index.has(f)||Object.keys(patch).length<2||
-      Object.keys(patch).some(k=>!['f','x','y','scale','opacity','ease'].includes(k)))
+      Object.keys(patch).some(k=>!['f','x','y','scale','opacity','rotate','rotation','ease'].includes(k)))
       throw Error('keyEdits 未找到唯一帧或字段无效 '+f);
     const i=index.get(f);
     keys[i]={...keys[i],...patch};

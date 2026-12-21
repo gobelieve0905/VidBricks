@@ -1,3 +1,4 @@
+import {evidenceLedger} from './agent-feedback.mjs';
 import {nativeTools,nativeTool} from './native-tools.mjs';
 import {observationTools,observe} from './agent-observe.mjs';
 import {externalEdits} from './external-edits.mjs';
@@ -29,18 +30,19 @@ const layerOptions={summary:z.boolean().optional(),query:z.string().max(200).opt
 export function makeMcpServer(root, workspace = createWorkspace(root)) {
   const server = new McpServer({name:'vidbricks',version:metadata.version},{instructions:
     'Create and refine editable VidBricks video projects in the user-selected directory. Read video_guide before authoring. There is no video duration or genre restriction. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or unrestricted render process is exposed by these tools.'});
+  const ledger=evidenceLedger();
   const edits=externalEdits(root,workspace);
   for(const [name,[description,inputSchema]] of Object.entries(nativeTools)){
     const read=['video_context','video_task'].includes(name);
     server.registerTool(name,{description:description+(read?'':' Writes are staged only. Review with video_proposal.'),inputSchema,annotations:read?readable:writable},
       async(args,ctx)=>{
-        const {content}=await nativeTool(root,workspace,(file,text)=>edits.stage(()=>workspace.stage(file,text),true),name,args,ctx.signal,'project');
+        const {content}=await nativeTool(root,workspace,(file,text)=>edits.stage(()=>workspace.stage(file,text),true),name,args,ctx.signal,'project',ledger);
         return {content};
       });
   }
   for(const [name,{schema,description}] of Object.entries(observationTools))
     server.registerTool(name,{description,inputSchema:schema.shape,annotations:readable},async(args,ctx)=>{
-      const {content}=await observe(root,name,args,ctx.signal,{allowAudio:true,workspace});
+      const {content}=await ledger.capture(name,()=>observe(root,name,args,ctx.signal,{allowAudio:true,workspace}));
       return {content};
     });
   const scope={composition:z.string().optional(),frame:z.number().int().optional()};
@@ -67,12 +69,15 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
   server.registerTool('video_assets',{description:'Inspect saved media paths and available metadata without transmitting file contents.',
     inputSchema:{offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(100).optional()},annotations:readable},
     async args=>result(inspectAssets(root,args)));
-  server.registerTool('video_check',{description:'Check staged project structure. render:true checks actual controls and returns images, including staged edits. Use video_frames for fast inspection.',inputSchema:{render:z.boolean().optional(),composition:z.string().optional()},annotations:readable},async(args,ctx)=>{
-
+  for(const name of ['video_check','video_verify'])server.registerTool(name,{
+    description:name==='video_verify'?'Full validation of the staged project with rendered frames.':
+      'Check staged structure. render:true also verifies actual controls and returns images. Use video_pick for fast inspection.',
+    inputSchema:{...(name==='video_check'?{render:z.boolean().optional()}:{}),composition:z.string().optional()},
+    annotations:readable},async(args,ctx)=>{
     const {verifyNative}=await import('../runtime/agent-review.mjs');
     const {withCandidate}=await import('../runtime/observations.mjs');
-    if(!args.render)return withCandidate(root,workspace,dir=>result(checkDesktopProject(dir,{acceptance:true})));
-    const {content,isError}=await withCandidate(root,workspace,dir=>verifyNative(dir,args.composition,ctx.signal));
+    if(name==='video_check'&&!args.render)return withCandidate(root,workspace,dir=>result(checkDesktopProject(dir,{acceptance:true})));
+    const {content,isError}=await ledger.capture(name,()=>withCandidate(root,workspace,dir=>verifyNative(dir,args.composition,ctx.signal,ledger)));
     return {content,isError};
   });
   return server;

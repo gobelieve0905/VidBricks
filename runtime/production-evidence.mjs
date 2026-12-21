@@ -1,0 +1,34 @@
+// A mention is context, never permission to require a particular asset.
+// Filenames and embedded text don't determine the role of a reference.
+export function mediaRole(file,brief=''){
+  if(file.required)return 'required';
+  if(!file.reference)return 'optional';
+  const name=file.path.split('/').at(-1);
+  for(const m of brief.matchAll(/@【素材\s*·\s*([^】]+)】/g)){
+    if(m[1]!==file.path&&m[1]!==name)continue;
+    const before=brief.slice(0,m.index).replace(/@【[^】]*】/g,'').split(/[。；\n]/).at(-1).slice(-48);
+    const cue=[...before.matchAll(/玩法|gameplay|片尾|结尾|ending|end card|风格|样式|造型|style/ig)].at(-1)?.[0];
+    if(cue)return /玩法|gameplay/i.test(cue)?'gameplay':/风格|样式|造型|style/i.test(cue)?'style':'ending';
+  }
+  return 'reference';
+}
+
+export function analysisStatus(analysis){
+  if(!analysis)return 'none';
+  const values=['composition','motion','rhythm'].map(key=>analysis[key]?.trim?.()??'');
+  return values.some(s=>!s||/^(?:x+|待定|待分析|todo|n\/?a|unknown|[.。…?？-]+)$/i.test(s))?'incomplete':'declared';
+}
+
+export function productionEvidence(files,program,report,ledger){
+  const observed=ledger.summary();
+  const referenced=files.filter(f=>f.required||f.reference).map(file=>{
+    const {path,role,required,reference}=file;
+    const reads=observed.sources.filter(s=>s.asset===path);
+    const analysis=program?.references?.find?.(r=>r.path===path);
+    return {path,role,required,reference,used:report?.assets?.includes(path),
+      preview:file.image,measured:observed.audio.some(a=>a.asset===path),
+      evidence:reads.length?'pixels':file.image?'thumbnail':'unseen',
+      analysis:analysisStatus(analysis)};
+  });
+  return {...observed,referenced};
+}

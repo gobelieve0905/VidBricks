@@ -42,6 +42,11 @@ function controlFailure(failures,instances=1){
   const message='控件未验证到稳定的实际输出变化 '+failures.slice(0,12).map(r=>r.id+'.'+r.key+' ('+r.status+')').join('、')+
     '。请让绘制或混音读取对应参数，条件控件在 checks 指定有效 frame 和 value';
   const {id,key,status,probe,component,clamp}=failures[0];
+  if(status==='unstable'){
+    const reason=id+'.'+key+' 在相同参数下重复渲染不一致';
+    return Object.assign(Error(message),{issue:{code:'CONTROL_UNSTABLE',object:id,field:key,frame:failures[0].frame,reason,
+      fix:'请复看同一帧，核对绘制的时间、随机性和资源加载，不要删除已绑定的参数'}});
+  }
   if(status!=='unchanged'||!probe)return Error(message);
   const {frame,time,localFrame,before,after,transparent}=probe;
   const values=typeof before==='number'&&typeof after==='number'?'（'+before+' → '+after+'）':'';
@@ -155,13 +160,31 @@ export async function auditDrawingChange(before,after,id,frames,signal){
 // Compare the actual edited pixels, not just whether both passes changed.
 // Static preview-only decorations elsewhere need not match the export.
 const words=b=>new Uint32Array(b.buffer,b.byteOffset,b.byteLength/4);
-function sameResponse(a,b){
-  const before=words(a.before),after=words(a.after),screen=words(b.before),edited=words(b.after);
+// Full-frame SVG rasterization can flicker by a few channel levels away
+// from the edit. Noise cannot itself serve as proof of an edit. Require a
+// much larger, exact and repeatable response, and never waive alpha changes.
+function roundingOnly(a,b){
+  return (a>>>24)===(b>>>24)&&Math.abs((a&255)-(b&255))<=3&&
+    Math.abs((a>>8&255)-(b>>8&255))<=3&&Math.abs((a>>16&255)-(b>>16&255))<=3;
+}
+function consistent(before,after,screen,edited,cross){
+  let noise=0,signal=0;
+  const limit=Math.min(32,Math.floor(before.length/10000));
   for(let i=0;i<before.length;i++){
-    if(before[i]===after[i]&&screen[i]===edited[i])continue;
-    if(before[i]!==screen[i]||after[i]!==edited[i])return false;
+    const a=before[i],b=after[i],c=screen[i],d=edited[i];
+    // Preview-only decorations are allowed outside the response.
+    if(cross&&a===b&&c===d)continue;
+    if(a===c&&b===d){
+      if(a!==b&&!roundingOnly(a,b))signal++;
+      continue;
+    }
+    if(++noise>limit||!roundingOnly(a,c)||!roundingOnly(b,d))return false;
   }
-  return true;
+  return !noise||signal>=64*noise;
+}
+export function sameResponse(a,b,cross=true){
+  if([a.after,b.before,b.after].some(x=>x.length!==a.before.length))return false;
+  return consistent(words(a.before),words(a.after),words(b.before),words(b.after),cross);
 }
 
 // Exclude transient folder names. Include every rendering input, including
@@ -250,8 +273,9 @@ export async function auditControls(snapshot,{pending=[],target,frame,signal,str
       }
       if(keep){keep.before=before;keep.after=after;}
       // A/B/A alone can be fooled by a painter toggling on every draw.
-      if(!after.equals(await capture(f,id,op,pass))||
-         !before.equals(await capture(f,id,undefined,pass)))return 'unstable';
+      const repeated=await capture(f,id,op,pass),restored=await capture(f,id,undefined,pass);
+      if((!after.equals(repeated)||!before.equals(restored))&&
+         !sameResponse({before,after},{before:restored,after:repeated},false))return 'unstable';
       return 'verified';
     };
     const visual=async(f,id,op,check,result)=>{

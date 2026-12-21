@@ -60,9 +60,10 @@ test('全片检查后再写坏文件并断线，只读恢复最近检查结果�
     for(const id of ['first','last-good']){
       saveJson(target,{objects:[{...program.objects[0],id}]});onWrite();
       const result=await checkWorkspace(cwd,signal,id==='first'?1:undefined);
-      if(id==='first')assert.match(result.details.message,/整片/);
+      if(id==='first')assert.equal(result.details.status,'preview');
       onModelEvent({type:'tool_execution_end',toolName:'video_check',result});
-      assert.equal(readLocal(file+'.checked').program.objects[0].id,id);
+      if(id==='first')assert(!fs.existsSync(file+'.checked'));
+      else assert.equal(readLocal(file+'.checked').program.objects[0].id,id);
     }
     fs.writeFileSync(target,'{');
     throw Error('上游模拟断线');
@@ -82,7 +83,7 @@ test('全片检查后再写坏文件并断线，只读恢复最近检查结果�
   for(const name of [file,file+'.checked'])assert(!fs.existsSync(name));
 });
 
-test('主动停止不恢复临时结果，记录故障不掩盖生成错误',async t=>{
+test('主动暂停保留源码和预览，不能自动成为正式候选，记录故障不掩盖生成错误',async t=>{
   const {ctx,plan,file,directory}=await setup(t);
   const controller=new AbortController();
   ctx.signal=controller.signal;
@@ -96,7 +97,7 @@ test('主动停止不恢复临时结果，记录故障不掩盖生成错误',asy
   };
   fs.writeFileSync(path.join(directory,'.vidbricks','conversation'),'blocked');
   await assert.rejects(plan(),/abort/i);
-  assert(!fs.existsSync(file+'.checked')&&!fs.existsSync(file));
+  assert(fs.existsSync(file+'.checked')&&fs.existsSync(file+'.work')&&!fs.existsSync(file));
 });
 
 for(const name of ['snapshots','conversation'])test(name+' 写入失败保留结果，可重开并重试',async t=>{
@@ -212,6 +213,7 @@ test('明确继续制作时读取通过全片检查的源码，取消新一轮�
   await assert.rejects(plan({sourceRun:progress.run,prompt:'基于上次版本继续制作'}),/abort/i);
   assert(resumed);
   assert.deepEqual(readLocal(file+'.checked'),original);
+  assert.equal(readLocal(file+'.work').program.objects[0].id,'v2');
   ctx.signal=AbortSignal.timeout(10000);
   assert.equal((await call('resumeCreation')).progress.run,progress.run);
 });
@@ -226,4 +228,72 @@ test('提示词改画布尺寸直接预览，保留图层和时长，不调用�
   assert.deepEqual(result.next.manifest.compositions[0],{...scene,width:1920,height:1080});
   assert.deepEqual(result.next.values,doc.values);
   await assert.rejects(call('refine',{prompt:'尺寸改为1081x1920',scope:{kind:'all'}}),/偶数/);
+});
+
+test('普通制作保留空场景和新绘图，暂停重开后从新稿继续，旧检查仅供预览',async t=>{
+  const {ctx,plan,file,call}=await setup(t);
+  const controller=new AbortController();
+  ctx.signal=controller.signal;
+  const pending={objects:[],components:[{name:'Bubble'}],editableSets:[{name:'letters',prefix:'letter-',count:2}]};
+  const source='export const Bubble=()=>null;';
+  ctx.invoke=async({cwd,signal,onModelEvent})=>{
+    const write=()=>onModelEvent({type:'tool_execution_end',toolName:'video_write',result:{details:{written:['scene.json']}}});
+    const target=path.join(cwd,'scene.json');
+    fs.mkdirSync(path.join(cwd,'drawings'),{recursive:true});
+    const art=path.join(cwd,'drawings/art.tsx');
+    fs.writeFileSync(art,source);write();
+    assert.equal(readLocal(file+'.work').drawings['drawings/art.tsx'],source);
+    fs.unlinkSync(art);
+    saveJson(target,program);
+    const result=await checkWorkspace(cwd,signal);
+    onModelEvent({type:'tool_execution_end',toolName:'video_verify',result});
+    saveJson(target,pending);write();
+    fs.writeFileSync(art,source);write();
+    fs.writeFileSync(target,'{');write();
+    controller.abort();
+    throw Error('暂停');
+  };
+  await assert.rejects(plan(),/abort/i);
+  ctx.signal=AbortSignal.timeout(20000);
+  const {progress,repair}=await call('resumeCreation');
+  assert.equal(repair.objects,0);
+  assert.equal(progress.report.layers,1);
+  assert.deepEqual(readLocal(file+'.work').program,pending);
+  let restored=false;
+  ctx.invoke=async({cwd})=>{
+    assert.deepEqual(readLocal(path.join(cwd,'scene.json')),pending);
+    assert.equal(fs.readFileSync(path.join(cwd,'drawings/art.tsx'),'utf8'),source);
+    restored=true;
+    throw Error('已核实');
+  };
+  await assert.rejects(plan({resumeStage:true,sourceRun:repair.run,prompt:repair.prompt}),/已核实/);
+  assert(restored);
+  assert(!fs.existsSync(file));
+});
+
+test('新建整片被中断后从同一 .work 续做，不误判成局部选区，也不清空前一版',async t=>{
+  const {ctx,plan,call,file}=await setup(t);
+  const brief='另做一条，参考这个素材的玩法，换掉所有道具';
+  const stop=new AbortController();ctx.signal=stop.signal;
+  ctx.invoke=async({cwd,onModelEvent})=>{
+    saveJson(path.join(cwd,'scene.json'),program);
+    onModelEvent({type:'tool_execution_end',toolName:'video_compute',result:{details:{written:['scene.json']}}});
+    stop.abort();throw Error('停止');
+  };
+  await assert.rejects(plan({prompt:brief,newVideo:true}),/abort/i);
+  assert.equal(readLocal(file+'.work').request.newVideo,true);
+  ctx.signal=AbortSignal.timeout(30000);
+  const {repair}=await call('resumeCreation');
+  let restored=false;
+  ctx.invoke=async({cwd,studio,onWrite})=>{
+    if(!studio)return '{"pass":true}';
+    assert.deepEqual(readLocal(path.join(cwd,'scene.json')),program);
+    restored=true;
+    onWrite();
+    return '';
+  };
+  const {progress}=await plan({prompt:brief,resumeStage:true,sourceRun:repair.run});
+  assert(restored);
+  assert.equal(progress.report.layers,1);
+  assert(!fs.existsSync(file+'.work'));
 });

@@ -31,6 +31,8 @@ function withCues(input,settings,files,effects){
 
 export async function creation(ctx,body) {
   const {action,id,doc,prompt}=body;
+  const fullScene=run=>['legacy','new'].includes(requestScope(
+    doc.manifest.compositions.find(c=>c.id===id),run.request,doc.values).kind);
   const {directory,signal,state,remember}=ctx;
   const primary=creationFile(directory,id,body.session);
   const recovery=primary+'.checked';
@@ -87,14 +89,14 @@ export async function creation(ctx,body) {
       let fallback,partialWork;
       const onWork=partial=>{
         if(signal.aborted)return;
-        const item={...partial,run:runId,parent:existing?.run,digest,parts:[],prompt:ctx.brief?.()??prompt,
+        const item={...partial,run:runId,parent:priorRun?.run,digest,parts:[],prompt:ctx.brief?.()??prompt,
           baseline:finishBaseline(partial),previewOnly:true};
         item.candidate=candidateDigest(item);
         saveCheckpoint(workFile,item);
         partialWork=item;
       };
       const onChecked=partial=>{
-        const item={...partial,run:runId,parent:existing?.run,digest,parts:[],prompt:ctx.brief?.()??prompt,
+        const item={...partial,run:runId,parent:priorRun?.run,digest,parts:[],prompt:ctx.brief?.()??prompt,
           baseline:finishBaseline(partial)};
         item.candidate=candidateDigest(item);
         saveCheckpoint(recovery,item);
@@ -115,17 +117,19 @@ export async function creation(ctx,body) {
       try{
         const continueChecked=!!resumeSource||!!(available&&source===checked&&body.sourceRun===checked.run&&
           !checked.intent?.user?.previewOnly&&!body.newVideo&&checked.baseline&&
-          requestScope(current,checked.request,doc.values).kind==='legacy');
+          fullScene(checked));
         if(continueChecked&&!resumeSource){
           if(candidateDigest(checked)!==checked.candidate)throw Error('候选已变化，请重新预览');
           verifyBaseline(directory,checked.baseline,body);
           body={...body,autoSound:checked.checkConfig?.autoSound===true};
         }
-        if(resumeSource&&requestScope(current,resumeSource.request,doc.values).kind!=='legacy')throw Error('请从原来的局部选区继续');
+        if(resumeSource&&!fullScene(resumeSource))throw Error('请从原来的局部选区继续');
         plan=await studioAgent({...ctx,onChecked,onWork,discardChecked,continueChecked,resumeSource},body,media,prior,body.session?source:undefined);
         signal.throwIfAborted();
       }catch(error){
-        if(signal.aborted&&signal.reason?.message!=='编辑器连接已中断'&&!partialWork?.stage?.ad)discardChecked();
+        // A pause preserves unverified edits alongside the selected preview.
+        // If resuming a preview, the newer source remains in .work.
+        if(signal.aborted&&available&&partialWork&&fallback)saveCheckpoint(recovery,checked);
         const detail=String(error.message??error).replaceAll(directory,'工程').replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,500);
         if(!fallback||signal.aborted||error.scopeConflict){
           if(partialWork&&!signal.aborted){
@@ -227,7 +231,7 @@ export async function creation(ctx,body) {
       run.report.validation=await reviewMerged(directory,run.final,id,signal,run.assertions,run.report.validation?.categories,run.program?.checks);
     }
     const recoverable=!!(resume&&run.agent&&run.baseline&&run.program&&!run.intent?.user?.previewOnly&&
-      requestScope(doc.manifest.compositions.find(c=>c.id===id),run.request,doc.values).kind==='legacy');
+      fullScene(run));
     const index=run.parts.length;
     if(!refresh&&index!==body.done)throw Error('生成进度已变化，请重新打开任务');
     if(run.agent){

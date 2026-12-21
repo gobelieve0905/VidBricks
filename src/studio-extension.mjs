@@ -1,10 +1,12 @@
+import {piTransport} from './agent-wire.mjs';
 import {liveTools} from './live-production.mjs';
 import {guides,videoGuide} from './video-guide.mjs';
 import {registerObservationTools} from './agent-observe.mjs';
 import {z} from 'zod';
 import {Type} from 'typebox';
 import {studioRequest} from './app-plugin.mjs';
-export default function setup(pi){
+export default function setup(client){
+  const pi=piTransport(client);
   pi.registerTool({name:'studio_guide',label:'VidBricks · editing guide',parameters:Type.Object({}),description:'Read shared fine-edit operations, constraints, keyframe and hierarchy rules, with examples.',execute:async()=>({content:[{type:'text',text:await import('node:fs/promises').then(fs=>fs.readFile(new URL('../STUDIO-EDITING-V1.md',import.meta.url),'utf8'))}],details:{}})});
   pi.registerTool({name:'video_guide',label:'VidBricks · production guide',description:'Read the production skill or a chapter.',
     parameters:Type.Object({document:Type.Optional(Type.Union(Object.keys(guides).map(k=>Type.Literal(k))))}),

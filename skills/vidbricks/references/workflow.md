@@ -31,6 +31,7 @@
 - CLI 用 `vidbricks init <新目录>`，源码用 `node bin.mjs init <新目录>`，独立 ZIP 完整复制 `assets/project/` 到新目录，勿改原件。
 - `generate` 已初始化，用 `video_write` 写入，`video_check` 检查。
 - 工程 MCP 局改优先按 ID 读取图层。源码用 `video_read({path,offset,limit})` 分段读取，沿用 next 偏移。复查已缓存文件传 ifRevision，未变时省略正文。用 `video_stage({path,replace:{revision,before,after}})` 只发唯一匹配的原文和替换内容，沿用返回的新 revision。用 `video_proposal({changesOnly:true})` 复核差异。
+- 内置、工程与窗口都能用 video_compute 的 replace 模式返回无 id 的完整场景对象，共用 repeat、parts、simulation、editableSets 编译器。仅用于完整替换。原生局改保留合成 id。工程和窗口音轨用现有文件，窗口只能用已有组件。源文件编辑在工程工作区完成。video_verify 验收整片，video_task 的 evidence 区段核对本会话已返回的画面与声音测量。
 - 工程 MCP 用 video_stage 或 video_write 暂存。用 video_frames 看暂存稿，video_check({render:true}) 核对实际输出。展示 video_proposal，用户确认后 video_apply。安装和整片导出由本机执行。
 - 窗口插件先 studio_projects 明确 project 和 windowId。用 video_guide 读相同 Skill。video_append、video_patch、video_compute 写入窗口提案，video_frames 查看提案，video_proposal 取 revision。用户确认后 video_apply({project,windowId,revision}) 更新未保存草稿。放弃用 video_discard。精修用 studio_preview 和 studio_apply。
 

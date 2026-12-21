@@ -1,4 +1,5 @@
-import {draftFrames} from './draft-preview.mjs';
+import {assetFile} from '../src/content-project.mjs';
+import {visualProgram,draftFrames} from './draft-preview.mjs';
 import {auditControls,auditDrawingChange,outputRevision,trialImages} from './control-audit.mjs';
 import {normalizeSounds} from './creation-sound.mjs';
 import {prepareDraft} from './creation-draft.mjs';
@@ -180,6 +181,10 @@ export async function review(folder,config,program,signal,host,shotPreview){
   if(config.librarySounds?.size)sounds=new Map([...sounds??[],...config.librarySounds]);
   const doc={manifest:readLocal(path.join(folder,'vidbricks-project.json')),values:readLocal(path.join(folder,'vidbricks-refine.json'))};
   const {scene,metrics,subjects,needsMotion,animated,assets}=compileScene(program,config,doc.manifest.resources?.portable);
+  if(!shotPreview)for(const f of config.files.filter(f=>f.reference)){
+    try{assetFile(folder,(doc.manifest.publicDir??'public')+'/'+f.path);}
+    catch{throw Error('参考原件不可用，请重新关联 '+f.path);}
+  }
   if(config.intent&&!shotPreview)reviewChoices(program,scene,config.intent,{portable:doc.manifest.resources?.portable??[],explicit:new Set()},assets);
   // The restricted agent can overwrite files, but cannot delete a previous
   // attempt's drawing tree. An explicit empty declaration retires that tree.
@@ -286,7 +291,9 @@ export async function review(folder,config,program,signal,host,shotPreview){
       validation.warnings.push('已设置动画，但抽检帧未发现画面变化，请核对运动时段与遮挡');
     }
     config.measure?.('subjects');
-    if(verifiedIds.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},({page})=>verifySubjects(page,preview,verifiedIds,signal,next.values));
+    if(verifiedIds.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},async({page})=>{
+      validation.instances=await verifySubjects(page,preview,verifiedIds,signal,next.values);
+    });
     let localImage;
     if(config.reviewIds){
       const reviewIds=config.reviewIds.filter(id=>preview.objects.some(n=>n.id===id));
@@ -310,7 +317,7 @@ export async function checkWorkspace(folder,signal,shot,includeSite=false,onUpda
   const original=readLocal(path.join(folder,'scene.json'));
   let program=original,normalized;
   if(!config.local)try{
-    normalized=prepareDraft(original,config,{local:config.adEdit});
+    normalized=prepareDraft(shot!==undefined&&Array.isArray(original?.objects)?visualProgram(original):original,config,{local:config.adEdit});
     program=normalized.program;
   }catch(error){throw Error(JSON.stringify(creationIssue(error,config,original,folder)),{cause:error});}
   if(!program)throw Error('请先写入 scene.json');
@@ -319,20 +326,20 @@ export async function checkWorkspace(folder,signal,shot,includeSite=false,onUpda
     const report={status:'pending',message:'局部副本仅预检目标，完整合并与画面验收由宿主执行'};
     return {content:[{type:'text',text:JSON.stringify(report)}],details:report};
   }
-  // Without a shot list there is only one continuous timeline. A request
-  // for a shot must still validate the entire scene, not a fabricated cut.
-  const continuous=program.shots===undefined&&Number.isSafeInteger(shot)&&shot>0&&!config.reviewIds;
-  if(shot!==undefined&&!continuous){
-    if(config.reviewIds||!Number.isSafeInteger(shot)||shot<1||!Array.isArray(program.shots)||shot>program.shots.length)
-      throw Error('请指定已追加的镜头序号，从 1 开始');
-    const {from,to}=program.shots[shot-1],end=program.shots.at(-1).to;
+  // Preview never earns an inspection receipt, even for one continuous take.
+  if(shot!==undefined){
     const duration=Math.round(config.settings.seconds*config.settings.fps);
+    const timeline=program.shots??[{name:'全片',from:0,to:duration}];
+    if(config.reviewIds||!Number.isSafeInteger(shot)||shot<1||!Array.isArray(timeline)||shot>timeline.length)
+      throw Error('请指定已追加的镜头序号，从 1 开始');
+    const {from,to}=timeline[shot-1],end=timeline.at(-1).to;
     // Complete only the temporary timeline. Leave all layer clocks absolute,
     // never modify the draft or mark the incomplete scene as inspected.
-    const shots=end<duration?[...program.shots,{name:'未完成',from:end,to:duration}]:program.shots;
+    const shots=end<duration?[...timeline,{name:'未完成',from:end,to:duration}]:timeline;
     const frames=[...new Set([from-1,from,Math.floor((from+to-1)/2),to-1,to].filter(f=>f>=0&&f<end))];
-    const {image,report}=await review(folder,{...config,brief:'',expectedSubjects:undefined},
-      {...program,shots},signal,undefined,{index:shot,frames});
+    const {image,report}=await review(folder,{id:config.id,settings:config.settings,brief:'',
+      files:config.files.map(f=>({...f,reference:false,required:false})),intent:{user:{previewOnly:true}}},
+      {...visualProgram(program),shots},signal,undefined,{index:shot,frames});
     return {content:[{type:'text',text:JSON.stringify(report)},{type:'image',mimeType:'image/png',data:image}],details:report};
   }
   const {image,report,files,scene}=await review(folder,{...config,previewFailures:includeSite||config.previewFailures,onUpdate,controlMemo},program,signal).catch(error=>{
@@ -351,7 +358,6 @@ export async function checkWorkspace(folder,signal,shot,includeSite=false,onUpda
     if(normalized.linkRepair)report.linkRepair=true;
     if(normalized.soundRepair)report.soundRepair=true;
   }
-  if(continuous)report.message='未分镜，已检查整片。';
   if(config.casualAd&&!config.adEdit&&!scene.timing.events.length){
     const {missingGameplay}=await import('./creative-quality.mjs');
     if(missingGameplay(report.validation,config.brief))
@@ -396,7 +402,7 @@ export function drawingSources(root,snapshot){
   }
   return sources;
 }
-export async function verifyNative(root,id,signal){
+export async function verifyNative(root,id,signal,ledger){
   const {checkDesktopProject}=await import('../src/migration.mjs');
   const report=checkDesktopProject(root,{edits:true});
   const snapshot=await prepare({directory:root,id});
@@ -404,8 +410,12 @@ export async function verifyNative(root,id,signal){
   const scene=snapshot.job.manifest.compositions.find(s=>s.id===snapshot.job.scene.id);
   try{
     const controls=await auditControls(snapshot,{signal,pending:report.pending,drawings:drawingSources(root,snapshot)});
-    const {frames,image,changed,flat,differences}=await inspect(snapshot,scene,signal,[]);
     const validation={warnings:[]};
+    const ids=[...new Set([...(scene.trackIds??[]),...ledger?.subjects(scene)??[]])];
+    const {frames,image,changed,flat,differences}=await inspect(snapshot,scene,signal,[],undefined,{ids,validation});
+    if(ids.length)await withPage({...snapshot,job:{...snapshot.job,mode:'check'}},async({page})=>{
+      validation.instances=await verifySubjects(page,scene,ids,signal,snapshot.job.values);
+    });
     visualEvidence(validation,scene,frames,flat,differences);
     const details={composition:scene.id,frames,controls,changed,flat,validation,revision:outputRevision(snapshot)};
     return {details,content:[{type:'text',text:JSON.stringify(details)},{type:'image',mimeType:'image/png',data:image}]};

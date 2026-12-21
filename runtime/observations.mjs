@@ -1,3 +1,5 @@
+import {PNG} from 'pngjs';
+import {areaPreview} from './creation-evidence.mjs';
 import {eventFrame} from '../src/timing.mjs';
 import {layerGraph} from '../src/layers.mjs';
 import {visualProgram} from './draft-preview.mjs';
@@ -42,7 +44,7 @@ function select(q,{fps,duration,events=[],asset,starts}){
   for(let i=offset;i<Math.min(total,offset+12);i++){
     const frame=q.seconds?(starts?atTime(starts,q.seconds[i]):Math.floor(q.seconds[i]*fps+1e-8)):frames?.[i]??from+i*step;
     const seconds=q.seconds?.[i]??starts?.[frame]??frame/fps;
-    if(frame<0||frame>=count||seconds>=duration)throw Error('超出时长 '+duration+' 秒，帧号从 0 开始');
+    if(frame<0||frame>=count||seconds>=duration)throw Error('超出时长 '+duration+' 秒，帧号从 0 开始，有效范围 [0,'+count+')');
     picks.push({frame,seconds:asset?seconds:frame/fps});
   }
   return {total,offset,picks};
@@ -91,6 +93,7 @@ async function mediaFrames(data,type,q,meta,signal){
     },video);
     if(!Number.isFinite(props.duration)||props.duration<=0)throw Error('素材时长无效');
     const pts=video?mediaClock(data,props.duration):undefined;
+    if(pts)props.duration=pts.duration;
     const starts=q.fps?undefined:pts;
     // A seek on a PTS boundary may round down. Pick a point inside
     // the requested sample for all three selectors, including fps overrides.
@@ -121,8 +124,11 @@ async function mediaFrames(data,type,q,meta,signal){
 }
 async function audio(q,meta,signal,read,allowAudio){
   const {fps,duration}=meta,from=q.from??0,end=Math.ceil(duration*fps-1e-8);
-  if(from>=(q.to??end)||(q.to??end)>end)throw Error('音频区间越界，有效范围 [0,'+end+')');
-  const to=Math.min(q.to??end,from+Math.max(1,Math.min(300,Math.floor(fps*6))));
+  // A source SFX may end mid-request. Return its real samples and disclose
+  // the shorter range. A composition range remains an exact contract.
+  const requested=q.to??end,until=meta.asset?Math.min(requested,end):requested;
+  if(from>=until||until>end)throw Error('音频区间越界，有效范围 [0,'+end+')');
+  const to=Math.min(until,from+Math.max(1,Math.min(300,Math.floor(fps*6))));
   const samples=await read(from,to),levels=[];
   signal?.throwIfAborted();
   const index=f=>2*(Math.round(f*rate/fps)-Math.round(from*rate/fps));
@@ -135,7 +141,7 @@ async function audio(q,meta,signal,read,allowAudio){
     levels.push([f,Math.round(peak),Math.round(Math.sqrt(sum/Math.max(1,stop-start))),clipped]);
   }
   const blocks=q.wav&&allowAudio?[{type:'audio',mimeType:'audio/wav',data:wave(samples,2).toString('base64')}]:[];
-  return reply({...meta,from,to,next:to<(q.to??end)?to:undefined,columns:['frame','peak16','rms16','clippedSamples'],levels,clip:!!blocks.length},blocks);
+  return reply({...meta,from,to,...(requested>until?{requestedTo:requested,availableTo:end,truncated:true}:{}),next:to<until?to:undefined,columns:['frame','peak16','rms16','clippedSamples'],levels,clip:!!blocks.length},blocks);
 }
 export async function observeSnapshot(snapshot,name,q,signal,options={}){
   const {job}=snapshot,{width,height,duration,fps,id}=job.scene;
@@ -154,7 +160,15 @@ export async function observeSnapshot(snapshot,name,q,signal,options={}){
   await withPage({...snapshot,job:{...job,isolated:true,mode:q.layer?'check':'export',only:q.layer}},async({page})=>{
     result=await pictures(q,{...meta,events},signal,async({frame},{box,w,h})=>{
       await page.evaluate(seekAndCapture,{f:frame,width,height});
-      const png=await page.screenshot({type:'png',clip:{...box,scale:w/box.width},optimizeForSpeed:true});
+      // Fractional CDP clip scales can re-rasterize text differently on
+      // consecutive calls. Reduce the actual composition pixels instead.
+      // Keep the existing allocation bound for very large source regions.
+      const reduce=(w!==box.width||h!==box.height)&&box.width*box.height<=16_777_216;
+      const png=await page.screenshot({type:'png',clip:{...box,scale:reduce?1:w/box.width},optimizeForSpeed:true});
+      if(reduce){
+        const data=areaPreview(PNG.sync.read(Buffer.from(png)),w,h);
+        return PNG.sync.write({width:w,height:h,data},{deflateLevel:3}).toString('base64');
+      }
       return Buffer.from(png).toString('base64');
     });
   });

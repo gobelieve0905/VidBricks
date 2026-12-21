@@ -1,6 +1,9 @@
+import {evidenceLedger} from './agent-feedback.mjs';
 // One meter per user operation. Only terminal assistant messages carry usage.
 // Never merge request estimates, streaming deltas or agent_settled summaries.
 export function modelUsage(clock=()=>performance.now(),operationId){
+  const ledger=evidenceLedger();
+  let initialImages=0;
   const start=clock(),elapsed=()=>Math.round(clock()-start);
   let calls=0,messages=0,images=0,tools=0,retries=0,previewMs=null,promptBytes=0,missing=false;
   let ambiguous=false;
@@ -21,12 +24,14 @@ export function modelUsage(clock=()=>performance.now(),operationId){
       const counter=stage?(usageByStage[stage]??={calls:0,input:0,output:0,cacheRead:0,promptBytes:0}):null;
       if(counter){counter.calls++;counter.promptBytes+=Buffer.byteLength(args.prompt);}
       calls++;
+      initialImages+=args.images?.length??0;
       images+=args.images?.length??0;
       promptBytes+=Buffer.byteLength(args.prompt);
       const seen=new Set();
       let received=false,anonymous=false;
       try{
         return await invoke({...args,onModelEvent:event=>{
+          ledger.observe(event);
           args.onModelEvent?.(event);
           if(event.type==='tool_execution_start')tools++;
           if(event.type==='tool_execution_end'&&!event.isError)
@@ -59,7 +64,7 @@ export function modelUsage(clock=()=>performance.now(),operationId){
   function snapshot(){
     const usage=Object.fromEntries(Object.entries(sums).map(([k,n])=>[k,ambiguous||missing||!messages?null:n]));
     const breakdown=Object.entries(usageByStage).map(([stage,row])=>({stage,...row,...(missing||ambiguous?{input:null,output:null,cacheRead:null}:{})}));
-    return {...(breakdown.length?{breakdown}:{}),...(operationId?{operationId,stages:stages.slice()}:{}),calls,messages:ambiguous?null:messages,...usage,images,tools,retries,previewMs,totalMs:elapsed(),promptBytes};
+    return {...(Object.values(ledger.counts).some(Boolean)?{evidence:{initialImages,...ledger.counts}}:{}),...(breakdown.length?{breakdown}:{}),...(operationId?{operationId,stages:stages.slice()}:{}),calls,messages:ambiguous?null:messages,...usage,images,tools,retries,previewMs,totalMs:elapsed(),promptBytes};
   }
   return {observe,wrap,snapshot,mark};
 }

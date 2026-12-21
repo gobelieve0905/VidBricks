@@ -56,7 +56,7 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
     assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name).sort(),
       ['studio_apply','studio_guide','studio_layers','studio_preview','studio_projects',
        'video_append','video_apply','video_assets','video_audio','video_check','video_compute','video_context',
-       'video_discard','video_frames','video_guide','video_patch','video_proposal','video_resources','video_task']);
+       'video_discard','video_frames','video_guide','video_patch','video_pick','video_proposal','video_resources','video_task','video_verify']);
     const guide = await client.callTool({name:'studio_guide',arguments:{}});
     assert.match(guide.content[0].text,/VidBricks 精细化编辑协议/);
   } finally {

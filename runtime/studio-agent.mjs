@@ -1,3 +1,6 @@
+import {analysisStatus,productionEvidence} from './production-evidence.mjs';
+import {evidenceLedger,checkTool} from '../src/agent-feedback.mjs';
+import {existsSync} from 'node:fs';
 import {automaticSound} from './video-sound.mjs';
 import {observeProject,observeSnapshot} from './observations.mjs';
 import {projectBytes} from '../src/project-size.mjs';
@@ -104,7 +107,7 @@ export async function studioAgent(ctx,body,media,prior,previous){
     const signal=AbortSignal.any([ctx.signal,controller.signal]);
     const current=body.doc.manifest.compositions.find(c=>c.id===body.id);
     const kind=previous?.intent&&current?requestScope(current,body,body.doc.values).kind:'legacy';
-    const local=!body.newVideo&&previous?.intent&&(changeTarget(body.prompt,previous.program)||
+    const local=!ctx.resumeSource&&!body.newVideo&&previous?.intent&&(changeTarget(body.prompt,previous.program)||
       ['operation','visual','structure','feedback'].includes(kind));
     const intent=ctx.resumeSource&&!revision?ctx.resumeSource.intent:creationIntent(local&&previous.intent?{...body,strategy:body.strategy??previous.intent.strategy}:body,revisions);
     if(local&&previous.intent?.user){
@@ -185,7 +188,7 @@ async function generate(ctx,body,media,initial,source,intent){
     {kind:'reference',model,thinking,protocol:knowledge.reference.text,images:videos.map(f=>images[f.image-1].data)},signal):null;
   const cached=cache?.read(rows=>videos.map(f=>{
     const row=rows.find(r=>r.path===f.path);
-    if(!['composition','motion','rhythm'].every(k=>typeof row?.[k]==='string'&&row[k].trim()))throw Error('参考分析缓存失效');
+    if(analysisStatus(row)!=='declared')throw Error('参考分析缓存失效');
     return {path:f.path,composition:row.composition,motion:row.motion,rhythm:row.rhythm};
   }));
   if(cached){prior.referenceAnalysis=cached;say('参考分析缓存命中，复核变化部分');}
@@ -208,6 +211,7 @@ async function generate(ctx,body,media,initial,source,intent){
   },files.map(f=>f.path));
 
   async function produce(folder,previews){
+    const observations=evidenceLedger();
     const target=path.join(folder,'scene.json');
     if(previous?.program){
       const program={...previous.program};
@@ -231,7 +235,7 @@ async function generate(ctx,body,media,initial,source,intent){
       linked.objects.some(owner=>owner.id===n.anchor&&owner.link===n.link));
     if(localSound)saveJson(target,linked);
     const saveStage=(name,options,program,issue,checked,proof)=>{
-      if(!ctx.onWork||local||scoped||signal.aborted||intent.user.previewOnly||!Array.isArray(program?.objects)||!program.objects.length)return;
+      if(!ctx.onWork||local||scoped||signal.aborted||intent.user.previewOnly||!Array.isArray(program?.objects))return;
       try{
         if(Buffer.byteLength(JSON.stringify(program))>projectBytes)return;
         const stage={name,ad,problem:issue&&fingerprint(issue),proof};
@@ -244,12 +248,13 @@ async function generate(ctx,body,media,initial,source,intent){
         const assets=files.filter(f=>joined.includes(JSON.stringify(f.path))).map(f=>f.path);
         const dependencies=[...new Set([...assets,...checked?.report?.assets??[]])];
         ctx.onWork({agent:true,program,drawings,request,intent,assertions,files,stage,selectedResources:body.resources,
-          checkConfig:{...options,autoSound,casualAd:ad},settings:options.settings,report:{...checked?.report,assets:dependencies},
+          checkConfig:{...options,autoSound,casualAd:ad},settings:options.settings,report:{...checked?.report,assets:dependencies,observations:productionEvidence(files,program,checked?.report,observations)},
           interruption:issue?[issue.code,issue.reason,issue.fix].filter(Boolean).join(' · '):'阶段未完成，已保存工作副本'});
       }catch{say('工作副本暂存失败，原始方案仍保留');}
     };
     function updatePreview(program,issue){
-      if(!previews||!program?.objects?.length)return;
+      if(!previews)return;
+      if(!program?.objects?.length){previews.incomplete();return;}
       try{previews.update(program,readDrawings(folder),issue);}
       catch{previews.incomplete();}
     }
@@ -284,7 +289,8 @@ async function generate(ctx,body,media,initial,source,intent){
       if(!local){
         saveJson(path.join(folder,'.task.json'),scoped?{brief:options.brief,settings:options.settings,correction,images:images.length}:
           {brief:options.brief,settings:options.settings,images:images.length,
-          restrictions:intent.user.prohibited,required:files.filter(f=>f.required||f.reference).map(f=>f.path),
+          mediaRoles:files.filter(f=>f.required||f.reference).map(({path,role})=>({path,role})),defaultRole:'optional',
+          restrictions:intent.user.prohibited,required:files.filter(f=>f.required).map(f=>f.path),references:files.filter(f=>f.reference).map(f=>f.path),
           stage:lastIssue?.code??resumeStage?.name??'scene',issue:lastIssue,correction,referenceAnalysis:cached??previous?.program?.references},0);
         if(!scoped&&!local&&prior.conversation?.length&&body.conversation?.length&&!body.newVideo&&
           !intent.user.records.some(r=>r.value==='exclude'))
@@ -301,6 +307,7 @@ async function generate(ctx,body,media,initial,source,intent){
           const receipt=readLocal(inspected);
           if(!receipt||receipt.id===saved||receipt.id!==reviewId(options,receipt.program,receipt.files))return;
           const {scene,program,report,files:drawings}=receipt;
+          report.observations=productionEvidence(files,program,report,observations);
           ctx.onChecked({agent:true,stage:{name:'scene',ad},scene,program,drawings,report,request,intent,assertions,files,
             checkConfig:{...options,autoSound:automaticSound(program,options.brief,body.autoSound)},selectedResources:body.resources,settings:options.settings,
             shots:scene.shots??[{name:id,from:0,to:scene.duration??scene.timing.duration}],
@@ -336,16 +343,18 @@ async function generate(ctx,body,media,initial,source,intent){
           },
           onProgress:tool=>report?.({phase:'tool',tool}),
           onModelEvent:event=>{
+            observations.observe(event);
             if(event.type!=='tool_execution_end')return;
             if(needsDecision&&event.toolName==='video_guide'&&!event.isError&&confirmCreative(options.brief,event.result?.details?.creativeProof,files)){
               ad=true;say('已加载休闲游戏广告创意 Skill · 玩法与转化目的已确认');
             }
             if(['video_append','video_patch','edit','write','video_write','video_compute'].includes(event.toolName)&&!event.isError&&!event.result?.details?.inspect){
-              const program=readLocalDraft(target);
+              const program=existsSync(target)?readLocalDraft(target):{objects:[]};
               saveStage('scene',options,program);
               updatePreview(program);
             }
-            if(event.toolName==='video_check'){
+            if(checkTool(event.toolName)){
+              if(event.result?.details?.status==='preview')return;
               if(!event.isError){
                 const proof=event.result?.details?.controlProof;
                 if(typeof proof?.digest==='string'&&Array.isArray(proof.controls))
@@ -519,7 +528,7 @@ async function generate(ctx,body,media,initial,source,intent){
           };
           const visual=visualRequest({samples,images,checked,local,current,visualRefs,files,program});
           try{
-            const check=await run({usageStage:'audit',audit:true,observe,cwd:folder,executable,model:model||undefined,thinking,signal,...visual});
+            const check=await run({usageStage:'audit',audit:true,onModelEvent:observations.observe,observe,cwd:folder,executable,model:model||undefined,thinking,signal,...visual});
             checked.report.observedFrames=[...evidenceFrames].filter(f=>!checked.report.frames.includes(f));
             verdict=parseAnswer(check);
             if(typeof verdict.pass!=='boolean')throw Error('缺少视觉验收结论');
@@ -566,7 +575,7 @@ async function generate(ctx,body,media,initial,source,intent){
         }
         checked.report.reuseNotice=scope.extraction?.note;
         const answer=scope.extraction?.note??(wrote&&typeof text==='string'&&!/^[{`[<]/.test(text.trim())?text.trim().slice(0,2400):'');
-        if(cache&&program.references)cache.write(program.references.map(({path,composition,motion,rhythm})=>({path,composition,motion,rhythm})));
+        if(cache&&program.references&&videos.every(f=>analysisStatus(program.references.find(r=>r.path===f.path))==='declared'))cache.write(program.references.map(({path,composition,motion,rhythm})=>({path,composition,motion,rhythm})));
         const accepted=checked.final?.manifest.compositions.find(s=>s.id===id)??checked.scene;
         let generatedSounds;
         if(proof&&checked.report.quality?.passed)saveStage('publish',current,program,undefined,checked,proof);
@@ -588,6 +597,12 @@ async function generate(ctx,body,media,initial,source,intent){
             }
           }
           for(const file of generatedSounds)if(!files.some(f=>f.path===file.path))files.push(file);
+        }
+        checked.report.observations=productionEvidence(files,program,checked.report,observations);
+        for(const ref of checked.report.observations.referenced){
+          if(!ref.reference)continue;
+          if(ref.analysis==='incomplete')checked.report.validation.warnings.push('参考分析含占位信息，未核实 '+ref.path);
+          if(ref.evidence==='unseen'&&!ref.measured)checked.report.validation.warnings.push('未收到原件画面或声音测量 '+ref.path);
         }
         const stage=finalAd?{name:checked.report.quality.passed?'ready':checked.report.validation.audio?.status!=='passed'?'audio':
           !verdict?.evidence&&!checked.report.quality.needsGameplay?'audit':'quality',ad:true}:undefined;

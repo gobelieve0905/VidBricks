@@ -309,6 +309,7 @@ export async function verifySubjects(page,scene,subjects,signal,values={}){
   // copy decoded pixels synchronously before the next isolated seek.
   const probes=new Map(subjects.map(id=>[id,subjectFrames(graph,graph.nodes.get(id))]));
   const issues=new Map();
+  const evidence=[];
   let pending=[...probes.keys()];
   while(pending.length){
     const retry=[];
@@ -372,11 +373,16 @@ export async function verifySubjects(page,scene,subjects,signal,values={}){
           }
         }
         // A close-up or an opaque background can move without changing its alpha mask.
-        if(pixels&&different)continue;
+        if(pixels&&different){
+          const n=graph.nodes.get(id);
+          evidence.push({id,from:n.cutIn,to:n.cutOut,visibleAndMovableAt:frame});
+          continue;
+        }
         if(pixels&&!issues.has(id))issues.set(id,{frame,reason:'单独移动后像素未变化'});
         retry.push(id);
       }
     }
     pending=retry;
   }
+  return evidence;
 }

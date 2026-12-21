@@ -1,4 +1,4 @@
-import {rotationEffect,sampleSteps,onlyRotation,motionSamples} from './creation-motion.mjs';
+import {extractRotation,rotationEffect,sampleSteps,onlyRotation,motionSamples} from './creation-motion.mjs';
 import {expandSeries} from './creation-series.mjs';
 import {formula} from './creation-formula.mjs';
 import {validateLayers} from '../src/layers.mjs';
@@ -130,6 +130,10 @@ export function expand(row,scene,files,i,rows){
   }
   const outside=layer.keys?.find(k=>k.f<from||k.f>=to);
   if(outside)throw Error(id+' 关键帧应在图层时间范围内，第 '+outside.f+' 帧越界，允许的绝对帧为 '+from+' 至 '+(to-1)+'，结束帧不含在内');
+  if(keys?.some(k=>k?.rotate!==undefined||k?.rotation!==undefined)){
+    if(row.motion?.rotate!==undefined)throw Error(id+' 请只定义一个旋转通道');
+    extractRotation(layer,scene.fps);
+  }
   if(layer.keys||layer.typography)validateLayers({[scene.id]:{components:{},edits:{[id]:{
     ...(layer.keys?{keys:layer.keys}:{}),...(layer.typography?{typography:layer.typography}:{})}}}});
   return layer;

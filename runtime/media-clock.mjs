@@ -26,9 +26,9 @@ function table(data,visit){
 export function mediaClock(bytes,duration){
   const movie=box(bytes,'moov');
   if(!movie||box(movie,'mvex'))return;
-  const tracks=[...boxes(movie,'trak')].map(t=>box(t,'mdia')).filter(m=>box(m,'hdlr')?.toString('latin1',8,12)==='vide');
+  const tracks=[...boxes(movie,'trak')].filter(t=>box(box(t,'mdia'),'hdlr')?.toString('latin1',8,12)==='vide');
   if(tracks.length!==1)return;
-  const [media]=tracks,header=box(media,'mdhd');
+  const [track]=tracks,media=box(track,'mdia'),header=box(media,'mdhd');
   if(!header)return;
   const offset=header[0]===1?20:12;
   if(header.length<offset+4)return;
@@ -39,7 +39,19 @@ export function mediaClock(bytes,duration){
   if(!scale||!table(times,(count,delta)=>{
     length+=count;ticks+=count*delta;
     return length<=2_000_000&&delta>0&&Number.isSafeInteger(ticks);
-  })||!length||Math.abs(ticks/scale-duration)>.003)return;
+  })||!length||ticks/scale>duration+.003)return;
+  // An audio tail can extend the movie beyond the last video sample. Check
+  // the video track's own duration, and reject trims or non-unit edit rates.
+  const movieHeader=box(movie,'mvhd'),trackHeader=box(track,'tkhd');
+  const edits=box(box(track,'edts'),'elst');
+  if(edits||Math.abs(ticks/scale-duration)>.003){
+    if(!movieHeader||!trackHeader)return;
+    const m=movieHeader[0]===1?20:12,t=trackHeader[0]===1?28:20;
+    if(movieHeader.length<m+4||trackHeader.length<t+(t===28?8:4))return;
+    const units=movieHeader.readUInt32BE(m);
+    const span=t===28?Number(trackHeader.readBigUInt64BE(t)):trackHeader.readUInt32BE(t);
+    if(!units||Math.abs(span-units*ticks/scale)>1.01)return;
+  }
   const starts=new Float64Array(length);
   let i=0,time=0;
   table(times,(count,delta)=>{
@@ -56,10 +68,18 @@ export function mediaClock(bytes,duration){
     starts.sort();
   }
   const zero=starts[0];
+  if(edits){
+    const wide=edits[0]===1;
+    if(edits.length!==(wide?28:20)||edits.readUInt32BE(4)!==1||
+      edits.readUInt32BE(edits.length-4)!==65536||
+      (wide?Number(edits.readBigInt64BE(16)):edits.readInt32BE(12))!==zero)return;
+  }
   for(let k=0;k<length;k++){
     starts[k]=(starts[k]-zero)/scale;
     if(k&&starts[k]<=starts[k-1]||starts[k]>=duration)return;
   }
+  // Keep the public return type compatible with atTime and indexed callers.
+  starts.duration=ticks/scale;
   return starts;
 }
 export function atTime(starts,seconds){

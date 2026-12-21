@@ -49,7 +49,13 @@ export function authoringCapabilities(surface){
     window:'master layer proposal, review and confirm before undoable video_apply, save separately'
   }[surface];
   if(!target)throw Error('未知工作区');
-  return {surface,target,frames:'video_frames',audio:'video_audio',
+  return {surface,target,pick:'video_pick',frames:'video_frames',audio:'video_audio',
+    scene:'video_compute replace with a scene program (no native id)',
+    source:studio?'scoped drawings':surface==='window'?'existing components only':'project source',
+    sound:studio?'synthesis and project audio':'project audio',
+    audioClip:['project','window'].includes(surface),attachments:studio?'video_image':false,
+    preview:studio?'video_check with shot or video_pick':'video_pick',
+    verify:'video_verify',evidence:'video_task section=evidence',
     check:studio?'video_check without shot':'video_check with render:true',
     frameOrigin:0,interval:'[from,to)',drawingClock:'time = source frame, motion.localFrame = elapsed since entry'};
 }
