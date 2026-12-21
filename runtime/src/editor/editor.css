@@ -832,7 +832,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .chatTree small{font-size:10px;color:var(--muted);flex:none}
 #aiSheet .chatTree .running{color:var(--accent)}
 #aiSheet .chatEmpty{display:block;padding:7px 16px}
-#aiSheet .chatReader{position:absolute;inset:0;background:var(--bg);z-index:4;overflow:auto;padding:12px}
+#aiSheet .chatReader{position:absolute;inset:0;display:flex;flex-direction:column;min-height:0;background:var(--bg);z-index:4;overflow:hidden;padding:12px}
 #aiSheet .chatPage.withChats .chatReader{left:var(--chat-width)}
 #aiSheet .chatReader strong{display:block;margin:12px 0;overflow-wrap:anywhere}
 #aiSheet .chatQuestion{margin:0;align-self:end;white-space:pre-wrap;background:#35353e;border-radius:14px 14px 4px 14px;padding:9px 12px}
@@ -1119,7 +1119,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .chatActions button{padding:5px 9px;background:var(--well);font-size:12px}
 #aiSheet .chatReader .aiLog>div{max-height:none}
 #aiSheet .chatReader .aiAnswer,#aiSheet .chatReader .chatQuestion{white-space:pre-wrap}
-#aiSheet .chatReader:not([hidden]) .aiLog{width:100%;min-height:100px;overflow:auto;flex:1}
+#aiSheet .chatReader:not([hidden]) .aiLog{width:100%;min-height:0;overflow:auto;overscroll-behavior:contain;flex:1}
 #aiSheet .aiLog button.chatFork{font-size:11px;color:var(--muted);justify-self:end}
 #aiSheet .chatNotice{color:var(--accent);overflow-wrap:anywhere}
 #aiSheet .chatLine .chatDelete{width:24px;flex:none;padding:0;justify-content:center;color:var(--muted)}
