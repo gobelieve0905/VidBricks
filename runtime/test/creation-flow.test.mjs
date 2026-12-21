@@ -37,9 +37,41 @@ test('批量制作独立可编辑图层，局改可见，旧版本和宿主访�
   await assert.rejects(call('replace','scene',revision),/工作稿已变化/);
   const sample=await call('inspect','[settings.width,round(sin(pi/2)),scene.objects.length]');
   assert.deepEqual(JSON.parse(sample.content[0].text),[640,1,1008]);
-  for(const exp of ['process.env','import("fs")','scene.constructor','scene["__proto__"]','12/0'])
+  const batch=await call('inspect','((cells)=>{const waves=[{id:1},{id:2}];return waves.flatMap(({id})=>cells.map(([x,y],j)=>({id:"t-"+id+"-"+j,pivot:[x,y]}))).concat(Array.from({length:2},(_,i)=>({id:"deco-"+i}))) })([[120,820],[288,820]])');
+  const rows=JSON.parse(batch.content[0].text);
+  assert.equal(rows.length,6);
+  assert.deepEqual(rows[3],{id:'t-2-1',pivot:[288,820]});
+  assert.equal(rows[5].id,'deco-1');
+  await assert.rejects(call('append','((cells)=>[].concat(cells)([[120,820]])'),/此处.*未写入/);
+  await assert.rejects(call('append','map(4,i=>({motion:{opacity:50+50*sin((f+i*40)/12)}}))'),/未知变量 f.*逐帧公式.*未写入/);
+  const order=await call('inspect','((k)=>[k.sort((a,b)=>a.f-b.f).map(x=>x.f),k.toReversed().map(x=>x.f),k[0].f])([{f:630},{f:616},{f:630}])');
+  assert.deepEqual(JSON.parse(order.content[0].text),[[616,630,630],[630,616,630],630]);
+  await assert.rejects(call('inspect','[1,2].sort((a,b)=>process.env)'),/未知变量/);
+  const formula=await call('inspect','map(2,i=>({motion:{opacity:"50+50*sin((f+"+i*40+")/12)"}}))');
+  assert.equal(JSON.parse(formula.content[0].text)[1].motion.opacity,'50+50*sin((f+40)/12)');
+  for(const exp of ['(()=>{const q=process.env;return q})()','([1].map(i=>i)).concat(scene.constructor)','process.env','import("fs")','scene.constructor','scene["__proto__"]','12/0'])
     await assert.rejects(call('replace',exp),/未知变量|不支持|禁止|有限/);
   assert.deepEqual(JSON.parse(fs.readFileSync(file)),doc);
+});
+
+test('同一任务恢复时列出原始冲突和允许的素材记录，不沿用旧草稿或虚增新调用',async()=>{
+  const {priorMedia,productionEvidence}=await import('../production-evidence.mjs');
+  const {continuation}=await import('../creation-stages.mjs');
+  const {evidenceLedger}=await import('../../src/agent-feedback.mjs');
+  const files=[{path:'game.mp4',reference:true},{path:'cue.wav'}];
+  const source={asset:'game.mp4',revision:'v',frames:[14,87,202,375]};
+  const audio={asset:'cue.wav',revision:'m',from:0,to:1};
+  const past={previous:{sources:[source]},sources:[source,{asset:'outside.png'}],drafts:[{frames:[12]}],audio:[audio,{layer:'test'}]};
+  const old=priorMedia(files,past);
+  assert.deepEqual(old,{sources:[source],audio:[audio]});
+  const program={objects:[{id:'t-2-0',kind:'group',from:610,to:709,keys:[{f:630},{f:616}]}]};
+  const facts=productionEvidence(files,program,{},evidenceLedger(),old);
+  assert.equal(facts.counts.frameImages,0);
+  assert.equal(facts.referenced[0].evidence,'unseen');
+  assert.deepEqual(facts.previous,old);
+  const prompt=continuation({program,stage:{name:'scene'},settings:{seconds:59,fps:30},report:{observations:past},interruption:'ECONNRESET'});
+  assert.match(prompt,/t-2-0.*616.*630/);
+  assert.match(prompt,/ECONNRESET/);
 });
 
 test('工具读取按版本更新，累计调用和字节只做统计',async t=>{

@@ -72,7 +72,7 @@ export function readDrawings(root){
   scan('drawings');
   return files;
 }
-export function attachDrawings(root,next,program,files={},target){
+export function attachDrawings(root,next,program,files={},target,priorSources){
   const names=Object.keys(files);
   if(!names.length&&!program.components?.length)return {next};
   if(new Set(names.map(n=>n.toLowerCase())).size!==names.length||names.some(n=>/^drawings\/art\.[jt]sx?$/i.test(n)&&n!=='drawings/art.tsx'))
@@ -98,7 +98,7 @@ export function attachDrawings(root,next,program,files={},target){
   const original=replace?manifest.agentBase:manifest.art;
   if(original&&!/^src\/(?:[\w.-]+\/)*[\w.-]+\.[jt]sx?$/.test(original))throw Error('工程原始绘制入口无效');
   const prefix='src/ai-'+hash(JSON.stringify([original,custom,files])).slice(0,32)+'/';
-  const sources=replace?new Map():new Map(stagedArt(root,manifest));
+  const sources=replace?new Map():new Map(priorSources??stagedArt(root,manifest));
   for(const [name,source] of Object.entries(files)){
     if(!drawingPath(name)||typeof source!=='string'||Buffer.byteLength(source)>256000)throw Error('组件路径或大小无效 '+name);
     sources.set(prefix+name.slice(9),source);

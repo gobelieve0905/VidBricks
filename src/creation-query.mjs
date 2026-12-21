@@ -59,12 +59,14 @@ export function queryContext(root,{id,fields,from,to},native){
   const states=draft?.simulation?.objects?.find?.(r=>r.id===id)?.states??row.states??base?.states;
   if(states)row={...row,states};
   fields??=Object.keys(row);
-  if(!Array.isArray(fields)||!fields.length||fields.some(k=>typeof k!=='string'||!Object.hasOwn(row,k)))
+  if(!Array.isArray(fields)||!fields.length||fields.some(k=>typeof k!=='string'||!k||Object.hasOwn(Object.prototype,k)))
     throw Error('请指定目标已有字段 '+Object.keys(row).join(','));
   const limited=from!==undefined||to!==undefined;
   if(limited&&(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from||to>data.duration))
     throw Error('补读帧段应为合成内的左闭右开区间');
-  return Object.fromEntries(fields.map(k=>[k,limited&&['keys','states'].includes(k)&&Array.isArray(row[k])?
+  // A track can use either keys or motion. Reading both in one call
+  // must not hide the track that is present, including false and 0.
+  return Object.fromEntries(fields.map(k=>[k,!Object.hasOwn(row,k)?null:limited&&['keys','states'].includes(k)&&Array.isArray(row[k])?
     row[k].filter(n=>n.f>=from&&n.f<to):row[k]]));
 }
 
@@ -72,7 +74,7 @@ export function queryContext(root,{id,fields,from,to},native){
 // even when the path or tool arguments match a prior request.
 export function limitReads(root,tool,telemetry=true){
   if(!['video_task','video_context','video_resources','video_read','video_assets','video_guide','video_list','grep','find','read','ls'].includes(tool.name))return tool;
-  const source=['read','video_read'].includes(tool.name);
+  const source=['read','video_read'].includes(tool.name)||tool.paged;
   const schema=tool.parameters;
   const parameters=!schema?undefined:{...schema,properties:{...schema.properties,
     page:{type:'integer',minimum:1},ifRevision:{type:'string'}}};

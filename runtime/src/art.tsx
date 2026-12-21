@@ -21,9 +21,14 @@ const shape = (name:string, color:string) => visual(name,1,
     <div style={{position:'absolute',inset:0,borderRadius:name==='Disc'?'50%':10,background:props.tint}}/>);
 
 const Shape = visual('Shape',1,{props:{
-  tint:{...tint,default:'#F47D46'},radius:{type:'number',label:'圆角（%）',default:5,range:[0,50],editable:true}
+  tint:{...tint,default:'#F47D46'},radius:{type:'number',label:'圆角（%）',default:5,range:[0,50],editable:true},
+  stroke:{type:'color',label:'描边颜色',default:'#FFFFFF',editable:true},
+  strokeWidth:{type:'number',label:'描边宽度（px）',default:0,range:[0,4096],editable:true}
 },content:{}},({props})=>
-  <div style={{position:'absolute',inset:0,borderRadius:props.radius+'%',background:props.tint}}/>);
+  // A zero-blur inset follows the corner radius and never changes the
+  // layer's bounds, even for strokes wider than half the shorter side.
+  <div style={{position:'absolute',inset:0,borderRadius:props.radius+'%',background:props.tint,
+    boxShadow:props.strokeWidth>0?`inset 0 0 0 ${props.strokeWidth}px ${props.stroke}`:undefined}}/>);
 
 export const options = {background:'#111e30'};
 export default register([Shape, Tile, Title, Artwork, AgentSfx, Music, Video, Backdrop,

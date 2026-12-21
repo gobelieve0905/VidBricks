@@ -47,8 +47,11 @@ export function draftPreview({signal,render,report,delay=450}){
         report({phase:'stagePreview',draft:true,image,frames,revision:task.key.slice(0,8),
           updated:Date.now(),problem:task.problem});
       }
-    }).catch(()=>{
-      if(!stop.aborted&&task===latest)report({phase:'draftStatus',status:'incomplete'});
+    }).catch(error=>{
+      if(stop.aborted||task!==latest)return;
+      const reason=String(error?.message??'').replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]')
+        .replaceAll(process.cwd(),'工程副本').split('\n')[0].slice(0,180);
+      report({phase:'draftStatus',status:'incomplete',reason,revision:task.key.slice(0,8)});
     }).finally(()=>{
       running=controller=undefined;
       if(latest&&latest!==task)schedule();
@@ -77,7 +80,10 @@ export function draftPreview({signal,render,report,delay=450}){
       report({phase:'draftStatus',status:'updating'});
       schedule();
     },
-    checked(){
+    checked(event){
+      // Inspecting an asset, crop or solo layer is independent of a pending
+      // composition render. Only a full draft view supersedes that render.
+      if(event?.source)return;
       if(latest)checkedKey=latest.key;
       cancel();
     },

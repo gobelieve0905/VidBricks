@@ -29,12 +29,14 @@ test('验收仅合并相同附件，保留素材路径、用户参考和末尾�
   const samples=['a','b','c'].map((path,i)=>({kind:'image',path,image:i+1}));
   const images=['a','b','a'].map(data=>({type:'image',mimeType:'image/jpeg',data}));
   const result=visualRequest({samples,images,files:samples,visualRefs:[samples[2]],current:{},program:{},
-    checked:{report:{frames:[1]},scene:{objects:[]},image:'a'}});
+    checked:{report:{frames:[1]},scene:{objects:[{id:'plate',component:'Shape',size:[150,150]},
+      {id:'letter',component:'Artwork',size:[90,108]}]},image:'a'}});
   assert.deepEqual(result.images.map(i=>i.data),['a','b','a']);
   assert.equal(result.images.at(-1).mimeType,'image/png');
   const data=JSON.parse(result.prompt.split('\n').at(-1));
   assert.deepEqual(data.samples,[['a','c'],['b']]);
   assert.deepEqual(data.references,['c']);
+  assert.deepEqual(data.layers.map(row=>row.slice(4)),[[150,150],[90,108]]);
 });
 
 test('重复声明只展开唯一完整匹配，冲突采样和数量错误继续拒绝',()=>{

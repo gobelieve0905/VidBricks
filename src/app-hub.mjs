@@ -10,7 +10,7 @@ export function createHub(studios){
     const {windowId,composition,reply}=body;
     if(!/^[a-f0-9-]{36}$/.test(windowId)||typeof composition!=='string')throw Error('无效编辑窗口');
     const key=binding.token+windowId;
-    for(const [k,w] of windows)if(!w.pending&&Date.now()-w.last>10000)windows.delete(k);
+    for(const [k,w] of windows)if(!w.pending&&!w.running&&Date.now()-w.last>120000)windows.delete(k);
     const w=windows.get(key)??{binding,windowId};
     windows.set(key,w);Object.assign(w,{last:Date.now(),composition,dirty:!!body.dirty});
     const p=w.pending;
@@ -27,7 +27,7 @@ export function createHub(studios){
     if(w.pending)throw Error('窗口正在处理另一项请求，请重新读取');
     return new Promise((resolve,reject)=>{
       const done=fn=>v=>{clearTimeout(timer);delete w.pending;fn(v)};
-      const timer=setTimeout(()=>done(reject)(Error('窗口未确认，请重新读取状态后再操作')),6500);
+      const timer=setTimeout(()=>done(reject)(Error('窗口未确认，请重新读取状态后再操作')),message.drawing?90000:6500);
       w.pending={id:randomUUID(),message,resolve:done(resolve),reject:done(reject)};
     });
   }
@@ -40,7 +40,7 @@ export function createHub(studios){
     const candidates=open.filter(w=>w.binding.project.id===project.id).filter(w=>!req.windowId||w.windowId===req.windowId);
     if(candidates.length!==1)throw Error('请列出工程并指定在线编辑窗口 windowId');
     const w=candidates[0];
-    const snap=await rpc(w,{type:'snapshot'});
+    const snap=await rpc(w,{type:'snapshot',includeArt:req.method.startsWith('video_')});
     if(snap.composition!==w.composition||req.composition&&req.composition!==snap.composition)throw Error('合成已切换');
     const root=project.root;
     if(readRefinement(root)?.revision!==snap.base)throw Error('磁盘已变化，请在 VidBricks 确认草稿后重新载入');

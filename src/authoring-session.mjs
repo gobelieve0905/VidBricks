@@ -1,0 +1,107 @@
+import {z} from 'zod';
+import {hash,projectText} from './files.mjs';
+import {format,replaceScene} from '../runtime/src/story.mjs';
+import {briefSettings} from '../runtime/src/brief.mjs';
+import {listMedia} from '../runtime/media-library.mjs';
+import {drawingPath,attachDrawings} from '../runtime/generated-art.mjs';
+import {prepareDraft,previewInputs} from '../runtime/creation-draft.mjs';
+import {automaticSound,completeSound} from '../runtime/video-sound.mjs';
+import {arrange} from '../runtime/agent-sound.mjs';
+import {compileScene} from '../runtime/agent-scene.mjs';
+import {creationIntent} from '../runtime/creation-intent.mjs';
+import {expectations,requestedSubjects} from '../runtime/creation-verification.mjs';
+import {mediaRole} from '../runtime/production-evidence.mjs';
+import {casualAd} from '../runtime/src/game-creative.mjs';
+
+const sessions=new WeakMap();
+export function clearAuthoring(ledger){sessions.delete(ledger);}
+export function authoring(ledger,id){
+  if(!ledger)return {drawings:{}};
+  if(!sessions.has(ledger))sessions.set(ledger,new Map());
+  const all=sessions.get(ledger);
+  if(!all.has(id))all.set(id,{drawings:{}});
+  return all.get(id);
+}
+export const beginFields={
+  prompt:z.string().min(1),history:z.array(z.string()).optional(),
+  references:z.array(z.string()).optional(),required:z.array(z.string()).optional(),
+  settings:z.object({width:z.number(),height:z.number(),fps:z.number(),seconds:z.number()}).optional()
+};
+export function briefFor(task,raw){
+  const settings=task.settings??raw;
+  return task.prompt?briefSettings(task.prompt,{...settings,count:1}):{...settings,count:1};
+}
+export function beginTask(task,args,settings,files){
+  const {prompt,history=[],references=[],required=[]}=args;
+  const paths=new Set(files.map(f=>f.path));
+  for(const name of [...references,...required])if(!paths.has(name))throw Error('素材不在工程清单 '+name);
+  const next={prompt,history,references,required,settings:args.settings};
+  next.settings=format(briefFor(next,settings));
+  for(const key of Object.keys(task))delete task[key];
+  Object.assign(task,next,{drawings:{}});
+  return next;
+}
+export function stageDrawing(task,name,content){
+  if(!drawingPath(name)||typeof content!=='string'||content.includes('\0')||Buffer.byteLength(content)>256000)
+    throw Error('请提供 drawings/ 下有效的绘制模块，单文件不超过 256000 字节');
+  const drawings={...task.drawings,[name]:content};
+  if(Object.keys(drawings).length>64||Object.values(drawings).reduce((n,s)=>n+Buffer.byteLength(s),0)>1500000)
+    throw Error('绘制模块最多 64 个、合计 1.5 MB');
+  task.drawings=drawings;
+  task.pendingDrawing=true;
+  return {path:name,revision:hash(content),next:'Submit scene.json or video_compute replace to compile the drawing.'};
+}
+export function programSettings(program,base){
+  const fps=program.fps??base.fps;
+  const seconds=program.seconds??(program.duration==null?base.seconds:program.duration/fps);
+  return format({fps,seconds,width:program.width??base.width,height:program.height??base.height,count:1});
+}
+export function compileProposal(root,manifest,id,input,task,base,preserve,priorSources){
+  const brief=task.prompt??'';
+  const settings=task.settings??programSettings(input,base);
+  const refs=new Set(task.references??input.references?.map(r=>r.path));
+  const files=listMedia(root,manifest).map(f=>({...f,reference:refs.has(f.path),required:task.required?.includes(f.path)??false}));
+  for(const file of files)if(file.reference||file.required)file.role=mediaRole(file,brief);
+  const intent=creationIntent({prompt:brief,id,doc:{manifest}});
+  const config={id,settings,files,brief,intent,assertions:expectations(intent),casualAd:casualAd(brief)};
+  config.expectedSubjects=requestedSubjects(brief,config.assertions);
+  config.finalAudio=config.casualAd||!!input.soundtrack||!!input.objects.some(n=>n.sound);
+  let {program}=prepareDraft(input,config);
+  if(automaticSound(program,brief))program=completeSound(program,config);
+  const arranged=program.objects.some(n=>n.sound)?arrange(program,config):{program,config};
+  let compiled,deferred;
+  try{
+    // Reading the source after the authoring write is valid as well.
+    // Final verification checks the live ledger and the current media bytes.
+    compiled=compileScene(arranged.program,{...arranged.config,deferReferenceAnalysis:true},manifest.resources?.portable);
+  }catch(error){
+    // A partial shot or layer batch is not an application candidate yet.
+    // Recompile the full authoring program on every subsequent edit.
+    const preview=previewInputs(arranged.program,arranged.config);
+    compiled=compileScene(preview.program,preview.config,manifest.resources?.portable);
+    deferred=error.message;
+  }
+  if(preserve){
+    const rows=new Map(preserve.objects.map(row=>[row.id,row]));
+    const untouched=new Set(input.objects.filter(row=>rows.has(row.id)&&
+      JSON.stringify(row)===JSON.stringify(rows.get(row.id))).map(row=>row.id));
+    const scene=compiled.scene;
+    compiled.scene={...preserve,...scene,timing:{...preserve.timing,...scene.timing},
+      objects:scene.objects.map(row=>untouched.has(row.id)?rows.get(row.id):row)};
+  }
+  const doc=replaceScene({manifest,values:{}},id,compiled.scene);
+  const drawings=program.components?.length?task.drawings:{};
+  const {next,sources}=attachDrawings(root,doc,program,drawings,id,priorSources);
+  const plan={...arranged,preserve,deferred,original:program,drawings,sources,subjects:compiled.subjects,needsMotion:compiled.needsMotion,assets:compiled.assets,
+    scene:compiled.scene,revision:hash(JSON.stringify(compiled.scene))};
+  return {plan,text:projectText(next.manifest)};
+}
+// Unbound references (e.g. a gameplay example) are intentionally absent
+// from the timeline. Include them in the private proof copy, never in export.
+export function referencePaths(plan){
+  return (plan?.config.files??[]).filter(f=>f.reference).map(f=>f.path);
+}
+export function checkList(previous,id,checks){
+  if(!Array.isArray(checks))throw Error('checks 需要数组');
+  return projectText([...JSON.parse(previous??'[]').filter(c=>c.composition!==id),...checks.map(c=>({...c,composition:id}))]);
+}

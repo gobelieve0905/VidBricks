@@ -22,7 +22,8 @@ function temporary(t){
 test('Skill 文档中的原生清单可直接打开、精修并重开，不依赖工程内 CLI 版本',async t=>{
   const root=temporary(t);
   const guide=fs.readFileSync(path.join(repo,'skills/vidbricks/references/authoring.md'),'utf8');
-  const manifest=JSON.parse(guide.match(/```json\s+([^]*?)```/)[1]);
+  const manifest=[...guide.matchAll(/```json\s+([^]*?)```/g)].map(m=>JSON.parse(m[1])).find(s=>s.runtimeVersion===1&&s.compositions);
+  assert(manifest,'原生清单示例缺失');
   fs.writeFileSync(path.join(root,'vidbricks-project.json'),JSON.stringify(manifest));
   fs.writeFileSync(path.join(root,'vidbricks-refine.json'),'{"positions":{},"landings":{}}');
   fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({dependencies:{vidbricks:'file:vendor/vidbricks-0.5.1.tgz'}}));

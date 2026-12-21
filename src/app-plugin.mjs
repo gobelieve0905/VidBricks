@@ -6,7 +6,7 @@ export async function studioRequest(method,args={},signal){
   const info=liveDaemon(daemonFile);
   if(!info)throw Error('请先在 VidBricks 打开工程');
   if(info.protocol!==protocol)throw Error('请先保存工程并重启新版 VidBricks');
-  const render=method==='video_verify'||method==='video_check'&&args.render===true;
+  const render=['video_verify','video_check','video_apply','video_pick','video_frames','video_audio'].includes(method);
   // Dense control audits can outlast both a preview timeout and fetch's header
   // timeout. Keep the loopback request cancellable until the audit finishes.
   const timeout=AbortSignal.timeout(method.startsWith('video_')?95000:16000);

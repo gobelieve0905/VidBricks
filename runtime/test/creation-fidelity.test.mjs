@@ -31,7 +31,9 @@ test('Skill 和 App 都允许原创自绘、直接整片和用户指定的合层
   }
   for(const guide of [external,app,...['workflow','authoring','motion','editability','grouping'].map(videoGuide)])
     assert.doesNotMatch(guide,/(?:必须|务必|强制)(?:先)?(?:让用户)?确认分镜|(?:禁止|不得|不允许)(?:使用)?(?:自绘|TSX|Canvas)|(?:仅限|只能使用|必须使用)内置(?:预设|模板|样式)/i);
-  const native=JSON.parse(videoGuide('authoring').match(/```json\s+([^]*?)```/)[1]);
+  const [draft,native]=[...videoGuide('authoring').matchAll(/```json\s+([^]*?)```/g)].map(m=>JSON.parse(m[1]));
+  assert(draft.objects.length>0);
+  assert.equal(draft.compositions,undefined);
   assert(native.compositions[0].objects.length>0);
 });
 

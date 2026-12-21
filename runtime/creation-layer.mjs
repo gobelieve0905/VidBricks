@@ -1,5 +1,6 @@
 import {extractRotation,rotationEffect,sampleSteps,onlyRotation,motionSamples} from './creation-motion.mjs';
 import {expandSeries} from './creation-series.mjs';
+import {frameIssue} from './creation-diagnostics.mjs';
 import {formula} from './creation-formula.mjs';
 import {validateLayers} from '../src/layers.mjs';
 import {layerFor} from './src/insert.mjs';
@@ -22,7 +23,12 @@ export function expand(row,scene,files,i,rows){
   if(row.paths&&row.path!=null)throw Error(id+' 请只使用 path 或 paths 中的一种');
   if(component&&(row.path!=null||row.paths))
     throw Error(id+' 的 path/paths 只适用于原生素材层，请改用 kind:image、video 或 audio，组件使用 content.asset');
-  const source=row.paths?row.paths[i%row.paths.length]:row.path;
+  const slot=row.content?.asset;
+  if(!component&&slot&&row.path!=null&&row.path!==slot.default)
+    throw Error(id+' 的 path 与 content.asset.default 不一致');
+  const source=row.paths?row.paths[i%row.paths.length]:row.path??(!component&&kind===slot?.kind?slot?.default:undefined);
+  if(!component&&['image','video','audio'].includes(kind)&&!source)
+    throw Error(id+' 缺少 '+kind+' 素材路径。请用 video_task 的 assets 查询 path 或提供匹配的 content.asset');
   const file=files.get(token(source));
   const layer=component?{id,name,component,pivot,from,to,...(component==='Group'?{group:true}:{}),
     ...(row.audio||['Music','AgentSfx'].includes(component)?{audio:true}:{scalable:true})}:
@@ -60,7 +66,10 @@ export function expand(row,scene,files,i,rows){
     if(row.color)layer.content.color=row.color;
     const [width,height]=layer.size;
     const fontSize=row.fontSize??Math.max(4,Math.floor(Math.min(height*.76,width/Math.max(1,[...text].length),1024)));
-    layer.typography??={basis:text,style:{fontSize},runs:[]};
+    const style={fontSize};
+    if(row.fontWeight!=null)style.fontWeight=row.fontWeight;
+    if(row.textAlign!=null||row.align!=null)style.textAlign=row.textAlign??row.align;
+    layer.typography??={basis:text,style,runs:[]};
   }
   if(layer.content?.asset){
     const {options,kind,default:source}=layer.content.asset;
@@ -128,8 +137,10 @@ export function expand(row,scene,files,i,rows){
       });
     }
   }
-  const outside=layer.keys?.find(k=>k.f<from||k.f>=to);
-  if(outside)throw Error(id+' 关键帧应在图层时间范围内，第 '+outside.f+' 帧越界，允许的绝对帧为 '+from+' 至 '+(to-1)+'，结束帧不含在内');
+  for(let index=0;index<(layer.keys?.length??0);index++){
+    const issue=frameIssue(id,layer.keys,index,from,to);
+    if(issue)throw Object.assign(Error('图层参数无效 '+id+' '+issue.field+' '+issue.reason+'。'+issue.fix),{issue});
+  }
   if(keys?.some(k=>k?.rotate!==undefined||k?.rotation!==undefined)){
     if(row.motion?.rotate!==undefined)throw Error(id+' 请只定义一个旋转通道');
     extractRotation(layer,scene.fps);

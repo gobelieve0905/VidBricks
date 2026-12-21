@@ -22,6 +22,12 @@ export async function assistant(ctx,body) {
   const {session,thinking,action,id,prompt,model}=body;
   if(session!==undefined && (typeof session!=='string'||!/^(legacy|[a-f0-9-]{36})$/.test(session)))throw Error('会话标识无效');
   if(thinking && !['off','minimal','low','medium','high','xhigh','max'].includes(thinking))throw Error('推理强度无效');
+  // New production sessions are author-led even when invoked outside the UI.
+  // The low-level staged protocol remains available for existing integrations.
+  if(action==='plan'){
+    if(body.production===undefined)body={...body,production:'author'};
+    if(!['author','staged'].includes(body.production))throw Error('未知制作协议');
+  }
   const tracked=['plan','refine','rebuild','consult'].includes(action)&&typeof prompt==='string'&&prompt.trim();
   const command=['steer','renameSession','deleteSession','pinSession','archiveSession'].includes(action);
   if(command&&(!session||typeof id!=='string'||!id||id.length>180))throw Error('请选择会话');
@@ -86,18 +92,22 @@ export async function assistant(ctx,body) {
   }
   try {
     let persisted=false;
+    // Shared only by calls belonging to this one editor request. A retry can
+    // resume its own branch without reapplying the original reset or fork.
+    const piBranch={sourceRun:body.sourceRun,resumeStage:!!body.resumeStage};
     const invoke=ctx.invoke??(async args=>{
       // Validation, repair, private notes and scoped modifications never inherit unrelated tools or artifacts.
-      if(!tracked||!id||body.privateNotes||persisted&&!args.continuation||action==='plan'&&!args.studio)
+      if(!tracked||!id||body.privateNotes||persisted&&!args.continuation&&!args.author||action==='plan'&&!args.studio)
         return requestPiText(args);
-      const userBrief=persisted?'继续修复工作稿。'+args.continuation:brief();
+      const resetHistory=args.resetHistory??(body.newVideo===true&&!body.resumeStage);
+      const scopedHistory=args.scopedHistory||action!=='plan'&&
+        ((body.scope?.kind??'all')!=='all'||body.scope?.targets!==undefined);
+      const userBrief=persisted&&args.continuation?'继续修复工作稿。'+args.continuation:brief();
       persisted=true;
-      let turns=history(ctx.directory);
-      if(body.sourceRun){
-        const end=turns.findIndex(t=>t.run===body.sourceRun&&t.composition===id&&(t.session??'legacy')===meta.session);
-        turns=turns.slice(0,end+1);
-      }
-      return nativeTurn({...args,userBrief},ctx.directory,id,meta.session,turns);
+      const result=await nativeTurn({...args,userBrief,scopedHistory,resetHistory,piBranch},
+        ctx.directory,id,meta.session,scopedHistory?[]:history(ctx.directory));
+      if(piBranch.leaf)meta.piLeaf=piBranch.leaf;
+      return result;
     });
     const result=await execute({...ctx,allowOnline:!ctx.invoke,invoke:meter.wrap(invoke),thinking,report,record,onSteer,updates,brief},body);
     if(action==='plan'){
@@ -205,6 +215,7 @@ async function execute(ctx,body) {
   const focus=editFocus(body,scope,scene);
   let readScope=scope;
   if(focus){
+    context.invoke=args=>ctx.invoke({...args,scopedHistory:true});
     const ids=focus.group?scopeFor(scene,doc.values,{kind:'selection',ids:focus.ids},at).ids:focus.ids;
     const allowed=new Set(ids);
     readScope={...scope,ids:scope.ids.filter(id=>allowed.has(id))};

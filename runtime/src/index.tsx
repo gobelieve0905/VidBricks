@@ -21,6 +21,10 @@ async function initialize() {
   if (only && (mode!=='check' || !bound.graph.nodes.has(only))) throw Error('无效的单层检查 '+only);
   const background=componentExport?.transparent?'transparent':manifest.background??options.background;
   const config={...scene,mode,timeoutMs,background};
+  // A/B/B/A repeats the same edit across isolated, preview and export
+  // passes. Only reuse the binding inside this immutable audit snapshot.
+  // Every probe must still execute the painter and read fresh pixels.
+  let lastTrial:{key:string;bound:typeof bound}|undefined;
   const render = createStage(document.querySelector('#stage')!,config);
   return async (at:number,subject?:string,move?:boolean|'hide'|'move',operation?:unknown,pass?:'preview'|'export')=>{
     try {
@@ -32,8 +36,12 @@ async function initialize() {
       }
       if(operation){
         if(!controlAudit||mode!=='check'||only||move)throw Error('无效的参数验证');
-        const edited=editProject(registry,manifest,values,id,at,[operation]).values;
-        const changed=validateProject(registry,manifest,edited).get(id);
+        const key=JSON.stringify([at,operation]);
+        if(lastTrial?.key!==key){
+          const edited=editProject(registry,manifest,values,id,at,[operation]).values;
+          lastTrial={key,bound:validateProject(registry,manifest,edited).get(id)};
+        }
+        const changed=lastTrial.bound;
         return await render(at,()=>changed.frame(at,options,target?[target]:[]));
       }
       if(typeof move==='string'){

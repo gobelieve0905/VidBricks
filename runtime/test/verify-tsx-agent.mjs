@@ -1,40 +1,80 @@
-import {listVersions} from '../version-store.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
-import {startEditor} from '../editor.mjs';
-import {prepare,still} from '../host.mjs';
-import {hotfixStore} from '../hotfix.mjs';
-import {withPage} from '../../scripts/render/browser.mjs';
+import {installAuthor} from './offline-author.mjs';
 
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vb-tsx-agent-'));
 const directory=path.join(dir,'project'),executable=path.join(dir,'pi.mjs');
+// Only the fixture may answer a model request. Set up the isolated state
+// before importing the editor, including when running this test standalone.
+Object.assign(process.env,{VIDBRICKS_HOME:dir,VIDBRICKS_SYSTEM_PI:'off',VIDBRICKS_PI:executable,
+  PI_CODING_AGENT_DIR:path.join(dir,'offline'),npm_config_offline:'true',PATH:dir});
+if(process.platform==='win32')process.env.APPDATA=dir;
+const {listVersions}=await import('../version-store.mjs');
+const {startEditor}=await import('../editor.mjs');
+const {prepare,still}=await import('../host.mjs');
+const {hotfixStore}=await import('../hotfix.mjs');
+const {withPage}=await import('../../scripts/render/browser.mjs');
+const {videoGuide}=await import('../../src/video-guide.mjs');
 fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
 const read=file=>fs.readFileSync(path.join(directory,file),'utf8');
 const original=read('src/art.tsx'),manifest=()=>JSON.parse(read('vidbricks-project.json'));
 const program={name:'Orbit',components:[{name:'Sky',renderer:'canvas'},{name:'Orbit',props:{speed:{type:'number',editable:true,label:'速度',default:2}}}],
   objects:[{id:'sky',name:'天空',component:'Sky',size:[640,360]},{id:'orb',component:'Orbit',name:'轨道',size:[600,300],props:{speed:2}}]};
 const source="import type {Input} from './input';import {color} from './style/color';export default {Sky:()=>({draw(canvas:HTMLCanvasElement){canvas.getContext('2d')!.fillRect(0,0,80,80)},bounds:{sky:{left:0,top:0,width:80,height:80}}}),Orbit:({time,props}:Input)=><svg width={600} height={300}><circle id='orbit' cx={120+time*props.speed} cy={150} r={80} fill={color}/></svg>};";
-fs.writeFileSync(executable,[
-  "import fs from 'node:fs';import {createInterface} from 'node:readline';",
-  "if(process.argv.includes('--version')){console.log('1.10.0');process.exit();}",
-  "const model={id:'test',name:'test',provider:'mock'},send=m=>console.log(JSON.stringify(m));",
-  "for await(const line of createInterface({input:process.stdin})){",
-  "const {id,type,message}=JSON.parse(line);send({type:'response',id,success:true,data:{model,models:[model],disposition:'started'}});",
-  "if(type!=='prompt')continue;",
-  "if(!message.includes('VidBricks Skill')||!process.argv.includes('--skill'))throw Error('skill missing');",
-  "fs.mkdirSync('drawings/style',{recursive:true});",
-  "const branch=message.includes('\"brief\":\"回到红色'),follow=message.includes('第二次')||branch;",
-  "if(branch&&(!fs.readFileSync('drawings/style/color.ts','utf8').includes('#ff2244')||message.includes('仅蓝色版本')))throw Error('did not branch from selected source');",
-  "if(message.includes('调整轨道颜色')&&message.includes('仅蓝色版本'))throw Error('obsolete context after reload');",
-  "if(follow&&!fs.existsSync('drawings/art.tsx'))throw Error('lost source');",
-  "if(!follow)fs.writeFileSync('drawings/input.ts','export type Input={time:number,props:{speed:number}};');",
-  "if(!follow){fs.writeFileSync('drawings/art.tsx',"+JSON.stringify(source)+");fs.writeFileSync('scene.json',"+JSON.stringify(JSON.stringify(program))+");}",
-  "const value=branch?\"'#ff2244'\":follow?\"'#66bbee'\":message.includes('组件类型检查失败')?\"'#ff2244'\":'123';",
-  "fs.writeFileSync('drawings/style/color.ts','export const color:string='+value+';');",
-  "send({type:'tool_execution_end',toolName:'write',isError:false,result:{content:[{type:'text',text:JSON.stringify({written:['drawings/style/color.ts']})}]}});send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[]}});send({type:'agent_settled'});}"
-].join('\n'));
+fs.writeFileSync(executable+'.json',JSON.stringify({source,program,skill:videoGuide('skill')}));
+installAuthor(executable,async({call,prompt})=>{
+  const {source,program,skill}=JSON.parse(fs.readFileSync(import.meta.filename+'.json','utf8'));
+  const run=async(name,args)=>{
+    const reply=await call(name,args);
+    assert(!reply.isError,name+' '+reply.content[0].text?.slice(0,500));
+    return reply;
+  };
+  const text=async(name,args)=>(await run(name,args)).content[0].text;
+  const task=async section=>JSON.parse(await text('video_task',{section}));
+  const read=path=>text('video_read',{path});
+  const write=(path,content)=>run('video_write',{path,content});
+  const skillIndex=process.argv.indexOf('--skill');
+  assert(skillIndex>0);
+  assert.equal(fs.readFileSync(process.argv[skillIndex+1],'utf8'),skill);
+  assert.equal(await text('video_guide',{document:'skill'}),skill);
+  const instruction=(await task('instruction')).prompt;
+  const reopen=instruction.includes('调整轨道颜色');
+  const branch=!reopen&&instruction.includes('回到红色');
+  const follow=branch||instruction.includes('第二次');
+  const action=branch?'branch':reopen?'reopen':follow?'blue':'new';
+  // A new model invocation must never be used to fix the deliberate type error.
+  fs.writeFileSync(import.meta.filename+'.'+action,'started',{flag:'wx'});
+  if(branch||reopen){
+    assert(!prompt.includes('仅蓝色版本'),'obsolete context in prompt');
+    assert(!JSON.stringify(await task('history')).includes('仅蓝色版本'),'obsolete context in history');
+  }
+  const colorFile='drawings/style/color.ts';
+  if(follow){
+    assert.equal(await read('drawings/art.tsx'),source);
+    if(branch||reopen)assert.match(await read(colorFile),/#ff2244/);
+    await write(colorFile,"export const color:string='"+(branch?'#ff2244':'#66bbee')+"';");
+  }else{
+    assert(instruction.includes('用 TSX 创建轨道动画'));
+    assert(prompt.includes(skill),'完整制作 Skill 未提供给模型');
+    await write('drawings/input.ts','export type Input={time:number,props:{speed:number}};');
+    await write('drawings/art.tsx',source);
+    await write(colorFile,'export const color:string=123;');
+    await write('scene.json',JSON.stringify(program));
+    const invalid=await call('video_check');
+    assert(invalid.isError,'expected a real TSX type error');
+    assert.match(invalid.content[0].text,/组件类型检查失败/);
+    assert.match(invalid.content[0].text,/color\.ts/);
+    await run('edit',{path:colorFile,oldText:'123',newText:"'#ff2244'"});
+    assert.match(await read(colorFile),/#ff2244/);
+    const checked=await run('video_verify');
+    assert.equal(checked.details.validation.structure,'passed');
+    assert(checked.content.some(block=>block.type==='image'));
+  }
+  fs.appendFileSync(import.meta.filename+'.turns',action+'\n');
+  return '已完成轨道动画。';
+});
 const editor=await startEditor({directory,executable,hotfixes:hotfixStore({home:dir})});
 try{
   await withPage({job:{scene:{width:1470,height:840}},script:'window.seekFrame=()=>{}'},async({page})=>{
@@ -54,7 +94,8 @@ try{
     }
     async function run(prompt,color){
       await page.click('#assistant');
-      await page.waitForSelector('#aiModel option[value="mock/test"]');
+      await page.waitForSelector('#aiModel option[value="mock/author"]');
+      await page.select('#aiModel','mock/author');
       assert.equal(await page.$eval('#aiMode',n=>n.value),'generate');
       await page.$eval('#aiPrompt',(n,text)=>{n.value=text;n.dispatchEvent(new Event('input'));},prompt);
       await page.click('#aiRequest');
@@ -149,6 +190,10 @@ try{
       fs.writeFileSync(file,"import 'node:fs';\n"+saved);
       await assert.rejects(prepare({directory,mode:'export'}),/未支持依赖/);
     }finally{fs.writeFileSync(file,saved);}
+    assert.deepEqual(fs.readFileSync(executable+'.turns','utf8').trim().split('\n'),['new','blue','branch','reopen']);
     console.log('PASS TSX type repair, isolated preview, draft undo/redo, save/reopen, source follow-up, export');
   });
+}catch(error){
+  if(fs.existsSync(executable+'.log'))console.error(fs.readFileSync(executable+'.log','utf8').slice(0,1200));
+  throw error;
 }finally{await editor.close();fs.rmSync(dir,{recursive:true,force:true});}

@@ -32,6 +32,37 @@ function setup(t){
   saveJson(path.join(root,'vidbricks-project.json'),body.doc.manifest);
   return {root,...body,signal:AbortSignal.timeout(90000)};
 }
+test('真实倒序与重复帧在写入回执和编译时定位，保留原始轨道供模型修复',async t=>{
+  const {root,id,settings,signal}=setup(t),previous=process.cwd();
+  process.chdir(root);
+  t.after(()=>process.chdir(previous));
+  const tools=new Map(),config={id,settings:{...settings,seconds:59},files:[]};
+  register({registerTool:tool=>tools.set(tool.name,tool)});
+  const call=(name,args)=>tools.get(name).execute('test',args,signal);
+  saveJson('.studio.json',config);
+  assert.equal((await call('ls',{directory:'drawings'})).content[0].text,'');
+  const keys=[610,622,630,616,630,700,708].map((f,i)=>({f,x:i}));
+  const object={...ball,id:'t-2-0',from:610,to:709,keys};
+  const answer=await call('video_compute',{mode:'append',expression:JSON.stringify([object])});
+  const {written,diagnostics}=JSON.parse(answer.content[0].text);
+  assert.deepEqual(written,['scene.json']);
+  assert.equal(diagnostics[0].field,'keys[3].f');
+  assert.match(diagnostics[0].fix,/616.*630.*video_patch/);
+  const read=()=>JSON.parse(fs.readFileSync('scene.json','utf8'));
+  assert.deepEqual(read().objects[0].keys,keys);
+  const mixed=await call('video_context',{id:object.id,fields:['keys','from','to','motion']});
+  assert.deepEqual(JSON.parse(mixed.content[0].text),{keys,from:610,to:709,motion:null});
+  await assert.rejects(call('video_context',{id:object.id,fields:['keys','__proto__']}));
+  const {compileScene}=await import('../agent-scene.mjs');
+  assert.throws(()=>compileScene(read(),config),e=>e.issue?.object==='t-2-0'&&e.issue?.frame===616);
+  const patch=keys=>call('video_patch',{patches:[{id:'t-2-0',changes:{keys}}]});
+  const dup=await patch([...keys].sort((a,b)=>a.f-b.f));
+  assert.match(dup.details.diagnostics[0].fix,/630.*重复/);
+  const updated=await patch(keys.filter((_,i)=>i!==3&&i!==4));
+  assert.equal(updated.details.diagnostics,undefined);
+  assert.equal(compileScene(read(),config).scene.objects[0].keys.length,5);
+});
+
 test('App 工具按任意时刻、区间、裁剪与事件查看最新工作稿，读取不等于验收',async t=>{
   const {root,id,media,settings,signal}=setup(t);
   const previous=process.cwd();
@@ -165,6 +196,13 @@ test('工程 MCP 和 CLI 读取同稿，批量计算、暂存、真渲染、视�
   await deliver(await prepare({directory:root,mode:'export'}),path.join(root,'public','sample.mp4'));
   const asset='sample.mp4';
   const clip=await call('video_frames',{asset,frames:[80,1,80]});
+  const jpeg=await observe(root,'video_pick',{source:asset,frames:[80,1,80]},signal);
+  const {selectionPreview}=await import('../../src/selection-preview.mjs');
+  assert.equal(jpeg.content[1].mimeType,'image/jpeg');
+  assert.equal(clip.content[1].mimeType,'image/png');
+  assert.ok(!jpeg.content[0].text.includes('previewSheet'));
+  assert.deepEqual(selectionPreview(jpeg,true).frames,[80,1,80]);
+  assert.notEqual(selectionPreview(jpeg,true).image,jpeg.content[1].data);
   assert.equal(JSON.parse(clip.content[0].text).clock,'presentation');
   const {mediaClock}=await import('../media-clock.mjs');
   const padded=mediaClock(fs.readFileSync(path.join(root,'public',asset)),3.072);
@@ -176,10 +214,21 @@ test('工程 MCP 和 CLI 读取同稿，批量计算、暂存、真渲染、视�
   assert.equal(clip.content[1].data,clip.content[3].data);
   const segment=await observe(root,'video_audio',{asset:'hit.wav',wav:true,from:0,to:3},signal,{allowAudio:true});
   assert.equal(segment.content[1].mimeType,'audio/wav');
+  await call('video_begin',{prompt:'参考示例，制作两个可独立编辑的圆',references:[asset]});
   await call('video_compute',{mode:'replace',expression:'({objects:[{kind:"ellipse",id:"piece-{i}",repeat:2,size:[80,80],pivot:["120+i*140",150],color:"#ed4600"}]})'});
+  const unread=await client.callTool({name:'video_verify',arguments:{}});
+  assert(unread.isError);
+  assert.match(unread.content[0].text,/video_pick.*references/);
+  await call('video_pick',{source:asset,frames:[75,2]});
   const verified=await data('video_verify');
+  assert.equal(verified.observations.referenced[0].evidence,'pixels');
+  assert.equal(verified.observations.referenced[0].analysis,'none');
   assert.deepEqual(verified.validation.instances.map(x=>x.id).sort(),['piece-0','piece-1']);
   assert.notEqual(disk()[0].id,'piece-0');
+  fs.appendFileSync(path.join(root,'public',asset),'new version');
+  const changed=await client.callTool({name:'video_verify',arguments:{}});
+  assert(changed.isError);
+  assert.match(changed.content[0].text,/需分析/);
   assert(segment.details.levels.some(row=>row[1]>0));
   const end=await observe(root,'video_audio',{asset:'hit.wav',from:0,to:500},signal);
   assert.equal(end.details.truncated,true);
@@ -257,7 +306,8 @@ test('独立复核查阅默认拼图外的当前帧，分层和声音保持作�
   const {studioAgent}=await import('../studio-agent.mjs');
   const {root,media,signal,...body}=setup(t);
   let seen=false;
-  const plan=await studioAgent({directory:root,state:{job:body.doc,registry:new Map()},signal,
+  const activity=[];
+  const plan=await studioAgent({directory:root,state:{job:body.doc,registry:new Map()},signal,report:e=>activity.push(e),
     invoke:async args=>{
       if(args.studio){
         assert(args.prompt.includes(agentContract()));
@@ -265,7 +315,8 @@ test('独立复核查阅默认拼图外的当前帧，分层和声音保持作�
         return JSON.stringify({objects:[{...ball,motion:{x:'200*t'}},{id:'price',kind:'text',text:'SKU'}]});
       }
       assert(args.audit);
-      const read=await args.observe('video_frames',{frames:[37]},signal);
+      args.onProgress('video_frames');
+      const read=await args.observe('video_frames',{frames:[37],crop:{x:30,y:30,width:180,height:180}},signal);
       assert.equal(read.details.frames[0].frame,37);
       assert.equal(read.content[1].type,'image');
       seen=true;
@@ -274,6 +325,7 @@ test('独立复核查阅默认拼图外的当前帧，分层和声音保持作�
   assert(seen);
   assert.deepEqual(plan.scene.objects.map(o=>o.id),['orb','price']);
   assert.deepEqual(plan.report.observedFrames,[37]);
+  assert(activity.some(e=>e.phase==='tool'&&e.tool==='video_frames'));
 });
 
 test('实际事件脱敏回放，155 次调用、6 种歧义、98 次失败和 20 张重复附件',async()=>{

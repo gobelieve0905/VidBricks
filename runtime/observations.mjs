@@ -1,3 +1,4 @@
+import {reviewColumns} from './src/creation-limits.mjs';
 import {PNG} from 'pngjs';
 import {areaPreview} from './creation-evidence.mjs';
 import {eventFrame} from '../src/timing.mjs';
@@ -68,11 +69,20 @@ async function pictures(q,meta,signal,capture){
       break;
     }
     bytes+=data.length;
-    blocks.push({type:'image',mimeType:'image/png',data});
+    blocks.push({type:'image',mimeType:data.startsWith('/9j/')?'image/jpeg':'image/png',data});
   }
   const next=offset+blocks.length;
   const {events,starts,...info}=meta;
-  return reply({...info,...size,total,offset,next:next<total?next:undefined,frames:picks.slice(0,blocks.length)},blocks);
+  // Report only the frames actually returned at this resolution. Pauses and
+  // repeated poses are valid, and the author chooses what to inspect next.
+  const grouped=new Map();
+  for(const [i,block] of blocks.entries()){
+    if(!grouped.has(block.data))grouped.set(block.data,new Set());
+    grouped.get(block.data).add(picks[i].frame);
+  }
+  const identical=[...grouped.values()].filter(set=>set.size>1).map(set=>[...set]);
+  return reply({...info,...size,total,offset,next:next<total?next:undefined,frames:picks.slice(0,blocks.length),
+    ...(identical.length?{identicalPictures:identical}:{})},blocks);
 }
 async function mediaFrames(data,type,q,meta,signal){
   let result;
@@ -105,7 +115,7 @@ async function mediaFrames(data,type,q,meta,signal){
     const timing=starts?{starts,clock:'presentation',count:starts.length,fps:starts.length/props.duration}:
       {clock:video?'fps':'still',fps:video?meta.fps:1};
     result=await pictures(q,{...meta,...props,...timing},signal,({seconds},size)=>
-      page.evaluate(async({seconds,box,w,h})=>{
+      page.evaluate(async({seconds,box,w,h,preview})=>{
         const node=window.source;
         if(node.tagName==='VIDEO'&&node.currentTime!==seconds){
           await new Promise((resolve,reject)=>{
@@ -117,8 +127,27 @@ async function mediaFrames(data,type,q,meta,signal){
         const canvas=document.createElement('canvas');
         canvas.width=w;canvas.height=h;
         canvas.getContext('2d').drawImage(node,box.x,box.y,box.width,box.height,0,0,w,h);
-        return canvas.toDataURL('image/png').split(',')[1];
-      },{seconds:seek(seconds),...size}));
+        if(preview){
+          const scale=Math.min(1,280/Math.max(w,h));
+          const tile=document.createElement('canvas');
+          tile.width=Math.max(1,Math.floor(w*scale));tile.height=Math.max(1,Math.floor(h*scale));
+          tile.getContext('2d').drawImage(canvas,0,0,tile.width,tile.height);
+          (window.tiles??=[]).push(tile);
+        }
+        return canvas.toDataURL(preview?'image/jpeg':'image/png',.94).split(',')[1];
+      },{seconds:seek(seconds),...size,preview:video&&q.maxEdge===720&&q.preview===true}));
+    // Keep the contact sheet out of tool content. It only drives the editor's
+    // progress preview. Include only frames that fit in the returned page.
+    const count=result.details.frames.length;
+    if(video&&q.preview&&q.maxEdge===720&&count>1){
+      result.details.previewSheet=await page.evaluate(({cols,count})=>{
+        const canvas=document.createElement('canvas'),{width,height}=window.tiles[0];
+        canvas.width=width*cols;canvas.height=height*Math.ceil(count/cols);
+        const context=canvas.getContext('2d');
+        for(let i=0;i<count;i++)context.drawImage(window.tiles[i],i%cols*width,Math.floor(i/cols)*height);
+        return canvas.toDataURL('image/jpeg',.9).split(',')[1];
+      },{cols:reviewColumns(count),count}).catch(()=>undefined);
+    }
   });
   return result;
 }
@@ -149,7 +178,10 @@ export async function observeSnapshot(snapshot,name,q,signal,options={}){
   if(q.composition&&q.composition!==id)throw Error('合成不在当前范围');
   if(q.layer&&!layerGraph(scene,job.values).nodes.has(q.layer))throw Error('找不到图层 '+q.layer);
   const revision=outputRevision(snapshot);
-  const meta={composition:id,width,height,duration:duration/fps,fps,layer:q.layer,revision};
+  // An incomplete draft can have exactly the same pixels as the eventual
+  // output. Keep its receipt out of the namespace used for final evidence.
+  const proof=options.previewOnly?{revision:'preview:'+revision,status:'preview',final:false}:{revision};
+  const meta={composition:id,width,height,duration:duration/fps,fps,layer:q.layer,...proof};
   if(q.fps&&q.fps!==fps)throw Error('工程帧率为 '+fps+'，自选时间基准仅用于读取素材');
   if(name==='video_audio')return audio(q,meta,signal,async(from,to)=>{
     const source=mixChunks(snapshot,{signal,solo:q.layer?[q.layer]:[],from,to,blockFrames:to-from});
@@ -173,6 +205,19 @@ export async function observeSnapshot(snapshot,name,q,signal,options={}){
     });
   });
   return result;
+}
+
+// These failures occur while assembling a partial scene, before any selected
+// frame is read. Never retry a renderer, permission, scope or selector failure
+// using a different document.
+function unfinished(error,program,settings){
+  if(error.name==='AbortError'||error.code||error.scopeConflict||error.issue)return false;
+  if(error.message==='shots 请按顺序提供连续覆盖全片的 name、from、to 帧区间'){
+    const last=program.shots?.at(-1)?.to;
+    return Number.isSafeInteger(last)&&last>0&&last<Math.round(settings.seconds*settings.fps);
+  }
+  return /^(?:未使用指定素材 |请先完成正式画面，原型或占位方案不能交付|需求包含动作，请添加可编辑关键帧或动画|用户要求 \d+ 个可编辑主体，仅绑定 )/.test(error.message)||
+    /(?: 仍为临时占位，请| 需要 \d+ 个互不嵌套、可独立编辑的图层或组。)/.test(error.message);
 }
 export async function observeProject(root,name,q,signal,options={}){
   signal?.throwIfAborted();
@@ -200,26 +245,37 @@ export async function observeProject(root,name,q,signal,options={}){
     const raw=readWorkspace(root,'scene.json');
     if(raw){
       const {review}=await import('./agent-review.mjs');
-      const {prepareDraft}=await import('./creation-draft.mjs');
+      const {prepareDraft,previewInputs,renderingProgram}=await import('./creation-draft.mjs');
       const input=JSON.parse(raw);
-      const {program}=prepareDraft(name==='video_frames'&&Array.isArray(input.objects)?visualProgram(input):input,config);
-      // Evidence only. Never write a successful inspection receipt.
       const draft={files:readDrawings(root)};
-      const settings={id:config.id,settings:config.settings,files:config.files.map(f=>({...f,required:false,reference:false})),
-        brief:'',intent:{user:{previewOnly:true}}};
-      delete program.references;
-      const last=program.shots?.at(-1)?.to,end=Math.round(settings.settings.seconds*settings.settings.fps);
-      if(last>0&&last<end)program.shots.push({name:'未完成',from:last,to:end});
-      return review(root,settings,program,signal,undefined,{draft,observe:run});
+      // Defer only the proof of reading reference videos to video_verify.
+      // Retain the real scene metadata, audio assets and complete clock so
+      // an author-selected frame can be used for that exact output revision.
+      let observing=false,program;
+      try{
+        const prepared=prepareDraft(input,config,{local:config.adEdit});
+        program=renderingProgram(prepared.program,config);
+        return await review(root,{...config,deferReferenceAnalysis:true},program,signal,undefined,
+          {draft,observe:snapshot=>{observing=true;return run(snapshot);}});
+      }catch(error){
+        signal?.throwIfAborted();
+        if(observing)throw error;
+        if(name==='video_frames'&&error.issue?.code==='AUDIO_RECIPE'&&Array.isArray(input.objects)){
+          program=prepareDraft(visualProgram(input),config).program;
+        }else if(!program||!unfinished(error,program,config.settings))throw error;
+      }
+      const preview=previewInputs(program,config);
+      return review(root,preview.config,preview.program,signal,undefined,
+        {draft,observe:snapshot=>observeSnapshot(snapshot,name,q,signal,{...options,previewOnly:true})});
     }
   }
   if(config?.local)throw Error('请通过宿主读取本次局改的合成画面');
   const native=async directory=>run(await prepare({directory,id:q.composition??config?.id}));
-  return doc?inCopy(root,doc,native):options.workspace?withCandidate(root,options.workspace,native):native(root);
+  return doc?inCopy(root,doc,native,[],options.sources,options.sounds):options.workspace?withCandidate(root,options.workspace,native,options.sounds):native(root);
 }
 
 // Use the exact staged sources and refinement, never apply proposals to inspect them.
-export async function withCandidate(root,workspace,run){
+export async function withCandidate(root,workspace,run,sounds,extraPaths=[]){
   const changes=workspace.proposal();
   if(!changes.length)return run(root);
   const manifest=JSON.parse(workspace.read('vidbricks-project.json'));
@@ -230,5 +286,5 @@ export async function withCandidate(root,workspace,run){
   return inCopy(root,{manifest,values},folder=>{
     if(tests!==null)fs.writeFileSync(path.join(folder,'vidbricks-checks.json'),tests);
     return run(folder);
-  },[],sources);
+  },extraPaths,sources,sounds);
 }

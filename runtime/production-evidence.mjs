@@ -19,7 +19,19 @@ export function analysisStatus(analysis){
   return values.some(s=>!s||/^(?:x+|待定|待分析|todo|n\/?a|unknown|[.。…?？-]+)$/i.test(s))?'incomplete':'declared';
 }
 
-export function productionEvidence(files,program,report,ledger){
+// A restored checkpoint documents earlier observations. Keep those separate
+// from the current turn's counts and never reuse draft frames for approval.
+export function priorMedia(files,observations){
+  const paths=new Set(files.map(f=>f.path));
+  const allowed=r=>paths.has(r?.asset);
+  const merge=key=>{
+    const available=[observations?.previous?.[key],observations?.[key]].filter(Array.isArray).flat().filter(allowed);
+    return [...new Map(available.map(row=>[JSON.stringify(row),row])).values()];
+  };
+  const sources=merge('sources'),audio=merge('audio');
+  if(sources.length||audio.length)return {sources,audio};
+}
+export function productionEvidence(files,program,report,ledger,previous){
   const observed=ledger.summary();
   const referenced=files.filter(f=>f.required||f.reference).map(file=>{
     const {path,role,required,reference}=file;
@@ -30,5 +42,5 @@ export function productionEvidence(files,program,report,ledger){
       evidence:reads.length?'pixels':file.image?'thumbnail':'unseen',
       analysis:analysisStatus(analysis)};
   });
-  return {...observed,referenced};
+  return {...observed,referenced,...(previous?{previous}:{})};
 }

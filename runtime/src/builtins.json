@@ -18,6 +18,22 @@
           50
         ],
         "editable": true
+      },
+      "stroke": {
+        "type": "color",
+        "label": "描边颜色",
+        "default": "#FFFFFF",
+        "editable": true
+      },
+      "strokeWidth": {
+        "type": "number",
+        "label": "描边宽度（px）",
+        "default": 0,
+        "range": [
+          0,
+          4096
+        ],
+        "editable": true
       }
     },
     "content": {}

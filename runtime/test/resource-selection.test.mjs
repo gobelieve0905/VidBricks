@@ -172,7 +172,7 @@ test('两个候选都必须经过画面验证，首个效果被遮挡时选择�
   assert(!snapshot.job.manifest.compositions[0].objects[0].effects);
 });
 
-test('制作工具只在启用时提供批量检索，不重复读库或泄露目录和工程信息',async()=>{
+test('制作工具始终允许工程内批量检索，仅启用时读取公开库，不重复读库或泄露工程信息',async()=>{
   const {registerTools}=await import('../../src/generation-tools.mjs');
   const previous=process.env.VIDBRICKS_LIBRARY;
   const hits=[];
@@ -182,10 +182,23 @@ test('制作工具只在启用时提供批量检索，不重复读库或泄露�
       const tools=new Map();
       registerTools({registerTool:t=>tools.set(t.name,t)},true,lib(hits));
       const tool=tools.get('video_resources');
-      assert.equal('queries' in tool.parameters.properties,enabled);
+      assert.ok('queries' in tool.parameters.properties);
       const query=async()=> (await tool.execute('trial',{queries:[motion,tap]})).content[0].text;
-      if(!enabled)assert.match(await query(),/未启用/);
-      else{
+      const actual={queries:['Tile','Title','Backdrop'].map(query=>({kind:'component',query})),limit:20};
+      const batch=JSON.parse((await tool.execute('trial',actual)).content[0].text);
+      assert.equal(batch.results.length,3);
+      assert.deepEqual(batch.results.map(rows=>rows[0].component),['Tile','Title','Backdrop']);
+      const tile=JSON.parse((await tool.execute('trial',{kind:'component',query:'Tile'})).content[0].text);
+      assert.equal(tile.items[0].source,'registered');
+      assert.equal(tile.items[0].props.tint.type,'color');
+      assert.equal(tile.items[0].id,undefined);
+      const page=JSON.parse((await tool.execute('trial',{kind:'component',limit:1,offset:tile.total})).content[0].text);
+      assert.equal(page.items.length,1);
+      assert.deepEqual(hits,[]);
+      if(!enabled){
+        assert.equal(JSON.parse(await query()).results.length,2);
+        assert.deepEqual(hits,[]);
+      }else{
         const response=await query();
         assert.equal(JSON.parse(response).results[0][0].id,'bounce');
         assert(!/sha256|notice|peaks|wav|bytes/.test(response));

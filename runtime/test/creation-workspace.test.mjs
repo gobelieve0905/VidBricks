@@ -8,6 +8,7 @@ import {fixture,example} from './creation-case.mjs';
 import {studioAgent} from '../studio-agent.mjs';
 import {compileScene} from '../agent-scene.mjs';
 import {replaceScene} from '../src/story.mjs';
+import {videoGuide} from '../../src/video-guide.mjs';
 import {editLayers} from '../../src/layers.mjs';
 
 function inspectTools(cwd,first){
@@ -87,8 +88,11 @@ test('T2.2 只换 gel-23 的图保留父组、选区、手调、共享关系、�
   body.files=['gel-0.svg'];
   body.selection=['gel-23'];
   body.prompt='只换 gel-23 的图，禁止烟花';
+  body.production='author';
   const result=await studioAgent({directory,state:{registry:new Map()},signal:AbortSignal.timeout(20000),
-    invoke:async({prompt})=>{
+    invoke:async({prompt,cwd})=>{
+      assert(prompt.includes(videoGuide('skill')));
+      assert.equal(JSON.parse(fs.readFileSync(path.join(cwd,'.instruction.json'),'utf8')).prompt,body.prompt);
       assert.doesNotMatch(prompt,/gel-24|playback:|hit.wav/);
       const data=JSON.parse(prompt.split('\n').find(n=>n.startsWith('{"brief"')));
       assert.equal(data.parent.id,'float');

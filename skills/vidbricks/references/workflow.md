@@ -5,12 +5,12 @@
 - 默认智能复用。仅查找兼容的素材、效果、通用算法和独立组件，检查嵌套依赖，未分类的数据组件先查层级、槽位、事件和真实依赖，未知代码隔离审阅。
 - 用户说“自由创作”时不主动检索旧玩法或模板。用户点名的素材和独立效果可以从第一步参与。
 - 只有用户明确说“沿用旧玩法”或“基于已有工程”等要求时，才分别使用已有玩法或工程上下文。明确指定的模板和复用范围优先，禁止项仍有效。
-- 无匹配时在工程内自由实现。集中计算运动，稳定 ID 绑定独立图层。验收时说明实际选择及原因，冲突只修对应对象。App 制作 Agent 在隔离副本中限制资源查询。外部 Skill 和 CLI 直接编辑工程清单，需自行遵守上述范围，不能假设有 App 的查询过滤或 scene.json 编译。
+- 无匹配时在工程内自由实现。集中计算运动，稳定 ID 绑定独立图层。验收时说明实际选择及原因，冲突只修对应对象。通过生产工具可共用 scene.json 编译。用 video_task 查可读素材，局改根据授权查询关联素材，写入保持在目标范围。
 
 - 按用户原话分别记录镜头、对象、属性、时间和修订轮次。只在重叠范围更新要求。试想仅预览，改口后停用旧候选。增强反馈时保留原胜负与事件。仅复用某个效果时只取独立曲线与必要依赖，明确标记近似重建或缺少原件。
 - 按类别、父级和可见期分别清点独立主体。对照用户要求检查实际发生的来源、阵营、结果和时序。逻辑阵营与外观分开，缺少证据标明未验证。检查事件前后画面，按对象、帧、原因和可行修复反馈问题。遇到锁定或创意冲突保留原稿。
 
-- 分开记录规则、玩家操作和画面。App 制作 Agent 可用 `playback` 按关卡声明受限规则，明确种子、来源、触发条件和反例，向 `simulation` 输出独立轨道。外部制作需一并交付已验证的原生轨道。仅有轨迹时说明尚未迁移永久规则，逐段补充后复验。复用动作时单独提取关键帧，完整玩法按用户要求提取和插入。临时线框、占位层和未完成原型不进入交付。
+- 分开记录规则、玩家操作和画面。各制作入口可用 `playback` 按关卡声明受限规则，明确种子、来源、触发条件和反例，向 `simulation` 输出独立轨道。交付前核对编译出的原生轨道。仅有轨迹时说明尚未迁移永久规则，逐段补充后复验。复用动作时单独提取关键帧，完整玩法按用户要求提取和插入。临时线框、占位层和未完成原型不进入交付。
 
 ## 工程资源复用
 
@@ -29,9 +29,14 @@
 已有工程先看清单文件名和 runtimeVersion。用目标桌面版附带的 CLI 在工程根目录运行 `vidbricks scan`。结果为 `current` 时直接打开，即使 Skill、工程依赖和 App 的版本号不同也无需重建。仅 `convertible` 用 `vidbricks migrate <新目录>` 转换独立副本。遇到 `blocked` 按报告排查，保留原件，禁止仅改版本号绕过校验。已开窗口用 studio_projects、studio_layers、studio_preview、studio_apply，传相同的窗口、合成、帧、revision 和操作。以最新草稿为准，应用后由设计师保存。新工程选一种入口，不重复初始化或调用模型。
 
 - CLI 用 `vidbricks init <新目录>`，源码用 `node bin.mjs init <新目录>`，独立 ZIP 完整复制 `assets/project/` 到新目录，勿改原件。
-- `generate` 已初始化，用 `video_write` 写入，`video_check` 检查。
+- Pi、Codex 和工程工具共用 `video_compute` 的 expression 字段。可提交单一表达式或有 return 的多行脚本。例如在 append 模式使用 `const a=[]; for(let i=0;i<8;i++) a.push({id:"p-"+i,kind:"ellipse",pivot:[30+i*36,60],size:[16,16]}); return a;`。只读 scene、settings，先复制再修改。可定义局部函数，遍历数组，用 inspect 预览数据、patch 提交差量。此工具不访问宿主进程和网络。
+- 自主制作的广告复核可先用 video_verify 查看当前 revision 和画面，再按需要补看任意帧，调用 video_verify 传入 `review:{revision,pass,issues,evidence}`。根据实际可见的画面填写 gameplay、art、motion 和 creative 四项，每项记录 frames、finding 和 pass。证据不足时说明待确认内容。改稿后使用新版画面。
+- `generate` 已初始化。video_task 查看当前入口。内置已绑定用户要求，外置制作新任务用 video_begin 传 prompt、settings（width、height、fps、seconds）、references（参考路径）、required（必须直接使用的原件路径），可带仅本任务的 history。先用 video_assets 核对路径。用户要求优先，参考视频与 SKU 以实际内容为准。用 video_pick 或 video_frames 自选参考原片帧。已读取对应版本后可省略文字分析。需要复用结论可提交 references 数组，每项包含 path、composition、motion、rhythm。读取记录仅证明取到画面，仍要对照合成结果。
+- 工程 MCP 与编辑器窗口可选 video_verify({background:true}) 做耗时验收。拿到 ticket 后用同一工具传 ticket 和 waitMs:30000，等待结果或查询控件进度。修改工作稿后需重新验收。
+- video_write 先写 drawings/ 模块，再写 scene.json。长内容可用 chunk 分段，首段 offset 为 0，之后用上一回执的 next 和 revision，末段 last 为 true。video_read 按 page 查阅。video_check 的 shot 仅预览，完稿用 video_verify。MCP 遇长检查可传 background 为 true，再向同一工具传 ticket 轮询。
+- 通过 MCP 交付时按 page 读完 video_proposal，确认后用同一版本应用。窗口取 revision，工程取 proposalRevision。改变草稿后重新验收。
 - 工程 MCP 局改优先按 ID 读取图层。源码用 `video_read({path,offset,limit})` 分段读取，沿用 next 偏移。复查已缓存文件传 ifRevision，未变时省略正文。用 `video_stage({path,replace:{revision,before,after}})` 只发唯一匹配的原文和替换内容，沿用返回的新 revision。用 `video_proposal({changesOnly:true})` 复核差异。
-- 内置、工程与窗口都能用 video_compute 的 replace 模式返回无 id 的完整场景对象，共用 repeat、parts、simulation、editableSets 编译器。仅用于完整替换。原生局改保留合成 id。工程和窗口音轨用现有文件，窗口只能用已有组件。源文件编辑在工程工作区完成。video_verify 验收整片，video_task 的 evidence 区段核对本会话已返回的画面与声音测量。
+- 内置、工程与窗口都能用 video_compute 的 replace 模式返回无 id 的完整场景对象，共用 repeat、parts、simulation、editableSets 编译器。仅用于完整替换。原生局改保留合成 id。各入口均可按需自绘、合成声音或使用工程文件。video_verify 验收整片，video_task 的 evidence 区段核对本会话已返回的画面与声音测量。
 - 工程 MCP 用 video_stage 或 video_write 暂存。用 video_frames 看暂存稿，video_check({render:true}) 核对实际输出。展示 video_proposal，用户确认后 video_apply。安装和整片导出由本机执行。
 - 窗口插件先 studio_projects 明确 project 和 windowId。用 video_guide 读相同 Skill。video_append、video_patch、video_compute 写入窗口提案，video_frames 查看提案，video_proposal 取 revision。用户确认后 video_apply({project,windowId,revision}) 更新未保存草稿。放弃用 video_discard。精修用 studio_preview 和 studio_apply。
 

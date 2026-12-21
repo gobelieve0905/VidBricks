@@ -1,5 +1,7 @@
+import {piLines} from './pi-stream.mjs';
 import {selectionPreview} from './selection-preview.mjs';
-import {toolGuard,evidenceLedger,pictureTool,checkTool} from './agent-feedback.mjs';
+import {authorTools} from './author-tools.mjs';
+import {toolGuard,evidenceLedger,pictureTool,checkTool,writeTool} from './agent-feedback.mjs';
 import {creationLoop} from './creation-loop.mjs';
 import {hash} from './files.mjs';
 import {spawn} from 'node:child_process';
@@ -12,6 +14,8 @@ const productionSkill=fileURLToPath(new URL('../skills/vidbricks/SKILL.md',impor
 const studioTools = fileURLToPath(new URL('./studio-generation-tools.mjs', import.meta.url));
 const generationTools = fileURLToPath(new URL('./generation-tools.mjs', import.meta.url));
 const flags = ['--mode', 'rpc', '--no-extensions', '--no-mcp', '--no-skills', '--no-context-files', '--no-prompt-templates', '--offline', '--no-approve'];
+// Preview receipts are namespaced, so show the varying digest in the UI.
+const shortRevision = value => value?.replace(/^preview:/,'').slice(0,8)??'';
 const publicModel = model => model && ({provider: model.provider, id: model.id, name: model.name});
 
 import {resolvePi,discoverPi} from './pi-runtime.mjs';
@@ -27,10 +31,10 @@ async function requireModel(pi) {
   return state;
 }
 
-export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, ad=false,reuse=false,channel="") {
+export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, ad=false,reuse=false,channel="",author=false) {
   const {command, prefix} = resolvePi(executable === 'pi' ? undefined : executable);
   const child = spawn(command, [...prefix, ...flags, ...args], {
-    cwd, env: {...process.env, VIDBRICKS_OBSERVE:channel, VIDBRICKS_LIBRARY:reuse?'1':'0', VIDBRICKS_AD_GUIDES:ad==='review'?'review':ad?'1':'0', VIDBRICKS_CANDIDATE: candidate ?? ''},
+    cwd, env: {...process.env, VIDBRICKS_PIPE:'1', VIDBRICKS_AUTHOR:author?'1':'0', VIDBRICKS_OBSERVE:channel, VIDBRICKS_LIBRARY:reuse?'1':'0', VIDBRICKS_AD_GUIDES:ad==='review'?'review':ad?'1':'0', VIDBRICKS_CANDIDATE: candidate ?? ''},
     stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
   });
   const pending = new Map();
@@ -46,21 +50,19 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, 
     pending.clear();
     rejectExit(error);
   }
-  child.stderr.setEncoding('utf8').on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-600); });
+  let status='';
+  child.stderr.setEncoding('utf8').on('data', chunk => {
+    diagnostics=(diagnostics+chunk).slice(-600);
+    const lines=(status+chunk).split('\n');status=lines.pop().slice(-128);
+    for(const line of lines){
+      const m=/^VB_MEDIA (\d+) (\d+) (\d+)$/.exec(line);
+      if(m)onEvent({type:'provider_input',images:+m[1],deferred:+m[2],bytes:+m[3]});
+    }
+  });
   child.stdin.on('error', fail);
   child.on('error', error => fail(Error(error.code === 'ENOENT' ? '未找到 Pi。请安装 Pi 或设置 VIDBRICKS_PI。' : error.message)));
   child.on('exit', code => fail(Error(`Pi 已退出 (${code ?? 'signal'})${diagnostics.trim() ? '，请检查 Pi 的版本和本地配置。' : '。'}`)));
-  let text = '';
-  child.stdout.setEncoding('utf8').on('data', chunk => {
-    text += chunk;
-    if (text.length > 32_000_000) { fail(Error('Pi 响应超出大小限制')); child.kill(); return; }
-    let end;
-    while ((end = text.indexOf('\n')) !== -1) {
-      const line = text.slice(0, end);
-      text = text.slice(end + 1);
-      let record;
-      try { record = JSON.parse(line); } catch { continue; }
-      if (!record || typeof record !== 'object') continue;
+  child.stdout.setEncoding('utf8').on('data',piLines(record=>{
       const request = pending.get(record.id);
       if (record.type === 'response' && request) {
         pending.delete(record.id);
@@ -68,8 +70,7 @@ export function connectPi(executable, cwd, args, candidate, onEvent = () => {}, 
         if (record.success) request.resolve(record.data);
         else request.reject(Error(record.error || 'Pi 未接受命令'));
       } else if (record.type !== 'response') onEvent(record);
-    }
-  });
+  },error=>{fail(error);child.kill();}));
   function call(type, data = {}) {
     if (ended) return Promise.reject(ended);
     const id = randomUUID();
@@ -94,12 +95,12 @@ export async function requestPiText(options){
   const {withObservationChannel}=await import('./observation-channel.mjs');
   return withObservationChannel(options.observe,options.signal,channel=>executePi({...options,channel}));
 }
-async function executePi({channel,audit,controller,executable, cwd, sessionFile, compact=false, model, prompt, signal, images, onImages, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, reuse = false, onProgress = () => {}}) {
+async function executePi({channel,audit,author=false,controller,executable, cwd, sessionFile, compact=false, model, prompt, signal, images, onImages, thinking, report, onSteer, onWrite, onModelEvent, studio = false, generation = false, ad = false, reuse = false, onProgress = () => {}}) {
   signal.throwIfAborted();
   const videoTools='video_list,video_assets,video_resources,video_pick,video_frames,video_audio,video_read,video_write,video_check,video_verify,video_guide';
   const args = generation || studio ? [
     ...(studio?['--no-session','--skill',productionSkill]:['--session-dir','.video-agent-sessions']),
-    '--no-builtin-tools','--tools',videoTools+',video_append,video_patch,video_compute,video_task,video_context'+(studio?',video_image,read,write,edit,ls,find,grep':''),
+    '--no-builtin-tools','--tools',videoTools+',video_append,video_patch,video_compute,video_task,video_context,video_image,'+Object.keys(authorTools).join(',')+(studio?',read,write,edit,ls,find,grep':',video_begin'),
     '--extension',studio?studioTools:generationTools
   ] : audit&&channel?['--no-session','--no-builtin-tools','--tools','video_pick,video_frames,video_audio',
     '--extension',fileURLToPath(new URL('./observation-tools.mjs',import.meta.url))]:['--no-session', '--no-tools'];
@@ -113,12 +114,13 @@ async function executePi({channel,audit,controller,executable, cwd, sessionFile,
     if (!['off','minimal','low','medium','high','xhigh','max'].includes(thinking)) throw Error('推理强度无效');
     args.push('--thinking',thinking);
   }
-  const guard=toolGuard(),ledger=evidenceLedger();
+  const guard=toolGuard({author}),ledger=evidenceLedger();
   const loop=controller??creationLoop();
   let revision='',changedSinceCheck=false;
   let complete,reply,reasoning=0,characters=0,lastUpdate=0,finished=false,wrote=false;
   const pi = connectPi(executable, cwd, args, undefined, event => {
     onModelEvent?.(event);
+    if(event.type==='provider_input')report?.({phase:'providerInput',images:event.images,deferred:event.deferred,imageBytes:event.bytes});
     const repeats=ledger.counts.repeatFrames;
     ledger.observe(event);
     const failure=guard(event);
@@ -132,10 +134,11 @@ async function executePi({channel,audit,controller,executable, cwd, sessionFile,
     if(report&&event.type==='tool_execution_end'&&!event.isError){
       const {details:d={}}=event.result??{},name=event.toolName;
       let text;
-      if(pictureTool(name)&&d.frames?.length)
-        text=(d.asset??'当前稿')+' · 帧 '+d.frames.map(f=>f.frame).join('、')+' · '+(d.revision??'').slice(0,8)+
+      if((pictureTool(name)||d.captured)&&d.frames?.length)
+        text=(d.asset??'当前稿')+' · 帧 '+d.frames.map(f=>f.frame).join('、')+' · '+shortRevision(d.revision)+
           (ledger.counts.repeatFrames>repeats?' · 重读 '+(ledger.counts.repeatFrames-repeats)+' 帧':'');
-      else if(d.written?.length)text='已写入 '+d.written.slice(0,3).join('、')+' · '+(d.revision??'').slice(0,8);
+      else if(d.written?.length)text='已写入 '+d.written.slice(0,3).join('、')+' · '+shortRevision(d.revision);
+      else if(name==='video_run'&&d.code===0)text='脚本运行完成 · '+d.language+' · 更新 '+d.changed+' 个工作文件';
       else if(name==='video_compute'&&d.inspect)text='场景试算完成，工作稿未变更';
       else if(name==='video_audio'&&d.levels?.length)text='已测量音频 '+(d.asset??'当前稿')+' · '+d.from+'–'+d.to+' 帧'+(d.truncated?'（已到素材末尾）':'')+'，未听评';
       else if(name==='video_image')text='重看初始附件 '+d.image;
@@ -154,9 +157,11 @@ async function executePi({channel,audit,controller,executable, cwd, sessionFile,
     if (event.type === 'tool_execution_start'){
       onProgress(event.toolName);
     }
-    if(studio&&report&&event.type==='tool_execution_end'&&pictureTool(event.toolName)&&!event.isError){
-      const preview=selectionPreview(event.result);
-      if(preview)report({phase:'stagePreview',...preview,draft:true,revision:event.result.details.revision?.slice(0,8),updated:Date.now()});
+    if((studio||audit)&&report&&event.type==='tool_execution_end'&&(pictureTool(event.toolName)||event.result?.details?.captured)&&!event.isError){
+      const d=event.result?.details;
+      const source=d?.asset||d?.layer||(d?.box&&(d.box.width!==d.width||d.box.height!==d.height)?'crop':undefined);
+      const preview=selectionPreview(event.result,true);
+      if(preview)report({phase:'stagePreview',...preview,...(source?{source}:{draft:true}),revision:shortRevision(event.result.details.revision),updated:Date.now()});
     }
     if(studio&&event.type==='tool_execution_update'&&checkTool(event.toolName)){
       const {details,content}=event.partialResult??{};
@@ -169,8 +174,9 @@ async function executePi({channel,audit,controller,executable, cwd, sessionFile,
       const image=event.result?.content?.find(b=>b.type==='image')?.data;
       const frames=event.result?.details?.frames;
       if(image&&frames?.length&&image.length<4000000)report?.({phase:'stagePreview',image,frames});
-      const probe=loop.probe(event.result?.content?.[0]?.text,revision);
       changedSinceCheck=false;
+      if(author)return; // The single consecutive-error guard already reported this call.
+      const probe=loop.probe(event.result?.content?.[0]?.text,revision);
       if(probe.repeat){
         if(controller&&wrote)complete({handoff:probe.reason});
         else complete({limit:'工作稿与诊断均无变化，保留现有进度。'+probe.reason});
@@ -185,7 +191,7 @@ async function executePi({channel,audit,controller,executable, cwd, sessionFile,
       }
       changedSinceCheck=false;
     }
-    if (studio && event.type==='tool_execution_end' && ['write','edit','video_write','video_append','video_patch','video_compute'].includes(event.toolName) && !event.isError&&!event.result?.details?.inspect){
+    if (studio && event.type==='tool_execution_end' && writeTool(event.toolName) && !event.isError&&!event.result?.details?.inspect){
       const result=event.result?.content?.[0]?.text;
       try{
         const receipt=JSON.parse(result);
@@ -210,12 +216,14 @@ async function executePi({channel,audit,controller,executable, cwd, sessionFile,
       }
     }
     if (event.type === 'agent_settled') {finished=true;complete(event);}
-  },ad,reuse,channel);
+  },ad,reuse,channel,author);
   const cancel = () => { void pi.close(); };
   signal.addEventListener('abort', cancel, {once: true});
   try {
     const state = await requireModel(pi);
     if (!state.model) throw Error('Pi 未配置模型。请先运行 vidbricks setup。');
+    if(model?.includes('/')&&model!==state.model.provider+'/'+state.model.id)
+      throw Error('Pi 当前模型与指定模型不一致，已在发送任务前停止');
     report?.({phase:'request',model:state.model.provider+'/'+state.model.id,thinking:state.thinkingLevel,
       supportsImages:state.model.input?.includes('image')});
     if(thinking && state.thinkingLevel!==thinking)throw Error('该模型不支持所选推理强度，请改用默认强度');

@@ -624,5 +624,9 @@ if (token&&job.endpoint) connectEditor(async (route,data)=>{
   if (!response.ok) throw Error(value.error);
   return value;
 },()=>({composition:scene.id,frame,selection:studio.selection(),dirty,locked:occupied()||conflict||reloading,
-  version,manifest,values:draft,base:revision,choice}),(values,proposed)=>change({...current,manifest:proposed??current.manifest,values},'ai'));
+  version,manifest,values:draft,base:revision,choice}),(values,proposed)=>change({...current,manifest:proposed??current.manifest,values},'ai'),
+  (message,now)=>request('/drawing',{version:now.version,revision:now.base,id:now.composition,manifest:now.manifest,values:now.values,
+    stageDrawing:message.drawing,expectedArt:message.manifest.art}),
+  async now=>generated(now.manifest)?(await request('/drawing',{version:now.version,revision:now.base,id:now.composition,
+    manifest:now.manifest,readDrawing:true})).sources:undefined);
 setInterval(watch,700);

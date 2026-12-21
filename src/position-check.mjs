@@ -4,7 +4,7 @@ import {validateProject} from '../runtime/src/contract.mjs';
 import {selectScene} from '../runtime/src/scene.mjs';
 import {scanAnimation,checkEdits} from './animation-check.mjs';
 import {layerGraph,layerFrame,duplicateLayers} from './layers.mjs';
-import {sourceText} from './files.mjs';
+import {hash,sourceText} from './files.mjs';
 import {isPositionId, positionContractVersion, positionPreview} from './position.mjs';
 import {resolveTransforms} from './transform.mjs';
 import {timingVersion, validateTiming} from './timing.mjs';
@@ -12,7 +12,10 @@ import {readRefinement} from './refine-store.mjs';
 import {validateContentOverrides} from './content.mjs';
 import {checkProjectContent} from './content-project.mjs';
 
-export function checkPositionProject(root,{requireLayers=false,edits=false,acceptance=edits}={}) {
+// Only the deterministic edit simulation depends exclusively on scenes and
+// values. Files, bindings and acceptance checks must still run on every call.
+const editSimulations=new WeakMap();
+export function checkPositionProject(root,{requireLayers=false,edits=false,acceptance=edits,editSession}={}) {
   const manifestText = sourceText(root, 'vidbricks-project.json');
   if (!manifestText) throw Error('缺少 vidbricks-project.json');
   const spec = JSON.parse(manifestText);
@@ -57,6 +60,9 @@ export function checkPositionProject(root,{requireLayers=false,edits=false,accep
   const state = readRefinement(root);
   if (!state) throw Error('缺少 vidbricks-refine.json');
   const content = checkProjectContent(root, spec);
+  const key=edits&&editSession?hash(JSON.stringify([requireLayers,spec.compositions,state.values])):undefined;
+  const cached=key&&editSimulations.get(editSession);
+  if(cached&&cached.key===key)simulated=cached.count;
   if (spec.runtimeVersion===1) {
     validateProject(schema(spec),spec,state.values);
     if (spec.art) warnings.push(...scanAnimation(root,spec.art));
@@ -73,7 +79,7 @@ export function checkPositionProject(root,{requireLayers=false,edits=false,accep
     layerFrame(graph,state.values,0);
     const candidate=graph.all.find(n=>!n.removed&&!n.disabled&&!n.group&&!n.audio);
     if(candidate)layerGraph(scene,duplicateLayers(scene,state.values,[candidate.id]).values);
-    if(edits)simulated+=checkEdits(scene,state.values);
+    if(edits&&(!cached||cached.key!==key))simulated+=checkEdits(scene,state.values);
     if(requireLayers){
       if (!scene.animationVersion && scene.objects.some(o=>o.animation||o.timeMode||o.sync))
         warnings.push({message:scene.id+' 未启用 animationVersion:1，动画配置不会生效'});
@@ -93,5 +99,6 @@ export function checkPositionProject(root,{requireLayers=false,edits=false,accep
   const verified=checks.filter(test=>!test.needsRender);
   const pending=checks.filter(test=>test.needsRender);
   if(pending?.length)warnings.push({code:"PENDING_RENDER",message:pending.length+' 项只验证了数据变化，需运行 check --edits 核对实际输出'});
+  if(key)editSimulations.set(editSession,{key,count:simulated});
   return {...(verified?.length?{verified}:{}),...(pending?.length?{pending}:{}),...(warnings.length?{warnings}:{}),...(edits?{simulated}:{}),events:eventIds.size, version: spec.positionVersion, count: ids.size, entry: spec.entry, ...(spec.contentVersion !== undefined && {content: content.size})};
 }

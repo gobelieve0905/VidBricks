@@ -11,7 +11,7 @@ export default function setup(client){
   pi.registerTool({name:'video_guide',label:'VidBricks · production guide',description:'Read the production skill or a chapter.',
     parameters:Type.Object({document:Type.Optional(Type.Union(Object.keys(guides).map(k=>Type.Literal(k))))}),
     execute:async(_,{document='skill'})=>({content:[{type:'text',text:videoGuide(document)}],details:{}})});
-  registerObservationTools(pi,(name,args,signal)=>studioRequest(name,{...args,...(name==='video_audio'?{wav:false}:{})},signal),{project:z.string(),windowId:z.string().optional()});
+  registerObservationTools(pi,(name,args,signal)=>studioRequest(name,args,signal),{project:z.string(),windowId:z.string().optional()});
   for(const [name,[description,shape]] of Object.entries(liveTools)){
     const parameters=z.toJSONSchema(z.object({...shape,composition:z.string().optional(),project:z.string(),windowId:z.string().optional()}),{target:'draft-7'});
     delete parameters.$schema;

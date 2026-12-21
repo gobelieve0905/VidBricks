@@ -2,11 +2,14 @@ import {PNG} from 'pngjs';
 import {reviewColumns} from '../runtime/src/creation-limits.mjs';
 import {areaPreview} from '../runtime/creation-evidence.mjs';
 
-// A source image, crop or solo layer must never replace the draft monitor.
+// Opt-in source views must carry a separate label in the progress monitor.
 // The transport still forwards the originals in full to the agent.
-export function selectionPreview({details:d,content}={}){
-  if(!d?.frames?.length||d.asset||d.layer||d.box?.x!==0||d.box?.y!==0||
-      d.box.width!==d.width||d.box.height!==d.height)return;
+export function selectionPreview({details:d,content}={},includeSource=false){
+  if(!d?.frames?.length||!includeSource&&(d.asset||d.layer||d.box?.x!==0||d.box?.y!==0||
+      d.box.width!==d.width||d.box.height!==d.height))return;
+  const previews=content.filter(b=>b.type==='image'&&b.mimeType==='image/jpeg');
+  if(includeSource&&previews.length&&previews.length===d.frames.length)
+    return {image:d.previewSheet??previews[0].data,mimeType:'image/jpeg',frames:d.previewSheet?d.frames.map(f=>f.frame):[d.frames[0].frame]};
   const images=content.filter(b=>b.type==='image'&&b.mimeType==='image/png');
   const frames=d.frames.map(f=>f.frame);
   if(images.length!==frames.length||frames.length>12)return;

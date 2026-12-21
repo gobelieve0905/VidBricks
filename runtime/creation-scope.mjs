@@ -22,8 +22,7 @@ function inputs(body,media,intent){
       if(row?.reference||chosen.has(file.path))throw Error('已选素材与当前排除要求冲突 '+file.path);
       continue;
     }
-    if(!row?.reference&&!chosen.has(file.path)&&!['project','gameplay'].includes(intent.strategy)&&
-      ['gameplay','template'].includes(meta?.category))continue;
+    // Category ranks recommendations. It must not hide authorized source media.
     const item={...file,reference:!!row?.reference,required:chosen.has(file.path),
       label:meta?.name,tags:meta?.tags,usage:meta?.usage};
     if(item.reference||item.required)item.role=mediaRole(item,body.prompt);
@@ -33,7 +32,8 @@ function inputs(body,media,intent){
       if(data&&typeof data==='string'&&data.length<=380000&&/^\/9j\/[A-Za-z0-9+/]+=*$/.test(data))
         item.image=images.push({type:'image',mimeType:'image/jpeg',data});
       if(item.reference&&file.kind!=='audio'&&!item.image){
-        if(!row.deferred)throw Error('缺少引用画面 '+file.name);
+        // A missing contact sheet must not prevent reading the bound original.
+        if(body.production!=='author'&&!row.deferred)throw Error('缺少引用画面 '+file.name);
         item.deferred=true;
       }
     }

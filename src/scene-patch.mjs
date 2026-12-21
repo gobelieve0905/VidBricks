@@ -3,7 +3,7 @@ import {expandKeyEdits,instanceFields} from './key-edits.mjs';
 import {Type} from 'typebox';
 import {readWorkspace} from './project-workspace.mjs';
 
-const fields=['from','to','pivot','size','x','y','scale','opacity','volume','rotate','rotation','parentId','keys','motion','text','fontSize','color','props','role','blendMode','link','anchor','related','sync','sound'];
+const fields=['component','kind','content','path','typography','fontWeight','textAlign','align','name','from','to','pivot','size','x','y','scale','opacity','volume','rotate','rotation','parentId','keys','motion','text','fontSize','color','props','role','blendMode','link','anchor','related','sync','sound'];
 // Keep the template and its formula index intact when editing one repeated
 // layer. Reject ambiguous IDs before any write.
 function instance(rows,id){
@@ -27,7 +27,7 @@ function instance(rows,id){
 export function patchTool(root,writer){
   return {
     name:'video_patch',label:'Correct related tracks',
-    description:'Patch existing scene.json layers by exact id including repeat instances (tile-2). sound merges recipe fields, tracks replaces all voices. Optional events upserts absolute timeline events by id with name,base,min,max. changes replaces only listed fields ('+fields.join(', ')+'). keys replaces the track. keyEdits:[{f:12,x:8}] updates existing frames only. props and motion merge by property. Use edit for removals or other fields. Recheck with video_check.',
+    description:'Patch existing scene.json layers by exact id including repeat instances (tile-2). sound merges recipe fields, tracks replaces all voices. Optional events upserts absolute timeline events by id with name,base,min,max. Opacity and scale are percentages, 100 is normal. changes replaces only listed fields ('+fields.join(', ')+'). keys replaces the track. keyEdits:[{f:12,x:8}] updates existing frames only. props and motion merge by property. Use edit for removals or other fields. Recheck with video_check.',
     parameters:Type.Object({events:Type.Optional(Type.Array(Type.Unknown(),{minItems:1})),patches:Type.Optional(Type.Array(Type.Object({
       id:Type.String({minLength:1}),changes:Type.Object({},{additionalProperties:true})
     }),{minItems:1}))}),
@@ -66,10 +66,17 @@ export function patchTool(root,writer){
           row={...template,...template.instances[i]};
         }
         if(!row)throw Error('目标缺失或重复 '+id);
+        if(changes.component!==undefined&&changes.kind!==undefined)throw Error('请只指定一种图层类型 '+id);
         for(const [key,value] of Object.entries(expandKeyEdits(row,changes))){
           if(!fields.includes(key)||value==null)throw Error('不支持修改字段 '+key);
           if(single&&!instanceFields.has(key))
             throw Error('该实例不支持修改 '+key);
+          if(key==='component'||key==='kind'){
+            if(typeof value!=='string'||!value.trim())throw Error('图层类型无效 '+id);
+            if(row.part||row.resourceId)throw Error('资源实例请通过整层源码切换类型 '+id);
+            if(key==='component')delete row.kind;
+            else delete row.component;
+          }
           if(key==='sound'&&(row.kind!=='audio'||row.path||row.component||row.paths||row.content))
             throw Error('sound 仅用于无素材的原创音轨 '+id);
           if(key==='props'||key==='motion'||key==='sound'){

@@ -97,15 +97,15 @@ export function localWorkspace({target,prior,previous,drawing,scope,files,brief,
         saveJson(file,slice);
       }
       if(drawing)stage(cwd,readDrawings(args.cwd));
-      saveJson(path.join(cwd,'.studio.json'),{local:true,files:allowed,settings:{width:scene.width,height:scene.height,fps:scene.fps,seconds:scene.timing.duration/scene.fps},target:target?.id,ids:[...selected.keys()]});
+      saveJson(path.join(cwd,'.studio.json'),{local:true,files:allowed,inventory:files,settings:{width:scene.width,height:scene.height,fps:scene.fps,seconds:scene.timing.duration/scene.fps},target:target?.id,ids:[...selected.keys()]});
       saveJson(path.join(cwd,'.task.json'),{brief:args.prompt,images:args.images?.length??0},0);
-      saveJson(path.join(cwd,'.instruction.json'),{prompt:args.prompt,images:args.images?.length??0},0);
+      saveJson(path.join(cwd,'.instruction.json'),{prompt:args.author?brief:args.prompt,images:args.images?.length??0},0);
       for(const [i,image] of (args.images??[]).entries())saveJson(path.join(cwd,'.ref-'+(i+1)+'.json'),image,0);
       indexQueries(cwd,indexed,scene.timing.duration,budget);
       let wrote=false;
-      const observe=args.observe??(args.observeLocal&&((name,q,signal)=>{
-        if(q.layer&&!selected.has(q.layer))throw Error('图层超出本次局部范围');
-        return args.observeLocal(name,q,signal,cwd,submitted(readLocal(file)));
+      const observe=args.observe??(args.observeLocal&&((name,q,signal,options)=>{
+        // Pixels of neighbouring layers are read-only. Edits still use the isolated selection.
+        return args.observeLocal(name,q,signal,cwd,submitted(readLocal(file)),options);
       }));
       const response=await invoke({...args,observe,cwd,onWrite:()=>{wrote=true;args.onWrite?.();}});
       args.signal.throwIfAborted();

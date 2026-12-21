@@ -1,9 +1,10 @@
+import {mediaContext} from './media-context.mjs';
 import {toolGuard} from './agent-feedback.mjs';
 // A Responses provider can promote optional fields to required when strict
 // is omitted. Set it on our own function tools at the serialization boundary.
 // Do not edit provider settings, grammar tools, MCP definitions or messages.
 export function piTransport(client) {
-  const names=new Set(),guard=toolGuard();
+  const names=new Set(),guard=toolGuard({author:process.env.VIDBRICKS_AUTHOR==='1'});
   // Host-side cancellation alone races Pi starting its next HTTP request.
   // Stop the active turn here as well, before control returns to its loop.
   client.on?.('agent_start',()=>{guard.reset();});
@@ -12,7 +13,11 @@ export function piTransport(client) {
       ctx.abort();
   });
   client.on?.('before_provider_request',({payload})=>{
-    if(!Array.isArray(payload?.input)||!Array.isArray(payload.tools))return;
+    if(!payload)return;
+    const view=mediaContext(payload);
+    if(process.env.VIDBRICKS_PIPE==='1')process.stderr.write('\nVB_MEDIA '+[view.images??0,view.deferred??0,view.bytes??0].join(' ')+'\n');
+    payload=view.payload;
+    if(!Array.isArray(payload.input)||!Array.isArray(payload.tools))return payload;
     return {...payload,tools:payload.tools.map(tool=>
       tool.type==='function'&&names.has(tool.name)&&tool.strict==null?{...tool,strict:false}:tool)};
   });

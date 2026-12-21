@@ -5,7 +5,8 @@ import {hash} from './files.mjs';
 // Structured layer edits have their own field-level validation in layerRequest.
 export function externalEdits(root,workspace){
   const version=()=>[readWorkspace(root,'vidbricks-project.json'),readWorkspace(root,'vidbricks-refine.json')];
-  let baseline;
+  let baseline,reviewed;
+  const revision=()=>hash(JSON.stringify(workspace.proposal()));
   function stage(change,raw){
     const [manifest,refine]=version();
     const stamp=hash(JSON.stringify([manifest,refine]));
@@ -18,14 +19,20 @@ export function externalEdits(root,workspace){
       if(guarded)throw Error('工程含锁定或受保护图层，无法验证源码覆盖范围。请用 video_edit_layers 或在副本中修改并复验');
     }
     const result=change();
-    baseline=stamp;
+    baseline=stamp;reviewed=undefined;
     return result;
   }
-  function apply(){
+  function review(){return reviewed=revision();}
+  function assertReviewed(expected){
     if(baseline&&hash(JSON.stringify(version()))!==baseline)throw Error('工程已变化，请重新读取并生成提案');
+    if(!reviewed||reviewed!==revision()||expected&&expected!==reviewed)throw Error('提案未预览或已变化，请用 video_proposal 重新预览');
+  }
+  function apply(expected){
+    if(baseline&&hash(JSON.stringify(version()))!==baseline)throw Error('工程已变化，请重新读取并生成提案');
+    assertReviewed(expected);
     const applied=workspace.apply();
     baseline=undefined;
     return applied;
   }
-  return {stage,apply};
+  return {stage,apply,review,assertReviewed,revision,discard(){baseline=reviewed=undefined;return workspace.discard();}};
 }

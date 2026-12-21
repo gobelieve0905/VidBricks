@@ -224,3 +224,9 @@ export function verifyCategories(scene,values,expected,sets=[]){
   }
   return reports;
 }
+
+export function requestedSubjects(brief,assertions){
+    const explicit=[...subjectClauses(brief).filter(independentBrief).join("，").matchAll(/(\d+)\s*(?:根|条|个|只|颗|枚|件|组|串|层|排|盒)\s*([^。；，,\n]{1,40})/g)]
+      .filter(m=>!/(装饰|粒子|镜头|分镜|画面|音轨|音频|音效|声部|旁白|配乐)/.test(m[2])).at(-1);
+    return (!assertions.categories.length&&Number(explicit?.[1])>1?Number(explicit[1]):undefined);
+}

@@ -39,7 +39,7 @@ const node=path.join(r,win?'runtime/node.exe':'runtime/node');
 const agent=path.join(r,'agent/bin.mjs');
 const inspect=folder=>JSON.parse(execFileSync(node,['workspace.mjs','inspect',folder],{cwd:r,env,encoding:'utf8',timeout:15000}));
 const original=path.join(temp,'历史 原件'),copy=path.join(temp,'迁移 副本');
-async function open(mode,folder=root,source=''){
+async function open(mode,folder=root,source='',seed=false){
   const start=performance.now();
   let prepared=false;
   const language=mode==='open'?'en':'zh';
@@ -85,12 +85,19 @@ async function open(mode,folder=root,source=''){
       }
       const {catalog,revision,values}=await post('read');
       assert.equal(catalog[0].layerVersion,1);
-      assert.equal(catalog[0].objects.length,10);
       if(mode==='new'){
+        assert.equal(catalog[0].objects.length,0);
+        assert.equal(launch.layers,0);
+        stats.sessions.push(launch);
+        ready=true;
+        break;
+      }
+      assert.equal(catalog[0].objects.length,10);
+      if(seed){
         values.positions['scene:title']=[37,9];
         assert.notEqual((await post('save',{revision,values})).revision,revision);
       }else if(folder===root) assert.deepEqual(values.positions['scene:title'],[37,9]);
-      if(mode==='open'&&folder===root) {
+      if(mode==='open'&&folder===root&&!seed) {
         const {version,scene}=job;
         const event=async body=>{
           const reply=await fetch(u.origin+'/export',{method:'POST',headers:{origin:u.origin,'content-type':'application/json'},
@@ -137,6 +144,11 @@ try{
   stats.renderer={version:first.version,source:first.url,checksum:first.sha256,cached:true};
   await open('new');
   assert.equal(inspect(root).install,false);
+  // New projects start empty. Load the layered test fixture only into our
+  // disposable copy, then exercise edit persistence and rendering on reopen.
+  for(const name of ['src','public','vidbricks-project.json','vidbricks-refine.json'])
+    fs.cpSync(new URL('../starter/'+name,import.meta.url),path.join(root,name),{recursive:true});
+  await open('open',root,'',true);
   if(win){
     console.log('Checking portable launcher');
     const result=execFileSync(env.ComSpec,['/d','/s','/c','""'+path.join(r,'VidBricks.cmd')+'" -InspectProject "'+root+'""'],

@@ -23,7 +23,7 @@ export async function withObservationChannel(read,signal,run){
       if(!Object.hasOwn(observationTools,name))throw Error('未知预览请求');
       const query=observationQuery(name,observationTools[name].schema.strict().parse(args));
       const result=await read(name==='video_pick'?'video_frames':name,name==='video_pick'?
-        pickQuery(query):query,AbortSignal.any([signal,cancel.signal]));
+        pickQuery(query):query,AbortSignal.any([signal,cancel.signal]),{preview:name==='video_pick'});
       res.end(JSON.stringify(result));
     }catch(error){res.writeHead(400).end(JSON.stringify({error:error.message}));}
   });

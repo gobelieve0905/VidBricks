@@ -1,5 +1,11 @@
 # VidBricks 的 AI 接入与精修
 
+## 内置 Pi 自主制作
+
+在 AI 助手中沿用已配置的 Pi 模型。整片制作自动加载 VidBricks Skill，与外置插件使用同一套制作工具。模型按用户要求自主查看参考视频和 SKU、编写制作脚本、组织图层、检查工作稿及修订。应用前可以查看提议和手动修改的冲突。外部客户端需要连接制作工具才能直接读取窗口和实际画面。
+
+内外两端都可用 video_workspace 保存脚本、选帧和中间结果，video_run 运行 JS、TS 或本机已支持的隔离程序，video_stage_file 把生成的源码交给草稿写入工具。用 video_workspace 的 status 查当前能力，操作示例见[脚本与工作区](skills/vidbricks/references/workspace.md)。
+
 ## 在 Codex 中安装 VidBricks 插件
 
 先安装 VidBricks 桌面应用。插件需要 Codex 能从 PATH 运行 Node.js 22.19+ 的 `node`。插件内含编辑 Skill 和本地 MCP 服务的启动配置，不需要 Pi 或中转服务器。插件可以读取已打开窗口的选区、图层和内容，在确认后将修改写入可撤销的草稿。模型如何处理工具结果取决于 Codex 的设置。
@@ -71,7 +77,7 @@ ChatGPT 云端需要可达的 HTTPS 服务或 OpenAI Secure MCP Tunnel。`http:/
 4. 在新会话中启用该 MCP / 插件，让 ChatGPT 读取一次 `video_guide` 的 `skill` 文档，按独立编辑需求确定图层，复用样板并用 `video_stage` 暂存需要改动的文件。仅在需要时读取相应协议。查看 `video_proposal` 后确认 `video_apply`。
 5. 在本机检查生成的依赖和 scripts，运行 `npm ci --ignore-scripts`、`npx --no-install vidbricks prepare`、`npm run check`、`npm run studio`。用 VidBricks 精修并保存，运行工程自己的 `npm run render` 导出。
 
-用 video_guide 读取共用 Skill，根据用户的要求、SKU 和参考视频分层。video_task、video_assets、video_context 和 video_resources 可查询当前工程，video_frames 自选素材、合成、事件、区间或图层，video_audio 查混音。video_compute、video_append 和 video_patch 用于批量计算与增量创作。video_stage 或 video_write 暂存源码。video_check({render:true}) 检查暂存稿的实际画面。展示 video_proposal，用户确认后 video_apply 写入工程。工具限绑定工程，禁止凭据、越界路径和 shell。执行新源码前审查改动。
+用 video_guide 读取共用 Skill，根据用户的要求、SKU 和参考视频分层。video_task、video_assets、video_context 和 video_resources 可查询当前工程，video_frames 自选素材、合成、事件、区间或图层，video_audio 查混音。video_compute、video_append 和 video_patch 用于批量计算与增量创作。外置新任务用 video_begin 传用户原话、规格和素材路径。内外置制作共用 scene.json、drawings/、分层、条件控件和音轨。video_write 暂存，可用 chunk 分段。用 video_verify 验收，长任务传 background 为 true，再用 ticket 轮询。video_check({render:true}) 检查暂存稿的实际画面。展示 video_proposal，用户确认后 video_apply 写入工程。工具限绑定工程，禁止凭据、越界路径和 shell。执行新源码前审查改动。
 
 本包提供可直接连接的 MCP Server，不含已通过 OpenAI 商店审核的公开插件。安装 npm 包不会自动把它登记到个人 ChatGPT 账号。
 

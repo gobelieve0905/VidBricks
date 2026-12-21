@@ -28,9 +28,10 @@ function eventLabel(e){
     if(e.phase==='brief'){
       const {width,height,seconds,fps}=e.settings;
       return ui(`我会按 ${width} × ${height}、${seconds} 秒、${fps} fps 制作这条视频。`,`I’ll use ${width} × ${height} at ${fps} fps for ${seconds} seconds.`)+
-        (e.references?ui(`已收到 ${e.references} 份参考素材，共 ${e.samples} 个视频采样帧，接下来会对照画面布局和动作节奏。`,` I’ll compare layout and timing across ${e.references} references and ${e.samples} sampled frames.`):'');
+        (!e.references?'':e.samples?ui(`已收到 ${e.references} 份参考素材，附带 ${e.samples} 个视频采样帧。`,` Received ${e.references} references and ${e.samples} sampled frames.`):
+          ui(`已绑定 ${e.references} 份参考素材，可自主查看原件与选帧。`,` ${e.references} references available for inspection and frame selection.`));
     }
-    if(e.phase==='verified')return ui(`已抽检 ${e.frames} 帧。当前方案包含 ${e.layers} 个图层，其中 ${e.animated} 个有动画。`,`Checked ${e.frames} frames across ${e.layers} layers, including ${e.animated} animated layers.`)+
+    if(e.phase==='verified')return ui(`已抽检 ${e.frames} 帧。当前方案包含 ${e.layers} 个图层，其中 ${e.animated} 个含动画轨道。`,`Checked ${e.frames} frames across ${e.layers} layers, including ${e.animated} with animation tracks.`)+
       (e.assets?ui(`已绑定 ${e.assets} 份项目素材。`,` Linked ${e.assets} project assets.`):'');
     if(e.phase==='preview')return ui('已生成预览','Preview ready');
     if(e.phase==='retry'&&e.text)return ui('检查时发现以下问题，正在修正。','Correcting a problem found during review.')+' '+diagnostic(e.text);
@@ -43,6 +44,8 @@ function eventLabel(e){
         edit:ui('正在修改源码','Editing source'),ls:ui('正在查看工程目录','Listing files'),find:ui('正在定位文件','Finding files'),grep:ui('正在搜索源码','Searching source'),
         video_assets:ui('正在分析素材','Inspecting media'),video_guide:ui('正在查阅制作规范','Reading production guide'),
         video_read:ui('正在读取工程','Reading project'),video_list:ui('正在查看工程文件','Listing files'),
+        video_run:ui('正在运行制作脚本','Running author script'),video_workspace:ui('正在使用工作文件','Working with task files'),
+        video_stage_file:ui('正在从工作文件更新草稿','Staging a work file'),
         video_compute:ui('正在计算场景数据','Computing scene data'),video_append:ui('正在追加图层','Appending layers'),
         video_patch:ui('正在修改图层','Updating layers'),video_task:ui('正在核对任务','Checking task'),
         video_pick:ui('正在自主选帧','Reading selected frames'),video_frames:ui('正在读取画面','Reading frames'),
@@ -85,9 +88,10 @@ function response(t){
     const m=t.metrics;
     const detail=el('details','aiUsage');
     const fmt=v=>Number.isFinite(v)?v.toLocaleString():'—';
-    detail.append(el('summary','',[t.stage?.ad?ui('广告 Skill','Ad Skill'):'',ui('模型用量','Model usage'),fmt(m.calls)+ui(' 次请求',' requests')].filter(Boolean).join(' · ')),
+    detail.append(el('summary','',[t.stage?.ad?ui('广告 Skill','Ad Skill'):'',ui('模型用量','Model usage'),fmt(m.transport?.requests??m.calls)+(m.transport?ui(' 次模型请求准备',' provider inputs'):ui(' 次调用',' invocations'))].filter(Boolean).join(' · ')),
       el('small','',ui('输入 ','Input ')+fmt(m.input)+ui(' · 输出 ',' · Output ')+fmt(m.output)+ui(' · 缓存读取 ',' · Cached ')+fmt(m.cacheRead)+
         ui(' · 图片 ',' · Images ')+fmt(m.images)+ui(' · 工具 ',' · Tools ')+fmt(m.tools)+ui(' · 重试 ',' · Retries ')+fmt(m.retries)));
+    if(m.transport)detail.append(el('p','',ui('请求图片 ','Images in requests ')+m.transport.images+ui(' · 释放历史图片 ',' · Deferred historical images ')+m.transport.deferred));
     const e=m.evidence;
     if(e)detail.append(el('p','',[
       ui('成功选帧 ','Frame requests succeeded ')+(e.frameRequests-e.frameErrors)+'/'+e.frameRequests,

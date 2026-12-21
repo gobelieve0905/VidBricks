@@ -15,6 +15,20 @@ test('T11.1 同版本不同构建与模块可区分，诊断只含公开信息',
   const first=buildIdentity(runtime);
   fs.writeFileSync(path.join(runtime,'src/editor/notes.mjs'),'private');
   const next=buildIdentity(runtime);
+  let prior=next;
+  for(const file of ['studio-agent.mjs','../src/pi.mjs','../skills/vidbricks/SKILL.md']){
+    const target=path.join(runtime,file);
+    fs.mkdirSync(path.dirname(target),{recursive:true});
+    for(const text of ['initial','changed']){
+      fs.writeFileSync(target,text);
+      const current=buildIdentity(runtime);
+      assert.notEqual(current.build,prior.build);
+      prior=current;
+    }
+  }
+  fs.writeFileSync(path.join(runtime,'private.json'),'user content');
+  assert.deepEqual(buildIdentity(runtime),prior);
+  assert.deepEqual(prior.modules.slice(-3),['author','pi','skill']);
   assert.equal(next.version,first.version);
   assert.notEqual(next.build,first.build);
   assert.deepEqual(first.modules,['host']);

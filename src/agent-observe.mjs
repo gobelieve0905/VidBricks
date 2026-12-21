@@ -8,7 +8,7 @@ const common={composition:z.string().nullish(),asset:z.string().min(1).nullish()
   fps:z.number().positive().max(1000).nullish(),from:index.nullish(),to:positive.nullish()};
 export const observationTools={
   video_pick:{schema:z.object({source:z.string().min(1),frames:z.array(index).min(1)}),
-    description:'Read exactly the specified absolute frames. Only two fields: source is a listed asset path or "draft" for the current composition, frames is an array of zero-based frame numbers. For a still image use [0]. Up to 12 per page at 720px, resend remaining numbers if next is returned. For full resolution, seconds, crop or solo layers use video_frames.'},
+    description:'Read exactly the specified absolute frames. Only two fields: source is a listed asset path or "draft" for the current composition, frames is an array of zero-based frame numbers. For a still image use [0]. Up to 12 per page at 720px (video previews use JPEG, video_frames uses lossless PNG), resend remaining numbers if next is returned. For full resolution, seconds, crop or solo layers use video_frames.'},
   video_frames:{schema:z.object({...common,frames:z.array(index).min(1).nullish(),seconds:z.array(z.number().nonnegative()).min(1).nullish(),
     step:positive.nullish(),event:z.string().nullish(),offsets:z.array(z.number().int()).min(1).nullish(),
     crop:z.object({x:index,y:index,width:positive,height:positive}).nullish(),maxEdge:positive.nullish(),offset:index.nullish()}),
@@ -45,7 +45,8 @@ export function registerObservationTools(pi,run,extra={}){
 export async function observe(root,name,args,signal,options){
   if(name==='video_pick'){
     const {composition,...input}=args;
-    return observe(root,'video_frames',{composition,...pickQuery(observationTools.video_pick.schema.strict().parse(input))},signal,options);
+    const {observeProject}=await import('../runtime/observations.mjs');
+    return observeProject(root,'video_frames',{composition,preview:true,...pickQuery(observationTools.video_pick.schema.strict().parse(input))},signal,options);
   }
   const spec=observationTools[name];
   const {observeProject}=await import('../runtime/observations.mjs');

@@ -1,3 +1,7 @@
+import {z} from 'zod';
+import {authorTools} from './author-tools.mjs';
+import {workspaceTool} from './author-workspace.mjs';
+import {readDrawings} from '../runtime/generated-art.mjs';
 import {evidenceLedger} from './agent-feedback.mjs';
 import {piTransport} from './agent-wire.mjs';
 import path from 'node:path';
@@ -41,16 +45,38 @@ export default function register(raw){
       const task=readLocal(path.join(root,'.task.json'),{});
       let rows=[];
       try{rows=JSON.parse(bytes??'{}').objects??[];}catch{/* Source still available through video_read. */}
-      const data=section==='evidence'?ledger.summary():section==='history'?readLocal(path.join(root,'.history.json'),[]):section==='instruction'?readLocal(path.join(root,'.instruction.json'),task):section==='assets'?config.files??[]:section==='layers'?
+      const data=section==='evidence'?{...ledger.summary(),previous:readLocal(path.join(root,'.research.json'),undefined)}:section==='history'?readLocal(path.join(root,'.history.json'),[]):section==='instruction'?readLocal(path.join(root,'.instruction.json'),task):section==='assets'?config.inventory??config.files??[]:section==='layers'?
         rows.map(({id,from,to,kind,parentId,repeat})=>({id,from,to,kind,parentId,repeat})):
         {...task,revision,objectCount:rows.length,local:!!config.local,capabilities:authoringCapabilities(config.local?'local':'studio')};
       return {content:[{type:'text',text:JSON.stringify(data)}],details:{revision,section:section??'task',returned:'text'}};
     }});
   const tools=new Map();
   registerTools({registerTool:tool=>{tools.set(tool.name,tool);pi.registerTool(tool);}},true,undefined,ledger);
-  pi.registerTool({name:'video_verify',label:'Final validation',description:'Full validation of the current draft. No arguments. Use video_pick for quick inspection.',
-    parameters:Type.Object({}),execute:(id,_,signal,update)=>tools.get('video_check').execute(id,{refresh:true},signal,update)});
+  pi.registerTool({name:'video_verify',label:'Final validation',
+    description:'Check the complete draft and see actual frames and the revision. Optional review with this revision, pass, issues and evidence for gameplay, art, motion and creative. Recheck after any edit.',
+    parameters:Type.Object({review:Type.Optional(Type.Unknown())}),
+    execute:(id,args,signal,update)=>tools.get('video_check').execute(id,{review:args?.review,refresh:true},signal,update)});
   const writer=tools.get('video_write'),patch=patchTool(root,writer),append=appendTool(root,writer);
+  for(const [name,[description,shape]] of Object.entries(authorTools)){
+    const schema=z.object(shape).strict();
+    const parameters=z.toJSONSchema(schema,{target:'draft-7'});
+    delete parameters.$schema;
+    pi.registerTool({name,label:name,description,parameters,execute:async(id,raw,signal)=>{
+      const args=schema.parse(raw);
+      const config=readLocal(path.join(root,'.studio.json'),{});
+      const scene=readWorkspace(root,'scene.json');
+      return workspaceTool({owner:ledger,root,id:config.id,persistent:!!config.author&&!config.adEdit&&!config.local,
+        manifest:JSON.parse(readWorkspace(root,'vidbricks-project.json')??'{}'),settings:config.settings??{},
+        task:readLocal(path.join(root,'.instruction.json'),{}),assets:config.files??[],
+        drawings:name==='video_run'?readDrawings(root):undefined,scene,sceneRevision:hash(scene??''),
+        stage:(target,content,expected)=>{
+          if(expected&&hash(readWorkspace(root,'scene.json')??'')!==expected)throw Error('工作稿已变化，请重新读取');
+          return writer.execute(id,{path:target,content},signal);
+        },
+        capture:(source,frame)=>tools.get('video_frames').execute(id,{frames:[frame],...(source==='draft'?{}:{asset:source})},signal)
+      },name,args,signal);
+    }});
+  }
   pi.registerTool(patch);
   pi.registerTool(append);
   pi.registerTool(computeTool(root,writer,append,patch));

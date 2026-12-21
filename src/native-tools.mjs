@@ -1,3 +1,7 @@
+import {sceneProgram} from '../runtime/creation-native.mjs';
+import {authorTools} from './author-tools.mjs';
+import {workspaceTool,resetWorkspace} from './author-workspace.mjs';
+import {authoring,beginFields,beginTask,compileProposal,stageDrawing,programSettings} from './authoring-session.mjs';
 import {extractRotation} from '../runtime/creation-motion.mjs';
 import {authoringCapabilities} from './video-guide.mjs';
 import {expand} from '../runtime/creation-layer.mjs';
@@ -16,52 +20,100 @@ const file='vidbricks-project.json',composition=z.string().optional(),page=z.num
 const base={composition,revision:z.string().optional()};
 const item=z.record(z.string(),z.unknown());
 export const nativeTools={
-  video_task:['Read the selected native composition, revision, capabilities, layers, assets or observation evidence. Long results use page.',{composition,page,section:z.enum(['task','layers','assets','evidence']).optional()}],
+  ...Object.fromEntries(Object.entries(authorTools).map(([name,[description,shape]])=>[name,[description,{...shape,composition}]])),
+  video_image:['Reopen a numbered reference from video_begin. Use video_frames for arbitrary frames.',{composition,image:z.number().int().positive()}],
+  video_begin:['Bind the user brief, settings, selected reference paths and required originals to this task before authoring. Use only user-authorized material.',{composition,...beginFields}],
+  video_task:['Read the selected native composition, revision, capabilities, layers, assets or observation evidence. Long results use page.',{composition,page,section:z.enum(['task','layers','assets','evidence','instruction','history']).optional()}],
   video_context:['Read one staged native layer by id and optional fields or absolute [from,to) frame interval.',{composition,page,id:z.string(),fields:z.array(z.string()).optional(),from:z.number().int().optional(),to:z.number().int().optional()}],
   video_append:['Append native objects or App kind layers (ellipse, rectangle, text, group, audio, image, video) with unique IDs. Optional shot uses shot-relative keys.',{...base,objects:z.array(item).min(1),shot:z.object({name:z.string(),from:z.number().int(),to:z.number().int()}).optional()}],
   video_patch:['Patch native layers by id and changes including text, color, pivot, size, opacity, keys (props merge, keyEdits update existing frames), or upsert timing events.',{...base,patches:z.array(z.object({id:z.string(),changes:item})).optional(),events:z.array(item).optional()}],
   video_compute:[computeTool().description+' In replace mode return a Studio scene with objects and no id to compile repeat, parts, simulation and editableSets. Or return a native {...scene,objects} with its id. Use project media paths for sound.',{...base,page,expression:z.string(),mode:z.enum(['inspect','append','patch','replace'])}]
 };
-export async function nativeTool(root,workspace,stage,name,args,signal,surface,ledger){
+export function nativeTool(root,workspace,stage,name,args,signal,surface,ledger){
+  const run=()=>executeNative(root,workspace,stage,name,args,signal,surface,ledger);
+  return ledger?ledger.capture(name,run):run();
+}
+async function executeNative(root,workspace,stage,name,args,signal,surface,ledger){
   const raw=workspace.read(file),manifest=JSON.parse(raw);
   const index=manifest?.compositions?.findIndex(s=>!args.composition||s.id===args.composition);
   if(index==null||index<0)throw Error('请指定已有合成');
   const original=manifest.compositions[index],duration=original.timing?.duration??original.duration;
-  const {width,height,fps,id}=original,settings={width,height,fps,seconds:duration/fps};
+  const {width,height,fps,id}=original,task=authoring(ledger,id);
+  const settings=task.settings??{width,height,fps,seconds:duration/fps};
   const scene={...original,duration,events:original.timing?.events??[]};
   const text=JSON.stringify(scene),revision=hash(text);
   if(args.revision&&args.revision!==revision)throw Error('合成已变化，请重新查询');
   const result=value=>({details:{revision,...(name==='video_task'?{section:args.section??'task',returned:'text'}:{})},content:[{type:'text',text:scopedPage(root,JSON.stringify(value),args.page)}]});
+  if(name==='video_image'){
+    const asset=task.references?.[args.image-1];
+    if(!asset)throw Error('请先通过 video_begin 绑定参考路径，或直接用 video_pick');
+    const {observe}=await import('./agent-observe.mjs');
+    const r=await observe(root,'video_frames',{asset,maxEdge:720,composition:id},signal);
+    return {...r,details:{...r.details,image:args.image}};
+  }
+  if(name==='video_begin'){
+    const info=beginTask(task,args,settings,listMedia(root,manifest));
+    resetWorkspace(task);
+    ledger?.reset();
+    return result(info);
+  }
+  if(name==='video_task'&&args.section==='instruction')return result({prompt:task.prompt??'',settings,references:task.references,required:task.required});
+  if(name==='video_task'&&args.section==='history')return result(task.history??[]);
   if(name==='video_task'&&args.section==='evidence')return result(ledger?.summary()??{});
   if(name==='video_task')return result(args.section==='assets'?listMedia(root,manifest):
     args.section==='layers'?scene.objects.map(({id,component,from,to,parentId})=>({id,component,from,to,parentId})):
-    {revision,id,settings,duration,events:scene.events,objects:scene.objects.length,capabilities:authoringCapabilities(surface)});
+    {revision,id,settings,brief:task.prompt,references:task.references,required:task.required,duration,events:scene.events,objects:scene.objects.length,capabilities:authoringCapabilities(surface)});
   if(name==='video_context')return result(queryContext(root,args,scene));
-  const writer={settings,read:()=>workspace.read(file)===raw?text:null,execute:async(_,{content})=>{
+  const prior=ledger?.plan(id);
+  const authored=prior?.original;
+  const matches=!prior||prior.revision===hash(JSON.stringify(original));
+  if(Object.hasOwn(authorTools,name)){
+    const {prompt,references,required}=task;
+    return workspaceTool({owner:task,root,id,manifest,settings,task:{prompt,references,required},assets:listMedia(root,manifest),
+      drawings:task.drawings,scene:matches&&authored?JSON.stringify(authored):
+        task.prompt&&!original.objects.length?'{"objects":[]}':text,sceneRevision:revision,
+      stage:(target,content,expected)=>executeNative(root,workspace,stage,'video_write',{composition:id,path:target,content,revision:expected},signal,surface,ledger),
+      capture:async(source,frame)=>{
+        const query={composition:id,frames:[frame],...(source==='draft'?{}:{asset:source})};
+        if(workspace.capture)return workspace.capture(query);
+        const {observe}=await import('./agent-observe.mjs');
+        return observe(root,'video_frames',query,signal,{workspace,sounds:prior?.sounds});
+      }},name,args,signal);
+  }
+  const useProgram=authored&&(name==='video_append'||name==='video_patch'||['append','patch'].includes(args.mode));
+  if(useProgram&&!matches)throw Error('原生图层已独立修改，请读取当前版本并重新绑定场景，避免覆盖改动');
+  const appendProgram=task.prompt&&!authored&&!original.objects.length&&(name==='video_append'||args.mode==='append');
+  const buffer=useProgram?JSON.stringify(authored):appendProgram?'{"objects":[]}':text;
+  const writer={settings,read:()=>workspace.read(file)===raw?buffer:null,execute:async(_,{content})=>{
     if(workspace.read(file)!==raw)throw Error('工程已变化，请重读并重试');
-    const next=JSON.parse(content);
+    let next=sceneProgram(JSON.parse(content),id);
+    // Both direct and computed appends can introduce authoring constructs into
+    // an existing native composition. Keep the untouched original rows verbatim.
+    let preserve=useProgram?prior.preserve:undefined;
+    if(next.id===id&&(name==='video_append'||args.mode==='append')&&
+        next.objects.slice(original.objects.length).some(n=>n.repeat||n.sound||n.part||n.resourceId||n.motion)){
+      preserve=original;
+      next={objects:next.objects,events:next.events,shots:next.shots};
+    }
     // A Studio program has no native composition identity. Compile it
     // before staging, without treating its expression fields as native keys.
     if(next.id===undefined&&Array.isArray(next.objects)){
-      const {compileScene}=await import('../runtime/agent-scene.mjs');
-      const {replaceScene}=await import('../runtime/src/story.mjs');
-      if(next.objects.some(n=>n.sound)||next.soundtrack)
-        throw Error('当前宿主使用工程音频，请指定 kind:audio 和 path。');
-      if(next.components?.length||next.checks?.length)
-        throw Error('自定义源码与控件检查须在工程工作区提交，请使用 video_write 或已有组件。');
-      const files=listMedia(root,manifest);
-      const references=new Set((next.references??[]).map(r=>r.path));
-      const options={settings,id,files:files.map(f=>({...f,reference:references.has(f.path)}))};
-      const compiled=compileScene(next,options,manifest.resources?.portable);
-      const proposal=replaceScene({manifest,values:{}},id,compiled.scene).manifest;
+      const {plan,text:proposal}=compileProposal(root,manifest,id,next,task,settings,preserve,workspace.sources);
       signal?.throwIfAborted();
       if(workspace.read(file)!==raw)throw Error('工程已变化，请重读并重试');
-      const receipt=stage(file,projectText(proposal));
-      ledger?.recordPlan(compiled.scene,compiled.subjects);
-      return {details:receipt,content:[{type:'text',text:JSON.stringify(receipt)}]};
+      const receipt=await stage(file,proposal,plan);
+      if(plan.deferred)Object.assign(receipt,{final:false,pending:plan.deferred});
+      ledger?.recordPlan(plan.scene,plan.subjects,plan);
+      task.pendingDrawing=false;
+      return {details:{written:['scene.json'],...receipt},content:[{type:'text',text:JSON.stringify(receipt)}]};
     }
-    if(!Array.isArray(next.objects)||next.id!==original.id||next.duration!==duration)
-      throw Error('请保留原生合成的标识与时长，替换时使用 {...scene,objects:...}');
+    if(!Array.isArray(next.objects)||next.id!==original.id)throw Error('请保留原生合成的标识');
+    const changedDuration=next.duration!==duration?next.duration:next.timing?.duration??next.duration;
+    if(next.duration!==duration&&next.timing?.duration!==undefined&&next.timing.duration!==duration&&next.timing.duration!==next.duration)
+      throw Error('合成 duration 与 timing.duration 不一致');
+    if(changedDuration!==duration||next.width!==width||next.height!==height||next.fps!==fps)
+      programSettings({...next,duration:changedDuration},settings);
+    next.duration=changedDuration;
     const files=listMedia(root,manifest);
     const media=new Map(files.map(f=>[f.path,f]));
     const ids=new Set();
@@ -72,7 +124,7 @@ export async function nativeTool(root,workspace,stage,name,args,signal,surface,l
       if(row.kind){
         if(row.sound||row.repeat)throw Error('原生工程请提供音频素材路径，并用 video_compute 展开重复层');
         const normalized=creationDefaults({objects:[row]},{settings,files}).objects[0];
-        layer=expand(normalized,{...next,timing:{...next.timing,duration}},media,0,1);
+        layer=expand(normalized,{...next,timing:{...next.timing,duration:changedDuration}},media,0,1);
       }else{
         if(row.keys?.some(k=>k.rotate!==undefined||k.rotation!==undefined)){
           if(row.effects?.some(e=>e.id?.startsWith('vb-rotate-')))
@@ -92,20 +144,34 @@ export async function nativeTool(root,workspace,stage,name,args,signal,surface,l
       return layer;
     });
     if(original.duration===undefined)delete next.duration;
-    if(original.timing||next.events?.length)next.timing={...next.timing,duration,events:next.events??next.timing?.events??[]};
+    if(original.timing||next.events?.length)next.timing={...next.timing,duration:changedDuration,events:next.events??next.timing?.events??[]};
     delete next.events;
     manifest.compositions[index]=next;
-    const receipt=stage(file,projectText(manifest));
-    return {details:receipt,content:[{type:'text',text:JSON.stringify(receipt)}]};
+    const receipt=await stage(file,projectText(manifest));
+    return {details:{written:[file],...receipt},content:[{type:'text',text:JSON.stringify(receipt)}]};
   }};
+  if(name==='video_write'){
+    if(args.path==='scene.json')return writer.execute(name,args);
+    const reply=result(stageDrawing(task,args.path,args.content));
+    reply.details.written=[args.path];
+    return reply;
+  }
+  if(name==='video_read'){
+    if(args.path==='scene.json')return result(matches&&authored||scene);
+    const entry=manifest.art?.match(/^(src\/ai-[0-9a-f]{32}\/)(?:index\.tsx)$/)?.[1];
+    const path=entry&&args.path.startsWith('drawings/')?entry+args.path.slice(9):undefined;
+    const source=task.drawings[args.path]??(path&&workspace.sources?.get(path));
+    if(typeof source!=='string')throw Error('当前任务没有这份绘制源码');
+    return {content:[{type:'text',text:scopedPage(root,source,args.page)}]};
+  }
   const append=appendTool(root,writer),patch=patchTool(root,writer);
   const tool={video_append:append,video_patch:patch,video_compute:computeTool(root,writer,append,patch)}[name];
-  return tool.execute(name,args,signal);
+  return tool.execute(name,useProgram||appendProgram?{...args,revision:undefined}:args,signal);
 }
 export function registerNative(pi,root,workspace,stage,ledger){
   for(const [name,[description,shape]] of Object.entries(nativeTools)){
     const schema=z.object(shape),parameters=z.toJSONSchema(schema,{target:'draft-7'});
     delete parameters.$schema;
-    pi.registerTool({name,label:name,parameters,description,execute:(_,args,signal)=>nativeTool(root,workspace,stage,name,schema.parse(args),signal,'generate',ledger)});
+    pi.registerTool({name,label:name,parameters,description,paged:true,execute:(_,args,signal)=>nativeTool(root,workspace,stage,name,schema.parse(args),signal,'generate',ledger)});
   }
 }

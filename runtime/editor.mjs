@@ -369,6 +369,20 @@ export async function startEditor({directory=root,port=0,executable,language,end
       }
       if(req.url==='/drawing'){
         approvedRegistry(directory,state,manifest);
+        if(body.readDrawing){
+          const sources=stagedArt(directory,manifest);
+          return json({sources:sources?.size?[...sources]:undefined});
+        }
+        if(body.stageDrawing){
+          const {attachDrawings}=await import('./generated-art.mjs');
+          const {components,files}=body.stageDrawing;
+          const {next,sources}=attachDrawings(directory,{manifest},{components},files,id);
+          if(!sources||next.manifest.art!==body.expectedArt)throw Error('绘制提案已变化，请重新检查');
+          const {checkDrawings}=await import('../src/check-drawings.mjs');
+          await inCopy(directory,{...next,values:values??state.job.values},checkDrawings,[],sources);
+          rememberArt(directory,next.manifest,sources);
+          return json({staged:true});
+        }
         if(!generated(manifest)&&!body.resourcePreview)throw Error('无效的绘制入口');
         const art=projectArt(directory,manifest,stagedArt(directory,manifest));
         const {script}=await bundle('src/isolated-stage.mjs',art);

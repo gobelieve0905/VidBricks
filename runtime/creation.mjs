@@ -124,7 +124,7 @@ export async function creation(ctx,body) {
           body={...body,autoSound:checked.checkConfig?.autoSound===true};
         }
         if(resumeSource&&!fullScene(resumeSource))throw Error('请从原来的局部选区继续');
-        plan=await studioAgent({...ctx,onChecked,onWork,discardChecked,continueChecked,resumeSource},body,media,prior,body.session?source:undefined);
+        plan=await studioAgent({...ctx,runId,onChecked,onWork,discardChecked,continueChecked,resumeSource},body,media,prior,body.session?source:undefined);
         signal.throwIfAborted();
       }catch(error){
         // A pause preserves unverified edits alongside the selected preview.
@@ -318,8 +318,8 @@ export async function creation(ctx,body) {
       const affected=changedLayers(doc,next,id);
       const replacesScene=!run.previewOnly&&!run.final&&!doc.manifest.compositions.find(c=>c.id===id).trackIds?.length;
       return {...result,replacesScene,affected,summary:run.previewOnly?'独立方案仅供预览，原稿保持不变。':'本次修改涉及 '+affected.length+' 个图层。',
-        changes:[{label:run.shots[0].name,after:layers+' 层 · '+animated+' 个动画层 · '+assets.length+' 个素材 · 抽检 '+frames.length+' 帧 · 模拟编辑 '+simulated+' 次'+(verified?' · 专项验收 '+verified.length+' 项':'')},
-          ...(run.report.validation?.warnings??[]).slice(0,8).map(after=>({label:'复核提示',after})),
+        changes:[{label:run.shots[0].name,after:layers+' 层 · '+animated+' 层含动画轨道 · '+assets.length+' 个素材 · 抽检 '+frames.length+' 帧 · 模拟编辑 '+simulated+' 次'+(verified?' · 专项验收 '+verified.length+' 项':'')},
+          ...[run.report.validation?.motionSources?.note,...run.report.validation?.warnings??[]].filter(Boolean).slice(0,8).map(after=>({label:'复核提示',after})),
           ...(run.previewOnly?[{label:'独立方案',after:'仅预览，原工程未修改'}]:[]),
           ...(sources?[{label:'TSX · '+next.manifest.art,after:Object.keys(run.drawings).join(' · ')}]:[]),
           ...(run.references??[]).map(r=>({label:r.path,after:[r.composition,r.motion,r.rhythm].join(' · ')}))]};

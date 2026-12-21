@@ -1,23 +1,47 @@
 import fs from 'node:fs';
+import {StringDecoder} from 'node:string_decoder';
+import {evidenceLedger} from '../src/agent-feedback.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {hash,saveJson} from '../src/files.mjs';
 import {stateDir,sessionDir} from '../src/state.mjs';
+import {withAuthorFiles} from '../src/author-workspace.mjs';
 import {requestPiText} from '../src/pi.mjs';
 
 const safeDir=p=>{try{return fs.lstatSync(p).isDirectory();}catch{return false;}};
 const stamp=p=>{const s=fs.lstatSync(p);if(!s.isFile())throw Error('会话路径无效');return s.size+'-'+s.mtimeMs;};
-const read=p=>{stamp(p);return fs.readFileSync(p,'utf8').split('\n').filter(Boolean).map(l=>JSON.parse(l));};
+function read(p,reduce=x=>x){
+  stamp(p);
+  const fd=fs.openSync(p,'r'),decoder=new StringDecoder('utf8'),block=Buffer.alloc(256*1024),entries=[];
+  let rest='';
+  try{
+    for(;;){
+      const n=fs.readSync(fd,block);
+      const lines=(rest+(n?decoder.write(block.subarray(0,n)):decoder.end())).split('\n');
+      rest=n?lines.pop():'';
+      for(const line of lines)if(line.trim())entries.push(reduce(JSON.parse(line)));
+      if(!n)return entries;
+    }
+  }finally{fs.closeSync(fd);}
+}
+function compactTool(entry){
+  const m=entry.message;
+  if(m?.role==='toolResult'&&Array.isArray(m.content)&&m.content.some(b=>b.type==='image')){
+    m.content=m.content.filter(b=>b.type!=='image');
+    m.content.push({type:'text',text:'历史画面可按路径、图层和帧号重新读取。'});
+  }
+  return entry;
+}
 const write=(p,entries)=>fs.writeFileSync(p,entries.map(e=>JSON.stringify(e)+'\n').join(''),{mode:0o600,flag:'wx'});
 const now=()=>new Date().toISOString();
 const uid=()=>randomUUID().slice(0,8);
 const text=m=>typeof m.content==='string'?m.content:(m.content??[]).filter(b=>b.type==='text').map(b=>b.text).join('\n');
 const active=new Set();
-function lineage(entries){
+function lineage(entries,leaf=entries.at(-1)?.id){
   if(entries[0]?.version<2)return entries.slice(1);
   const index=new Map(entries.slice(1).map(e=>[e.id,e])),out=[];
-  for(let e=index.get(entries.at(-1)?.id);e;e=index.get(e.parentId)){
+  for(let e=index.get(leaf);e;e=index.get(e.parentId)){
     out.push(e);index.delete(e.id);
   }
   return out.reverse();
@@ -65,6 +89,17 @@ function append(file,before,entry){
   if(stamp(file)!==before)throw Error('会话已变化，请刷新再试');
   fs.appendFileSync(file,'\n'+JSON.stringify(entry)+'\n');
 }
+function acquire(lock){
+  if(fs.existsSync(lock)){
+    stamp(lock);
+    const pid=Number(fs.readFileSync(lock,'utf8'));
+    if(Number.isSafeInteger(pid)&&pid>0)try{process.kill(pid,0);}
+    catch(e){if(e.code==='ESRCH')fs.unlinkSync(lock);}
+  }
+  try{fs.writeFileSync(lock,String(process.pid),{flag:'wx',mode:0o600});}
+  catch{throw Error('其他窗口正在操作此会话，请稍后重试');}
+  return ()=>fs.rmSync(lock,{force:true});
+}
 export function piHistory(executable,currentRoot){
   const cache=new Map(),lookup=new Map();
   function scan(registered,visible=new Set()){
@@ -111,15 +146,7 @@ export function piHistory(executable,currentRoot){
       return {messages:rows.slice(Math.max(0,end-30),end),more:end>30};
     }
     if(active.has(file))throw Error('会话正在生成');
-    const lock=path.join(stateDir,'pi-chat-settings',session+'.lock');
-    if(fs.existsSync(lock)){
-      stamp(lock);
-      const pid=Number(fs.readFileSync(lock,'utf8'));
-      if(Number.isSafeInteger(pid)&&pid>0)try{process.kill(pid,0);}
-      catch(e){if(e.code==='ESRCH')fs.unlinkSync(lock);}
-    }
-    try{fs.writeFileSync(lock,String(process.pid),{flag:'wx',mode:0o600});}
-    catch{throw Error('其他窗口正在操作此会话，请稍后重试');}
+    const release=acquire(path.join(stateDir,'pi-chat-settings',session+'.lock'));
     try{
       if(stamp(file)!==revision)throw Error('会话已更新，请刷新');
       if(action==='pinSession'||action==='archiveSession')settings(session,{[action==='pinSession'?'pinned':'archived']:!!value});
@@ -145,7 +172,7 @@ export function piHistory(executable,currentRoot){
         finally{active.delete(file);}
       }else throw Error('不支持的会话操作');
       return {ok:true};
-    }finally{fs.rmSync(lock,{force:true});}
+    }finally{release();}
   }
   function bind(selection,composition){
     const item=lookup.get(selection.session);
@@ -230,46 +257,134 @@ export function sharedHistory(directory,turns){
 export function renameShared(directory,id,session,name){
   const root=fs.realpathSync(directory),link=location(root,keyFor(root,id,session));
   if(!link)return;
+  if(active.has(link.file))throw Error('Pi 会话正在生成');
   const entries=read(link.file);
   append(link.file,link.revision,{type:'session_info',id:uid(),parentId:entries.at(-1).id,timestamp:now(),name});
 }
 
-export async function nativeTurn(args,directory,id,session,turns,invoke=requestPiText){
+export async function nativeTurn({piBranch={},...args},directory,id,session,turns,invoke=requestPiText){
+  const config=path.join(args.cwd,'.studio.json');
+  const studio=args.studio&&fs.existsSync(config)?JSON.parse(fs.readFileSync(config,'utf8')):undefined;
+  // Scoped tools receive only the host's projection. Even a compacted session
+  // can contain prompts, attachments or file contents outside that projection.
+  if(args.scopedHistory||studio?.local||studio?.adEdit)return invoke({...args,sessionFile:undefined});
   const root=fs.realpathSync(directory),key=keyFor(root,id,session);
   const dir=nativeRoot(root);
   for(const folder of [links(),dir]){
     fs.mkdirSync(folder,{recursive:true,mode:0o700});
     if(!safeDir(folder))throw Error('会话目录不可用');
   }
-  const link=location(root,key);
+  // Includes first turns, before a native filename is available. Also share
+  // the existing native-chat lock with rename, fork and send operations.
+  const release=acquire(path.join(links(),key+'.lock'));
+  let link,unlock;
+  try{
+    link=location(root,key);
+    if(link){
+      const token=hash(link.file);
+      settings(token);
+      unlock=acquire(path.join(stateDir,'pi-chat-settings',token+'.lock'));
+      if(stamp(link.file)!==link.revision)throw Error('Pi 会话已变化，请刷新');
+      active.add(link.file);
+    }
+    return await produceTurn(args,root,key,dir,id,session,turns,invoke,studio,piBranch,link);
+  }finally{
+    if(unlock){active.delete(link.file);unlock();}
+    release();
+  }
+}
+
+async function produceTurn(args,root,key,dir,id,session,turns,invoke,studio,branch,link){
   const legacy=path.join(links(),key+'.jsonl');
   const entries=link?read(link.file):fs.existsSync(legacy)?read(legacy):[
     {type:'session',version:3,id:randomUUID(),cwd:root,timestamp:now()}];
   const header=entries[0];
   if(header.cwd!==root||!/^[-\w]+$/.test(header.id))throw Error('工程会话目录不一致');
   const dest=link?.file??path.join(dir,now().replace(/[:.]/g,'-')+'_'+header.id+'.jsonl');
+  const rows=turns.filter(t=>t.composition===id&&(t.session??'legacy')===session&&!t.status);
+  const exclusions=studio?.intent?.user?.records?.filter(r=>r.value==='exclude')??[];
+  const scope=studio&&hash(JSON.stringify([studio.intent?.strategy,studio.files?.map(f=>f.path).sort(),exclusions]));
+  const continuing=branch.key===key&&branch.scope===scope&&(!args.resetHistory||branch.cwd===args.cwd);
+  const source=!continuing&&branch.sourceRun;
+  const anchor=source&&(entries.findLast(e=>e.vb&&e.vbRun===source)?.id??rows.find(t=>t.run===source)?.piLeaf);
+  const startOver=!continuing&&(args.resetHistory||args.resetWorkspace||exclusions.length>0);
+  // Only a verified editor leaf can reconnect an earlier version. If an
+  // older installation did not store one, the approved draft and prompt
+  // remain available, but the native tail is not safe to guess.
+  const selected=continuing?branch.leaf:source?anchor:entries.at(-1)?.id;
+  let replay=!startOver&&selected&&(!source||header.version===3&&entries.some(e=>e.vb&&e.id===anchor))?
+    lineage(entries,selected):[];
+  const priorScope=replay.findLast(e=>e.vbScope)?.vbScope;
+  const changed=scope&&priorScope&&scope!==priorScope;
+  if(changed)replay=[];
+  const tip=entries.findLast(e=>e.type!=='session_info')?.id;
+  const reset=!!(startOver||changed||source&&(!replay.length||anchor!==tip));
+  const resumeSource=source&&(!startOver||branch.resumeStage)&&!changed?source:undefined;
   if(!link){
     header.vidbricks={id:header.id,composition:id,session};
     for(const e of entries.slice(1))e.vb=true;
-    if(entries.length===1){
-      const prior=turns.filter(t=>t.composition===id&&(t.session??'legacy')===session&&!t.status);
-      if(prior.length){
-        const summary=prior.map(t=>[t.prompt,t.answer??t.result]);
-        entries.push({type:'branch_summary',id:uid(),parentId:null,timestamp:now(),summary:JSON.stringify(summary)});
-      }
+    if(entries.length===1&&!reset&&!continuing&&rows.length){
+      const summary=rows.map(t=>[t.prompt,t.answer??t.result]);
+      const prior={type:'branch_summary',id:uid(),parentId:null,timestamp:now(),summary:JSON.stringify(summary)};
+      entries.push(prior);replay.push(prior);
     }
   }
   const temp=path.join(links(),randomUUID()+'.jsonl');
   // Replay the original branch, including Pi's own compaction boundaries.
   // Only the disposable header points to the scoped production workspace.
-  const base=[{...header,cwd:fs.realpathSync(args.cwd)},...lineage(entries)];
+  const base=[{...header,cwd:fs.realpathSync(args.cwd)},...replay.map(compactTool)];
+  Object.assign(branch,{key,scope,cwd:args.cwd,leaf:replay.at(-1)?.id??null});
+  // A research checkpoint contains receipts and public assistant notes only.
+  // Never replay a dangling tool call, a previous workspace or private reasoning.
+  const study=path.join(links(),key+'.study.json');
+  const signature=studio?hash(JSON.stringify([args.userBrief,studio,branch.leaf])):null;
+  const ledger=evidenceLedger(),notes=[];
+  let prior;
+  if(signature){
+    try{
+      if((!reset||resumeSource)&&fs.lstatSync(study).isFile()){
+        const item=JSON.parse(fs.readFileSync(study,'utf8'));
+        if(item.signature===signature&&(!source||item.runId===resumeSource))prior=item;
+      }
+    }catch{/* Optional recovery never blocks a new turn. */}
+    const relay=args.onModelEvent;
+    args={...args,onModelEvent:event=>{
+      relay?.(event);
+      ledger.observe(event);
+      if(event.type==='message_end'&&event.message?.role==='assistant'){
+        const note=text(event.message);
+        if(note)notes.push(note.slice(0,1200));
+      }
+      if(event.type!=='tool_execution_end'||event.isError)return;
+      const observed=ledger.summary();
+      if(!observed.sources.length&&!observed.audio.length)return;
+      try{
+        saveJson(study,{signature,runId:args.runId,sources:[...prior?.sources??[],...observed.sources],
+          audio:[...prior?.audio??[],...observed.audio],notes:[...prior?.notes??[],...notes].slice(-12)},0);
+      }catch{/* read-only host */}
+    }};
+    if(prior){
+      saveJson(path.join(args.cwd,'.research.json'),prior,0);
+      args.prompt+='\n上次同一任务在研究素材后中断。video_task({section:"evidence"}) 中的 previous 是历史观察，仅供参考，按需重读原件。';
+      args.report?.({phase:'commentary',text:'已恢复同一任务的素材分析进度，可按需重读原件'});
+    }
+  }
   try{
     write(temp,base);
-    const result=await invoke({...args,sessionFile:temp});
-    const saved=read(temp);
+    const workspaceCurrent=()=>{
+      try{return !link||stamp(dest)===link.revision;}catch{return false;}
+    };
+    const result=await turnFiles({...args,workspaceCurrent},key,scope,reset,resumeSource,
+      ()=>invoke({...args,sessionFile:temp}));
+    const saved=read(temp,compactTool);
     if(saved[0]?.id!==header.id)throw Error('Pi 会话身份已变化');
     const delta=saved.slice(base.length);
     if(!delta.length)return result;
+    // A reset is a new root in the same native tree. Preserve old rows for
+    // explicit version selection, never append the new turn under the old tip.
+    delta[0].parentId=branch.leaf;
+    if(scope)delta.at(-1).vbScope=scope;
+    if(args.runId)delta.at(-1).vbRun=args.runId;
     let first=true;
     for(const e of delta){
       e.vb=true;
@@ -290,14 +405,45 @@ export async function nativeTurn(args,directory,id,session,turns,invoke=requestP
       }
       fs.appendFileSync(dest,'\n'+delta.map(e=>JSON.stringify(e)+'\n').join(''));
     }
+    branch.leaf=delta.at(-1).id;
+    if(signature)fs.rmSync(study,{force:true});
     return result;
   }finally{fs.rmSync(temp,{force:true});}
+}
+
+// An interrupted turn may save scripts and captures without a single Pi
+// message. Bind those files independently of transcript availability.
+async function turnFiles(args,key,scope,reset,source,run){
+  if(!scope||!args.author)return run();
+  const file=path.join(links(),key+'.workspace.json'),owner=file+'.owner';
+  function revision(){
+    const s=fs.lstatSync(file,{throwIfNoEntry:false});
+    if(!s)return;
+    if(!s.isFile()||s.nlink!==1)throw Error('工作区记录不可用');
+    return [s.dev,s.ino,s.size,s.mtimeMs].join('-');
+  }
+  const before=revision();
+  let last;
+  if(before)try{
+    const stat=fs.lstatSync(owner);
+    if(stat.isFile()&&stat.nlink===1&&stat.size<4096)last=JSON.parse(fs.readFileSync(owner,'utf8'));
+  }catch{/* No verified scope: start with an empty workspace. */}
+  const authorized=last?.revision===before&&last?.scope===scope;
+  const matching=source&&authorized&&last.runId===source;
+  const resetWorkspace=!!(before&&!authorized||(reset||source)&&!matching);
+  try{return await withAuthorFiles({...args,resetWorkspace},file,run);}
+  finally{
+    const after=revision();
+    if(after&&(after!==before||authorized&&args.runId&&args.runId!==last.runId)&&args.workspaceCurrent())
+      saveJson(owner,{revision:after,scope,runId:args.runId});
+  }
 }
 
 // Move only the host-verified session and its private files. Roll back if
 // updating the project history fails. Never remove shared project assets.
 export function recycleChat(directory,id,session,checkpoint,turns,commit,undo){
   const root=fs.realpathSync(directory),key=keyFor(root,id,session);
+  if(fs.existsSync(path.join(links(),key+'.lock')))throw Error('Pi 会话正在生成');
   const binding=path.join(links(),key+'.json');
   let link;
   try{link=location(root,key);}catch(error){if(error.code!=='ENOENT')throw error;}
@@ -329,6 +475,9 @@ export function recycleChat(directory,id,session,checkpoint,turns,commit,undo){
       move(link.file);
       memo.delete(link.file);
     }
+    move(path.join(links(),key+'.study.json'));
+    move(path.join(links(),key+'.workspace.json'));
+    move(path.join(links(),key+'.workspace.json.owner'));
     move(binding);
     move(path.join(links(),key+'.jsonl'));
     commit();

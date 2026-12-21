@@ -202,3 +202,25 @@ test('其他已打开工程仅允许清空，关闭后才可删除，重新打�
     try{assert(group().open&&!group().chats.length);}finally{reopened.close();}
   }finally{second.close();api.close();}
 });
+
+test('分析中断只恢复同任务的帧回执，切换 brief 不泄露，完成后删除检查点',async()=>{
+  const cwd=fs.mkdtempSync(path.join(home,'research-'));
+  fs.writeFileSync(path.join(cwd,'.studio.json'),JSON.stringify({files:[{path:'sku.png'}]}));
+  const research=path.join(cwd,'.research.json');
+  const attempt=(userBrief,invoke)=>nativeTurn({studio:true,prompt:'prompt',cwd,userBrief},directory,'A','research',[],invoke);
+  await assert.rejects(attempt('本次',async args=>{
+    args.onModelEvent({type:'message_end',message:{role:'assistant',content:[{type:'thinking',thinking:'private'},{type:'text',text:'已核对'}]}});
+    args.onModelEvent({type:'tool_execution_end',toolName:'video_pick',result:{
+      details:{revision:'v1',asset:'sku.png',frames:[{frame:0,seconds:0}]},content:[{type:'image',data:'secret-bytes'}]}});
+    throw Error('upstream 503');
+  }),/503/);
+  await attempt('无关',async args=>{assert.equal(args.prompt,'prompt');assert.equal(fs.existsSync(research),false);});
+  await attempt('本次',async args=>{
+    const record=fs.readFileSync(research,'utf8');
+    assert.ok(!record.includes('private')&&!record.includes('secret-bytes'));
+    assert.deepEqual(JSON.parse(record).sources[0].frames,[0]);
+    assert.match(args.prompt,/previous/);
+    fs.appendFileSync(args.sessionFile,JSON.stringify(msg(randomUUID(),null,'user','work'))+'\n');
+  });
+  assert.ok(!fs.readdirSync(path.join(home,'editor-pi')).some(f=>f.endsWith('.study.json')));
+});

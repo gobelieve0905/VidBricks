@@ -31,3 +31,30 @@ export function normalizeNative(program){
   }
   return objects?{...program,objects}:program;
 }
+
+// Accept the documented single-composition interchange form at all authoring
+// boundaries. The project shell is never a destination or executable input.
+export function sceneProgram(input,id){
+  if(!input||typeof input!=='object'||!Object.hasOwn(input,'compositions'))return input;
+  const {compositions,components,componentVersions,entry,runtimeVersion,positionVersion,contentVersion,timingVersion,...extra}=input;
+  const fail=message=>{throw Error(message+'。请在 scene.json 顶层提交 {"objects":[...]}，原生工程由宿主生成');};
+  if(Object.keys(extra).length||!Array.isArray(compositions)||compositions.length!==1)
+    fail('工作稿只能接收一份合成，不能同时写工程级字段或多个合成');
+  const source=compositions[0];
+  if(!source||!Array.isArray(source.objects)||source.id!=null&&source.id!==id)fail('合成标识与当前任务不符或缺少 objects');
+  const {id:identity,layerVersion,animationVersion,layerEntry,timing,...scene}=source;
+  if(components!==undefined){
+    if(scene.components!==undefined||!Array.isArray(components))fail('组件声明冲突');
+    scene.components=components;
+  }
+  if(timing!==undefined){
+    if(!timing||typeof timing!=='object'||Object.keys(timing).some(key=>!['duration','events'].includes(key)))
+      fail('合成含工作稿不能安全转换的时间设置');
+    for(const key of ['duration','events']){
+      if(timing[key]===undefined)continue;
+      if(scene[key]!==undefined&&JSON.stringify(scene[key])!==JSON.stringify(timing[key]))fail('重复声明的 '+key+' 不一致');
+      scene[key]=timing[key];
+    }
+  }
+  return scene;
+}

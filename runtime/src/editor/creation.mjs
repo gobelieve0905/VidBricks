@@ -30,10 +30,11 @@ function stagePreview(viewport){
     caption.textContent=ui('正在准备素材，等待首版画面','Preparing media · Waiting for first preview');
     viewport.append(layer);
   }
-  function pending(status){
+  function pending(status,reason,revision){
     serial++;clearInterval(timer);
+    caption.title=reason?[revision,reason].filter(Boolean).join(' · '):'';
     caption.textContent=(canvas.width?ui('保留上次画面 · ','Previous view · '):'')+
-      (status==='incomplete'?ui('等待可渲染的工作稿','Waiting for a renderable draft'):ui('正在更新工作稿','Updating draft'));
+      (status==='incomplete'?(reason?reason.slice(0,54)+(reason.length>54?'…':''):ui('等待可渲染的工作稿','Waiting for a renderable draft')):ui('正在更新工作稿','Updating draft'));
   }
   function show(src,frames,label,draft){
     if(!Array.isArray(frames)||!frames.length||frames.length>maxShotProbes+48||!frames.every(Number.isFinite))return;
@@ -51,7 +52,7 @@ function stagePreview(viewport){
       function draw(){
         context.clearRect(0,0,w,h);
         context.drawImage(image,(i%cols)*w,Math.floor(i/cols)*h,w,h,0,0,w,h);
-        caption.textContent=label+(draft?ui(' · 第 '+frames[i]+' 帧',' · Frame '+frames[i]):'')+(frames.length>1?' · '+(i+1)+' / '+frames.length:'');
+        caption.textContent=label+(draft||frames.length>1?ui(' · 第 '+frames[i]+' 帧',' · Frame '+frames[i]):'')+(frames.length>1?' · '+(i+1)+' / '+frames.length:'');
         i=(i+1)%frames.length;
       }
       draw();
@@ -70,10 +71,10 @@ export function creationTools({ctx,store={},tokens,api,chat,left,right,footer,pr
   function report(event){
     if(event.phase==='draftStatus'||event.phase==='stagePreview'){
       if(!controller||controller.signal.aborted)return;
-      if(event.phase==='draftStatus')return stage.pending(event.status);
-      const label=event.draft?ui('工作稿 · 未验收','Draft · Unchecked'):
+      if(event.phase==='draftStatus')return stage.pending(event.status,event.reason,event.revision);
+      const label=event.source?ui('正在查看素材或局部 · ','Inspecting source or detail · ')+event.source+(event.frames.length===1?' · '+event.frames[0]:''):event.draft?ui('工作稿 · 未验收','Draft · Unchecked'):
         event.problem?ui('验收问题 · ','Check failed · ')+(event.problem.object??event.problem.code):ui('生成中 · 抽检画面','Generating · Sampled frames');
-      stage.show('data:image/png;base64,'+event.image,event.frames,label,event.draft?event:undefined);
+      stage.show('data:'+(event.mimeType??'image/png')+';base64,'+event.image,event.frames,label,event.draft?event:undefined);
       return;
     }
     chat.report(event);
@@ -94,9 +95,9 @@ export function creationTools({ctx,store={},tokens,api,chat,left,right,footer,pr
   const search=el('input');search.type='search';search.placeholder=ui('搜索项目素材','Search project media');
   search.ariaLabel=search.placeholder;
   const previews=input(!!store.previews,'checkbox'),previewLabel=el('label','withImages');
-  previewLabel.append(previews,ui('允许附带其他素材预览（自动精选）','Share additional media previews (automatic selection)'));
+  previewLabel.append(previews,ui('附加视频缩略图和推荐素材预览','Include video thumbnails and other media previews'));
   const chosen=new Set(store.files);
-  media.append(search,el('small','',ui('引用会发送参考画面。勾选必用，制作时会直接使用原件。','References share frames. Check Required to use the original.')),files,previewLabel);
+  media.append(search,el('small','',ui('模型可自行读取引用的原件和视频帧。勾选必用以直接使用原件。','The agent can inspect references and choose video frames. Check Required to use an original.')),files,previewLabel);
   function showFiles(){
     files.replaceChildren();
     const query=search.value.trim().toLowerCase();
@@ -155,7 +156,8 @@ export function creationTools({ctx,store={},tokens,api,chat,left,right,footer,pr
     }
     const pool=entry.repair?[...references]:all;
     const visuals=pool.filter(item=>item.kind!=='audio');
-    const samples=new Set(visuals.filter(item=>references.has(item)));
+    // Raw sources stay available independently of any optional contact sheet.
+    const samples=new Set(visuals.filter(item=>references.has(item)&&(item.kind==='image'||entry.previews)));
     if(entry.previews)for(const file of previewCandidates(visuals,new Set(entry.files),brief)){
       if(samples.size>=references.size+12)break;
       samples.add(file);
@@ -164,7 +166,8 @@ export function creationTools({ctx,store={},tokens,api,chat,left,right,footer,pr
     for(const item of pool){
       signal.throwIfAborted();
       const row={path:item.path,reference:references.has(item)};
-      if(item.kind==='audio'){
+      if(item.kind==='video'&&row.reference&&!samples.has(item))row.deferred=true;
+      if(item.kind==='audio'&&(row.reference||entry.files.includes(item.path))){
         const audio=new Audio();
         try{
           await new Promise(resolve=>{
@@ -330,7 +333,7 @@ export function creationTools({ctx,store={},tokens,api,chat,left,right,footer,pr
         if(ticket)response=await api(null,signal,report,ticket);
         else{
           const library=await libraryInfo(signal,brief,entry);
-          const selection={engine:'agent',autoMedia:true,library,keepSettings,manualCount:customCount,files:entry.files};
+          const selection={engine:'agent',production:'author',autoMedia:true,library,keepSettings,manualCount:customCount,files:entry.files};
           signal.throwIfAborted();
           chat.report({phase:ui('正在设计画面与节奏','Planning the video')});
           response=await api({action:'plan',...body,...chat.params(),attachment:entry.attachment,sourceRun:entry.repair?.run??sourceRun(),resumeStage:!!entry.repair,frame:entry.frame??base.frame,model:model.value,prompt:brief,settings,

@@ -31,7 +31,17 @@ export function readWorkspace(root, name) {
   return text;
 }
 export function listWorkspace(root, directory='.') {
-  return fs.readdirSync(workspacePath(root,directory,true),{withFileTypes:true})
+  // Responses clients may serialize the optional root selector as "".
+  // Keep dot-dot, absolute paths, empty inner segments and hidden paths invalid.
+  if(directory===''||directory==='./')directory='.';
+  else if(typeof directory==='string'){
+    if(directory.startsWith('./'))directory=directory.slice(2);
+    if(directory.length>1&&directory.endsWith('/'))directory=directory.slice(0,-1);
+  }
+  const folder=workspacePath(root,directory,true);
+  // The writable drawing namespace exists before the first module is created.
+  if(directory==='drawings'&&!fs.existsSync(folder))return '';
+  return fs.readdirSync(folder,{withFileTypes:true})
     .filter(entry=>!hidden.test(entry.name)&&!entry.isSymbolicLink())
     .map(entry=>entry.name+(entry.isDirectory()?'/':'')).join('\n');
 }
@@ -104,6 +114,11 @@ export function createWorkspace(root) {
       }
       return {name,before,after,revision};
     }),
+    discard:()=>{const count=pending.size;pending.clear();return count;},
+    batch:run=>{
+      const before=new Map(pending);
+      try{return run();}catch(error){pending.clear();for(const [name,item] of before)pending.set(name,item);throw error;}
+    },
     apply:()=>{const changes=[...pending.values()];if(!changes.length)throw Error('No pending changes');commit(changes);lastApplied=changes;pending.clear();return changes.map(change=>change.name);},
     undo:()=>{if(!lastApplied)throw Error('No applied change to undo');const inverse=lastApplied.map(change=>({name:change.name,before:change.after,after:change.before}));commit(inverse);lastApplied=undefined;return inverse.map(change=>change.name);},
   };

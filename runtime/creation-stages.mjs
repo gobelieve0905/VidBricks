@@ -1,3 +1,4 @@
+import {relatedIssues} from './creation-diagnostics.mjs';
 import {casualAd} from './src/game-creative.mjs';
 import {candidateDigest,readLocal,saveCheckpoint,verifyBaseline} from './trial.mjs';
 export {fingerprint} from '../src/creation-loop.mjs';
@@ -54,8 +55,9 @@ export function continuation(run){
     '先核对已有操作与结果事件，再修正报错的音轨。sound 用 tracks:[{wave,notes}]，音乐 beats 是完整乐段总拍数。仅需自动补声时用 soundtrack:"auto"。':
     stage.name==='audio'?'原音效关联失败。只绑定明确画面主体，动作与音效同一 link。若保存点没有失败音轨，按真实动作补回并对拍，不猜原始对象。':
     stage.name==='quality'?'只修复未通过的验收项及依赖，配合报告中的具体帧号逐项核查。':'从已保存的场景继续，修复失败处。';
-  return [focus,gameplay&&'玩法尚未验证。检查实际操作、参与层、因果、结果和反馈，补齐缺少的动作，明确 events 的 id/name/base/min/max 或 simulation.events，不得用静止布局或只加音轨替代玩法。',
-    'scene.json 已还原，保留原构图、组件和未受影响的图层。优先按 ID 局部修改。不要删除验收项或减少声部掩盖错误，最后做整片 video_check。缺失音轨可交宿主按事件合成。',
+  const diagnostics=relatedIssues(program,run.settings);
+  return [focus,diagnostics.length&&'已保存工作稿存在以下可定位的问题，修复后按原要求继续制作。'+JSON.stringify(diagnostics),gameplay&&'玩法尚未验证。检查实际操作、参与层、因果、结果和反馈，补齐缺少的动作，明确 events 的 id/name/base/min/max 或 simulation.events，不得用静止布局或只加音轨替代玩法。',
+    'scene.json 已还原。对照原要求与实际帧，自主修正不符合要求的设计，保留未受影响的部分。不要删除验收项或减少声部掩盖错误，最后做整片 video_check。缺失音轨可交宿主按事件合成。',
     '用 video_task({section:"layers"}) 分页查看全部 ID，video_context 查询当前工作稿。用 video_patch 按 ID 修正，重复实例用展开的 ID。可用 events:[{id,name,base,min,max}] 更新真实操作时刻，完成后复查。',
     JSON.stringify({stage:stage.name,binding:stage.binding,problem:run.interruption,issues:run.report?.quality?.issues,objects:program.objects.slice(0,80).map(n=>n.id),
       total:program.objects.length,previousFrames:run.report?.frames}),

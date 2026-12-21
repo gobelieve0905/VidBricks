@@ -89,6 +89,24 @@ test('未验收稿在隔离副本中更新真实像素，可定位问题帧，�
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'scene.json'))),program);
 });
 
+test('无效版本保留上次画面并报告首行原因和版本，后续更新自动恢复',async t=>{
+  const events=[],signal=AbortSignal.timeout(10000);
+  const live=draftPreview({signal,delay:1,report:e=>events.push(e),render:({files})=>{
+    if(files.bad)throw Error('t-2-0 keys[3].f 616 排在 630 之后 Bearer PRIVATE\nsecret');
+    return {image:files.id,report:{frames:[0]}};
+  }});
+  t.after(()=>live.close());
+  for(const files of [{id:'prior'},{bad:true},{id:'repaired'}]){
+    live.update(program,files);
+    while(events.at(-1)?.status==='updating')await wait(5,undefined,{signal});
+  }
+  const failure=events.find(e=>e.status==='incomplete');
+  assert.equal(failure.revision.length,8);
+  assert.match(failure.reason,/t-2-0.*616.*630/);
+  assert.doesNotMatch(failure.reason,/PRIVATE|secret/);
+  assert.deepEqual(events.filter(e=>e.draft).map(e=>e.image),['prior','repaired']);
+});
+
 test('连续编辑只展示最新版本，纯音频不刷新，通过验收和停止后都丢弃迟到结果',async()=>{
   const events=[],jobs=[],controller=new AbortController();
   const live=draftPreview({signal:controller.signal,delay:1,report:e=>events.push(e),render:({files},signal)=>{
@@ -100,6 +118,8 @@ test('连续编辑只展示最新版本，纯音频不刷新，通过验收和�
   const update=a=>live.update(program,{a});
   update('skip');update('old');await next(1);
   update('new');assert(jobs[0].signal.aborted);jobs[0].finish();await next(2);
+  live.checked({source:'crop'});live.checked({source:'reference.mp4'});
+  assert(!jobs[1].signal.aborted);
   jobs[1].finish();await wait(10);
   live.update({...program,objects:[...program.objects,{id:'fx',kind:'audio'}]},{a:'new'});
   await wait(10);assert.equal(jobs.length,2);

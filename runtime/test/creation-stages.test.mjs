@@ -61,7 +61,9 @@ async function context(t){
   const {doc,id,settings}=fixture(directory,false),session=randomUUID(),file=creationFile(directory,id,session);
   const ctx={directory,state:await prepare({directory}),signal:AbortSignal.timeout(90000),invoke:async()=>assert.fail('unexpected inference')};
   const prompt='做一条三消广告，原创';
-  const call=(action,options={})=>assistant(ctx,{action,session,id,doc,settings,prompt,version:'initial',...options});
+  // Exercise the explicit legacy staged protocol, including independent
+  // model reviews and recovery. Default sessions are tested in creation-autonomy.
+  const call=(action,options={})=>assistant(ctx,{production:'staged',action,session,id,doc,settings,prompt,version:'initial',...options});
   return {file,ctx,call};
 }
 test('失败的广告从校验阶段续做，复核不重复创作，未验收禁止应用，保留原始版本',async t=>{
