@@ -6,12 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
-import {requestPiText} from '../../src/pi.mjs';
+import {requestPiText} from '../../test/legacy/pi.mjs';
 import {appendTool} from '../../src/scene-append.mjs';
 import {creationDefaults} from '../creation-defaults.mjs';
 import {formula} from '../creation-formula.mjs';
 import {schema} from '../src/schema.mjs';
-import {studioAgent} from '../studio-agent.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
 import {creative,historical} from './corpus/creative-v6.mjs';
 import {fixture} from './creation-case.mjs';
 
@@ -121,7 +121,7 @@ test('多批搭建折线地铁，复审退回后只改终点，禁止读取未�
   ];
   let calls=0;
   let rejected;
-  const tools=new URL('../../src/studio-generation-tools.mjs',import.meta.url).href;
+  const tools=new URL('../../test/legacy/studio-generation-tools.mjs',import.meta.url).href;
   const invoke=async({studio,cwd,report,onWrite,images,prompt})=>{
     calls++;
     if(!studio){

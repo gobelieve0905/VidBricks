@@ -9,7 +9,7 @@ const executable=process.argv[2];
 assert(executable&&path.isAbsolute(executable),'Provide an absolute Pi executable path');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'vb-pi-live-'));
 process.env.HOME=process.env.USERPROFILE=process.env.PI_CODING_AGENT_DIR=process.env.VIDBRICKS_HOME=temp;
-const {requestPiText}=await import('../../src/pi.mjs');
+const {requestPiText}=await import('../../test/legacy/pi.mjs');
 const queries=[];
 let send,closed=0;
 const server=http.createServer(async(req,res)=>{

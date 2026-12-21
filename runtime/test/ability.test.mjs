@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {editCoverage,optionalRead} from '../edit-coverage.mjs';
-import {checkedSteps} from '../repair-sampling.mjs';
+import {checkedSteps} from '../../test/legacy/runtime/repair-sampling.mjs';
 import {localTransforms,transformContext} from '../edit-targets.mjs';
 
 test('精修区分指令、只读参照、近似名称和排除项',()=>{

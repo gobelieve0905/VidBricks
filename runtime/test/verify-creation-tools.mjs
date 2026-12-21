@@ -9,7 +9,7 @@ const executable=process.argv[2];
 assert(executable&&path.isAbsolute(executable));
 const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'vb-creation-rpc-')));
 process.env.HOME=process.env.USERPROFILE=process.env.PI_CODING_AGENT_DIR=process.env.VIDBRICKS_HOME=root;
-const {requestPiText,resolvePi}=await import('../../src/pi.mjs');
+const {requestPiText,resolvePi}=await import('../../test/legacy/pi.mjs');
 const steps=[
   ['video_task',{}],
   ['video_compute',{mode:'append',expression:'map(50,i=>({id:"bar-"+i,kind:"rectangle",size:[4,i+5]}))'}],

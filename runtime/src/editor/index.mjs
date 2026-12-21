@@ -353,7 +353,9 @@ const studio={
   sequences:()=>bound.graph.all,seekPreview(at){
     if(!proposalView)throw Error('预览已关闭，请重新打开');
     pause();return seek(at*scene.fps/proposalView.source.fps,at);
-  },seek(at){pause();return seek(at);},playback:()=>({frame,playing,duration,fps:scene.fps}),play,pause,
+  },seek(at){pause();return seek(at);},
+  playback:()=>({frame:proposalView?.frame??frame,playing,duration:proposalView?.sample.graph.duration??duration,
+    fps:proposalView?.source.fps??scene.fps}),play,pause,
   clear:()=>plane.selection([])
 };
 window.addEventListener('keydown',e=>{
@@ -533,7 +535,7 @@ get('locale').onchange=e=>{
   if (!allowReload()) {e.target.value=document.documentElement.lang.startsWith('en')?'en':'zh';return;}
   sessionStorage.setItem(key,e.target.value);reload();
 };
-// Browser reloads bypass reload(). Keep the draft against which Pi started,
+// Browser reloads bypass reload(). Keep the draft against which the request started,
 // including the current composition, without saving anything to the project.
 window.addEventListener('pagehide',e=>{
   if(!reloading&&!e.persisted&&!conflict&&refreshAssistant?.running()){
@@ -624,9 +626,12 @@ if (token&&job.endpoint) connectEditor(async (route,data)=>{
   if (!response.ok) throw Error(value.error);
   return value;
 },()=>({composition:scene.id,frame,selection:studio.selection(),dirty,locked:occupied()||conflict||reloading,
-  version,manifest,values:draft,base:revision,choice}),(values,proposed)=>change({...current,manifest:proposed??current.manifest,values},'ai'),
+  version,manifest,values:draft,base:revision,choice}),(values,proposed,sounds)=>{
+    change({...current,manifest:proposed??current.manifest,values},'ai');
+    if(sounds?.length)updateLibrary.add(sounds);
+  },
   (message,now)=>request('/drawing',{version:now.version,revision:now.base,id:now.composition,manifest:now.manifest,values:now.values,
-    stageDrawing:message.drawing,expectedArt:message.manifest.art}),
-  async now=>generated(now.manifest)?(await request('/drawing',{version:now.version,revision:now.base,id:now.composition,
-    manifest:now.manifest,readDrawing:true})).sources:undefined);
+    stageDrawing:message.drawing,stageSounds:message.sounds,expectedArt:message.manifest.art}),
+  now=>request('/drawing',{version:now.version,revision:now.base,id:now.composition,
+    manifest:now.manifest,values:now.values,readDrawing:true}));
 setInterval(watch,700);

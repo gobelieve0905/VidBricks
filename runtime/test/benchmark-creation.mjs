@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {isDeepStrictEqual as equal} from 'node:util';
-import {studioAgent} from '../studio-agent.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
 import {fixture,example,revisionCase,offlineReply} from './creation-case.mjs';
 import {modelUsage} from '../../src/model-usage.mjs';
 import {editLayers} from '../../src/layers.mjs';

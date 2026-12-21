@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 internal sealed partial class Library
 {
-    Reply lastPi;
+    Reply lastConnections;
     bool managing;
     string clientStatus="";
 
@@ -123,11 +123,12 @@ internal sealed partial class Library
             view.Width=box.ClientSize.Width;
             var done=AddButton(render,Language.T("完成", "Done"),box.Close,525,14,62,28);
             box.CancelButton=done;
-            var pi=Caption(view,Language.T("Pi Agent · 可选，尚未检测", "Pi Agent · Optional, not checked"),17,24,true);
-            pi.Width=Theme.Px(480);
-            var piActions=new Panel {Bounds=Theme.Box(22,50,566,34)};
-            view.Controls.Add(piActions);
-            Caption(view,Language.T("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。发送前在编辑器面板点「检测 Pi」。无需 AI 也可以编辑和导出。", "Use /login, /model and /logout in the Pi terminal. Select Check Pi before sending. Editing and export work without AI."),88,44);
+            var connections=Caption(view,Language.T("本机 Agent", "Local agents"),17,24,true);
+            connections.Width=Theme.Px(554);
+            connections.AutoEllipsis=true;
+            var clientActions=new Panel {Bounds=Theme.Box(22,50,566,34)};
+            view.Controls.Add(clientActions);
+            Caption(view,Language.T("在编辑器选择终端或 APP 会话。账号、模型、技能和权限由原生客户端管理。","Choose a terminal or app session in the editor. Your client manages sign-in, models, skills and permissions."),88,44);
             Caption(view,Language.T("Codex 插件", "Codex plugin"),140,25,true);
             Caption(view,Language.T("在 Codex 添加 GitHub 市场或解压后的 ZIP 目录，再安装插件。插件通过 MCP 读取图层和选区，修改进入可撤销草稿。", "Add the GitHub marketplace or extracted ZIP folder in Codex, then install the plugin. MCP reads layers and selections. Edits go into an undoable draft."),168,43);
             Caption(view,Language.T("插件需要 Codex 能运行 node。也可单独使用 MCP 配置，直接调用应用内置运行环境。", "The plugin needs Node.js. Alternatively, use MCP with the bundled runtime."),254,39);
@@ -153,10 +154,6 @@ internal sealed partial class Library
             var agent=Path.Combine(Workspace.Root,"agent");
             Action<string> copy=text=>{ Clipboard.SetText(text); result.Text=Language.T("已复制到剪贴板。", "Copied."); };
             Action<Action> safe=action=>{ try { action(); } catch(Exception ex) { result.Text=ex.Message; } };
-            Action terminal=()=>safe(()=>Process.Start(new ProcessStartInfo(Path.Combine(Workspace.Root,"studio-agent.cmd"),"setup") {
-                WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),UseShellExecute=true
-            }));
-            Action<Reply> showPi=null;
             var taskBar=new ProgressStrip(Language.T("工具准备进度", "Tool progress")) { Bounds=Theme.Box(22,101,564,6) };
             render.Controls.Add(taskBar);
             Workspace loading=null;
@@ -170,7 +167,7 @@ internal sealed partial class Library
                 bool renderer=command=="renderer";
                 taskBar.ShowProgress(true);
                 result.Text=renderer?Language.T("正在检查离线渲染工具…","Checking renderer…"):
-                    command=="identity"?Language.T("正在读取版本…","Reading version…"):command=="clients"?Language.T("正在准备客户端插件…", "Preparing client plugin…"):Language.T("正在处理 Pi 插件…", "Working on Pi plugin…");
+                    command=="identity"?Language.T("正在读取版本…","Reading version…"):command=="clients"?Language.T("正在准备客户端插件…", "Preparing client plugin…"):Language.T("正在检查本机连接…", "Checking local launchers…");
                 view.Enabled=false;
                 foreach(Control control in render.Controls) if(control is Button) control.Enabled=control==stop;
                 stop.Visible=renderer;
@@ -184,7 +181,11 @@ internal sealed partial class Library
                             result.Text=update.progress+(update.percent.HasValue?"  "+update.percent+"%":"");
                         });
                         if(worker.Stopped) result.Text=Language.T("已取消准备，可随时重试。","Setup cancelled. You can retry at any time.");
-                        else if(command=="plugin") { lastPi=msg; showPi(msg); result.Text=pi.Text; }
+                        else if(command=="agents") {
+                            lastConnections=msg;
+                            connections.Text=Language.T("本机 Agent · ", "Local agents · ")+msg.source;
+                            result.Text=connections.Text;
+                        }
                         else {
                             if(msg.clipboard!=null) copy(msg.clipboard);
                             if(msg.directory!=null) Reveal(msg.directory);
@@ -216,23 +217,39 @@ internal sealed partial class Library
                 }
             },229,14,118,28);
             box.FormClosing+=(s,e)=>{ if(managing && e.CloseReason==CloseReason.UserClosing) e.Cancel=true; };
-            showPi=msg=>{
-                while(piActions.Controls.Count>0) piActions.Controls[0].Dispose();
-                if(msg!=null) pi.Text="Pi Agent · "+msg.source+" "+msg.version;
-                int x=0;
-                Action<string,string> add=(label,action)=>{
-                    AddButton(piActions,label,()=>run("plugin",action,""),x,1,96,28);
-                    x+=104;
-                };
-                if(msg!=null && msg.installed) {
-                    if(msg.disabled) add(Language.T("启用插件", "Enable"),"enable"); else add(Language.T("禁用插件", "Disable"),"disable");
-                    add(Language.T("更新插件", "Update"),"update");
-                    add(Language.T("卸载插件", "Uninstall"),"uninstall");
-                } else if(msg!=null && msg.version==null) add(Language.T("安装 Pi 插件", "Install Pi plugin"),"install");
-                if(msg!=null && msg.version!=null) { AddButton(piActions,Language.T("打开 Pi 终端", "Pi terminal"),terminal,x,1,106,28); x+=114; }
-                add(Language.T("检测 Pi", "Check Pi"),"status");
+            Action<string> menu=action=>{
+                var list=new ContextMenuStrip();
+                if(action=="add") {
+                    foreach(var protocol in new[]{"acp","claude","codex","pi"}) {
+                        var kind=protocol;
+                        list.Items.Add(kind.ToUpperInvariant(),null,(s,e)=>{
+                            using(var picker=new OpenFileDialog()) {
+                                picker.Title=Language.T("选择原生启动器","Choose native launcher");
+                                picker.Filter="Agent|*.exe;*.com;*.cmd;*.js;*.mjs;*.cjs";
+                                if(picker.ShowDialog(box)==DialogResult.OK)run("agents",kind,picker.FileName);
+                            }
+                        });
+                    }
+                } else {
+                    if(action=="use")list.Items.Add(Language.T("每次选择","Ask each time"),null,(s,e)=>run("agents","use",""));
+                    if(lastConnections!=null && lastConnections.agents!=null)
+                        foreach(var item in lastConnections.agents) {
+                            if(action=="unlink"&&!item.custom)continue;
+                            var link=item;
+                            var row=list.Items.Add((lastConnections.preferred==link.id?"✓ ":"")+link.name,null,(s,e)=>run("agents",action,link.id));
+                            row.ToolTipText=link.location ?? link.name;
+                            row.Enabled=action=="unlink"||link.available;
+                        }
+                }
+                if(list.Items.Count==0)list.Items.Add(Language.T("暂无自定义连接","No custom launchers")).Enabled=false;
+                list.Closed+=(s,e)=>list.Dispose();
+                list.Show(Cursor.Position);
             };
-            showPi(lastPi);
+            AddButton(clientActions,Language.T("重新检测","Rescan"),()=>run("agents","status",""),0,1,104,28);
+            AddButton(clientActions,Language.T("首选连接","Preferred agent"),()=>menu("use"),112,1,140,28);
+            AddButton(clientActions,Language.T("添加启动器","Add launcher"),()=>menu("add"),260,1,128,28);
+            AddButton(clientActions,Language.T("移除连接","Unlink"),()=>menu("unlink"),396,1,112,28);
+            box.Shown+=(s,e)=>run("agents","status","");
             AddButton(view,Language.T("复制 GitHub 市场地址", "Copy marketplace URL"),()=>run("clients","marketplace",""),22,217,166,28);
             AddButton(view,Language.T("导出 Codex 插件 ZIP", "Export Codex ZIP"),()=>run("clients","codex",""),198,217,158,28);
             AddButton(view,Language.T("复制 Codex MCP 配置", "Copy Codex MCP"),()=>run("clients","mcp",""),366,217,166,28);

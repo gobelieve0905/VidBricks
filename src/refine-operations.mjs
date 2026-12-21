@@ -28,7 +28,7 @@ function mergeProps(previous, patch, allowReset) {
 
 // Each batch is atomic. The caller publishes only the final, validated draft.
 export function applyRefineOperations(draft, operations, {objects, events, positionVersion, scene, frame=0, allowPropReset=false, validateOperation}) {
-  if (!Array.isArray(operations) || !operations.length || operations.length > 30) throw Error('AI 提议需要包含 1–30 项编辑');
+  if (!Array.isArray(operations) || !operations.length) throw Error('请提供编辑操作');
   const byId = new Map(objects.map(object => [object.id, object]));
   const eventById = new Map(events.map(event => [event.id, event]));
   const seen = new Set();

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {chime} from '../creation.mjs';
+import {chime} from '../../test/legacy/runtime/creation.mjs';
 import {templates} from '../src/effects.mjs';
 import {listMedia} from '../media-library.mjs';
 import {saveJson} from '../../src/files.mjs';

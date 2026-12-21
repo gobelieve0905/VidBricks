@@ -1,87 +1,82 @@
 # VidBricks 精细化编辑协议 v1
 
-精修操作使用 `vidbricks-refine.json` 图层差量和 `applyRefineOperations` 校验。新增图层、组件与版本信息随工程清单保存。图层、共享组件、动画、事件时间、AI 提议和 VidBricks 手动编辑都提交到草稿；只有用户在 VidBricks 保存后才写入工程。应用级外部调用必须明确指定 project、windowId、composition、frame 和从当前图层快照取得的 revision。
+先确定正在修改哪份稿件。通过编辑器连接的客户端和窗口插件可读取当前未保存草稿。工程 MCP 读取绑定目录和本次暂存内容。独立 CLI 的 `layers` 读取磁盘工程。三者使用相同的实例 ID、选区校验和时间边界，各自的版本号只用于对应入口。
 
-## 先读取，再预览，再应用
+## 窗口选区与候选
 
-1. `studio_projects` 找工程及在线编辑窗口。通过工程名让用户选择，再使用精确 project ID 和 windowId。
-2. `studio_layers` 读取当前草稿。目标明确时用 query 或 selectedOnly 直接查详情。浏览时用 summary:true 和 limit，按 offset 翻页。摘要只供定位，修改前去掉 summary 查目标详情。读取 keys、props、family、parentId、order、当前采样位姿、sourceFrame、裁剪范围、隐藏/锁定状态。
-3. 根据用户表达换算一个到多个原子操作。精确使用读到的 ID、属性名、范围和枚举值。对相对值按当前值计算；多属性坐标变换要按父级再子级的顺序。
-4. `studio_preview` 携带与读取相同的选择器和 revision。operations 可加 changesOnly:true。仅当响应带 changesOnly:true 时，rows 只列当前帧有变化的完整行，total 为原总行数。结构变化或无法区分时返回完整树。与读取结果对照目标和关联变化，再向用户说明。
-5. 用户确认后，以完全相同参数调用 `studio_apply`。如果 revision 过期，重新读取和预览，不复用旧补丁。应用进入 VidBricks 撤销历史，不保存文件。保存、撤销、重做和渲染均在 VidBricks 完成。
+1. `studio_projects` 列出在线窗口。按用户要求匹配工程和窗口，只有目标不明确时才询问。后续调用沿用准确的 `project` 和 `windowId`，不按窗口前后顺序猜测。
+2. `studio_layers` 读取草稿。用 `selectedOnly:true` 取得选区及可复用的 `scope`，也可用 `query` 按名称、组件或 ID 查找。用 `summary:true` 配合 `limit`、`offset` 浏览，再去掉摘要读取目标详情。核对 `composition`、`frame`、`revision`、实例、父组、同族对象、锁和已有轨道。区分用户的修改目标与参考对象。
+3. `studio_preview` 携带相同的窗口、合成、帧号和草稿 `revision`，提交 `scope` 及操作。返回的 `candidate` 指向经过范围校验的内存候选。可加 `changesOnly:true`，响应同样标明该字段时，`rows` 只含当前帧的变化行，`total` 为原行数。遇到排序或结构变化可能返回完整树。
+4. 可在同一候选上反复观察、编程和试改。继续时传原稿 `revision` 和最新 `candidate`，自动沿用选区和时段。省略 `candidate` 可从当前草稿重新试做。旧候选随新预览或草稿变化失效。放弃本次候选可调用 `video_discard`，将 `revision` 设为该 `candidate`。
+5. 展示结果及关联影响，用户确认后调用 `studio_apply`，传窗口、合成、原稿 `revision` 和最终 `candidate`，无需重发操作。单次预览仍支持原样重发预览参数。版本过期时重新读取和预览。整次应用在窗口内可一步撤销，工程保存由用户在 VidBricks 完成。
+
+## 如何限定改动
+
+- 单个或多个实例使用 `{"kind":"selection","ids":["cards:a:tile"]}`。选择组时会纳入子层。工具允许查看邻近画面，写入仍受约定范围限制。
+- 局部时段使用 `{"kind":"range","from":20,"to":40,"targets":["cards:a:tile"]}`。包含第 20 帧，截止到第 40 帧之前。当前镜头用 `{"kind":"shot","targets":["cards:a:tile"]}`。省略 `targets` 表示该时段内全部实例。跨越时段的轨道可通过清单中的 `regions` 局部覆盖。旧工程缺少 `runtimeVersion:1` 时只支持整轨精修。
+- 全合成用 `{"kind":"all"}`。已明确指向单个实例时传入实际 ID。共享属性、变量、父子关系和关联事件可能扩大影响，遇到范围外对象时改用实例属性或独立图层。锁和受保护属性须保留。
+- `studio_layers` 详情中的 `local.position` 是局部偏移，`local.scale`、`local.opacity` 是可编辑的百分数。顶层 `scale`、`alpha` 是合成后的倍率。写入 95% 透明度用 `opacity:95`。数值 `0.95` 表示 0.95%，也适用于音量。检查 `warnings`，按实际目标决定是否调整。
+
+例如，以下为 `studio_preview` 的改动字段，调用时补上当前窗口和草稿选择器。
+
+```json
+{
+  "scope":{"kind":"range","from":20,"to":40,"targets":["cards:a:tile"]},
+  "operations":[{"op":"layer","id":"cards:a:tile","value":{"opacity":95}}],
+  "changesOnly":true
+}
+```
+
+## 观察和试验
+
+- 窗口 `studio_layers`、`video_frames`、`video_pick`、`video_audio` 可传 `candidate` 观察精修结果。图像和声音工具传 `original:true` 读取原稿。也可用 `video_pick` 的 `source:"original"`。比较时使用同一时刻、裁切和分辨率。上例可查 `frames:[19,20,39,40]`，确认时段内目标变化、时段外与共享实例保持原样。
+- `video_workspace` 用 `action:"watch"` 和自选 `frames` 在后续写入时自动回看，用 `unwatch` 停止。用 `capture`、`source:"draft"`、`candidate`、`frame` 和 `path:"work/test.png"` 保存候选实帧，用 `view` 对照多个路径。历史图片只代表当时的版本。
+- 通过 `video_guide` 读取 `workspace` 专题。可用 `video_run` 运行隔离脚本，分析采样或生成修改参数。自主选择检查方式和试验次数。只报告实际观察到的结果。操作校验、已取帧、整片验收和用户接受各有独立含义。
 
 ## 精细操作
 
-通用 operation 形状：`{"op":"...","id":"稳定图层或事件 ID","value":...}`。一次调用最多 30 个 operation；同一对象同一属性不要重复。
+每项形式为 `{"op":"move","id":"scene:title","value":[12,0]}`。每批最多 30 项，同一对象的同一属性合并为一项。父子同时修改时先处理父级。
 
-- `move`: `[dx,dy]` 相对画面像素。`position`: `[x,y]` 父级局部的绝对偏移。`scale`: 绝对百分比，10–400。选定帧修改已有动画时，工具会改变该帧姿态关键帧。
-- `layer`: 局部图层补丁 `{name,hidden,locked,opacity,shift,in,out,order,props,keys,keyEdits}`。只修改清单已声明的 props，并遵守 `options`、`ranges` 和类型。in/out 是源时间轴帧；shift 是父时间轴偏移。裁剪必须满足出点晚于入点。
-- 在 `animationVersion:1` 合成中，`layer` 还接受 `timeMode`、`animation` 和绑定音效的 `sync`。时间模式可选 adaptive、stretch、loop、hold、source、custom。sync 可选 action、start、exit、end。animation 整体替换，修改一端时保留另一端，用空对象关闭效果。示例 `{"op":"layer","id":"title","value":{"out":177,"animation":{"exit":{"type":"scaleOut","duration":11}}}}`。读取图层时检查 motion、timeMode 和 anchorId，主层移动时无需给关联音效再加相同 shift。
-- 用 layer 的 value.keyEdits 只更新已有源帧，例如 `{"op":"layer","id":"scene:title","value":{"keyEdits":[{"f":24,"x":120}]}}`。保留其他字段、其他帧和保护项。重复帧、缺失帧、同时传 keys 都会被拒绝。已有轨道的 layer.opacity 在当前源帧生效，新增键会拆分原缓动，保持其他通道原有的运动节奏。
-- `keys`: 替换该层完整关键帧数组，形如 `[{"f":0,"x":0,"y":0,"scale":100,"opacity":100,"ease":"smooth"}]`。f 是严格递增的源帧。坐标、缩放和透明度均需在支持范围内。ease 可为 linear、smooth、in、out、hold 或四个 0–1 数值的 cubic Bezier。先读取现有数组，保留未要求改动的关键帧和通道值。关键帧按指定当前帧解释时，move/scale 自动编辑该帧的动画姿态。
-- `component`: `id` 是准确的 family ID，value 是该 family 已声明的属性补丁；会同时影响该 family 的所有实例。只有用户明确要求统一改共享组件时才使用。单实例改动使用 `layer` 的 `props`。
-- `frame`: 已声明事件的绝对合成帧，受事件范围限制。
-- `duplicate`: visual、full 或 detached。选择模式说明副本是否保留关联事件和是否保持共享 family。
-- 图层排列 action：up、down、front、back、above、below、inside、out、group、delete。inside/out/above/below 使用指定 target；跨组默认保留画面位置、缩放及源帧，可由 inheritTime 选择继承父时间。
+| 操作 | 取值和影响 |
+|---|---|
+| `move`、`position`、`scale` | `move` 传画面像素增量 `[dx,dy]`。`position` 传父级局部的绝对偏移 `[x,y]`。`scale` 传 10–400 的绝对百分比。有动画轨道时更新当前姿态。 |
+| `layer` | 实例补丁可改 `name`、`hidden`、`opacity`、`shift`、`in`、`out`、`order`、`props`、`keys` 或 `keyEdits`。只使用声明的属性、枚举和范围。入出点是源帧，偏移是父时间轴帧。 |
+| `component` | 传准确的 `family` ID 和已声明的共享属性。仅在用户要求统一修改同族实例时使用。 |
+| `frame` | 将已声明事件移至允许范围内的绝对合成帧。 |
+| `duplicate` | 按是否保留子层、事件关联和共享定义选择 `visual`、`full` 或 `detached`。 |
+| `arrange` | 可选 `up`、`down`、`front`、`back`、`above`、`below`、`inside`、`out`、`group`、`delete`。按需传 `ids`、`target`。跨组默认保留画面位置、缩放与源帧，可用 `inheritTime` 继承父时间。外部也支持顶层 `action` 配合 `ids`。 |
 
-尊重 locked 图层、不可编辑素材和引用边界。不要通过直接写文件、源代码替换或工程路径绕过 VidBricks 草稿。若用户要求的效果不在开放属性中，说明缺少的属性或源码能力；不能声称预览或渲染已经验证。
+在 `animationVersion:1` 合成中，`layer` 还接受 `timeMode`、`animation` 和绑定音效的 `sync`。时间模式包括 adaptive、stretch、loop、hold、source、custom。同步点包括 action、start、exit、end。动画整体替换，修改一端时保留另一端，传空对象关闭效果。核对 `motion`、`sourceFrame` 和 `anchorId`，避免给跟随音效重复加偏移。
 
-## 示例
+用 `keyEdits` 只改已有源帧，保留其余键和通道。重复帧、缺失帧或同时传 `keys` 会被拒绝。要新增、删除或重定时时先读取原始 `keys`。写入完整轨道时 `f` 必须严格递增，缓动可用 linear、smooth、in、out、hold 或四个 0–1 的 cubic Bezier 数值。
 
-把当前选中标题在当前帧右移 12px：
-
-```json
-{"op":"move","id":"scene:title","value":[12,0]}
-```
-
-更换标题实例颜色（仅当 props 中存在该颜色属性）：
+以下是可分别使用的操作示例。
 
 ```json
-{"op":"layer","id":"scene:title","value":{"props":{"color":"#FF8844"}}}
+[
+  {"op":"layer","id":"cards:a:tile","value":{"props":{"tint":"#FF8844"}}},
+  {"op":"layer","id":"scene:title","value":{"keyEdits":[{"f":24,"x":120}]}},
+  {"op":"arrange","id":"cards:a","value":{"action":"group","ids":["cards:a","cards:b"]}}
+]
 ```
 
-将颜色改为该 family 全部共享实例的默认值：
+## 新增图层与私有绘制
+
+当现有属性不足以表达效果时，可在母版选区旁添加独立图层。用 `layers` 传原层 `anchor`、名称、类型和画布百分比中心坐标及宽高。支持 rectangle、ellipse、text、drawing。默认保留原对象，用户要求替换表现时才传 `replace:true`，核对 `losses` 中的手调与动效影响。新图层的有效时段受关联层和选区共同限制。
 
 ```json
-{"op":"component","id":"Title","value":{"color":"#FF8844"}}
+{
+  "scope":{"kind":"selection","ids":["cards:a:tile"]},
+  "layers":[{"anchor":"cards:a:tile","name":"高光","kind":"ellipse","color":"#FFF4B8","x":35,"y":42,"width":5,"height":3}]
+}
 ```
 
-将图层入点后移 8 源帧，并保留现有关键帧：
+使用 `kind:"drawing"` 时需提供新的 `component` 名称、相应 `components` 声明和 `drawings` 文件映射，入口为 `drawings/art.tsx`。通过 `video_guide` 的 `authoring` 专题核对绘制约定。保留其他实例的原始实现，检查合成和单层画面。已有工程效果可以按 `resources` 中的标识引用，例如 `{"op":"layer","id":"hero","value":{"effect":{"id":"已导入的效果ID","params":{"strength":1.2,"delay":0.05}}}}`。时间参数以秒计。
 
-```json
-{"op":"layer","id":"scene:title","value":{"in":8}}
-```
+## 原生会话、工程 MCP 与 CLI
 
-编辑标题的第 24 源帧姿态：
+- 收到临时邀请时用 `studio_task` 传 `ticket`、`tool` 和 `args`。`request` 取得原话和附图，`list` 查看工具，`help` 查看 `args.name` 对应的参数。编辑器负责取回，不调用应用命令。独立窗口可以给 `video_run`、`video_read`、`video_check` 和观察工具传相同的 `candidate`。脚本可写入 `work/` 下的修改 JSON，由 `studio_preview` 的 `workFile` 指向它。`revision`、`candidate`、范围和帧留在调用参数中。
 
-```json
-{"op":"layer","id":"scene:title","value":{"keys":[{"f":0,"x":0,"y":0,"scale":100,"opacity":100,"ease":"smooth"},{"f":24,"x":120,"y":0,"scale":110,"opacity":100,"ease":"out"}]}}
-```
-
-先读取当前帧姿态，再将该姿态右移 12px：
-
-```json
-{"op":"move","id":"scene:title","value":[12,0]}
-```
-
-以上 operation 都需先预览；只在用户确认后应用。
-
-The internal Pi proposal format can express multiple selected IDs as `{\"op\":\"arrange\",\"id\":\"first-selected-id\",\"value\":{\"action\":\"group\",\"ids\":[\"first-selected-id\",\"second-selected-id\"]}}`. App MCP, CLI and external client plugins use the equivalent top-level action plus `ids` and `target`.
-
-## Pi
-
-「AI 创作与改稿」的精修模式通过相同的结构化操作验证器提交提议，工具本身不直接写文件。它接收当前完整图层目录、选择、采样世界位姿、局部偏移、关键帧、共享 family 覆盖、图层父子和堆叠顺序、裁剪及属性约束。VidBricks 中的 AI 提议经过预览后，再接受到当前草稿；接受后仍可撤销，保存需用户操作。
-
-若用户把本地 VidBricks 操作授权给独立 Pi 客户端，可安装同一应用级 VidBricks Pi 扩展；它和应用级 MCP/外部插件使用同一 revision 检查及窗口绑定。
-
-## 边界
-
-AI 工具修改编辑器参数和工程源码是两类操作。普通实例位姿、图层时序、层级、共享属性、素材覆盖及声明动画可以走图层协议。改变未声明的绘制逻辑、效果算法、任意表达式或 React 组件代码需要项目源码修改和独立审阅；图层 API 不会伪装成这些源代码修改。
-
-自动化单位/集成覆盖见仓库测试；跨平台渲染、长时父组运动的整段世界轨迹烘焙及外部客户端 UI 必须在对应目标环境实测。
-
-本协议适用于任意遵循 `layerVersion:1` 的合成。VidBricks 导入时读取工程声明，不要求 AI 提供方、模型、Pi 或每工程连接配置。
-
-## 复用工程效果
-
-`studio_layers` 可返回资源摘要 `resources`。按当前工程中的 `kind: "effect"` 和 ID 追加效果，例如 `{"op":"layer","id":"hero","value":{"effect":{"id":"已导入的效果ID","params":{"strength":1.2,"delay":0.05}}}}`。只需提供要覆盖的参数，延迟和持续时间单位为秒。操作走原有预览、作用域、属性保护、确认和撤销流程。已有实例保留。不要在普通改稿中写入外部绘制源码。
+- 选定的原生客户端可以从编辑器接收草稿和选区。已有终端或 APP 会话可使用交接内容，窗口客户端可以用 `studio_selection` 直接查询。支持 `operations`、按 ID 修改的 `objects` 或绑定到 `anchor` 的 `layers`。能查看原稿与试改稿，继续编辑当前候选。完整说明见[原生 Agent](docs/native-agents.md)。
+- 工程 MCP 用 `video_layers` 读取当前暂存稿。用 `video_edit_layers` 传相同的范围和修改字段。后续追改使用每次返回的新 `revision`，沿用首次限定的范围。`video_layers` 或画面工具传 `original:true` 可读磁盘基线。核对 `video_proposal` 各页和实际预览，用户确认后用提案版本调用 `video_apply` 写入工程。用 `video_discard` 丢弃暂存稿。文件未变时可用 `video_undo` 撤销上次应用。
+- 已打开窗口可用 `vidbricks app selection`、`vidbricks app projects`、`vidbricks app layers -`、`vidbricks app preview -`、`vidbricks app apply -`，减号表示通过标准输入传对应 JSON。只操作磁盘工程时，在工程目录执行 `vidbricks layers list` 取得版本，`vidbricks layers -` 传入含 `composition`、`frame`、`revision`、`scope` 和操作的 JSON。可加 `frames` 数组与 `maxEdge` 返回原稿和候选的对照图。默认预览，确认后重发同一请求并显式加 `--apply` 才写入。工程差量保存到 `vidbricks-refine.json`，区间、增层和组件声明按需更新 `vidbricks-project.json`。

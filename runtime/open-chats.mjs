@@ -3,16 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {hash,saveJson} from '../src/files.mjs';
-import {piHistory,sharedHistory,recycleChat} from './pi-history.mjs';
-import {manageSession,remember} from './assistant-history.mjs';
+import {recycleChat} from './chat-store.mjs';
+import {manageSession} from './assistant-history.mjs';
 import {activeChats,creationLocks,creationFile} from './trial.mjs';
 import {stateDir,projects as registry,daemonEndpoint,liveDaemon,daemonFile} from '../src/state.mjs';
 import {readLocal} from './trial.mjs';
 
 // Editors may run in separate processes and on different ports. Only live
 // editors register roots. Never resolve a path supplied by the browser.
-export function openChats(directory,port,executable){
-  const native=piHistory(executable,fs.realpathSync(directory));
+export function openChats(directory,port){
   const bindings=new Map();
   const dir=path.join(stateDir,'open-chats');
   const root=fs.realpathSync(directory),file=path.join(dir,randomUUID()+'.json');
@@ -69,7 +68,7 @@ export function openChats(directory,port,executable){
       let turns=[];
       try{
         const local=path.join(folder,'.vidbricks','conversation');
-        if(fs.realpathSync(local)===local)turns=sharedHistory(folder,readLocal(path.join(local,'history.json'),[]));
+        if(fs.realpathSync(local)===local)turns=readLocal(path.join(local,'history.json'),[]);
       }catch{/* No saved messages yet. */}
       const chats=new Map();
       for(const t of [...(Array.isArray(turns)?turns:[]),...running]){
@@ -89,7 +88,6 @@ export function openChats(directory,port,executable){
       if(selection)return {messages:chats.get(JSON.stringify([selection.composition,selection.session]))?.messages??[]};
       groups.push({project,current,open:opened.has(folder),port:ports.get(folder),name:path.basename(folder),chats:[...chats.values()].map(({messages,...chat})=>chat).sort((a,b)=>b.at-a.at)});
     }
-    if(!selection)groups.push(...native.scan(registered,visible));
     for(const group of groups){
       group.version=hash(JSON.stringify(group.chats));
     }
@@ -104,8 +102,7 @@ export function openChats(directory,port,executable){
       if(group.open&&action==='deleteFolder')throw Error('已打开的工程禁止删除文件夹，请使用清空历史');
       if(!group.open&&action==='clearHistory')throw Error('工程已关闭，请刷新会话列表');
       if(group.chats.some(c=>c.running))throw Error('文件夹中有正在运行的任务');
-      if(group.native)native.recycleFolder(group);
-      else{
+      {
         const {folder,chats}=bindings.get(group.project);
         const file=path.join(folder,'.vidbricks','conversation','history.json');
         const turns=readLocal(file,[]),rows=new Map();
@@ -134,15 +131,7 @@ export function openChats(directory,port,executable){
       }
       return {deleted:group.chats.length};
     }
-    if(selection.native&&action==='bind'){
-      const manifest=readLocal(path.join(root,'vidbricks-project.json'));
-      if(!manifest.compositions.some(c=>c.id===value))throw Error('当前合成不存在');
-      const {thread,first,commit}=native.bind(selection,value);
-      remember(root,{...first,piEntry:first.entry,session:thread,composition:value});
-      commit();
-      return {session:thread};
-    }
-    if(selection.native)return native.handle(selection,body,signal);
+    if(selection.native)throw Error('请通过所选 Agent 的原生会话入口管理记录');
     const data=list(selection);
     if(!action)return data;
     const {composition:id,session}=selection;
@@ -165,7 +154,7 @@ export function openChats(directory,port,executable){
       const index=data.messages.findIndex(t=>t.at===value);
       if(index<0)throw Error('请重新选择分支起点');
       const key=randomUUID(),file=path.join(owner.folder,'.vidbricks','conversation','history.json');
-      const branch=data.messages.slice(0,index+1).map(({run,sourceRun,...t})=>({...t,session:key,
+      const branch=data.messages.slice(0,index+1).map(({run,sourceRun,nativeSession,...t})=>({...t,session:key,
         pinned:false,archived:false,sessionTitle:'分支 · '+chat.title.slice(0,70)}));
       saveJson(file,[...readLocal(file),...branch]);
       return {session:key};

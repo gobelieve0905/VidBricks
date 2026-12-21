@@ -1,5 +1,5 @@
 // Offline controls only. Synthetic review vectors are never human acceptance data.
-import {chime} from '../creation.mjs';
+import {chime} from '../../test/legacy/runtime/creation.mjs';
 
 const balls=Array.from({length:40},(_,i)=>'ball-'+(i+1));
 const definitions=[

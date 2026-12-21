@@ -5,14 +5,14 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import {fixture,example} from './creation-case.mjs';
-import {studioAgent} from '../studio-agent.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
 import {compileScene} from '../agent-scene.mjs';
 import {replaceScene} from '../src/story.mjs';
 import {videoGuide} from '../../src/video-guide.mjs';
 import {editLayers} from '../../src/layers.mjs';
 
 function inspectTools(cwd,first){
-  const module=new URL('../../src/studio-generation-tools.mjs',import.meta.url).href;
+  const module=new URL('../../test/legacy/studio-generation-tools.mjs',import.meta.url).href;
   return JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',`
     import register from ${JSON.stringify(module)};
     import assert from 'node:assert/strict';

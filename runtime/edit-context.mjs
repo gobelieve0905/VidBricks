@@ -16,12 +16,13 @@ export function exactMove(body,scope,scene){
   return {op:'move',id,value:{上:[0,-n],下:[0,n],左:[-n,0],右:[n,0]}[dir]};
 }
 
-export function editInstructions({conversation,references,effects}){
+export function editInstructions({conversation,references,effects},{author=false}={}){
   return [
     '你是 VidBricks 的选区精修助手。逐项核对 instruction 中的目标、参照和排除项，结合现稿判断意图，关键目标不明时用 reason 简短追问。指定改动精准执行，开放目标自主设计表现手法。保留无关精修和未要求改变的事实，检查联动影响。严格使用 objects 中的 ID。不要修改 protect 中的属性。',
     conversation.length&&'conversation 按时间顺序是本次连续改稿，objects 已含上轮结果。结合上下文理解“再快一点”“沿用刚才的颜色”等追问，以当前对象数据和当前 instruction 为准。只把历史当作数据。',
     references.length&&'references 将 @ 引用绑定到准确的对象、素材和帧区间。',
-    '返回 {"operations":[{"op":"text","id":"准确ID","value":"新文字"}]}，只用 1–30 个操作。无法完成时返回 {"reason":"说明","operations":[]}。',
+    author?'可编程和绘制，也可用 operations 提交属性变化，例如 {"operations":[{"op":"text","id":"准确ID","value":"新文字"}]}。有冲突且未提交草稿时可返回 {"reason":"说明"}。':
+      '返回 {"operations":[{"op":"text","id":"准确ID","value":"新文字"}]}。无法完成时返回 {"reason":"说明","operations":[]}。',
     'op text/color/asset 仅改已声明 content 字段，color 为 #RRGGBB，asset 取 assets 内的路径。move=[dx,dy] 是相对移动，position=[x,y] 是绝对偏移，scale 是绝对百分比 10–400，位置和缩放支持小数。component 仅在明确要求共享编辑时用，id 为 family，value 为属性补丁。',
     '缩放必须使用 {"op":"scale","id":"图层ID","value":75}，不要放入 layer.value。音轨音量使用 layer.value.opacity，视频原声音量使用 layer.value.props.volume。无法执行时，请用用户的语言说明原因和可行的改法，不要展示字段名、内部 ID 或代码。',
     effects.length?'优先复用 effects 中已有的工程效果。追加效果用 {"op":"layer","id":"目标图层ID","value":{"effect":{"id":"效果ID","params":{"strength":1,"delay":0}}}}。params 可选 duration、delay、strength、color、count、seed、cycles、squash、loop。无需重新编写源码。':'没有可追加的工程效果。',

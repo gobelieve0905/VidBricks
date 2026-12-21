@@ -19,7 +19,7 @@
 ## 哪些改动能发补丁
 
 - 界面补丁覆盖当前安装包 `runtime/src/editor/` 直属目录内已有的 `.mjs` 模块和 `editor.css`。适合文案、控件样式、快捷键和编辑交互的小修复。
-- Node 业务补丁使用 `node/<文件名>`，对应安装包 `runtime/` 下的指定模块。可更新批量导出队列 `batch.mjs`、AI 请求及精修 `assistant.mjs`、分镜制作 `creation.mjs`、翻译 `translation.mjs`、构图 `framing.mjs`、创意版本 `variants.mjs` 和重构 `reconstruction.mjs`。可单独更新一个处理模块，也可与界面一起发布。
+- Node 业务补丁使用 `node/<文件名>`，对应安装包 `runtime/` 下的指定模块。可更新批量导出队列 `batch.mjs`、AI 请求及精修 `assistant.mjs`、翻译 `translation.mjs`、构图 `framing.mjs`和创意版本 `variants.mjs`。可单独更新一个处理模块，也可与界面一起发布。
 - 保持工程格式、保存行为、接口、任务持久化格式和会话恢复兼容。新文件、依赖、共享渲染组件、服务入口、模型进程、CLI、原生程序和更新器本身走完整发布。
 - 以客户端 `package.json` 中的完整版本为基准。每个补丁是累积版本，遗漏的模块会恢复到安装包原件。新整包应合入仍需保留的修复。
 

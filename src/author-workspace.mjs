@@ -3,7 +3,10 @@ import path from 'node:path';
 import os from 'node:os';
 import {TextDecoder} from 'node:util';
 import {projectBytes} from './project-size.mjs';
-import {hash,saveJson} from './files.mjs';
+import {z} from 'zod';
+import {layerChange} from './layer-tools.mjs';
+import {hash} from './files.mjs';
+import {emptyState,readState,persist,checkpoint,describe,revision,retain,diffFiles,diffText,historyLimits} from './author-history.mjs';
 import {assetFile} from './content-project.mjs';
 import {relatedIssues} from '../runtime/creation-diagnostics.mjs';
 import {sceneProgram} from '../runtime/creation-native.mjs';
@@ -15,11 +18,10 @@ import {nativeCapabilities,runNative} from './author-native.mjs';
 // host can move a checkpoint between an isolated Studio copy and its chat.
 const MiB=1024*1024;
 export const workLimits=Object.freeze({files:2048,fileBytes:64*MiB,totalBytes:128*MiB});
-const backupLimit=180*MiB;
 const fileName='.author-work.json';
 const decoder=new TextDecoder('utf-8',{fatal:true});
 const workspaces=new WeakMap();
-const rules='Use paths under work/ (including scripts, analysis, previews and generated sources). Read-only project/scene.json, settings.json, task.json, assets.json and drawings/ are refreshed every run. Select original project paths in assets to mount them below assets/. JS/TS: top-level await and return, vb.args, await vb.readText(path), vb.readBytes(path), vb.list(dir), vb.writeText(path,text), vb.writeBytes(path,bytes). See video_guide document workspace.';
+const rules='Use work/ for files and static relative .js, .mjs and .ts imports. Each run refreshes read-only project/scene.json, manifest.json, values.json, settings.json, task.json (including any editor selection), assets.json and drawings/. Mount selected originals under assets/. JS/TS: top-level await and return, vb.args, await vb.readText(path), vb.readBytes(path), vb.list(dir), vb.writeText(path,text), vb.writeBytes(path,bytes). history, diff and restore cover work/ only. compare before replacing an edited draft. See video_guide document workspace.';
 export function resetWorkspace(owner){workspaces.delete(owner);}
 export function runtimeNames(){
   const shell=shellPath();
@@ -29,10 +31,10 @@ export function runtimeNames(){
 function checked(name,prefix='work/'){
   if(typeof name!=='string'||!name.startsWith(prefix)||name.length>768||name.split('/').length>32||
       name.split('/').some(p=>!p||p.startsWith('.')||/[. ]$|[\x00-\x1f\\:*?"<>|]/.test(p)||
-        /^(?:aux|con|prn|nul|com\d|lpt\d)(?:\.|$)/i.test(p)))throw Error('文件路径无效，请使用 '+prefix+' 下的相对路径');
+        /^(?:aux|con|prn|nul|com[0-9¹²³]|lpt[0-9¹²³]) *(?:\.|$)/i.test(p)))throw Error('文件路径无效，请使用 '+prefix+' 下的相对路径');
   return name;
 }
-function verify(files){
+export function verifyWorkFiles(files){
   if(files.size>workLimits.files)throw Error('工作文件数量超过上限，请清理中间文件');
   let bytes=0;
   const names=new Set();
@@ -50,39 +52,22 @@ function verify(files){
   }
   return bytes;
 }
-function readState(file){
-  const stat=fs.lstatSync(file,{throwIfNoEntry:false});
-  if(!stat)return new Map();
-  if(!stat.isFile()||stat.nlink!==1||stat.size>backupLimit)throw Error('工作区记录不可用');
-  const data=JSON.parse(fs.readFileSync(file,'utf8'));
-  if(data.version!==1||!Array.isArray(data.entries)||data.entries.length>workLimits.files)throw Error('工作区记录版本无效');
-  const files=new Map(data.entries.map(([name,data])=>[checked(name),Buffer.from(data,'base64')]));
-  verify(files);
-  return files;
+export function initializeWorkspace({owner,root,persistent,workspaceFile}){
+  if(workspaces.has(owner))return;
+  const file=workspaceFile??(persistent?path.join(root,fileName):undefined);
+  workspaces.set(owner,{file,...(file?readState(file,verifyWorkFiles):emptyState()),tail:Promise.resolve()});
 }
-function persist(file,files){
-  if(file)saveJson(file,{version:1,entries:Array.from(files,([k,b])=>[k,b.toString('base64')])},0);
-}
-export async function withAuthorFiles(args,privateFile,run){
-  if(!args.studio||!args.author||!fs.existsSync(path.join(args.cwd,'.studio.json')))return run();
-  const config=JSON.parse(fs.readFileSync(path.join(args.cwd,'.studio.json'),'utf8'));
-  if(!config.author||config.local||config.adEdit)return run();
-  const file=path.join(args.cwd,fileName);
-  // Repeated model turns in the same isolated folder resume the committed copy.
-  const initial=fs.lstatSync(privateFile,{throwIfNoEntry:false});
-  if(args.resetWorkspace&&fs.existsSync(file))persist(file,new Map());
-  else if(initial&&!args.resetWorkspace&&!fs.existsSync(file))persist(file,readState(privateFile));
-  const start=fs.lstatSync(file,{throwIfNoEntry:false});
-  try{return await run();}
-  finally{
-    // Even a cancelled turn may have useful, fully committed research.
-    const latest=fs.lstatSync(file,{throwIfNoEntry:false});
-    if(latest?.ino!==start?.ino||latest?.mtimeMs!==start?.mtimeMs||args.resetWorkspace){
-      const now=fs.lstatSync(privateFile,{throwIfNoEntry:false});
-      if(args.workspaceCurrent?.()===false||now?.ino!==initial?.ino||now?.mtimeMs!==initial?.mtimeMs)args.report?.({phase:'commentary',text:'工作区已在另一窗口更新，保留已有记录'});
-      else persist(privateFile,latest?readState(file):new Map());
-    }
+export function workspaceCaptures(owner,pinnedOnly=false){
+  const state=workspaces.get(owner),captures=[];
+  if(!state)return captures;
+  for(const [path,{capture}] of state.origins){
+    if(!capture||pinnedOnly&&!capture.pinned)continue;
+    const data=state.files.get(path);
+    let block;
+    captures.push({path,revision:revision(data),...structuredClone(capture),mimeType:imageType(data),
+      encodedLength:4*Math.ceil(data.length/3),get block(){return block??=image(data);}});
   }
+  return captures;
 }
 function install(root,name,content){
   const target=path.join(root,name);
@@ -107,19 +92,22 @@ function collect(root){
     }
   }
   walk('work');
-  verify(files);
+  verifyWorkFiles(files);
   return files;
 }
 function decode(bytes){
   try{return decoder.decode(bytes);}
   catch{throw Error('此文件不是 UTF-8 文本，请用 view 查看图片或用脚本按字节读取');}
 }
-function image(file){
+function imageType(file){
   const mimeType=file.subarray(0,8).toString('hex')==='89504e470d0a1a0a'?'image/png':
     file[0]===255&&file[1]===216&&file[2]===255?'image/jpeg':
     file.toString('ascii',0,4)==='RIFF'&&file.toString('ascii',8,12)==='WEBP'?'image/webp':null;
   if(!mimeType||file.length>8*MiB)throw Error('请查看 8 MiB 以内的 PNG、JPEG 或 WebP 图片');
-  return {type:'image',mimeType,data:file.toString('base64')};
+  return mimeType;
+}
+function image(file){
+  return {type:'image',mimeType:imageType(file),data:file.toString('base64')};
 }
 function reportFiles(ctx,files,changed){
   const reports=[];
@@ -153,7 +141,9 @@ async function runInCopy(ctx,files,args,signal){
   try{
     for(const dir of ['work','assets','project'])fs.mkdirSync(path.join(temp,dir),{mode:0o700});
     for(const [name,bytes] of files)install(temp,name,bytes);
-    for(const [key,value] of Object.entries({settings,task,assets}))install(temp,'project/'+key+'.json',JSON.stringify(value));
+    for(const [key,value] of Object.entries({settings,task,assets,manifest,values:ctx.values})){
+      if(value!==undefined)install(temp,'project/'+key+'.json',JSON.stringify(value));
+    }
     install(temp,'project/scene.json',scene??'{"objects":[]}');
     for(const [file,text] of Object.entries(drawings??{}))install(temp,'project/'+checked(file,'drawings/'),text);
     const allowed=new Set(assets.map(f=>f.path));
@@ -166,15 +156,21 @@ async function runInCopy(ctx,files,args,signal){
       await fs.promises.copyFile(from,to,fs.constants.COPYFILE_EXCL|fs.constants.COPYFILE_FICLONE);
     }
     signal?.throwIfAborted();
-    const run=['javascript','typescript'].includes(language)?(await import('./author-js.mjs')).runScript:runNative;
-    const reply=await run({root:temp,source,args:args.args??[],language,signal});
+    const js=['javascript','typescript'].includes(language);
+    const run=js?(await import('./author-js.mjs')).runScript:runNative;
+    const reads=new Set(args.path?[args.path]:[]),writes=new Set();
+    const reply=await run({root:temp,source,entry:args.path,onRead:key=>reads.add(key),onWrite:key=>writes.add(key),args:args.args??[],language,signal});
     signal?.throwIfAborted();
     if(reply.code!==0)return {reply,source};
-    const next=collect(temp);
-    const changed=[...next].filter(([k,v])=>!v.equals(files.get(k)??Buffer.from([]))||!files.has(k)).map(([k])=>k);
+    const next=collect(temp),changed=[];
+    for(const [k,v] of next){
+      if(files.has(k)&&v.equals(files.get(k)))next.set(k,files.get(k));
+      else {changed.push(k);writes.add(k);}
+    }
     const removed=[...files.keys()].filter(k=>!next.has(k));
     const scenes=reportFiles(ctx,next,changed);
-    return {reply:{...reply,changed,removed,...(scenes.length?{scenes}:{})},next,source};
+    const inputs=[...reads].filter(k=>files.has(k)&&!writes.has(k)).map(k=>[k,revision(files.get(k))]);
+    return {reply:{...reply,changed,removed,...(scenes.length?{scenes}:{})},next,source,inputs,writes};
   }finally{fs.rmSync(temp,{recursive:true,force:true,maxRetries:3});}
 }
 function get(files,name){
@@ -182,60 +178,191 @@ function get(files,name){
   if(!data)throw Error('工作文件不存在，请先列出当前工作区');
   return data;
 }
-export async function workspaceTool(ctx,name,args,signal){
+function sceneBase(ctx){
+  return {sceneRevision:ctx.sceneRevision??hash(ctx.scene??''),sourceHash:hash(ctx.scene??''),
+    drawings:Object.fromEntries(Object.entries(ctx.drawings??{}).map(([key,text])=>[key,hash(text)]))};
+}
+function targetHash(base,target){
+  return target==='scene.json'?hash(JSON.stringify([base.sceneRevision,base.sourceHash])):base.drawings[target]??null;
+}
+function resolveTarget(args,text,id){
+  if(args.target==='vidbricks-project.json'){
+    const input=JSON.parse(text),scene=sceneProgram(input,id);
+    if(scene===input)throw Error('工作稿的提交目标是 scene.json，顶层需要 objects。工程清单由宿主维护');
+    return {target:'scene.json',content:JSON.stringify(scene),extracted:true};
+  }
+  if(args.target!=='scene.json')checked(args.target,'drawings/');
+  return {target:args.target,content:text};
+}
+function compareCurrent(state,ctx,args,data){
+  const {target,content,extracted}=resolveTarget(args,decode(data),ctx.id);
+  const origin=state.origins.get(args.path),base=sceneBase(ctx);
+  const at=targetHash(base,target);
+  const issues=[];
+  // fileRevision proves which output was selected. It cannot prove that
+  // its inputs or the target are still current. Keep that proof ourselves.
+  if(!origin?.base)issues.push('工作文件缺少来源版本');
+  else{
+    if(targetHash(origin.base,'scene.json')!==targetHash(base,'scene.json'))issues.push('生成后场景已修改');
+    if(target!=='scene.json'&&targetHash(origin.base,target)!==at)issues.push('生成后绘制模块已修改');
+    if(origin.inputs){
+      const changed=origin.inputs.filter(([k,v])=>!state.files.has(k)||revision(state.files.get(k))!==v);
+      if(changed.length)issues.push('生成输入已变化 '+changed.slice(0,5).map(([k])=>k).join('、'));
+    }
+    // Even if the generator ran again with a fresh revision, changes made
+    // since its previous promotion must not be silently overwritten.
+    if(state.applied.has(target)){
+      if(state.applied.get(target)!==at)issues.push('上次暂存后另有修改');
+    }else if(origin.initial&&targetHash(origin.initial,target)!==at)issues.push('旧版本产物重新生成，目标已有修改');
+  }
+  const before=target==='scene.json'?ctx.scene??'':ctx.drawings?.[target]??'';
+  const token=hash(JSON.stringify([args.path,target,revision(data),base,issues]));
+  return {target,content,extracted,before,issues,token};
+}
+
+function changedObjects(before,after){
+  try{
+    const rows=text=>new Map(JSON.parse(text||'{"objects":[]}').objects.map(n=>[n.id,JSON.stringify(n)]));
+    const old=rows(before),next=rows(after);
+    const removed=[...old.keys()].filter(id=>!next.has(id));
+    const changed=[...next.keys()].filter(id=>old.has(id)&&old.get(id)!==next.get(id));
+    const added=[...next.keys()].filter(id=>!old.has(id));
+    return {added:added.length,removed:removed.length,changed:changed.length,
+      removedIds:removed.slice(0,24),changedIds:changed.slice(0,24),addedIds:added.slice(0,24)};
+  }catch{/* A partially edited file is still comparable as text. */}
+}
+
+function search(files,{query,path,page=1}){
+  if(!query)throw Error('请提供非空 query 文本');
+  if(path)checked(path);
+  const matches=[];
+  let total=0;
+  for(const [key,bytes] of files){
+    if(path&&key!==path&&!key.startsWith(path+'/'))continue;
+    let source;
+    try{source=decode(bytes);}catch{continue;}
+    let start=0,line=1;
+    for(let at=source.indexOf(query);at>=0;at=source.indexOf(query,at+query.length)){
+      if(total++<20*(page-1))continue;
+      if(matches.length===20)return {matches,next:page+1};
+      for(let i=start;i<at;i++)if(source[i]==='\n')line++;
+      start=at;
+      const text=source.slice(Math.max(at-90,0),at+230);
+      matches.push({path:key,line,offset:at,text});
+    }
+  }
+  return {matches,total};
+}
+
+// Script-generated layer edits follow the exact same schema as inline edits.
+// Neither the file nor its generator can change the binding or the user scope.
+const {revision:stamp,scope:range,...layerFields}=layerChange;
+const editBody=z.object(layerFields).strict();
+export async function workspaceEdit(owner,request,signal){
+  const {workFile,fileRevision,...outer}=request;
+  if(workFile===undefined){
+    if(fileRevision!==undefined)throw Error('请指定 workFile');
+    return outer;
+  }
+  if(Object.keys(layerFields).some(name=>outer[name]!==undefined))throw Error('请选择工作文件或直接提交修改内容');
+  const state=workspaces.get(owner);
+  if(!state)throw Error('此任务尚无工作区文件');
+  await state.tail;
+  signal?.throwIfAborted();
+  if(workspaces.get(owner)!==state)throw Error('工作区已变化，请重新读取');
+  const bytes=get(state.files,workFile);
+  if(fileRevision!==undefined&&fileRevision!==revision(bytes))throw Error('工作文件已变化，请重新读取');
+  return {...outer,...editBody.parse(JSON.parse(decode(bytes)))};
+}
+
+export async function workspaceTool(context,name,args,signal){
   // Per-task serialization prevents one tool from publishing another's half
   // completed writes. No script ever receives this storage or a project path.
-  const {owner,root,persistent}=ctx;
-  if(!workspaces.has(owner)){
-    const file=persistent?path.join(root,fileName):undefined;
-    workspaces.set(owner,{file,files:file?readState(file):new Map(),tail:Promise.resolve()});
-  }
+  const {owner,root}=context;
+  initializeWorkspace(context);
   const state=workspaces.get(owner);
   const current=()=>{
     signal?.throwIfAborted();
     if(workspaces.get(owner)!==state)throw Error('制作任务已切换，旧工作区操作已取消');
   };
+  const live=()=>context.getCurrent?{...context,...context.getCurrent()}:context;
   const run=state.tail.then(async()=>{
     current();
-    const {files,file}=state;
-    const meta=(k,v)=>({path:k,bytes:v.length,revision:hash(v)});
+    const ctx=live(),{files,file,origins}=state;
+    const meta=(k,v)=>{
+      const source=state.origins.get(k);
+      return {path:k,bytes:v.length,revision:revision(v),sceneRevision:source?.base?.sceneRevision,
+        generator:source?.generator,capture:source?.capture};
+    };
     const result=(value,details={})=>({content:[{type:'text',text:scopedPage(root,typeof value==='string'?value:JSON.stringify(value),args.page)}],details});
-    const commit=next=>{
+    const commit=(change,snapshot)=>{
       current();
-      verify(next);
+      const next={...state,...change};
+      verifyWorkFiles(next.files);
+      if(snapshot)next.history=[snapshot,...state.history];
+      next.history=retain(next);
+      if(snapshot&&change.last?.checkpoint===snapshot.id&&!next.history.includes(snapshot))delete change.last.checkpoint;
       persist(file,next);
-      state.files=next;
+      Object.assign(state,change,{history:next.history,conflictToken:undefined});
     };
     const check=()=>{
       const data=get(files,args.path);
-      if(args.fileRevision&&args.fileRevision!==hash(data))throw Error('工作文件已变化，请重新读取');
+      if(args.fileRevision&&args.fileRevision!==revision(data))throw Error('工作文件已变化，请重新读取');
       return data;
     };
+    const put=(key,data,origin)=>{
+      commit({files:new Map(files).set(key,data),origins:new Map(origins).set(key,origin)});
+      return result(meta(key,data));
+    };
     if(name==='video_stage_file'){
-      const data=decode(check());
+      const data=check();
       if(args.sceneRevision&&args.sceneRevision!==ctx.sceneRevision)throw Error('工作稿已变化，或误用了画面 revision。请读取 video_workspace status 的 sceneRevision，对照 project/scene.json 后重试');
-      if(args.target==='vidbricks-project.json'){
-        const input=JSON.parse(data);
-        const scene=sceneProgram(input,ctx.id);
-        if(scene===input)throw Error('工作稿的提交目标是 scene.json，顶层需要 objects。工程清单由宿主维护');
-        const reply=await ctx.stage('scene.json',JSON.stringify(scene),args.sceneRevision);
-        return {...reply,content:[...reply.content,{type:'text',text:'已从单合成清单提取 scene.json。只暂存场景，未写原生清单。'}]};
-      }
-      return ctx.stage(args.target,data,args.sceneRevision);
+      const {target,content,extracted,issues,token}=compareCurrent(state,ctx,args,data);
+      if(issues.length&&(!args.conflictToken||token!==args.conflictToken||token!==state.conflictToken))
+        throw Error('工作稿已变化：'+issues.join('，')+'。先用 video_workspace 的 compare 对照 path 和 target，保留手改并合并；确认替换时传入本次 conflictToken');
+      if(args.conflictToken&&token!==args.conflictToken)throw Error('对比已过期，请重新 compare');
+      const reply=await ctx.stage(target,content,ctx.sceneRevision);
+      if(reply.isError)return reply;
+      current();
+      const base=sceneBase(live());
+      const applied=new Map(state.applied).set(target,targetHash(base,target));
+      commit({applied,origins:new Map(origins).set(args.path,{...origins.get(args.path),base,initial:base})});
+      if(extracted)return {...reply,content:[...reply.content,{type:'text',text:'已从单合成清单提取 scene.json。只暂存场景，未写原生清单。'}]};
+      return reply;
     }
     if(name==='video_run'){
-      const {reply,next,source}=await runInCopy(ctx,files,args,signal);
+      const base=sceneBase(ctx);
+      const {reply,next,source,inputs,writes}=await runInCopy(ctx,files,args,signal);
       current();
-      if(next)commit(next);
-      reply.sceneRevision=ctx.sceneRevision;
-      state.last=reply;
-      state.script=source;
-      return {...result(reply,{code:reply.code,language:args.language,changed:reply.changed?.length??0}),
+      reply.sceneRevision=base.sceneRevision;
+      reply.language=args.language;
+      reply.entry=args.path;
+      reply.args=args.args;
+      reply.assets=args.assets;
+      const update={last:reply,script:source};
+      if(next){
+        const records=new Map(origins);
+        for(const key of reply.removed)records.delete(key);
+        const generator={language:args.language,path:args.path,revision:source?hash(source):undefined};
+        const same=[...origins.values()].find(item=>item.generator?.language===args.language&&
+          (args.path?item.generator.path===args.path:source&&item.generator.revision===generator.revision));
+        const group=new Map();
+        for(const key of writes){
+          const initial=origins.get(key)?.initial??same?.initial??base;
+          if(!group.has(initial))group.set(initial,{base,inputs,generator,initial});
+          records.set(key,group.get(initial));
+        }
+        Object.assign(update,{files:next,origins:records});
+      }
+      const version=checkpoint({...state,...update},args.path??args.language,base.sceneRevision,true);
+      reply.checkpoint=version.id;
+      commit(update,version);
+      return {...result(reply,{code:reply.code,language:args.language,changed:reply.changed?.length??0,checkpoint:reply.checkpoint}),
         ...(reply.code===0?{}:{isError:true})};
     }
     switch(args.action){
-      case 'status':return result({languages:runtimeNames(),scope:persistent?'chat':'task',limits:{...workLimits,scriptBytes:2*MiB,scriptSeconds:30,jsWriteBytes:32*MiB,viewBytes:8*MiB},bytes:verify(files),
-        files:files.size,sceneRevision:ctx.sceneRevision,usage:rules});
+      case 'status':return result({languages:runtimeNames(),scope:state.file?'chat':'task',limits:{...workLimits,...historyLimits,scriptBytes:2*MiB,scriptSeconds:30,jsWriteBytes:32*MiB,viewBytes:8*MiB},bytes:verifyWorkFiles(files),
+        files:files.size,checkpoints:state.history.length,sceneRevision:ctx.sceneRevision,usage:rules});
       case 'script':
         if(!state.script)throw Error('上次运行没有脚本源码');
         return result(state.script);
@@ -243,50 +370,103 @@ export async function workspaceTool(ctx,name,args,signal){
         if(!state.last)throw Error('本轮还没有运行结果');
         return result(state.last);
       case 'list':return result(Array.from(files,([k,v])=>meta(k,v)));
+      case 'search':{
+        const value=search(files,args);
+        return {content:[{type:'text',text:JSON.stringify(value)}],details:{next:value.next}};
+      }
       case 'read':{
         const data=check();
         return result(decode(data),meta(args.path,data));
       }
+      case 'compare':{
+        const data=check();
+        const {target,before,content,issues,token}=compareCurrent(state,ctx,args,data);
+        state.conflictToken=issues.length?token:undefined;
+        return result({path:args.path,target,issues,conflictToken:state.conflictToken,
+          objects:target==='scene.json'?changedObjects(before,content):undefined,diff:diffText(before,content)});
+      }
+      case 'checkpoint':{
+        const item=checkpoint(state,args.label||'工作区',ctx.sceneRevision);
+        commit({},item);
+        return result(describe(item));
+      }
+      case 'history':return result(state.history.map(describe));
+      case 'diff':
+      case 'restore':{
+        const item=state.history.find(entry=>entry.id===args.checkpoint);
+        if(!item)throw Error('找不到实验版本，请先查询 history');
+        if(args.action==='diff'){
+          if(args.path)checked(args.path);
+          return result(diffFiles(item.files,files,args.path));
+        }
+        if(args.path)throw Error('restore 仅恢复完整工作区，不能指定单个文件');
+        const previous=checkpoint(state,'恢复前',ctx.sceneRevision,true);
+        commit({files:item.files,origins:item.origins,last:item.last,script:item.script},previous);
+        return result({restored:item.id,previous:state.history.includes(previous)?previous.id:undefined,
+          files:item.files.size,draftChanged:false});
+      }
+      case 'pin':
+      case 'unpin':{
+        const data=check(),prior=origins.get(args.path);
+        if(!prior?.capture)throw Error('仅能固定由 capture 取得、未被改写的画面');
+        const capture={...prior.capture,pinned:args.action==='pin'};
+        commit({origins:new Map(origins).set(args.path,{...prior,capture})});
+        return result(meta(args.path,data));
+      }
       case 'view':{
         if(args.paths){
           if(args.path||args.fileRevision||!args.paths.length)throw Error('请指定 path 或 paths，fileRevision 只适用于单个文件');
-          const reply={content:[],details:{}};
+          const reply={content:[],details:{files:[]}};
           let bytes=0;
           for(const key of args.paths){
             const data=get(files,key);
             if((bytes+=data.length)>12*MiB||reply.content.length>=24)throw Error('单次对比最多 12 张、合计 12 MiB，请分批查看');
-            reply.content.push({type:'text',text:JSON.stringify(meta(key,data))},image(data));
+            const info=meta(key,data);
+            reply.details.files.push(info);
+            reply.content.push({type:'text',text:JSON.stringify(info)},image(data));
           }
           return reply;
         }
-        const data=check(),reply=result(meta(args.path,data));
+        const data=check(),info=meta(args.path,data),reply=result(info,info);
         reply.content.push(image(data));
         return reply;
       }
+      case 'edit':
       case 'write':{
         const key=checked(args.path);
-        if(args.fileRevision)check();
-        if(typeof args.content!=='string')throw Error('需要 content 文本');
-        const data=Buffer.from(args.content);
-        commit(new Map(files).set(key,data));
-        return result(meta(key,data));
+        let content=args.content;
+        if(args.action==='edit'){
+          const text=decode(check()),{before,after}=args;
+          if(!before||typeof after!=='string'||!text.includes(before)||text.indexOf(before)!==text.lastIndexOf(before))
+            throw Error('请用 search 获取唯一匹配的 before 原文，再提供 after 文本');
+          content=text.replace(before,()=>after);
+        }else if(args.fileRevision)check();
+        if(typeof content!=='string')throw Error('需要 content 文本');
+        const base=sceneBase(ctx),prior=origins.get(key);
+        return put(key,Buffer.from(content),{base,initial:prior?.initial??base});
       }
       case 'remove':{
         check();
-        const next=new Map(files);next.delete(args.path);commit(next);
+        const next=new Map(files),records=new Map(origins);
+        next.delete(args.path);records.delete(args.path);
+        commit({files:next,origins:records});
         return result({removed:args.path});
       }
       case 'capture':{
         const key=checked(args.path);
         if(args.fileRevision)check();
         if(!Number.isSafeInteger(args.frame)||args.frame<0||!args.source)throw Error('请选择 source 和零起始 frame');
-        const response=await ctx.capture(args.source,args.frame);
+        const options=Object.fromEntries(['candidate','original','crop','layer','maxEdge'].filter(k=>args[k]!=null).map(k=>[k,args[k]]));
+        const response=await ctx.capture(args.source,args.frame,options);
         if(response.isError)return response;
         const block=response.content.find(b=>b.type==='image');
         if(!block)throw Error('未返回有效画面');
         const data=Buffer.from(block.data,'base64');
-        commit(new Map(files).set(key,data));
-        return {...response,details:{...response.details,captured:key},content:[...response.content,
+        imageType(data);
+        const capture={args:{source:args.source,frame:args.frame,...options},details:structuredClone(response.details??{}),
+          encodedDigest:hash(block.data),pinned:!!args.pin};
+        put(key,data,{base:sceneBase(ctx),capture});
+        return {...response,details:{...response.details,captured:key,capture},content:[...response.content,
           {type:'text',text:JSON.stringify(meta(key,data))}]};
       }
       default:throw Error('未知工作区操作');

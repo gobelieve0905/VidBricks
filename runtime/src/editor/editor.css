@@ -485,7 +485,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .difference{display:grid;gap:4px;overflow-wrap:anywhere;padding-top:10px;border-top:1px solid var(--line)}
 .difference del,.difference ins{display:block;white-space:pre-wrap;color:#efa694}
 .difference ins{color:#8edab5;text-decoration:none}
-@media(max-width:1320px){#assistant span{display:none}}
+#aiSheet .chatSelectors #aiRequest{grid-column:4}
 @media(min-width:631px) and (max-width:1110px){#tools #scenes{max-width:120px}}
 @media(max-width:800px){#assistant svg{display:none}}
 
@@ -926,9 +926,28 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .briefRows>div{display:flex;gap:4px;margin-top:4px}
 #aiSheet .briefRows button:first-child{flex:1;min-width:0;white-space:normal;height:auto;text-align:left;overflow-wrap:anywhere}
 .briefReview small{display:block;overflow-wrap:anywhere}
-.piConnection{font-size:11px;color:#c9c9d2}
-.piConnection summary{cursor:pointer}
-.piConnection small{display:block;line-height:1.5;margin:5px 0}
+.agentConnection{font-size:11px;color:#c9c9d2}
+.agentConnection summary{cursor:pointer;line-height:22px;overflow-wrap:anywhere}
+.agentConnection[open]{padding:6px 9px;background:#29292f;border-radius:8px;max-height:min(35vh,330px);overflow:auto}
+.agentConnection[open] .formField{display:grid!important;gap:4px;font-size:11px!important}
+.agentConnection :is(input,select){width:100%;min-width:0;max-width:100%}
+.agentConnection small{overflow-wrap:anywhere}
+#agentQuestion .agentActions,.agentConnection .agentActions,.agentConnection .agentSession:not([hidden]){display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-block:6px}
+.agentConnection button{font-size:11px;padding:4px 9px;height:auto}
+#agentQuestion{max-width:min(580px,92vw)}
+#agentQuestion pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#agentQuestion textarea{display:block;width:100%;min-height:75px;margin:8px 0}
+#agentQuestion a{display:block;overflow-wrap:anywhere}
+.handoffText{margin:12px 0;color:#c2c2cc}
+.handoffText summary{cursor:pointer;font-size:12px}
+.handoffProgress{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid #414149;background:#29292f;border-radius:10px}
+.handoffProgress>div{display:grid;gap:6px;min-width:0}
+.handoffProgress span{font-size:12px;color:#ffb27c;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.handoffProgress strong{font-size:13px;overflow-wrap:anywhere}
+.handoffProgress small,.handoffProgress figcaption{color:#c2c2cc;font-size:11px;font-variant-numeric:tabular-nums}
+.handoffProgress figure{margin:0;flex:none;width:105px;text-align:center}
+.handoffProgress img{display:block;object-fit:contain;background:#141418;border-radius:5px;width:100%;height:60px;margin-bottom:3px}
+.agentConnection small{display:block;line-height:1.5;margin:5px 0}
 
 /* Selection tools stay in viewport coordinates at every zoom level. */
 #markNote{position:relative}
@@ -1096,15 +1115,11 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .chatLine .chatMore{width:26px;justify-content:center;color:var(--muted);padding:0}
 #aiSheet .chatLine:hover .chatMore{color:var(--ink)}
 #aiSheet .chatActions{display:flex;gap:4px;flex-wrap:wrap;margin:10px 0;color:var(--muted)}
-#aiSheet .chatActions button,#aiSheet .piCompose button{padding:5px 9px;background:var(--well);font-size:12px}
+#aiSheet .chatActions button{padding:5px 9px;background:var(--well);font-size:12px}
 #aiSheet .chatReader .aiLog>div{max-height:none}
 #aiSheet .chatReader .aiAnswer,#aiSheet .chatReader .chatQuestion{white-space:pre-wrap}
-#aiSheet .chatReader:not([hidden]):has(.piCompose:not([hidden])){display:flex;flex-direction:column;align-items:start}
 #aiSheet .chatReader:not([hidden]) .aiLog{width:100%;min-height:100px;overflow:auto;flex:1}
 #aiSheet .aiLog button.chatFork{font-size:11px;color:var(--muted);justify-self:end}
-#aiSheet .piCompose{width:100%;padding-top:8px;color:var(--muted)}
-#aiSheet .piCompose textarea{width:100%;margin:6px 0;box-sizing:border-box;resize:vertical;font:inherit;color:var(--ink);background:var(--well);border:1px solid var(--line);border-radius:8px;padding:9px}
-#aiSheet .piCompose button{float:right;color:var(--accent)}
 #aiSheet .chatNotice{color:var(--accent);overflow-wrap:anywhere}
 #aiSheet .chatLine .chatDelete{width:24px;flex:none;padding:0;justify-content:center;color:var(--muted)}
 #aiSheet .chatLine .chatDelete:is(:hover,:focus-visible){color:#ff857a;background:#ff857a18}

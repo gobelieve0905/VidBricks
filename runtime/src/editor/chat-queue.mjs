@@ -2,7 +2,7 @@ import {ui} from '../../../src/language.mjs';
 import {button,el} from './forms.mjs';
 import {icon} from './icons.mjs';
 
-// Waiting turns belong to this conversation, distinct from Pi steering messages.
+// Waiting turns belong to this conversation, distinct from native in-flight messages.
 // Each entry captures its own selection, media and frame when queued.
 export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,busy,warn,waiting}){
   const items=store.queue??=[];

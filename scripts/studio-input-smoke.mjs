@@ -4,10 +4,14 @@ import path from 'node:path';
 import {desktop} from './desktop/session.mjs';
 
 await desktop(process.argv[2],async({open,directory})=>{
+  // A new installation starts with an empty scene. Seed only this disposable
+  // project with the same layered example used for clean-install checks.
+  for(const name of ['src','public','vidbricks-project.json','vidbricks-refine.json'])
+    fs.cpSync(new URL('../starter/'+name,import.meta.url),path.join(directory,name),{recursive:true});
   const file=path.join(directory,'vidbricks-refine.json');
   const original=fs.readFileSync(file);
   await open(async({page,show,ready,panel,shot,drag})=>{
-    // No prompts leave the test. Delay model discovery and force a provider
+    // No prompts leave the test. Delay native discovery and force a transport
     // failure to exercise focus, multiline input and retained drafts.
     await page.evaluateOnNewDocument(()=>{
       const fetch=window.fetch.bind(window);
@@ -15,12 +19,13 @@ await desktop(process.argv[2],async({open,directory})=>{
       window.fetch=async(url,params)=>{
         if(url!=='/ai')return fetch(url,params);
         const body=JSON.parse(params.body);
-        if(body.action==='models'){
+        if(body.action==='agents'){
           await new Promise(done=>setTimeout(done,700));
-          return Response.json({models:[]});
+          return Response.json({agents:[{id:'offline',identity:'test-identity',name:'Offline',available:true,protocol:'acp'}],
+            preferred:'offline',apps:[]});
         }
-        if(body.action==='refine'){
-          window.submissions.push(body.prompt);
+        if(['refine','plan','consult','rebuild'].includes(body.action)){
+          window.submissions.push([body.prompt,body.agent,body.agentIdentity]);
           return new Response('模拟发送失败',{status:422});
         }
         return fetch(url,params);
@@ -72,13 +77,13 @@ await desktop(process.argv[2],async({open,directory})=>{
     await page.keyboard.down('Shift');
     try{await page.keyboard.press('Enter');}finally{await page.keyboard.up('Shift');}
     await page.keyboard.sendCharacter('下一行');
-    await page.waitForFunction(()=>document.querySelector('#aiSheet output').textContent.includes('模型'));
+    await page.waitForFunction(()=>document.querySelector('#agentPicker')?.value==='offline');
     assert.equal(await page.evaluate(()=>document.activeElement.id),'aiPrompt');
     assert.equal(await page.$eval('#aiPrompt',n=>n.value),draft);
     assert.equal(await page.evaluate(()=>window.submissions.length),0);
     await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.querySelector('#aiSheet output').textContent.includes('模拟发送失败'));
-    assert.deepEqual(await page.evaluate(()=>window.submissions),[draft]);
+    assert.deepEqual(await page.evaluate(()=>window.submissions),[[draft,'offline','test-identity']]);
     assert.equal(await page.$eval('#aiPrompt',n=>n.value),draft);
     await shot('draft');
     await page.click('#aiSheet .close');

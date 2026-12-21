@@ -101,9 +101,9 @@ test('跳帧与冷启动一致，素材不触发重算，操作只回退至最�
 });
 
 import {levelCase,levels} from './rule-case.mjs';
-import {changeThreshold} from '../rule-plan.mjs';
+import {changeThreshold} from '../../test/legacy/runtime/rule-plan.mjs';
 import {requestScope} from '../src/creation-impact.mjs';
-import {studioAgent} from '../studio-agent.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
 import {saveJson} from '../../src/files.mjs';
 
 test('三同色、三加一异色、四个接触、晚到与受限反例断言',()=>{

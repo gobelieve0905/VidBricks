@@ -30,17 +30,15 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          tools="$RUNNER_TEMP/test-tools"
-          npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund --no-save '@earendil-works/pi-coding-agent@1.10.0'
-          VIDBRICKS_PI="$tools/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js" npm test
           node bin.mjs prepare
+          npm test
           npm --prefix runtime ci --ignore-scripts --no-audit --no-fund
           npm --prefix scripts/render ci --ignore-scripts --no-audit --no-fund
           npm --prefix runtime test
           npm --prefix scripts/render test
           node runtime/test/verify-hotfix.mjs
           node scripts/verify-creative-freedom.mjs --integration
-          node runtime/test/verify-workflow.mjs "$tools/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
+          node runtime/test/verify-workflow.mjs
           node runtime/test/verify-fit.mjs
           node runtime/test/verify-recovery.mjs "$RUNNER_TEMP"
           node scripts/template-lock.mjs --check
@@ -70,7 +68,7 @@ jobs:
           "$app/runtime/node" "$app/agent/bin.mjs" prepare
           "$app/runtime/node" scripts/studio-input-smoke.mjs "$app/standard"
           "$app/runtime/node" scripts/animation-smoke.mjs "$app/standard"
-          VIDBRICKS_AGENT="$app/agent" "$app/runtime/node" scripts/verify-live.mjs "$RUNNER_TEMP"
+          VIDBRICKS_PACKAGE_ROOT="$app/agent" "$app/runtime/node" scripts/verify-live.mjs "$RUNNER_TEMP"
       - name: First launch from downloaded macOS packages
         if: runner.os == 'macOS'
         run: |
@@ -105,13 +103,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           npm.cmd ci --ignore-scripts --no-audit --no-fund
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $tools = Join-Path $env:RUNNER_TEMP 'test-tools'
-          npm.cmd install --prefix $tools --ignore-scripts --no-audit --no-fund --no-save '@earendil-works/pi-coding-agent@1.10.0'
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:VIDBRICKS_PI = Join-Path $tools 'node_modules\@earendil-works\pi-coding-agent\dist\bundle\cli.js'
-          npm.cmd test
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node bin.mjs prepare
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm.cmd test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($scope in 'runtime','scripts/render') {
             npm.cmd --prefix $scope ci --ignore-scripts --no-audit --no-fund
@@ -121,7 +115,7 @@ jobs:
           }
           node scripts/verify-creative-freedom.mjs --integration
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node runtime/test/verify-workflow.mjs "$env:VIDBRICKS_PI"
+          node runtime/test/verify-workflow.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node runtime/test/verify-hotfix.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -173,7 +167,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $node scripts/animation-smoke.mjs "$app\standard"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:VIDBRICKS_AGENT = Join-Path $app 'agent'
+          $env:VIDBRICKS_PACKAGE_ROOT = Join-Path $app 'agent'
           & $node scripts/verify-live.mjs $env:RUNNER_TEMP
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 

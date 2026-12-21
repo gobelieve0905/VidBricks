@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'vb-native-chat-')));
 process.env.VIDBRICKS_HOME=home;
 process.env.PI_CODING_AGENT_SESSION_DIR=path.join(home,'sessions');
-const {piHistory,nativeTurn,transcript,sharedHistory}=await import('../pi-history.mjs');
+const {piHistory,nativeTurn,transcript,sharedHistory}=await import('../../test/legacy/pi-history.mjs');
 const {openChats}=await import('../open-chats.mjs');
 const {registerProject}=await import('../../src/state.mjs');
 const {remember,history}=await import('../assistant-history.mjs');
@@ -117,27 +117,25 @@ test('制作时只重放同工程同合成同会话的精简上下文，临时�
     assert(data.includes('external instruction')&&data.includes('external answer')&&data.includes('mine'));
   });
 });
-test('同目录 Pi 会话关联当前合成后保留首轮并同步后续消息',async()=>{
+test('仅管理工程对话，禁止扫描绑定、改写或回收原生记录',async()=>{
   const dest=path.join(home,'sessions','incoming.jsonl');
   fs.writeFileSync(path.join(directory,'vidbricks-project.json'),JSON.stringify({compositions:[{id:'A'}]}));
-  fs.writeFileSync(dest,[{type:'session',version:3,id:randomUUID(),cwd:directory,timestamp:at},
-    msg('i',null,'user','incoming'),msg('j','i','assistant','first')].map(x=>JSON.stringify(x)).join('\n')+'\n');
+  const native=randomUUID(),session=randomUUID();
+  const log=[{type:'session',version:3,id:native,cwd:directory,timestamp:at},
+    msg('i',null,'user','incoming'),msg('j','i','assistant','first')].map(x=>JSON.stringify(x)).join('\n')+'\n';
+  fs.writeFileSync(dest,log);
+  remember(directory,{composition:'A',session,prompt:'mine',nativeSession:native});
   const api=openChats(directory,32345);
-  const group=api.list().groups.find(g=>g.native&&g.chats.some(c=>c.title==='incoming'));
-  const row=group.chats.find(c=>c.title==='incoming');
-  assert(row.canBind);
-  const selection={native:true,project:group.project,session:row.session};
-  const {session}=await api.request({selection,action:'bind',value:'A'});
-  fs.appendFileSync(dest,JSON.stringify(msg('k','j','user','next'))+'\n');
-  assert.deepEqual(sharedHistory(directory,history(directory)).filter(t=>t.session===session).map(t=>t.prompt),['incoming','next']);
-  assert(!api.list().groups.some(g=>g.native&&g.chats.some(c=>c.session===row.session)));
-
-  const current=api.list().groups.find(g=>g.current);
-  await api.request({selection:{project:current.project,composition:'A',session},action:'deleteSession'});
-  assert(!fs.existsSync(dest));
-  assert(fs.readdirSync(path.dirname(dest)).some(n=>n.startsWith('incoming.jsonl.')&&n.endsWith('.trash')));
-  assert(!api.list().groups.some(g=>g.chats.some(c=>c.session===session||c.session===row.session)));
-  assert(fs.existsSync(file));
+  try{
+    const {groups}=api.list();
+    assert(!groups.some(g=>g.native||g.chats.some(c=>c.title==='incoming')));
+    const {project}=groups.find(g=>g.current);
+    await assert.rejects(api.request({selection:{native:true,project,session:native},action:'bind',value:'A'}),/原生会话/);
+    await api.request({selection:{project,composition:'A',session},action:'deleteSession'});
+    assert(!api.list().groups.some(g=>g.chats.some(c=>c.session===session)));
+    assert.equal(fs.readFileSync(dest,'utf8'),log);
+    assert(fs.existsSync(file));
+  }finally{api.close();}
 });
 test('文件夹回收检查版本和运行状态，包含归档，不影响其他工程',async()=>{
   const api=openChats(directory,32346);
@@ -174,9 +172,8 @@ test('文件夹回收检查版本和运行状态，包含归档，不影响其�
     assert.deepEqual(history(other),keep);
     remember(directory,{composition:'C',session:randomUUID(),prompt:'new'});
     assert(current().open&&current().chats.length);
-    const pi=api.list().groups.find(g=>g.native&&g.chats.some(c=>c.title==='Renamed'));
-    await remove(pi);
-    assert(!fs.existsSync(file));
+    assert(!api.list().groups.some(g=>g.native));
+    assert(fs.existsSync(file));
     assert(fs.existsSync(other));
     assert.deepEqual(history(other),keep);
   }finally{api.close();}

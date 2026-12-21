@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {PNG} from 'pngjs';
-import {creationLoop} from '../../src/creation-loop.mjs';
+import {creationLoop} from '../../test/legacy/creation-loop.mjs';
 import {saveJson} from '../../src/files.mjs';
 import {fixture} from './creation-case.mjs';
 import {checkWorkspace,renderDraft} from '../agent-review.mjs';

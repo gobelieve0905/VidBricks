@@ -1,7 +1,7 @@
 // Offline first-request size only. Never start Pi or feed reference answers to a model.
 import assert from 'node:assert/strict';
-import {assistant} from '../assistant.mjs';
-import {studioAgent} from '../studio-agent.mjs';
+import {assistant} from '../../test/legacy/runtime/assistant.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
 import {schema} from '../src/schema.mjs';
 import {check,request} from './corpus/suite.mjs';
 import {edits} from './corpus/cases.mjs';

@@ -1,4 +1,4 @@
-import {cleanBrief} from './src/creation-requirements.mjs';
+import {gameplayRequest} from './src/creation-requirements.mjs';
 import {mixChunks} from './audio.mjs';
 import {soundtrack,soundPlan,selectedCues} from './video-sound.mjs';
 
@@ -84,8 +84,8 @@ export async function auditMix(snapshot,scene,config,signal){
 }
 
 export function missingGameplay(validation,brief){
-  return /玩法|游戏机制|gameplay/i.test(cleanBrief(brief))&&
-    validation.gameplay!=='passed'&&!validation.audio?.events;
+  const item=validation.requirements?.items.find(i=>i.kind==='gameplay');
+  return item?item.status!=='passed':!!gameplayRequest(brief)&&validation.gameplay!=='passed';
 }
 
 export function creativeQuality(report,verdict,brief=''){
@@ -105,7 +105,7 @@ export function creativeQuality(report,verdict,brief=''){
     motion:check('motion','动作',2),audio:validation.audio?.status??'unverified',creative:check('creative','广告表达',1)};
   const needsGameplay=missingGameplay(validation,brief);
   if(needsGameplay){
-    gates.gameplay='unverified';issues.push('缺少与参考玩法对应的操作事件，请补齐动作和反馈时刻');
+    gates.gameplay='unverified';issues.push(...(validation.requirements?.issues??['缺少实际操作和反馈的依据，请对照当前画面核实']));
   }
   if(validation.missing?.length||validation.gameplay==='failed'||validation.samples?.some(s=>!s.cue&&s.readability==='indistinct')){
     gates.gameplay='unverified';

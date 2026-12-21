@@ -2,7 +2,7 @@ import {projectBytes} from '../src/project-size.mjs';
 import {cleanBrief} from './src/creation-requirements.mjs';
 import {maxLayers,maxMotionKeys} from './src/creation-limits.mjs';
 import {creationDefaults} from './creation-defaults.mjs';
-import {temporary,placeholder,checkDeliveryScene} from './src/delivery-check.mjs';
+import {temporary,placeholder,checkDeliveryScene,hasOutput} from './src/delivery-check.mjs';
 import {materialize} from './src/rule-engine.mjs';
 import {expand} from './creation-layer.mjs';
 import {objectTracks} from './object-tracks.mjs';
@@ -22,7 +22,7 @@ function checkInstances(scene,sets,repeated,expected){
   for(const n of graph.all){
     if(n.group||n.invisible||n.cutIn>=n.cutOut||n.disabled)continue;
     const parents=graph.ancestors(n);
-    if(!n.audio&&[n,...parents].some(node=>node.keys?.length&&node.keys.every(k=>k.opacity===0)))continue;
+    if(!hasOutput(n)||!parents.every(hasOutput))continue;
     if(n.content?.asset?.default)paths.add(n.content.asset.default);
     if(n.audio)continue;
     visible.add(n.id);

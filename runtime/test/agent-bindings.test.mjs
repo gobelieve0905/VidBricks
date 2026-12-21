@@ -6,7 +6,7 @@ import os from 'node:os';
 import {compileScene} from '../agent-scene.mjs';
 import {checkDrawingBindings,mediaAudit,traceDrawingMedia} from '../agent-bindings.mjs';
 import {review} from '../agent-review.mjs';
-import {studioAgent} from '../studio-agent.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
 import {withPage} from '../../scripts/render/browser.mjs';
 import {contentValue,validateContentOverrides} from '../../src/content.mjs';
 

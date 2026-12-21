@@ -4,13 +4,20 @@ import {layerFor} from './insert.mjs';
 import {selectScene} from './scene.mjs';
 
 const integer=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
-export function format(settings) {
-  const {width,height,fps,seconds,count}=settings;
+export function canvasSettings(settings) {
+  const {width,height,fps,seconds}=settings;
   if(!integer(width,128,4096)||!integer(height,128,4096)||width%2||height%2)
     throw Error('请选择 128–4096 的偶数宽度与高度');
-  if(!Number.isFinite(fps)||fps<1||fps>60||!Number.isFinite(seconds)||seconds<=0||seconds>maxSeconds||
-    !integer(count,1,Math.round(seconds*fps)))
-    throw Error('帧率 1–60，时长至少一帧且不超过 '+maxSeconds+' 秒，镜头数为正整数且不超过总帧数');
+  if(!Number.isFinite(fps)||fps<1||fps>60||!Number.isFinite(seconds)||seconds<=0||seconds>maxSeconds||Math.round(seconds*fps)<1)
+    throw Error('帧率 1–60，时长至少一帧且不超过 '+maxSeconds+' 秒');
+  return {width,height,fps,seconds};
+}
+
+// The manual storyboard form alone needs an explicit number of cards.
+export function format(settings) {
+  const {width,height,fps,seconds}=canvasSettings(settings);
+  const {count}=settings;
+  if(!integer(count,1,Math.round(seconds*fps)))throw Error('镜头数为正整数且不超过总帧数');
   return {width,height,fps,seconds,count};
 }
 const short=(text,max=120)=>{

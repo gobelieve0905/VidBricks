@@ -28,6 +28,7 @@ function frameFailure(tool,args,reason,stage){
 }
 export function evidenceLedger(){
   const pictures=new Set(),sources=new Map(),drafts=new Map(),audio=new Map(),failed=new Set();
+  const recent=new Map();
   const requests=new Map(),frameFailures=[];
   function record(tool,args,reason,stage){
     const item=frameFailure(tool,args,reason,stage);
@@ -40,6 +41,7 @@ export function evidenceLedger(){
     if(e.type==='tool_execution_start'&&e.toolCallId&&pictureTool(e.toolName))requests.set(e.toolCallId,e.args);
     if(e.type!=='tool_execution_end')return;
     const {result:r={},isError}=e,info=r.details??{};
+    if(info.watch?.revision&&!isError)observe({type:'tool_execution_end',toolName:'video_frames',result:{content:r.content,details:info.watch}});
     const name=e.toolName==='video_workspace'&&info.captured?'video_frames':e.toolName;
     const args=requests.get(e.toolCallId)??e.args;
     requests.delete(e.toolCallId);
@@ -55,7 +57,7 @@ export function evidenceLedger(){
       if(failed.has(key))counts.repeatedErrors++;
       failed.add(key);return;
     }
-    if(writeTool(name)&&info.written?.length){counts.writes++;failed.clear();}
+    if(writeTool(name)&&info.written?.length||name==='studio_preview'&&r.candidate){counts.writes++;failed.clear();}
     if(checkTool(name)&&images.length)counts.sheets++;
     if(name==='video_image'||name==='video_task')counts.thumbnails+=images.length;
     if(name==='video_compute'&&info.inspect||name==='video_run'&&info.code===0)counts.calculations++;
@@ -70,7 +72,7 @@ export function evidenceLedger(){
     const records=info.asset?sources:drafts;
     const key=JSON.stringify([info.asset,info.composition,info.revision,info.layer,info.box,info.fps]);
     const row=records.get(key)??{asset:info.asset,composition:info.composition,revision:info.revision,layer:info.layer,
-      box:info.box,clock:info.clock,fps:info.fps,frames:new Map()};
+      box:info.box,...(info.box&&(info.box.x||info.box.y||info.box.width!==info.width||info.box.height!==info.height)?{cropped:true}:{}),clock:info.clock,fps:info.fps,frames:new Map()};
     for(const [i,f] of (info.frames??[]).entries()){
       if(!images[i]||!Number.isSafeInteger(f.frame))continue;
       const fingerprint=key+'#'+f.frame+'@'+f.seconds;
@@ -82,11 +84,31 @@ export function evidenceLedger(){
     if(row.frames.size)records.set(key,row);
   }
   const records=map=>[...map.values()].map(({frames,...row})=>({...row,frames:[...frames.values()]}));
+  // Compare only actual returned pictures with the same viewport, clock and
+  // layer. A byte match is a hint to inspect visibility, not a semantic verdict.
+  function compare(result){
+    const d=result.details;
+    if(!d?.revision||d.asset||!d.composition||!d.frames?.length||!d.w||!d.h)return result;
+    const images=result.content.filter(b=>b.type==='image'),matches=[];
+    for(const [i,{frame}] of d.frames.entries()){
+      if(!images[i]?.data||!Number.isSafeInteger(frame))continue;
+      const key=JSON.stringify([d.composition,d.fps,frame,d.layer,d.box,d.w,d.h,images[i].mimeType]);
+      const prior=recent.get(key),digest=hash(images[i].data);
+      recent.delete(key);
+      recent.set(key,{digest,revision:d.revision});
+      if(recent.size>512)recent.delete(recent.keys().next().value);
+      if(prior&&prior.revision!==d.revision)
+        matches.push({frame,previousRevision:prior.revision,identical:prior.digest===digest});
+    }
+    if(!matches.length)return result;
+    const details={...d,comparison:matches,comparisonNote:'同帧、同区域与上次返回的图像字节对照。未见差异时可检查时段、遮挡和独显。'};
+    return {...result,details,content:[{type:'text',text:JSON.stringify(details)},...images]};
+  }
   async function capture(toolName,run,args){
     try{
       const result=await run();
       observe({type:'tool_execution_end',toolName,result,args});
-      return result;
+      return pictureTool(toolName)&&!result.isError?compare(result):result;
     }catch(error){
       observe({type:'tool_execution_end',toolName,args,isError:true,result:{content:[{type:'text',text:error.message}]}});
       throw error;
@@ -102,6 +124,7 @@ export function evidenceLedger(){
   };
   function reset(){
     frameFailures.length=0;
+    recent.clear();
     for(const collection of [pictures,sources,drafts,audio,failed,plans,requests])collection.clear();
     for(const key of Object.keys(counts))counts[key]=0;
   }
@@ -114,39 +137,4 @@ export function failureCause(name,r){
   if(pictureTool(name)&&/FRAME_SELECTOR_CONFLICT|请仅指定 frames|offsets 配合/.test(reason))return 'frame-selector';
   if(pictureTool(name)&&/invalid_type|类型错误|Invalid input|validation failed|too_small/.test(reason))return 'frame-schema#'+hash(JSON.stringify([name,Object.keys(r.details??{}),reason.slice(0,600)]));
   return name+'#'+hash(reason.replace(/\s+/g,' ').slice(0,512));
-}
-// Different assets are not a remedy for a selector error. Different actual
-// decode failures, however, must not suppress useful exploration.
-export function toolGuard({author=false}={}){
-  let consecutive;
-  const failures=new Map(),started=new Map();
-  const handle=e=>{
-    const {toolName:name,toolCallId:id,result:r={}}=e;
-    if(e.type==='tool_execution_start'){if(id)started.set(id,e.args);return;}
-    if(e.type!=='tool_execution_end')return;
-    const args=started.get(id)??e.args;
-    started.delete(id);
-    // A changed argument or an intervening successful result is a new
-    // attempt by the author. Never pool distinct frame choices or crops.
-    if(author&&!e.isError&&!r.isError){consecutive=undefined;failures.clear();}
-    if(!author&&checkTool(name))return; // Legacy stages have a separate revision guard.
-    if(!e.isError&&!r.isError){
-      if(writeTool(name)&&r.details?.written?.length)failures.clear();
-      else if(pictureTool(name)&&r.content?.some(b=>b.type==='image'))failures.delete('frames');
-      else failures.delete(name);
-      return;
-    }
-    const bucket=pictureTool(name)?'frames':name;
-    const cause=failureCause(name,r);
-    const key=!author&&cause==='frame-selector'?cause:cause+'#'+hash(JSON.stringify([name,args??{}]));
-    if(author&&key!==consecutive){failures.clear();consecutive=key;}
-    const group=failures.get(bucket)??new Map();
-    failures.set(bucket,group);
-    const n=(group.get(key)??0)+1;
-    group.set(key,n);
-    const reason=String(r.content?.find?.(x=>x.type==='text')?.text??'').replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,190);
-    return {n,reason,stop:n>=4,message:name+' 同类错误已重复 '+n+' 次。'+reason};
-  };
-  handle.reset=()=>{failures.clear();started.clear();consecutive=undefined;};
-  return handle;
 }

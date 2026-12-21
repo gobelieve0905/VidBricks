@@ -6,10 +6,10 @@ import os from 'node:os';
 import {PNG} from 'pngjs';
 import {inspectAssets} from '../src/asset-analysis.mjs';
 import {checkPositionProject} from '../src/position-check.mjs';
-import {generationPrompt} from '../src/video-guide.mjs';
+import {generationPrompt} from './legacy/generation-prompt.mjs';
 import {legacyPlan,legacyRefine,legacyPackage} from '../src/legacy-identity.mjs';
 import {migrateProject,scanProject} from '../src/migration.mjs';
-import {chime} from '../runtime/creation.mjs';
+import {chime} from './legacy/runtime/creation.mjs';
 
 const composition='LayeredScene';
 function fixture(t){

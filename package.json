@@ -25,6 +25,7 @@
     "starter/dependency-lock.json",
     "starter/vidbricks-refine.json",
     "CHATGPT.md",
+    "docs/native-agents.md",
     "runtime/*.mjs",
     "runtime/src",
     "runtime/licenses",

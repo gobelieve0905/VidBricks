@@ -52,7 +52,7 @@ export function scopeFor(scene,values,options={},frame=0) {
 }
 
 export function inspectChanges(scene,values,scope,operations) {
-  if (!Array.isArray(operations)||!operations.length||operations.length>30)throw Error('请提供 1–30 项修改');
+  if (!Array.isArray(operations)||!operations.length)throw Error('请提供修改操作');
   const graph=layerGraph(scene,values),allowed=new Set(scope.ids);
   const affected=new Set(),conflicts=new Set(),outside=new Set();
   const visit=(row,keys)=>{

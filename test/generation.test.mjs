@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import register from '../src/generation-tools.mjs';
-import {generationPrompt, guides, videoGuide} from '../src/video-guide.mjs';
+import register from './legacy/generation-tools.mjs';
+import {generationPrompt} from './legacy/generation-prompt.mjs';
+import {guides,videoGuide} from '../src/video-guide.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
-import {formatModel} from '../src/models.mjs';
+import {formatModel} from './legacy/models.mjs';
 
 test('generation tools create nested arbitrary drawing sources and do not restrict video genres or duration',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-generation-tools-'));
@@ -126,17 +127,20 @@ test('two writes produce a checked single-layer composition without replacing th
   await assert.rejects(check,/动态导入/);
 });
 
-test('生成入口缺少规格时先追问，非交互调用不创建工程',t=>{
+test('生成入口原样保留不指定规格的需求，未选择 Agent 时不创建工程',async t=>{
+  const {userBrief}=await import('../src/video-guide.mjs');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-specs-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const root=path.join(dir,'sample');
   const cli=fileURLToPath(new URL('../bin.mjs',import.meta.url));
-  for(const [brief,field] of [['制作竖屏广告','尺寸（宽×高，像素）和总时长'],['制作视频 12 秒','尺寸（宽×高，像素）是多少'],['制作视频 1280×720','总时长（秒）是多少']]){
-    const result=spawnSync(process.execPath,[cli,'generate',root,'--prompt',brief],{encoding:'utf8'});
+  for(const brief of ['制作竖屏广告','制作视频 12 秒','制作视频 1280×720']){
+    assert.equal(userBrief(brief),brief);
+    const result=spawnSync(process.execPath,[cli,'generate',root,'--prompt',brief],{encoding:'utf8',
+      env:{...process.env,VIDBRICKS_HOME:dir,VIDBRICKS_AGENT:'',VIDBRICKS_PI:''}});
     assert.notEqual(result.status,0);
-    assert(result.stderr.includes(field),result.stderr);
+    assert.match(result.stderr,/选择本机 Agent/);
     assert(!fs.existsSync(root));
   }
-  assert.match(videoGuide('skill'),/生成前必问/);
+  assert.doesNotMatch(videoGuide('skill'),/生成前必问/);
   assert.match(videoGuide('skill'),/直接使用素材库中匹配的原件/);
 });

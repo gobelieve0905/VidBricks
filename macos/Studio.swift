@@ -15,6 +15,13 @@ private let fm = FileManager.default
 private let documents = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
 private let resources = Bundle.main.resourceURL!
 private let accent = Color(red:0.22, green:0.38, blue:0.88)
+private struct AgentLink: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let available: Bool
+    var custom: Bool?
+    var location: String?
+}
 private struct Message: Decodable {
     var error: String?
     var progress: String?
@@ -26,8 +33,8 @@ private struct Message: Decodable {
     var digest: String?
     var source: String?
     var version: String?
-    var installed: Bool?
-    var disabled: Bool?
+    var agents: [AgentLink]?
+    var preferred: String?
     var legacyChoice: Bool?
     var canKeep: Bool?
     var canStop: Bool?
@@ -451,7 +458,7 @@ private final class Library: ObservableObject {
     private func persist() {
         UserDefaults.standard.set(recent,forKey:"recent")
     }
-    @Published var plugin = Message()
+    @Published var connections = Message()
     @Published var managing = false
     private var manager: Worker?
     @Published var clientStatus=""
@@ -484,14 +491,22 @@ private final class Library: ObservableObject {
             if let path=msg.directory{NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:path)])}
         }}catch{managing=false;manager=nil;clientStatus=ui("无法准备插件", "Cannot prepare plugin")}
     }
-    func manage(_ action:String){
+    func addAgent(_ kind:String){
+        let panel=NSOpenPanel()
+        panel.title=ui("选择原生启动器", "Select native launcher")
+        panel.canChooseDirectories=false
+        panel.allowsMultipleSelection=false
+        panel.showsHiddenFiles=true
+        if panel.runModal() == .OK, let file=panel.url {agents(kind,file.path)}
+    }
+    func agents(_ action:String,_ value:String=""){
         guard !managing else{return}
         managing=true
         let w=Worker();manager=w
-        do {try w.start(["plugin",action]) { [weak self] msg in
+        do {try w.start(["agents",action,value]) { [weak self] msg in
             guard let self else{return}
-            if let msg {self.plugin=msg} else {self.managing=false;self.manager=nil}
-        }}catch{managing=false;manager=nil;plugin.error=ui("插件管理不可用", "Plugin manager unavailable")}
+            if let msg {self.connections=msg} else {self.managing=false;self.manager=nil}
+        }}catch{managing=false;manager=nil;connections.error=ui("无法检查连接", "Agent discovery unavailable")}
     }
     func drop(_ url:URL){
         guard busy==nil,url.isFileURL else{return}
@@ -859,18 +874,29 @@ private struct Home: View {
                         .font(.callout).textSelection(.enabled)
                 }
                 Divider()
-                Text("Pi Agent · "+(library.plugin.source ?? ui("可选，尚未检测", "Optional, not checked"))+" "+(library.plugin.version ?? "")).font(.headline)
-                if let error=library.plugin.error {Text(error).foregroundColor(.orange)}
+                Text(ui("本机 Agent", "Local agents")).font(.headline)
+                Text(library.connections.error ?? library.connections.source ?? ui("可随时切换，未选择时手动指定。", "Choose an agent in the editor."))
+                    .lineLimit(2).textSelection(.enabled)
                 HStack{
-                    if library.plugin.installed==true {
-                        Button(library.plugin.disabled==true ? ui("启用插件", "Enable"):ui("禁用插件", "Disable")){library.manage(library.plugin.disabled==true ? "enable":"disable")}
-                        Button(ui("更新插件", "Update")){library.manage("update")}
-                        Button(ui("卸载插件", "Uninstall")){library.manage("uninstall")}
-                    }else if library.plugin.source != nil && library.plugin.version==nil {Button(ui("安装 Pi 插件", "Install Pi plugin")){library.manage("install")}}
-                    if library.plugin.version != nil {Button(ui("打开 Pi 终端", "Pi terminal")){NSWorkspace.shared.open(resources.appendingPathComponent("Pi.command"))}}
-                    Button(ui("检测 Pi", "Check Pi")){library.manage("status")}
-                }.disabled(library.managing)
-                Text(ui("在 Pi 终端中用 /login 登录，/model 选择模型，/logout 退出。可先输入要求，发送前在编辑器面板点「检测 Pi」。无需 AI 也可以编辑和导出。", "Use /login, /model and /logout in the Pi terminal. Select Check Pi before sending. Editing and export work without AI."))
+                    Button(ui("重新检测", "Rescan")){library.agents("status")}
+                    Menu(ui("首选连接", "Preferred agent")){
+                        Button(ui("每次选择", "Ask each time")){library.agents("use")}
+                        ForEach(library.connections.agents ?? []) { link in
+                            Button((library.connections.preferred == link.id ? "✓ " : "")+link.name){library.agents("use",link.id)}.disabled(!link.available).help(link.location ?? link.name)
+                        }
+                    }
+                    Menu(ui("添加启动器", "Add launcher")){
+                        ForEach(["acp","claude","codex","pi"],id:\.self){ kind in
+                            Button(kind.uppercased()){library.addAgent(kind)}
+                        }
+                    }
+                    Menu(ui("移除连接", "Unlink")){
+                        ForEach((library.connections.agents ?? []).filter{$0.custom == true}){ link in
+                            Button(link.name){library.agents("unlink",link.id)}.help(link.location ?? link.name)
+                        }
+                    }.disabled(!(library.connections.agents ?? []).contains{$0.custom == true})
+                }.disabled(library.managing).onAppear{library.agents("status")}
+                Text(ui("在编辑器选择终端或 APP 会话。账号、模型、技能和权限由原生客户端管理。", "Choose a terminal or app session in the editor. Your client manages sign-in, models, skills and permissions."))
                 Divider()
                 Text(ui("Codex 插件", "Codex plugin")).font(.headline)
                 Text(ui("在 Codex 添加 GitHub 市场或解压后的 ZIP 目录，再安装插件。插件通过 MCP 读取图层和选区，修改进入可撤销草稿。", "Add the GitHub marketplace or extracted ZIP folder in Codex, then install the plugin. MCP reads layers and selections. Edits go into an undoable draft."))

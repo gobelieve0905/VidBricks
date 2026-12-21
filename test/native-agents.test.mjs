@@ -1,0 +1,546 @@
+import {execFile,spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {after,test} from 'node:test';
+import {userBrief} from '../src/video-guide.mjs';
+import {setTimeout as delay} from 'node:timers/promises';
+
+const home=fs.mkdtempSync(path.join(os.tmpdir(),'vb native 测试-'));
+process.env.VIDBRICKS_HOME=home;
+for(const key of ['VIDBRICKS_AGENT','VIDBRICKS_PI'])delete process.env[key];
+const {agentCatalog,searchFolders,profile,linkAgent,preferAgent,agentArguments,agentEnvironment,nativeLauncher,desktopAgents}=await import('../src/agent-catalog.mjs');
+const {runAgent}=await import('../src/agents.mjs');
+const {createWithAgent}=await import('../src/agent-task.mjs');
+const {createAgentDraft}=await import('../src/agent-draft.mjs');
+const {binding,bind,sessionId}=await import('../src/agent-sessions.mjs');
+const {readJson}=await import('../src/files.mjs');
+const {readRefinement}=await import('../src/refine-store.mjs');
+const root=fileURLToPath(new URL('../starter/',import.meta.url));
+const doc={manifest:readJson(path.join(root,'vidbricks-project.json')),values:readRefinement(root).values};
+const composition='LayeredScene',scope={kind:'selection',ids:['cards:a:tile']};
+const log=path.join(home,'requests.jsonl');
+const fixture=fileURLToPath(new URL('./native-client-fixture.mjs',import.meta.url));
+const requests=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').trim().split('\n').map(row=>JSON.parse(row)):[];
+const options=(protocol,extra={})=>({signal:AbortSignal.timeout(45000),cwd:root,agent:'local-'+protocol,prompt:'本地测试',...extra});
+after(()=>{
+  if(fs.existsSync(log))for(const r of requests())if(r.failure)console.error(r.failure);
+  fs.rmSync(home,{recursive:true,force:true});
+});
+test('无首选和失效的首选都不启动客户端，不回退到其他 Agent',()=>{
+  for(const name of ['pi','codex','claude','acp']){
+    linkAgent({id:'local-'+name,protocol:name,command:process.execPath,args:[fixture,name,log]});
+  }
+  const list=agentCatalog();
+  assert.equal(list.preferred,'');
+  assert.throws(()=>list.resolve(),/选择/);
+  assert.throws(()=>list.resolve('local-pi','bad'),/变化/);
+  assert.equal(fs.existsSync(log),false);
+  assert(!JSON.stringify(list).includes('requests.jsonl'));
+  preferAgent('local-acp');assert.equal(agentCatalog().preferred,'local-acp');
+  preferAgent(null);
+  assert.throws(()=>profile({id:'a',protocol:'pi',command:'./from-project'}));
+  assert.throws(()=>profile({id:'a',protocol:'acp',command:process.execPath,args:['--api-key=xx']}));
+});
+test('macOS GUI、Windows npm 和 WSL 自定义路径不依赖本机账号',()=>{
+  const folders=searchFolders({platform:'win32',home:'D:\\我的 资料',env:{Path:'C:\\Work;C:\\Work;.;relative;D:\\app\\node_modules\\.bin',APPDATA:'D:\\用户\\Roaming'}});
+  assert.equal(folders[0],'C:\\Work');
+  assert(folders.includes('D:\\用户\\Roaming\\npm'));
+  assert(folders.includes('D:\\我的 资料\\.local\\bin'));
+  assert(!folders.some(p=>p.includes('node_modules')||p==='relative'));
+  const mac=searchFolders({platform:'darwin',home:'/Users/test',env:{},list:()=>['v2','v22.0.0']});
+  assert(mac.includes('/opt/homebrew/bin'));
+  assert(mac.includes('/Users/test/.nvm/versions/node/v22.0.0/bin'));
+  assert.equal(profile({id:'work',protocol:'acp',wsl:'Ubuntu',command:'/home/me/bin/tool'}).wsl,'Ubuntu');
+});
+for(const protocol of ['acp','claude','codex','pi']){
+  test(protocol+' 原生启动与接续，单个用户请求只发送一次',async()=>{
+    const chat=randomUUID(),ctx=options(protocol,{composition,chat});
+    const first=await runAgent(ctx);
+    assert.equal(first.answer,'本地响应');assert(first.session);
+    assert.equal(binding(root,composition,chat).session,first.session);
+    const next=await runAgent({...ctx,prompt:'继续'});
+    assert.equal(next.session,first.session);
+    const turns=requests().filter(m=>m.active===first.session);
+    assert.deepEqual(turns.map(r=>r.prompt),['本地测试','继续']);
+    const launched=requests().filter(m=>m.protocol===protocol);
+    assert.equal(launched.length,2);
+    assert.equal(launched[0].cwd,fs.realpathSync(root));
+    for(const {flags} of launched)assert(!flags.some(v=>/^--(?:no-|disable|tools|system-prompt|model|approval|sandbox|dangerously)/.test(v)));
+    await assert.rejects(runAgent({...ctx,nativeSession:'another'}),/会话 ID/);
+    await assert.rejects(runAgent({...ctx,agent:'external',handoff:async()=>{}}),/另一套/);
+  });
+}
+test('原生审批须逐次同意，未授权时拒绝，停止只中断当前请求',async()=>{
+  const ctx=options('codex',{prompt:'approve'});
+  assert.equal((await runAgent(ctx)).answer,'decline');
+  const result=await runAgent({...ctx,confirm:async q=>q.detail==='echo hello'});
+  assert.equal(result.answer,'accept');
+  const c=new AbortController();
+  const done=runAgent({...ctx,signal:c.signal,prompt:'stop',onSteer:fn=>{if(fn)setImmediate(()=>c.abort());}});
+  await assert.rejects(done,/abort/i);
+  await delay(50);
+  assert(requests().some(row=>row.method==='turn/interrupt'));
+});
+test('固定选区可以多轮精修，越界、过期请求和直接应用均被拒绝',async()=>{
+  const draft=await createAgentDraft({root,id:composition,doc,frame:25,scope,prompt:'修改',signal:AbortSignal.timeout(10000)});
+  const {revision}=draft.context;
+  try{
+    await assert.rejects(draft.execute('studio_preview',{revision:'old',operations:[]}),/变化/);
+    await assert.rejects(draft.execute('studio_preview',{revision,scope:{kind:'all'},operations:[{id:'scene:title',op:'layer',value:{opacity:0.25}}]}),/范围外/);
+    await assert.rejects(draft.execute('studio_apply',{revision}));
+    await assert.rejects(draft.execute('video_apply',{revision}));
+    assert.equal(draft.snapshot().next,undefined);
+  }finally{draft.close();}
+});
+test('同一套任务工具可读取实际候选帧，重复修改选区，回收临时权限',async()=>{
+  const result=await createWithAgent(options('acp',{prompt:'selection render'}),{id:composition,doc,frame:25,scope});
+  assert.equal(result.answer,'已使用原生工具');
+  assert.equal(result.draft.metrics.frameImages,1);
+  assert.equal(result.draft.next.values.layers.LayeredScene.edits['cards:a:tile'].opacity,0.8);
+  assert.equal(result.draft.affected.length,1);
+  const file=requests().filter(m=>m.prompt).at(-1).prompt.split("'").find(s=>path.basename(s)==='vb.mjs');
+  assert(file&&!fs.existsSync(file));
+});
+test('整片编程临时工作区与终端交接均保留用户的控制权',async()=>{
+  const config={id:composition,doc,settings:{width:640,height:360,fps:30,seconds:3}};
+  const result=await createWithAgent(options('pi',{prompt:'full'}),config);
+  assert.equal(result.draft.next.manifest.compositions[0].objects.length,3);
+  assert(result.draft.metrics.calculations>0);
+  const external=await createWithAgent({agent:'external',cwd:root,prompt:'ask',handoff:async message=>{
+    assert.match(message,/studio_preview/);return {answer:'外部回复'};
+  }},config);
+  assert.equal(external.answer,'外部回复');
+  assert.equal(external.draft.next,undefined);
+  assert.deepEqual(doc.values,readRefinement(root).values);
+});
+
+test('不同安装分别列出，显式选错路径不会压过其他客户端或执行本地命令',()=>{
+  const first=path.join(home,'A bin'),second=path.join(home,'第二个 bin'),bad=path.join(home,'video','scripts');
+  const exe=process.platform==='win32'?'codex.exe':'codex';
+  for(const folder of [first,second,bad]){
+    fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(path.join(folder,exe),'not executed',{mode:0o700});
+  }
+  const catalog=agentCatalog({cwd:path.join(home,'video'),env:{PATH:[bad,first,second].join(path.delimiter),VIDBRICKS_PI:'off'},home,settings:{links:[]}});
+  const options=catalog.agents.filter(a=>a.protocol==='codex'&&a.location?.startsWith(home));
+  assert.equal(options.length,2);assert.equal(new Set(options.map(a=>a.identity)).size,2);
+  assert(!options.some(a=>a.location.startsWith(bad)));
+  assert.equal(catalog.preferred,'');
+  const row=catalog.resolve('codex');
+  assert.equal(row.location,path.join(first,exe));
+  const env=agentEnvironment(row,{PATH:['.',first,'',path.join(home,'node_modules','.bin')].join(path.delimiter),CUSTOM:'personal'});
+  assert.equal(env.CUSTOM,'personal');
+  assert(!env.PATH.split(path.delimiter).some(v=>v==='.'||!v||v.endsWith('.bin')));
+  const wsl={wsl:'Ubuntu work',prefix:['--distribution','Ubuntu work','--cd','.','--exec','/home/me/run','acp']};
+  assert.equal(agentArguments(wsl,'/mnt/d/含 空格')[3],'/mnt/d/含 空格');
+  assert.equal(wsl.prefix[3],'.');
+});
+test('拒绝同一会话的并发写入，包括来自独立 CLI 进程的请求',()=>{
+  const session=randomUUID(),ctx={cwd:root,composition,chat:randomUUID(),nativeSession:session};
+  const row=agentCatalog().resolve('local-acp');
+  const owner=bind(ctx,row);
+  try{
+    assert.throws(()=>bind({...ctx,chat:randomUUID()},row),/正在执行/);
+    const src="import {bind} from "+JSON.stringify(new URL('../src/agent-sessions.mjs',import.meta.url).href)+
+      ";const b=bind("+JSON.stringify({...ctx,chat:randomUUID()})+","+
+      JSON.stringify({id:row.id,protocol:row.protocol,identity:row.identity})+");b.release();";
+    const check=spawnSync(process.execPath,['--input-type=module','--eval',src],{encoding:'utf8'});
+    assert.notEqual(check.status,0);assert.match(check.stderr,/正在执行/);
+  }finally{owner.release();}
+  const next=bind(ctx,row);next.release();
+  for(const id of ['../state','latest','C:secret','--resume'])assert.throws(()=>sessionId(id));
+});
+test('59 秒工作稿不预分镜，任意批量编辑可跨整片写入和选区检查延续',async()=>{
+  const ctrl=AbortSignal.timeout(90000);
+  const task=await createAgentDraft({root,id:composition,doc,frame:26,scope:{kind:'all'},
+    prompt:'59 秒，镜头数由我决定，画面中写 50x51 作为标签',signal:ctrl});
+  const query=async(name,args={})=>JSON.parse((await task.execute(name,args)).content[0].text);
+  try{
+    const info=await query('video_task',{section:'instruction'});
+    assert(!('count' in info.settings));
+    const objects=Array.from({length:68},(_,i)=>({id:'card'+i,name:'卡片'+i,kind:'rectangle',size:[28,24],
+      pivot:[30+(i%12)*49,50+Math.floor(i/12)*40],props:{tint:'#1674ef'}}));
+    await query('video_write',{path:'scene.json',content:JSON.stringify({objects,width:640,height:360,seconds:59,fps:24})});
+    const {settings}=await query('video_task');
+    assert.deepEqual(settings,{width:640,height:360,fps:24,seconds:59});
+    const selection=await query('studio_selection');
+    assert.deepEqual(selection.canvas,{width:640,height:360,fps:24,duration:1416});
+    assert.equal(selection.revision,task.context.revision);
+    assert.deepEqual(selection.settings,settings);
+    const hit=await query('studio_layers',{frame:1415,query:'card45'});
+    assert(hit.rows.some(r=>r.id==='card45'));
+    await query('studio_preview',{frame:1200,revision:task.context.revision,
+      operations:objects.map(({id},index)=>({id,op:'layer',value:{opacity:35+index%40}}))});
+    assert.equal(task.snapshot().affected.length,68);
+    await query('video_patch',{patches:[{id:'card0',changes:{color:'#ff2244'}}]});
+    const {next}=task.snapshot();
+    assert.equal(next.values.layers[composition].edits.card45.opacity,40);
+    assert.equal(next.manifest.compositions[0].objects[0].props.tint,'#ff2244');
+    assert.equal(next.manifest.compositions[0].timing.duration,1416);
+    assert(!('count' in (await query('video_task')).settings));
+  }finally{task.close();}
+});
+test('交给原生 APP 后可直接使用本轮命令，暂存的文字和选区精确返回且命令及时失效',async()=>{
+  let link;
+  const result=await createWithAgent({agent:'external',cwd:root,prompt:'替换标题',handoff:async message=>{
+    link=message.split("'").find(p=>path.basename(p)==='vb.mjs');
+    assert(link);
+    assert.equal(path.dirname(path.dirname(link)),fs.realpathSync(os.tmpdir()));
+    assert(!link.startsWith(home+path.sep));
+    const run=async(name,args={})=>JSON.parse((await promisify(execFile)(process.execPath,[link,name,JSON.stringify(args)])).stdout);
+    const ctx=await run('studio_selection');
+    assert.equal(ctx.frame,26);assert.equal(ctx.selectedLayers[0].id,'scene:title');
+    assert(ctx.canvas.fps&&ctx.selectedLayers[0].name);
+    const data=JSON.stringify({revision:ctx.revision,operations:[{id:'scene:title',op:'text',value:'外部会话标题'}]});
+    const args=path.join(home,'修改 内容.json');
+    fs.writeFileSync(args,'\uFEFF'+data,'utf16le');
+    await promisify(execFile)(process.execPath,[link,'studio_preview','@'+args]);
+    return {answer:'已处理'};
+  }},{id:composition,doc,frame:26,scope:{kind:'selection',ids:['scene:title']}});
+  assert.equal(result.draft.next.values.content['scene:title'].text,'外部会话标题');
+  assert(!fs.existsSync(link));
+});
+test('新建工程的 CLI 使用同一套原生编程工具写出可重新打开的工程',async()=>{
+  const dest=path.join(home,'CLI_制作');
+  fs.cpSync(root,dest,{recursive:true});
+  const {generateWithAgent}=await import('../src/agent-cli.mjs');
+  const result=await generateWithAgent(options('acp',{cwd:dest,prompt:'full'}),[]);
+  const saved=readJson(path.join(dest,'vidbricks-project.json'));
+  assert.deepEqual(saved.compositions[0].objects.map(o=>o.id),['o0','o1','o2']);
+  assert(result.metrics.calculations>0);
+  assert.match(fs.readFileSync(path.join(dest,'GENERATION.md'),'utf8'),/原生工具/);
+  const {checkDesktopProject}=await import('../src/migration.mjs');
+  checkDesktopProject(dest);
+});
+
+test('生成音频只在保存时发布，丢弃、追改、保存失败和重名冲突不污染工程',async()=>{
+  const {stageSounds,draftSounds}=await import('../runtime/staged-sound.mjs');
+  const {assetFile,pendingAsset,releaseAssets}=await import('../src/content-project.mjs');
+  const {listMedia}=await import('../runtime/media-library.mjs');
+  const {persistAssets}=await import('../runtime/version-restore.mjs');
+  const dir=fs.mkdtempSync(path.join(home,'audio-'));
+  const task=await createAgentDraft({root:dir,id:composition,doc,prompt:'声音测试',signal:AbortSignal.timeout(30000)});
+  let temporary;
+  try{
+    const sound={kind:'sfx',tracks:[{wave:'sine',notes:[[0,.25,44,.3,75]]}]};
+    await task.execute('video_write',{path:'scene.json',content:JSON.stringify({objects:[
+      {id:'screen',kind:'rectangle',size:['w','h']},{id:'chime',kind:'audio',sound}
+    ]})});
+    const {next,plan}=task.snapshot();
+    const [item]=stageSounds(dir,next,plan.sounds);
+    const key='public/'+item.path,target=path.join(dir,key);
+    assert(!fs.existsSync(target));
+    temporary=pendingAsset(dir,key)();
+    assert.equal(assetFile(dir,key),temporary);
+    assert.deepEqual(listMedia(dir,next.manifest).filter(f=>f.path===item.path),[item]);
+    assert.deepEqual(draftSounds(dir,next),plan.sounds);
+    assert.equal(draftSounds(dir,doc).size,0);
+    assert.throws(()=>persistAssets(dir,next.manifest,next.values,()=>{throw Error('模拟保存失败');}),/模拟保存失败/);
+    assert(!fs.existsSync(target));
+    fs.writeFileSync(target,'本地原件');
+    assert.throws(()=>persistAssets(dir,next.manifest,next.values,()=>{}),/已变化/);
+    assert.equal(fs.readFileSync(target,'utf8'),'本地原件');
+    fs.unlinkSync(target);
+    assert.equal(persistAssets(dir,next.manifest,next.values,()=>true),true);
+    assert.deepEqual(fs.readFileSync(target),plan.sounds.get(item.path));
+  }finally{
+    task.close();releaseAssets(dir);
+    if(temporary)assert(!fs.existsSync(temporary));
+  }
+});
+
+test('编辑器、Node 插件、扩展与命令行共享窗口工具目录，只由用户决定采用',async()=>{
+  const {studio}=await import('../src/app-plugin.mjs');
+  const {default:register}=await import('../src/studio-extension.mjs');
+  const {taskTools}=await import('../src/agent-draft.mjs');
+  const window=await studio.tools(),extension=new Map();
+  register({registerTool:spec=>extension.set(spec.name,spec)});
+  assert.deepEqual([...extension.keys()].sort(),Object.keys(window).sort());
+  assert.deepEqual(Object.keys(taskTools).sort(),Object.keys(window).filter(n=>!['studio_task','studio_projects','studio_apply','video_apply'].includes(n)).sort());
+  for(const [name,{inputSchema}] of Object.entries(taskTools)){
+    assert(!('project' in inputSchema.properties));
+    assert(!('windowId' in inputSchema.properties));
+    const props=Object.keys(window[name].inputSchema.properties).filter(k=>!['project','windowId'].includes(k));
+    assert.deepEqual(Object.keys(inputSchema.properties).sort(),props.sort(),name);
+  }
+  const r=await studio.tool('video_guide',{document:'workspace'});
+  assert.match(r.content[0].text,/video_run/);
+  await assert.rejects(studio.tool('constructor'),/没有此窗口工具/);
+  const cli=await promisify(execFile)(process.execPath,[path.resolve(root,'../bin.mjs'),'app','tools'],{maxBuffer:8e6});
+  assert.deepEqual(JSON.parse(cli.stdout),window);
+});
+
+test('CLI 按原文传递用户要求，只附加用户指定的分层与分组偏好',()=>{
+  const raw='\n创作 59 秒短片，保持素材 A / B 的顺序？\n自行判断。\n';
+  assert.equal(userBrief(raw),raw);
+  assert.equal(userBrief(raw,{groupBy:'type'}),raw+'\n按同类元素分组');
+  assert.match(userBrief(raw,{level:'l1',overrides:['主体/衣服=L3']}),/主体\/衣服":"L3"/);
+  assert.throws(()=>userBrief(raw,{groupBy:'unknown'}),/group-by/);
+});
+
+test('工程精修能接收完整提案，服务重开后确认才保存，撤销和重试保留素材',async()=>{
+  const {registerProject,proposalFile}=await import('../src/state.mjs');
+  const {makeJobs}=await import('../src/jobs.mjs');
+  const {commitProjectDraft}=await import('../src/agent-project.mjs');
+  const {suggestRefinement}=await import('../src/refine-ai.mjs');
+  const dir=fs.mkdtempSync(path.join(home,'audio job-'));
+  for(const file of ['vidbricks-project.json','vidbricks-refine.json'])fs.copyFileSync(path.join(root,file),path.join(dir,file));
+  const project=registerProject(dir,[]),jobs=makeJobs(),initial=readRefinement(dir);
+  const request=await suggestRefinement({root:dir,signal:AbortSignal.timeout(30000),
+    body:{...initial,agent:'local-acp',composition,instruction:'audio-change',frame:3},
+    review:proposal=>jobs.review(project,proposal)});
+  const {kind,jobId,media:[name],sessionId,nativeSession}=request;
+  assert.equal(kind,'project');
+  assert.equal(binding(dir,composition,sessionId).session,nativeSession);
+  const target=path.join(dir,'public',name),scene=path.join(dir,'vidbricks-project.json');
+  assert(!fs.existsSync(target));
+  const fresh=makeJobs();
+  assert.equal(fresh.proposal(project,jobId)[0].name,'vidbricks-project.json');
+  const file=proposalFile(project.id,jobId);
+  assert.throws(()=>commitProjectDraft(dir,file,false,()=>{throw Error('模拟中断');}),/模拟中断/);
+  assert.deepEqual(readJson(scene),doc.manifest);
+  assert(!fs.existsSync(target));
+  fs.writeFileSync(target,'原件');
+  assert.throws(()=>fresh.apply(project,jobId,false),/已变化/);
+  assert.equal(fs.readFileSync(target,'utf8'),'原件');
+  fs.unlinkSync(target);
+  assert.equal(fresh.apply(project,jobId,false).status,'applied');
+  assert.deepEqual(readJson(scene),request.next.manifest);
+  assert.equal(fs.readFileSync(target).toString('ascii',0,4),'RIFF');
+  assert.equal(fresh.apply(project,jobId,true).status,'review');
+  assert.deepEqual(readJson(scene),doc.manifest);
+  assert.equal(fresh.apply(project,jobId,false).status,'applied');
+});
+
+test('窗口声音交接只接受同一工程的临时凭据，隔离并发快照，接收后源窗口可断开',async()=>{
+  const {transferSounds,receiveSounds,soundTickets,withSoundTickets}=await import('../runtime/staged-sound.mjs');
+  const {pendingAsset,assetFile,releaseAssets}=await import('../src/content-project.mjs');
+  const {hash}=await import('../src/files.mjs');
+  const dir=fs.mkdtempSync(path.join(home,'send audio-')),other=fs.mkdtempSync(path.join(home,'reject audio-'));
+  const bytes=Buffer.from('RIFF....WAVE PCM'),name='Media/VB-music-'+hash(bytes).slice(0,24)+'.wav';
+  const manifest={compositions:[{asset:name}]},doc={manifest,values:{}},key='public/'+name;
+  const packet=transferSounds(dir,doc,new Map([[name,bytes]]));
+  const tickets=packet.tickets;
+  try{
+    assert(!JSON.stringify(tickets).includes(dir));
+    assert.throws(()=>receiveSounds(other,manifest,tickets),/不可用/);
+    assert.throws(()=>receiveSounds(dir,manifest,[{...tickets[0],id:'..'}]),/无效/);
+    const read=withSoundTickets(dir,manifest,tickets,async()=>{
+      await delay(20);
+      assert.deepEqual(fs.readFileSync(assetFile(dir,key)),bytes);
+    });
+    assert.equal(pendingAsset(dir,key),undefined);
+    await read;
+    assert.equal(receiveSounds(dir,manifest,tickets)[0].path,name);
+    packet.release();
+    assert.throws(()=>receiveSounds(dir,manifest,tickets),/不可用/);
+    assert.deepEqual(fs.readFileSync(assetFile(dir,key)),bytes);
+    assert.notEqual(soundTickets(dir,doc)[0].id,tickets[0].id);
+    assert(!fs.existsSync(path.join(dir,key)));
+  }finally{releaseAssets(dir);packet.release();}
+});
+
+test('Pi 兼容旧 RPC 的空闲确认，现代协议等待客户端完成自动恢复，不代发消息',async()=>{
+  for(const [prompt,reads] of [['old-rpc',2],['old-rpc-draining',3],['native-retry',1]]){
+    const mark=requests().length;
+    const output=await runAgent(options('pi',{prompt,signal:AbortSignal.timeout(6000)}));
+    assert.equal(output.answer,'本地响应');
+    const events=requests().slice(mark);
+    assert.equal(events.filter(r=>r.method==='prompt').length,1);
+    assert.equal(events.filter(r=>r.method==='get_state').length,reads);
+  }
+});
+
+test('原生会话短指令通过 MCP、CLI 和插件交接同一选区和画面，拒绝跨工程、直接确认和过期访问',async()=>{
+  const {InMemoryTransport}=await import('@modelcontextprotocol/sdk/inMemory.js');
+  const {Client}=await import('@modelcontextprotocol/sdk/client/index.js');
+  const {makeMcpServer}=await import('../src/mcp.mjs');
+  const {studio}=await import('../src/app-plugin.mjs');
+  const {studioTask}=await import('../src/studio-task.mjs');
+  const server=makeMcpServer(root);
+  const client=new Client({name:'offline-client',version:'1'});
+  const [a,b]=InMemoryTransport.createLinkedPair();
+  await server.connect(b);await client.connect(a);
+  let ticket;
+  const call=(tool,args={})=>client.callTool({name:'studio_task',arguments:{ticket,tool,args}});
+  try{
+    const raw='选中那一块，试试更轻的明暗';
+    const result=await createWithAgent({agent:'external',cwd:root,prompt:raw,handoff:async(message,images,stop,invitation)=>{
+      ticket=invitation;
+      assert(message.includes(ticket));
+      const request=await call('request');
+      assert.equal(request.content[0].text,raw);
+      const context=JSON.parse(request.content[1].text);
+      assert.deepEqual(context.selection,scope.ids);
+      const other=fs.mkdtempSync(path.join(home,'other-'));
+      await assert.rejects(studioTask({ticket,tool:'request'},stop,other),/不属于/);
+      const data=await promisify(execFile)(process.execPath,[path.resolve(root,'../bin.mjs'),'app','studio_task',JSON.stringify({ticket,tool:'studio_selection'})],
+        {env:{...process.env,TEMP:home,TMP:home,TMPDIR:home}});
+      assert.deepEqual(JSON.parse(JSON.parse(data.stdout).content[0].text),context);
+      const action={revision:context.revision,operations:[{op:'layer',id:'cards:a:tile',value:{opacity:0.47}}]};
+      const proposal=await studio.tool('studio_task',{ticket,tool:'studio_preview',args:action});
+      assert(!proposal.isError);
+      const scene=await call('video_pick',{source:'draft',frames:[25]});
+      const image=scene.content.find(row=>row.type==='image');
+      assert(image?.data?.length>100&&!image.file,JSON.stringify(scene.content[0]).slice(0,180));
+      assert((await call('studio_apply',action)).isError);
+      return {answer:'收到工作稿'};
+    }},{id:composition,doc,frame:25,scope});
+    assert.equal(result.draft.next.values.layers.LayeredScene.edits['cards:a:tile'].opacity,0.47);
+    assert((await call('request')).isError);
+    await assert.rejects(studio.tool('studio_task',{ticket,tool:'studio_selection'}),/已结束/);
+    assert.deepEqual(fs.readdirSync(path.join(home,'turns')),[]);
+    assert.deepEqual(doc.values,readRefinement(root).values);
+  }finally{await client.close();await server.close();}
+});
+
+test('选区可直接使用脚本生成的 work 文件，追改复用源码，文件不得覆盖选区或提交旧版本',async()=>{
+  const {hash}=await import('../src/files.mjs');
+  const workspaceFile=path.join(home,'draft.work');
+  const params={root,id:composition,doc,frame:25,scope,prompt:'根据选区写脚本',signal:AbortSignal.timeout(45000),workspaceFile};
+  const task=await createAgentDraft(params);
+  const workFile='work/文字 调整.json';
+  const edit=JSON.stringify({operations:[{op:'layer',id:'cards:a:tile',value:{opacity:0.62}}]});
+  const fileRevision=hash(Buffer.from(edit));
+  try{
+    const r=await task.execute('video_run',{language:'javascript',source:'await vb.writeText('+JSON.stringify(workFile)+','+JSON.stringify(edit)+');'});
+    assert(!r.isError,r.content[0].text);
+    const request={workFile,revision:task.context.revision};
+    await assert.rejects(task.execute('studio_preview',{...request,fileRevision:'old'}),/工作文件已变化/);
+    await task.execute('studio_preview',{...request,fileRevision});
+    assert.equal(task.snapshot().next.values.layers[composition].edits[scope.ids[0]].opacity,0.62);
+  }finally{task.close();}
+  const again=await createAgentDraft(params);
+  try{
+    const request={workFile,revision:again.context.revision};
+    await again.execute('studio_preview',{...request,fileRevision});
+    const next=again.snapshot().next;
+    assert.equal(next.values.layers[composition].edits[scope.ids[0]].opacity,0.62);
+    const state=await again.execute('video_run',{language:'javascript',source:`
+      const {composition,selection,scope,frame}=JSON.parse(await vb.readText('project/task.json'));
+      const values=JSON.parse(await vb.readText('project/values.json'));
+      const manifest=JSON.parse(await vb.readText('project/manifest.json'));
+      if(scope.kind!=='selection'||frame!==25||!manifest.compositions.some(c=>c.id===composition)||
+        values.layers[composition].edits[selection[0]].opacity!==0.62)throw Error('未取得选区的最新未保存值');
+      return selection;
+    `});
+    assert(!state.isError,state.content[0].text);
+    await again.execute('video_workspace',{action:'write',path:workFile,content:JSON.stringify({...JSON.parse(edit),scope:{kind:'all'}})});
+    await assert.rejects(again.execute('studio_preview',request),/scope/);
+    assert.deepEqual(again.snapshot().next,next);
+  }finally{again.close();}
+});
+
+test('Windows 启动器使用原 npm 入口和相邻 Node，支持空格和非 ASCII 路径，不解释批处理或 shell 文本',()=>{
+  const dir=fs.mkdtempSync(path.join(home,'安装 位置-'));
+  const pkg=path.join(dir,'node_modules','opencode-ai');
+  fs.mkdirSync(path.join(pkg,'bin'),{recursive:true});
+  const launcher=path.join(dir,'opencode.cmd'),js=path.join(pkg,'bin','opencode'),node=path.join(dir,'node.exe');
+  fs.writeFileSync(launcher,'@echo test');
+  fs.writeFileSync(node,'never run');
+  fs.writeFileSync(path.join(pkg,'package.json'),JSON.stringify({bin:{opencode:'bin/opencode'}}));
+  const resolve=p=>nativeLauncher(p,undefined,'opencode',[],'win32');
+  fs.writeFileSync(js,'#!/usr/bin/env node\n');
+  assert.deepEqual(resolve(launcher),{command:node,prefix:[js]});
+  fs.writeFileSync(js,'#!/bin/sh\n');
+  assert.equal(resolve(launcher),undefined);
+  for(const name of ['unknown.cmd','test.bat','test.ps1','test.txt']){
+    const file=path.join(dir,name);
+    fs.writeFileSync(file,'not a program');
+    assert.equal(resolve(file),undefined);
+  }
+  assert.deepEqual(resolve(node),{command:node,prefix:[]});
+  const env=agentEnvironment({nativePath:[dir]},{PWD:home,PATH:'',MY_PROFILE:'test'},dir);
+  if(process.platform!=='win32')assert.equal(env.PWD,dir);
+  assert.equal(env.MY_PROFILE,'test');
+  assert.equal(env.PATH,dir);
+});
+
+test('手动连接 ACP 沿用所选程序的启动入口，外部会话和未知客户端不套用厂商参数',()=>{
+  const folder=fs.mkdtempSync(path.join(home,'更多安装 '));
+  for(const [base,expected] of [['opencode',['acp']],['gemini',['--acp']],['example',[]]]){
+    const file=path.join(folder,base+(process.platform==='win32'?'.exe':''));
+    fs.writeFileSync(file,'',{mode:0o700});
+    const row=desktopAgents('acp',file).agents.find(a=>a.custom&&a.location===file);
+    assert.deepEqual(agentCatalog().resolve(row.id).prefix,expected);
+    assert.notEqual(agentCatalog().preferred,row.id);
+    desktopAgents('unlink',row.id);
+  }
+});
+
+test('本地服务的工程任务按会话保留脚本，切换会话不共享文件',async()=>{
+  const {projectTask,readProposal}=await import('../src/agent-project.mjs');
+  const {studioTask}=await import('../src/studio-task.mjs');
+  const location=path.join(home,'工程追改'),chat=randomUUID();
+  fs.cpSync(root,location,{recursive:true});
+  const workFile='work/精修.json';
+  const changes=JSON.stringify({operations:[{id:scope.ids[0],op:'layer',value:{opacity:43}}]});
+  const proposal=path.join(home,'project-proposal.json');
+  async function turn(session,fn){
+    await projectTask({cwd:location,agent:'external',chat:session,signal:AbortSignal.timeout(30000),prompt:'检查选区',
+      handoff:async(message,images,stop,ticket)=>{
+        await fn((tool,args)=>studioTask({ticket,tool,args},stop,location));
+        return {answer:'完成'};
+      }},proposal,{composition,selection:scope.ids,frame:25});
+  }
+  await turn(chat,call=>call('video_workspace',{action:'write',path:workFile,content:changes}));
+  await turn(randomUUID(),async call=>{
+    const list=await call('video_workspace',{action:'list'});
+    assert(!list.content[0].text.includes(workFile));
+  });
+  await turn(chat,async call=>{
+    const data=await call('studio_selection');
+    await call('studio_preview',{revision:JSON.parse(data.content[0].text).revision,workFile});
+  });
+  const pending=readProposal(proposal).changes.find(row=>row.name==='vidbricks-refine.json');
+  assert.equal(JSON.parse(pending.after).layers[composition].edits[scope.ids[0]].opacity,43);
+  assert.deepEqual(readRefinement(location).values,doc.values);
+});
+
+test('放弃试验保留原话、文件、观察和统计，重复失败后仍可自行换方法',async()=>{
+  const signal=AbortSignal.timeout(30000),events=[];
+  const task=await createAgentDraft({root,id:composition,doc,frame:26,signal,prompt:'自由试验，保留原话',report:e=>events.push(e)});
+  const read=async(name,args)=>JSON.parse((await task.execute(name,args)).content[0].text);
+  try{
+    const path='work/try.ts',revision=task.context.revision;
+    await task.execute('video_workspace',{action:'write',path,content:'return 42'});
+    const original=await read('video_task',{section:'instruction'});
+    await read('video_write',{path:'scene.json',content:JSON.stringify({seconds:10,objects:[{id:'test',kind:'ellipse',size:[16,20]}]})});
+    await read('video_discard',{revision:task.snapshot().revision});
+    assert.equal(task.snapshot().next,undefined);
+    assert.deepEqual(await read('video_task',{section:'instruction'}),original);
+    assert.match((await task.execute('video_workspace',{action:'read',path})).content[0].text,/return 42/);
+    for(let i=0;i<6;i++)await assert.rejects(task.execute('studio_preview',{revision,operations:[{op:'text',id:'missing',value:'no'}]}));
+    await task.execute('studio_preview',{revision,operations:[{id:'scene:title',op:'text',value:'新的尝试'}]});
+    assert.equal(task.snapshot().next.values.content['scene:title'].text,'新的尝试');
+    const {counts}=await read('video_task',{section:'evidence'});
+    assert.equal(counts.writes,2);
+    assert.equal(counts.toolErrors,6);
+    assert.equal(counts.repeatedErrors,5);
+    assert.deepEqual(task.snapshot().metrics,counts);
+    assert.equal(events.filter(e=>e.phase==='draftChanged').length,2);
+    assert.equal(events.filter(e=>e.phase==='toolFailed').length,6);
+  }finally{task.close();}
+});
+
+test('复制工程只有旧历史时不静默借用其他用户的首选客户端',async()=>{
+  const {assistant,remember}=await import('../runtime/assistant.mjs');
+  const directory=path.join(home,'移机工程');
+  fs.cpSync(root,directory,{recursive:true});
+  const session=randomUUID(),ctx={directory,signal:AbortSignal.timeout(15000)};
+  remember(directory,{session,composition,native:true,nativeSession:randomUUID(),agent:'other',prompt:'旧用户的对话'});
+  const count=requests().length;
+  preferAgent('local-acp');
+  try{
+    const data=await assistant(ctx,{action:'agents',id:composition,session});
+    assert.equal(data.needsConnection,true);
+    assert.equal(data.preferred,'');
+    await assert.rejects(assistant(ctx,{action:'refine',prompt:'继续',doc,id:composition,session}),/原生会话/);
+    assert.equal(requests().length,count);
+    assert.equal((await assistant(ctx,{action:'agents',id:composition,session:randomUUID()})).preferred,'local-acp');
+  }finally{preferAgent(null);}
+});

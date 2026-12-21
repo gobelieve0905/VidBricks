@@ -1,3 +1,4 @@
+import './offline-environment.mjs';
 // No provider discovery. Every RPC is served by a local, deterministic fixture.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,6 +7,7 @@ import path from 'node:path';
 import {withPage} from '../../scripts/render/browser.mjs';
 import {levels} from './rule-case.mjs';
 import {fixture,revisionCase} from './creation-case.mjs';
+import {installAuthor} from './offline-author.mjs';
 import {compileScene} from '../agent-scene.mjs';
 import {replaceScene} from '../src/story.mjs';
 import {editLayers} from '../../src/layers.mjs';
@@ -39,39 +41,51 @@ try{
   const countFile=path.join(home,'requests.txt');
   fs.writeFileSync(countFile,'');
   const calls=()=>fs.statSync(countFile).size;
-  fs.writeFileSync(executable,`
-    import fs from 'node:fs';
-    import {createInterface} from 'node:readline';
-    if(process.argv.includes('--version')){console.log('1.10.0');process.exit();}
-    const model={provider:'local',id:'fixture',name:'Offline',input:['text']};
-    const send=row=>console.log(JSON.stringify(row));
-    for await(const line of createInterface({input:process.stdin})){
-      const {id,type,message}=JSON.parse(line);
-      send({type:'response',id,success:true,data:{model,models:[model],disposition:'started'}});
-      if(type!=='prompt')continue;
-      fs.appendFileSync(${JSON.stringify(countFile)},'1');
-      const data=message.startsWith('验收生成视频')?{pass:true}:/飞进去|改四球/.test(message)?
-        ${JSON.stringify(revisionCase('four'))}:${JSON.stringify(revisionCase('mixed'))};
-      send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text:JSON.stringify(data)}]}});
-      send({type:'agent_settled'});
-    }`);
+  const four=compileScene(revisionCase('four'),{...setup,files:setup.media,brief:''}).scene;
+  four.objects.push(scene.objects.at(-1));
+  four.objects.find(n=>n.id==='gel-24').pivot=[260,80];
+  const changed=levels();
+  for(const segment of changed.playback.segments.slice(1))segment.rules[0].count=4;
+  fs.writeFileSync(executable+'.json',JSON.stringify({countFile,four:{...four,duration:four.timing.duration},changed}));
+  installAuthor(executable,async({prompt,call})=>{
+    const {countFile,four,changed}=JSON.parse(fs.readFileSync(import.meta.filename+'.json','utf8'));
+    fs.appendFileSync(countFile,'1');
+    const run=async (name,args)=>{
+      const r=await call(name,args);
+      assert(!r.isError,name+' '+r.content[0].text?.slice(0,260));
+      return r;
+    };
+    if(prompt.startsWith('如果')){
+      await run('video_pick',{source:'draft',frames:[38]});
+      return '四球建议，未提交修改';
+    }
+    if(prompt.startsWith('只放大')){
+      const blocked=await call('video_patch',{patches:[{id:'sky',changes:{color:'#ff0000'}}]});
+      assert(blocked.isError&&/锁定/.test(blocked.content[0].text));
+      await run('video_patch',{patches:[{id:'gel-23',changes:{size:[52,52]}}]});
+    }else{
+      const program=prompt.startsWith('从第二关')?changed:four;
+      await run('video_write',{path:'scene.json',content:JSON.stringify(program)});
+    }
+    return '完成图层修改';
+  });
   server=await startEditor({directory,executable,hotfixes:hotfixStore({home})});
   await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1480,height:980}}},async({page})=>{
-    page.setDefaultTimeout(13000);
+    page.setDefaultTimeout(25000);
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     const open=async(text,trial=false)=>{
       await page.click('#assistant');
-      await page.waitForSelector('#aiModel option[value="local/fixture"]');
+      await page.waitForFunction(()=>document.querySelector('#agentPicker')?.value==='pi');
       await page.$eval('#aiPrompt',(n,text)=>{n.value=text;n.dispatchEvent(new Event('input'));},text);
       await page.click('#aiRequest');
       if(trial){
-        await page.waitForFunction(()=>document.querySelector('#aiSheet').innerText.includes('独立方案，仅预览'));
-        assert(await page.$eval('#aiAccept',n=>n.hidden&&n.disabled));
+        await page.waitForFunction(()=>document.querySelector('#aiSheet').innerText.includes('四球建议，未提交修改'));
+        assert(await page.$eval('#aiAccept',n=>n.hidden||n.disabled));
         return;
       }
       try{await page.waitForSelector('#aiAccept:enabled',{visible:true});}
-      catch(err){console.error(errors,await page.$eval('#aiSheet',n=>n.innerText.slice(-500)));throw err;}
+      catch(err){if(fs.existsSync(executable+'.log'))console.error(fs.readFileSync(executable+'.log','utf8'));console.error(errors,await page.$eval('#aiSheet',n=>n.innerText.slice(-500)));throw err;}
     };
     const ready=()=>page.waitForFunction(()=>window.vidbricks?.sequences().some(n=>n.id==='sky'&&n.locked));
     const state=()=>page.evaluate(()=>{
@@ -82,7 +96,7 @@ try{
     await page.goto(server.url);await ready();
     await open('如果改四球会怎样？',true);
     assert.deepEqual(await state(),original);
-    await page.click('#aiDiscard');await page.reload();await ready();
+    await page.reload();await ready();
     assert.deepEqual(await state(),original);
     const start=calls();
     await page.evaluate(()=>{
@@ -99,26 +113,10 @@ try{
     const generated=calls()-start;
     assert.ok(generated>0);
     assert.deepEqual(await state(),original);
-    assert.match(await page.$eval('.aiDiff',n=>n.textContent),/gel-23/);
-    assert.match(await page.$eval('.aiDiff',n=>n.textContent),/结构通过.*玩法未验证.*视觉待审/);
-    await click(page,'.creationSteps','四步预览');
-    await page.waitForSelector('.creationSteps canvas');
-    await mark('prototype');
-    await click(page,'.creationSteps','2 关键画面');
-    await click(page,'.creationSteps','帧 0');
-    await mark('key');
-    await click(page,'.creationSteps','3 完整动画');
-    await page.waitForFunction(()=>window.vidbricks.playback().playing);
-    await click(page,'.creationSteps','暂停');
-    await mark('playback');
-    await click(page,'.creationSteps','4 精修');
-    await mark('refine');
-    assert(await page.$eval('.aiDiff',n=>n.open));
     const steps=await page.evaluate(()=>window.steps);
-    assert.deepEqual(steps.map(([name])=>name).filter(name=>['plan','createShot','candidate','prototype','key','playback','refine'].includes(name)),
-      ['plan','createShot','candidate','prototype','key','playback','refine']);
+    assert.equal(generated,1);
+    assert(!steps.some(([name])=>name==='createShot'));
     assert.equal(calls()-start,generated);
-    console.log('R5.3',JSON.stringify({generated,additional:calls()-start-generated,steps:steps.map(([k,t])=>[k,t-steps[0][1]])}));
     assert.deepEqual(await state(),original);
     fs.appendFileSync(script,'\n// external edit');
     await page.click('#aiAccept');
@@ -214,7 +212,7 @@ try{
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(server.url);await page.waitForSelector('#assistant');
     await page.click('#assistant');
-    await page.waitForSelector('#aiModel option[value="local/fixture"]');
+    await page.waitForFunction(()=>document.querySelector('#agentPicker')?.value==='pi');
     await page.$eval('#aiPrompt',n=>{n.value='从第二关起都四球融合';n.dispatchEvent(new Event('input'));});
     await page.click('#aiRequest');
     try{

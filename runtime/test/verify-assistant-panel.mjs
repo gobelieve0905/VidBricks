@@ -15,6 +15,7 @@ console.log(out);
 try {
   await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1470,height:810}}},async({page})=>{
     const errors=[];
+    page.on('dialog',dialog=>dialog.accept());
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
     page.setDefaultTimeout(10000);
     await page.evaluateOnNewDocument(()=>{
@@ -23,6 +24,8 @@ try {
       window.fetch=async(url,options)=>{
         if(url!=='/ai')return original(url,options);
         const {action,scope,doc,prompt,frame}=JSON.parse(options.body);
+        if(action==='agents'||action==='chooseAgent')return Response.json({agents:[{id:'fixture',protocol:'acp',name:'Offline',available:true,identity:'fixture'}],preferred:'fixture',apps:[]});
+        if(action==='inspectAgent')return Response.json({status:window.connectionState||'ready',models:[]});
         if(action==='models'&&window.connectionState)return Response.json({status:window.connectionState,models:[]});
         if(action==='models')return Response.json({models:[{id:'测试模型',provider:'fixture'}]});
         if(action==='history')return Response.json({turns:[],snapshots:[]});
@@ -85,14 +88,19 @@ try {
       assert.equal(await page.evaluate(()=>queries.length),0);
       await page.click('#aiMore');
       await page.evaluate(()=>[...document.querySelectorAll('.aiQuick button')].find(b=>b.textContent.includes('附加当前帧')).click());
-      for(const [state,label] of [['missing','未检测到安装'],['login','未登录'],['empty','无可选模型'],['failed','检测失败'],['','可用模型']]){
-        await page.evaluate(state=>{window.connectionState=state;document.querySelector('.piConnection').open=true;},state);
-        await page.click('#checkPi');
-        await page.waitForFunction(label=>document.querySelector('.piConnection summary').innerText.includes(label),{},label);
+      for(const [state,label] of [['login','请先在原生客户端登录'],['unknown','请在客户端确认状态'],['ready','已连接']]){
+        await page.evaluate(state=>{
+          window.connectionState=state;
+          const panel=document.querySelector('#agentPicker').closest('details');
+          panel.open=true;
+          [...panel.querySelectorAll('button')].find(b=>b.textContent.includes('检查连接')).click();
+        },state);
+        await page.waitForFunction(label=>document.querySelector('#agentPicker').closest('details').innerText.includes(label),{},label);
         assert.equal(await value('#aiPrompt'),text);
         assert.match(await page.$eval('.aiChips',n=>n.textContent),/展示台标题.*附加帧/);
         assert.equal(await page.evaluate(()=>queries.length),0);
       }
+      await page.evaluate(()=>{document.querySelector('#agentPicker').closest('details').open=false;});
       await page.evaluate(()=>[...document.querySelectorAll('.aiChips button')].find(b=>b.textContent.includes('附加帧')).click());
       await shot('side');
       await hit('scene:artwork');
@@ -183,20 +191,24 @@ try {
       await page.waitForSelector('.aiQueue>button',{visible:true});
       assert.equal(await page.evaluate(()=>queries.length),1);
       await page.click('.aiQueue>button');
-      await page.waitForSelector('.aiSettingsConflict',{visible:true});
-      await page.click('.aiSettingsConflict .buttonRow button:first-child');
-      await page.waitForSelector('.aiQueue>button',{visible:true});
-      assert.match(await page.$eval('.queueRow',n=>n.textContent),/生成新的广告视频/);
+      await page.waitForFunction(()=>queries.length===2);
+      assert(!await page.$('.aiSettingsConflict'));
       assert.equal(await value('#aiPrompt'),'保留这条草稿');
-      await page.click('.queueRow button');
       assert(!await page.$('.queueRow'));
       await page.reload();await page.waitForFunction(()=>window.vidbricks);
+      await selectTitle();
       await selectRange();
-      await page.type('#aiPrompt','这里节奏快一点');await page.click('#aiRequest');
+      assert.match(await page.$eval('.aiChips',e=>e.textContent),/展示台标题.*0.60–1.23 s/);
+      await page.evaluate(()=>[...document.querySelectorAll('.aiChips button')].find(b=>b.textContent.includes('展示台标题')).click());
+      await page.type('#aiPrompt','能否把这里改得更快一点？');await page.click('#aiRequest');
       await page.waitForFunction(()=>queries.length>0);
+      assert.equal(await page.evaluate(()=>queries[0].action),'refine');
       assert.deepEqual(await page.evaluate(()=>queries[0].scope),{kind:'range',from:18,to:37});
       assert.deepEqual(errors,[]);
       console.log('PASS AI panel');
-    } catch(error){await shot('failure');throw error;}
+    } catch(error){
+      console.error(error.message,await page.evaluate(()=>document.querySelector('#aiSheet')?.innerText.slice(-600)).catch(()=>null));
+      await shot('failure').catch(()=>{});throw error;
+    }
   });
 }finally{await editor.close();fs.rmSync(out,{recursive:true,force:true});}

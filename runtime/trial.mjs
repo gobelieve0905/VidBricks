@@ -125,7 +125,7 @@ export async function inCopy(directory,doc,run,extraPaths=[],sources=stagedArt(d
     return await run(folder);
   } finally {fs.rmSync(folder,{recursive:true,force:true});}
 }
-export async function sampleDocument(directory,doc,id,at,signal,{check=false}={}) {
+export async function sampleDocument(directory,doc,id,at,signal,{check=false,sources}={}) {
   signal?.throwIfAborted();
   return inCopy(directory,doc,async folder=>{
     if(check) {
@@ -142,5 +142,5 @@ export async function sampleDocument(directory,doc,id,at,signal,{check=false}={}
       results.push({frame,src:'data:image/png;base64,'+image.toString('base64')});
     }
     return Array.isArray(at)?results:results[0];
-  });
+  },[],sources);
 }

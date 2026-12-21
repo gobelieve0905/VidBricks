@@ -8,7 +8,7 @@ import {indexQueries,limitReads,queryBudget,queryContext} from '../../src/creati
 import {computeTool} from '../../src/scene-compute.mjs';
 import {appendTool} from '../../src/scene-append.mjs';
 import {patchTool} from '../../src/scene-patch.mjs';
-import {requestPiText,resolvePi} from '../../src/pi.mjs';
+import {requestPiText,resolvePi} from '../../test/legacy/pi.mjs';
 import {completeSound} from '../video-sound.mjs';
 import {arrange} from '../agent-sound.mjs';
 import {normalizeSounds} from '../creation-sound.mjs';
@@ -56,7 +56,7 @@ test('批量制作独立可编辑图层，局改可见，旧版本和宿主访�
 
 test('同一任务恢复时列出原始冲突和允许的素材记录，不沿用旧草稿或虚增新调用',async()=>{
   const {priorMedia,productionEvidence}=await import('../production-evidence.mjs');
-  const {continuation}=await import('../creation-stages.mjs');
+  const {continuation}=await import('../../test/legacy/runtime/creation-stages.mjs');
   const {evidenceLedger}=await import('../../src/agent-feedback.mjs');
   const files=[{path:'game.mp4',reference:true},{path:'cue.wav'}];
   const source={asset:'game.mp4',revision:'v',frames:[14,87,202,375]};

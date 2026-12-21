@@ -1,0 +1,99 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {hash,saveJson} from './files.mjs';
+import {projectBytes} from './project-size.mjs';
+import {clientPath} from './agents.mjs';
+import {createInvitation} from './studio-task.mjs';
+import {publicText} from './agent-connection.mjs';
+
+// The bridge works with a native terminal (including WSL) without network
+// access, editor authentication secrets, profile edits or an MCP install.
+const quote=(s,windows)=>windows?"'"+s.replaceAll("'","''")+"'":"'"+s.replaceAll("'","'\\''")+"'";
+function envelope(folder,result){
+  const content=(result?.content??[]).map(b=>{
+    if(b.type==='text')return {type:'text',text:b.text};
+    if(!['image','audio'].includes(b.type)||!b.data)return;
+    const data=Buffer.from(b.data,'base64');
+    const ext=({'image/png':'png','image/jpeg':'jpg','audio/mpeg':'mp3','audio/wav':'wav','audio/x-wav':'wav','image/webp':'webp'})[b.mimeType]||'bin';
+    const file=hash(data)+'.'+ext;
+    try{fs.writeFileSync(path.join(folder,file),data,{flag:'wx',mode:0o600});}
+    catch(error){if(error.code!=='EEXIST')throw error;}
+    return {type:b.type,file,mimeType:b.mimeType};
+  }).filter(Boolean);
+  return {content,details:result?.details,isError:!!result?.isError};
+}
+export async function taskChannel({catalog,execute,signal,entry,root}){
+  signal.throwIfAborted();
+  const {ticket,folder,forget}=root&&catalog.studio_selection?createInvitation(root):
+    {folder:fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-turn-')))};
+  const initial=fs.lstatSync(folder);
+  function own(){
+    const stat=fs.lstatSync(folder,{throwIfNoEntry:false});
+    return stat?.isDirectory()&&stat.ino===initial.ino&&stat.dev===initial.dev;
+  }
+  const controller=new AbortController(),stop=AbortSignal.any([signal,controller.signal]);
+  let timer,pulse,working=Promise.resolve(),busy=false;
+  const cleanup=()=>{
+    try{forget?.();}
+    finally{if(own())fs.rmSync(folder,{recursive:true,force:true,maxRetries:3});}
+  };
+  async function serve(){
+    if(!own()||stop.aborted)return;
+    for(const f of fs.readdirSync(folder)){
+      if(!/^[0-9a-f-]{36}\.req$/.test(f))continue;
+      if(stop.aborted||!own())return;
+      const file=path.join(folder,f);
+      let reply;
+      try{
+        const stat=fs.lstatSync(file);
+        if(!stat.isFile()||stat.nlink!==1||stat.size>projectBytes*3)throw Error('无效的工具请求文件');
+        const {name,args}=JSON.parse(fs.readFileSync(file,'utf8'));
+        if(!Object.hasOwn(catalog,name)||!args||typeof args!=='object'||Array.isArray(args))throw Error('工具参数无效');
+        const cancelled=new AbortController();
+        const watch=setInterval(()=>{if(!fs.existsSync(file))cancelled.abort();},125);
+        let result;
+        try{result=await execute(name,args,AbortSignal.any([stop,cancelled.signal]));}
+        finally{clearInterval(watch);}
+        if(stop.aborted||!own())return;
+        reply=envelope(folder,result);
+      }catch(e){reply={error:publicText(e.message)};}
+      if(stop.aborted||!own())return;
+      if(!fs.existsSync(file))continue;
+      fs.rmSync(file,{force:true});
+      saveJson(file.slice(0,-3)+'res',reply);
+    }
+  }
+  try{
+    const file=path.join(folder,'vb.mjs');
+    fs.copyFileSync(new URL('./agent-tool.mjs',import.meta.url),file,fs.constants.COPYFILE_EXCL);
+    saveJson(path.join(folder,'catalog.json'),catalog);
+    const location=await clientPath(entry,file,signal);
+    const windows=!entry.wsl&&process.platform==='win32';
+    const node=entry.wsl?'node':quote(process.execPath,windows);
+    const command=(windows?'& ':'')+node+' '+quote(location,windows);
+    const failure=Promise.withResolvers();
+    failure.promise.catch(()=>{});
+    // A client can outlive a crashed host. Signal liveness even during a
+    // long render or while the Agent is waiting for user input.
+    const heartbeat=path.join(folder,'heartbeat');
+    fs.writeFileSync(heartbeat,'',{mode:0o600,flag:'wx'});
+    pulse=setInterval(()=>{
+      try{
+        if(!own()||!fs.lstatSync(heartbeat).isFile())throw Error('工作连接已断开');
+        const now=new Date();
+        fs.utimesSync(heartbeat,now,now);
+      }catch(error){controller.abort();failure.reject(error);}
+    },5000);
+    timer=setInterval(()=>{
+      if(busy||stop.aborted)return;
+      busy=true;
+      working=serve().catch(error=>{controller.abort();failure.reject(error);}).finally(()=>{busy=false;});
+    },60);
+    return {command,location,windows,ticket,failure:failure.promise,async close(){
+      clearInterval(timer);clearInterval(pulse);controller.abort();
+      await working;
+      cleanup();
+    }};
+  }catch(error){clearInterval(pulse);cleanup();throw error;}
+}

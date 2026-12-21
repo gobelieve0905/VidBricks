@@ -1,3 +1,4 @@
+import {aiService,modelPicker} from './assistant-service.mjs';
 import {submission} from './submission.mjs';
 import {projectBytes} from '../../../src/project-size.mjs';
 import {stars,refineStar} from '../decoration.mjs';
@@ -537,16 +538,35 @@ export function resourceHub({exportMedia,scene,read,select,change,request,error,
       }),btn('提取完整玩法',()=>saveRule('all')));
     }
     ops.append(btn('共享参数与批量替换',()=>effectBatch({read,scene,change,selection:catalog.selection,refresh:render})),btn('提取关键帧',()=>inspect(extractKeys(selected()?.keys,scene.fps,selected()?.name+' · 关键帧'),save,null,true)),
-      btn('AI 提取',async()=>{
+      btn(ui('AI 提取','Extract with agent'),()=>{
         const node=selected();
-        if(!node)throw Error('请选中一个图层');
-        const promptText=prompt('将选中图层和相关工程绘制源码发送给已配置的 AI，提取什么效果？','提取弹性动画，保留节奏和挤压幅度');
-        if(!promptText)return;
-        const {current,version,revision,generation}=read();
-        box.warn('正在提取…');
-        const f=await request('/ai',{action:'extractEffect',doc:current,id:scene.id,target:node.id,prompt:promptText,version,revision});
-        if(read().generation!==generation)throw Error('工程已变化，请重新提取');
-        box.warn('');inspect(f,save,null,true);
+        if(!node||node.audio)throw Error(ui('请选中一个画面图层','Select a visual layer'));
+        const {current,generation,frame}=read();
+        const dialog=modal('agentExtract',ui('提取效果','Extract effect')+' · '+node.name);
+        const api=aiService(read),model=modelPicker(api,dialog.warn),brief=el('textarea');
+        const controller=new AbortController();
+        dialog.dialog.addEventListener('close',()=>controller.abort(),{once:true});
+        brief.rows=3;
+        brief.placeholder=ui('例如，提取弹性动画，保留节奏和挤压幅度','For example, preserve the timing and squash of this bounce.');
+        dialog.main.append(field('model',ui('模型','Model'),model),field('prompt',ui('提取要求','Request'),brief),
+          el('small','',ui('将选中图层和相关绘制代码交给你选择的 Agent。提取后可预览效果。','Share this layer and its drawing code with your agent. Preview the effect before saving.')));
+        const start=button(ui('提取','Extract'),dialog.safe(async()=>{
+          if(!brief.value.trim())throw Error(ui('请填写提取要求','Enter a request'));
+          if(read().generation!==generation)throw Error(ui('工程已变化，请重新选择图层','Project changed. Select the layer again.'));
+          start.disabled=brief.disabled=model.disabled=model.connection.inert=true;
+          dialog.warn(ui('正在提取…','Extracting…'));
+          try{
+            const ids=[node.id];
+            const f=await api({action:'extractEffect',doc:current,id:scene.id,target:node.id,frame,selection:ids,
+              scope:{kind:'selection',ids},model:model.value,prompt:brief.value},controller.signal);
+            if(controller.signal.aborted)return;
+            if(read().generation!==generation)throw Error(ui('工程已变化，请重新提取','Project changed. Extract again.'));
+            dialog.dialog.close();
+            inspect(f,save,null,true);
+          }finally{start.disabled=brief.disabled=model.disabled=model.connection.inert=false;}
+        }),'primary');
+        dialog.footer.append(start);
+        dialog.show();
       }),btn('导出选区为组件',()=>{
         if(!selected())throw Error('请先选择图层');
         return write([{name:selected().name,rows:[selected()],selection:catalog.selection}]);

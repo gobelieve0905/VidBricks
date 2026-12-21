@@ -19,15 +19,15 @@ test('reject ambiguous, broken or partial proposals',()=>{
     ['{"shots": [',/不完整/],['{"shots": bad}',/语法/]])assert.throws(()=>parseAnswer(text),reason);
 });
 
-test('validation detects an identical invalid answer and progress does not include raw model output',async()=>{
+test('invalid replies surface once without a corrective turn or raw output in progress',async()=>{
   const events=[],prompts=[];
   const ctx={signal:new AbortController().signal,report:e=>events.push(e),
     invoke:async({prompt})=>{prompts.push(prompt);return '{"private-text":[';}};
-  await assert.rejects(ask(ctx,'plan',{}),/重复返回.*不完整/);
-  assert.equal(prompts.length,2);
-  assert.match(prompts[1],/上次方案未通过校验/);
+  await assert.rejects(ask(ctx,'plan',{}),/不完整/);
+  assert.equal(prompts.length,1);
+  assert.doesNotMatch(prompts[0],/上次方案未通过校验/);
   assert(!JSON.stringify(events).includes('private-text'));
-  assert.deepEqual(events.map(e=>e.phase),['preparing','validate','invalid','retry','validate']);
+  assert.deepEqual(events.map(e=>e.phase),['preparing','validate']);
 });
 
 test('session changes stay in the current composition and protect active work',async t=>{

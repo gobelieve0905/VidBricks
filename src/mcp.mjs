@@ -1,6 +1,6 @@
 import {projectBytes} from './project-size.mjs';
-import {authoring,referencePaths,checkList,clearAuthoring} from './authoring-session.mjs';
-import {chunkField,receivePart,proposalPage,auditFields,shotFields,runAudit} from './production-transport.mjs';
+import {authoring,referencePaths,checkList,clearAuthoring,abandonProposals,replacementValues} from './authoring-session.mjs';
+import {chunkField,receivePart,proposalPage,auditFields,shotFields,runAudit,validateCandidate} from './production-transport.mjs';
 
 import {evidenceLedger} from './agent-feedback.mjs';
 import {nativeTools,nativeTool} from './native-tools.mjs';
@@ -9,7 +9,11 @@ import {externalEdits} from './external-edits.mjs';
 import {resourceQuery,resourceFields} from './resource-query.mjs';
 import fs from 'node:fs';
 import {studioRequest} from './app-plugin.mjs';
+import {taskDescription,taskFields,studioTask} from './studio-task.mjs';
 import {layerRequest} from './layer-api.mjs';
+import {workspaceEdit} from './author-workspace.mjs';
+import {layerLocation,layerOptions,layerChange,layerHelp,layerFile} from './layer-tools.mjs';
+import {afterWrite} from './author-watch.mjs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -29,27 +33,33 @@ const result = data => ({content:[{type:'text',text:typeof data==='string'?data:
 const readable = {readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 const writable = {readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false};
 
-const layerOptions={summary:z.boolean().optional(),query:z.string().max(200).optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(100).optional()};
-
 // HTTP transports are ephemeral. The workspace, evidence and review transaction
 // share exactly the same lifetime as the authenticated project binding.
 const bindings=new WeakMap();
 function binding(root,workspace){
-  if(!bindings.has(workspace))bindings.set(workspace,{ledger:evidenceLedger(),edits:externalEdits(root,workspace),parts:new Map(),pages:{},verified:new Map()});
+  if(!bindings.has(workspace))bindings.set(workspace,{ledger:evidenceLedger(),edits:externalEdits(root,workspace),parts:new Map(),pages:{}});
   return bindings.get(workspace);
 }
 export function makeMcpServer(root, workspace = createWorkspace(root)) {
   const server = new McpServer({name:'vidbricks',version:metadata.version},{instructions:
-    'Create and refine editable VidBricks video projects in the user-selected directory. Read video_guide before authoring. Use video_begin for a new brief. Respect declared format and capacity. Use video_verify with background:true for long renders and poll its ticket. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or unrestricted render process is exposed by these tools.'});
+    'Create and refine editable VidBricks video projects in the user-selected directory. video_guide, video_begin and video_verify (including background:true with ticket polling) are available on demand. Choose observations and workflow freely. Respect the user’s requested scope. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or unrestricted render process is exposed by these tools.'});
+  server.registerTool('studio_task',{description:taskDescription,inputSchema:z.object(taskFields).strict(),annotations:writable},async(args,ctx)=>{
+    const {content,isError}=await studioTask(args,ctx.signal,root);
+    return {content,isError};
+  });
   const ctxState=binding(root,workspace);
   const {ledger,edits,parts}=ctxState;
   const sounds=()=>new Map([...ledger.plans.values()].flatMap(plan=>[...plan.sounds??[]]));
   function stage(file,text,plan){
+    const ref='vidbricks-refine.json',current=JSON.parse(workspace.read(ref)??'{}');
+    const values=plan?.scene&&!ledger.plan(plan.scene.id)?
+      replacementValues(JSON.parse(workspace.read('vidbricks-project.json')),current,plan):current;
     const receipt=edits.stage(()=>workspace.batch(()=>{
+      if(JSON.stringify(values)!==JSON.stringify(current))workspace.stage(ref,JSON.stringify(values,null,2)+'\n');
       for(const [name,source] of plan?.sources??[])workspace.stage(name,source);
       if(plan?.original?.checks)workspace.stage('vidbricks-checks.json',checkList(workspace.read('vidbricks-checks.json'),plan.scene.id,plan.original.checks));
       return workspace.stage(file,text);
-    }),true);
+    }),true,{manifest:JSON.parse(text),values});
     return {...receipt,revision:edits.revision()};
   }
   const native=(name,args,signal)=>nativeTool(root,workspace,stage,name,args,signal,'project',ledger);
@@ -60,10 +70,6 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
     const refs=composition?referencePaths(ledger.plan(composition)):[...ledger.plans.values()].flatMap(referencePaths);
     const report=await withCandidate(root,workspace,dir=>verifyNative(dir,composition,signal,ledger,shot,review,progress),sounds(),refs);
     if(revision!==edits.revision())throw Error('检查期间提案已变化，请重新检查');
-    if(!shot&&!report.isError){
-      if(report.details.quality?.passed===false)ctxState.verified.delete(report.details.composition);
-      else ctxState.verified.set(report.details.composition,revision);
-    }
     return report;
   };
   for(const [name,[description,inputSchema]] of Object.entries(nativeTools)){
@@ -76,13 +82,25 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
       });
   }
   for(const [name,{schema,description}] of Object.entries(observationTools))
-    server.registerTool(name,{description,inputSchema:schema.extend({composition:z.string().optional()}).strict(),annotations:readable},async(args,ctx)=>{
-      const {content}=await ledger.capture(name,()=>observe(root,name,args,ctx.signal,{allowAudio:true,workspace,sounds:sounds()}),args);
+    server.registerTool(name,{description:description+' Use original:true to compare with the saved project.',inputSchema:schema.extend({composition:z.string().optional(),original:z.boolean().optional()}).strict(),annotations:readable},async({original,...args},ctx)=>{
+      const before=original||name==='video_pick'&&args.source==='original';
+      if(name==='video_pick'&&args.source==='original')args.source='draft';
+      const {content}=await ledger.capture(name,()=>observe(root,name,args,ctx.signal,
+        before?{allowAudio:true,previewOnly:true}:{allowAudio:true,workspace,sounds:sounds()}),args);
       return {content};
     });
-  const scope={composition:z.string().optional(),frame:z.number().int().optional()};
-  server.registerTool('video_layers',{description:'Read staged layers and revision. Use summary:true to locate IDs, omit for full details.',inputSchema:{...scope,...layerOptions},annotations:readable},async args=>result(layerRequest(root,args,workspace)));
-  server.registerTool('video_edit_layers',{description:'Stage a layer change for review. Use revision from video_layers. Use video_proposal before video_apply.',inputSchema:{...scope,scope:z.object({kind:z.enum(['all','selection','range','shot']),ids:z.array(z.string()).optional(),targets:z.array(z.string()).optional(),from:z.number().optional(),to:z.number().optional()}).optional(),revision:z.string(),ids:z.array(z.string()).optional(),target:z.string().optional(),action:z.enum(['up','down','front','back','above','below','inside','out','group','delete']).optional(),operations:z.array(z.object({id:z.string(),op:z.string(),value:z.unknown()})).optional()},annotations:{...writable,destructiveHint:false}},async args=>result(edits.stage(()=>layerRequest(root,args,workspace))));
+  server.registerTool('video_layers',{description:'Read staged layers and revision. Use summary:true to locate IDs or original:true to compare with saved layers.',inputSchema:{...layerLocation,...layerOptions,original:z.boolean().optional()},annotations:readable},
+    async({original,...args})=>result(layerRequest(root,args,original?undefined:workspace)));
+  server.registerTool('video_edit_layers',{description:'Stage a layer change using the current video_layers revision. '+layerHelp+' video_frames and video_proposal can inspect the candidate.',
+    inputSchema:z.object({...layerLocation,...layerChange,...layerFile}).strict(),annotations:{...writable,destructiveHint:false}},
+    async(args,ctx)=>{
+      const id=args.composition??JSON.parse(workspace.read('vidbricks-project.json')).compositions[0].id;
+      const receipt=edits.layers(await workspaceEdit(authoring(ledger,id),args,ctx.signal)),{composition}=receipt;
+      const reply=await afterWrite(authoring(ledger,composition),{...result(receipt),details:{written:receipt.affected}},
+        query=>ledger.capture('video_frames',()=>observe(root,'video_frames',{...query,composition},ctx.signal,
+          {allowAudio:true,workspace,sounds:sounds()}),query),ctx.signal);
+      return {content:reply.content};
+    });
   server.registerTool('video_guide',{description:'Read the production skill once. Fetch a specific contract only when needed.',inputSchema:{document:z.enum(Object.keys(guides)).default('skill')},annotations:readable},
     async({document})=>result(videoGuide(document)));
   server.registerTool('video_list',{description:'List files in the bound project directory.',inputSchema:{directory:z.string().default('.')},annotations:readable},async({directory})=>result(workspace.list(directory)));
@@ -108,14 +126,15 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
     if(ctxState.pages.reviewed)edits.review();
     return result(text);
   });
-  server.registerTool('video_discard',{description:'Discard only this workspace proposal.',inputSchema:{revision:z.string().optional()},annotations:writable},async({revision})=>{
+  server.registerTool('video_discard',{description:'Discard the proposal. Use keepWork:true to retain the brief, work files and observations for another experiment.',inputSchema:{revision:z.string().optional(),keepWork:z.boolean().optional()},annotations:writable},async({revision,keepWork})=>{
     if(revision&&revision!==edits.revision())throw Error('提案已变化');
-    ctxState.job?.stop.abort();parts.clear();ctxState.verified.clear();ctxState.pages={};delete ctxState.job;
+    ctxState.job?.stop.abort();parts.clear();ctxState.pages={};delete ctxState.job;
     const discarded=edits.discard();
-    ledger.reset();clearAuthoring(ledger);
+    if(keepWork)abandonProposals(ledger);
+    else{ledger.reset();clearAuthoring(ledger);}
     return result({discarded});
   });
-  server.registerTool('video_apply',{description:'After user confirmation, apply the reviewed revision. Verify the scene first.',inputSchema:{revision:z.string().optional()},annotations:writable},async({revision},ctx)=>{
+  server.registerTool('video_apply',{description:'After user confirmation, apply the reviewed revision. Visual review with video_verify is optional.',inputSchema:{revision:z.string().optional()},annotations:writable},async({revision},ctx)=>{
     edits.assertReviewed(revision);
     const stamp=edits.revision();
     if(parts.size)throw Error('仍有未完成的文件分段');
@@ -123,12 +142,9 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
       const manifest=JSON.parse(workspace.read('vidbricks-project.json'));
       for(const {id} of manifest.compositions){
         if(authoring(ledger,id).pendingDrawing)throw Error('请先提交完整场景');
-        if(ctxState.verified.get(id)!==stamp){
-          const audit=await verify(id,ctx.signal);
-          if(audit.isError)return audit;
-          if(audit.details.quality?.passed===false)throw Error('本次广告视觉复核尚未完成，请用 video_verify 对照当前画面提交 review');
-        }
       }
+      const {withCandidate}=await import('../runtime/observations.mjs');
+      await withCandidate(root,workspace,dir=>validateCandidate(dir,ctx.signal),sounds());
     }
     edits.assertReviewed(stamp);
     for(const plan of ledger.plans.values())if(plan.sounds?.size){
@@ -148,7 +164,7 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
       return result(await resourceQuery(root,manifest,args,{signal:ctx.signal,brief:authoring(ledger,id).prompt}));
     });
   server.registerTool('video_assets',{description:'Inspect saved media paths and available metadata without transmitting file contents.',
-    inputSchema:{offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(100).optional()},annotations:readable},
+    inputSchema:{query:z.string().optional(),kind:z.string().optional(),offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(100).optional()},annotations:readable},
     async args=>result(inspectAssets(root,args)));
   for(const name of ['video_check','video_verify'])server.registerTool(name,{
     description:name==='video_verify'?'Full validation of the staged project with rendered frames.':
@@ -168,34 +184,12 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
 }
 
 export async function serveAppMcp(){
-  const {liveTools,liveRead}=await import('./live-production.mjs');
-  const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'Select an open window with studio_projects. For production read video_guide and video_task, inspect any draft or reference frames with video_frames, then use video_proposal before video_apply. For precision editing use studio_guide, studio_layers and studio_preview. Confirm with the user before applying. Save in VidBricks.'});
-  server.registerTool('studio_guide',{description:'Read exact editing operations, keyframe rules, shared component semantics, hierarchy behavior, and the preview/apply workflow.',inputSchema:{},annotations:readable},async()=>result(fs.readFileSync(path.join(packageRoot,'STUDIO-EDITING-V1.md'),'utf8')));
-  server.registerTool('video_guide',{description:'Read the production skill or a shared guide.',inputSchema:{document:z.enum(Object.keys(guides)).default('skill')},annotations:readable},async({document})=>result(videoGuide(document)));
-  for(const [name,[description,shape]] of Object.entries(liveTools)){
-    const inputSchema={...shape,composition:z.string().optional(),project:z.string(),windowId:z.string().optional()};
-    server.registerTool(name,{description,inputSchema:z.object(inputSchema).strict(),annotations:liveRead(name)?readable:writable},async(args,ctx)=>{
-      const {content,isError}=await studioRequest(name,args,ctx.signal);
+  const {windowTools,callWindow}=await import('./studio-tools.mjs');
+  const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'studio_selection reads the current selection without a component name. When several windows are open use studio_projects to identify the target. The current draft, media and creation tools are shared. video_guide and studio_guide are available on demand. Confirm with the user before applying. Save in VidBricks.'});
+  for(const [name,{description,schema,readOnly}] of windowTools){
+    server.registerTool(name,{description,inputSchema:schema,annotations:readOnly?readable:writable},async(args,ctx)=>{
+      const {content,isError}=await callWindow(studioRequest,name,args,ctx.signal);
       return {content,isError};
-    });
-  }
-  for(const [name,{description,schema}] of Object.entries(observationTools))
-    server.registerTool(name,{description,inputSchema:schema.extend({composition:z.string().optional(),project:z.string(),windowId:z.string().optional()}).strict(),annotations:readable},async(args,ctx)=>{
-      const {content}=await studioRequest(name,args,ctx.signal);
-      return {content};
-    });
-  const scope={project:z.string(),windowId:z.string().optional(),composition:z.string().optional(),frame:z.number().int().optional()};
-  const change={...scope,changesOnly:z.boolean().optional(),revision:z.string(),action:z.enum(['up','down','front','back','inside','out','above','below','group','delete']).optional(),ids:z.array(z.string()).optional(),target:z.string().optional(),inheritTime:z.boolean().optional(),operations:z.array(z.object({op:z.string(),id:z.string(),value:z.unknown()})).optional()};
-  for(const [method,inputSchema,description] of [['projects',{},'List open projects and editing windows'],['layers',{...scope,...layerOptions,selectedOnly:z.boolean().optional()},'Read live draft and selection. Use summary:true to locate IDs, omit for full details. Filter by name/id, selectedOnly or page via offset and limit.'],['preview',change,'Preview without writing. changesOnly:true returns changed rows, falling back to full tree'],['apply',change,'Apply confirmed changes as one undoable edit; save in VidBricks']]){
-    server.registerTool('studio_'+method,{description,inputSchema,annotations:method==='apply'?writable:readable},async args=>{
-      const data=await studioRequest(method,args);
-      // A running older daemon may share this protocol but ignore paging.
-      if(method==='layers'&&data.total===undefined&&(args.query||args.selectedOnly||args.offset!==undefined||args.limit!==undefined)){
-        const query=args.query?.toLowerCase()??'',offset=args.offset??0;
-        const rows=data.rows.filter(row=>(!args.selectedOnly||data.selection.includes(row.id))&&[row.name,row.id,row.component].some(v=>v?.toLowerCase().includes(query)));
-        return result({...data,total:rows.length,offset,rows:rows.slice(offset,offset+(args.limit??50))});
-      }
-      return result(data);
     });
   }
   await server.connect(new StdioServerTransport());

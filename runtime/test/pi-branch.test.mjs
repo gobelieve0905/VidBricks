@@ -9,7 +9,7 @@ const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'vb-pi-branch-')
 Object.assign(process.env,{VIDBRICKS_HOME:home,VIDBRICKS_SYSTEM_PI:'off',VIDBRICKS_PI:path.join(home,'missing'),
   PI_CODING_AGENT_SESSION_DIR:path.join(home,'sessions')});
 test.after(()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:3}));
-const {nativeTurn,transcript}=await import('../pi-history.mjs');
+const {nativeTurn,transcript}=await import('../../test/legacy/pi-history.mjs');
 const {workspaceTool}=await import('../../src/author-workspace.mjs');
 const read=file=>fs.readFileSync(file,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line));
 const message=(parentId,role,content)=>({id:randomUUID(),parentId,type:'message',message:{role,content},timestamp:new Date().toISOString()});

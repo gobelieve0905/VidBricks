@@ -79,7 +79,9 @@ try{
           const u=new URL(url,location.href);
           if(u.origin!==location.origin)throw Error('禁止外部请求');
           if(u.pathname==='/ai'){
-            if(JSON.parse(options.body).action!=='models')throw Error('禁止模型请求');
+            const {action}=JSON.parse(options.body);
+            if(action==='agents')return Promise.resolve(Response.json({agents:[],apps:[]}));
+            if(action!=='models')throw Error('禁止模型请求');
             return Promise.resolve(Response.json({models:[]}));
           }
           return send(url,options);

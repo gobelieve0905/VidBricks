@@ -1,9 +1,47 @@
+import {protectLayers} from './external-edits.mjs';
 import {evidenceLedger} from './agent-feedback.mjs';
-import {authoring,referencePaths,checkList} from './authoring-session.mjs';
-import {chunkField,receivePart,proposalPage,auditFields,shotFields,runAudit} from './production-transport.mjs';
+import {afterWrite,watching} from './author-watch.mjs';
+import {authoring,referencePaths,checkList,replacementValues,abandonProposals} from './authoring-session.mjs';
+import {chunkField,receivePart,proposalPage,auditFields,shotFields,runAudit,validateCandidate} from './production-transport.mjs';
 import {saveJson} from './files.mjs';
 import path from 'node:path';
 const windowEvidence=new WeakMap();
+function stateFor(w,stamp){
+  const current=windowEvidence.get(w);
+  if(current?.stamp===stamp)return current;
+  current?.job?.stop.abort();
+  const state={stamp,ledger:evidenceLedger(),parts:new Map()};
+  windowEvidence.set(w,state);
+  return state;
+}
+export const draftLedger=w=>windowEvidence.get(w)?.ledger;
+export function recordPreview(root,w,snap,run){
+  const stamp=snapshotStamp(snap,snap.manifest??readProjectManifest(root));
+  return stateFor(w,stamp).ledger.capture('studio_preview',run);
+}
+function discardStage(w,state,keepWork){
+  if(!keepWork&&!w.pinned)return releaseDraft(w);
+  state.job?.stop.abort();
+  delete state.job;
+  state.parts.clear();
+  abandonProposals(state.ledger);
+}
+export function draftState(w,id){
+  const state=windowEvidence.get(w);
+  const plan=state?.ledger.plan(id);
+  return {plan,settings:state&&authoring(state.ledger,id).settings,metrics:state?.ledger.summary().counts,
+    partial:!!(state?.parts.size||state&&authoring(state.ledger,id).pendingDrawing)};
+}
+export async function windowEdit(w,id,query,signal){
+  const {workspaceEdit,initializeWorkspace}=await import('./author-workspace.mjs');
+  const owner=authoring(windowEvidence.get(w)?.ledger,id);
+  if(w.workspaceFile)initializeWorkspace({owner,workspaceFile:w.workspaceFile});
+  return workspaceEdit(owner,query,signal);
+}
+export function releaseDraft(w){
+  windowEvidence.get(w)?.job?.stop.abort();
+  windowEvidence.delete(w);
+}
 import {z} from 'zod';
 import {nativeTools,nativeTool} from './native-tools.mjs';
 import {observationTools,observe} from './agent-observe.mjs';
@@ -14,7 +52,7 @@ import {resourceQuery,resourceFields} from './resource-query.mjs';
 import {validateProject} from '../runtime/src/contract.mjs';
 import {schema} from '../runtime/src/schema.mjs';
 
-const page={offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().max(80).optional()};
+const page={query:z.string().optional(),kind:z.string().optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().max(80).optional()};
 export const liveTools={
   ...nativeTools,
   video_read:['Read the current scene.json or staged drawings/ module.',{path:z.string(),page:z.number().int().positive().optional()}],
@@ -25,42 +63,94 @@ export const liveTools={
   video_check:['Render the proposed composition or preview one shot. render:false only checks structure.',{...shotFields,...auditFields}],
   video_proposal:['Review all pending changes before confirmation. Returns the exact proposal revision.',{page:z.number().int().positive().optional()}],
   video_apply:['Apply only a reviewed, user-confirmed proposal to the window as one undoable edit. Never saves.',{revision:z.string()}],
-  video_discard:['Discard the staged proposal only.',{revision:z.string()}]
+  video_discard:['Discard a proposal. Use keepWork:true to retain the brief, work files and observations for another experiment.',{revision:z.string(),keepWork:z.boolean().optional()}]
 };
+// A revision-bound precision preview can be examined through the same
+// readers, workspace and validation tools as the current whole scene.
+for(const name of ['video_task','video_context','video_read','video_run','video_workspace','video_resources','video_check','video_verify']){
+  const [description,fields]=liveTools[name];
+  liveTools[name]=[description+' Optional candidate reads the matching studio_preview draft.',{...fields,candidate:z.string().optional()}];
+}
 export const liveRead=name=>['video_image','video_read','video_context','video_task','video_assets','video_resources','video_check','video_verify','video_proposal'].includes(name);
 const result=data=>({content:[{type:'text',text:JSON.stringify(data)}],details:data});
 const file='vidbricks-project.json';
+export const snapshotStamp=(snap,manifest)=>hash(JSON.stringify([snap.base,snap.generation,snap.composition,snap.version,snap.choice,manifest,snap.values]));
+
+export async function applyWindow(root,w,snap,signal,doc,sources,drawing,apply){
+  const state=windowEvidence.get(w),stage=w.stage,id=snap.composition;
+  if(!stage||!state||state.stamp!==stage.stamp)throw Error('窗口提案已变化');
+  const plan=state.ledger.plan(id);
+  if(state.parts.size||authoring(state.ledger,id).pendingDrawing)throw Error('请先提交完整绘制模块和场景');
+  const {inCopy}=await import('../runtime/trial.mjs');
+  await inCopy(root,doc,dir=>validateCandidate(dir,signal),[],sources,plan?.sounds);
+  if(w.stage!==stage)throw Error('检查期间提案已变化');
+  const {transferSounds}=await import('../runtime/staged-sound.mjs');
+  const packet=transferSounds(root,doc,plan?.sounds);
+  try{
+    if(packet.tickets&&!snap.soundTransfer)throw Error('请在新版窗口中接收未保存的声音提案');
+    signal?.throwIfAborted();
+    return await apply({type:'apply',generation:snap.generation,composition:id,base:snap.base,...doc,
+      ...drawing?{drawing}:{},...packet.tickets?{sounds:packet.tickets}:{}});
+  }finally{packet.release();}
+}
+export async function watchPrecision(root,w,snap,preview,signal){
+  const state=windowEvidence.get(w),id=snap.composition;
+  if(!state||state.stamp!==snapshotStamp(snap,snap.manifest??readProjectManifest(root)))return preview;
+  const task=authoring(state.ledger,id);
+  if(!watching(task))return preview;
+  const {next,sources}=w.proposal;
+  const view=await afterWrite(task,{content:[],details:{written:preview.affected}},query=>
+    state.ledger.capture('video_frames',()=>observe(root,'video_frames',{...query,composition:id},signal,
+      {doc:next,sources,allowAudio:true}),query),signal);
+  return {...preview,watch:view.details.watch,observations:view.content};
+}
 
 // Per-window transactions accept only virtual scene and drawing paths.
 // Only the current master composition may be changed. Disk writes are left to Save.
-export async function liveProduction(root,w,snap,req,apply,stop){
+export async function liveProduction(root,w,snap,req,apply,stop,precision){
   const {method,project,windowId,...input}=req;
-  const id=snap.composition,values=snap.values;
+  const active=precision??(w.pinned?w.proposal:undefined);
+  const id=snap.composition,values=active?.next.values??w.stage?.values??snap.values;
   const original=snap.manifest??readProjectManifest(root);
-  const stamp=hash(JSON.stringify([snap.base,snap.generation,id,snap.version,snap.choice,original,values]));
+  const stamp=snapshotStamp(snap,original);
   if(w.stage&&w.stage.stamp!==stamp){
     delete w.stage;
     windowEvidence.get(w)?.job?.stop.abort();windowEvidence.delete(w);
     throw Error('窗口已变化，旧提案已失效，请重新读取');
   }
-  const stage=w.stage,manifest=stage?.manifest??original;
-  if(!windowEvidence.has(w)||windowEvidence.get(w).stamp!==stamp)
-    windowEvidence.set(w,{stamp,ledger:evidenceLedger(),parts:new Map()});
-  const state=windowEvidence.get(w),{ledger,parts}=state;
+  const stage=w.stage,manifest=active?.next.manifest??stage?.manifest??original;
+  const state=stateFor(w,stamp),{ledger,parts}=state;
   const plan=ledger.plan(id);
   // The open editor may own unsaved TSX that does not exist on disk yet.
   // These bytes are confined to this snapshot and cannot name a write target.
-  const sources=plan?.sources??(snap.sources?.length?new Map(snap.sources):undefined);
+  const draftSources=snap.sources?.length?new Map(snap.sources):undefined;
+  const sources=active?.sources??plan?.sources??stage?.sources??draftSources;
   const signal=stop??new AbortController().signal;
   signal.throwIfAborted();
+  const capture=(name,{candidate,original:source,...query})=>{
+    const before=source||name==='video_pick'&&query.source==='original';
+    if(name==='video_pick'&&query.source==='original')query.source='draft';
+    if(candidate!==undefined&&(!precision||candidate!==precision.candidate||before))throw Error('请指定一个有效的精修候选或读取原稿');
+    const view=before?undefined:precision??(w.pinned?w.proposal:undefined);
+    const doc=view?.next??{manifest:before?original:w.stage?.manifest??original,values:before?snap.values:w.stage?.values??snap.values};
+    const production=before?undefined:ledger.plan(id);
+    const art=before?draftSources:view?.sources??production?.sources??stage?.sources??draftSources;
+    return observe(root,name,{...query,composition:id},signal,{doc,previewOnly:!!before,allowAudio:true,sources:art,sounds:production?.sounds});
+  };
   if(Object.hasOwn(observationTools,method))
-    return ledger.capture(method,()=>observe(root,method,{...input,composition:id},signal,{doc:{manifest,values},allowAudio:true,sources,sounds:plan?.sounds}),input);
+    return ledger.capture(method,()=>capture(method,input),input);
   if(!Object.hasOwn(liveTools,method))throw Error('未知制作工具');
   const args=z.object({...liveTools[method][1],composition:z.string().optional()}).strict().parse(input);
   if(args.composition&&args.composition!==id)throw Error('请指定当前窗口的合成');
+  if(method==='video_discard'&&w.proposal?.candidate===args.revision){
+    delete w.proposal;
+    return result({applied:false,saved:false});
+  }
   const scene=m=>m.compositions.find(s=>s.id===id);
   if(method==='video_assets')return result(inspectAssets(root,args));
   if(method==='video_resources')return result(await resourceQuery(root,manifest,args,{signal,brief:authoring(ledger,id).prompt}));
+  const target=active??stage;
+  const revision=target?.candidate??target?.revision;
   const verify=async(stop,shot,review,progress)=>{
     const {inCopy}=await import('../runtime/trial.mjs');
     const {verifyNative}=await import('../runtime/agent-review.mjs');
@@ -68,14 +158,14 @@ export async function liveProduction(root,w,snap,req,apply,stop){
       if(plan?.original.checks)saveJson(path.join(dir,'vidbricks-checks.json'),JSON.parse(checkList(null,id,plan.original.checks)));
       return verifyNative(dir,id,stop,ledger,shot,review,progress);
     },referencePaths(plan),sources,plan?.sounds);
-    if(w.stage!==stage)throw Error('检查期间提案已变化');
-    if(stage&&!shot&&!report.isError)stage.verified=report.details.quality?.passed===false?undefined:stage.revision;
+    if((active?w.proposal:w.stage)!==target)throw Error('检查期间提案已变化');
+    if(target&&!shot)target.verified=report.isError?undefined:revision;
     return report;
   };
   if(method==='video_check'||method==='video_verify'){
     validateProject(schema(manifest),manifest,values);
-    if(method==='video_check'&&args.render===false&&!args.shot&&!args.ticket&&!args.review)return result({composition:id,valid:true,revision:stage?.revision});
-    return runAudit(state,stage?.revision??stamp,args,signal,(s,progress)=>ledger.capture(method,()=>verify(s,args.shot,args.review,progress)));
+    if(method==='video_check'&&args.render===false&&!args.shot&&!args.ticket&&!args.review)return result({composition:id,valid:true,revision});
+    return runAudit(state,revision??stamp,args,signal,(s,progress)=>ledger.capture(method,()=>verify(s,args.shot,args.review,progress)));
   }
   if(method==='video_begin'&&(stage||parts.size))throw Error('请先应用或丢弃待审提案');
   if(method==='video_write'){
@@ -88,7 +178,7 @@ export async function liveProduction(root,w,snap,req,apply,stop){
   if(!stage&&partial){
     if(method==='video_proposal')return result({pending:true,complete:false,revision:partial});
     if(method==='video_discard'&&args.revision===partial){
-      state.job?.stop.abort();windowEvidence.delete(w);
+      discardStage(w,state,args.keepWork);
       return result({applied:false,saved:false});
     }
   }
@@ -100,45 +190,41 @@ export async function liveProduction(root,w,snap,req,apply,stop){
     const ids=new Set(after.objects.map(n=>n.id));
     const removed=before.objects.filter(n=>!ids.has(n.id)).map(n=>n.id);
     const meta=({objects,...rest})=>rest;
-    const text=JSON.stringify({revision:stage.revision,changed,removed,order:[...ids],composition:meta(after),drawings:plan?.drawings,checks:plan?.original.checks,sounds:plan?.original.objects.filter(n=>n.sound)});
+    const text=JSON.stringify({revision:stage.revision,changed,removed,order:[...ids],composition:meta(after),drawings:stage.drawing?.files,checks:plan?.original.checks,sounds:plan?.original.objects.filter(n=>n.sound)});
     return {content:[{type:'text',text:proposalPage(root,text,args.page,stage)}],details:{revision:stage.revision}};
   }
   if(method==='video_apply'||method==='video_discard'){
     if(!stage||stage.revision!==args.revision)throw Error('请先读取当前提案');
     if(method==='video_apply'){
       if(!stage.reviewed)throw Error('请用 video_proposal 预览后再确认');
-      if(parts.size||authoring(ledger,id).pendingDrawing)throw Error('请先提交完整绘制模块和场景');
-      if(stage.verified!==stage.revision){
-        const audit=await verify(signal);
-        if(audit.isError)return audit;
-        if(audit.details.quality?.passed===false)throw Error('本次广告视觉复核尚未完成，请用 video_verify 对照当前画面提交 review');
-      }
-      if(plan?.sounds?.size){
-        const {publishSounds}=await import('../runtime/agent-sound.mjs');
-        const files=await publishSounds(root,manifest,plan.sounds,scene(manifest),plan.assets);
-        if(files.some((f,i)=>f.path!==[...plan.sounds.keys()][i]))throw Error('音频文件名冲突，请重新确认素材');
-      }
-      const drawing=plan?.sources?.size?{files:plan.drawings,components:plan.original.components}:undefined;
-      const ack=await apply({type:'apply',generation:snap.generation,composition:id,base:snap.base,values,manifest,drawing});
+      const ack=await applyWindow(root,w,snap,signal,{manifest,values},sources,stage.drawing,apply);
       if(!ack.applied)throw Error('窗口未接受提案');
     }
-    state.job?.stop.abort();windowEvidence.delete(w);
-    delete w.stage;
+    if(method==='video_apply')releaseDraft(w);
+    else discardStage(w,state,args.keepWork);
+    delete w.stage;delete w.proposal;
     return result({applied:method==='video_apply',saved:false});
   }
-  return nativeTool(root,{sources,
-    capture:query=>observe(root,'video_frames',query,signal,{doc:{manifest,values},allowAudio:true,sources,sounds:plan?.sounds}),
-    read:key=>key===file?JSON.stringify(manifest):null},(_,text,proposal)=>{
+  return nativeTool(root,{sources,workspaceFile:w.workspaceFile,values,bound:!!w.pinned,
+    context:{selection:snap.selection,frame:snap.frame,choice:snap.choice,scope:active?.scope??w.scope,mentions:w.mentions},
+    capture:query=>{
+      if(query.asset==='original')query={...query,asset:undefined,original:true};
+      return capture('video_frames',query);
+    },
+    read:key=>key===file?JSON.stringify((precision??(w.pinned?w.proposal:undefined))?.next.manifest??w.stage?.manifest??original):null},(_,text,proposal)=>{
+    if(w.readOnly)throw Error('当前为咨询模式，不接收写入');
+    if(w.scoped)throw Error('操作范围由用户指定，请用 studio_preview 提交选区修改');
     if(stage!==w.stage)throw Error('提案已变化，请重新读取');
     if(!snap.production||Object.keys(snap.choice??{}).length)throw Error('请使用新版编辑器的母版草稿');
-    const guarded=row=>row.locked||row.protect?.length;
-    if(scene(original).translationLocks?.length||scene(original).objects.some(guarded)||
-        Object.values(values.layers?.[id]?.edits??{}).some(guarded))
-      throw Error('合成含锁定项，请改用 studio_preview 进行受保护的局部操作');
     const candidate=JSON.parse(text);
-    validateProject(schema(candidate),candidate,values);
-    const revision=hash(stamp+text+JSON.stringify([proposal?.drawings,proposal?.original]));
-    state.job?.stop.abort();w.stage={stamp,manifest:candidate,revision};
+    const refined=stage?values:replacementValues(original,values,proposal);
+    protectLayers(original,snap.values,candidate,refined);
+    validateProject(schema(candidate),candidate,refined);
+    const revision=hash(stamp+text+JSON.stringify([refined,proposal?.drawings,proposal?.original]));
+    const drawing=proposal?.sources?.size?{files:proposal.drawings,components:proposal.components??proposal.original?.components}:stage?.drawing;
+    state.job?.stop.abort();
+    w.stage={stamp,manifest:candidate,revision,values:refined,sources:proposal?.sources??sources,drawing};
+    delete w.proposal;
     return {revision,staged:true,saved:false};
   },method,{...args,composition:id},signal,'window',ledger);
 }

@@ -21,13 +21,21 @@ export function buildIdentity(runtime=import.meta.dirname){
   // Two installs can have identical editor bytes and different production
   // tools. Hash only bundled code and documents, never project directories.
   const authoring={
-    author:['assistant.mjs','author-session.mjs','studio-agent.mjs','creation-context.mjs','src/editor/creation.mjs',
-      'creation-draft.mjs','creation-native.mjs','creation-layer.mjs','creation-diagnostics.mjs','pi-history.mjs','agent-review.mjs','observations.mjs','../src/author-tools.mjs','../src/author-workspace.mjs','../src/author-js.mjs','../src/author-native.mjs',
+    author:['selection-candidate.mjs','src/guard.mjs','src/rebuild.mjs','requirement-evidence.mjs','creation-verification.mjs',
+      'creative-quality.mjs','src/creation-requirements.mjs','src/delivery-check.mjs','../src/author-watch.mjs','../src/author-history.mjs',
+      '../src/layer-tools.mjs','../src/layer-api.mjs','../src/asset-analysis.mjs','../src/app-hub.mjs','../src/external-edits.mjs',
+      'assistant.mjs','trial.mjs','generated-art.mjs','src/story.mjs','src/brief.mjs','creation-context.mjs','src/editor/creation.mjs',
+      'src/editor/intent.mjs','src/editor/assistant.mjs','src/editor/assistant-references.mjs','src/editor/assistant-review.mjs',
+      'creation-draft.mjs','creation-native.mjs','creation-layer.mjs','creation-diagnostics.mjs','chat-store.mjs','agent-review.mjs','observations.mjs','../src/author-tools.mjs','../src/author-workspace.mjs','../src/author-js.mjs','../src/author-native.mjs',
       'agent-scene.mjs','src/index.tsx','src/art.tsx','src/builtins.json','src/editor/ai-conversation.mjs',
       '../src/authoring-session.mjs','../src/scene-compute.mjs','../src/scene-patch.mjs',
       '../src/position-check.mjs','../src/native-tools.mjs','../src/production-transport.mjs','../src/mcp.mjs',
-      '../src/generation-tools.mjs','../src/studio-generation-tools.mjs','../src/live-production.mjs'],
-    pi:['../src/pi.mjs','../src/pi-stream.mjs','../src/agent-wire.mjs','../src/media-context.mjs','../src/agent-feedback.mjs'],
+      '../src/live-production.mjs','../src/video-guide.mjs'],
+    agents:['agent-turn.mjs','staged-sound.mjs','../src/agent-interactions.mjs','../src/studio-tools.mjs','../src/studio-task.mjs','../src/app-plugin.mjs','open-chats.mjs','src/editor/assistant-service.mjs','src/editor/agent-controls.mjs',
+      'src/editor/ai-conversation.mjs','src/editor/chat-sidebar.mjs','../src/agents.mjs','../src/agent-sessions.mjs',
+      '../src/agent-catalog.mjs','../src/agent-connection.mjs','../src/agent-pi.mjs','../src/pi-stream.mjs','../src/agent-codex.mjs',
+      '../src/agent-claude.mjs','../src/agent-acp.mjs','../src/agent-channel.mjs','../src/agent-tool.mjs','../src/agent-task.mjs',
+      '../src/agent-cli.mjs','../src/agent-draft.mjs','../src/agent-text.mjs','../src/agent-project.mjs','../src/agent-feedback.mjs'],
     skill:['../skills/vidbricks/SKILL.md','../skills/vidbricks/references/workspace.md','../skills/vidbricks/references/authoring.md','../skills/vidbricks/references/workflow.md',
       '../skills/casual-game-creative-director/SKILL.md','../src/video-guide.mjs']
   };

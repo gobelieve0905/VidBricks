@@ -71,7 +71,7 @@ function layerFrom(scene,graph,scope,spec,anchor,index) {
   return node;
 }
 
-export function rebuild(registry,doc,id,at,options,answer,{preserve=true}={}) {
+export function rebuild(registry,doc,id,at,options,answer,{preserve=true,instanceId}={}) {
   const scene=selectScene(doc.manifest,id);
   const scope=scopeFor(scene,doc.values,options,at);
   const current=rangeValues(scene,doc.values,at),graph=layerGraph(scene,current);
@@ -93,7 +93,9 @@ export function rebuild(registry,doc,id,at,options,answer,{preserve=true}={}) {
       if(!replaced.has(target.id))ops.push({op:'layer',id:target.id,value:{hidden:true}});
       replaced.add(target.id);
     }
-    added.push(layerFrom(scene,graph,scope,spec,target,i));
+    const addedRow=layerFrom(scene,graph,scope,spec,target,i);
+    if(instanceId)addedRow.id=instanceId(i);
+    added.push(addedRow);
   }
   for(const op of ops) {
     const keys=affectedKeys(op);

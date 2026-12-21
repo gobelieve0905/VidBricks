@@ -79,6 +79,7 @@ test('整组关键帧回写只提示真正改变的帧和属性，AI 自己的�
 test('@图层与镜头取交集，越界读写、未登记素材和重复镜头均受限',()=>{
   const shot={type:'shot',from:10,to:36},layer={type:'layer',id:title};
   const options=referenceScope({kind:'all'},[layer,shot]);
+  assert.deepEqual(referenceScope({kind:'selection',ids:[title]},[shot]),options);
   const scope=scopeFor(scene,values,options,25);
   assert.deepEqual(scope.ids,[title]);
   assert.deepEqual([scope.from,scope.to],[10,36]);

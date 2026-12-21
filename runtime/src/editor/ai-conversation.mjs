@@ -34,14 +34,26 @@ function eventLabel(e){
     if(e.phase==='verified')return ui(`已抽检 ${e.frames} 帧。当前方案包含 ${e.layers} 个图层，其中 ${e.animated} 个含动画轨道。`,`Checked ${e.frames} frames across ${e.layers} layers, including ${e.animated} with animation tracks.`)+
       (e.assets?ui(`已绑定 ${e.assets} 份项目素材。`,` Linked ${e.assets} project assets.`):'');
     if(e.phase==='preview')return ui('已生成预览','Preview ready');
+    if(e.phase==='inspect'&&e.samples){
+      const frames=Array.isArray(e.frames)&&e.frames.length?ui(' · 帧 ',' · Frames ')+e.frames.slice(0,8).join(', ')+(e.frames.length>8?'…':''):'';
+      return ui(`已返回 ${e.samples} 张画面`,`Returned ${e.samples} image(s)`)+frames;
+    }
     if(e.phase==='retry'&&e.text)return ui('检查时发现以下问题，正在修正。','Correcting a problem found during review.')+' '+diagnostic(e.text);
     const text={
       reconnecting:ui('连接中断，正在重新获取进度','Reconnecting to task'),
-      reasoning:ui('Pi 正在思考','Pi is reasoning'),
+      reasoning:ui('Agent 正在思考','Agent is reasoning'),
+      handoffRead:ui('原生会话已读取请求','Request retrieved by the native client'),
+      toolFailed:ui('工具返回错误','Tool returned an error')+(e.tool?' · '+e.tool:''),
+      draftChanged:ui('已更新工作稿','Draft updated'),
+      draftDiscarded:ui('已放弃候选，保留工作文件','Discarded proposal. Work files kept.'),
+      repeatObservation:ui('多次返回相同画面，任务仍在进行','Repeated frames returned. Task still active.'),
+      checkpointUnavailable:ui('工作稿暂时无法备份','Draft backup unavailable'),
       preparing:ui('正在连接模型','Connecting'),request:ui('模型已就绪，等待输出','Model ready, awaiting output'),
       redirecting:ui('正在切换到新要求','Switching direction'),redirected:ui('正在按新要求生成','Applying your update'),
       tool:({read:ui('正在阅读工程源码','Reading source'),write:ui('正在编写组件和场景','Writing components and scenes'),
         edit:ui('正在修改源码','Editing source'),ls:ui('正在查看工程目录','Listing files'),find:ui('正在定位文件','Finding files'),grep:ui('正在搜索源码','Searching source'),
+        studio_preview:ui('正在试改工作稿','Previewing edits'),studio_layers:ui('正在查询图层','Inspecting layers'),
+        studio_selection:ui('正在读取选区','Reading selection'),studio_guide:ui('正在查阅编辑协议','Reading editing guide'),
         video_assets:ui('正在分析素材','Inspecting media'),video_guide:ui('正在查阅制作规范','Reading production guide'),
         video_read:ui('正在读取工程','Reading project'),video_list:ui('正在查看工程文件','Listing files'),
         video_run:ui('正在运行制作脚本','Running author script'),video_workspace:ui('正在使用工作文件','Working with task files'),
@@ -49,7 +61,7 @@ function eventLabel(e){
         video_compute:ui('正在计算场景数据','Computing scene data'),video_append:ui('正在追加图层','Appending layers'),
         video_patch:ui('正在修改图层','Updating layers'),video_task:ui('正在核对任务','Checking task'),
         video_pick:ui('正在自主选帧','Reading selected frames'),video_frames:ui('正在读取画面','Reading frames'),
-        video_verify:ui('正在验收整片','Checking full video'),video_image:ui('正在复看初始附件','Reopening attachment'),
+        video_verify:ui('正在验收整片','Checking full video'),video_image:ui('正在读取参考图片','Reading a reference image'),
         video_audio:ui('正在测量音频','Measuring audio'),video_write:ui('正在编排图层与动作','Building layers and motion'),video_check:ui('正在检查画面与可编辑性','Checking frames and editability')})[e.tool],
       compare:ui('正在核对画面、素材与分层','Checking visuals, media and layers'),
       inspect:ui('正在抽帧验收并模拟编辑','Inspecting rendered frames and testing edits'),
@@ -57,7 +69,7 @@ function eventLabel(e){
       retry:ui('校验未通过，正在自动修正','Validation failed, retrying'),invalid:aiMessage(e.reason),
       shot:ui('正在合成镜头 ','Building shot ')+e.index+' / '+e.total,render:ui('正在渲染预览','Rendering preview')
     };
-    return text[e.phase]||(e.phase==='tool'?ui('Pi 正在调用工具','Pi is using a tool'):e.phase);
+    return text[e.phase]||(e.phase==='tool'?ui('正在调用工具','Using a tool')+(e.tool?' · '+e.tool:''):e.phase);
 }
 function appendEvent(container,e){
   if(['reasoning','receiving','request','preparing'].includes(e.phase))return;
@@ -82,9 +94,13 @@ function response(t){
     const spec=width+' × '+height+' · '+seconds+' s · '+fps+' fps';
     answer=(t.answer||ui('已生成视频预览。','Video preview ready.'))+'\n\n'+spec+'\n'+ui('可对比修改前后的画面，原稿保持不变。','Compare the preview with the original. Your draft is unchanged.');
   }else if(!t.status&&t.action==='consult')answer=result;
-  else if(!t.status&&t.action==='plan')answer=(t.interrupted||/^生成中断/.test(result)?ui('已保留方案，等待继续。','Plan saved. Resume when ready.'):ui('已生成整片方案。','Video ready.'))+'\n'+result;
+  else if(!t.native&&!t.status&&t.action==='plan')answer=(t.interrupted||/^生成中断/.test(result)?ui('已保留方案，等待继续。','Plan saved. Resume when ready.'):ui('已生成整片方案。','Video ready.'))+'\n'+result;
   content.append(el('div',t.status==='failed'?'failed':'aiAnswer',answer));
-  if(t.metrics){
+  if(t.native){
+    const m=t.agentEvidence;
+    if(m)content.append(el('small','aiUsage',[t.agent,ui('取帧 ','Frames ')+m.frameImages,
+      ui('重复 ','Repeated ')+m.repeatFrames,ui('写入 ','Writes ')+m.writes,ui('工具错误 ','Tool errors ')+m.toolErrors].join(' · ')));
+  }else if(t.metrics){
     const m=t.metrics;
     const detail=el('details','aiUsage');
     const fmt=v=>Number.isFinite(v)?v.toLocaleString():'—';
@@ -118,11 +134,11 @@ function response(t){
   return content;
 }
 
-export function aiConversation({api,id,store,nativeDrafts,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,confirmUpdate,clearDraft,restoreFiles,onFinish}){
+export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,confirmUpdate,clearDraft,restoreFiles,onFinish}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
   picker.id='aiSession';picker.setAttribute('aria-label',ui('历史会话','Chat history'));
-  const fresh=button(ui('新会话','New chat'),()=>choose(crypto.randomUUID()));
+  const fresh=button(ui('新会话','New chat'),()=>choose(crypto.randomUUID(),true));
   fresh.ariaLabel=fresh.title=fresh.textContent;fresh.id='aiNewChat';bar.append(picker,fresh);
   const tools=el('div','aiSessionTools');
   const manage=button('···',()=>list().length?menu(tools.hidden?'options':''):sidebar.manage());
@@ -138,9 +154,11 @@ export function aiConversation({api,id,store,nativeDrafts,switchChat,forget,draf
 
   function syncModel(){
     const data=model.models;
-    const current=model.value?data?.models.find(m=>m.provider+'/'+m.id===model.value):data?.selected;
-    thinking.disabled=current?.reasoning===false;
-    thinking.value=thinking.disabled?'':store.thinking||'';
+    const current=model.value?data?.models.find(m=>(data.protocol==='pi'?m.provider+'/'+m.id:m.id)===model.value):data?.selected;
+    if(data?.identity!==store.agentIdentity){store.agentIdentity=data?.identity;store.thinking='';}
+    for(const option of thinking.options)option.disabled=!!(option.value&&current?.efforts&&!current.efforts.includes(option.value));
+    thinking.disabled=current?.reasoning===false||['external','acp'].includes(data?.protocol)||!data?.protocol;
+    thinking.value=thinking.disabled||current?.efforts&&!current.efforts.includes(store.thinking)?'':store.thinking||'';
     const name=model.value||(current?current.provider+'/'+current.id:'');
     thinking.title=thinking.disabled?ui('不支持调整推理强度','Fixed effort'):ui('推理强度','Reasoning effort')+' · '+strength(thinking.value||data?.thinking);
     model.title=name;
@@ -171,7 +189,7 @@ export function aiConversation({api,id,store,nativeDrafts,switchChat,forget,draf
       field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();save.click();}};
       row.append(field,save,cancel);
     }else{
-      tools.append(el('p','',ui('删除消息和生成进度？关联的 Pi 会话也会移入本地回收文件。工程、素材和快照保留。','Move this chat, progress and linked Pi session to local recovery files? Project files, media and snapshots will remain.')));
+      tools.append(el('p','',ui('将本地消息和工作稿移入回收文件？原生会话、工程和素材保留。','Recycle this local chat and its draft? The native session and project remain intact.')));
       const remove=button(ui('确认删除','Confirm deletion'),()=>update('deleteSession'),'danger');
       remove.id='aiConfirmDelete';row.append(remove,cancel);
     }
@@ -226,11 +244,11 @@ export function aiConversation({api,id,store,nativeDrafts,switchChat,forget,draf
     if(!active&&messages.length>1&&rows.closest('.dialogBody')?.scrollTop===0)
       rows.lastElementChild.scrollIntoView({block:'nearest'});
   }
-  function choose(key){
+  function choose(key,newChat=false){
     if(!key||saving)return;
     store.id??=crypto.randomUUID();
     menu('');
-    switchChat(key);
+    switchChat(key,newChat);
   }
   function resetFolder(rows){
     for(const c of rows)if(c.session!==store.id)forget(c.session);
@@ -239,7 +257,7 @@ export function aiConversation({api,id,store,nativeDrafts,switchChat,forget,draf
     turns=[];switchChat(crypto.randomUUID());
     return true;
   }
-  const sidebar=chatSidebar({resetFolder,nativeDrafts,shell:footer.parentElement,lifetime,id,store,drafts,choose,remove:key=>update('deleteSession',undefined,undefined,key),forget,locked:()=>active||saving,busy:()=>saving,
+  const sidebar=chatSidebar({resetFolder,shell:footer.parentElement,lifetime,id,store,drafts,choose,remove:key=>update('deleteSession',undefined,undefined,key),forget,locked:()=>active||saving,busy:()=>saving,
     sync:()=>{if(!active&&!saving)void reload();},preferences:()=>({model:model.value,thinking:thinking.value}),
     format:t=>t.running?ui('生成中…','Generating…'):response({...t,images:undefined})});
   bar.prepend(sidebar.toggle);
@@ -249,6 +267,7 @@ export function aiConversation({api,id,store,nativeDrafts,switchChat,forget,draf
     try{
       const data=await api({action:'history',id,session:store.id});
       if(lifetime.aborted||seq!==token)return;
+      store.hasAgentDraft=!!data.hasAgentDraft;
       if(data.historyUnavailable){
         warn(ui('会话记录暂不可用，已保存的生成预览不受影响。','Chat history unavailable. Saved previews are unaffected.'));
         return;
@@ -327,7 +346,9 @@ export function aiConversation({api,id,store,nativeDrafts,switchChat,forget,draf
       let next;
       try{
         next=await api({action:'refine',model:model.value,id,session:store.id,thinking:thinking.value||undefined,
-          doc:result.next,frame:params.frame??0,scope:params.scope??{kind:'all'},conversation:history.slice(-8),prompt:message},signal,report);
+          doc:result.next,frame:Math.min(params.frame??0,(result.next.manifest.compositions.find(s=>s.id===id)?.timing?.duration??Infinity)-1),
+          scope:result.nextScope??params.scope??{kind:'all'},previewBase:result.previewBase,choice:params.choice,
+          conversation:history.slice(-8),prompt:message},signal,report);
         if(!next.next)throw Error(next.conflicts?.join(' / ')||next.outside?.join(' / ')||'');
       }catch(error){
         signal.throwIfAborted();

@@ -86,7 +86,7 @@ try{
       await page.click('.chatFile button');
       await page.keyboard.sendCharacter('@镜头');
       await page.click('#aiMentions button');
-      await send('只改颜色',true);
+      await send('只改颜色，不要改动其他元素',true);
       assert.deepEqual(payloads.at(-1).references.map(r=>r.type),['layer','asset','shot']);
       assert.equal(payloads.at(-1).scope.kind,'range');
       assert.equal(payloads.at(-1).references[0].id,title);

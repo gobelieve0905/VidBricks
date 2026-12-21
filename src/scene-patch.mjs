@@ -67,7 +67,11 @@ export function patchTool(root,writer){
         }
         if(!row)throw Error('目标缺失或重复 '+id);
         if(changes.component!==undefined&&changes.kind!==undefined)throw Error('请只指定一种图层类型 '+id);
-        for(const [key,value] of Object.entries(expandKeyEdits(row,changes))){
+        const patch=expandKeyEdits(row,changes);
+        // A later shorthand color edit must supersede the existing shape tint.
+        // An explicit tint in this same patch still takes precedence.
+        const shape=['rectangle','ellipse'].includes(patch.kind??row.kind)&&!row.resourceId&&!row.part;
+        for(const [key,value] of Object.entries(patch)){
           if(!fields.includes(key)||value==null)throw Error('不支持修改字段 '+key);
           if(single&&!instanceFields.has(key))
             throw Error('该实例不支持修改 '+key);
@@ -87,6 +91,12 @@ export function patchTool(root,writer){
             row[key]={...prior,...value};
           }else row[key]=value;
           if(single)(single.template.instances[single.i]??={})[key]=row[key];
+        }
+        if(shape&&Object.hasOwn(patch,'color')){
+          row.props={...row.props,tint:patch.props?.tint??patch.color};
+          delete row.color;
+          delete row.fill;
+          delete row.props.fill;
         }
       }
       return writer.execute(call,{path,content:JSON.stringify(scene)});

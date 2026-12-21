@@ -6,7 +6,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {hash,saveJson} from '../../src/files.mjs';
 import {editLayers} from '../../src/layers.mjs';
-import {assistant} from '../assistant.mjs';
+import {assistant} from '../../test/legacy/runtime/assistant.mjs';
 import {prepare} from '../host.mjs';
 import {checkWorkspace} from '../agent-review.mjs';
 import {requestScope,creationFile,readLocal} from '../trial.mjs';

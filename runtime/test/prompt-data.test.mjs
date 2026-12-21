@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compactFamilies,compactTurns} from '../prompt-data.mjs';
-import {visualRequest} from '../visual-request.mjs';
+import {visualRequest} from '../../test/legacy/runtime/visual-request.mjs';
 import {creationDefaults} from '../creation-defaults.mjs';
 import {compileScene} from '../agent-scene.mjs';
 

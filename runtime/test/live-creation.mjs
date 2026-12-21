@@ -1,43 +1,35 @@
-// Opt in explicitly. Only synthetic project media may enter these requests.
+// Opt-in only. One synthetic project, one turn in the named native client.
+// Obtain specific authorization for its current account, model and cost first.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {modelUsage} from '../../src/model-usage.mjs';
-import {requestPiText} from '../../src/pi.mjs';
-import {studioAgent} from '../studio-agent.mjs';
-import {checkCreation,checkOriginal} from './live-criteria.mjs';
+import {agentCatalog} from '../../src/agent-catalog.mjs';
+import {createWithAgent} from '../../src/agent-task.mjs';
+import {checkOriginal} from './live-criteria.mjs';
 import {captureBaseline} from '../creation-baseline.mjs';
-import assert from 'node:assert/strict';
 import {fixture} from './creation-case.mjs';
 
-if(process.argv[2]!=='--live')throw Error('真实对照会使用模型额度，请显式传入 --live');
-for(const model of ['openai-codex/gpt-5.6-luna','openai-codex/gpt-6.2-sol']){
-  const rows=[];
-  for(const old of [false,true]){
-    const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-live-case-'));
-    const meter=modelUsage();
-    let pass=false,failure,actual;
-    const signal=AbortSignal.timeout(180000);
-    try{
-      const body=fixture(directory,old);
-      const base=captureBaseline(directory,body,body.media);
-      const result=await studioAgent({directory,thinking:'low',signal,state:{registry:new Map()},
-        invoke:meter.wrap(requestPiText),report:e=>{
-          meter.observe(e);
-          if(e.phase==='request'){actual=e.model;assert.equal(actual,model);}
-        }},{...body,model},body.media,{});
-      assert.equal(actual,model);
-      checkOriginal(directory,base,body);
-      checkCreation(result,old,base.doc.values);
-      pass=true;
-    }catch(error){
-      failure=signal.aborted?'timeout':/模型请求失败|登录|额度/.test(error.message)?'provider':'validation';
-    }finally{fs.rmSync(directory,{recursive:true,force:true});}
-    rows.push({old,actual,pass,visual:pass?'review':undefined,failure,...meter.snapshot()});
-    console.log(JSON.stringify({model,...rows.at(-1)}));
-  }
-  const total=k=>rows.some(r=>r[k]==null)?null:rows.reduce((n,r)=>n+r[k],0);
-  const available=rows.every(r=>r.failure!=='provider'&&r.actual===model);
-  console.log({model,firstPass:available?rows.filter(r=>r.pass&&!r.retries).length/rows.length:null,
-    retries:total('retries'),costUSD:total('costUSD')});
+const [flag,agent,scenario,...unexpected]=process.argv.slice(2);
+if(flag!=='--live'||!agent||agent==='external'||!['fresh','existing'].includes(scenario)||unexpected.length)
+  throw Error('真实任务会消耗所选客户端额度。取得当次授权后，显式指定 --live <agent-id> fresh 或 existing');
+const entry=agentCatalog().resolve(agent);
+const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-live-case-'));
+const controller=new AbortController();
+const stop=()=>controller.abort();
+process.once('SIGINT',stop);
+try{
+  const body=fixture(directory,scenario==='existing');
+  const base=captureBaseline(directory,body,body.media);
+  const report=e=>{
+    if(e.phase==='request')console.log(JSON.stringify({agent,model:e.model,thinking:e.thinking}));
+  };
+  const result=await createWithAgent({cwd:directory,agent,agentIdentity:entry.identity,prompt:body.prompt,
+    signal:controller.signal,report},{id:body.id,doc:body.doc,settings:body.settings});
+  checkOriginal(directory,base,body);
+  const scene=result.draft.next?.manifest.compositions.find(c=>c.id===body.id);
+  console.log(JSON.stringify({agent,scenario,layers:scene?.objects.length,usage:result.usage,
+    evidence:result.draft.metrics,verified:result.draft.checked,proposal:!!scene}));
+}finally{
+  process.removeListener('SIGINT',stop);
+  fs.rmSync(directory,{recursive:true,force:true});
 }

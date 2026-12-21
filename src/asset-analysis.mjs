@@ -71,10 +71,15 @@ export function describeAsset(root,manifest,item){
   }finally{fs.closeSync(fd)}
 }
 
-export function inspectAssets(root,{offset=0,limit=30}={}){
+export function inspectAssets(root,{offset=0,limit=30,query,kind}={},inventory){
   const manifest=readProjectManifest(root);
   if(!manifest)throw Error('缺少 VidBricks 工程清单');
   if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('素材分页参数无效');
-  const files=listMedia(root,manifest).sort((a,b)=>a.path.localeCompare(b.path));
+  const needle=query?.trim().toLowerCase();
+  const allowed=inventory&&new Map(inventory.map(f=>[f.path,f]));
+  const files=listMedia(root,manifest).filter(f=>(!allowed||allowed.has(f.path))&&(!kind||f.kind===kind)&&
+    (!needle||f.path.toLowerCase().includes(needle)||JSON.stringify(manifest.resources?.assets?.[f.path]??{}).toLowerCase().includes(needle)))
+    .map(f=>({...f,source:f.path,...(allowed?{reference:!!allowed.get(f.path)?.reference,required:!!allowed.get(f.path)?.required}:{})}))
+    .sort((a,b)=>a.path.localeCompare(b.path));
   return {total:files.length,offset,assets:files.slice(offset,offset+limit).map(item=>describeAsset(root,manifest,item))};
 }

@@ -31,6 +31,7 @@ try{
       window.fetch=(url,options)=>{
         const path=new URL(url,location.href);
         if(path.origin!==location.origin||path.pathname.startsWith('/ai')){
+          if(path.pathname==='/ai'&&JSON.parse(options.body).action==='agents')return Promise.resolve(Response.json({agents:[],apps:[]}));
           if(path.pathname==='/ai'&&JSON.parse(options.body).action==='models')return Promise.resolve(Response.json({models:[]}));
           throw Error('离线验证不允许模型或外部请求');
         }

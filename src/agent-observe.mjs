@@ -1,4 +1,4 @@
-// Transport-independent schema. Both Pi and MCP call the same implementation.
+// Transport-independent schema. All clients use this implementation.
 import {z} from 'zod';
 
 const index=z.number().int().nonnegative(), positive=index.positive();
@@ -33,14 +33,6 @@ export function observationQuery(name,input){
     }
   }
   return args;
-}
-export function registerObservationTools(pi,run,extra={}){
-  for(const [name,{schema,description}] of Object.entries(observationTools)){
-    const shape=schema.extend(extra).strict();
-    const parameters=z.toJSONSchema(shape,{target:'draft-7'});
-    delete parameters.$schema;
-    pi.registerTool({name,label:name,description,parameters,execute:(_,args,signal)=>run(name,observationQuery(name,shape.parse(args)),signal)});
-  }
 }
 export async function observe(root,name,args,signal,options){
   if(name==='video_pick'){

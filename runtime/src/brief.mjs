@@ -35,8 +35,7 @@ export function missingVideoSpecs(brief){
     duration:!duration&&!both&&!delegated.some(s=>/时长|片长|长度|秒数|duration|length/i.test(s))};
 }
 
-export function briefSettings(brief,defaults,manualCount=false){
-  const {text,size,ratio,rate,duration,count}=parseBrief(brief);
+function canvas(brief,defaults,{text,size,ratio,rate,duration}){
   let {width,height,seconds,fps}=defaults;
   if(size){width=Number(size[1]);height=Number(size[2]);}
   if(ratio&&(!size||text.slice(size.index,ratio.index).includes('\n'))){
@@ -51,6 +50,15 @@ export function briefSettings(brief,defaults,manualCount=false){
   }
   if(rate)fps=Number(rate[1]??rate[2]);
   if(duration)seconds=Number(duration[1])*(/^(分|m)/i.test(duration[2])?60:1);
+  return {width,height,fps,seconds};
+}
+export function briefCanvas(brief,defaults){
+  return canvas(brief,defaults,parseBrief(brief));
+}
+export function briefSettings(brief,defaults,manualCount=false){
+  const parsed=parseBrief(brief);
+  const {count,duration}=parsed;
+  const {width,height,fps,seconds}=canvas(brief,defaults,parsed);
   return format({width,height,fps,seconds,count:count?Number(count[1]):duration&&!manualCount?
     Math.min(48,Math.round(seconds*fps),Math.max(1,Math.floor(seconds)),Math.max(3,Math.ceil(seconds/5))):defaults.count});
 }

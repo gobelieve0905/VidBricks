@@ -7,7 +7,7 @@ import {icon} from './icons.mjs';
 export function assistantPanel({get,reserveAssistant},running=()=>false) {
   const toggle=get('assistant'),host=el('div'),shell=el('aside','studioDialog');
   host.id='aiPanel';shell.id='aiSheet';shell.hidden=true;
-  const title=ui('AI 助手','AI assistant');
+  const title=ui('Agent 会话','Agent session');
   shell.setAttribute('aria-label',title);
   const head=el('header'),grip=el('strong','',title),picker=dropdown([]);
   head.innerHTML=icon('spark',18);

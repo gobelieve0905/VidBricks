@@ -3,7 +3,7 @@ import {projectBytes} from './project-size.mjs';
 // Pi sends tool results separately, then repeats them in turn_end and agent_end.
 // Read through these summaries without retaining or parsing their image bytes.
 // Framing is independent of how the OS splits or coalesces UTF-8 chunks.
-export function piLines(receive,fail,limit=8*projectBytes){
+export function piLines(receive,fail,limit=8*projectBytes,ended){
   let pieces=[],size=0,skip=false,head='',stopped=false;
   return chunk=>{
     for(let start=0;start<chunk.length&&!stopped;){
@@ -25,6 +25,7 @@ export function piLines(receive,fail,limit=8*projectBytes){
         }
       }
       if(end<0)return;
+      if(skip&&head.includes('"agent_end"'))ended?.();
       const line=skip?null:pieces.join('');
       pieces=[];size=0;head='';skip=false;start=end+1;
       if(!line)continue;

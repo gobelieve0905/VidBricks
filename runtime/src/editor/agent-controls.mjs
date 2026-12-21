@@ -1,0 +1,269 @@
+import {ui} from '../../../src/language.mjs';
+import {button,dropdown,el,field,input,modal} from './forms.mjs';
+
+export const nativeActions=new Set(['plan','refine','rebuild','consult','suggest','organize','extractEffect','translate','framing','variants','generateVariants','variation']);
+// Mirror the native client's own reads and writes while the handoff dialog
+// covers the canvas. Do not request another frame or infer a creative verdict.
+function handoffProgress(target,relay){
+  const box=el('div','handoffProgress'),status=el('strong','',ui('等待原生会话读取','Waiting for the native client'));
+  const title=el('span'),stats=el('small'),copy=el('div'),frame=el('figure'),image=el('img'),caption=el('figcaption');
+  const {names=[],composition,frame:at}=target??{};
+  const selected=names.slice(0,3).join(' · ')+(names.length>3?' +'+(names.length-3):'');
+  title.textContent=[selected||composition,Number.isInteger(at)?ui('第 '+at+' 帧','Frame '+at):''].filter(Boolean).join(' · ');
+  title.title=title.textContent;
+  status.setAttribute('role','status');
+  image.alt=ui('原生会话最近取回的画面','Last image returned to the native client');
+  frame.append(image,caption);frame.hidden=true;
+  copy.append(title,status,stats);box.append(copy,frame);
+  relay.report=event=>{
+    const {phase,counts,tool}=event;
+    if(counts)stats.textContent=[ui('取帧 ','Frames ')+counts.frameImages,ui('写入 ','Writes ')+counts.writes,
+      ui('工具错误 ','Tool errors ')+counts.toolErrors].join(' · ');
+    if(phase==='handoffRead')status.textContent=ui('原生会话已读取请求','Request retrieved');
+    if(phase==='tool')status.textContent=ui('最近调用 · ','Last call · ')+tool;
+    if(phase==='toolFailed')status.textContent=ui('工具返回错误 · ','Tool error · ')+tool;
+    if(phase==='draftChanged')status.textContent=ui('工作稿已更新，可继续修改','Draft updated. You can keep editing.');
+    if(phase==='draftDiscarded')status.textContent=ui('已放弃候选，保留工作文件','Proposal discarded. Work files kept.');
+    if(phase==='repeatObservation')status.textContent=ui('多次返回相同画面','Repeated image returned');
+    if(phase==='stagePreview'&&event.image&&['image/png','image/jpeg','image/webp'].includes(event.mimeType)){
+      image.src='data:'+event.mimeType+';base64,'+event.image;
+      status.textContent=ui('已返回画面','Image returned');
+      caption.textContent=ui('最近返回 ','Last returned ')+(event.frames?.at(-1)??'')+'f';
+      frame.hidden=false;
+    }
+  };
+  return box;
+}
+export function interaction(q,signal,relay={}){
+  const handoff=q.kind==='handoff',confirm=q.kind==='confirm';
+  const box=modal('agentQuestion',handoff?ui('交给原生会话','Hand off to your session'):q.title||'Agent');
+  return new Promise(resolve=>{
+    let answer=null;
+    const finish=value=>{answer=value;box.dialog.close();};
+    const cancel=()=>finish(null);
+    box.dialog.addEventListener('close',()=>{
+      signal?.removeEventListener('abort',cancel);
+      resolve(answer);
+    },{once:true});
+    if(handoff){
+      const body=el('textarea'),details=el('details','handoffText');
+      body.value=q.detail;body.readOnly=true;body.rows=6;
+      const copied=el('small');copied.setAttribute('role','status');
+      const copy=button(ui('复制要求和选区','Copy request and context'),box.safe(()=>write(q.detail,copy)));
+      async function write(value,control){
+        try{await navigator.clipboard.writeText(value);}
+        catch{details.open=true;body.value=value;body.select();box.warn(ui('内容已选中，请手动复制。','Selected. Copy manually.'));return;}
+        body.value=q.detail;
+        box.warn('');
+        copied.textContent=control===copy?ui('已复制要求和选区','Request and context copied'):ui('已复制 MCP 短指令','MCP invitation copied');
+      }
+      const actions=el('div','agentActions');
+      actions.append(copy);
+      if(q.ticket){
+        const short=ui('请用 VidBricks MCP 的 studio_task 读取并处理本轮请求。','Use VidBricks MCP studio_task for this request. ')+
+          JSON.stringify({ticket:q.ticket,tool:'request'})+ui(' 后续用同一 ticket 调用本轮工具，工作稿由我在 VidBricks 确认。',' Keep the ticket for subsequent calls. I will review in VidBricks.');
+        const invite=button(ui('复制 MCP 短指令','Copy MCP invitation'),box.safe(()=>write(short,invite)));
+        invite.id='copyAgentTask';actions.append(invite);
+      }
+      if(q.ticket)box.main.append(handoffProgress(q.target,relay));
+      details.append(el('summary','',ui('查看交接内容','View full request')),body);
+      box.main.append(el('p','',ui('粘贴到你信任的终端或 Agent APP。已连接 VidBricks MCP 时可复制短指令。完成后取回工作稿，本轮连接随即失效。',
+        'Paste into your trusted terminal or app. Use the shorter invitation with VidBricks MCP. Collecting the result closes this connection.')),actions,copied,details);
+      for(const b of q.images??[]){
+        if(!['image/png','image/jpeg','image/webp'].includes(b.mimeType))continue;
+        const download=el('a','',ui('下载附图并一同发送','Download attachment to send with request'));
+        download.href='data:'+b.mimeType+';base64,'+b.data;download.download='VidBricks.'+b.mimeType.split('/')[1];
+        box.main.append(download);
+      }
+    }else box.main.append(el('pre','',q.detail??''));
+    const structured=handoff&&q.target?.structuredReply;
+    const reply=q.choices?.length?dropdown(q.choices):el('textarea');
+    if(!confirm){
+      if(structured)box.main.append(el('small','',ui('请粘贴原生会话返回的 JSON 结果，再点「完成并取回」。','Paste the JSON from your client, then collect the result.')));
+      reply.placeholder=structured?ui('粘贴 JSON 结果','Paste the JSON result'):handoff?ui('可粘贴回复，接收工作稿时可留空','Paste the reply or leave blank for a proposal'):ui('回复','Answer');
+      box.main.append(reply);
+    }
+    const decline=button(handoff?ui('取消交接','Cancel'):ui('拒绝','Decline'),()=>finish(confirm?false:null));
+    box.footer.append(decline,button(handoff?ui('完成并取回','Collect result'):confirm?ui('允许本次','Allow once'):ui('回复','Reply'),()=>{
+      if(structured&&!reply.value.trim()){
+        box.warn(ui('请粘贴结果','Paste a result'));reply.focus();return;
+      }
+      finish(confirm?true:reply.value);
+    },'primary'));
+    signal?.addEventListener('abort',cancel,{once:true});
+    box.show();decline.focus();
+  });
+}
+
+export const modelKey=(m,protocol)=>protocol==='pi'?m.provider+'/'+m.id:m.id;
+export function modelPicker(api,warn,compact=false,chat={}){
+  const defaultLabel=ui('沿用原生模型','Native model');
+  const model=dropdown([['',defaultLabel]]);
+  model.id=document.getElementById('aiModel')?'editionModel':'aiModel';
+  const panel=el('details','agentConnection'),summary=el('summary');
+  const agent=dropdown([]),manual=input(),state=el('small'),path=el('small'),actions=el('div','agentActions');
+  agent.id=compact?'agentPicker':'utilityAgent';
+  const filter=input();
+  filter.type='search';filter.placeholder=ui('按名称或路径查找','Find by name or path');
+  filter.setAttribute('aria-label',filter.placeholder);filter.hidden=true;
+  const session=dropdown([['',ui('新会话','New session')]]);
+  const prompt=ui('输入原生会话 ID','Native session ID');
+  manual.placeholder=prompt;manual.setAttribute('aria-label',prompt);
+  let current,saved,epoch=0,nextPage,preference,explicit,needsConnection;
+  function value(){
+    if(!current?.available)throw Error(ui('请先选择可用的 Agent','Select an available agent first'));
+    return {agent:current.id,agentIdentity:current.identity,
+      ...compact&&manual.value.trim()?{nativeSession:manual.value.trim()}:{}};
+  }
+  // Choosing a client for one conversation must not silently change the
+  // default in another project, in CLI commands, or in a separate window.
+  const prefer=button('',async()=>{
+    const row=current,turn=epoch;
+    if(!row?.available||explicit)return;
+    prefer.disabled=true;
+    try{
+      const clear=preference===row.id;
+      const data=await api({action:'chooseAgent',agent:clear?'':row.id,agentIdentity:clear?undefined:row.identity});
+      if(turn===epoch){preference=data.preferred;preferenceButton();}
+    }catch(e){warn(e);}finally{prefer.disabled=false;}
+  });
+  prefer.className='agentPreference';
+  function preferenceButton(){
+    prefer.hidden=!!explicit||!current?.available;
+    prefer.textContent=preference&&current?.id===preference?ui('取消首选','Clear default'):ui('设为首选','Set as default');
+  }
+  const check=button(ui('检查连接','Check connection'),()=>model.reloadModels());
+  const list=button(ui('读取会话','List sessions'),async()=>{
+    const turn=epoch;
+    list.disabled=true;
+    try{
+      const result=await api({action:'agentSessions',...value(),cursor:nextPage});
+      if(epoch!==turn)return;
+      if(!nextPage)session.length=1;
+      for(const row of result.sessions)session.add(new Option(row.title||row.id,row.id));
+      nextPage=result.cursor;
+      session.hidden=session.length===1;
+      list.textContent=nextPage?ui('更多会话','More sessions'):ui('读取会话','List sessions');
+      if(session.hidden)state.textContent=ui('此工程暂未列出会话，可输入 ID','No sessions listed. Enter an ID.');
+    }catch(e){warn(e);}finally{list.disabled=false;}
+  });
+  session.onchange=()=>{manual.value=session.value;};
+  manual.oninput=()=>{session.value=manual.value;};
+  const missing=ui('本机只有对话记录。请连接原会话 ID，交给原生客户端，或新建对话。','Only history is available here. Link the original session ID, hand off, or start a new chat.');
+  const refresh=button(ui('重新检测','Rescan'),()=>model.refreshConnection());
+  const info=el('small');
+  const selectLabel=ui('选择 Agent','Choose agent');
+  const scope=el('div','agentSession');
+  scope.append(list,session,manual);
+  function show(row,preserve=false){
+    const same=!!row?.identity&&row.identity===current?.identity&&row.available;
+    const keep=preserve&&same;
+    epoch++;
+    current=row;
+    preferenceButton();
+    const external=row?.protocol==='external';
+    const available=row?.available;
+    agent.value=row?.id??'';
+    agent.disabled=!!saved;
+    summary.textContent=row?row.name+(saved?.session?ui(' · 已关联',' · Linked'):external?ui(' · 复制到会话',' · Handoff'):ui(' · 客户端协议',' · Client protocol')):ui('连接你的 Agent','Connect your agent');
+    path.textContent=[row?.wsl,row?.location].filter(Boolean).join(' · ');
+    path.title=path.textContent;
+    state.textContent=!row?ui('选择已安装的客户端，或交给正在使用的终端或 APP。','Select a client or hand off to an existing terminal or app.'):!available?ui('启动器不可用，请重新检测','Launcher unavailable. Rescan.'):external?
+      ui('发送时复制上下文，继续使用原来的终端或 APP。','Copy context at send time and stay in your existing terminal or app.'):
+      saved?.resume===false?ui('此客户端无法接续。请在原生会话继续，或新建对话。','This session cannot be resumed. Continue in your client or start a new chat.'):
+      saved?ui('此对话已关联，换用其他 Agent 请新建对话。','Linked chat. Start a new chat to switch agents.'):
+      ui('由原客户端管理登录、模型和权限。部分 APP 功能仅在原窗口可用。','Your client manages sign-in, models and permissions. Some app features require the original window.');
+    check.hidden=!available||external;
+    scope.hidden=!compact||external||!available;
+    session.hidden=true;session.length=1;nextPage=undefined;
+    list.hidden=!!saved||!['codex','acp'].includes(row?.protocol);
+    manual.value=saved?.session??(keep&&!saved?manual.value:'');manual.readOnly=!!saved;
+    if(!keep){
+      model.replaceChildren(new Option(defaultLabel,''));
+      model.models={models:[],protocol:row?.protocol,identity:row?.identity};
+    }
+    model.dispatchEvent(new Event('modelsready'));
+    if(!available||needsConnection&&!external)panel.open=true;
+  }
+  async function load(preserve=false){
+    const turn=++epoch;
+    try{
+      const data=await api({action:'agents',...chat});
+      if(turn!==epoch)return;
+      saved=data.binding;
+      needsConnection=!!data.needsConnection;
+      model.hasAgentDraft=!!data.hasAgentDraft;
+      model.dispatchEvent(new Event('draftstate'));
+      preference=data.preferred;
+      explicit=data.explicit;
+      const prior=saved??(preserve?current:undefined);
+      const id=saved?.agent??(preserve?current?.id:undefined)??preference;
+      agent.replaceChildren(new Option(selectLabel,''));
+      for(const row of data.agents){
+        if(!row.available&&!row.custom&&id!==row.id)continue;
+        const option=new Option(row.name+(row.available?'':ui(' · 不可用',' · Unavailable')),row.id);
+        option.disabled=!row.available;option.title=row.location||row.name;
+        agent.add(option);
+      }
+      const row=data.agents.find(a=>a.id===id);
+      show(prior&&row?.identity!==prior.identity?{...row,id,name:row?.name??id,available:false}:row,preserve);
+      filter.value='';filter.hidden=!!saved||agent.length<=6;
+      filter.oninput=()=>{
+        const query=filter.value.toLowerCase().trim();
+        for(const option of agent.options)option.hidden=!!option.value&&!option.selected&&
+          ![option.text,option.title,option.value].join(' ').toLowerCase().includes(query);
+      };
+      if(data.missingPreference&&!saved)state.textContent=ui('上次选择的启动路径已变化，请重新选择。','Launcher changed. Select again.');
+      info.textContent=(needsConnection?missing+' ':'')+(data.apps.length?ui('检测到桌面应用 ','Desktop apps ')+data.apps.join(' · ')+'. ':'')+
+        ui('自定义连接可用 vidbricks agents link 添加。','Add a launcher with vidbricks agents link.');
+      agent.onchange=()=>{
+        const row=data.agents.find(a=>a.id===agent.value);
+        show(row);
+        filter.value='';filter.oninput();
+        if(row&&(!needsConnection||row.protocol==='external'))panel.open=false;
+      };
+    }catch(e){warn(e);panel.open=true;}
+  }
+  model.reloadModels=async()=>{
+    const turn=epoch;
+    check.disabled=true;
+    try{
+      const data=await api({action:'inspectAgent',...value()});
+      if(turn!==epoch)return;
+      const selected=model.value;
+      model.replaceChildren(new Option(defaultLabel+(data.selected?' · '+data.selected.id:''),''));
+      for(const m of data.models){
+        const name=modelKey(m,current.protocol);
+        const option=new Option(m.name||name,name);option.title=name;model.add(option);
+      }
+      if([...model.options].some(o=>o.value===selected))model.value=selected;
+      model.models={...data,protocol:current.protocol,identity:current.identity};
+      model.dispatchEvent(new Event('modelsready'));
+      state.textContent=data.status==='login'?ui('请先在原生客户端登录','Sign in using your client'):
+        data.status==='ready'?ui('已连接','Connected'):ui('请在客户端确认状态','Check your client');
+    }catch(e){warn(e);}finally{check.disabled=false;}
+  };
+  actions.append(refresh,check,prefer);
+  agent.setAttribute('aria-label',selectLabel);
+  panel.append(summary,filter,agent,path,state,scope,actions,info);
+  model.connection=panel;
+  let ready;
+  model.optionsForAgent=async()=>{
+    await ready;
+    const options=value();
+    if(needsConnection&&options.agent!=='external'&&!options.nativeSession)throw Error(missing);
+    return options;
+  };
+  api.connection??=new Map();
+  const register=()=>api.connection.set(chat.session??'',model.optionsForAgent);
+  model.linkChat=session=>{
+    if(chat.session===session&&ready)return ready;
+    chat.session=session;
+    register();
+    return ready=load();
+  };
+  if(!compact||chat.session)model.linkChat(chat.session);
+  model.refreshConnection=()=>ready=load(true);
+  if(!compact)queueMicrotask(()=>model.closest('label')?.after(panel));
+  return model;
+}

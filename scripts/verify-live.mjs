@@ -9,13 +9,16 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 
 const here=path.resolve(import.meta.dirname,'..');
-const repo=path.resolve(process.env.VIDBRICKS_AGENT||here);
+const repo=path.resolve(process.env.VIDBRICKS_PACKAGE_ROOT||here);
 const load=file=>import(pathToFileURL(path.join(repo,file)).href);
 const {withPage}=await load('scripts/render/browser.mjs');
 const parent=process.argv[2]??path.join(here,'qa');
 const out=fs.mkdtempSync(path.resolve(parent,'live-'));
 const env=process.env;
 env.VIDBRICKS_HOME=path.join(out,'test-state');
+delete env.VIDBRICKS_AGENT;
+delete env.VIDBRICKS_PI;
+env.VIDBRICKS_SYSTEM_PI='off';
 const temp=net.createServer().listen(0,'127.0.0.1');
 await once(temp,'listening');
 env.VIDBRICKS_PORT=String(temp.address().port);
@@ -25,7 +28,9 @@ const cli=path.join(repo,'bin.mjs');
 const projects=[],windows=[],errors=[];
 async function launch(name) {
   const cwd=path.join(out,name);
-  fs.cpSync(path.join(repo,'starter'),cwd,{recursive:true});
+  // The CLI archive carries the blank-project template. This cross-window
+  // test needs the selectable layers of the checked-in demonstration scene.
+  fs.cpSync(path.join(here,'starter'),cwd,{recursive:true});
   const child=fork(cli,['studio','--no-open'],{cwd,env,silent:true});
   const code=once(child,'exit');
   projects.push({child,code});

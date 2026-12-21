@@ -12,7 +12,7 @@ test('读取嵌套函数和箭头函数，限制单个开发任务的源码输�
   const turn=lookup(file,'sendTurn');
   assert.match(turn.stdout,/^async function sendTurn/);
   assert(Buffer.byteLength(turn.stdout)<6000);
-  assert.match(lookup('runtime/src/editor/assistant-service.mjs','chosenModel').stdout,/^chosenModel=/);
+  assert.match(lookup('runtime/src/editor/agent-controls.mjs','modelKey').stdout,/^modelKey=/);
 });
 test('静态分析 TSX，不执行文件，不猜测同名方法',t=>{
   const dir=mkdtempSync(join(tmpdir(),'vb-source-'));

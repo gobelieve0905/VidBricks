@@ -79,7 +79,7 @@ test('E2 杯口蒸汽、换包装和手调价格，历史取回原包装',async 
 });
 
 import {notes} from '../notes.mjs';
-import {assistant} from '../assistant.mjs';
+import {assistant} from '../../test/legacy/runtime/assistant.mjs';
 import {deliver} from '../delivery.mjs';
 import {editLayers} from '../../src/layers.mjs';
 

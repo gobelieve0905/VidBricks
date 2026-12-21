@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compactLayers,documentedViolation} from '../visual-request.mjs';
+import {compactLayers,documentedViolation} from '../../test/legacy/runtime/visual-request.mjs';
 import {applyDelta} from '../creation-context.mjs';
 import {creationIntent} from '../creation-intent.mjs';
 import {expectations} from '../creation-verification.mjs';

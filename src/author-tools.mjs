@@ -1,13 +1,17 @@
 import {z} from 'zod';
+import {observationTools} from './agent-observe.mjs';
 
 // One JSON schema for the app, the two MCP servers and the CLI.
 const text=z.string().optional(),strings=z.array(z.string()).optional();
+const {maxEdge,crop,layer}=observationTools.video_frames.schema.shape;
 export const authorTools={
-  video_workspace:['Manage private work/ files. status lists available languages. capture saves a zero-based frame (source: draft or original asset path). view returns one path or a list of paths for side-by-side comparison. output pages through the last run. script reads its source.',
-    {action:z.enum(['status','list','read','write','view','capture','remove','output','script']),path:text,paths:strings,content:text,source:text,
-      frame:z.number().int().nonnegative().optional(),fileRevision:text,page:z.number().int().positive().optional()}],
-  video_run:['Run a script (source or work/ path), or media command (args only), in isolation. Select original project paths via assets. JS/TS support await vb.readText(path), vb.writeText(path,text), vb.readBytes, vb.writeBytes, vb.list, vb.args and top-level return. See video_guide workspace.',
+  video_workspace:['watch: frames plus optional crop, layer, maxEdge to return actual draft frames on each source write. unwatch stops it. Private work/ files. search: literal query, optional path. edit: path + unique before + after. capture: path + source (draft or asset) + frame (zero-based), optional crop, layer, maxEdge, pin. pin/unpin a captured path. view: path or paths side by side. script/output: last run. checkpoint: optional label. history lists IDs. diff/restore: checkpoint ID (work files only). compare: path vs current target before staging.',
+    {action:z.enum(['status','list','read','write','view','capture','remove','output','script','search','edit','checkpoint','history','diff','restore','compare','pin','unpin','watch','unwatch']),
+      path:text,paths:strings,content:text,source:text,query:text,before:text,after:text,target:text,label:z.string().max(160).optional(),checkpoint:text,
+      frame:z.number().int().nonnegative().optional(),fileRevision:text,page:z.number().int().positive().optional(),
+      frames:z.array(z.number().int().nonnegative()).min(1).optional(),candidate:text,original:z.boolean().optional(),maxEdge,crop,layer,pin:z.boolean().optional()}],
+  video_run:['Run a script (source or work/ path), or media command (args only), in isolation. Select original project paths via assets. JS/TS support relative static imports of work/ .js/.ts modules, await vb.readText(path), vb.writeText(path,text), vb.readBytes, vb.writeBytes, vb.list, vb.args and top-level return. See video_guide workspace.',
     {language:z.enum(['javascript','typescript','python','ffmpeg','ffprobe']),path:text,source:text,args:strings,assets:strings}],
-  video_stage_file:['Stage a UTF-8 work/ file as scene.json (top-level objects, media use path, opacity/scale in percent) or a drawings/ module through the regular draft writer. Use optional fileRevision from list and sceneRevision from status or video_run. Frame revision is for review only.',
-    {path:z.string(),target:z.string(),fileRevision:text,sceneRevision:text}]
+  video_stage_file:['Stage a work/ file as scene.json (top-level objects, media use path, opacity/scale in percent) or a drawings/ module. Stale outputs are blocked. Use video_workspace compare and reconcile changes first. Only pass its conflictToken for a deliberate replacement. Optional fileRevision and sceneRevision are not frame revisions.',
+    {path:z.string(),target:z.string(),fileRevision:text,sceneRevision:text,conflictToken:text}]
 };

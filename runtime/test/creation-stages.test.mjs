@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {randomUUID} from 'node:crypto';
-import {assistant} from '../assistant.mjs';
+import {assistant} from '../../test/legacy/runtime/assistant.mjs';
 import {prepare} from '../host.mjs';
 import {fixture} from './creation-case.mjs';
 import {repairLinks,soundIssue} from '../sound-links.mjs';

@@ -29,14 +29,14 @@
 已有工程先看清单文件名和 runtimeVersion。用目标桌面版附带的 CLI 在工程根目录运行 `vidbricks scan`。结果为 `current` 时直接打开，即使 Skill、工程依赖和 App 的版本号不同也无需重建。仅 `convertible` 用 `vidbricks migrate <新目录>` 转换独立副本。遇到 `blocked` 按报告排查，保留原件，禁止仅改版本号绕过校验。已开窗口用 studio_projects、studio_layers、studio_preview、studio_apply，传相同的窗口、合成、帧、revision 和操作。以最新草稿为准，应用后由设计师保存。新工程选一种入口，不重复初始化或调用模型。
 
 - CLI 用 `vidbricks init <新目录>`，源码用 `node bin.mjs init <新目录>`，独立 ZIP 完整复制 `assets/project/` 到新目录，勿改原件。
-- Pi、Codex 和工程工具共用 `video_compute` 的 expression 字段。可提交单一表达式或有 return 的多行脚本。例如在 append 模式使用 `const a=[]; for(let i=0;i<8;i++) a.push({id:"p-"+i,kind:"ellipse",pivot:[30+i*36,60],size:[16,16]}); return a;`。只读 scene、settings，先复制再修改。可定义局部函数，遍历数组，用 inspect 预览数据、patch 提交差量。此工具不访问宿主进程和网络。
+- 各入口共用 `video_compute` 的 expression 字段。可提交单一表达式或有 return 的多行脚本。例如在 append 模式使用 `const a=[]; for(let i=0;i<8;i++) a.push({id:"p-"+i,kind:"ellipse",pivot:[30+i*36,60],size:[16,16]}); return a;`。只读 scene、settings，先复制再修改。可定义局部函数，遍历数组，用 inspect 预览数据、patch 提交差量。此工具不访问宿主进程和网络。
 - 自主制作的广告复核可先用 video_verify 查看当前 revision 和画面，再按需要补看任意帧，调用 video_verify 传入 `review:{revision,pass,issues,evidence}`。根据实际可见的画面填写 gameplay、art、motion 和 creative 四项，每项记录 frames、finding 和 pass。证据不足时说明待确认内容。改稿后使用新版画面。
-- `generate` 已初始化。video_task 查看当前入口。内置已绑定用户要求，外置制作新任务用 video_begin 传 prompt、settings（width、height、fps、seconds）、references（参考路径）、required（必须直接使用的原件路径），可带仅本任务的 history。先用 video_assets 核对路径。用户要求优先，参考视频与 SKU 以实际内容为准。用 video_pick 或 video_frames 自选参考原片帧。已读取对应版本后可省略文字分析。需要复用结论可提交 references 数组，每项包含 path、composition、motion、rhythm。读取记录仅证明取到画面，仍要对照合成结果。
+- `generate` 已初始化。video_task 查看当前入口。收到任务邀请时已有用户要求，独立制作新任务用 video_begin 传 prompt、settings（width、height、fps、seconds）、references（参考路径）、required（必须直接使用的原件路径），可带仅本任务的 history。先用 video_assets 核对路径。用户要求优先，参考视频与 SKU 以实际内容为准。用 video_pick 或 video_frames 自选参考原片帧。已读取对应版本后可省略文字分析。需要复用结论可提交 references 数组，每项包含 path、composition、motion、rhythm。读取记录仅证明取到画面，仍要对照合成结果。
 - 工程 MCP 与编辑器窗口可选 video_verify({background:true}) 做耗时验收。拿到 ticket 后用同一工具传 ticket 和 waitMs:30000，等待结果或查询控件进度。修改工作稿后需重新验收。
 - video_write 先写 drawings/ 模块，再写 scene.json。长内容可用 chunk 分段，首段 offset 为 0，之后用上一回执的 next 和 revision，末段 last 为 true。video_read 按 page 查阅。video_check 的 shot 仅预览，完稿用 video_verify。MCP 遇长检查可传 background 为 true，再向同一工具传 ticket 轮询。
 - 通过 MCP 交付时按 page 读完 video_proposal，确认后用同一版本应用。窗口取 revision，工程取 proposalRevision。改变草稿后重新验收。
 - 工程 MCP 局改优先按 ID 读取图层。源码用 `video_read({path,offset,limit})` 分段读取，沿用 next 偏移。复查已缓存文件传 ifRevision，未变时省略正文。用 `video_stage({path,replace:{revision,before,after}})` 只发唯一匹配的原文和替换内容，沿用返回的新 revision。用 `video_proposal({changesOnly:true})` 复核差异。
-- 内置、工程与窗口都能用 video_compute 的 replace 模式返回无 id 的完整场景对象，共用 repeat、parts、simulation、editableSets 编译器。仅用于完整替换。原生局改保留合成 id。各入口均可按需自绘、合成声音或使用工程文件。video_verify 验收整片，video_task 的 evidence 区段核对本会话已返回的画面与声音测量。
+- 各入口都能用 video_compute 的 replace 模式返回无 id 的完整场景对象，共用 repeat、parts、simulation、editableSets 编译器。仅用于完整替换。原生局改保留合成 id。各入口均可按需自绘、合成声音或使用工程文件。video_verify 验收整片，video_task 的 evidence 区段核对本会话已返回的画面与声音测量。
 - 工程 MCP 用 video_stage 或 video_write 暂存。用 video_frames 看暂存稿，video_check({render:true}) 核对实际输出。展示 video_proposal，用户确认后 video_apply。安装和整片导出由本机执行。
 - 窗口插件先 studio_projects 明确 project 和 windowId。用 video_guide 读相同 Skill。video_append、video_patch、video_compute 写入窗口提案，video_frames 查看提案，video_proposal 取 revision。用户确认后 video_apply({project,windowId,revision}) 更新未保存草稿。放弃用 video_discard。精修用 studio_preview 和 studio_apply。
 

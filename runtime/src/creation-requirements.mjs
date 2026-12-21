@@ -1,6 +1,30 @@
 // Only user messages enter this ledger. Old rows remain available for
 // attribution. Range resolution always takes the newest matching row.
 export const cleanBrief=text=>text.replace(/@【[^】]*】|“[^”]*”|「[^」]*」|"[^"]*"|‘[^’]*’|`[^`]*`/g,' ').trim();
+// A request to show a mechanic is independent of advertising intent. Keep
+// quoted text, attachment names and examples out of the executable brief.
+function gameplayClause(text){
+  if(/^(?:例如|比如|示例|example|e\.g\.)|[?？]|(?:保持|保留|沿用|不要改|不改|不改变).{0,6}(?:玩法|机制)|(?:keep|preserve|do not change|don't change).{0,24}gameplay/i.test(text))return;
+  if(!/玩法|游戏机制|游戏逻辑|游戏操作|gameplay|game mechanics?/i.test(text))return;
+  if(/(?:不要|禁止|不必|不用|无需|取消|不需要|不展示|without|do not|don't|no\b).{0,16}(?:玩法|游戏机制|游戏操作|gameplay|game mechanics?)/i.test(text))return false;
+  if(/参考|参照|借鉴|照着|仿照|复刻|reference|based on|follow|replicate/i.test(text))return 'reference';
+  if(/演示|展示|呈现|模拟|制作|设计|创建|生成|游戏操作|gameplay|game mechanics?/i.test(text))return 'demonstrate';
+}
+export function gameplayRequest(...messages){
+  let request;
+  for(const message of messages){
+    const text=cleanBrief(message??'');
+    if(staticBrief(text)){
+      request=undefined;continue;
+    }
+    for(const clause of clausesOf(text)){
+      const value=gameplayClause(clause.trim());
+      if(value!==undefined)request=value?{value,raw:clause.trim()}:undefined;
+    }
+  }
+  return request;
+}
+export const staticBrief=text=>/(?:静态(?:画面|海报|图片|示意图)|静止不动|不要动画|无动画|static (?:image|poster))/i.test(cleanBrief(text??''));
 // The timeline, shots and objects in a production brief belong to the
 // requested film. Never infer a resize from the output resolution alone.
 export function wholeVideoBrief(prompt=''){
@@ -51,7 +75,8 @@ export function requirements(body,revisions){
     const clauses=clausesOf(cleanBrief(message).replace(/(?=第\s*[一二三四五六七八九十\d]+\s*个?镜|\bshot\s*#?\d+)/gi,'，'));
     for(const raw of clauses){
       let text=raw.trim().replace(terms,'');
-      if(!text||/^(?:参考|例如|比如|示例|example|reference)/i.test(text))continue;
+      const gameplay=gameplayClause(text);
+      if(!text||gameplay===undefined&&/^(?:参考|例如|比如|示例|example|reference)/i.test(text))continue;
       const which=text.match(/^(?:第\s*([一二三四五六七八九十]|\d+)\s*个?镜头?|首镜|开场|shot\s*#?(\d+)|first shot)\s*/i);
       if(which){
         shot=num(which[1]??which[2]??'1');afterShot=window=undefined;
@@ -87,6 +112,12 @@ export function requirements(body,revisions){
           (!range||!r.range||r.range.to>range.from&&range.to>r.range.from)).map(r=>r.id);
         records.push({id:records.length,source:'user',turn,raw:raw.trim(),shot,afterShot,range,
           ...(event?{event:event[1]}:{}),object,field,value,last,replaces});
+      }
+      if(gameplay!==undefined){
+        add('gameplay',gameplay);
+        // Negated prose can still carry an independent exclusion. Keep
+        // the original ban/allow handling below in addition to this row.
+        if(/^(?:参考|reference)/i.test(text))continue;
       }
       const ban=text.match(negative),allow=text.match(positive);
       if(ban||allow){
@@ -133,7 +164,7 @@ export function requirements(body,revisions){
         [/位置|移动|position/i,'pivot'],[/特效|效果|更爽|feedback|effects?/i,'effects'],[/关键帧|运动|轨迹|motion/i,'keys']];
       const fields=property.filter(([re])=>re.test(text));
       for(const [,field] of fields)add(field,text);
-      if(!fields.length&&!count&&!last)add('brief',text);
+      if(!fields.length&&!count&&!last&&!gameplay)add('brief',text);
     }
   });
   return records;

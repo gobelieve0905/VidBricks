@@ -7,7 +7,7 @@ import {hash, readJson, saveJson} from './files.mjs';
 export const stateDir = path.resolve(process.env.VIDBRICKS_HOME || path.join(os.homedir(), '.vidbricks'));
 export const port = Number(process.env.VIDBRICKS_PORT || 43823);
 // Production proposals require a live manifest, generation and undoable apply.
-export const protocol = 13;
+export const protocol = 14;
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('VIDBRICKS_PORT 无效');
 export function daemonEndpoint(info) {
   const actual=info.port ?? port; // 0.5.1 and earlier did not record the bound port.
@@ -49,7 +49,6 @@ function folder(id) {
   if (!projectId.test(id)) throw Error('项目 ID 无效');
   return path.join(stateDir, 'projects', id);
 }
-export function sessionDir(id) { return path.join(folder(id), 'pi'); }
 function historyPath(id) { return path.join(folder(id), 'history.json'); }
 export function history(id) { return load(historyPath(id), []); }
 export function saveHistory(id, entries) { saveJson(historyPath(id), entries); }

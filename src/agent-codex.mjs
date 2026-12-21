@@ -1,0 +1,103 @@
+import {activity,announce,askUser,publicText,say,useConnection} from './agent-connection.mjs';
+import {sameDirectory} from './agent-sessions.mjs';
+
+// Native app-server v2 over stdio. Do not send provider, instructions,
+// sandbox, approvals, MCP configuration, disabled plugins or model defaults.
+async function question(io,ctx,{id,method,params:q},items){
+  const prompt=(title,detail)=>askUser(ctx,{kind:'confirm',title,detail:publicText(detail)});
+  if(method==='item/commandExecution/requestApproval'||method==='item/fileChange/requestApproval'){
+    const item=items.get(q.itemId);
+    const action=q.command||item?.command||item?.changes?.map(c=>[c.path,c.diff].join('\n')).join('\n')||
+      (q.grantRoot?'Write access to '+q.grantRoot:null);
+    const grant=action&&await prompt(method.includes('commandExecution')?'Codex · 运行命令':'Codex · 写入文件',
+      [q.cwd,q.reason,action].filter(Boolean).join('\n'));
+    return io.reply(id,{decision:grant===true?'accept':'decline'});
+  }
+  if(method==='item/permissions/requestApproval'){
+    const ok=await prompt('Codex · 本轮权限',[q.reason,JSON.stringify(q.permissions,null,2)].filter(Boolean).join('\n'));
+    return io.reply(id,{permissions:ok===true?q.permissions:{},scope:'turn'});
+  }
+  if(method==='item/tool/requestUserInput'){
+    const answers=Object.create(null);
+    for(const item of q.questions??[]){
+      if(item.isSecret)continue;
+      const value=await askUser(ctx,{kind:'text',title:publicText(item.header),detail:publicText(item.question),
+        choices:item.options?.map(o=>o.label)});
+      answers[item.id]={answers:typeof value==='string'?[value]:[]};
+    }
+    return io.reply(id,{answers});
+  }
+  if(method==='mcpServer/elicitation/request')return io.reply(id,{action:'decline',content:null,_meta:null});
+  io.unsupported(id);
+}
+
+function normalizeModel(m){
+  return {id:m.model||m.id,name:m.displayName,provider:'codex',imageInput:m.inputModalities?.includes('image'),
+    reasoning:!!m.supportedReasoningEfforts?.length,efforts:m.supportedReasoningEfforts?.map(x=>x.reasoningEffort)};
+}
+export function codexClient(entry,ctx){
+  return useConnection(entry,['app-server'],ctx,async io=>{
+    const items=new Map();
+    let thread,turn,answer='',usage;
+    io.on(async e=>{
+      const p=e.params??{};
+      if('id' in e&&e.method){
+        if(p.threadId&&thread&&thread!==p.threadId)return io.unsupported(e.id);
+        return question(io,ctx,e,items);
+      }
+      if(!thread||p.threadId!==thread||turn&&p.turnId&&p.turnId!==turn)return;
+      if(e.method==='turn/started')turn=p.turn.id;
+      if(e.method==='item/started'){
+        const item=p.item;
+        if(['commandExecution','fileChange'].includes(item.type))items.set(item.id,item);
+        if(!['userMessage','agentMessage','reasoning','plan'].includes(item.type))activity(ctx,item.tool||item.type);
+      }
+      if(e.method==='item/completed'){
+        const item=p.item;
+        items.delete(item.id);
+        if(item.type==='agentMessage'&&item.text){
+          answer=item.text;
+          if(item.phase==='commentary')say(ctx,item.text);
+        }
+      }
+      if(e.method==='thread/tokenUsage/updated')usage=p.tokenUsage?.last;
+      if(e.method==='turn/completed'&&(!turn||turn===p.turn.id)){
+        if(p.turn.status!=='completed')return io.fail(Error(publicText(p.turn.error?.message??'Codex · '+p.turn.status)));
+        io.finish({answer,session:thread,usage});
+      }
+      if(e.method==='error'&&p.willRetry===false)io.fail(Error(publicText(p.error?.message??'Codex 会话中断')));
+    });
+    await io.setup('initialize',{clientInfo:{name:'vidbricks',title:'VidBricks',version:ctx.version}});
+    io.notify('initialized',{});
+    if(ctx.inspect){
+      if(ctx.inspect==='sessions'){
+        const list=await io.setup('thread/list',{cwd:ctx.cwd,limit:50,...(ctx.cursor?{cursor:ctx.cursor}:{})});
+        return {sessions:list.data.filter(t=>sameDirectory(t.cwd,ctx.cwd)).map(t=>({id:t.id,title:publicText(t.name||t.preview||t.id).slice(0,160)})),cursor:list.nextCursor};
+      }
+      const account=await io.setup('account/read',{refreshToken:false});
+      const models=[];
+      let cursor;
+      do{
+        const page=await io.setup('model/list',{...(cursor?{cursor}:{})});
+        models.push(...page.data.filter(m=>!m.hidden).map(normalizeModel));
+        cursor=page.nextCursor;
+      }while(cursor);
+      return {status:!account.account&&account.requiresOpenaiAuth?'login':'ready',models,auth:account.account?'authenticated':'unknown'};
+    }
+    const native=ctx.session?await io.request('thread/resume',{threadId:ctx.session}):
+      await io.request('thread/start',{cwd:ctx.cwd});
+    thread=native.thread.id;
+    if(ctx.session&&thread!==ctx.session)throw Error('返回的 Codex 会话不一致，未发送');
+    for(const dir of [native.cwd,native.thread.cwd])if(dir&&!sameDirectory(dir,ctx.cwd))throw Error('Codex 会话工作目录不同，请在原工程连接');
+    if(native.thread.status?.type==='active')throw Error('此 Codex 会话仍在执行任务，请稍后连接');
+    ctx.bound(thread);
+    announce(ctx,ctx.model||native.model,ctx.thinking||native.reasoningEffort,entry);
+    const input=[{type:'text',text:ctx.prompt,text_elements:[]},...(ctx.images??[]).map(b=>({type:'image',url:'data:'+b.mimeType+';base64,'+b.data}))];
+    io.interrupt(()=>{if(turn)io.notify('turn/interrupt',{threadId:thread,turnId:turn});});
+    const created=await io.request('turn/start',{threadId:thread,input,...ctx.model?{model:ctx.model}:{},...ctx.thinking?{effort:ctx.thinking}:{}});
+    turn=created.turn.id;
+    io.interrupt(()=>{void io.request('turn/interrupt',{threadId:thread,turnId:turn}).catch(()=>{});});
+    ctx.onSteer?.(message=>io.request('turn/steer',{threadId:thread,expectedTurnId:turn,input:[{type:'text',text:message,text_elements:[]}]}));
+    return io.result;
+  });
+}

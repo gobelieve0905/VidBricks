@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
 import {prepare} from '../host.mjs';
-import {assistant} from '../assistant.mjs';
+import {assistant} from '../../test/legacy/runtime/assistant.mjs';
 import {quickIdeas} from '../src/editor/assistant-ideas.mjs';
 
 const directory=path.resolve(import.meta.dirname,'../../starter');
@@ -32,7 +32,7 @@ test('选区建议拒绝空选区、全片请求和非文本响应',async()=>{
   await assert.rejects(assistant(context,{...body,scope:{kind:'all'}}),/选择/);
   assert.equal(calls,0);
   await assert.rejects(assistant(context,body),/建议/);
-  assert.equal(calls,2);
+  assert.equal(calls,1,'无效结果不能自动发起下一轮');
 });
 test('本地快捷操作区分音轨、锁定、文字和属性保护',()=>{
   const title={content:{text:'标题'}};
@@ -43,7 +43,7 @@ test('本地快捷操作区分音轨、锁定、文字和属性保护',()=>{
 });
 
 import {taskIdeas} from '../src/editor/assistant-ideas.mjs';
-import {intent,shotScope} from '../src/editor/intent.mjs';
+import {intent,messageAction,shotScope} from '../src/editor/intent.mjs';
 test('T9.3 建议随选区、素材和母版变化，使用同一意图和范围解析',()=>{
   const dict=(rows,context)=>Object.fromEntries(taskIdeas(rows,context));
   const master=dict([],{files:1});
@@ -52,6 +52,7 @@ test('T9.3 建议随选区、素材和母版变化，使用同一意图和范围
   assert.ok(!dict([],{master:false})['新建广告']);
   assert.ok(!dict([],{})['从素材起稿']);
   const audio=dict([{audio:true}],{shot:2});
+  assert.equal(messageAction(audio['AI 建议'],{selected:true}),'consult');
   assert.ok(!audio['替换素材']&&audio['降低音量']);
   assert.deepEqual(shotScope(audio['限时修改'],[{from:0,to:20},{from:20,to:45}]),{kind:'range',from:20,to:45});
   assert.equal(intent(audio['限时修改'],{selected:true}),'refine');

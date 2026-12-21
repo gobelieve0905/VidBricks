@@ -17,7 +17,7 @@ const {fixture}=await import('./creation-case.mjs');
 const {prepare}=await import('../host.mjs');
 const {assistant}=await import('../assistant.mjs');
 const {hash,saveJson,readJson}=await import('../../src/files.mjs');
-const {creationFile}=await import('../trial.mjs');
+const {bindingPath}=await import('../../src/agent-sessions.mjs');
 
 async function generate(ctx,body,author){
   installAuthor(ctx.executable,author);
@@ -66,7 +66,7 @@ test('Pi 从素材原件和自选帧生成工作文件，写入后按最新版�
       return r;
     };
     const work=(action,args={})=>run('video_workspace',{action,...args});
-    assert.equal((await run('video_list',{directory:''})).content[0].text,(await run('video_list',{directory:'.'})).content[0].text);
+    assert.equal((await run('video_task',{section:'assets'})).content[0].text,(await run('video_task',{section:'assets'})).content[0].text);
     const info=JSON.parse((await work('status')).content[0].text);
     assert.equal(info.scope,'chat');
     const captured=await work('capture',{source:'gel-1.svg',frame:0,path:'work/ref.png'});
@@ -84,18 +84,19 @@ test('Pi 从素材原件和自选帧生成工作文件，写入后按最新版�
     await run('video_verify',{});
     return '工作文件已完成';
   }`);
-  assert.equal(answer.metrics.evidence.frameImages,4);
-  assert.equal(answer.metrics.evidence.writes,1);
+  assert.equal(answer.agentEvidence.frameImages,4);
+  assert.equal(answer.agentEvidence.writes,1);
   assert(events.some(e=>e.phase==='stagePreview'));
-  const draft=readJson(creationFile(ctx.directory,body.id,body.session));
-  assert.equal(draft.program.objects.length,3);
-  assert(draft.report.revision);
+  const draft=readJson(bindingPath(ctx.directory,body.id,body.session)+'.draft');
+  assert.equal(draft.next.manifest.compositions[0].objects.length,3);
+  assert(draft.checked);
   assert.deepEqual(readJson(path.join(ctx.directory,'vidbricks-project.json')),base);
   assert(!fs.existsSync(path.join(ctx.directory,'.author-work.json')));
 });
 
 test('会话副本跨暂停恢复，拒绝越权并回滚脚本失败',async()=>{
-  const {workspaceTool,withAuthorFiles}=await import('../../src/author-workspace.mjs');
+  const {withAuthorFiles}=await import('../../test/legacy/author-files.mjs');
+  const {workspaceTool}=await import('../../src/author-workspace.mjs');
   const folder=fs.mkdtempSync(path.join(home,'copies-'));
   const privateFile=path.join(folder,'chat.json');
   async function turn(run,resetWorkspace=false){

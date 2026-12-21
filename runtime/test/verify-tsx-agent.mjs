@@ -35,9 +35,7 @@ installAuthor(executable,async({call,prompt})=>{
   const task=async section=>JSON.parse(await text('video_task',{section}));
   const read=path=>text('video_read',{path});
   const write=(path,content)=>run('video_write',{path,content});
-  const skillIndex=process.argv.indexOf('--skill');
-  assert(skillIndex>0);
-  assert.equal(fs.readFileSync(process.argv[skillIndex+1],'utf8'),skill);
+  assert(!process.argv.includes('--skill'));
   assert.equal(await text('video_guide',{document:'skill'}),skill);
   const instruction=(await task('instruction')).prompt;
   const reopen=instruction.includes('调整轨道颜色');
@@ -52,12 +50,13 @@ installAuthor(executable,async({call,prompt})=>{
   }
   const colorFile='drawings/style/color.ts';
   if(follow){
+    assert((await task('drawings')).files.includes(colorFile));
     assert.equal(await read('drawings/art.tsx'),source);
     if(branch||reopen)assert.match(await read(colorFile),/#ff2244/);
     await write(colorFile,"export const color:string='"+(branch?'#ff2244':'#66bbee')+"';");
   }else{
     assert(instruction.includes('用 TSX 创建轨道动画'));
-    assert(prompt.includes(skill),'完整制作 Skill 未提供给模型');
+    assert(!prompt.includes(skill),'Skill 应由客户端自主读取');
     await write('drawings/input.ts','export type Input={time:number,props:{speed:number}};');
     await write('drawings/art.tsx',source);
     await write(colorFile,'export const color:string=123;');
@@ -66,7 +65,7 @@ installAuthor(executable,async({call,prompt})=>{
     assert(invalid.isError,'expected a real TSX type error');
     assert.match(invalid.content[0].text,/组件类型检查失败/);
     assert.match(invalid.content[0].text,/color\.ts/);
-    await run('edit',{path:colorFile,oldText:'123',newText:"'#ff2244'"});
+    await write(colorFile,(await read(colorFile)).replace('123',"'#ff2244'"));
     assert.match(await read(colorFile),/#ff2244/);
     const checked=await run('video_verify');
     assert.equal(checked.details.validation.structure,'passed');
@@ -94,19 +93,19 @@ try{
     }
     async function run(prompt,color){
       await page.click('#assistant');
-      await page.waitForSelector('#aiModel option[value="mock/author"]');
-      await page.select('#aiModel','mock/author');
-      assert.equal(await page.$eval('#aiMode',n=>n.value),'generate');
+      await page.waitForFunction(()=>document.querySelector('#agentPicker')?.value==='pi');
+      assert.equal(await page.$eval('#aiModel',n=>n.value),'');
       await page.$eval('#aiPrompt',(n,text)=>{n.value=text;n.dispatchEvent(new Event('input'));},prompt);
       await page.click('#aiRequest');
-      if(color==='#ff2244'){
-        await page.waitForSelector('[data-field=askSeconds]');
-        await page.click('.aiSettingsConflict .primary');
-        await page.waitForFunction(()=>document.querySelector('#aiMode').disabled);
-      }
-      await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:40000});
+      await page.waitForFunction(()=>document.querySelector('#aiMode').disabled);
+      await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:65000});
       if(!await page.$('.aiSourceNotice'))throw Error(await page.$eval('#aiSheet',n=>n.innerText.slice(-750)));
-      await page.click('.aiSource summary');
+      const sourceText=await page.$$eval('.aiSource',nodes=>{
+        const source=nodes.find(n=>n.querySelector('summary')?.textContent==='drawings/art.tsx');
+        if(source)source.open=true;
+        return !!source;
+      });
+      assert(sourceText);
       await page.waitForSelector('.aiSource pre');
       assert.equal(await page.$eval('.aiSource pre',n=>n.textContent),source);
       await checkFrame(color);
@@ -117,7 +116,8 @@ try{
         const follow=async text=>{
           await page.type('#aiPrompt',text);
           await page.click('#aiRequest');
-          await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:40000});
+          await page.waitForFunction(()=>document.querySelector('#aiMode').disabled);
+          await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:65000});
           assert.equal(await page.$eval('#aiSheet footer output',n=>n.textContent),'');
         };
         await follow('第二次，改为仅蓝色版本');

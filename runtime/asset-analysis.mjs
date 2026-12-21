@@ -31,7 +31,11 @@ export async function analyzeAssets(ctx,body,ask){
     '结合图像内容、文件名、类型、时长和引用图层用途，生成简洁名称、虚拟文件夹、用途、搜索标签。不确定时用保守的类型名称，勿编造品牌。使用'+(body.language==='en'?'英文':'简体中文')+'。',
     '返回 {"items":[{"index":0,"name":"名称","folder":"类别/子类","usage":"用途","tags":["标签"]}]}。每项 1–6 个不同标签。禁止绝对路径、空目录和特殊字符。'
   ].join('\n');
-  const config={kind:'assets',model,thinking:ctx.thinking,instructions};
+  const agent=body.agent||ctx.agent;
+  // Two original app sessions can use different agents behind the same
+  // handoff. Reuse results only for an identified installation.
+  const config=agent&&agent!=='external'&&body.agentIdentity
+    ?{kind:'assets',agent,identity:body.agentIdentity,model,thinking:ctx.thinking,instructions}:null;
   function validate(path,proposed){
     if(!proposed?.name||!proposed.folder||!proposed.usage||!Array.isArray(proposed.tags)||!proposed.tags.length||proposed.tags.length>6)
       throw Error('缺少有效的名称、分类、用途或标签');
@@ -42,8 +46,8 @@ export async function analyzeAssets(ctx,body,ask){
   }
   const results=[],pending=[],images=[],imageIds=new Map();
   for(const [index,item] of items.entries()){
-    const cache=await analysisCache(ctx.directory,ctx.state.job.manifest,[item],config,ctx.signal);
-    const hit=cache.read(answer=>validate(item.path,answer.items.find(row=>row.index===0)));
+    const cache=config&&await analysisCache(ctx.directory,ctx.state.job.manifest,[item],config,ctx.signal);
+    const hit=cache?.read(answer=>validate(item.path,answer.items.find(row=>row.index===0)));
     if(hit){results[index]=hit;continue;}
     const row={...assets[index],index:pending.length};
     if(item.image){
@@ -61,7 +65,7 @@ export async function analyzeAssets(ctx,body,ask){
     });
     pending.forEach(({index,cache},i)=>{
       results[index]=fresh[i];
-      cache.write({items:[{index:0,...fresh[i].meta}]});
+      cache?.write({items:[{index:0,...fresh[i].meta}]});
     });
   }
   return {items:results};

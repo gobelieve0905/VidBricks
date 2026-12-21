@@ -30,6 +30,8 @@ try{
       window.fetch=(url,options)=>{
         const u=new URL(url,location.href);
         if(u.pathname==='/ai'){
+          if(JSON.parse(options.body).action==='agents')return new Promise(resolve=>setTimeout(()=>resolve(Response.json({
+            agents:[{id:'fixture',protocol:'acp',identity:'notes-test',name:'Offline',available:true}],preferred:'fixture',apps:[]})),250));
           if(JSON.parse(options.body).action==='checkpoint'){
             if(!JSON.parse(options.body).protect)throw Error('非保护备份');
             window.noteBackup=true;
@@ -147,6 +149,8 @@ try{
       const status=label=>page.waitForFunction(label=>document.querySelector('.noteList article:last-child')?.innerText.includes(label),{},label);
       await status('待确认');
       const sent=await page.evaluate(()=>window.sentNote);
+      assert.equal(sent.agent,'fixture');
+      assert.equal(sent.agentIdentity,'notes-test');
       assert.deepEqual(sent.scope,{kind:'range',from:0,to:90,targets:['scene:title']});
       assert.deepEqual(JSON.parse(sent.prompt).map(n=>n.number),[4,5]);
       await click('整批应用');
@@ -172,7 +176,10 @@ try{
       await page.mouse.click(x(15),track.y+6);
       assert.equal(await page.evaluate(()=>window.vidbricks.playback().frame),15);
       const hit=await page.$eval('[data-hit="scene:title"]',n=>n.getBoundingClientRect().toJSON());
-      await drag(hit.x+60,hit.y+12,hit.x+80,hit.y+20);
+      // The title box includes transparent side margins. Drag over its text,
+      // so alpha-aware hit testing does not pass through to the backdrop.
+      const cx=hit.x+hit.width/2,cy=hit.y+hit.height/2;
+      await drag(cx,cy,cx+20,cy+8);
       assert.equal(await page.evaluate(()=>window.vidbricks.selection()[0]),'scene:title');
       assert.equal(await page.$eval('#undo',n=>n.disabled),false);
       const chord=async key=>{await page.keyboard.down(key);await page.keyboard.press('z');await page.keyboard.up(key);};
@@ -194,7 +201,7 @@ try{
         await page.keyboard.press('m');
         await page.waitForSelector('.notePlane',{visible:true});
         const hit=await page.$eval('[data-hit="scene:title"]',n=>n.getBoundingClientRect().toJSON());
-        await page.mouse.click(hit.x+60,hit.y+12);
+        await page.mouse.click(hit.x+hit.width/2,hit.y+hit.height/2);
         const selector='[data-field=noteTarget]';
         const info=()=>page.$eval(selector,n=>[n.value,...Array.from(n.options,o=>o.value)]);
         assert.equal((await info())[0],'scene:title');

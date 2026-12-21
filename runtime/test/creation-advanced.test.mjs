@@ -11,8 +11,8 @@ import {sampleEffects} from '../src/effects.mjs';
 import {briefSettings} from '../src/brief.mjs';
 import {layerGraph,layerFrame,sampleLayer,editLayers} from '../../src/layers.mjs';
 import {relatedIssues} from '../creation-diagnostics.mjs';
-import {planRepair,repairProgram} from '../creation-repair.mjs';
-import {checkedSteps} from '../repair-sampling.mjs';
+import {planRepair,repairProgram} from '../../test/legacy/runtime/creation-repair.mjs';
+import {checkedSteps} from '../../test/legacy/runtime/repair-sampling.mjs';
 import {supplementFrames} from '../creation-evidence.mjs';
 import {formula} from '../creation-formula.mjs';
 

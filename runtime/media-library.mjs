@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {pipeline} from 'node:stream/promises';
-import {assetFile} from '../src/content-project.mjs';
+import {assetFile,pendingAsset} from '../src/content-project.mjs';
 import {isAssetPath} from '../src/content.mjs';
 import {assetUrl} from './src/scene.mjs';
 
@@ -50,6 +50,15 @@ export function listMedia(root,manifest) {
     }
   }
   if(dir)visit(dir,'');
+  // Only expose pending assets referenced by this version of the document.
+  const known=new Set(result.map(f=>f.path));
+  for(const scene of manifest.compositions??[])for(const row of scene.objects??[]){
+    for(const {path:name} of row.content?.asset?.options??[]){
+      if(known.has(name)||!item(name)||!pendingAsset(root,publicPath(manifest)+'/'+name))continue;
+      known.add(name);
+      result.push(item(name));
+    }
+  }
   return result;
 }
 

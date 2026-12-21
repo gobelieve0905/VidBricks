@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {creative} from './corpus/creative-v7.mjs';
 import {creative as previous,historical} from './corpus/creative-v6.mjs';
-import {planRepair,repairProgram} from '../creation-repair.mjs';
+import {planRepair,repairProgram} from '../../test/legacy/runtime/creation-repair.mjs';
 import {creationIssue} from '../creation-context.mjs';
 import {supplementFrames,trackEvidence} from '../creation-evidence.mjs';
 import {patchTool} from '../../src/scene-patch.mjs';
@@ -91,7 +91,7 @@ test('抽帧保留既有锚点并覆盖瞬时层和运动转折，轨道证据�
 });
 
 test('Pi 对重复状态停止，对新诊断和有效工作不设调用上限',async t=>{
-  const {requestPiText}=await import('../../src/pi.mjs');
+  const {requestPiText}=await import('../../test/legacy/pi.mjs');
   const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'vb-progress-'));
   t.after(()=>fs.rmSync(cwd,{recursive:true,force:true}));
   const executable=path.join(cwd,'offline.cjs');

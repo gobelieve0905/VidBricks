@@ -307,7 +307,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     }
     for(const event of ['pointerup','pointercancel','lostpointercapture'])track.addEventListener(event,finishScrub);
     track.title=base?ui('组的源帧（拖动定位）', 'Group source frame (drag to seek)'):ui('合成帧（拖动定位）', 'Composition frame (drag to seek)');
-    if(!proposal&&view.assistantRange)track.title+=ui(' · Shift 拖动引用时段到 AI 助手',' · Shift-drag to reference a range in AI assistant');
+    if(!proposal&&view.assistantRange)track.title+=ui(' · Shift 拖动引用时段到 Agent',' · Shift-drag to send a range to your agent');
     view.controls.ruler(track,start,end,offset);
     playheads=[track];
     const columns=el('div',null,'info');

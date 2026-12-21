@@ -98,7 +98,7 @@ export function nativeCapabilities(){
 
 // No directory links, special nodes or shared writable inodes. Bound the
 // walk itself and sample while running, then always check the final result.
-function workSize(work){
+function workSize(work,visit){
   let bytes=0,files=0,entries=0;
   const dirs=[[work,0]];
   while(dirs.length){
@@ -115,12 +115,13 @@ function workSize(work){
         else if(!info.isFile()||info.nlink!==1)throw Error('工作目录只接受普通文件和目录');
         else if(++files>2048)throw Error('工作目录文件过多');
         else if(info.size>64*MiB||(bytes+=info.size)>128*MiB)throw Error('工作目录超出容量，单文件 64 MiB，合计 128 MiB');
+        else if(visit)visit('work/'+path.relative(work,file).split(path.sep).join('/'),[info.dev,info.ino,info.size,info.mtimeMs,info.ctimeMs].join('/'));
       }
     }finally{dir.closeSync();}
   }
 }
-function checkWork(work){
-  try{workSize(work);}
+function checkWork(work,visit){
+  try{workSize(work,visit);}
   catch(error){if(error.code)throw Error('无法核验隔离工作目录');throw error;}
 }
 function prepare(root){
@@ -132,7 +133,7 @@ function prepare(root){
   }catch{throw Error('原生运行需要独立的 assets、project 和 work 目录');}
 }
 
-export async function runNative({root,language,source,args=[],signal}){
+export async function runNative({root,language,source,args=[],signal,onWrite}){
   signal?.throwIfAborted();
   const runtime=runtimeFor(language);
   if(!runtime)throw Error('本机没有可隔离运行的对应程序');
@@ -141,7 +142,10 @@ export async function runNative({root,language,source,args=[],signal}){
   const script=language==='python';
   if(script&&(typeof source!=='string'||!source.trim()||Buffer.byteLength(source)>4*MiB))throw Error('请提供有效 Python 脚本');
   const cwd=prepare(root),work=path.join(cwd,'work');
-  checkWork(work);
+  // Regenerating identical bytes can still change the source revision.
+  // Stamp only ordinary files inside the isolated copy, never the originals.
+  const before=new Map();
+  checkWork(work,onWrite&&((name,stamp)=>before.set(name,stamp)));
   const argv=script?[...pythonFlags,'-',...args]:['-hide_banner','-loglevel','error',...(language==='ffmpeg'?['-nostdin']:[]),...args];
   let child;
   try{child=spawn('/bin/sh',command(runtime,cwd,argv),{cwd,env:{},detached:true,stdio:'pipe'});}
@@ -184,7 +188,7 @@ export async function runNative({root,language,source,args=[],signal}){
     signal?.throwIfAborted();
     if(failure)throw failure;
     if(reason)throw Error('原生运行中断 '+reason);
-    checkWork(work);
+    checkWork(work,onWrite&&((name,stamp)=>{if(!code&&before.get(name)!==stamp)onWrite(name);}));
     const text=key=>Buffer.concat(output[key]).toString('utf8').replaceAll(cwd,'[workspace]').replaceAll(root,'[workspace]');
     return {code,stdout:text('stdout'),stderr:text('stderr')};
   }finally{

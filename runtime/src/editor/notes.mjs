@@ -4,7 +4,7 @@ import {el,button,field,input,dropdown} from './forms.mjs';
 import {ui} from '../../../src/language.mjs';
 import {pointAt,noteFrame,noteDigest} from '../notes.mjs';
 import {eventAt,groupNotes,notePrompt,reviewGroups,statusOf,associations} from '../note-review.mjs';
-import {chosenModel} from './assistant.mjs';
+import {aiService,modelPicker} from './assistant-service.mjs';
 import {editionKey} from '../editions.mjs';
 
 export function noteTargets(graph,boxes,selection,n){
@@ -469,6 +469,8 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
     const groups=groupNotes(rows,context);
     const attach=input(false,'checkbox'),summary=el('div','noteCards');
     const local=groups.every(localDetails);
+    const api=aiService(read);
+    const connection=local?null:modelPicker(api,error=>{notice.textContent=error.message??String(error);});
     attach.disabled=local;
     const frames=(from,to)=>from+1===to?ui('第 '+from+' 帧','Frame '+from):
       ui('第 '+from+'–'+(to-1)+' 帧','Frames '+from+'–'+(to-1));
@@ -511,11 +513,14 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
       if(read().conflict||state.version!==read().version||sequence!==data.revision||JSON.stringify(selection)!==JSON.stringify(studio.selection())||state.generation!==read().generation)throw Error(ui('请重新核对','Review again'));
       controller=new AbortController();
       const {signal}=controller;
-      const model=chosenModel();
+      const session=crypto.randomUUID();
       const stop=button(ui('取消','Cancel'),discard);
       extras.replaceChildren(stop);render();
       try{
-        const result=await reviewGroups(groups,state,attach.checked,body=>request('/ai',{...body,model},signal));
+        const options=await connection?.optionsForAgent();
+        signal.throwIfAborted();
+        const model=connection?.value;
+        const result=await reviewGroups(groups,state,attach.checked,body=>api({...body,model,session,...options},signal));
         signal.throwIfAborted();
         if(sequence!==data.revision||state.generation!==read().generation||read().conflict)throw Error(ui('草稿已变化','Draft changed'));
         const current=candidate={state,...result};
@@ -541,10 +546,10 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
           for(const image of compare??[]){const img=el('img');img.src=image.src;img.alt=image.frame+'f';block.append(img);}
           extras.append(button(ui('定位 ','Go to ')+group.frame+'f',()=>studio.seek(group.frame)),block,el('pre','',diff.map(d=>'#'+d.number+' · '+(d.complete?d.changes.map(c=>c.layer+' '+c.path.join('.')+' · '+frames(c.from,c.to)).join(', '):ui('未全部落实','Incomplete'))).join('\n')));
         }
-      }catch(err){discard();if(!signal.aborted)throw err;}
+      }catch(err){if(!signal.aborted){discard();throw err;}}
       finally{controller=undefined;render();}
     }));
-    extras.replaceChildren(summary,field('attachFrame',ui('附加各组首帧','Include group frames'),attach),copy,send);
+    extras.replaceChildren(summary,...connection?[field('model',ui('模型','Model'),connection)]:[],field('attachFrame',ui('附加各组首帧','Include group frames'),attach),copy,send);
     extras.scrollIntoView({block:'nearest'});
   });
   const review=button(ui('核对所选','Review selection'),summarize);

@@ -16,10 +16,10 @@ if(process.platform==='win32')process.env.APPDATA=home;
 const {fixture}=await import('./creation-case.mjs');
 const {prepare}=await import('../host.mjs');
 const {assistant}=await import('../assistant.mjs');
-const {hash,saveJson,readJson}=await import('../../src/files.mjs');
+const {saveJson,readJson}=await import('../../src/files.mjs');
 const {videoGuide}=await import('../../src/video-guide.mjs');
 const {liveProduction}=await import('../../src/live-production.mjs');
-const {creationFile}=await import('../trial.mjs');
+const {bindingPath}=await import('../../src/agent-sessions.mjs');
 
 async function generate(ctx,body,author){
   installAuthor(ctx.executable,author);
@@ -50,7 +50,7 @@ async function setup(t){
   return {body,ctx,events};
 }
 
-test('同一任务通过内置 Pi 实际扩展和外置窗口，自主选帧、提交、再选帧、修改、验收，原件不动',async t=>{
+test('同一任务通过用户原生客户端和外部窗口，自主选帧、提交、再选帧、修改、验收，原件不动',async t=>{
   const {body,ctx,events}=await setup(t);
   const {directory}=ctx;
   const base=readJson(path.join(directory,'vidbricks-project.json'));
@@ -63,10 +63,10 @@ test('同一任务通过内置 Pi 实际扩展和外置窗口，自主选帧、�
   const result=await generate(ctx,body,`async ({call,prompt,images})=>{
     const skill=(await call('video_guide',{document:'skill'})).content[0].text;
     assert.equal(skill,${JSON.stringify(videoGuide('skill'))});
-    assert(prompt.includes(skill));
+    assert(!prompt.includes(skill));
     assert(Array.isArray(images));
-    assert.notEqual(fs.realpathSync(process.cwd()),${JSON.stringify(fs.realpathSync(directory))});
-    const list=await call('video_list');
+    assert.equal(fs.realpathSync(process.cwd()),${JSON.stringify(fs.realpathSync(directory))});
+    const list=await call('video_task',{section:'assets'});
     assert(!list.isError&&!list.content[0].text.includes('.studio.json'));
     const rows=[];
     for(const [name,args] of ${JSON.stringify(commands)}){
@@ -80,18 +80,16 @@ test('同一任务通过内置 Pi 实际扩展和外置窗口，自主选帧、�
     }
     return rows.join(',');
   }`);
-  assert.equal(result.metrics.calls,1);
-  assert.equal(result.metrics.input,38);
-  assert.equal(result.metrics.output,27);
-  assert.equal(result.metrics.cacheRead,11);
-  assert.equal(result.metrics.evidence.frameImages,5);
-  assert.equal(result.metrics.evidence.frameErrors,0);
+  assert.equal(events.filter(e=>e.phase==='request').length,1);
+  assert.equal(result.agentEvidence.frameImages,5);
+  assert.equal(result.agentEvidence.frameErrors,0);
   assert(!events.some(e=>e.phase==='compare'||e.phase==='retry'));
-  const draft=readJson(creationFile(directory,body.id,body.session));
-  assert.equal(draft.scene.objects.length,3);
-  assert.equal(draft.program.objects[2].text,'B');
-  assert.equal(draft.answer,commands.map(([name])=>name).join(','));
-  assert(draft.report.revision);
+  const draft=readJson(bindingPath(directory,body.id,body.session)+'.draft');
+  const scene=draft.next.manifest.compositions[0];
+  assert.equal(scene.objects.length,3);
+  assert.equal(scene.objects[2].content.text,'B');
+  assert.equal(result.summary,commands.map(([name])=>name).join(','));
+  assert(draft.checked);
   assert.deepEqual(readJson(path.join(directory,'vidbricks-project.json')),base);
   const w={},snap={...body.doc,composition:body.id,production:true,base:1,generation:1};
   const invoke=(method,args)=>liveProduction(directory,w,snap,{method,...args},()=>assert.fail('只暂存'),ctx.signal);
@@ -100,20 +98,17 @@ test('同一任务通过内置 Pi 实际扩展和外置窗口，自主选帧、�
     const reply=await invoke(name,args);
     assert(!reply.isError,reply.content[0].text.slice(0,128));
   }
-  assert.deepEqual(JSON.parse(JSON.stringify(w.stage.manifest.compositions[0])),draft.scene);
-  const shot=await assistant(ctx,{...body,action:'createShot',run:result.progress.run,done:0,direct:true});
-  assert(shot.next&&!shot.previewOnly);
-  const applied=await assistant(ctx,{...body,action:'verifyCreation',run:result.progress.run,done:1,
-    candidate:shot.candidate,intentRevision:shot.progress.intent.revision,resultDigest:hash(JSON.stringify(shot.next))});
-  assert.equal(applied.verified,true);
+  assert.deepEqual(JSON.parse(JSON.stringify(w.stage.manifest.compositions[0])),scene);
+  const recovered=await assistant(ctx,{...body,action:'recoverAgentDraft'});
+  assert.deepEqual(recovered.next,draft.next);
   assert.deepEqual(readJson(path.join(directory,'vidbricks-project.json')),base);
 });
 
 test('Pi 自主制作不附加第二轮审美裁判，不触发资源替换，用户原话和任意素材可重读',async t=>{
-  const {body,ctx}=await setup(t);
+  const {body,ctx,events}=await setup(t);
   delete body.production; // The public assistant entry also defaults to author.
   const result=await generate(ctx,body,`async ({call,prompt})=>{
-    assert(prompt.includes(${JSON.stringify(videoGuide('skill'))}));
+    assert(!prompt.includes(${JSON.stringify(videoGuide('skill'))}));
     const data=async section=>JSON.parse((await call('video_task',{section})).content[0].text);
     assert.equal((await data('instruction')).prompt,${JSON.stringify(body.prompt)});
     assert((await data('assets')).some(f=>f.path==='gel-2.svg'));
@@ -123,20 +118,22 @@ test('Pi 自主制作不附加第二轮审美裁判，不触发资源替换，�
     assert(!write.isError);
     return '只提交这一版';
   }`);
-  assert.equal(result.metrics.calls,1);
-  assert.equal(result.progress.report.layers,3);
-  assert(!result.progress.report.resourceTrials);
+  assert.equal(events.filter(e=>e.phase==='request').length,1);
+  assert.equal(result.next.manifest.compositions[0].objects.length,3);
+  assert.equal(result.checked,false);
 });
 
 test('自主模式明确失败不会重新委派或跨供应商回退',async t=>{
   const {body,ctx}=await setup(t);
-  await assert.rejects(assistant(ctx,body),/未找到 Pi|未启用 Pi/);
+  await assert.rejects(assistant(ctx,body),/所选 Agent 不可用/);
   const failure=`async ()=>{fs.appendFileSync(import.meta.filename+'.calls','1');throw Error('模拟服务失败');}`;
   await assert.rejects(generate(ctx,body,failure),/模拟服务失败/);
   assert.equal(fs.readFileSync(ctx.executable+'.calls','utf8'),'1');
   ctx.executable=path.join(home,'reject.mjs');
   const reject=`async ()=>{fs.appendFileSync(import.meta.filename+'.calls','1');return '{"objects":[]}';}`;
-  await assert.rejects(generate(ctx,{...body,model:'mock/reject'},reject));
+  const text=await generate(ctx,{...body,session:crypto.randomUUID(),model:'mock/reject'},reject);
+  assert.equal(text.answer,'{"objects":[]}');
+  assert(!text.next,'客户端回复不能被擅自当作工作稿');
   assert.equal(fs.readFileSync(ctx.executable+'.calls','utf8'),'1');
 });
 
@@ -144,7 +141,7 @@ test('自主广告在同一会话内复核，只采纳同版证据，旧版结�
   const {body,ctx,events}=await setup(t);
   body.prompt='制作休闲游戏广告，640x360，时长3秒，全程静音。';
   const result=await generate(ctx,body,`async ({call,prompt})=>{
-    assert(prompt.includes('通过 video_guide 读取 casual-game-creative-director'));
+    assert(!prompt.includes('通过 video_guide 读取 casual-game-creative-director'));
     const run=async(name,args={})=>{
       const r=await call(name,args);
       assert(!r.isError,r.content[0].text?.slice(0,240));return r.details;
@@ -168,14 +165,13 @@ test('自主广告在同一会话内复核，只采纳同版证据，旧版结�
     assert(again.quality.passed,JSON.stringify(again.quality.issues));
     return '已检查第二版';
   }`);
-  assert.equal(result.metrics.calls,1);
-  assert.equal(result.progress.report.quality?.passed,true,JSON.stringify(result.progress.report.quality));
-  assert.equal(result.progress.stage.name,'ready');
+  assert.equal(events.filter(e=>e.phase==='request').length,1);
+  assert(result.checked);
   assert(!events.some(e=>e.phase==='compare'||e.phase==='retry'));
 });
 
 test('不同选帧请求不累计为死循环，成功后清除旧诊断，完全相同的失败可止损',async()=>{
-  const {toolGuard}=await import('../../src/agent-feedback.mjs');
+  const {toolGuard}=await import('../../test/legacy/tool-guard.mjs');
   const guard=toolGuard({author:true});
   const call=frame=>guard({type:'tool_execution_end',toolName:'video_frames',isError:true,args:{frames:[frame],seconds:[0]},
     result:{content:[{type:'text',text:'FRAME_SELECTOR_CONFLICT'}]}});

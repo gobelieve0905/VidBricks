@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 import {saveJson, readJson} from './files.mjs';
 import {daemonFile, history, liveDaemon, port, projects, protocol, recover, registerProject, stateDir} from './state.mjs';
 import {makeJobs} from './jobs.mjs';
-import {inspectPi} from './pi.mjs';
+import {agentAction} from './agents.mjs';
 import {readRefinement, saveRefinement} from './refine-store.mjs';
 import {suggestRefinement} from './refine-ai.mjs';
 import {checkProjectContent, readProjectManifest} from './content-project.mjs';
@@ -107,7 +107,7 @@ const server = http.createServer(async (req, res) => {
         if (!Number.isInteger(body.port) || body.port < 1024 || body.port > 65535 || !Array.isArray(body.args) || !body.args.every(arg => typeof arg === 'string')) throw Error('VidBricks 注册参数无效');
         const project = registerProject(body.root, body.args);
         const studioToken = randomBytes(32).toString('hex');
-        studios.set(studioToken, {token: studioToken, project, port: body.port, executable: body.executable || 'pi', ready: false});
+        studios.set(studioToken, {token: studioToken, project, port: body.port, executable: body.executable, agent:body.agent, ready: false});
         return send(200, studioInfo(studios.get(studioToken)));
       }
       if (req.url === '/admin/ready') {
@@ -117,6 +117,7 @@ const server = http.createServer(async (req, res) => {
         return send(200, {ok: true});
       }
       if (req.url === '/admin/unregister') {
+        jobs.disconnect(studios.get(body.token));
         studios.delete(body.token);
         return send(200, {ok: true});
       }
@@ -129,7 +130,7 @@ const server = http.createServer(async (req, res) => {
     }
     const binding = studios.get(token);
     if (!binding || !browserOrigins(binding.port).includes(origin)) return send(401, {error: 'VidBricks 连接已过期，请从启动命令重新打开'});
-    const {project, executable} = binding;
+    const {project, executable, agent} = binding;
     const body = await readBody(req);
     const index = projects();
     const destination = body.project ? checkedProject(index, body.project) : project;
@@ -141,7 +142,7 @@ const server = http.createServer(async (req, res) => {
         history: body.all === true
           ? Object.values(index).flatMap(item => history(item.id).map(session => ({...session, projectId: item.id})))
           : history(destination.id),
-        tasks: jobs.tasks(index),
+        tasks: jobs.tasks(index),questions:jobs.questions(binding),
       });
       case '/refine/read': {
         const refinement = readRefinement(project.root);
@@ -156,8 +157,8 @@ const server = http.createServer(async (req, res) => {
         const onClose = () => cancel.abort();
         res.once('close', onClose);
         try {
-          const suggestion = await suggestRefinement({root: project.root, executable, body,
-            signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(120_000)])});
+          const suggestion = await suggestRefinement({root: project.root, executable, body:{agent,...body},
+            signal:cancel.signal,review:proposal=>jobs.review(project,proposal)});
           if (!res.destroyed) return send(200, suggestion);
           return;
         } finally { res.off('close', onClose); }
@@ -165,9 +166,11 @@ const server = http.createServer(async (req, res) => {
       case '/refine/save':
         if (jobs.tasks({[project.id]: project}).length) throw Error('请等当前项目的 Agent 任务结束后再保存精修');
         return send(200, saveRefinement(project.root, body));
-      case '/models': return send(200, await inspectPi(executable, project.root));
+      case '/agents': return send(200,await agentAction({directory:project.root,executable,agent},{action:'agents'}));
+      case '/models': return send(200,await agentAction({directory:project.root,executable,agent},{agent:body.agent,agentIdentity:body.agentIdentity,action:'models'}));
       case '/open': return send(200, await openProject(destination, body.composition, body.session));
-      case '/submit': return send(200, jobs.submit(project, executable, body));
+      case '/submit': return send(200, jobs.submit(project, executable, {agent,...body},body.interactive===true?binding:undefined));
+      case '/answer': return send(200,jobs.answer(binding,body));
       case '/cancel': return send(200, jobs.stop(destination, body.job));
       case '/proposal': return send(200, jobs.proposal(destination, body.job));
       case '/apply':

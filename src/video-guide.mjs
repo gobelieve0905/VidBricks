@@ -1,6 +1,5 @@
 import {maxLayers,maxMotionKeys,maxSeconds} from '../runtime/src/creation-limits.mjs';
 import {projectBytes} from './project-size.mjs';
-import {allowReuse,reuseHint} from '../runtime/resource-plan.mjs';
 import fs from 'node:fs';
 import {casualAd} from '../runtime/src/game-creative.mjs';
 
@@ -53,12 +52,17 @@ export function authoringCapabilities(surface){
   }[surface];
   if(!target)throw Error('未知工作区');
   return {surface,target,workspace:'video_workspace',run:'video_run',stageFile:'video_stage_file',pick:'video_pick',frames:'video_frames',audio:'video_audio',
-    scene:'video_compute replace with a scene program (no native id)',
-    source:surface==='local'?'scoped drawings':'scene.json and drawings/ via video_write',
+    scene:surface==='local'?'read scene.json projection, use video_patch or stage objects, operations and anchored layers':
+      'video_compute replace with a scene program (no native id)',
+    source:'scene.json and drawings/ via video_write',
+    watch:'video_workspace watch with your own frame selection, unwatch to stop',
+    experiments:'video_workspace checkpoint, diff or restore work files. capture with pin:true keeps a historical image for comparison.',
+    ...(surface==='window'?{selection:'studio_selection returns selected instances and playhead. studio_layers selectedOnly and studio_preview can inspect or revise them.'}:
+      surface==='project'?{selection:'video_layers, video_edit_layers with scope and latest revision'}:{}),
     sound:'synthesis and project audio',audioClip:true,attachments:'video_image',
-    preview:'video_check with shot or video_pick',
+    preview:surface==='local'?'video_check with frames, video_pick draft or original':'video_check with shot or video_pick',
     verify:'video_verify',evidence:'video_task section=evidence',
-    begin:studio?'host supplied':'video_begin',history:'video_task section=history',instruction:'video_task section=instruction',
+    begin:studio?'host supplied':'video_begin (optional if the brief is supplied)',history:'video_task section=history',instruction:'video_task section=instruction',
     check:studio?'video_check without shot':'video_check with render:true',
     limits:{dataBytes:projectBytes,moduleBytes:256000,framePage:12,layers:maxLayers,keys:maxMotionKeys,seconds:maxSeconds},
     frameOrigin:0,interval:'[from,to)',drawingClock:'time = source frame, motion.localFrame = elapsed since entry'};
@@ -96,7 +100,7 @@ function layerLevel(value) {
   return level;
 }
 
-function layerPreferences({level, overrides = []}) {
+export function layerPreferences({level, overrides = []}) {
   if (level === undefined && !overrides.length) return '';
   const local = new Map();
   for (const entry of overrides) {
@@ -113,19 +117,8 @@ function layerPreferences({level, overrides = []}) {
   return '分层偏好（同范围优先采用此设置，/ 表示从属关系）' + JSON.stringify(plan);
 }
 
-export function generationPrompt(instruction, preferences = {}) {
-  const groups=new Map([['type','按同类元素分组'],['object','按对象分组，专属效果和动作音效随主体，全局配乐独立'],['auto','结合现有结构和操作意图分组']]);
-  if(preferences.groupBy!==undefined&&!groups.has(preferences.groupBy))throw Error('--group-by 应为 type、object 或 auto');
-  const direction=adDirection(instruction);
-  return [
-    '当前为 generate 新工程。用 video_begin 绑定本次用户要求，按需用 video_write 写 drawings/ 与 scene.json 或修改清单和 src 下的 TSX 画面组件。保留入口、Stage、依赖、脚本、精修文件和 vendor。勿添加生命周期脚本、凭据或本机绝对路径，勿虚构素材。仅按需用 video_list、video_assets、video_read、video_guide。新合成必须保留 animationVersion:1。按需使用声明式动画或 TSX、Canvas。持续可见的关键层标记 verifyVisible:true。用 video_check 检查结构，技术问题修复后复测，审美建议由用户决定。用 video_check({render:true}) 检查实际输出。工具不能执行系统命令，由 CLI 安装依赖。入口是运行时内置别名，工程无需创建 index 或 Stage。',
-    videoGuide('skill'),
-    direction,
-    allowReuse(instruction)?reuseHint.replace('合成顶层','compositions[] 顶层'):'',
-    direction?'CLI 生成时在 timing.events 标出关键动作的 base 帧，已有音效用 role:sfx。自主安排声音，只有需要自动补声时设 soundtrack:"auto"，勿虚构路径。':'',
-    layerPreferences(preferences),
-    preferences.groupBy?'全片分组偏好（局部明确要求优先）'+groups.get(preferences.groupBy):
-      '用户未指定分组时，默认'+groups.get('object')+'。',
-    '用户需求：\n'+instruction,
-  ].filter(Boolean).join('\n\n');
+export function userBrief(instruction,preferences={}){
+  const groups={type:'按同类元素分组',object:'按对象分组',auto:'自主分组'};
+  if(preferences.groupBy!==undefined&&!Object.hasOwn(groups,preferences.groupBy))throw Error('--group-by 应为 type、object 或 auto');
+  return [instruction,layerPreferences(preferences),groups[preferences.groupBy]].filter(Boolean).join('\n');
 }

@@ -1,6 +1,6 @@
 import {ui} from '../../../src/language.mjs';
-import {formatModel} from '../../../src/models.mjs';
-import {dropdown} from './forms.mjs';
+import {interaction,nativeActions} from './agent-controls.mjs';
+export {modelPicker} from './agent-controls.mjs';
 
 // The tab key survives a reload. Only the local editor service owns the
 // request, progress events and result. Reconnecting never sends a new prompt.
@@ -9,11 +9,11 @@ async function draftKey(state){
   const bytes=new TextEncoder().encode(JSON.stringify(state.current));
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.');
 }
-export function aiService(read,viewer) {
+export function aiService(read,viewer=crypto.randomUUID()) {
   async function watch(job,signal,onEvent,resuming=false){
-    let after=0,disconnectedAt;
-    const poll=command=>fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({job,after,command}),signal:AbortSignal.timeout(10000)});
+    let after=0,disconnectedAt,question;
+    const poll=(command,extra)=>fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({job,after,command,viewer,seenQuestion:question?.id,...extra}),signal:AbortSignal.timeout(10000)});
     const stop=()=>{void poll('stop').catch(()=>{});};
     signal?.addEventListener('abort',stop,{once:true});
     try{
@@ -39,8 +39,28 @@ export function aiService(read,viewer) {
           onEvent({phase:ui('已重新连接原任务','Reconnected to the original task')});
           resuming=false;
         }
-        for(const item of result.events)onEvent(item.event);
         after=result.cursor;
+        // Keep polling and refreshing the lease while the user reads a native
+        // approval or works in an external application. Never assume consent.
+        if(result.question&&question?.id!==result.question.id){
+          question?.controller.abort();
+          const controller=new AbortController(),item={id:result.question.id,controller};
+          question=item;
+          void interaction(result.question,controller.signal,item).then(value=>{
+            if(!controller.signal.aborted)item.reply={request:item.id,value};
+          });
+        }
+        for(const item of result.events){
+          onEvent(item.event);
+          question?.report?.(item.event);
+        }
+        if(question?.reply){
+          try{
+            const reply=await poll('answer',question.reply);
+            if(!reply.ok)throw Error(await reply.text());
+            question=null;
+          }catch(error){if(signal?.aborted)throw error;}
+        }
         if(result.terminal){
           void poll('release').catch(()=>{});
           if(result.terminal.error)throw Error(result.terminal.error);
@@ -48,15 +68,20 @@ export function aiService(read,viewer) {
         }
         await new Promise(resolve=>setTimeout(resolve,350));
       }
-    }finally{signal?.removeEventListener('abort',stop);}
+    }finally{question?.controller.abort();signal?.removeEventListener('abort',stop);}
   }
-  return async (payload,signal,onEvent,reconnect)=>{
+  const api=async (payload,signal,onEvent,reconnect)=>{
     const state=read(),{version,revision}=state;
     if(reconnect){
       const result=await watch(reconnect.job,signal,onEvent,true);
       if(version!==reconnect.version||revision!==reconnect.revision||await draftKey(state)!==reconnect.draftKey)
         throw Error(ui('工程已变化，未加载旧任务的结果。','Project changed. Previous result not loaded.'));
       return result;
+    }
+    if(nativeActions.has(payload?.action)){
+      const options=api.connection?.get(payload.session??'');
+      if(options)payload={...payload,...await options()};
+      onEvent??=()=>{};
     }
     const ticket=viewer&&onEvent?{viewer,draftKey:await draftKey(state)}:{};
     const res=await fetch('/ai',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -80,33 +105,5 @@ export function aiService(read,viewer) {
       }
     }
   };
-}
-
-const modelKey='vidbricks.ai.model';
-export const chosenModel=()=>sessionStorage.getItem(modelKey)??'';
-export function modelPicker(api,warn,compact=false) {
-  const select=dropdown([['',ui('Pi 默认模型','Default Pi model')]]);
-  select.id=document.getElementById('aiModel')?'editionModel':'aiModel';
-  const previous=chosenModel();
-  if(previous){select.add(new Option(previous,previous));select.value=previous;}
-  select.onchange=()=>sessionStorage.setItem(modelKey,select.value);
-  select.reloadModels=()=>api({action:'models'}).then(({selected,models,thinking,status,source})=>{
-    const initial=select.value;
-    select.replaceChildren(new Option(ui('默认','Default')+(selected?' · '+selected.id:''),''));
-    for (const model of models){
-      const unique=compact&&!models.some(m=>m!==model&&m.id===model.id);
-      const option=new Option(unique?model.id:formatModel(model),model.provider+'/'+model.id);
-      option.title=formatModel(model);select.add(option);
-    }
-    if(initial&&[...select.options].some(o=>o.value===initial))select.value=initial;
-    select.models={models,selected,thinking,status:status??(models.length?'ready':'empty'),source};
-    select.dispatchEvent(new Event('modelsready'));
-    if(!models.length&&!compact)warn(ui('未发现可用模型，请在 Pi 中配置。手动编辑仍可使用。','Configure a model in Pi. Manual editing is available.'));
-  }).catch(error=>{
-    select.models={models:[],status:/not logged in|未登录|login required/i.test(error.message)?'login':'failed'};
-    select.dispatchEvent(new Event('modelsready'));
-    if(!compact)warn(error);
-  });
-  void select.reloadModels();
-  return select;
+  return api;
 }

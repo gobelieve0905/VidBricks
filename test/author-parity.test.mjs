@@ -116,6 +116,17 @@ test('窗口与工程 MCP 用同一工具链读原件、运行脚本、暂存源
   }
   assert.deepEqual(drafts[0],drafts[1]);
   assert(w.stage);
+  await windowCall('video_discard',{revision:w.stage.revision,keepWork:true});
+  await client.call('video_discard',{keepWork:true});
+  for(const request of [client.call,windowCall]){
+    const brief=json(await request('video_task',{section:'instruction'}));
+    assert.equal(brief.prompt,task.prompt);
+    const files=json(await request('video_workspace',{action:'list'}));
+    assert(files.some(f=>f.path==='work/result.json'));
+    assert.equal(json(await request('video_task',{section:'evidence'})).counts.writes,1);
+    await request('video_write',{path:'scene.json',content:JSON.stringify(drafts[0].generated)});
+  }
+  assert(w.stage);
   await windowCall('video_discard',{revision:w.stage.revision});
   await client.call('video_discard',{});
   for(const request of [client.call,windowCall])

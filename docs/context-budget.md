@@ -6,18 +6,24 @@
 | --- | --- | --- |
 | 工程、窗口图层查询与预览 | src/layer-api.mjs 的 layerRequest、describeLayers | test/context-budget.test.mjs、test/app-hub.test.mjs |
 | 工具参数和协议 | src/mcp.mjs、src/studio-extension.mjs、STUDIO-EDITING-V1.md | test/mcp.test.mjs、test/client-plugins.test.mjs |
-| 整片与局改 | runtime/creation-context.mjs 的 creationPrompt、runtime/studio-agent.mjs 的 generate | runtime/test/creation-context.test.mjs、creation-workspace.test.mjs |
-| 精修、咨询、版本变体 | runtime/edit-context.mjs 的 exactMove、compactEditContext、editInstructions，runtime/assistant-request.mjs 的 ask、runtime/assistant.mjs 的 refineLayers 和 finishRefinement | runtime/test/creation-cost.test.mjs、guard.test.mjs |
-| 模型选择、任务重连、预览 | runtime/src/editor 下的 assistant-service.mjs、assistant.mjs 的 reconnect、assistant-review.mjs | runtime/test/verify-assistant-flow.mjs、verify-assistant-panel.mjs |
-| 会话与历史版本 | runtime/assistant-history.mjs | runtime/test/verify-ai-sessions.mjs |
-| 生成选区、素材绑定 | runtime/creation-scope.mjs 的 inputs 和 prepareScope | runtime/test/agent-bindings.test.mjs |
-| 整片创作与旧任务续做 | runtime/creation.mjs、runtime/studio-agent.mjs | runtime/test/story.test.mjs、runtime/test/verify-ai-sessions.mjs |
+| 启动路径、用户选择与原生协议 | src/agent-catalog.mjs、agents.mjs、agent-connection.mjs、agent-sessions.mjs | test/native-agents.test.mjs、test/integration.test.mjs |
+| 点选、整片、重构与咨询 | runtime/agent-turn.mjs、src/agent-task.mjs、agent-draft.mjs、app-hub.mjs、live-production.mjs | test/native-agents.test.mjs、runtime/test/verify-native-agents.mjs |
+| 工作稿、精修与素材保护 | src/native-tools.mjs、layer-tools.mjs、external-edits.mjs、runtime/src/guard.mjs | test/app-hub.test.mjs、runtime/test/verify-creation-protection.mjs |
+| 脚本、工作文件与观察 | src/author-workspace.mjs、author-watch.mjs、agent-observe.mjs、agent-channel.mjs | test/author-experiments.test.mjs、test/author-parity.test.mjs |
+| 代码与素材、撤销和保存 | runtime/generated-art.mjs、agent-sound.mjs、runtime/editor.mjs | runtime/test/verify-tsx-agent.mjs、runtime/test/creation-entries.test.mjs |
+| 对话、续接、排队与选择 | runtime/assistant-history.mjs、runtime/src/editor/agent-controls.mjs、assistant-service.mjs | runtime/test/verify-ai-sessions.mjs、runtime/test/verify-native-agents.mjs |
 | 素材整理和视频抽帧 | runtime/asset-analysis.mjs、runtime/src/editor/video-samples.mjs、runtime/media-library.mjs 的 videoVersion | runtime/test/creation-context.test.mjs、verify-agent-media.mjs |
 | 模型计量 | src/model-usage.mjs 的 modelUsage | runtime/test/creation-cost.test.mjs |
 
 优化上下文时运行[创作自由与精修回归](creative-freedom.md)，先验证能力、数据和渲染结果，再比较消耗。
 
-## 离线复测
+## 当前架构的离线复测
+
+运行 `npm test` 和 `npm run test:freedom`。使用显式的本地协议替身，覆盖客户端选择、临时命令、图片、原生会话和多入口制作。连接边界见[原生 Agent](native-agents.md)。客户端自行管理模型上下文和费用，VidBricks 只能报告其返回的数据。
+
+## 历史对照与离线复测
+
+下文的 Pi 模型输入、用量和旧引擎模块路径属于当时的实现。历史响应回归保存在 `test/legacy/`，与发行代码隔离。旧协议兼容测试需要另行指定隔离测试用的 `VIDBRICKS_TEST_PI` 绝对路径，执行 `node --test test/legacy/pi-compatibility.mjs`。
 
 在仓库根目录运行。工程目录指向本地副本来源，默认目标为 wreath:se，第 12 帧。脚本只复制两份工程 JSON 和 public 的普通目录与文件，在临时目录读写。需要足够的临时磁盘空间。无需安装工程依赖，无真实模型回退。
 

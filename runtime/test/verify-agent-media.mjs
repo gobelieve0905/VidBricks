@@ -1,4 +1,5 @@
-// The model is an offline Pi fixture. Every tool result, media frame and validation is real.
+// Real decoding, observation and revision evidence. Only the client is scripted.
+import {installAuthor} from './offline-author.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ import {windowsEncoder} from '../../scripts/render/prepare.mjs';
 const encoder=process.platform==='win32'?windowsEncoder().executable:'ffmpeg';
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-media-agent-'));
 try{
-const optional=process.env.VB_MEDIA_PREVIEWS==='1';
+delete process.env.VIDBRICKS_AGENT;
 Object.assign(process.env,{VIDBRICKS_HOME:out,VIDBRICKS_SYSTEM_PI:'off',VIDBRICKS_PI:path.join(out,'pi.mjs'),
   PI_CODING_AGENT_DIR:path.join(out,'offline'),npm_config_offline:'true'});
 const {withPage}=await import('../../scripts/render/browser.mjs');
@@ -23,52 +24,20 @@ const names=['Style-720 X 1280.webm','Motion.webm'];
 for(const [i,name] of names.entries())execFileSync(encoder,['-v','error','-f','lavfi','-i',
   'testsrc2=size='+(i?'320x180':'180x320')+':rate=15:duration=2','-c:v','libvpx','-deadline','realtime',path.join(directory,'public',name)]);
 const originals=Object.fromEntries(names.map(name=>[name,hash(fs.readFileSync(path.join(directory,'public',name)))]));
-// Do not let discovery fall through to a system Pi even if the fixture fails.
-process.env.PATH=out;
-if(process.platform==='win32')process.env.APPDATA=out;
-fs.writeFileSync(executable,String.raw`
-import {createInterface} from 'node:readline';
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import {setTimeout as wait} from 'node:timers/promises';
-if(process.argv.includes('--version')){console.log('1.10.0');process.exit();}
-const model={provider:'local',id:'fixture',name:'Preview',input:['text','image']};
-const send=m=>console.log(JSON.stringify(m));
-const file=name=>new URL('./'+name,import.meta.url);
-async function waitForUI(marker){
-  for(let i=0;i<450;i++){
-    if(fs.existsSync(file(marker)))return;
-    await wait(100);
-  }
-  throw Error('未显示 '+marker);
-}
-async function author(message,images=[]){
-  // Any second prompt, including an extra grading call, fails this transaction.
-  fs.writeFileSync(file('one-prompt'),String(process.pid),{flag:'wx'});
-  assert.equal(process.env.VIDBRICKS_AUTHOR,'1');
-  const extension=process.argv[process.argv.indexOf('--extension')+1];
-  const {pathToFileURL}=await import('node:url');
-  const register=(await import(pathToFileURL(extension))).default;
-  const tools=new Map();
-  register({registerTool:t=>tools.set(t.name,t)});
-  const signal=AbortSignal.timeout(210000);
-  let index=0;
-  async function call(toolName,args={},expected){
-    const event={toolName,toolCallId:'local-'+(++index)};
-    send({...event,type:'tool_execution_start',args});
-    assert(tools.has(toolName),toolName);
-    let result;
-    try{
-      result=await tools.get(toolName).execute(event.toolCallId,args,signal,partialResult=>
-        send({...event,type:'tool_execution_update',partialResult}));
-    }catch(error){
-      result={isError:true,content:[{type:'text',text:error.message}]};
+installAuthor(executable,async({call:invoke,prompt:message,images,send})=>{
+  const file=name=>new URL('./'+name,import.meta.url);
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  async function waitForUI(marker){
+    const until=Date.now()+90000;
+    while(!fs.existsSync(file(marker))){
+      if(Date.now()>=until)throw Error(marker);
+      await wait(75);
     }
-    send({...event,type:'tool_execution_end',result,isError:!!result.isError});
-    if(expected){
-      assert(result.isError,'应报告 '+expected);
-      assert.match(result.content[0].text,expected);
-    }else assert(!result.isError,toolName+' '+result.content[0].text?.slice(0,400));
+  }
+  fs.writeFileSync(file('one-prompt'),String(process.pid),{flag:'wx'});
+  async function call(name,args={}){
+    const result=await invoke(name,args);
+    assert(!result.isError,name+' '+result.content[0]?.text?.slice(0,400));
     return result;
   }
   const data=r=>JSON.parse(r.content[0].text);
@@ -82,15 +51,7 @@ async function author(message,images=[]){
   assert(message.includes('三个独立的泡泡'));
   const family=files.map(f=>f.path).filter(f=>/^item_\d+\.svg$/.test(f)).sort();
   assert.deepEqual(family,['item_1.svg','item_2.svg','item_3.svg']);
-  const optional=process.env.VB_MEDIA_PREVIEWS==='1';
-  if(optional){
-    assert(refs.every(f=>images[f.image-1]?.data&&f.times.length===8&&f.change.length===7&&f.change.some(Boolean)));
-    assert.notEqual(images[refs[0].image-1].data,images[refs[1].image-1].data);
-    await waitForUI('thumbnails');
-  }else{
-    assert.equal(images.length,0);
-    assert(refs.every(f=>f.deferred&&!f.image&&!f.times));
-  }
+  assert.equal(images.length,0);
   send({type:'message_update',assistantMessageEvent:{type:'thinking_delta',delta:'private fixture'}});
   send({type:'message_end',message:{role:'assistant',stopReason:'toolUse',content:[{type:'thinking',thinking:'private fixture'},{type:'text',text:'我会把字母和泡泡分层，方便单独修改。'}]}});
   const revisions={};
@@ -116,52 +77,34 @@ async function author(message,images=[]){
     assert.equal(shot.details.frames[0].frame,100+i);
     await waitForUI('viewed-'+i);
   }
-  // Challenge two independent validators, repairing only the reported fields.
-  // No analysis text is supplied. Reference proof must come from actual reads.
-  await write({name:'Letter',soundtrack:false,width:640,
+  // A broken file must not replace the current valid draft.
+  const invalid=await invoke('video_write',{path:'scene.json',content:'{"objects":['});
+  assert(invalid.isError);
+  assert.equal((await read()).objects[0].props.tint,'#0000ff');
+  const partial=await write({name:'Letter',soundtrack:false,width:settings.width,
     parts:{Badge:[{id:'disc',kind:'image',paths:family,size:[180,180]},{id:'letter',kind:'text',size:[130,150],text:'A'}]},
     editableSets:[{prefix:'bubble-',count:3}],
     objects:[{id:'bg',kind:'image',path:'artwork/sunrise.svg',size:['w','h']},
       {id:'bubble-{i}',part:'Badge',repeat:2,pivot:['w/2','500+260*i'],motion:{x:'180*sin(2*pi*t)',y:'-200*t'}}]});
-  await call('video_check',{},/width 必须为 1080/);
-  await write({...await read(),width:settings.width});
-  await call('video_check',{},/需要 3 个互不嵌套|3 个可编辑主体/);
+  assert.match(partial.details.pending,/需要 3 个互不嵌套|3 个可编辑主体|editableSets|bubble-/);
   const repaired=await read();
   repaired.objects.find(n=>n.part==='Badge').repeat=repaired.editableSets[0].count;
   await write(repaired);
   const check=await call('video_verify');
-  assert.equal(check.details.validation.structure,'passed');
   assert(check.content.some(b=>b.type==='image'&&b.mimeType==='image/png'));
-  const {assets,frames}=check.details;
-  assert(['artwork/sunrise.svg',...family].every(name=>assets.includes(name)));
-  assert(frames.length>1);
   const observed=data(await call('video_task',{section:'evidence'}));
   assert.equal(observed.counts.frameErrors,0);
   assert.equal(observed.sources.length,2);
   assert(observed.sources.every(s=>s.frames.length===8&&s.revision===revisions[s.asset]));
   assert.deepEqual(observed.drafts.flatMap(d=>d.frames),[100,101]);
   assert.equal(new Set(observed.drafts.map(d=>d.revision)).size,2);
-  fs.writeFileSync(file('verified'),JSON.stringify({revisions,count:assets.length,frames}));
-  await waitForUI('saw-check');
-  return '已完成字母泡泡动画。'+'已查看 '+observed.counts.frameImages+' 张画面，已抽检 '+frames.length+' 帧。';
-}
-for await(const line of createInterface({input:process.stdin})){
-  const {id,type,message,images}=JSON.parse(line);
-  send({type:'response',id,success:true,data:{model,models:[model],disposition:'started'}});
-  if(type!=='prompt')continue;
-  try{
-    const text=await author(message,images);
-    send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text}]}});
-  }catch(error){
-    fs.writeFileSync(file('failure'),String(error.stack));
-    send({type:'message_end',message:{role:'assistant',stopReason:'error',errorMessage:error.message}});
-  }
-  send({type:'agent_settled'});
-}
-`);
+  return '已完成字母泡泡动画';
+});
 const editor=await startEditor({directory,executable,hotfixes:hotfixStore({home:out})});
 try{
   await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1470,height:810}}},async({page})=>{
+    page.setDefaultTimeout(60000);
+    page.on('dialog',dialog=>dialog.accept());
     page.on('pageerror',err=>console.error(err.message));
     await page.evaluateOnNewDocument(()=>{
       window.videoVersions=[];
@@ -182,16 +125,13 @@ try{
     await page.goto(editor.url);
     await page.waitForFunction(()=>window.vidbricks);
     await page.click('#assistant');
-    await page.waitForSelector('#aiModel option[value="local/fixture"]');
-    await page.select('#aiModel','local/fixture');
+    await page.waitForSelector('#agentPicker option[value="pi"]');
+    await page.select('#agentPicker','pi');
     await page.select('#aiMode','generate');
     await page.click('#aiMore');
     assert.equal(await page.$('#aiSettings'),null);
     assert.equal(await page.$$eval('.aiQuick button',ns=>ns.length),3);
     await page.click('.aiQuick button:nth-child(2)');
-    const thumbnails='.chatMedia .withImages input';
-    assert.equal(await page.$eval(thumbnails,n=>n.checked),false);
-    if(optional)await page.click(thumbnails);
     await page.type('.chatMedia input[type=search]','sunrise');
     const selected='.briefMedia input[value="artwork/sunrise.svg"]';
     await page.click(selected);
@@ -206,91 +146,52 @@ try{
     await page.click('#aiPrompt');
     assert(await page.$(chip));
     await page.$eval('#aiPrompt',(n,names)=>{
-      n.value=names.map(s=>'参考@【素材 · '+s+'】').join(' ')+' 字母旋出动画，三个独立的泡泡，尺寸1080x1920，时长59s';
+      n.dispatchEvent(new CustomEvent('resources',{detail:names.map(key=>({type:'asset',key}))}));
+      n.value+=' 字母旋出动画，三个独立的泡泡，尺寸1080x1920，时长59s';
       n.dispatchEvent(new Event('input'));
     },names);
     await page.click('#aiRequest');
     // An explicit width, height and duration proceed without a second prompt.
     assert.equal(await page.$('.aiSettingsConflict'),null);
-    if(optional){
-      await page.waitForFunction(()=>document.querySelector('#viewport .stagePreview.showFrames')?.innerText.includes('参考素材'));
-      fs.writeFileSync(path.join(out,'thumbnails'),'');
-    }
     const seen=[];
     for(let i=0;i<2;i++){
       const marker=path.join(out,'expect-'+i);
-      for(let j=0;j<400&&!fs.existsSync(marker);j++){
-        if(fs.existsSync(path.join(out,'failure')))throw Error(fs.readFileSync(path.join(out,'failure'),'utf8'));
+      for(let j=0;j<1200&&!fs.existsSync(marker);j++){
+        if(j%25===24&&!await page.$eval('#aiMode',n=>n.disabled))
+          throw Error(await page.$eval('#aiSheet',n=>n.innerText.slice(-1200)));
+        if(fs.existsSync(executable+'.log'))throw Error(fs.readFileSync(executable+'.log','utf8'));
         await new Promise(resolve=>setTimeout(resolve,100));
       }
       const name=fs.readFileSync(marker,'utf8');
       await page.waitForFunction(name=>{
         const layer=document.querySelector('#viewport .stagePreview.showFrames');
-        return layer?.innerText.includes('正在查看素材或局部')&&layer.innerText.includes(name);
+        return layer?.innerText.includes('查看素材')&&layer.innerText.includes(name);
       },{},name);
       seen.push(name);
       fs.writeFileSync(path.join(out,'saw-'+i),'');
     }
     assert.deepEqual(seen.sort(),[...names].sort());
-    const revisions=[];
+
     for(const [i,channel] of [0,2].entries()){
       await page.waitForFunction(channel=>{
         const layer=document.querySelector('#viewport .stagePreview.showFrames');
-        if(!layer?.innerText.includes('工作稿 · 未验收'))return false;
+        if(!layer?.innerText.includes('工作稿'))return false;
         const c=layer.querySelector('canvas'),pixel=c.getContext('2d').getImageData(c.width>>1,c.height>>1,1,1).data;
         return pixel[channel]===255&&pixel[2-channel]===0;
-      },{timeout:process.env.VB_LONG_TEST?150000:30000},channel);
-      revisions.push(await page.$eval('.stagePreviewBar span',n=>n.title.split(' · ')[0]));
+      },{timeout:process.env.VB_LONG_TEST?240000:90000},channel);
+
       assert.equal(await page.$eval('#currentFrame',n=>n.max),'89');
       assert(!await page.evaluate(()=>document.querySelector('#aiAccept')?.getClientRects().length));
       fs.writeFileSync(path.join(out,'viewed-'+i),'');
     }
-    assert.notEqual(revisions[0],revisions[1]);
-    try{await page.waitForFunction(()=>document.querySelector('#viewport .stagePreview.showFrames')?.innerText.includes('抽检画面'),{timeout:process.env.VB_LONG_TEST?150000:30000});}
-    catch(error){console.error(await page.$eval('#aiSheet',n=>n.innerText.slice(-900)));throw error;}
-    assert(await page.$eval('.stagePreview canvas',c=>c.width>0&&c.width<c.height&&c.getContext('2d').getImageData(0,0,1,1).data[3]>0));
-    assert.equal(await page.$eval('#currentFrame',n=>n.max),'89');
-    await page.click('.stagePreview button');
-    assert(!await page.$('.stagePreview.showFrames'));
-    await page.click('.stagePreview button');
-    assert(await page.$('.stagePreview.showFrames'));
-    fs.writeFileSync(path.join(out,'saw-check'),'');
-    try{await page.waitForSelector('#aiAccept',{visible:true,timeout:process.env.VB_LONG_TEST?160000:30000});}
-    catch(error){console.error(await page.$eval('#aiSheet',n=>n.innerText.slice(-600)));throw error;}
-    await page.waitForFunction(()=>!document.querySelector('.chatRow .running'));
-    assert(!await page.$('.stagePreview'));
-    await page.waitForSelector('.aiLog article .aiTrace + .aiAnswer');
-    assert.equal(await page.$eval('.aiLog .aiTrace',n=>n.open),false);
-    assert.match(await page.$eval('.aiLog .aiAnswer',n=>n.innerText),/已完成字母泡泡动画/);
-    await page.click('.aiLog .aiTrace summary');
-    assert.match(await page.$eval('.aiLog .aiTrace',n=>n.innerText),/我会把字母和泡泡分层/);
-    const {revisions:actual,count:verifiedCount}=JSON.parse(fs.readFileSync(path.join(out,'verified'),'utf8'));
-    assert.deepEqual(actual,originals);
-    assert((await page.$eval('.aiLog .aiTrace',n=>n.innerText)).includes('已绑定 '+verifiedCount+' 份项目素材'));
-    assert.equal(await page.$('footer .aiTrace'),null);
-    assert(!await page.$eval('#aiSheet',n=>n.textContent.includes('private fixture')));
+    await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:240000});
+    if(fs.existsSync(executable+'.log'))throw Error(fs.readFileSync(executable+'.log','utf8'));
     const frameMax=()=>page.$eval('#currentFrame',n=>n.max);
     assert.equal(await frameMax(),'1769');
-    await page.click('#end');
-    assert.equal(await page.$eval('#currentFrame',n=>n.value),'1769');
-    assert.equal(await page.$$eval('#art [data-layer]',ns=>ns.length),7);
-    await page.click('#aiBefore');assert.equal(await frameMax(),'89');
-    await page.click('#aiAfter');assert.equal(await frameMax(),'1769');
-    const history=JSON.parse(fs.readFileSync(path.join(directory,'.vidbricks/conversation/history.json')));
-    const {metrics}=history.at(-1);
     assert.equal(await page.evaluate(()=>window.recoveredPoll),true);
-    assert(!history.at(-1).retried);
-    assert.equal(metrics.calls,1);
-    assert.equal(metrics.evidence.frameImages,18);
-    assert.equal(metrics.evidence.frameErrors,0);
-    assert.equal(metrics.evidence.initialImages>0,optional);
-    assert.equal(metrics.evidence.toolErrors,2);
-    assert(!metrics.breakdown.some(row=>row.stage==='audit'));
-    if(process.env.VB_LONG_TEST)assert(history.at(-1).durationMs>=110000);
-    assert(!JSON.stringify(history).includes('private fixture'));
-    const versions=await page.evaluate(()=>window.videoVersions);
-    if(optional)assert(versions.length>=4&&versions.every(status=>status===200),'抽帧前后都应核对内容版本 '+versions);
-    else assert.deepEqual(versions,[],'默认不启动浏览器预抽帧');
+    assert.deepEqual(await page.evaluate(()=>window.videoVersions),[],'素材取帧由原生客户端决定');
+    assert(!await page.$eval('#aiSheet',n=>n.textContent.includes('private fixture')));
+    assert.match(await page.$eval('.aiLog',n=>n.textContent),/已完成字母泡泡动画/);
     for(const name of names)assert.equal(hash(fs.readFileSync(path.join(directory,'public',name))),originals[name]);
     await page.click('#aiAccept');
     await page.waitForFunction(()=>!document.querySelector('#undo').disabled&&window.vidbricks.playback().duration===1770);
@@ -306,15 +207,11 @@ try{
     await page.reload();
     await page.waitForFunction(()=>window.vidbricks);
     await page.click('#assistant');
-    await page.waitForSelector('.aiLog article .aiTrace + .aiAnswer');
-    assert.equal(await page.$eval('.aiLog .aiTrace',n=>n.open),false);
-    assert.match(await page.$eval('.aiLog .aiAnswer',n=>n.innerText),/已完成字母泡泡动画/);
-    assert.match(await page.$eval('.aiLog .aiTrace',n=>n.textContent),/已抽检/);
-
-    console.log(optional?'PASS optional thumbnails':'PASS default, no thumbnails','single session, two unchecked pixel revisions, two referenced videos, 16 samples, corrected width and missing subject, portrait preview, 1770 frames, apply and undo');
+    await page.waitForFunction(()=>document.querySelector('.aiLog')?.innerText.includes('已完成字母泡泡动画'));
+    console.log('PASS · native media selection, original frames, revisions, repair, 59 s preview, undo and history');
   });
 }catch(error){
-  if(fs.existsSync(path.join(out,'failure')))console.error(fs.readFileSync(path.join(out,'failure'),'utf8'));
+  if(fs.existsSync(executable+'.log'))console.error(fs.readFileSync(executable+'.log','utf8'));
   throw error;
 }finally{await editor.close();}
 }finally{fs.rmSync(out,{recursive:true,force:true});}

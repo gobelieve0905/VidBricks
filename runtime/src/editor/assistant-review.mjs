@@ -79,6 +79,7 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
   }
   if(result.progress?.report?.reuseNotice)right.append(el('p','warning',result.progress.report.reuseNotice));
   if(result.summary)right.append(el('p','',result.summary));
+  for(const note of result.warnings??[])right.append(el('p','warning',note));
   if(result.visual&&!result.visual.changed)right.append(el('small','',ui('此抽检帧未见画面差异，请查看事件前后。','No difference at this frame. Check adjacent frames.')));
   const details=el('details','aiDiff');
   details.append(el('summary','',ui('查看修改','Changes')+' · '+changes.length));
@@ -99,8 +100,18 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
   }
   const validation=result.progress?.report?.validation;
   if(validation){
-    const status=validation.gameplay==='passed'?ui('已发生事件通过','Observed events passed'):ui('玩法未验证','Gameplay unverified');
-    details.append(el('p','',ui('结构通过','Structure passed')+' · '+status+' · '+ui('视觉待审','Visual review needed')));
+    const requirements=validation.requirements;
+    const status=validation.gameplay==='passed'?ui('已发生事件通过','Observed events passed'):
+      requirements?.items.some(i=>i.kind==='gameplay'&&i.status==='passed')?ui('操作画面已核对','Action frames checked'):
+      validation.action||!requirements?ui('玩法未验证','Gameplay unverified'):undefined;
+    details.append(el('p','',[ui('结构通过','Structure passed'),status,ui('视觉待审','Visual review needed')].filter(Boolean).join(' · ')));
+    for(const item of requirements?.items??[]){
+      if(item.status!=='passed')right.append(el('p','warning',ui('需求仍待核对','Requirements still pending')+' · '+item.reason));
+      else details.append(el('p','',item.reason));
+    }
+    const witness=validation.action?.witness;
+    if(witness)details.append(el('small','',ui('独显与合成画面均有变化','Changes in both isolated and full frames')+
+      ' · '+witness.from+'–'+witness.to+'f · '+witness.ids.join(' / ')));
     for(const note of [...validation.missing,...validation.warnings])details.append(el('p','warning',note));
   }
   if(live&&result.progress?.agent&&result.progress.report?.frames?.length){
@@ -112,7 +123,7 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
   for(const pair of result.adjacent??[])details.append(comparison(pair));
   if(result.snapshot)right.append(el('small','',ui('已留快照 · ','Snapshot kept · ')+new Date(result.snapshot.date).toLocaleString(document.documentElement.lang)));
 
-  if(result.progress?.report?.sources?.length){
+  if(result.progress?.report?.sources?.length||Object.keys(result.drawings??{}).length){
     right.append(el('p','aiSourceNotice',ui('含可编辑 TSX 组件，保存时写入独立目录。','Editable TSX components are saved in a separate folder.')));
     for(const [file,text] of Object.entries(result.drawings??{})){
       const source=el('details','aiSource');

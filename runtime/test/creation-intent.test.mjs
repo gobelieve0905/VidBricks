@@ -8,7 +8,7 @@ import {searchResources} from '../../src/resources.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {studioAgent} from '../studio-agent.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
 import {fixture,example} from './creation-case.mjs';
 
 test('用户修订使原方案失效，推断不充当禁止项',()=>{

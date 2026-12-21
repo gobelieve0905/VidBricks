@@ -179,9 +179,9 @@ async function main(){
     const {prepareClients}=await import('./agent/src/client-plugins.mjs');
     return send(prepareClients(folder));
   }
-  if(mode==='plugin'){
-    const {managePi}=await import('./agent/src/pi-runtime.mjs');
-    return send(managePi(folder,npm));
+  if(mode==='agents'){
+    const {desktopAgents}=await import(new URL(source+'src/agent-catalog.mjs',import.meta.url));
+    return send(desktopAgents(folder||'status',override));
   }
   if(mode==='inspect')return send(inspect(folder));
   if(mode==='renderer') {

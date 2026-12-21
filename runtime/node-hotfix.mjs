@@ -7,29 +7,23 @@ import {Worker} from 'node:worker_threads';
 const modules={
   'batch.mjs':['BatchQueue','progress'],
   'assistant.mjs':['assistant','ask','history','remember','parseAnswer'],
-  'creation.mjs':['creation','chime'],
   'translation.mjs':['translate'],
   'framing.mjs':['framing'],
-  'variants.mjs':['variants','previews'],
-  'reconstruction.mjs':['reconstruct']
+  'variants.mjs':['variants','previews']
 };
 export const nodeFiles=new Set(Object.keys(modules).map(name=>'node/'+name));
 
 // Keep this contract independent of the files being packaged. The release
 // checkout already contains the edits, so it cannot be its own baseline.
 const dependencies={
-  'assistant.mjs':['node:stream','./media-library.mjs','./src/reframe.mjs','./src/creation-requirements.mjs',
-    './pi-history.mjs','../src/video-guide.mjs','./assistant-history.mjs','./assistant-request.mjs','./edit-context.mjs',
-    'node:path','./assistant-context.mjs','../src/pi.mjs','../src/files.mjs','./trial.mjs','./src/guard.mjs',
-    './translation.mjs','./variants.mjs','./creation.mjs','./framing.mjs','./reconstruction.mjs'],
+  'assistant.mjs':['./agent-turn.mjs','../src/agents.mjs','../src/agent-sessions.mjs','../src/agent-text.mjs','../src/video-guide.mjs',
+    './assistant-history.mjs','./assistant-request.mjs','./edit-context.mjs','./assistant-context.mjs','../src/model-usage.mjs',
+    './trial.mjs','./src/guard.mjs','./translation.mjs','./variants.mjs','./framing.mjs'],
   'batch.mjs':['./src/delivery-check.mjs','node:fs','node:path','node:crypto','../src/files.mjs','./delivery.mjs','./host.mjs',
     './src/editions.mjs','./src/matrix.mjs','./trial.mjs','./src/export-rate.mjs','./version-export.mjs'],
-  'creation.mjs':['./creation-stages.mjs','node:path','node:crypto','node:stream','../src/video-guide.mjs','../src/files.mjs',
-    '../scripts/render/pcm.mjs','./media-library.mjs','./trial.mjs','./src/story.mjs','./src/brief.mjs','./src/sound.mjs','./studio-agent.mjs','./generated-art.mjs'],
   'translation.mjs':['./src/editions.mjs','./src/localization.mjs'],
   'framing.mjs':['./src/reframe.mjs','./src/editions.mjs','./src/scene.mjs','../src/layers.mjs','./src/guard.mjs','./trial.mjs'],
   'variants.mjs':['./src/editions.mjs','./src/scene.mjs','./trial.mjs','./src/rebuild.mjs','./src/contract.mjs','./src/insert.mjs'],
-  'reconstruction.mjs':['./trial.mjs','./src/rebuild.mjs','../src/layers.mjs','./src/scene.mjs']
 };
 
 // Do not run a patch on the signing machine. Limit initialization to the

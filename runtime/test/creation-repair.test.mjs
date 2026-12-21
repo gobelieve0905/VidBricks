@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planRepair,repairProgram} from '../creation-repair.mjs';
+import {planRepair,repairProgram} from '../../test/legacy/runtime/creation-repair.mjs';
 import {creationDefaults} from '../creation-defaults.mjs';
 const settings={fps:30,seconds:3};
 const row={id:'stripe',kind:'rectangle',motion:{steps:-2,y:'15*t'}};
@@ -46,7 +46,7 @@ test('原生图形兼容颜色简写，不覆盖显式 tint、文字及自定义
 test('局部回复越界时不写入错误对象，最后一次仍可完整恢复',async()=>{
   const {withProject}=await import('./corpus/suite.mjs');
   const {generationV2}=await import('./corpus/generation-v2.mjs');
-  const {studioAgent}=await import('../studio-agent.mjs');
+  const {studioAgent}=await import('../../test/legacy/runtime/studio-agent.mjs');
   const {schema}=await import('../src/schema.mjs');
   const p=generationV2.find(o=>o.split==='dev');
   await withProject(p,async({dir,scene,blank,generation})=>{

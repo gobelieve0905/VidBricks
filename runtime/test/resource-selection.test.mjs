@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {fixture} from './creation-case.mjs';
-import {studioAgent} from '../studio-agent.mjs';
-import {finishResources} from '../ad-project-sound.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
+import {finishResources} from '../../test/legacy/runtime/ad-project-sound.mjs';
 import {allowReuse,resourceNeeds} from '../resource-plan.mjs';
 import {rankResources,searchCandidates} from '../resource-selection.mjs';
-import {analyzeCue,cueFit} from '../library-audio.mjs';
+import {analyzeCue,cueFit} from '../../test/legacy/runtime/library-audio.mjs';
 import {templates} from '../src/effects.mjs';
 import {wave} from '../../scripts/render/pcm.mjs';
 import {readPcm} from '../../scripts/render/read-audio.mjs';
@@ -154,7 +154,7 @@ test('两个候选都必须经过画面验证，首个效果被遮挡时选择�
   manifest.componentVersions.Shape=1;
   saveJson(path.join(directory,'vidbricks-project.json'),manifest);
   const {prepare}=await import('../host.mjs');
-  const {chooseResources}=await import('../library-trial.mjs');
+  const {chooseResources}=await import('../../test/legacy/runtime/library-trial.mjs');
   const {PNG}=await import('pngjs');
   const snapshot=await prepare({directory,id:scene.id});
   const library=async q=>q.action==='catalog'?{revision:1,items:[bounce,{...bounce,id:'second'}]}:
@@ -173,7 +173,7 @@ test('两个候选都必须经过画面验证，首个效果被遮挡时选择�
 });
 
 test('制作工具始终允许工程内批量检索，仅启用时读取公开库，不重复读库或泄露工程信息',async()=>{
-  const {registerTools}=await import('../../src/generation-tools.mjs');
+  const {registerTools}=await import('../../test/legacy/generation-tools.mjs');
   const previous=process.env.VIDBRICKS_LIBRARY;
   const hits=[];
   try{

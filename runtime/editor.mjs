@@ -1,3 +1,4 @@
+import {interactions as createInteractions} from '../src/agent-interactions.mjs';
 import {once} from 'node:events';
 import {projectBytes} from '../src/project-size.mjs';
 import {buildIdentity} from './build-identity.mjs';
@@ -8,7 +9,7 @@ import {libraryCache} from './library-cache.mjs';
 import {onlineLibrary} from './online-library.mjs';
 import {recentResources,resourceStore} from './resource-store.mjs';
 import fs from 'node:fs';
-import {inCopy,creationFile,readLocal,localFolder} from './trial.mjs';
+import {inCopy,readLocal,localFolder} from './trial.mjs';
 import {saveJson,hash,sourceText} from '../src/files.mjs';
 import http from 'node:http';
 import path from 'node:path';
@@ -102,7 +103,7 @@ async function compile(directory) {
   return {snapshots,registry,job,assets,css,icon,script,version:version.digest('hex'),stamp,initial:stamp()};
 }
 
-export async function startEditor({directory=root,port=0,executable,language,endpoint,hotfixes=hotfixStore()}={}) {
+export async function startEditor({directory=root,port=0,executable,agent,language,endpoint,hotfixes=hotfixStore()}={}) {
   const online=onlineLibrary(undefined,undefined,{store:libraryCache()});
   const decoder=sessionDecoder();
   let current=await compile(directory),pending,active,batch,operations=0;
@@ -199,6 +200,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
   function launch(body,work){
     const job=randomUUID(),controller=new AbortController(),events=[];
     let timer,cursor=0,terminal;
+    const interactions=createInteractions(controller.signal);
     const expire=()=>{
       clearTimeout(timer);
       timer=setTimeout(()=>{
@@ -208,14 +210,19 @@ export async function startEditor({directory=root,port=0,executable,language,end
       timer.unref();
     };
     const release=()=>{clearTimeout(timer);jobs.delete(job);};
-    jobs.set(job,({after=0,command})=>{
+    jobs.set(job,({after=0,command,request,value,viewer,seenQuestion})=>{
+      if(command!=='shutdown'&&viewer!==body.viewer)throw Error('只能从发起任务的窗口访问');
+      if(command==='answer')interactions.answer(request,value);
       if(command==='stop'||command==='shutdown'){
         delete jobs.get(job).ticket;
         controller.abort(Error('已请求停止'));
       }
       if(command==='shutdown'||command==='release'&&terminal)release();
       else expire();
-      return {cursor,events:events.filter(item=>item.index>after),terminal};
+      const prompt=viewer===body.viewer&&!terminal?interactions.question():undefined;
+      // Do not resend an attachment, the full handoff or a large patch on every poll.
+      return {cursor,events:events.filter(item=>item.index>after),terminal,
+        question:prompt&&seenQuestion===prompt.id?{id:prompt.id}:prompt};
     });
     // Reattach only from the submitting tab. Keep metadata, never retain
     // the full request (draft, image samples and attachments) for discovery.
@@ -234,8 +241,8 @@ export async function startEditor({directory=root,port=0,executable,language,end
       }
       events.push({index:++cursor,event});
       if(events.length>128)events.shift();
-    }).then(result=>{terminal={result};},error=>{terminal={error:error.message||String(error)};})
-      .finally(()=>{operations--;if(jobs.has(job))expire();});
+    },interactions).then(result=>{terminal={result};},error=>{terminal={error:error.message||String(error)};})
+      .finally(()=>{interactions.close();operations--;if(jobs.has(job))expire();});
     return {job};
   }
   async function handle(req,res) {
@@ -314,7 +321,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
         }
         const poll=jobs.get(body.job);
         if(!poll)return res.writeHead(410).end('任务已结束或连接过期，请查看会话记录');
-        if(body.command&&!['stop','release'].includes(body.command))return res.writeHead(400).end();
+        if(body.command&&!['stop','release','answer'].includes(body.command))return res.writeHead(400).end();
         return json(poll(body));
       }
       if(req.url==='/chats'){
@@ -346,13 +353,12 @@ export async function startEditor({directory=root,port=0,executable,language,end
       }
       const state=await refresh();
       const stale=state.version!==version||state.job.revision!==revision;
-      const recheck=req.url==='/ai'&&body.action==='verifyCreation'&&body.allowRebase===true&&!body.live;
-      const preview=stale&&req.url==='/ai'&&body.action==='createShot'&&body.direct===true&&body.live===true&&body.detached===true&&
-        readLocal(creationFile(directory,id,body.session))?.impact;
+      const recheck=req.url==='/ai'&&body.action==='verifyAgentDraft'&&body.allowRebase===true&&!body.live;
       if(stale&&recheck&&body.dirty===false){
+        body.before=body.doc;
         body.doc={manifest:state.job.manifest,values:state.job.values};
         body.version=state.version;body.revision=state.job.revision;
-      }else if(stale&&!preview)return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
+      }else if(stale)return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
       if(req.url==='/notes')return json((await import('./notes.mjs')).notes(directory,body));
       if(req.url==='/control-audit'){
         approvedRegistry(directory,state,manifest);
@@ -371,17 +377,26 @@ export async function startEditor({directory=root,port=0,executable,language,end
         approvedRegistry(directory,state,manifest);
         if(body.readDrawing){
           const sources=stagedArt(directory,manifest);
-          return json({sources:sources?.size?[...sources]:undefined});
+          const {soundTickets}=await import('./staged-sound.mjs');
+          return json({sources:sources?.size?[...sources]:undefined,sounds:soundTickets(directory,{manifest,values})});
+        }
+        let sounds;
+        if(body.stageSounds){
+          const {receiveSounds}=await import('./staged-sound.mjs');
+          sounds=receiveSounds(directory,manifest,body.stageSounds);
+          if(!body.stageDrawing)return json({staged:true,sounds});
         }
         if(body.stageDrawing){
           const {attachDrawings}=await import('./generated-art.mjs');
-          const {components,files}=body.stageDrawing;
-          const {next,sources}=attachDrawings(directory,{manifest},{components},files,id);
+          const steps=Array.isArray(body.stageDrawing)?body.stageDrawing:[body.stageDrawing];
+          let next={manifest},sources;
+          for(const {components,files} of steps)
+            ({next,sources}=attachDrawings(directory,next,{components},files,id,sources));
           if(!sources||next.manifest.art!==body.expectedArt)throw Error('绘制提案已变化，请重新检查');
           const {checkDrawings}=await import('../src/check-drawings.mjs');
           await inCopy(directory,{...next,values:values??state.job.values},checkDrawings,[],sources);
           rememberArt(directory,next.manifest,sources);
-          return json({staged:true});
+          return json({staged:true,sounds});
         }
         if(!generated(manifest)&&!body.resourcePreview)throw Error('无效的绘制入口');
         const art=projectArt(directory,manifest,stagedArt(directory,manifest));
@@ -397,11 +412,11 @@ export async function startEditor({directory=root,port=0,executable,language,end
         if((res.destroyed||controller.signal.aborted)&&!(body.live===true&&body.detached===true))return;
         if(state!==current)throw Error('工程已变化，请重新预览');
         if(body.live===true&&body.detached===true){
-          return json(launch(body,async(signal,report)=>{
+          return json(launch(body,async(signal,report,interactions)=>{
             const finish=chats.track(body);
             try{
-              const result=await assistant({directory,executable,state,signal,report},body);
-              if((await refresh()).version!==version&&!(result.progress?.scoped&&['plan','createShot'].includes(body.action)))
+              const result=await assistant({directory,executable,agent,state,signal,report,...interactions},body);
+              if((await refresh()).version!==version)
                 throw Error('工程已变化，请重新预览');
               return result;
             }finally{finish();}
@@ -418,7 +433,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
           const assertCurrent=async()=>{
             if((await refresh()).version!==body.version)throw Error('工程已变化，请重新预览');
           };
-          const result=await assistant({directory,executable,state,signal:controller.signal,report,assertCurrent},body);
+          const result=await assistant({directory,executable,agent,state,signal:controller.signal,report,assertCurrent},body);
           await assertCurrent();
           if(stale&&recheck&&result.refreshed)result.savedBase={doc:body.doc,version:body.version,revision:body.revision,manual:manualEdits(state.job)};
           if(!stream)return json(result);
@@ -571,7 +586,7 @@ export async function startEditor({directory=root,port=0,executable,language,end
     });
   });
   await new Promise((ok,fail)=>server.once('error',fail).listen(port,'127.0.0.1',ok));
-  const chats=openChats(directory,server.address().port,executable);
+  const chats=openChats(directory,server.address().port);
   const releaseArt=retainArt(directory);
   return {url:'http://127.0.0.1:'+server.address().port,async close(){for(const check of checks.values())check.close();for(const poll of jobs.values())poll({command:'shutdown'});chats.close();releaseArt();server.close();server.closeAllConnections();await batch?.close();}};
 }

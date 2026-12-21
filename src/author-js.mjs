@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {parse} from '@babel/parser';
-import {transform} from 'esbuild';
+import {build,transform} from 'esbuild';
 import puppeteer from 'puppeteer-core';
 import {shellPath} from '../scripts/render/prepare.mjs';
 
@@ -13,7 +13,7 @@ const message=error=>error?.syscall?'脚本文件操作失败 '+error.code:Strin
 
 // Resolve each component against this invocation's private copy. Reject links
 // (including another name for the same inode), devices and Windows aliases.
-function sandbox(root,signal){
+function sandbox(root,signal,onRead){
   const original=fs.lstatSync(root);
   if(!original.isDirectory())throw Error('需要独立的脚本工作目录');
   root=fs.realpathSync(root);
@@ -72,6 +72,7 @@ function sandbox(root,signal){
             fs.readSync(fd,bytes,0,n,offset)!==n)throw Error('读取时文件已变化');
         }finally{fs.closeSync(fd);}
       }
+      if(!prior&&name.startsWith('work/'))onRead?.(name);
       return {size,data:bytes.toString('base64')};
     }
     if(op!=='write')throw Error('不支持此操作');
@@ -89,10 +90,18 @@ function sandbox(root,signal){
     if(upload.offset===length){staged.set(name,upload.bytes);upload=undefined;}
     return bytes.length;
   }
-  return {call(input){
+  return {module(name){
+    const {stat}=lookup(name);
+    if(!stat||stat.size>2*MiB)throw Error('import 模块不存在或超过 2 MiB '+name);
+    const chunks=[];
+    for(let offset=0;offset<stat.size;offset+=MiB)
+      chunks.push(Buffer.from(request({op:'read',name,offset,length:MiB}).data,'base64'));
+    onRead?.(name);
+    return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));
+  },call(input){
     try{return {value:request(input)};}
     catch(error){return {error:message(error)};}
-  },commit(){
+  },commit(onWrite){
     for(const [name,data] of staged){
       const {file}=lookup(name,false,true);
       fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
@@ -101,6 +110,7 @@ function sandbox(root,signal){
       try{
         fs.writeFileSync(tmp,data,{flag:'wx',mode:0o600});
         fs.renameSync(tmp,file);
+        onWrite?.(name);
       }finally{fs.rmSync(tmp,{force:true});}
     }
   }};
@@ -234,33 +244,85 @@ function supervise({script,args,limit,budget}){
   });
 }
 
-async function compile(source,language){
-  if(!['javascript','typescript'].includes(language))throw Error('需要 javascript 或 typescript');
-  if(typeof source!=='string'||Buffer.byteLength(source)>2*MiB)throw Error('脚本源码超过 2 MiB');
-  const script=parse(source,{sourceType:'script',strictMode:true,allowReturnOutsideFunction:true,allowAwaitOutsideFunction:true,
+// Resolve a closed graph of static imports without asking the host resolver
+// for packages, metadata, tsconfig paths, or files outside this private copy.
+function relativeModule(importer,specifier){
+  if(!/^\.\.?\//.test(specifier)||!/\.(?:m?js|ts)$/.test(specifier)||specifier.includes('\\'))
+    throw Error('import 只允许 work/ 内以 ./ 或 ../ 开头的 .js、.mjs、.ts 文件');
+  const names=importer.split('/').slice(0,-1);
+  for(const part of specifier.split('/')){
+    if(part==='.')continue;
+    if(part==='..'){
+      if(names.length<=1)throw Error('import 不能越过 work/ 目录');
+      names.pop();
+    }else names.push(part);
+  }
+  if(names[0]!=='work')throw Error('import 仅支持 work/ 内的模块');
+  return names.join('/');
+}
+function parseModule(source,file,language,entry){
+  const script=parse(source,{sourceType:'module',strictMode:true,allowReturnOutsideFunction:entry,allowAwaitOutsideFunction:true,
     plugins:language==='typescript'?['typescript']:[]});
   const stack=[script.program];
   while(stack.length){
     const item=stack.pop();
-    if(item.type==='Import'||item.type==='ImportExpression'||item.type==='TSImportType')throw Error('脚本不允许 import');
+    if(['Import','ImportExpression','TSImportType','TSImportEqualsDeclaration','TSExternalModuleReference'].includes(item.type)||
+       item.type==='MetaProperty'&&item.meta?.name==='import')throw Error('不允许动态 import 和外部模块');
+    if(item.source?.type==='StringLiteral'&&(item.type==='ImportDeclaration'||item.type.startsWith('Export')))
+      relativeModule(file,item.source.value);
     for(const child of Object.values(item)){
       if(Array.isArray(child)){for(const node of child)if(node?.type)stack.push(node);}
       else if(child?.type)stack.push(child);
     }
   }
-  const {code}=await transform('async function main(vb,console){\n'+source+'\n}',{
-    loader:language==='typescript'?'ts':'js',target:'es2022',legalComments:'none',logLevel:'silent',tsconfigRaw:'{}'
-  });
+  return script.program.body.filter(n=>n.type==='ImportDeclaration');
+}
+async function compile(source,language,file,files){
+  if(!['javascript','typescript'].includes(language))throw Error('需要 javascript 或 typescript');
+  if(typeof source!=='string'||Buffer.byteLength(source)>2*MiB)throw Error('脚本源码超过 2 MiB');
+  const options={target:'es2022',legalComments:'none',logLevel:'silent',tsconfigRaw:'{}'};
+  const loader=language==='typescript'?'ts':'js';
+  const imports=parseModule(source,file,language,true);
+  let code;
+  if(!imports.length){
+    ({code}=await transform('async function main(vb,console){\n'+source+'\n}',{loader,...options}));
+  }else{
+    const header=imports.map(n=>source.slice(n.start,n.end)).join('\n');
+    for(const n of imports.reverse())source=source.slice(0,n.start)+'\n'+source.slice(n.end);
+    const main=header+'\nexport default async function(vb,console){\n'+source+'\n}';
+    let bytes=Buffer.byteLength(main),count=0;
+    const result=await build({...options,entryPoints:[file],bundle:true,write:false,platform:'neutral',
+      format:'iife',globalName:'__vbEntry',plugins:[{name:'work',setup(builder){
+        builder.onResolve({filter:/.*/},({kind,importer,path})=>{
+          if(kind==='entry-point')return {path:file,namespace:'work'};
+          if(kind!=='import-statement')throw Error('只允许静态 import');
+          const key=relativeModule(importer,path);
+          if(key===file)throw Error('不能 import 当前运行的入口脚本');
+          return {path:key,namespace:'work'};
+        });
+        builder.onLoad({filter:/.*/,namespace:'work'},({path})=>{
+          if(path===file)return {contents:main,loader};
+          const contents=files.module(path);
+          if(++count>256||(bytes+=Buffer.byteLength(contents))>8*MiB)throw Error('import 总计最多 256 个模块、8 MiB');
+          const ts=path.endsWith('.ts');
+          parseModule(contents,path,ts?'typescript':'javascript',false);
+          return {contents,loader:ts?'ts':'js'};
+        });
+      }}]});
+    // Module initialization must run *after* workerMain has removed network
+    // and storage APIs. Modules and the entry get the same limited vb object.
+    code='async function main(vb,console){\n'+result.outputFiles[0].text+'\nreturn __vbEntry.default(vb,console);\n}';
+  }
   return '"use strict";\n'+code+'\n('+workerMain.toString()+')(main);';
 }
 
-export async function runScript({root,language,source,args=[],signal,timeoutMs=30000}){
+export async function runScript({root,language,source,entry='work/inline.js',onRead,onWrite,args=[],signal,timeoutMs=30000}){
   signal?.throwIfAborted();
   let browser,closing;
   try{
     if(!Array.isArray(args)||Buffer.byteLength(JSON.stringify(args))>MiB)throw Error('args 需要不超过 1 MiB 的数组');
-    const files=sandbox(root,signal);
-    const script=await compile(source,language);
+    const files=sandbox(root,signal,onRead);
+    const script=await compile(source,language,entry,files);
     signal?.throwIfAborted();
     const shell=shellPath();
     if(!shell||!/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell))||!fs.lstatSync(shell,{throwIfNoEntry:false})?.isFile())
@@ -280,7 +342,7 @@ export async function runScript({root,language,source,args=[],signal,timeoutMs=3
     signal?.throwIfAborted();
     if(typeof reply!=='string'||Buffer.byteLength(reply)>MiB)return fail('脚本输出超过 1 MiB');
     const output=JSON.parse(reply);
-    if(output.code===0)files.commit();
+    if(output.code===0)files.commit(onWrite);
     return output;
   }catch(error){
     signal?.throwIfAborted();

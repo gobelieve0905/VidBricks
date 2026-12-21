@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {compileScene} from '../agent-scene.mjs';
-import {studioAgent} from '../studio-agent.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
 import {schema} from '../src/schema.mjs';
 import {projects} from './corpus/projects.mjs';
 import {splits,withProject} from './corpus/suite.mjs';

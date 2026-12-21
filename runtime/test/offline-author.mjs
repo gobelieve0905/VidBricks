@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 
-// Replace only the model's decisions. Load the caller's actual Pi extension,
-// including when the caller is the installed desktop runtime.
+// Run a scripted native protocol peer. All tools and media pass through
+// the exact same short-lived command that a terminal user receives.
 export function installAuthor(executable,author){
   fs.writeFileSync(executable,String.raw`
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import {pathToFileURL} from 'node:url';
+import {spawnSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import {createInterface} from 'node:readline';
 
 if(process.argv.includes('--version')){console.log('1.10.0');process.exit();}
@@ -16,37 +17,33 @@ const [provider,...ids]=(flag('--model')??'mock/author').split('/');
 const model={provider,id:ids.join('/')||'author',name:'Offline author',input:['text','image']};
 const send=event=>console.log(JSON.stringify(event));
 const author=(${author});
-const tools=new Map(),hooks=new Map();
-const controller=new AbortController();
-let index=0;
-async function call(toolName,args={}){
-  controller.signal.throwIfAborted();
-  assert(tools.has(toolName),'未注册的制作工具 '+toolName);
-  assert(flag('--tools').split(',').includes(toolName),'Pi 未开放 '+toolName);
-  const event={toolName,toolCallId:'offline-'+(++index)};
-  send({...event,type:'tool_execution_start',args});
-  let result;
-  try{
-    result=await tools.get(toolName).execute(event.toolCallId,args,controller.signal,
-      partialResult=>send({...event,type:'tool_execution_update',partialResult}));
-  }catch(error){
-    result={isError:true,content:[{type:'text',text:error.message}],details:{}};
+const sessionId=flag('--session')||randomUUID();
+let file;
+async function call(name,args={}){
+  const r=spawnSync(process.execPath,[file,'--json',name,'-'],{input:JSON.stringify(args),encoding:'utf8',maxBuffer:64*1024*1024});
+  assert(!r.error,r.error);
+  assert(r.stdout,r.stderr);
+  const result=JSON.parse(r.stdout);
+  for(const b of result.content)if(b.file){
+    assert.equal(path.dirname(b.file),path.dirname(file));
+    b.data=fs.readFileSync(b.file).toString('base64');
   }
-  const isError=!!result.isError;
-  hooks.get('tool_result')?.({...event,...result,isError,input:args},{abort:()=>controller.abort()});
-  send({...event,type:'tool_execution_end',result,isError});
   return result;
 }
-for await(const line of createInterface({input:process.stdin})){
+const input=createInterface({input:process.stdin})[Symbol.asyncIterator]();
+const receive=async()=>JSON.parse((await input.next()).value);
+for await(const line of input){
   const {id,type,message:prompt,images=[]}=JSON.parse(line);
-  send({type:'response',id,success:true,data:{model,models:[model],thinkingLevel:flag('--thinking'),disposition:'started'}});
+  send({type:'response',id,success:true,data:{sessionId,model,models:[model],thinkingLevel:flag('--thinking'),disposition:'started'}});
   if(type!=='prompt')continue;
   try{
-    assert.equal(process.env.VIDBRICKS_AUTHOR,'1');
-    const register=(await import(pathToFileURL(flag('--extension')))).default;
-    register({registerTool:t=>tools.set(t.name,t),on:(name,callback)=>hooks.set(name,callback)});
-    hooks.get('agent_start')?.();
-    const text=await author({call,prompt,images});
+    assert(!flag('--extension')&&!flag('--tools')&&!flag('--skill'));
+    const row=prompt.split('\n').findLast(s=>s.includes("vb.mjs' list"));
+    assert(row,'未收到临时工具连接');
+    const quoted=row.slice(0,row.indexOf("' list")).split(" '").at(-1);
+    file=quoted.replaceAll("'\\''","'").replaceAll("''","'");
+    assert(path.isAbsolute(file)&&path.basename(file)==='vb.mjs'&&path.basename(path.dirname(file)).startsWith('vidbricks-turn-'));
+    const text=await author({call,prompt,images,send,sessionId,flag,receive});
     assert.equal(typeof text,'string');
     send({type:'message_end',message:{role:'assistant',stopReason:'stop',content:[{type:'text',text}],
       usage:{input:38,cacheRead:11,cacheWrite:0,output:27}}});

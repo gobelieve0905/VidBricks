@@ -2,11 +2,11 @@
 
 在 Codex 中按需求、参考视频和 SKU 素材制作分层视频。可自行选帧、查看局部画面、核对声音，或精修实时选区、图层和关键帧。修改先预览，确认后进入可撤销的草稿。保存仍在 VidBricks 中完成。
 
-制作工具需要配套的新版桌面服务。先用 `studio_projects` 选择工程窗口，用 `video_task` 查看可用工作区，用 `video_guide` 读取制作规范。窗口模式可以在母版中增改图层。新增自绘组件源码时使用绑定工程的 MCP。
+制作工具需要配套的新版桌面服务。`studio_selection` 直接读取点选，不用转述组件名。多个窗口时用 `studio_projects` 选择目标。`video_task` 与 `video_guide` 可查询工作区和制作说明。窗口模式可以在母版中增改图层。新增自绘组件源码时使用绑定工程的 MCP。
 
 ## 准备
 
-安装 VidBricks 桌面应用，并确保 Codex 能从 PATH 运行 Node.js 22.19+ 的 `node`。无需 Pi、第三方配置管理器或额外的模型密钥。插件通过本地 stdio 调用应用自带的 MCP 服务。
+安装 VidBricks 桌面应用，并确保 Codex 能从 PATH 运行 Node.js 22.19+ 的 `node`。无需第三方配置管理器或额外的模型密钥。插件通过本地 stdio 调用应用自带的 MCP 服务。
 
 默认查找 macOS 的 `/Applications/VidBricks.app`、`~/Applications/VidBricks.app`，或 Windows 的 `%LOCALAPPDATA%\Programs\VidBricks`。使用便携版或自定义目录时，在启动 Codex 前将环境变量 `VIDBRICKS_APP_DIR` 设为 .app 或包含 runtime 和 agent 的 Windows 应用目录的绝对路径。
 

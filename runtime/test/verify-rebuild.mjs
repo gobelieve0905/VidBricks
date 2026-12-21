@@ -9,7 +9,7 @@ import {prepare} from '../host.mjs';
 import {mixAudio} from '../audio.mjs';
 import {validateProject} from '../src/contract.mjs';
 import {contentValue} from '../../src/content.mjs';
-import {assistant} from '../assistant.mjs';
+import {assistant} from '../../test/legacy/runtime/assistant.mjs';
 
 const scene=s=>s.job.manifest.compositions[0];
 const source=process.argv[2];

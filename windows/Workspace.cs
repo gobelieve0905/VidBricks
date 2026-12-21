@@ -44,6 +44,14 @@ internal sealed class Preferences
     }
 }
 
+internal sealed class AgentLink
+{
+    public string id { get; set; }
+    public string name { get; set; }
+    public bool available { get; set; }
+    public bool custom { get; set; }
+    public string location { get; set; }
+}
 internal sealed class Reply
 {
     public string error { get; set; }
@@ -56,8 +64,8 @@ internal sealed class Reply
     public string message { get; set; }
     public string clipboard { get; set; }
     public string directory { get; set; }
-    public bool installed { get; set; }
-    public bool disabled { get; set; }
+    public AgentLink[] agents { get; set; }
+    public string preferred { get; set; }
     public bool legacyChoice { get; set; }
     public bool canKeep { get; set; }
     public bool canStop { get; set; }

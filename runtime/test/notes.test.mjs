@@ -48,7 +48,7 @@ test('T5.2 模拟双屏负坐标、显示缩放、平移、留白和旋转父层
 
 import {groupNotes,reviewGroups,notePrompt} from '../src/note-review.mjs';
 import {prepare} from '../host.mjs';
-import {assistant,history} from '../assistant.mjs';
+import {assistant,history} from '../../test/legacy/runtime/assistant.mjs';
 import {layerGraph} from '../../src/layers.mjs';
 import {noteDigest} from '../src/notes.mjs';
 

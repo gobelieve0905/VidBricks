@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fixture,revisionCase,offlineReply} from './creation-case.mjs';
 import {levels} from './rule-case.mjs';
-import {creation} from '../creation.mjs';
+import {creation} from '../../test/legacy/runtime/creation.mjs';
 import {compileScene} from '../agent-scene.mjs';
 import {replaceScene} from '../src/story.mjs';
 import {backUp,restore} from '../trial.mjs';

@@ -1,7 +1,7 @@
 import {maxLayers} from './src/creation-limits.mjs';
 import {replay} from './src/rule-engine.mjs';
 import {checkBindings} from './src/track-events.mjs';
-import {requirementAt,cleanBrief} from './src/creation-requirements.mjs';
+import {requirementAt,cleanBrief,gameplayRequest} from './src/creation-requirements.mjs';
 import {layerGraph,layerFrame} from '../src/layers.mjs';
 import {contentValue} from '../src/content.mjs';
 import {rangeValues} from './src/guard.mjs';
@@ -10,7 +10,13 @@ import {rangeValues} from './src/guard.mjs';
 // additional observations, never replace these requirements.
 export function expectations(intent,scope){
   const rules=intent.user.records.filter(r=>['sources','sameTeam','attractTeam'].includes(r.field)).map(r=>({...r}));
-  return {revision:intent.revision,rules,event:rules.some(r=>r.last)?undefined:scope?.event,categories:quantities(intent.user)};
+  const gameplay=gameplayRequest(intent.user.original,...intent.user.revisions);
+  if(gameplay){
+    const record=intent.user.records.findLast(r=>r.field==='gameplay'&&r.value===gameplay.value);
+    if(record)for(const key of ['id','object','shot','afterShot','range','event'])if(record[key]!=null)gameplay[key]=record[key];
+  }
+  return {revision:intent.revision,rules,event:rules.some(r=>r.last)?undefined:scope?.event,categories:quantities(intent.user),
+    ...(gameplay?{gameplay}:{})};
 }
 
 function fail(object,frame,reason,fix,category='RULE'){

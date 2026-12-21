@@ -4,7 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {fixture} from './creation-case.mjs';
-import {studioAgent} from '../studio-agent.mjs';
+import {createAgentDraft} from '../../src/agent-draft.mjs';
+
+// Exercise the actual selection/whole-project bridge with deterministic input.
+async function writeScene(root,{id,doc,settings,prompt},program){
+  const task=await createAgentDraft({root,id,doc,prompt,settings,signal:AbortSignal.timeout(90000)});
+  try{
+    await task.execute('video_write',{path:'scene.json',content:JSON.stringify(program)});
+    return task.snapshot().next.manifest.compositions.find(c=>c.id===id);
+  }finally{task.close();}
+}
 import {replaceScene} from '../src/story.mjs';
 import {editLayers} from '../../src/layers.mjs';
 import {saveJson} from '../../src/files.mjs';
@@ -33,10 +42,7 @@ test('双点汇合在 App 隔离候选与外部原生工程中轨道、精修及
   for(const entry of ['app','external']){
     const directory=path.join(root,entry);
     const body=fixture(directory,false),{id}=body;
-    const scene=entry==='external'?nativeScene(id):(await studioAgent({
-      directory,state:{job:body.doc,registry:new Map()},signal:AbortSignal.timeout(30000),
-      invoke:async({studio})=>JSON.stringify(studio?program:{pass:true})
-    },{...body,prompt:'双点汇合'},body.media,{})).scene;
+    const scene=entry==='external'?nativeScene(id):await writeScene(directory,{...body,prompt:'双点汇合'},program);
     const doc=replaceScene(body.doc,id,scene);
     const values=editLayers(scene,doc.values,{left:{props:{tint:'#1469cd'}}});
     saveJson(path.join(directory,'vidbricks-project.json'),doc.manifest);
@@ -98,10 +104,7 @@ for(const spec of adCases)test('T8.2 固定分层样本双入口 '+spec.id,async
     body.media=listMedia(directory,body.doc.manifest);
     body.newVideo=true;body.prompt='新建 15 秒分层广告，标题为 '+spec.english;
     const program=fixedAd(spec);
-    const scene=entry==='app'?(await studioAgent({
-      directory,state:{job:body.doc,registry:new Map()},signal:AbortSignal.timeout(60000),
-      invoke:async({studio})=>JSON.stringify(studio?program:{pass:true})
-    },body,body.media,{})).scene:compileScene(program,{...body,brief:body.prompt,files:body.media}).scene;
+    const scene=entry==='app'?await writeScene(directory,body,program):compileScene(program,{...body,brief:body.prompt,files:body.media}).scene;
     const doc=replaceScene(body.doc,id,scene);
     doc.values.positions.art=[4,2];
     const point=await captureVersion(directory,doc);

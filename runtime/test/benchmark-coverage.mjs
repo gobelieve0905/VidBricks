@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {designs,project} from './corpus/coverage-v5.mjs';
 import {splits,withProject} from './corpus/suite.mjs';
 import {schema} from '../src/schema.mjs';
-import {assistant} from '../assistant.mjs';
+import {assistant} from '../../test/legacy/runtime/assistant.mjs';
 import {proposal} from '../src/guard.mjs';
 const split=process.argv[2]??'dev';
 assert(splits.includes(split));

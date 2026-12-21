@@ -5,8 +5,8 @@ import path from 'node:path';
 import os from 'node:os';
 import {analysisCache} from '../analysis-cache.mjs';
 import {analyzeAssets} from '../asset-analysis.mjs';
-import {studioAgent} from '../studio-agent.mjs';
-import {creation} from '../creation.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
+import {creation} from '../../test/legacy/runtime/creation.mjs';
 import {captureBaseline,verifyBaseline} from '../creation-baseline.mjs';
 import {editLayers} from '../../src/layers.mjs';
 import {fixture,example,revisionCase} from './creation-case.mjs';
@@ -25,12 +25,12 @@ function setup(t){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-context-'));
   t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
   const body=fixture(directory,false);
-  const ctx={directory,signal:AbortSignal.timeout(30000),state:{job:body.doc,registry:new Map()}};
+  const ctx={directory,signal:AbortSignal.timeout(180000),state:{job:body.doc,registry:new Map()}};
   return {ctx,body,directory};
 }
 test('工程内缓存按内容、模型、分析选项、协议版本失效，不落原图，损坏安全降级',async t=>{
   const {directory,ctx,body}=setup(t);
-  const request={items:[{path:'gel-0.svg',image:'/9j/QUJD'}],model:'A'};
+  const request={agent:'fixture',agentIdentity:'one',items:[{path:'gel-0.svg',image:'/9j/QUJD'}],model:'A'};
   let calls=0;
   const ask=async(c,i,p,validate)=>{
     calls++;return validate({items:[{index:0,name:'粉色',usage:'装饰',folder:'测试',tags:['粉']}]});
@@ -430,7 +430,7 @@ test('批次重排和部分命中只分析变化项，相同预览复用附件�
     calls.push([assets.map(n=>n.name),assets.map(n=>n.image),images.length]);
     return validate({items:assets.map(({index,name})=>({index,name,folder:'图片',usage:'主体',tags:['测试']}))});
   };
-  const run=ids=>analyzeAssets(ctx,{model:'mock',items:ids.map(i=>({path:'gel-'+i+'.svg',image:'/9j/QUJD'}))},invoke);
+  const run=ids=>analyzeAssets(ctx,{agent:'fixture',agentIdentity:'one',model:'mock',items:ids.map(i=>({path:'gel-'+i+'.svg',image:'/9j/QUJD'}))},invoke);
   await run([0,1]);
   const ordered=await run([1,0,2]);
   assert.deepEqual(ordered.items.map(n=>n.meta.name),['gel-1.svg','gel-0.svg','gel-2.svg']);

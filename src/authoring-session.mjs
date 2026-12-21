@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {hash,projectText} from './files.mjs';
-import {format,replaceScene} from '../runtime/src/story.mjs';
-import {briefSettings} from '../runtime/src/brief.mjs';
+import {canvasSettings,replaceScene} from '../runtime/src/story.mjs';
+import {briefCanvas} from '../runtime/src/brief.mjs';
 import {listMedia} from '../runtime/media-library.mjs';
 import {drawingPath,attachDrawings} from '../runtime/generated-art.mjs';
 import {prepareDraft,previewInputs} from '../runtime/creation-draft.mjs';
@@ -15,6 +15,16 @@ import {casualAd} from '../runtime/src/game-creative.mjs';
 
 const sessions=new WeakMap();
 export function clearAuthoring(ledger){sessions.delete(ledger);}
+// Keep the work/ filesystem, watch subscriptions and the original brief when
+// the author abandons a composition to try another approach in the same task.
+export function abandonProposals(ledger){
+  ledger.plans.clear();
+  for(const task of sessions.get(ledger)?.values()??[]){
+    task.drawings={};
+    task.settings=task.initialSettings;
+    delete task.pendingDrawing;
+  }
+}
 export function authoring(ledger,id){
   if(!ledger)return {drawings:{}};
   if(!sessions.has(ledger))sessions.set(ledger,new Map());
@@ -27,18 +37,21 @@ export const beginFields={
   references:z.array(z.string()).optional(),required:z.array(z.string()).optional(),
   settings:z.object({width:z.number(),height:z.number(),fps:z.number(),seconds:z.number()}).optional()
 };
+// Inferred numbers are suggestions only. A product label or a reference
+// time code must not prevent the client from opening or sizing a project.
 export function briefFor(task,raw){
-  const settings=task.settings??raw;
-  return task.prompt?briefSettings(task.prompt,{...settings,count:1}):{...settings,count:1};
+  if(task.settings)return canvasSettings(task.settings);
+  try{return canvasSettings(briefCanvas(task.prompt??'',raw));}
+  catch{return {width:raw.width,height:raw.height,fps:raw.fps,seconds:raw.seconds};}
 }
 export function beginTask(task,args,settings,files){
   const {prompt,history=[],references=[],required=[]}=args;
   const paths=new Set(files.map(f=>f.path));
   for(const name of [...references,...required])if(!paths.has(name))throw Error('素材不在工程清单 '+name);
   const next={prompt,history,references,required,settings:args.settings};
-  next.settings=format(briefFor(next,settings));
+  next.settings=briefFor(next,settings);
   for(const key of Object.keys(task))delete task[key];
-  Object.assign(task,next,{drawings:{}});
+  Object.assign(task,next,{drawings:{},initialSettings:next.settings});
   return next;
 }
 export function stageDrawing(task,name,content){
@@ -54,14 +67,25 @@ export function stageDrawing(task,name,content){
 export function programSettings(program,base){
   const fps=program.fps??base.fps;
   const seconds=program.seconds??(program.duration==null?base.seconds:program.duration/fps);
-  return format({fps,seconds,width:program.width??base.width,height:program.height??base.height,count:1});
+  return canvasSettings({fps,seconds,width:program.width??base.width,height:program.height??base.height});
 }
-export function compileProposal(root,manifest,id,input,task,base,preserve,priorSources){
+// A new scene replaces overrides belonging to removed source layers. Other
+// compositions and incremental edits keep their own refinement state.
+export function replacementValues(manifest,values,plan){
+  if(!plan?.scene||plan.preserve)return values;
+  return replaceScene({manifest,values},plan.scene.id,plan.scene).values;
+}
+export function taskMedia(root,manifest,task,input={}){
   const brief=task.prompt??'';
-  const settings=task.settings??programSettings(input,base);
   const refs=new Set(task.references??input.references?.map(r=>r.path));
   const files=listMedia(root,manifest).map(f=>({...f,reference:refs.has(f.path),required:task.required?.includes(f.path)??false}));
   for(const file of files)if(file.reference||file.required)file.role=mediaRole(file,brief);
+  return files;
+}
+export function compileProposal(root,manifest,id,input,task,base,preserve,priorSources){
+  const brief=task.prompt??'';
+  const settings=programSettings(input,task.settings??base);
+  const files=taskMedia(root,manifest,task,input);
   const intent=creationIntent({prompt:brief,id,doc:{manifest}});
   const config={id,settings,files,brief,intent,assertions:expectations(intent),casualAd:casualAd(brief)};
   config.expectedSubjects=requestedSubjects(brief,config.assertions);

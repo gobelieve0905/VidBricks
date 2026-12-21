@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {discoverPi} from '../src/pi-runtime.mjs';
+import {discoverPi} from './legacy/pi-runtime.mjs';
 
 test('Pi version checks reuse the same installation and notice a replaced CLI immediately',t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'模型 检测-'));

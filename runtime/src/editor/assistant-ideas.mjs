@@ -1,6 +1,4 @@
 import {ui} from '../../../src/language.mjs';
-import {button,el} from './forms.mjs';
-import {icon} from './icons.mjs';
 
 export function quickIdeas(rows){
   const ideas=[];
@@ -18,66 +16,11 @@ export function quickIdeas(rows){
   return ideas.slice(0,3);
 }
 
-export function assistantIdeas({api,read,model,scene,append,lifetime}){
-  const box=el('section','aiIdeas'),bar=el('div','ideaBar'),items=el('div','ideaList');
-  const label=el('strong','',ui('快捷修改','Quick edits'));
-  const ask=button('',request);
-  ask.id='aiSuggest';
-  ask.title=ui('使用当前模型分析所选图层，不改动草稿','Ask the current model about selected layers without editing');
-  const note=el('small');
-  note.setAttribute('role','status');
-  bar.append(label,ask);box.append(bar,items,note);
-  let requestController,selection;
-  function idle(){
-    ask.innerHTML=icon('spark',14)+ui('AI 建议','AI ideas');
-    requestController=undefined;
-  }
-  function cancel(){
-    requestController?.abort();
-    idle();
-    note.textContent='';
-  }
-  lifetime.addEventListener('abort',cancel);
-  function show(ideas){
-    items.replaceChildren(...ideas.map(([title,text])=>{
-      const item=button(title,()=>append(text));
-      item.title=text;
-      return item;
-    }));
-  }
-  async function request(){
-    if(requestController){cancel();return;}
-    const controller=requestController=new AbortController();
-    ask.textContent=ui('停止分析','Stop');
-    note.textContent=ui('正在分析选中图层…','Analyzing selected layers…');
-    const {frame,current}=read();
-    try {
-      const result=await api({action:'suggest',model:model.value,language:document.documentElement.lang.split('-')[0],
-        id:scene.id,frame,doc:current,scope:{kind:'selection',ids:selection}},controller.signal);
-      if(controller.signal.aborted)return;
-      label.textContent=ui('点击添加到要求','Add to brief');
-      show(result.suggestions.map(t=>[t,t]));
-      note.textContent='';
-    } catch(err){
-      if(!controller.signal.aborted)note.textContent=err.message;
-    } finally {if(requestController===controller)idle();}
-  }
-  function update(ids){
-    cancel();selection=ids;
-    box.hidden=!ids.length;
-    const rows=ids.map(id=>read().bound.graph.nodes.get(id)).filter(Boolean);
-    label.textContent=ui('快捷修改','Quick edits');
-    ask.disabled=!rows.some(n=>!n.disabled);
-    show(quickIdeas(rows));
-    if(ask.disabled)note.textContent=ui('所选图层已锁定','Selection locked');
-  }
-  return {box,update,cancel};
-}
-
 export function taskIdeas(rows,{master=true,files=0,shot=0}={}){
   const ideas=quickIdeas(rows);
   const add=(title,text)=>ideas.push([title,text]);
   if(rows.length){
+    add(ui('AI 建议','AI ideas'),ui('只提建议，你觉得选中的内容有哪些值得改进的地方？','Review only. What would you improve about this selection?'));
     if(rows.some(n=>n.content?.asset&&!n.disabled&&!n.protect?.includes('asset')))
       add(ui('替换素材','Replace asset'),ui('只替换选中对象的素材，保留位置和动效。','Replace the selected asset and keep its position and motion.'));
     if(rows.length>1)add(ui('保留选区','Keep selection'),ui('只提建议，保留所选对象，检查关联音画是否同步。','Review only. Keep selected objects and check audio sync.'));

@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {studioAgent} from '../studio-agent.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
 import {fixture,example,offlineReply} from './creation-case.mjs';
 import {compileScene} from '../agent-scene.mjs';
 import {captureBaseline,verifyBaseline} from '../creation-baseline.mjs';
 import {replaceScene} from '../src/story.mjs';
 import {hash} from '../../src/files.mjs';
 import {editLayers} from '../../src/layers.mjs';
-import {assistant} from '../assistant.mjs';
+import {assistant} from '../../test/legacy/runtime/assistant.mjs';
 import {prepare} from '../host.mjs';
 
 test('关联轨道手调时间与验收方案冲突时保留只读预览，不能应用',async t=>{

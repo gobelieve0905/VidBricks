@@ -21,6 +21,7 @@ export async function desktop(standard,exercise) {
     VIDBRICKS_SYSTEM_PI:'off',VIDBRICKS_PORT:String(reserve.address().port),VIDBRICKS_LANGUAGE:'zh',
     npm_config_offline:'true',NODE_PATH:'',NODE_OPTIONS:''};
   delete env.VIDBRICKS_PI;
+  delete env.VIDBRICKS_AGENT;
   await new Promise(resolve=>reserve.close(resolve));
   const loaded=name=>import(pathToFileURL(path.join(agent,name)).href);
   const {withPage}=await loaded('scripts/render/browser.mjs');

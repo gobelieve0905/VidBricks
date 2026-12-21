@@ -35,7 +35,8 @@ export function referenceScope(base,refs,ctx){
   }))];
   if(shots.length){
     const {from,to}=shots[0];
-    return {kind:'range',from,to,...(ids.length?{targets:ids}:{})};
+    const targets=ids.length?ids:base.kind==='selection'?base.ids:base.targets;
+    return {kind:'range',from,to,...(targets?.length?{targets}:{})};
   }
   if(!ids.length)return base;
   return ['range','shot'].includes(base.kind)?{...base,targets:ids}:{kind:'selection',ids};

@@ -84,7 +84,7 @@ export function library(ctx){
   const newPart=button(ui('＋ 创建','＋ Create'),()=>create());
   newPart.id='createPart';newPart.title=ui('将选中的同级图层创建为组件','Create component from selection');
   const popup=el('div','resourceMenu');popup.popover='auto';document.body.append(popup);
-  popup.append(button(ui('询问 AI 助手','Ask AI assistant'),()=>{
+  popup.append(button(ui('询问 Agent','Ask agent'),()=>{
     popup.hidePopover();
     const assistant=get('assistant');
     if(assistant.getAttribute('aria-expanded')!=='true')assistant.click();

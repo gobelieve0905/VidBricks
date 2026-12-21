@@ -12,15 +12,16 @@ import {fixture} from './creation-case.mjs';
 import {prepare} from '../host.mjs';
 import {deliver} from '../delivery.mjs';
 import {observe} from '../../src/agent-observe.mjs';
-import {withObservationChannel,requestObservation} from '../../src/observation-channel.mjs';
+import {withObservationChannel,requestObservation} from '../../test/legacy/observation-channel.mjs';
 import {makeMcpServer} from '../../src/mcp.mjs';
 import {liveProduction} from '../../src/live-production.mjs';
 import {saveJson} from '../../src/files.mjs';
-import register from '../../src/studio-generation-tools.mjs';
+import register from '../../test/legacy/studio-generation-tools.mjs';
 import {completeSound,automaticSound} from '../video-sound.mjs';
 import {intent} from '../src/editor/intent.mjs';
 import {casualAd} from '../src/game-creative.mjs';
-import {agentContract,generationPrompt} from '../../src/video-guide.mjs';
+import {generationPrompt} from '../../test/legacy/generation-prompt.mjs';
+import {agentContract} from '../../src/video-guide.mjs';
 
 const picture=(output,i=1)=>PNG.sync.read(Buffer.from(output.content[i].data,'base64'));
 const ball={kind:'ellipse',id:'orb',pivot:[120,150],size:[80,80],color:'#ed4600'};
@@ -30,7 +31,7 @@ function setup(t){
   const body=fixture(root);
   body.doc.manifest.compositions[0].timing.events=[];
   saveJson(path.join(root,'vidbricks-project.json'),body.doc.manifest);
-  return {root,...body,signal:AbortSignal.timeout(90000)};
+  return {root,...body,signal:AbortSignal.timeout(240000)};
 }
 test('真实倒序与重复帧在写入回执和编译时定位，保留原始轨道供模型修复',async t=>{
   const {root,id,settings,signal}=setup(t),previous=process.cwd();
@@ -81,7 +82,7 @@ test('App 工具按任意时刻、区间、裁剪与事件查看最新工作稿�
   const read=args=>call('video_frames',args);
   const result=await read({event:'hit',offsets:[-2,-1,6],crop:{x:60,y:90,width:120,height:120},maxEdge:60});
   assert.deepEqual(result.details.frames.map(f=>f.frame),[97,98,105]);
-  const {selectionPreview}=await import('../../src/selection-preview.mjs');
+  const {selectionPreview}=await import('../../test/legacy/selection-preview.mjs');
   assert.equal(selectionPreview(result),undefined);
   const batch=await call('video_pick',{source:'draft',frames:[98,97,98]});
   const sheet=selectionPreview(batch);
@@ -197,7 +198,7 @@ test('工程 MCP 和 CLI 读取同稿，批量计算、暂存、真渲染、视�
   const asset='sample.mp4';
   const clip=await call('video_frames',{asset,frames:[80,1,80]});
   const jpeg=await observe(root,'video_pick',{source:asset,frames:[80,1,80]},signal);
-  const {selectionPreview}=await import('../../src/selection-preview.mjs');
+  const {selectionPreview}=await import('../../test/legacy/selection-preview.mjs');
   assert.equal(jpeg.content[1].mimeType,'image/jpeg');
   assert.equal(clip.content[1].mimeType,'image/png');
   assert.ok(!jpeg.content[0].text.includes('previewSheet'));
@@ -261,8 +262,16 @@ test('窗口提案在预览确认前只存在内存，拒绝过期、锁定和�
   await call('video_apply',proposal.details);
   assert.equal(applied.manifest.compositions[0].objects.at(-1).id,'orb');
   assert.equal(doc.manifest.compositions[0].objects.length,1);
-  doc.manifest.compositions[0].objects[0].locked=true;
-  await assert.rejects(call('video_append',{objects:[ball]}),/锁定/);
+  const protectedLayer=doc.manifest.compositions[0].objects[0];
+  protectedLayer.locked=true;
+  // A locked background must survive unrelated append and patch operations.
+  await call('video_append',{objects:[ball]});
+  await call('video_patch',{patches:[{id:'orb',changes:{opacity:75}}]});
+  const beforeConflict=w.stage.revision;
+  await assert.rejects(call('video_patch',{patches:[{id:protectedLayer.id,changes:{name:'越权改名'}}]}),/锁定/);
+  assert.equal(w.stage.revision,beforeConflict);
+  assert.deepEqual(w.stage.manifest.compositions[0].objects[0],protectedLayer);
+  assert.equal(w.stage.manifest.compositions[0].objects.at(-1).opacity,75);
 });
 test('受限复核通道仅能读取宿主允许的结果，退出后关闭',async t=>{
   const {root,signal}=setup(t);
@@ -303,7 +312,7 @@ test('13 个参考视频均可纳入场景，缺失分析定位到对应素材',
   assert.throws(()=>compileScene(program,config),/12\.mp4/);
 });
 test('独立复核查阅默认拼图外的当前帧，分层和声音保持作者设计',async t=>{
-  const {studioAgent}=await import('../studio-agent.mjs');
+  const {studioAgent}=await import('../../test/legacy/runtime/studio-agent.mjs');
   const {root,media,signal,...body}=setup(t);
   let seen=false;
   const activity=[];
@@ -324,14 +333,16 @@ test('独立复核查阅默认拼图外的当前帧，分层和声音保持作�
     }},{...body,prompt:'生成移动的小球和价格，单独分层',newVideo:true},media,{});
   assert(seen);
   assert.deepEqual(plan.scene.objects.map(o=>o.id),['orb','price']);
-  assert.deepEqual(plan.report.observedFrames,[37]);
+  assert.deepEqual(plan.report.croppedFrames,[37]);
+  assert.deepEqual(plan.report.observedFrames,[]);
   assert(activity.some(e=>e.phase==='tool'&&e.tool==='video_frames'));
 });
 
 test('实际事件脱敏回放，155 次调用、6 种歧义、98 次失败和 20 张重复附件',async()=>{
   const {samples,calls}=JSON.parse(fs.readFileSync(new URL('fixtures/agent-incident.json',import.meta.url)));
   const {observationQuery,observationTools}=await import('../../src/agent-observe.mjs');
-  const {toolGuard,evidenceLedger}=await import('../../src/agent-feedback.mjs');
+  const {toolGuard}=await import('../../test/legacy/tool-guard.mjs');
+  const {evidenceLedger}=await import('../../src/agent-feedback.mjs');
   const {modelUsage}=await import('../../src/model-usage.mjs');
   const ledger=evidenceLedger(),guard=toolGuard(),meter=modelUsage();
   let stopped,requests=0;

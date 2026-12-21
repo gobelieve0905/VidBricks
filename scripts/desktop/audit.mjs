@@ -178,7 +178,14 @@ if(import.meta.main) {
     const manifest=json(plan);
     assert.equal(manifest.runtimeVersion,1);
     const scene=manifest.compositions[0];
-    scene.objects.find(n=>n.component==='Title').content.text='导入验收';
+    // Exercise the blank scaffold and an actual editable layer from the
+    // bundled authoring guide. No sample content is required at startup.
+    assert.equal(scene.objects.length,0);
+    const guide=fs.readFileSync(path.join(skillRoot,'references/authoring.md'),'utf8');
+    const sample=[...guide.matchAll(/```json\s+([^]*?)```/g)].map(m=>JSON.parse(m[1])).find(s=>s.runtimeVersion===1&&s.compositions);
+    const title=sample.compositions[0].objects.find(item=>item.component==='Title');
+    manifest.componentVersions.Title=sample.componentVersions.Title;
+    scene.objects.push({...title,pivot:[scene.width/2,scene.height/2],size:[scene.width*0.8,64],content:{...title.content,text:'导入验收'}});
     fs.writeFileSync(plan,JSON.stringify(manifest));
     const imported=JSON.parse(execFileSync(process.execPath,[path.join(resources,'workspace.mjs'),'inspect',project],{encoding:'utf8'}));
     assert.deepEqual(imported,{composition:scene.id,editable:true,install:false,migrate:false,

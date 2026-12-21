@@ -1,40 +1,32 @@
-# VidBricks 生成与恢复
+# VidBricks 创作、连接与恢复
 
-本页覆盖编辑器的制作流程和共享 Pi 工具。一次用户提交可以包含多次推理、工具执行、渲染和复核。同一流程适用于普通视频和广告。用户明确要求制作、分析或修改休闲游戏广告时才启用专用创意指导。
+本页说明工程和会话的状态边界。作者可以随时编程、观察、分析素材、修改工作稿和重新试验，无需按固定顺序调用工具。
 
-## P0 至 P8 的实现与检查
+## 入口与职责
 
-| 阶段 | 处理方式 | 核对位置 |
+| 模块 | 职责 | 不能替用户做的决定 |
 | --- | --- | --- |
-| P0 限制审计 | 分开核对模型调用、工具传输、场景容量、隔离和成片验收。累计用量用于观察 | 本页、docs/context-budget.md |
-| P1 消除任务配额 | 移除输入长度、累计查询字节、工具调用次数和固定修复轮数对制作任务的阻断。长材料按页取回 | src/creation-query.mjs、runtime/assistant-request.mjs |
-| P2 隔离制作 | 仅操作工程副本。计算表达式以 AST 解读，在独立 Worker 中运行，计算器没有系统命令、动态导入、网络或任意文件读写能力 | src/scene-compute.mjs、src/project-workspace.mjs |
-| P3 读取和修改 | video_task 获取任务、素材、参考图和图层目录。video_context 读取当前草稿、实例和帧区间。video_append 追加，video_patch 局改，video_compute 计算批量数据 | src/studio-generation-tools.mjs、src/scene-patch.mjs |
-| P4 修复与恢复 | 预检与宿主共用输入规范化和诊断。按阶段、问题与版本识别停滞。已写工作稿、检查通过的预览、原始版本分别保存 | src/creation-loop.mjs、runtime/creation-draft.mjs、runtime/creation-stages.mjs |
-| P5 上下文 | 按任务选协议，重用参考分析和检索结果，省略重复抽帧。长轨道仅在可补读时推迟发送。必需素材、用户要求、禁止项和精修锁保留 | runtime/creation-context.mjs、runtime/creation-knowledge.mjs、src/generation-tools.mjs |
-| P6 原生会话 | 在同一 Pi 请求进程中处理压缩与截断续做。完整制作的修复沿用对应工程、合成与会话分支。局改和独立复核保留各自范围 | src/pi.mjs、runtime/assistant.mjs、runtime/pi-history.mjs |
-| P7 验收 | 对广告逐项核对玩法、画面、运动、创意证据和真实混音。默认 BGM、动作音效及卡点按用户指定分别关闭。长配乐重音按绝对帧分段，原创多声部逐轨渲染 | runtime/video-sound.mjs、runtime/agent-sound.mjs、runtime/creative-quality.mjs |
-| P8 回归 | 覆盖跨题材、密集事件、长序列、超过旧轮数的修复、无效循环、会话隔离、断点恢复及原生扩展接入 | runtime/test/creation-flow.test.mjs、runtime/test/creation-stages.test.mjs、runtime/test/verify-creation-tools.mjs |
+| `src/agent-catalog.mjs` | 根据用户环境、安装路径与显式注册信息列出候选。用具体安装标识检查路径是否变化 | 不按厂商排优先级，不在列举时启动程序或尝试登录 |
+| `src/agents.mjs`、`agent-connection.mjs`、协议适配器 | 启动选定客户端或交给原会话。转发用户消息、附件、审批、进度与取消 | 不切换客户端和供应商，不注入创作系统提示，不代答审批 |
+| `src/agent-sessions.mjs` | 按工程、合成和本地对话保存原生会话指针，防止同一原生会话被并发派发 | 不读取私有会话数据库，不复制或重放原生历史 |
+| `src/agent-task.mjs`、`agent-channel.mjs` | 传递原始要求、选区、画布和临时工具调用信息 | 不自动调用第二个模型来复核，也不替客户端选择观察帧 |
+| `src/agent-draft.mjs`、`app-hub.mjs`、`live-production.mjs` | 在同一份工作稿上解析实例、图层、源码、声音与候选版本 | 不强制分镜数量、固定选帧、固定创作步骤或固定重试次数 |
+| `src/native-tools.mjs`、`author-workspace.mjs`、`agent-observe.mjs` | 在工程、窗口、原生会话中共享脚本、场景、检查与渲染语义 | 不把脚本隔离区当作用户终端的权限设置 |
+| `runtime/agent-turn.mjs`、`assistant-history.mjs` | 保存本地预览与检查点，验证范围、草稿及素材是否仍然匹配 | 不把生成完成等同于用户已接受，不把抽检结果等同于整片质量 |
 
-## 判断一次任务为什么停止
+## 任务中断时
 
-- 工具检查给出相同问题且版本没有变化时，已写稿交宿主编译。若相同问题和稿件再次出现，保留现场并报告。用户取消、网络中断、模型不可用和复核失败分别处理。
-- 供应商仍有实际上下文窗口和单次输出容量。压缩后按需读取 video_task 的 instruction、assets、layers 与编号图片。输出截断时保留落盘进度并尝试分批继续。没有有效进展时保留诊断。
-- 工程容量、Worker 隔离、输入格式、解码内存、渲染资源和文件访问边界仍生效。超出时需定位具体对象或拆分等价数据。禁止静默截掉内容、减少画面或音轨以通过。
-- 保存检查点不代表验收通过。恢复前核对工程、原始要求、依赖及候选摘要。旧版本只能在隔离副本中重新验收。复用素材需通过对照和质量检查，无法匹配时保留原创。
-- 观察每次提交的实际输入与缓存用量、模型回合、工具调用、变更版本、失败阶段、恢复结果和质量证据。比较同一组样本的首次提交验收率和覆盖率，分别记录外部失败、主动取消和未验证项。离线结果不能推算线上成功率或成本。
+- 先区分原生客户端正在执行、等待用户确认、渲染尚未完成、等待取回、协议断开和已结束。只有原生客户端确认的模型和会话信息才可作为事实展示。
+- 编辑器轮询重连从同一任务继续，不补发已经提交的请求。停止时只中断当前请求及其启动的子进程。原有终端和 APP 由用户自己管理。
+- 相同画面多次返回时可以展示提示。它既可能是无效观察，也可能是作者刻意复核。不要因此自动改写指令、继续调用模型、改选帧或强制退出。
+- 当前窗口、工程文件、素材或绘制源发生变化后不得覆盖无关改动。可以安全重算的独立修改需展示新的预览，冲突由用户决定。
+- 原始客户端不可用时保留本地记录，向用户说明重新连接或使用原会话交接的方法。接入原有终端或 APP 的具体边界见[使用说明](native-agents.md)。
 
-## 离线复验
+## 开发与复验
 
-```sh
-node --test runtime/test/creation-flow.test.mjs runtime/test/creation-stages.test.mjs runtime/test/creative-quality.test.mjs test/generation.test.mjs
-node runtime/test/verify-creation-tools.mjs "$(command -v pi)"
-node runtime/test/verify-stage-recovery.mjs
-node runtime/test/verify-native-chat.mjs
-node runtime/test/verify-ai-sessions.mjs
-node runtime/test/verify-assistant-panel.mjs
-node scripts/desktop-parity-smoke.mjs
-node runtime/rights.mjs
-```
-
-原生扩展测试使用临时用户目录和仅监听回环地址的固定应答服务。测试不应使用用户工程或真实模型密钥。
+- `node --test test/native-agents.test.mjs test/integration.test.mjs test/app-hub.test.mjs` 验证连接选择、续接、同名安装、跨窗口授权、点选、整片及批量修改。
+- `node runtime/test/verify-native-agents.mjs` 验证用户从编辑器点选、追改、应用、审批和交接。
+- `node runtime/test/verify-studio-agent.mjs` 与 `node runtime/test/verify-agent-media.mjs` 使用固定客户端，直接走本轮工具命令，分别检查多文件绘制和参考视频取帧。
+- `node runtime/test/verify-native-agents.mjs` 使用本地协议替身检查点选、追改、审批、原会话交接和效果提取。macOS 与 Windows 打包验收还会从应用资源目录装载同一套模块。独立窗口的两轮绘制、同帧比较与撤销由 `node runtime/test/verify-window-precision.mjs` 检查。
+- `npm run test:freedom` 验证制作、观察、技术检查、预览、保存和导出。可用 `VIDBRICKS_TEST_CONCURRENCY` 指定离线测试文件并发数。它不影响实际客户端任务。
+- 真实客户端创作效果需另行取得当次授权。离线测试仅验证功能与渲染结果，不能据此判断模型的创作质量。

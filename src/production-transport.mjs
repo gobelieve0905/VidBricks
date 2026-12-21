@@ -35,9 +35,9 @@ export function proposalPage(root,text,page,state){
   state.reviewed=state.seen.size===count;
   return value;
 }
-const finding=z.object({frames:z.array(z.number().int().nonnegative()),finding:z.string(),pass:z.boolean().nullable()}).strict();
+const finding=z.object({frames:z.array(z.number().int().nonnegative()),ids:z.array(z.string()).optional(),finding:z.string(),pass:z.boolean().nullable()}).strict();
 export const reviewField=z.object({revision:z.string(),pass:z.boolean(),issues:z.array(z.string()).optional(),
-  evidence:z.object({gameplay:finding,art:finding,motion:finding,creative:finding}).strict()}).strict();
+  evidence:z.object({gameplay:finding,art:finding,motion:finding,creative:finding}).partial().strict()}).strict();
 export const auditFields={background:z.boolean().optional(),ticket:z.string().optional(),waitMs:z.number().int().min(0).max(45000).optional(),review:reviewField.optional()};
 export const shotFields={render:z.boolean().optional(),shot:z.number().int().positive().optional(),refresh:z.boolean().optional()};
 export const waiting=job=>({content:[{type:'text',text:JSON.stringify({ticket:job.ticket,status:'running',progress:job.progress,next:'Poll the same tool with ticket only. Optional waitMs (up to 45000) waits locally for completion.'})}]});
@@ -45,7 +45,7 @@ export function runAudit(store,revision,query,signal,run){
   if(query.waitMs!=null&&!query.ticket)throw Error('waitMs 只适用于检查记录轮询');
   if(query.ticket){
     const job=store.job;
-    if(query.background||query.review||query.shot!==undefined||query.composition&&query.composition!==job?.composition)
+    if(query.background||query.review||query.shot!==undefined||query.frames||query.render===false||query.composition&&query.composition!==job?.composition)
       throw Error('轮询时请仅传入同一次检查的 ticket');
     if(!job||job.ticket!==query.ticket||job.revision!==revision)throw Error('检查记录已过期，请重新检查');
     if(query.waitMs&&!job.done){
@@ -71,7 +71,7 @@ export function runAudit(store,revision,query,signal,run){
     return job.result??waiting(job);
   }
   if(query.shot&&query.review)throw Error('视觉复核需对完整场景进行');
-  const key=hash(JSON.stringify([query.composition,query.shot,query.review]));
+  const key=hash(JSON.stringify([query.composition,query.shot,query.review,query.frames,query.render===false]));
   // A foreground retry during an identical background verification should
   // get its ticket back. Other previews can still run independently.
   if(!query.background){
@@ -91,4 +91,15 @@ export function runAudit(store,revision,query,signal,run){
   Promise.resolve().then(()=>run(job.stop.signal,update)).then(result=>{job.result=result;},error=>{job.error=error;})
     .finally(()=>{job.done=true;for(const finish of job.waiters)finish();});
   return waiting(job);
+}
+
+// Applying a reviewed edit checks project integrity and drawing types only.
+// Rendering, visual opinions and inferred creative goals stay opt-in.
+export async function validateCandidate(directory,signal){
+  signal?.throwIfAborted();
+  const {checkDesktopProject}=await import('./migration.mjs');
+  const {checkDrawings}=await import('./check-drawings.mjs');
+  checkDesktopProject(directory);
+  await checkDrawings(directory);
+  signal?.throwIfAborted();
 }

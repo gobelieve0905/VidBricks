@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {saveJson,readJson} from '../../src/files.mjs';
-import register from '../../src/studio-generation-tools.mjs';
+import register from '../../test/legacy/studio-generation-tools.mjs';
 import {fixture} from './creation-case.mjs';
 
 function setup(t,config={}){
@@ -28,6 +28,28 @@ const orb={id:'orb',kind:'image',path:'gel-1.svg',pivot:[200,150],size:[98,104],
 const cue={id:'cue',kind:'audio',path:'hit.wav',from:21};
 const pick=(call,frames)=>call('video_pick',{source:'draft',frames});
 
+test('整片预检给出单位提示，后台检查与新稿可并行，旧票据不能发布或覆盖新稿',async t=>{
+  const call=setup(t);
+  saveJson('scene.json',{objects:[{...orb,keys:orb.keys.map(k=>({...k,opacity:.95}))}]});
+  const preflight=await call('video_check',{render:false});
+  assert.match(preflight.details.warnings.join(' '),/0\.95%/);
+  assert.equal(preflight.details.final,false);
+  const start=async()=>JSON.parse((await call('video_verify',{background:true})).content[0].text).ticket;
+  saveJson('scene.json',{objects:[orb]});
+  const old=await start();
+  assert(old);
+  const next={objects:[{...orb,pivot:[265,171]}]};
+  saveJson('scene.json',next);
+  await assert.rejects(call('video_verify',{ticket:old}),/过期/);
+  const seen=await pick(call,[37]);
+  const ticket=await start();
+  assert.notEqual(ticket,old);
+  const verified=await call('video_verify',{ticket,waitMs:45000});
+  assert.equal(verified.details.revision,seen.details.revision);
+  assert.equal(readJson('.inspected.json').report.revision,seen.details.revision);
+  assert.deepEqual(readJson('scene.json'),next);
+});
+
 test('Pi 自选的帧和音频对应整片验收版本，音轨修改使旧帧证据失效',async t=>{
   const call=setup(t,{casualAd:true,finalAudio:true,autoSound:false,brief:'动画，只要音效'});
   saveJson('scene.json',{objects:[orb,cue],soundtrack:'authored'});
@@ -41,11 +63,14 @@ test('Pi 自选的帧和音频对应整片验收版本，音轨修改使旧帧�
   const {details:first}=await call('video_verify');
   assert(first.revision);
   for(const r of [picked,detail,solo,mix])assert.equal(r.details.revision,first.revision);
-  assert.deepEqual(first.observedFrames,[31,37,63]);
+  assert.deepEqual(first.observedFrames,[31,37]);
   assert(!first.frames.includes(37));
   const evidence=Object.fromEntries(['gameplay','art','motion','creative'].map(k=>[k,
     {pass:true,frames:[37,63],finding:'可见主体向右运动'}]));
   const review={revision:first.revision,pass:true,issues:[],evidence};
+  const cropped=await call('video_verify',{review});
+  assert(!cropped.details.quality.passed,'局部裁剪不足以证明全幅画面');
+  await pick(call,[63]);
   const verified=await call('video_verify',{review});
   assert.equal(verified.details.quality.gates.motion,'passed');
   assert.equal(verified.details.quality.gates.art,'passed');

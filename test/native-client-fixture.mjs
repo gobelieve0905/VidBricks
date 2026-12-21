@@ -1,0 +1,120 @@
+// Offline protocol peer. No SDKs, model endpoints, shell, or credentials.
+import fs from 'node:fs';
+import path from 'node:path';
+import {createInterface} from 'node:readline';
+import {execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+
+const [protocol,log,...flags]=process.argv.slice(2);
+const send=data=>console.log(JSON.stringify(data));
+const write=data=>fs.appendFileSync(log,JSON.stringify(data)+'\n');
+process.on('uncaughtException',error=>{write({failure:error.message});process.exitCode=1;process.stdin.destroy();});
+write({flags,cwd:process.cwd(),protocol});
+const session=flags.some(x=>['--session','--resume'].includes(x))?
+  flags[flags.findIndex(x=>['--session','--resume'].includes(x))+1]:randomUUID();
+let active=session,draining=false;
+function perform(prompt){
+  write({prompt,active});
+  if(!prompt.includes('VidBricks · '))return '本地响应';
+  const row=prompt.split('\n').findLast(s=>s.includes("vb.mjs' list"));
+  const file=row?.slice(0,row.indexOf("' list")).split(" '").at(-1).replaceAll("'\\''","'").replaceAll("''","'");
+  if(!file||!path.isAbsolute(file)||!path.basename(path.dirname(file)).startsWith('vidbricks-turn-'))throw Error('Missing tool link');
+  const run=(name,args)=>execFileSync(process.execPath,[file,name,'-'],{input:JSON.stringify(args??{}),encoding:'utf8',timeout:30000,stdio:['pipe','pipe','pipe']}).trim();
+  if(prompt.startsWith('observe'))return run('studio_selection');
+  const context=JSON.parse(run('studio_selection'));
+  const revise=value=>run('studio_preview',{revision:context.revision,
+    operations:[{op:'layer',id:'cards:a:tile',value:{opacity:value}}]});
+  const brief=prompt.split('\n',1)[0];
+  if(['把选中的标题改成第一版','接着改成第二版'].includes(brief)){
+    if(context.selection.join(',')!=='scene:title')throw Error('The clicked component is missing');
+    run('studio_preview',{revision:context.revision,operations:[{id:'scene:title',op:'text',value:brief==='接着改成第二版'?'第二版':'第一版'}]});
+  }else if(prompt.startsWith('selection')){
+    const data=JSON.parse(run('studio_layers',{selectedOnly:true}));
+    if(data.rows.length!==1||data.rows[0].id!=='cards:a:tile')throw Error('Wrong scope');
+    revise(0.4);
+    if(prompt.includes('render')){
+      const image=run('video_pick',{source:'draft',frames:[25]}).split('\n').map(line=>JSON.parse(line)).find(r=>r.type==='image');
+      if(!image?.file||fs.statSync(image.file).size<80)throw Error('Picture missing');
+    }
+    revise(0.8);
+  }else if(prompt.startsWith('audio-change')){
+    run('video_write',{path:'scene.json',content:JSON.stringify({objects:[
+      {id:'screen',kind:'rectangle',size:['w','h']},
+      {id:'chime',kind:'audio',sound:{kind:'sfx',tracks:[{wave:'sine',notes:[[0,.25,44,.3,75]]}]}}
+    ]})});
+  }else if(prompt.startsWith('full')){
+    const code='const objects=Array.from({length:3},(_,i)=>({id:"o"+i,kind:"rectangle",color:"#3b73f5",size:[96,72],pivot:[100+i*160,118],keys:[{f:0,x:0},{f:59,x:45}]}));await vb.writeText("work/from-agent.json",JSON.stringify({objects}));';
+    write({compute:run('video_run',{language:'javascript',source:code})});
+    write({staged:run('video_stage_file',{path:'work/from-agent.json',target:'scene.json'})});
+  }
+  return '已使用原生工具';
+}
+for await(const line of createInterface({input:process.stdin})){
+  const m=JSON.parse(line),p=m.params??{};
+  write({method:m.method||m.type});
+  const reply=result=>send({jsonrpc:'2.0',id:m.id,result});
+  const event=(method,params)=>send({jsonrpc:'2.0',method,params});
+  if(protocol==='pi'){
+    const ok=data=>send({type:'response',command:m.type,id:m.id,success:true,data});
+    if(m.type==='get_state'){
+      ok({sessionId:session,isStreaming:draining,pendingMessageCount:0,model:{id:'test',provider:'offline'},thinkingLevel:'high'});
+      draining=false;
+    }
+    if(m.type==='get_available_models')ok({models:[{id:'test',provider:'offline'}]});
+    if(m.type==='prompt'){
+      draining=m.message==='old-rpc-draining';
+      const legacy=draining||m.message==='old-rpc';
+      ok(legacy?{}:{disposition:'started'});
+      if(m.message==='native-retry'){
+        send({type:'message_end',message:{role:'assistant',content:[],stopReason:'error',errorMessage:'transient'}});
+        send({type:'agent_end'});
+        send({type:'auto_retry_start'});
+        await new Promise(done=>setTimeout(done,50));
+        send({type:'auto_retry_end',success:true});
+        send({type:'agent_start'});
+      }
+      const text=perform(m.message);
+      send({type:'message_end',message:{role:'assistant',content:[{type:'text',text}],stopReason:'stop'}});
+      send({type:'agent_end'});if(!legacy)send({type:'agent_settled'});
+    }
+  }else if(protocol==='claude'){
+    if(m.type!=='user')continue;
+    send({type:'system',subtype:'init',session_id:session,model:'offline'});
+    send({type:'result',subtype:'success',result:perform(m.message.content[0].text),session_id:session});
+  }else if(protocol==='acp'){
+    if(m.method==='initialize')reply({protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{list:{}}}});
+    if(m.method==='session/new')reply({sessionId:active});
+    if(m.method==='session/list')reply({sessions:[{sessionId:active,cwd:process.cwd(),title:'本地测试'}]});
+    if(m.method==='session/load'){active=p.sessionId;reply({});}
+    if(m.method==='session/prompt'){
+      const text=perform(p.prompt[0].text);
+      event('session/update',{sessionId:active,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}});
+      reply({stopReason:'end_turn'});
+    }
+  }else if(protocol==='codex'){
+    if(m.method==='initialize')reply({});
+    if(m.method==='account/read')reply({account:{type:'apiKey'}});
+    if(m.method==='model/list')reply({data:[{id:'local',displayName:'Offline'}]});
+    if(m.method==='thread/list')reply({data:[{id:session,cwd:process.cwd()}]});
+    if(['thread/start','thread/resume'].includes(m.method)){
+      active=p.threadId??session;
+      reply({thread:{id:active},cwd:process.cwd(),model:'offline'});
+    }
+    if(m.method==='turn/start'){
+      const turn={id:'t'},text=p.input[0].text;
+      reply({turn});event('turn/started',{threadId:active,turn});
+      if(text.startsWith('stop'))continue;
+      if(text.startsWith('approve')){
+        send({jsonrpc:'2.0',id:13,method:'item/commandExecution/requestApproval',params:{threadId:active,itemId:'1',command:'echo hello'}});
+        continue;
+      }
+      event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:perform(text)}});
+      event('turn/completed',{threadId:active,turn:{...turn,status:'completed'}});
+    }
+    if(m.id===13){
+      event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:m.result.decision}});
+      event('turn/completed',{threadId:active,turn:{id:'t',status:'completed'}});
+    }
+    if(m.method==='turn/interrupt')reply({});
+  }else throw Error('unexpected protocol');
+}

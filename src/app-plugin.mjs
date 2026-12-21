@@ -6,10 +6,10 @@ export async function studioRequest(method,args={},signal){
   const info=liveDaemon(daemonFile);
   if(!info)throw Error('请先在 VidBricks 打开工程');
   if(info.protocol!==protocol)throw Error('请先保存工程并重启新版 VidBricks');
-  const render=['video_verify','video_check','video_apply','video_pick','video_frames','video_audio'].includes(method);
+  const render=['preview','video_verify','video_check','video_apply','video_pick','video_frames','video_audio'].includes(method);
   // Dense control audits can outlast both a preview timeout and fetch's header
   // timeout. Keep the loopback request cancellable until the audit finishes.
-  const timeout=AbortSignal.timeout(method.startsWith('video_')?95000:16000);
+  const timeout=AbortSignal.timeout(method.startsWith('video_')||method==='apply'?95000:16000);
   const stop=render?signal:signal?AbortSignal.any([timeout,signal]):timeout;
   return new Promise((resolve,reject)=>{
     const request=http.request(daemonEndpoint(info)+'/admin/app',{method:'POST',signal:stop,
@@ -26,4 +26,12 @@ export async function studioRequest(method,args={},signal){
     request.end(JSON.stringify({...args,method}));
   });
 }
-export const studio={projects:()=>studioRequest('projects'),layers:q=>studioRequest('layers',q),preview:q=>studioRequest('preview',q),apply:q=>studioRequest('apply',q)};
+export async function studioTools(){
+  const {windowTools,describeTools}=await import('./studio-tools.mjs');
+  return describeTools(windowTools);
+}
+export async function studioTool(name,args,signal){
+  const {callWindow}=await import('./studio-tools.mjs');
+  return callWindow(studioRequest,name,args,signal);
+}
+export const studio={tools:studioTools,tool:studioTool,selection:q=>studioRequest('selection',q),projects:()=>studioRequest('projects'),layers:q=>studioRequest('layers',q),preview:q=>studioRequest('preview',q),apply:q=>studioRequest('apply',q)};

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
-import {localWorkspace} from '../creation-workspace.mjs';
+import {localWorkspace} from '../../test/legacy/runtime/creation-workspace.mjs';
 import {creationPrompt} from '../creation-context.mjs';
 import {knowledge} from '../creation-knowledge.mjs';
 import {queryContext,queryLimits} from '../../src/creation-query.mjs';
@@ -144,7 +144,7 @@ test('超长轨道按授权索引补读，原指令、原始键和范围保留�
     const source=' '.repeat(Math.floor((queryLimits.single-128)/3)-1)+'🌙'+'// "月色"🌙\n'.repeat(2200);
     fs.mkdirSync(path.join(cwd,'drawings'),{recursive:true});
     fs.writeFileSync(path.join(cwd,'drawings/star.tsx'),source);
-    const module=new URL('../../src/studio-generation-tools.mjs',import.meta.url).href;
+    const module=new URL('../../test/legacy/studio-generation-tools.mjs',import.meta.url).href;
     const text=execFileSync(process.execPath,['--input-type=module','-e',`
       import register from ${JSON.stringify(module)};
       const tools=new Map();

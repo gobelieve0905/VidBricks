@@ -7,16 +7,35 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {piLines} from '../../src/pi-stream.mjs';
-import {mediaContext} from '../../src/media-context.mjs';
+import {mediaContext} from '../../test/legacy/media-context.mjs';
 import {serveMcp} from '../../src/mcp.mjs';
-import {toolGuard,evidenceLedger} from '../../src/agent-feedback.mjs';
+import {toolGuard} from '../../test/legacy/tool-guard.mjs';
+import {evidenceLedger} from '../../src/agent-feedback.mjs';
 import {liveProduction} from '../../src/live-production.mjs';
-import {registerNative} from '../../src/native-tools.mjs';
+import {registerNative} from '../../test/legacy/native-register.mjs';
 import {limitReads} from '../../src/creation-query.mjs';
 import {readJson,saveJson} from '../../src/files.mjs';
 import {fixture} from './creation-case.mjs';
 import {compileScene} from '../agent-scene.mjs';
 const incident=readJson(new URL('fixtures/pi-media-burst.json',import.meta.url));
+test('自选画面跨版本同帧对比，忽略其他视口和订阅指令，重置后不继承旧图',async()=>{
+  const ledger=evidenceLedger();
+  const read=(revision,first,w=320)=>ledger.capture('video_frames',async()=>({
+    details:{composition:'alpha',revision,fps:30,frames:[{frame:17,seconds:17/30},{frame:22,seconds:22/30}],w,h:180},
+    content:[{type:'text',text:'{}'},{type:'image',data:first},{type:'image',data:'c'}]
+  }));
+  ledger.observe({type:'tool_execution_end',toolName:'video_workspace',result:{details:{watch:{frames:[17,22]}}}});
+  assert.equal(ledger.counts.frameErrors,0);
+  await read('original','a');
+  assert.equal((await read('smaller','b',160)).details.comparison,undefined);
+  const changed=await read('edit','b');
+  assert.deepEqual(JSON.parse(changed.content[0].text).comparison,[
+    {frame:17,previousRevision:'original',identical:false},{frame:22,previousRevision:'original',identical:true}
+  ]);
+  assert.equal(changed.content.length,3);
+  ledger.reset();
+  assert.equal((await read('next','b')).details.comparison,undefined);
+});
 test('真实失败脱敏回放，46 次请求、81 张画面，结束汇总不再吞掉真实终态',()=>{
   const ledger=evidenceLedger();
   for(const [id,frames] of incident.requests)ledger.observe({type:'tool_execution_end',toolName:'video_pick',result:{
@@ -175,9 +194,16 @@ test('433 层 CLI 原生制作工具翻页可重建完整清单',async t=>{
 
 test('HTTP 与窗口用同一 drawing、局部时钟、条件控件与合成音轨验收，追加保持原稿',async t=>{
   const {root,id,doc}=setup(t),call=await http(t,root),w={};
-  const snap={composition:id,manifest:doc.manifest,values:doc.values,base:1,generation:1,production:true};
+  const snap={composition:id,manifest:doc.manifest,values:doc.values,base:1,generation:1,production:true,soundTransfer:true};
+  const {receiveSounds}=await import('../staged-sound.mjs');
+  const {releaseAssets,assetFile}=await import('../../src/content-project.mjs');
+  t.after(()=>releaseAssets(root));
   let applied;
-  const windowCall=(method,args)=>liveProduction(root,w,snap,{method,...args},async cmd=>{applied=cmd;return {applied:true};});
+  const windowCall=(method,args)=>liveProduction(root,w,snap,{method,...args},async cmd=>{
+    assert.equal(cmd.sounds.length,1);
+    receiveSounds(root,cmd.manifest,cmd.sounds);
+    applied=cmd;return {applied:true};
+  });
   const path='drawings/art.tsx',content='const Splash=({motion,props}:any)=><svg width="120" height="120"><circle cx="60" cy="60" r={42*(1-Math.min(1,motion.localFrame/props.life))} fill="red"/></svg>;export default {Splash};';
   const scene={objects:[
     {id:'bg',kind:'rectangle',size:[640,360],props:{tint:'#123456',radius:0}},
@@ -201,6 +227,12 @@ test('HTTP 与窗口用同一 drawing、局部时钟、条件控件与合成音�
       Object.assign(snap,{manifest:applied.manifest,sources:[...sources],base:2});
       const after=await invoke('video_pick',{source:'draft',frames:[105,20]});
       assert.deepEqual(after.details.frames.map(row=>row.frame),[105,20]);
+      const key=(applied.manifest.publicDir??'public')+'/'+applied.sounds[0].name;
+      assert(!fs.existsSync(root+'/'+key));
+      assert.equal(fs.readFileSync(assetFile(root,key)).toString('ascii',0,4),'RIFF');
+      const mix=await invoke('video_audio',{from:98,to:110,wav:true});
+      assert(mix.content.some(b=>b.type==='audio'&&b.data?.length>1200));
+      releaseAssets(root);
     }
   }
   assert.equal(applied.drawing.files[path],content);
@@ -256,6 +288,8 @@ test('长检查可在本地等待并读取进度，取消轮询不丢失整片�
   const status=r=>JSON.parse(r.content[0].text);
   const {ticket}=status(await call({background:true}));
   assert.equal(status(await call({})).ticket,ticket);
+  assert.throws(()=>call({ticket,frames:[45]}),/轮询/);
+  assert.equal(runAudit(state,'snapshot',{frames:[17,45]},undefined,()=>'independent'),'independent');
   assert.equal(attempts,1);
   assert.deepEqual(status(await call({ticket})).progress,{phase:'controls',done:38,total:150});
   const controller=new AbortController();

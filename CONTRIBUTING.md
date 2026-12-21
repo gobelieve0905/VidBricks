@@ -21,8 +21,11 @@
 
 ```sh
 npm ci
+node bin.mjs prepare
 npm test
 ```
+
+包含画面验证的用例需要独立的无头渲染器。`prepare` 首次使用时会下载并校验对应平台的渲染工具，已有工具可直接复用。原生客户端测试使用本地固定响应，不需要登录、指定模型或安装 Agent。
 
 修改 App、Skill、渲染器或模型上下文时，日常开发可只跑相关用例。需要完整验收时按[创作自由与精修回归](docs/creative-freedom.md)运行 `npm run test:freedom`。新增可调参数或压缩方式时，覆盖真实输出、手调保护和未修改区域。
 

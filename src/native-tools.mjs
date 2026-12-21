@@ -1,7 +1,8 @@
 import {sceneProgram} from '../runtime/creation-native.mjs';
+import {afterWrite,watch,watching} from './author-watch.mjs';
 import {authorTools} from './author-tools.mjs';
 import {workspaceTool,resetWorkspace} from './author-workspace.mjs';
-import {authoring,beginFields,beginTask,compileProposal,stageDrawing,programSettings} from './authoring-session.mjs';
+import {authoring,beginFields,beginTask,compileProposal,stageDrawing,programSettings,taskMedia} from './authoring-session.mjs';
 import {extractRotation} from '../runtime/creation-motion.mjs';
 import {authoringCapabilities} from './video-guide.mjs';
 import {expand} from '../runtime/creation-layer.mjs';
@@ -15,22 +16,35 @@ import {computeTool} from './scene-compute.mjs';
 import {queryContext,scopedPage} from './creation-query.mjs';
 import {hash,projectText} from './files.mjs';
 import {listMedia} from '../runtime/media-library.mjs';
+import {attachDrawings,drawingBundle} from '../runtime/generated-art.mjs';
 
 const file='vidbricks-project.json',composition=z.string().optional(),page=z.number().int().positive().optional();
 const base={composition,revision:z.string().optional()};
 const item=z.record(z.string(),z.unknown());
 export const nativeTools={
   ...Object.fromEntries(Object.entries(authorTools).map(([name,[description,shape]])=>[name,[description,{...shape,composition}]])),
-  video_image:['Reopen a numbered reference from video_begin. Use video_frames for arbitrary frames.',{composition,image:z.number().int().positive()}],
-  video_begin:['Bind the user brief, settings, selected reference paths and required originals to this task before authoring. Use only user-authorized material.',{composition,...beginFields}],
-  video_task:['Read the selected native composition, revision, capabilities, layers, assets or observation evidence. Long results use page.',{composition,page,section:z.enum(['task','layers','assets','evidence','instruction','history']).optional()}],
+  video_image:['Reopen a reference by source path or its number from video_begin. Use video_frames for arbitrary frames.',{composition,image:z.number().int().positive().optional(),source:z.string().min(1).optional()}],
+  video_begin:['Bind the user brief, settings, selected reference paths and required originals if not already supplied. Use only user-authorized material.',{composition,...beginFields}],
+  video_task:['Read the selected native composition, revision, capabilities, layers, assets, editable drawings or observation evidence. Long results use page.',{composition,page,section:z.enum(['task','layers','assets','evidence','instruction','history','drawings']).optional()}],
   video_context:['Read one staged native layer by id and optional fields or absolute [from,to) frame interval.',{composition,page,id:z.string(),fields:z.array(z.string()).optional(),from:z.number().int().optional(),to:z.number().int().optional()}],
   video_append:['Append native objects or App kind layers (ellipse, rectangle, text, group, audio, image, video) with unique IDs. Optional shot uses shot-relative keys.',{...base,objects:z.array(item).min(1),shot:z.object({name:z.string(),from:z.number().int(),to:z.number().int()}).optional()}],
   video_patch:['Patch native layers by id and changes including text, color, pivot, size, opacity, keys (props merge, keyEdits update existing frames), or upsert timing events.',{...base,patches:z.array(z.object({id:z.string(),changes:item})).optional(),events:z.array(item).optional()}],
   video_compute:[computeTool().description+' In replace mode return a Studio scene with objects and no id to compile repeat, parts, simulation and editableSets. Or return a native {...scene,objects} with its id. Use project media paths for sound.',{...base,page,expression:z.string(),mode:z.enum(['inspect','append','patch','replace'])}]
 };
 export function nativeTool(root,workspace,stage,name,args,signal,surface,ledger){
-  const run=()=>executeNative(root,workspace,stage,name,args,signal,surface,ledger);
+  const run=async()=>{
+    const result=await executeNative(root,workspace,stage,name,args,signal,surface,ledger);
+    if(!result.details?.written?.length||!ledger)return result;
+    const current=JSON.parse(workspace.read(file)).compositions.find(s=>!args.composition||s.id===args.composition);
+    const task=authoring(ledger,current.id);
+    if(task.pendingDrawing)return result;
+    return afterWrite(task,result,async query=>{
+      const input={...query,composition:current.id};
+      if(workspace.capture)return workspace.capture(input);
+      const {observe}=await import('./agent-observe.mjs');
+      return observe(root,'video_frames',input,signal,{workspace,sounds:ledger.plan(current.id)?.sounds});
+    },signal);
+  };
   return ledger?ledger.capture(name,run):run();
 }
 async function executeNative(root,workspace,stage,name,args,signal,surface,ledger){
@@ -43,24 +57,38 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
   const scene={...original,duration,events:original.timing?.events??[]};
   const text=JSON.stringify(scene),revision=hash(text);
   if(args.revision&&args.revision!==revision)throw Error('合成已变化，请重新查询');
+  ledger?.selectAuthor?.(task,name==='video_begin');
   const result=value=>({details:{revision,...(name==='video_task'?{section:args.section??'task',returned:'text'}:{})},content:[{type:'text',text:scopedPage(root,JSON.stringify(value),args.page)}]});
   if(name==='video_image'){
-    const asset=task.references?.[args.image-1];
+    if(args.source!=null&&args.image!=null)throw Error('请仅指定 source 或 image');
+    const asset=args.source??task.references?.[args.image-1];
     if(!asset)throw Error('请先通过 video_begin 绑定参考路径，或直接用 video_pick');
     const {observe}=await import('./agent-observe.mjs');
-    const r=await observe(root,'video_frames',{asset,maxEdge:720,composition:id},signal);
+    const r=await observe(root,'video_frames',{asset,frames:[0],maxEdge:720,composition:id},signal);
     return {...r,details:{...r.details,image:args.image}};
   }
   if(name==='video_begin'){
     const info=beginTask(task,args,settings,listMedia(root,manifest));
-    resetWorkspace(task);
-    ledger?.reset();
+    if(!workspace.bound){
+      resetWorkspace(task);
+      watch(task,{action:'unwatch'});
+      ledger?.reset();
+    }
     return result(info);
+  }
+  const drawing=()=>{
+    const pending=workspace.sources??(workspace.proposal&&new Map(workspace.proposal().filter(c=>c.name.startsWith('src/')).map(c=>[c.name,c.after])));
+    const bundle=drawingBundle(root,manifest,pending);
+    return {...bundle,pending};
+  };
+  if(name==='video_task'&&args.section==='drawings'){
+    const {files,components}=drawing();
+    return result({components,files:Object.keys({...files,...task.drawings})});
   }
   if(name==='video_task'&&args.section==='instruction')return result({prompt:task.prompt??'',settings,references:task.references,required:task.required});
   if(name==='video_task'&&args.section==='history')return result(task.history??[]);
-  if(name==='video_task'&&args.section==='evidence')return result(ledger?.summary()??{});
-  if(name==='video_task')return result(args.section==='assets'?listMedia(root,manifest):
+  if(name==='video_task'&&args.section==='evidence')return result({...ledger?.summary(),watch:watching(task),providerInput:ledger?.providerInput?.()});
+  if(name==='video_task')return result(args.section==='assets'?taskMedia(root,manifest,task):
     args.section==='layers'?scene.objects.map(({id,component,from,to,parentId})=>({id,component,from,to,parentId})):
     {revision,id,settings,brief:task.prompt,references:task.references,required:task.required,duration,events:scene.events,objects:scene.objects.length,capabilities:authoringCapabilities(surface)});
   if(name==='video_context')return result(queryContext(root,args,scene));
@@ -69,15 +97,29 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
   const matches=!prior||prior.revision===hash(JSON.stringify(original));
   if(Object.hasOwn(authorTools,name)){
     const {prompt,references,required}=task;
-    return workspaceTool({owner:task,root,id,manifest,settings,task:{prompt,references,required},assets:listMedia(root,manifest),
-      drawings:task.drawings,scene:matches&&authored?JSON.stringify(authored):
-        task.prompt&&!original.objects.length?'{"objects":[]}':text,sceneRevision:revision,
+    const watched=name==='video_workspace'&&watch(task,args);
+    if(watched)return watched;
+    const getCurrent=()=>{
+      const live=JSON.parse(workspace.read(file));
+      const current=live.compositions.find(s=>s.id===id);
+      if(!current)throw Error('合成已变化，请重新读取');
+      const plan=ledger?.plan(id);
+      const native=JSON.stringify({...current,duration:current.timing?.duration??current.duration,events:current.timing?.events??[]});
+      const program=plan?.revision===hash(JSON.stringify(current))&&plan.original;
+      return {scene:program?JSON.stringify(program):task.prompt&&!current.objects.length?'{"objects":[]}':native,
+        manifest:live,values:workspace.values??JSON.parse(workspace.read('vidbricks-refine.json')??'{}'),
+        drawings:{...drawing().files,...task.drawings},sceneRevision:hash(native)};
+    };
+    return workspaceTool({owner:task,workspaceFile:workspace.workspaceFile,root,id,manifest,settings,task:{prompt,references,required,composition:id,...workspace.context},assets:taskMedia(root,manifest,task),getCurrent,
       stage:(target,content,expected)=>executeNative(root,workspace,stage,'video_write',{composition:id,path:target,content,revision:expected},signal,surface,ledger),
-      capture:async(source,frame)=>{
-        const query={composition:id,frames:[frame],...(source==='draft'?{}:{asset:source})};
+      capture:async(source,frame,options)=>{
+        const query={...options,composition:id,frames:[frame],...(source==='draft'?{}:{asset:source})};
         if(workspace.capture)return workspace.capture(query);
         const {observe}=await import('./agent-observe.mjs');
-        return observe(root,'video_frames',query,signal,{workspace,sounds:prior?.sounds});
+        const {original:before,candidate,...input}=query;
+        if(candidate)throw Error('candidate 只用于窗口精修');
+        if(source==='original')delete input.asset;
+        return observe(root,'video_frames',input,signal,before||source==='original'?{previewOnly:true}:{workspace,sounds:prior?.sounds});
       }},name,args,signal);
   }
   const useProgram=authored&&(name==='video_append'||name==='video_patch'||['append','patch'].includes(args.mode));
@@ -104,6 +146,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
       const receipt=await stage(file,proposal,plan);
       if(plan.deferred)Object.assign(receipt,{final:false,pending:plan.deferred});
       ledger?.recordPlan(plan.scene,plan.subjects,plan);
+      task.settings=plan.config.settings;
       task.pendingDrawing=false;
       return {details:{written:['scene.json'],...receipt},content:[{type:'text',text:JSON.stringify(receipt)}]};
     }
@@ -148,30 +191,36 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     delete next.events;
     manifest.compositions[index]=next;
     const receipt=await stage(file,projectText(manifest));
+    task.settings={width:next.width,height:next.height,fps:next.fps,seconds:changedDuration/next.fps};
     return {details:{written:[file],...receipt},content:[{type:'text',text:JSON.stringify(receipt)}]};
   }};
   if(name==='video_write'){
     if(args.path==='scene.json')return writer.execute(name,args);
+    const {files,components,pending}=drawing();
+    if(Object.hasOwn(files,args.path)&&components.length){
+      const update={drawings:{...files,...task.drawings}};
+      stageDrawing(update,args.path,args.content);
+      const drawings=update.drawings;
+      const {next,sources}=attachDrawings(root,{manifest},{components},drawings,id,pending);
+      signal?.throwIfAborted();
+      const plan={...prior,components,drawings,sources,verdict:undefined};
+      const receipt=await stage(file,projectText(next.manifest),plan);
+      if(prior)ledger.recordPlan(original,prior.ids,plan);
+      task.drawings=drawings;
+      task.pendingDrawing=false;
+      return {details:{written:[args.path],...receipt},content:[{type:'text',text:JSON.stringify(receipt)}]};
+    }
     const reply=result(stageDrawing(task,args.path,args.content));
     reply.details.written=[args.path];
     return reply;
   }
   if(name==='video_read'){
     if(args.path==='scene.json')return result(matches&&authored||scene);
-    const entry=manifest.art?.match(/^(src\/ai-[0-9a-f]{32}\/)(?:index\.tsx)$/)?.[1];
-    const path=entry&&args.path.startsWith('drawings/')?entry+args.path.slice(9):undefined;
-    const source=task.drawings[args.path]??(path&&workspace.sources?.get(path));
+    const source=task.drawings[args.path]??drawing().files[args.path];
     if(typeof source!=='string')throw Error('当前任务没有这份绘制源码');
     return {content:[{type:'text',text:scopedPage(root,source,args.page)}]};
   }
   const append=appendTool(root,writer),patch=patchTool(root,writer);
   const tool={video_append:append,video_patch:patch,video_compute:computeTool(root,writer,append,patch)}[name];
   return tool.execute(name,useProgram||appendProgram?{...args,revision:undefined}:args,signal);
-}
-export function registerNative(pi,root,workspace,stage,ledger){
-  for(const [name,[description,shape]] of Object.entries(nativeTools)){
-    const schema=z.object(shape),parameters=z.toJSONSchema(schema,{target:'draft-7'});
-    delete parameters.$schema;
-    pi.registerTool({name,label:name,parameters,description,paged:true,execute:(_,args,signal)=>nativeTool(root,workspace,stage,name,schema.parse(args),signal,'generate',ledger)});
-  }
 }

@@ -1,4 +1,4 @@
-## 内外置制作工具共用的 scene.json
+## 各入口共用的 scene.json
 
 用 video_write、video_stage_file 或 video_compute 制作时，从顶层 objects 开始。每层按需要指定独立 id、kind 或 component、位置、大小、父组 parentId 和动画。普通媒体层填素材库精确 path。无需用隐藏图层证明看过参考视频。使用 video_pick、video_frames 或工作区 capture 查看原件即可。
 
@@ -13,7 +13,7 @@
 优先还原用户指定的可见关系。区分要保留的玩法、要替换的美术和需直接使用的 SKU。用自主选取的画面对照原件、参考和当前合成。素材名与图层名不证明轮廓、字形、遮挡或交互正确。原件外形不合时可按需裁切、组合、自绘或创建自定义组件，保留要求的可编辑粒度。比较关键动作前后和结尾，报告有帧号证据的偏差及尚未验证的内容。
 
 
-以下清单规则适用于原生工程。内置、CLI、工程和窗口的制作工具都支持 scene.json 和 drawings/，宿主编译清单。工程 MCP 可暂存 `vidbricks-project.json`。entry 和 layerEntry 是工具维护的固定入口，保留两个字段。duration 是总帧数，objects 从后向前绘制。id 全工程唯一且稳定，pivot 为画幅内中心，size 为原宽高，默认铺满画幅。from、to 左闭右开。父组用 group:true，子层用 parentId。
+以下清单规则适用于原生工程。编辑器、CLI、工程和窗口的制作工具都支持 scene.json 和 drawings/，宿主编译清单。工程 MCP 可暂存 `vidbricks-project.json`。entry 和 layerEntry 是工具维护的固定入口，保留两个字段。duration 是总帧数，objects 从后向前绘制。id 全工程唯一且稳定，pivot 为画幅内中心，size 为原宽高，默认铺满画幅。from、to 左闭右开。父组用 group:true，子层用 parentId。
 
 ```json
 {"runtimeVersion":1,"positionVersion":2,"contentVersion":1,"entry":"src/index.tsx","componentVersions":{"Title":1},"compositions":[{"id":"LayeredScene","layerVersion":1,"animationVersion":1,"layerEntry":"src/Stage.tsx","width":1080,"height":1920,"fps":30,"duration":150,"objects":[{"id":"title","name":"标题","component":"Title","pivot":[540,480],"size":[960,160],"scalable":true,"content":{"text":"晨光","color":"#FFDB85"}}]}]}
@@ -36,7 +36,7 @@
 
 场景 keys 可同时给出位移、缩放、透明度和 rotate 角度。角度编译为独立旋转效果，按绝对帧和 ease 插值，首尾延续最近角度。同一层只用一种角度来源。原生合成之后修改对应的 effects 轨道。
 
-广告创意的外置视觉复核用 video_verify 的 revision 和当前版本的真实画面。可再传 review，包含 revision、pass、issues 和 evidence。evidence 的 gameplay、art、motion、creative 分别给出 frames、finding、pass。玩法与运动至少对照两个不同时间，证据不足填 null。自主补看 video_pick 或 video_frames 的整帧。缺少验收证据的项目须明确标为待核对。
+如需记录广告创意的视觉复核，可使用 video_verify 的 revision 和当前版本的真实画面。选帧和复查次数由创作者决定。可选的 review 报告包含 revision、pass、issues 和 evidence。evidence 的 gameplay、art、motion、creative 分别给出 frames、finding、pass。玩法与运动至少对照两个不同时间，证据不足填 null。自主补看 video_pick 或 video_frames 的整帧。缺少验收证据的项目须明确标为待核对。
 
 用 video_task 查看当前任务或合成，section 选 evidence 查已读帧和声音测量，video_image 另取编号附件或已绑定参考。video_context({id:"sku",fields:["keys"],from:90,to:151}) 读取相关轨道。用 video_task({section:"history"}) 补读续改分支、instruction 补读本轮原文。长文本用 page 翻页。
 

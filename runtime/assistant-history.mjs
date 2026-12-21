@@ -1,4 +1,4 @@
-import {renameShared,recycleChat} from './pi-history.mjs';
+import {recycleChat} from './chat-store.mjs';
 import path from 'node:path';
 import {saveJson} from '../src/files.mjs';
 import {activeChats,creationLocks,localFolder,readLocal,checkDocument,sampleDocument} from './trial.mjs';
@@ -20,7 +20,6 @@ export function manageSession(directory,body,file){
   if(action==='renameSession'){
     const title=typeof body.title==='string'?body.title.trim():'';
     if(!title||title.length>80||/[\x00-\x1F]/.test(title))throw Error('会话标题应为 1 到 80 个字符');
-    renameShared(directory,id,session,title);
     for(const turn of turns)if(matches(turn))turn.sessionTitle=title;
     saveJson(logFile(directory),turns);
     return {title};

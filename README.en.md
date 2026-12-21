@@ -32,7 +32,7 @@
 |---|---|---|
 | Turn a brief into a first cut | [Standalone Skill](#standalone-video-production-skill) in your AI client | A layered project with editable text, objects, and audio. With rendering set up, you can also request an MP4. |
 | Refine a shot | Desktop app | Select a title, replace a product image, or adjust keyframes. Preview the result and export a PNG or MP4 without an AI account. |
-| Try another direction | In-app AI with Pi and a configured model | Let the agent write components, compare a targeted edit with the original, or rebuild a scene in a copy. |
+| Try another direction | Your own agent or an existing session | Let the agent write components, compare a targeted edit with the original, or rebuild a scene in a copy. |
 | Deliver multiple versions | Desktop batch export | Combine two openings, three aspect ratios, and two languages. Preview the 12 combinations and export the ones you need. |
 
 ### Try this with the Skill
@@ -65,29 +65,29 @@ Drag media or components into the AI prompt or use **Send to AI**. For specific 
 - **Preview media.** Play audio from the waveform or hover over a video for muted playback. Hover over consecutive numbered images or expand a sequence to pick a frame.
 - **Project storage.** Import reuses files of the same format and content in the project's Media folder. Choose **Import separate copies** to keep separate files and metadata. New and migrated desktop projects carry compressed offline CLI dependencies. Desktop editing and export leave them compressed. The first local CLI command verifies and expands them, requiring extra disk space. Existing projects are unchanged.
 - **Reuse across projects.** Export a component as `.vbcomponent`, an effect as `.vbeffect`, or a selection as `.vbpack`. Share files from the project's `Exports/` directory. Import into another project and save it. The receiving project keeps independent copies. Legacy resources can still be migrated.
-- **Organize with AI.** Select 1–12 media files. Optionally include image thumbnails and video samples. Audio uses amplitude summaries, filenames and layer names. Review each name, folder and tag suggestion before applying. Source filenames stay unchanged.
+- **Organize with AI.** Select media files and choose your agent. Selections larger than 12 are analyzed in batches. Optionally include image thumbnails and video samples. Audio uses amplitude summaries, filenames and layer names. Review each name, folder and tag suggestion before applying. Source filenames stay unchanged.
 
 ## Create a project or refine a selection with AI
 
-Open **AI studio** with a configured Pi model, or use a [plugin](#codex-plugin) to work in a specific editor window.
+Open **Agent** and choose your own client. For the exact session already open in an app or terminal, choose **Agent APP / Terminal** and paste the handoff there. Direct connections use the selected installation’s native protocol. Interactive features depend on the client. With VidBricks MCP, choose **Copy MCP invitation** and paste it into the original conversation. Use **Collect result** to review the draft. A client becomes the default only when you choose **Set as default**. A connected client can call `studio_selection` to read the current selection.
 
-Dock the panel on either side or drag the header to float it. Select layers for local quick edits, or choose **AI ideas** to ask the model about their current properties. Click an idea to append it to your brief. Press Enter to send or Shift + Enter for a new line. Expand the panel from the title bar for a wider workspace. Type `@` and select layers, a shot or media from the library. Combining layer and shot references narrows edits to their intersection.
+Dock the panel on either side or drag the header to float it. Select layers for local quick edits, or choose **AI ideas** to ask your native client to review the selection. Each shortcut fills in an editable brief. Press Enter to send or Shift + Enter for a new line. Expand the panel from the title bar for a wider workspace. Type `@` and select layers, a shot or media from the library. Combining layer and shot references narrows edits to their intersection.
 
-Switch between **Draft** and **AI preview** on the canvas. Play the proposal, request another change or undo a turn before applying the batch. The last eight turns inform follow-ups. Start a new chat to clear the context. A confirmation appears only for changes that overwrite tracked manual edits. Saved tracking data lives in `.vidbricks/conversation/manual.json` for the matching project revision. Older edits of unknown origin are left unclassified. Select layers and open **AI property locks** in the layer inspector to lock individual properties.
+Switch between **Draft** and **AI preview** on the canvas. Play the proposal, request another change or undo a turn before applying the batch. Follow-ups use the client’s native session. Start a new chat to use a separate session. A confirmation appears only for changes that overwrite tracked manual edits. Saved tracking data lives in `.vidbricks/conversation/manual.json` for the matching project revision. Older edits of unknown origin are left unclassified. Select layers and open **AI property locks** in the layer inspector to lock individual properties.
 
-The sidebar groups chats by open project. Search by project or chat title. Use the folder button on narrow panels. Resume a chat in this composition or read another open project’s messages without adding them to the model context. The conversation shows the model, reasoning effort and results. Click a local brief to reuse it. The project stores the last 300 records locally. Follow-ups use up to eight recent successful turns in that chat. Switch chats while the panel is open to keep drafts, running tasks and previews. Use **Continue in project** to open the original project in a new tab. Use **···** to pin, archive, rename or delete a chat. Confirming deletion removes its messages and generation checkpoint. The project, media and recovery snapshots remain available.
+The sidebar groups chats by open project. Search by project or chat title. Use the folder button on narrow panels. Resume a chat in this composition or read another open project’s messages without adding them to the model context. The conversation shows the model, reasoning effort and results. Click a local brief to reuse it. The project stores the last 300 records locally. After moving a project, reconnect the original session or start a new one. Switch chats while the panel is open to keep drafts, running tasks and previews. Use **Continue in project** to open the original project in a new tab. Use **···** to pin, archive, rename or delete a chat. Confirming deletion removes its messages and generation checkpoint. The project, media and recovery snapshots remain available.
 
 Copying a group includes its nested layers and sounds. Cues follow their copied owners.
 
-Reloading the same tab reconnects to active AI tasks while the project service is running. Tasks can expire after three minutes offline. Follow progress in the conversation. Steps collapse when the answer arrives. Select layers or draft a follow-up while the agent works. Enter queues the next message and Shift + Enter inserts a line break. To change the current task, open the arrow next to **Queue** and choose **Update current task**. Stop pauses the remaining queue. During local rendering, new instructions automatically refine the preview once it is ready. Additional model usage may apply. An @ reference to an image or video sends a thumbnail or eight sampled frames with timestamps and visual change data to the selected model. Reference up to 12 visual assets. Auto-select can optionally include previews of additional media.
+The editor shows progress and permission requests reported by your client. You can queue another message or stop the turn. In-flight messages depend on client support. Your model provider and tools may charge for usage.
 
 - Describe the task. The editor uses your wording and selection to create, refine, rebuild or give advice. Open **+** to upload files, add media from the library or attach a frame. Type @ to reference layers, media, shots and parts. Type “show snapshots” to browse snapshots.
 - The agent can draw original work or use existing media. It preserves required originals. For full videos, open **+** → **Add from library** and check required files. Auto-select can add other project media. Remove individual requirements above the input. Use @ for references. Check that independently moving or replaceable objects have their own layers or groups in the preview.
 - Select any of the eight most recent previews to continue editing it. Version controls last for this preview session. **Apply to draft** accepts the selected version.
-- Before creating a new video, the editor asks for missing pixel dimensions and total duration. Edits reuse the confirmed settings. Specify “1080×1920, 59 seconds, 30 fps” in your request. If the settings differ, choose the request, keep the current settings, or cancel before sending. The editor generates the full film in one pass. You can then refine individual shots on the timeline.
-- The Pi coding agent loads the bundled VidBricks Skill. It can search project sources, inspect media metadata, edit `scene.json` and write multi-file React TSX, SVG and Canvas drawings under `drawings/` in a project copy. Continue the same chat to revise the previous scene and sources. Project tools do not grant shell access or install dependencies.
+- You or your agent can specify dimensions, frame rate and duration. The agent decides how to structure scenes, observe frames and iterate.
+- Inspect media, edit `scene.json`, or write multi-file React TSX, SVG and Canvas code in `drawings/`. The same tools can compare the original with the working draft and revise it.
 - Imported mixes remain intact. Generated scores keep individual voices and effects on separate tracks. Custom controls are tested one at a time against rendered output. Retry a conditional control on a frame where it takes effect.
-- The editor compiles and type-checks components, simulates edits and renders sample frames. Review frames may be sent to the selected model. For custom drawings or image series, vision models may make an additional pass to compare rendered frames with layer and media bindings. This can increase model usage. Failed checks allow up to two automatic corrections. Expand filenames in the preview to inspect the code. Apply changes to the undoable draft, then save to write a separate `src/ai-…/` directory. Keep the entire `src/` tree when copying a project.
+- Compilation, type checks, preview frames and editability reports help the agent troubleshoot its work. Saving an accepted proposal preserves generated components under `src/ai-…/`. Copy the entire `src/` directory with the project.
 - **Refine draft** targets a selection. For instance, select the second title and ask “Change this to Far Side of the Moon, move it 12 pixels right at frame 48 and preserve the other keyframes.” Review the scope and preview before accepting. Changes to the draft require a fresh preview.
 - **Rebuild** tests structural edits in a copy. Mark what to keep, compare the result and accept it into the draft. Use History to create checkpoints, compare versions and preview a restore. Save after accepting. Legacy snapshots contain only the document. Complete versions include tracked sources and assets. Back up hidden folders and review private notes and history before sharing.
 - Press M to mark the canvas. Reopen a note to move it or select a target. Check the marked time, allowed edit range and outgoing content before previewing. Frames are opt-in. Choose local editing for glow radius or steam density (0–300%).
@@ -144,12 +144,13 @@ vidbricks prepare --archive chrome-headless-shell-win64.zip --encoder-archive ff
 
 ### Generate a project from a prompt
 
-The standalone Skill lets your current AI client work directly with the template. The CLI generation command requires Node.js 22.19+, npm, Pi, and a configured model. Run the following from the folder containing the downloaded CLI package. Stop the VidBricks server before running the final command, or run it in a second terminal.
+The standalone Skill lets your current AI client work directly with the template. The CLI generation command requires Node.js 22.19+, npm and a client you choose. Replace `your-agent-id` with an ID from `agents list`. Run the following from the folder containing the downloaded CLI package. Stop the VidBricks server before running the final command, or run it in a second terminal.
 
 ```sh
 npm install -g ./vidbricks-0.5.2.tgz
 vidbricks prepare
-vidbricks setup
+vidbricks agents list
+vidbricks agents use your-agent-id
 vidbricks generate ./my-video \
   --prompt "Create a 1920×1080 café opening video lasting 5 seconds. Make the title, background, and props independently editable."
 
@@ -213,7 +214,7 @@ If `vidbricks-checks.json` is present, `check --edits` and `video_check` replay 
 
 ## Codex plugin
 
-Install VidBricks and make Node.js 22.19+ available to Codex. The plugin includes an editing Skill and local MCP configuration. It works with open projects without Pi.
+Install VidBricks and make Node.js 22.19+ available to Codex. The plugin includes an editing Skill and local MCP configuration. It works with open projects.
 
 - **GitHub marketplace** — Add `gobelieve0905/VidBricks` as a marketplace source in Codex and install VidBricks.
 - **Local marketplace** — Download `VidBricks-Codex.zip` from [Releases](https://github.com/gobelieve0905/VidBricks/releases) or export it from **插件与工具**. Extract it to a permanent folder, including hidden files. Add that folder as a local marketplace and install the plugin.
@@ -225,7 +226,7 @@ See the [installation and verification guide](plugins/vidbricks/README.md). For 
 3. Preview the edit with `studio_preview` and explain its scope.
 4. After confirmation, call `studio_apply`. Undo, redo, or save in VidBricks.
 
-The CLI, MCP server, Pi extension, Node plugin, and external clients share layer operations and conflict checks. A cloud ChatGPT session cannot directly access a local stdio process. See [AI and MCP integration](CHATGPT.md).
+The CLI, MCP server, client extensions, Node plugin, and external clients share layer operations and conflict checks. A cloud ChatGPT session cannot directly access a local stdio process. See [AI and MCP integration](CHATGPT.md).
 
 ## Standalone video production Skill
 
@@ -250,7 +251,7 @@ The built-in Stage handles selection, transforms, drafts, and export. Most creat
 
 In new projects, select **自适应停留** (Adaptive hold) for titles or banners. Extending the out point from frame 62 to 177 moves an 11-frame exit from frame 51 to 166. A sound bound to the start of the exit follows it. Bound music follows the subject. See [animation and sound sync](LAYERS-V1.md#动画与音效同步).
 
-[Import older projects](#import-an-older-project) into a separate directory. The local service prefers port 43823 on 127.0.0.1. If the library detects an older service, keep it on a separate port, stop it, or cancel. Save work before stopping the service as this disconnects old editors. If it refuses to stop, cancel any tasks in the old app or wait for completion. Incompatible services cannot share a data folder. An unrelated listener triggers an automatic port change. Run `npm run check -- --edits` to simulate timeline changes. For a trusted project, `npm run check -- --frames` samples layers expected to stay visible. The generation command can request one corrective pass for unexpectedly transparent frames.
+[Import older projects](#import-an-older-project) into a separate directory. The local service prefers port 43823 on 127.0.0.1. If the library detects an older service, keep it on a separate port, stop it, or cancel. Save work before stopping the service as this disconnects old editors. If it refuses to stop, cancel any tasks in the old app or wait for completion. Incompatible services cannot share a data folder. An unrelated listener triggers an automatic port change. Run `npm run check -- --edits` to simulate timeline changes. For a trusted project, `npm run check -- --frames` samples layers expected to stay visible. The agent can inspect transparent frames and decide whether to revise the draft.
 
 ## Documentation
 
@@ -266,7 +267,7 @@ The following guides are in Simplified Chinese.
 | [Timing API](TIMING-V1.md) | Events and audiovisual synchronization |
 | [Starter](starter/README.md) | Runnable layered project |
 | [Production Skill](skills/vidbricks/SKILL.md) | Generating and checking projects |
-| [Client configuration](CHATGPT.md) | External AI, Pi, CLI, MCP |
+| [Client configuration](CHATGPT.md) | Native clients, CLI, MCP |
 
 ## Development
 

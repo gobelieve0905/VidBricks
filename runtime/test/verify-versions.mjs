@@ -60,6 +60,7 @@ try{
         if(u.origin!==location.origin)throw Error('禁止外部访问');
         if(u.pathname==='/ai'){
           const {action}=JSON.parse(options.body);
+          if(action==='agents')return Promise.resolve(Response.json({agents:[],apps:[]}));
           window.actionLog.push(action);
           if(action==='models')return Promise.resolve(Response.json({models:[]}));
           if(!['versionUsage','cleanupVersion','resumeCleanup','versions','editVersion','compareVersions','checkpoint','history','resumeCreation','restore'].includes(action))

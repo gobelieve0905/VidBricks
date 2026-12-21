@@ -96,7 +96,7 @@ export function createWorkspace(root) {
       throw error;
     }
   }
-  return {read,stage,excerpt,replace,list:directory=>listWorkspace(root,directory),
+  return {read,stage,excerpt,replace,commit,list:directory=>listWorkspace(root,directory),
     proposal:({changesOnly=false}={})=>[...pending.values()].map(({name,before,after})=>{
       const revision=hash(before??'');
       if(changesOnly&&before!==null){

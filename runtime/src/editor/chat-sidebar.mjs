@@ -2,7 +2,7 @@ import {ui} from '../../../src/language.mjs';
 import {el,button} from './forms.mjs';
 import {icon} from './icons.mjs';
 
-export function chatSidebar({shell,lifetime,id,store,nativeDrafts,drafts,choose,remove,resetFolder,forget,locked,busy,format,preferences,sync}){
+export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetFolder,forget,locked,busy,format,preferences,sync}){
   const nav=el('nav','chatNav'),tree=el('div','chatTree'),search=el('input');
   const reader=el('section','chatReader'),body=el('div','aiLog'),caption=el('strong');
   const toggle=button('',()=>show(nav.hidden),'chatToggle');
@@ -19,18 +19,9 @@ export function chatSidebar({shell,lifetime,id,store,nativeDrafts,drafts,choose,
   const back=button(ui('← 返回当前会话','← Back to chat'),()=>read(null));
   const jump=el('a','chatJump',ui('前往所属工程继续 ↗','Continue in project ↗'));
   jump.target='_blank';jump.rel='noopener noreferrer';
-  const controls=el('div','chatActions'),compose=el('div','piCompose'),input=el('textarea');
-  const notice=el('small','chatNotice'),draftsByThread=nativeDrafts??new Map(),sending=new Set();
+  const controls=el('div','chatActions'),notice=el('small','chatNotice'),sending=new Set();
   const open=button(ui('打开原工程继续','Open project'),()=>operate(remote,'open'));
-  const send=button(ui('发送','Send'),()=>operate(remote,'send',input.value));
-  input.placeholder=ui('继续 Pi 会话，回车发送','Continue in Pi');
-  input.rows=3;
-  input.oninput=()=>draftsByThread.set(remote.session,input.value);
-  input.onkeydown=e=>{
-    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}
-  };
-  compose.append(el('small','',ui('仅在原 Pi 会话中对话，不读取当前工程或执行工具','Pi chat only · no tools or current project')),input,send);
-  reader.append(back,caption,jump,open,controls,body,notice,compose);reader.hidden=true;
+  reader.append(back,caption,jump,open,controls,body,notice);reader.hidden=true;
   shell.append(nav,reader);
   const folded=new Set(),archives=new Set(),blocked=new Set();
   const seen=(g,c)=>'vidbricks.seen.'+[g.project,c.composition,c.session].join('.');
@@ -64,9 +55,7 @@ export function chatSidebar({shell,lifetime,id,store,nativeDrafts,drafts,choose,
     if(remote){
       caption.textContent=selection.name+' · '+selection.title;
       notice.textContent='';
-      compose.hidden=!selection.native;
-      input.value=draftsByThread.get(selection.session)??'';
-      open.hidden=!!selection.port||!!selection.native;
+      open.hidden=!!selection.port;
       actions(selection);
       jump.hidden=!selection.port;
       if(selection.port)jump.href='http://127.0.0.1:'+selection.port+'/?'+new URLSearchParams({composition:selection.composition,chat:selection.session});
@@ -78,12 +67,7 @@ export function chatSidebar({shell,lifetime,id,store,nativeDrafts,drafts,choose,
   function actions(t){
     const locked=t.running||sending.has(t.session);
     controls.replaceChildren();
-    send.disabled=input.disabled=locked;
     if(locked){controls.textContent=ui('生成中…','Working…');return;}
-    if(t.canBind)controls.append(button(ui('在当前合成继续','Continue in this composition'),()=>operate(t,'bind',id)));
-    if(t.native)controls.append(button(ui('压缩上下文','Compact'),()=>{
-      if(window.confirm(ui('Pi 将调用模型生成摘要并消耗额度，保留原消息。继续吗？','Use model credits to compact this session?')))void operate(t,'compact');
-    }));
     controls.append(button(ui('重命名','Rename'),()=>{
       const name=window.prompt(ui('会话名称','Name'),t.title);
       if(name?.trim())void operate(t,'renameSession',name.trim());
@@ -92,43 +76,38 @@ export function chatSidebar({shell,lifetime,id,store,nativeDrafts,drafts,choose,
     button(ui('删除会话','Delete chat'),()=>confirmDelete(t),'danger'));
   }
   function confirmDelete(t,local=false){
-    const reason=t.draft?ui('丢弃未发送的草稿？','Discard unsent draft?'):t.native?
-      ui('Pi 原会话将移入本地回收文件，两端列表均会移除。','Move the original Pi session to a recovery file and remove it from both lists?'):
-      ui('消息、生成进度和关联的 Pi 会话将移入本地回收文件。工程、素材和快照保留。','Move messages, progress and linked Pi session to recovery files? Project files, media and snapshots remain.');
+    const reason=t.draft?ui('丢弃未发送的草稿？','Discard unsent draft?'):
+      ui('本地消息和工作稿将移入回收文件。原生会话、工程和素材保留。','Recycle the local chat and working draft. Native sessions and projects remain intact.');
     if(!window.confirm(ui('删除「','Delete “')+t.title+ui('」？','”?')+'\n'+reason))return;
     if(t.draft){forget(t.session);render();return;}
     if(local){remove(t.session);return;}
     void operate(remote&&remote.project===t.project&&remote.session===t.session&&remote.composition===t.composition?remote:t,'deleteSession');
   }
   async function operate(t,action,value){
-    if(!t||sending.has(t.session)||action==='send'&&!value.trim())return;
+    if(!t||sending.has(t.session))return;
     const pending=action==='open'?window.open('about:blank','_blank'):null;
-    if(action==='send'||action==='compact'){sending.add(t.session);actions(t);}
+    sending.add(t.session);actions(t);
     try{
-      const result=await query(t,{action,value,...(['send','compact'].includes(action)?preferences():{})});
+      const result=await query(t,{action,value});
       if(action==='open'){
         if(pending)pending.location.replace(result.url);
         else location.assign(result.url);
         return;
       }
-      if(action==='send'||action==='deleteSession')draftsByThread.delete(t.session);
       sending.delete(t.session);
       stamp='';revision++;
       await refresh();
-      if(action==='bind'){read(null);choose(result.session);return;}
       if(action==='fork'){
         groups=(await query()).groups;
         render();
-        if(!t.native&&t.composition===id&&groups.find(g=>g.project===t.project)?.current){read(null);choose(result.session);return;}
+        if(t.composition===id&&groups.find(g=>g.project===t.project)?.current){read(null);choose(result.session);return;}
         const next=groups.find(g=>g.project===t.project)?.chats.find(c=>c.session===result.session);
         if(next)read({...t,...next});
       }else if(remote===t){
         if(action==='deleteSession')read(null);
         else{
-          if(action==='send')input.value='';
           Object.assign(t,groups.find(g=>g.project===t.project)?.chats.find(c=>c.session===t.session&&c.composition===t.composition));
           read(t);
-          if(action==='compact')notice.textContent=ui('上下文已压缩，原消息保留','Context compacted');
         }
       }
     }catch(e){pending?.close();if(remote===t)notice.textContent=e.message;else window.alert(e.message);}
@@ -136,7 +115,7 @@ export function chatSidebar({shell,lifetime,id,store,nativeDrafts,drafts,choose,
   }
   async function query(selection,extra={}){
     const response=await fetch('/chats',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({selection:selection&&{project:selection.project,composition:selection.composition,session:selection.session,native:selection.native},...extra}),signal:lifetime});
+      body:JSON.stringify({selection:selection&&{project:selection.project,composition:selection.composition,session:selection.session},...extra}),signal:lifetime});
     if(!response.ok)throw Error((await response.text()).slice(0,300));
     return response.json();
   }
@@ -150,7 +129,7 @@ export function chatSidebar({shell,lifetime,id,store,nativeDrafts,drafts,choose,
       for(const t of data.messages){
         const item=el('article');
         item.append(el('p','chatQuestion',t.prompt),format(t),el('small','',[t.model,new Date(t.at).toLocaleString()].filter(Boolean).join(' · ')));
-        if(!t.running&&(target.native?t.entry:t.at))item.append(button(ui('从这里分支','Branch here'),()=>operate(target,'fork',target.native?t.entry:t.at),'chatFork'));
+        if(!t.running&&(t.at))item.append(button(ui('从这里分支','Branch here'),()=>operate(target,'fork',t.at),'chatFork'));
         rows.append(item);
       }
       if(!rows.childElementCount)rows.textContent=ui('会话已删除或工程已关闭','Chat deleted or project closed');
@@ -164,12 +143,12 @@ export function chatSidebar({shell,lifetime,id,store,nativeDrafts,drafts,choose,
     }
     const count=list.length,archived=list.filter(c=>c.archived).length;
     const question=g.open?ui(
-      `清空「${g.name}」的全部 ${count} 条会话历史（含 ${archived} 条归档）？文件夹和工作区保留。\n所有合成的消息、生成进度和关联 Pi 会话将移入回收文件，相关草稿会丢弃。工程和素材不受影响。`,
-      `Clear all ${count} chats in “${g.name}” including ${archived} archived? The folder and workspace stay open.\nMessages, progress and linked Pi chats across all compositions move to recovery files. Related drafts are discarded. Project files and media remain.`):ui(
+      `清空「${g.name}」的全部 ${count} 条会话历史（含 ${archived} 条归档）？文件夹和工作区保留。\n所有合成的消息、生成进度和本地工作稿将移入回收文件，相关草稿会丢弃。工程和素材不受影响。`,
+      `Clear all ${count} chats in “${g.name}” including ${archived} archived? The folder and workspace stay open.\nMessages, progress and local drafts across all compositions move to recovery files. Related drafts are discarded. Project files and media remain.`):ui(
       `删除会话文件夹「${g.name}」及全部 ${count} 条会话（含 ${archived} 条归档）？搜索和折叠不会限制删除范围。
-已保存消息、生成进度和关联 Pi 会话将移入回收文件，未发送的会话草稿会丢弃。工程目录和素材保留。`,
+已保存消息、生成进度和本地工作稿将移入回收文件，未发送的会话草稿会丢弃。工程目录和素材保留。`,
       `Delete “${g.name}” and all ${count} chats including ${archived} archived, even if filtered or collapsed?
-Saved messages, checkpoints and linked Pi chats move to recovery files. Drafts are discarded. Project folders and media stay intact.`);
+Saved messages, checkpoints and local drafts move to recovery files. Drafts are discarded. Project folders and media stay intact.`);
     if(!window.confirm(question))return;
     try{
       await query(g,{action:g.open?'clearHistory':'deleteFolder',value:g.version});
@@ -177,7 +156,6 @@ Saved messages, checkpoints and linked Pi chats move to recovery files. Drafts a
       if(g.open){folded.delete(g.project);search.value='';}
       if(remote?.project===g.project)read(null);
       for(const c of list){
-        draftsByThread.delete(c.session);
         localStorage.removeItem(seen(g,c));
       }
       stamp='';revision++;
@@ -228,7 +206,7 @@ Saved messages, checkpoints and linked Pi chats move to recovery files. Drafts a
             read(null);
             if(store.id!==c.session)choose(c.session);
             if(shell.isConnected&&compact())show(false);
-          }else read({...c,native:g.native,name:g.name,project:g.project,port:g.port});
+          }else read({...c,name:g.name,project:g.project,port:g.port});
         },'chatRow');
         row.title=c.title+' · '+c.composition;
         row.dataset.session=c.session;row.setAttribute('aria-current',String(selected));
@@ -242,14 +220,14 @@ Saved messages, checkpoints and linked Pi chats move to recovery files. Drafts a
             read(null);
             if(store.id!==c.session)choose(c.session);
             requestAnimationFrame(()=>document.querySelector('#aiSheet #aiManage')?.click());
-          }else read({...c,native:g.native,name:g.name,project:g.project,port:g.port});
+          }else read({...c,name:g.name,project:g.project,port:g.port});
         },'chatMore');
         more.title=more.ariaLabel=ui('管理会话','Manage chat');
         line.append(row);if(!c.draft)line.append(more);
         if(!c.running&&!sending.has(c.session)){
           const del=button('',()=>{
             if(local&&locked()){window.alert(ui('请等待当前操作结束','Wait for the current task to finish'));return;}
-            confirmDelete({...c,native:g.native,project:g.project},local);
+            confirmDelete({...c,project:g.project},local);
           },'chatDelete');
           del.innerHTML=icon('trash',14);
           del.title=del.ariaLabel=ui('删除会话','Delete chat');
@@ -279,7 +257,7 @@ Saved messages, checkpoints and linked Pi chats move to recovery files. Drafts a
         if(changed)sync();
         if(remote){
           const owner=groups.find(g=>g.project===remote.project);
-          open.hidden=!!remote.native||!!owner?.port;
+          open.hidden=!!owner?.port;
           jump.hidden=!owner?.port;
           if(owner?.port)jump.href='http://127.0.0.1:'+owner.port+'/?'+new URLSearchParams({composition:remote.composition,chat:remote.session});
           const updated=owner?.chats.find(c=>c.session===remote.session&&c.composition===remote.composition);

@@ -53,12 +53,22 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
   try {
     await client.connect(new StdioClientTransport({...server, cwd:dir,
       env:{PATH:process.env.PATH,VIDBRICKS_APP_DIR:app,VIDBRICKS_HOME:temp}}));
-    assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name).sort(),
-      ['studio_apply','studio_guide','studio_layers','studio_preview','studio_projects',
+    const {tools}=await client.listTools();
+    assert.deepEqual(tools.map(tool=>tool.name).sort(),
+      ['studio_apply','studio_guide','studio_layers','studio_preview','studio_projects','studio_selection','studio_task',
        'video_append','video_apply','video_assets','video_audio','video_begin','video_check','video_compute','video_context',
        'video_discard','video_frames','video_guide','video_image','video_patch','video_pick','video_proposal','video_read','video_resources','video_run','video_stage_file','video_task','video_verify','video_workspace','video_write']);
+    const inputs=name=>tools.find(tool=>tool.name===name).inputSchema.properties;
+    for(const field of ['ticket','tool','args'])assert.ok(inputs('studio_task')[field],field);
+    for(const name of ['studio_layers','studio_preview','studio_apply','video_frames','video_pick','video_audio','video_workspace','video_run','video_read','video_task','video_context','video_check','video_verify']){
+      assert.ok(inputs(name).candidate,name);
+    }
+    for(const field of ['scope','operations','layers','components','drawings'])assert.ok(inputs('studio_preview')[field],field);
     const guide = await client.callTool({name:'studio_guide',arguments:{}});
     assert.match(guide.content[0].text,/VidBricks 精细化编辑协议/);
+    assert.match(guide.content[0].text,/candidate/);
+    assert.match(guide.content[0].text,/local\.opacity/);
+    for(const [,snippet] of guide.content[0].text.matchAll(/```json\n([^`]+)\n```/g))JSON.parse(snippet);
   } finally {
     // Windows keeps the working directory locked until the plugin exits.
     await client.close();

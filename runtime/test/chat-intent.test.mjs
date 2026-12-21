@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chatTitle,intent,shotScope} from '../src/editor/intent.mjs';
+import {chatTitle,intent,messageAction,shotScope} from '../src/editor/intent.mjs';
 
 test('automatic actions respect selection, read-only requests and version history',()=>{
   assert.equal(intent('参考@【素材 · demo.mp4】做一个竖屏视频'),'generate');
   assert.equal(intent('调整一下轨道颜色',{video:true}),'generate');
   assert.equal(intent('帮我优化动画',{selected:true,video:true}),'refine');
+  assert.equal(intent('让选中的卡片按下后回弹。不要改动其他元素、声音和时段，给我预览，不应用。',{selected:true}),'refine');
+  assert.equal(intent('重新生成这张卡片的动效，先只预览',{selected:true}),'refine');
+  assert.equal(intent('不要修改，只分析其他图层',{selected:true}),'consult');
   assert.equal(intent('给我一些优化建议，不要修改',{video:true}),'consult');
   assert.equal(intent('第二个镜头重新设计一下'),'rebuild');
   assert.equal(intent('回到上一版',{preview:true}),'previous');
@@ -42,4 +45,12 @@ test('参考玩法换 UI 时尺寸描述属于整片，保留显式局部修改'
   assert.equal(requestScope(scene,{prompt}).kind,'legacy');
   assert.throws(()=>requestScope(scene,{prompt:'尺寸改为52'}),/无法确定/);
   assert.equal(intent('参考@【素材 · tank.png】生成一张图片'),'consult');
+});
+
+test('提问、试验和建议措辞不会剥夺原生会话的创作能力，明确只读要求按原话保留',()=>{
+  for(const request of ['能否把这个改得更轻一点？','不要修改其他图层，能试试选区的配色吗？','Can you make it pop?','将标题改为“只提建议”','Do not edit other layers. Can you animate this?','Set title to "read only"?','回到上一版再试试柔光？'])
+    assert.equal(messageAction(request,{selected:true,preview:true}),'refine');
+  assert.equal(messageAction('能否先看素材再决定怎么剪？'),'generate');
+  for(const request of ['只分析','不要修改，看看候选','read only, suggest a change?','Review only. What should I improve?','只要建议','Do not edit anything.'])
+    assert.equal(messageAction(request,{selected:true}),'consult');
 });

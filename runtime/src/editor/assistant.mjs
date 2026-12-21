@@ -1,12 +1,10 @@
-import {sample} from './asset-analysis.mjs';
 import {taskSummary,showSuggestions} from './assistant-task.mjs';
 import {aiMessage,scopeMessage} from './ai-message.mjs';
 import {propertyChanges} from '../manual-edits.mjs';
 import {taskIdeas,briefRows,reviewBrief} from './assistant-ideas.mjs';
 import {versionPanel,historyDialog} from './version-panel.mjs';
-import {requestScope} from '../creation-impact.mjs';
 import {icon,decorate} from './icons.mjs';
-import {intent,shotScope,chatTitle} from './intent.mjs';
+import {messageAction,chatTitle} from './intent.mjs';
 import {aiConversation} from './ai-conversation.mjs';
 import {referencePicker,referenceScope} from './assistant-references.mjs';
 import {assistantPanel} from './assistant-panel.mjs';
@@ -18,7 +16,7 @@ import {button,dropdown,el,field} from './forms.mjs';
 import {aiService,modelPicker} from './assistant-service.mjs';
 import {conflictText,renderReview,renderThread} from './assistant-review.mjs';
 
-export {aiService,modelPicker,chosenModel} from './assistant-service.mjs';
+export {aiService,modelPicker} from './assistant-service.mjs';
 export {comparison,protectTools} from './assistant-review.mjs';
 
 export function mountAssistant(ctx) {
@@ -32,7 +30,7 @@ export function mountAssistant(ctx) {
   const pages=new Map(),sessions=new Map();
   // This editor belongs to one project and composition. Keep detached drafts
   // by edition and session, without serialising frame documents to storage.
-  const saved=new Map(),nativeDrafts=new Map();
+  const saved=new Map();
   let current,edition,stores;
   function draftRow(store,text,running=false){
     if(!store.id||store.deleted)return;
@@ -48,7 +46,7 @@ export function mountAssistant(ctx) {
   const running=()=>current?.busy()||[...pages.values()].some(page=>page.busy());
   const jump=new URL(location.href).searchParams.get('chat');
   let initial=/^(legacy|[a-f0-9-]{36})$/.test(jump)?jump:undefined;
-  function switchChat(key){
+  function switchChat(key,newChat=false){
     if(!key||key===current?.id())return;
     const prior=current;
     if(prior){
@@ -64,7 +62,9 @@ export function mountAssistant(ctx) {
     }else{
       const stored=stores.get(key);
       stores.delete(key);
-      openChat(stored??{id:key,ignoreSelection:true});
+      // A fresh chat starts at the user's visible selection. Reopening an
+      // older thread must not silently retarget it to another chat's layer.
+      openChat(stored??{id:key,ignoreSelection:!newChat});
     }
     sessions.set(edition,current.store);
   }
@@ -146,14 +146,14 @@ export function mountAssistant(ctx) {
     mode.id='aiMode';
     if(Object.keys(read().choice).length)for(const option of mode.options)
       if(['generate','restore'].includes(option.value)){option.disabled=true;option.textContent+=ui('（切回母版）',' (master only)');}
-    const model=modelPicker(api,warn,true);
+    const model=modelPicker(api,warn,true,{id:scene.id,session:store.id});
     const snapshots=dropdown([]);snapshots.id='snapshots';
     const editing=()=>!creation.enabled()&&mode.value!=='restore';
     function sameSelection(ids){return ids.length===observed.length&&ids.every((v,i)=>v===observed[i]);}
     const baseScope=()=>{
       const ids=explicitScope?[]:[...selected];
       if(store.range)return {kind:'range',...store.range,...(ids.length?{targets:ids}:{})};
-      return ids.length?{kind:'selection',ids}:{kind:'all',ids:[]};
+      return ids.length?{kind:'selection',ids}:{kind:'all'};
     };
     const prompt=el('textarea');prompt.id='aiPrompt';prompt.value=store.text??'';
     const refs=referencePicker(ctx,prompt,tokens,()=>drawChips());
@@ -167,7 +167,7 @@ export function mountAssistant(ctx) {
     });
     const inputScope=references=>{
       const newTarget=store.range||explicitScope||references.some(r=>r.type!=='asset')||draftSelection;
-      const base=!newTarget&&fresh()&&latest().scope||baseScope();
+      const base=!newTarget&&fresh()&&(latest().result.nextScope??latest().scope)||baseScope();
       return referenceScope(base,references,ctx);
     };
     const chips=el('div','aiChips'),ideas=el('div','taskIdeas');
@@ -178,7 +178,7 @@ export function mountAssistant(ctx) {
     function drawIdeas(){
       describeTask();
       ideas.replaceChildren();
-      ideas.hidden=!!(prompt.value.trim()||latest()||busy()||chat.recorded()||mode.value==='restore'||creation.question.active());
+      ideas.hidden=!!(prompt.value.trim()||latest()||busy()||chat.recorded()||mode.value==='restore');
       if(ideas.hidden)return;
       const state=read();
       const rows=explicitScope?[]:selected.map(id=>state.bound.graph.nodes.get(id)).filter(Boolean);
@@ -245,49 +245,43 @@ export function mountAssistant(ctx) {
     const after=button(ui('AI 预览','AI preview'),safe(()=>togglePreview(true)));
     before.id='aiBefore';after.id='aiAfter';compareBar.replaceChildren(before,after);
     lifetime.addEventListener('abort',()=>{
-      Object.assign(store,{steps,versions,versionNumber,accepted,text:creation.question.draft()??prompt.value,lastApply,selection:selected,explicitScope,
+      Object.assign(store,{steps,versions,versionNumber,accepted,text:prompt.value,lastApply,selection:selected,explicitScope,
         taskOpen:task.open,...creation.selection()});
       if(store.id&&!store.deleted&&(draftRow(store,store.text)||steps.length||lastApply||accepted.length))cache.set(store.id,store);
       controller?.abort();compareBar.remove();refresh=undefined;
       if(page.isConnected)previewProposal(null);
     });
-    const continueVideo=button(ui('继续制作','Continue creating'),safe(()=>{
-      if(!fresh()||busy())return;
-      mode.value='generate';
-      setup(false);
-      if(latest().result.progress?.repair)return creation.retry(latest().result.progress.repair);
-      if(!prompt.value.trim())writePrompt(ui('基于上次通过检查的版本继续制作，保留已有图层，','Continue from the checked version, keeping existing layers. '));
-      prompt.focus();
+    const recover=button(ui('恢复工作稿','Recover draft'),safe(async()=>{
+      if(busy()||occupied())return;
+      const base=read();
+      const result=await api({action:'recoverAgentDraft',session:store.id,id:scene.id,doc:base.current},lifetime);
+      assertFresh(base,read());
+      ready(base,result,{prompt:'',scope:result.nextScope,doc:base.current});
+      recover.hidden=true;
     }));
-    continueVideo.id='aiContinueChecked';
-    continueVideo.hidden=true;
-    const recheck=button(ui('重新验收','Revalidate'),safe(async()=>{
-      if(busy()||occupied()||!fresh())return;
-      mode.value='generate';
-      recheck.disabled=true;
-      try{await creation.revalidate(latest().result);}finally{recheck.disabled=false;}
-    }),'primary');
-    recheck.id='aiRevalidate';
-    recheck.hidden=true;
+    recover.id='recoverAgentDraft';recover.hidden=true;
+    function releaseDraft(){
+      model.hasAgentDraft=store.hasAgentDraft=false;
+      recover.hidden=true;
+      void api({action:'clearAgentDraft',id:scene.id,session:store.id}).catch(warn);
+    }
     const accept=button(ui('应用到草稿','Apply to draft'),safe(async()=>{
-      if(occupied()||controller||creation.busy())return;
+      if(occupied()||controller)return;
       const current=latest();
       if(!current?.result.next||current.result.previewOnly)return;
       const prior=read();
-      if(!current.result.candidate)assertFresh(current,prior);
-      if(current.result.candidate){
-        const {next,candidate,progress}=current.result;
-        const bytes=new TextEncoder().encode(JSON.stringify(next));
-        const resultDigest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(b=>b.toString(16).padStart(2,'0')).join('');
-        const checked=await api({action:'verifyCreation',allowRebase:true,dirty:prior.dirty,id:scene.id,session:chat.session(),doc:prior.current,
-          run:progress.run,candidate,resultDigest,intentRevision:progress.intent.revision},lifetime);
-        if(!visible()||current!==latest()||occupied()||controller||creation.busy())return;
+      assertFresh(current,prior);
+      if(current.result.native){
+        const {next,proof}=current.result;
+        const checked=await api({action:'verifyAgentDraft',allowRebase:true,dirty:prior.dirty,id:scene.id,session:chat.session(),
+          frame:prior.frame,doc:prior.current,next,proof},lifetime);
+        if(!visible()||current!==latest()||occupied()||controller)return;
         assertFresh(prior,read());
         if(checked.refreshed){
           togglePreview(false);
           if(checked.savedBase)ctx.syncSavedBase(checked.savedBase);
           const {generation,version,revision,choice}=read();
-          Object.assign(current,{result:checked,generation,version,revision,choice});
+          Object.assign(current,{result:{...current.result,...checked,previewBase:undefined},generation,version,revision,choice});
           render();
           warn(ui('已合并最新草稿并刷新预览，请核对后再次应用。','Preview refreshed with current edits. Review and apply again.'));
           return;
@@ -304,12 +298,16 @@ export function mountAssistant(ctx) {
       const changingSource=prior.current.manifest.art!==current.result.next.manifest.art;
       if(changingSource||current.result.replacesScene||['generate','restore','rebuild'].includes(current.action)||hits.length){
         await api({action:'checkpoint',protect:true,restoredFrom:current.result.restoredFrom,id:scene.id,doc:prior.master,manual:prior.manual},lifetime);
-        if(!visible()||current!==latest()||occupied()||controller||creation.busy())return;
+        if(!visible()||current!==latest()||occupied()||controller)return;
         assertFresh(prior,read());
       }
       const history=conversation();
       togglePreview(false);
       change(current.result.next,'ai',current.action==='restore'?current.result:undefined);
+      if(current.result.native){
+        if(current.result.sounds?.length)ctx.updateLibrary.add(current.result.sounds);
+        releaseDraft();
+      }
       clear();warn('');
       if(!current.turn){
         accepted=[];lastApply=null;rememberTurns();
@@ -329,7 +327,7 @@ export function mountAssistant(ctx) {
     }),'primary');
     accept.id='aiAccept';
     function back(){
-      if(controller||creation.busy()||occupied())return;
+      if(controller||occupied())return;
       if(steps.length){
         const last=steps.pop();
         if(latest())selectVersion(steps);
@@ -340,15 +338,16 @@ export function mountAssistant(ctx) {
       warn('');render();prompt.focus();
     }
     const discard=button(ui('放弃方案','Discard'),safe(async()=>{
-      if(controller||creation.busy())return;
+      if(controller)return;
       const last=latest();
+      if(last?.result.native)releaseDraft();
       clear();warn('');
       if(!prompt.value&&last?.turn)writePrompt(last.turn.prompt);
-      render();main.scrollTop=0;if(creation.enabled())await creation.open();
+      render();main.scrollTop=0;
     }));
     discard.id='aiDiscard';
-    const chat=aiConversation({api,id:scene.id,store,nativeDrafts,switchChat,model,prompt,footer,lifetime,warn,
-      confirmUpdate:text=>creation.confirmUpdate(text),clearDraft,onFinish:ok=>queue.finish(ok),restoreFiles:files=>creation.setFiles(files),
+    const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,
+      confirmUpdate:text=>text,clearDraft,onFinish:ok=>queue.finish(ok),restoreFiles:files=>creation.setFiles(files),
       forget,
       drafts:()=>Array.from(pages.values(),p=>p.draft())
         .concat(Array.from(cache.values(),s=>draftRow(s,s.text))).filter(Boolean),
@@ -358,15 +357,14 @@ export function mountAssistant(ctx) {
       reuse:text=>{writePrompt(text);prompt.focus();}
     });
     function selectVersion(branch){
-      if(controller||creation.busy())return;
+      if(controller)return;
       const step=branch.at(-1);
       assertFresh(step,read());
       steps=branch.slice();
       mode.value=step.action;
-      if(step.result.progress?.settings)creation.applySettings(step.result.progress.settings);
       warn('');setup(false);prompt.focus();
     }
-    const busy=()=>!!controller||creation.busy();
+    const busy=()=>!!controller;
     function snapshot(){
       return {text:prompt.value,scope:baseScope(),explicitScope,frame:read().frame,attachment:store.attachment,...creation.selection()};
     }
@@ -374,51 +372,27 @@ export function mountAssistant(ctx) {
       delete store.range;delete store.attachment;creation.setFiles([]);writePrompt('');
     }
     const run=button('',safe(async()=>{
-      if(creation.busy())return creation.start();
       if(controller){controller.abort();return;}
-      if(creation.question.active())return creation.question.reply();
       await sendTurn(snapshot());
     }),'primary');
     async function sendTurn(entry){
-      if(occupied()||busy()||creation.question.active())return;
+      if(occupied()||busy())return;
       const text=entry.text;
       pause();
       await chat.loaded;
+      await model.linkChat(store.id);
       if(lifetime.aborted||controller||chat.busy())return;
-      if(entry.scope.kind!=='range'&&mode.value!=='restore'&&chat.hasVideo()&&!Object.keys(read().choice).length&&
-        /^(?:请|帮我)?(?:继续生成|继续制作|恢复生成|查看成片|继续上次生成)(?:(?:这个|该|上次的)?(?:视频|影片|成片))?[。！!？?]?$|^(?:resume|continue)(?: generating)?(?: (?:the |this )?video)?$/i.test(text.trim())){
-        if(latest()?.result.progress?.run&&fresh()){
-          if(latest().result.recoverable&&!text.includes('查看成片')){
-            mode.value='generate';
-            if(latest().result.progress.repair)return creation.retry(latest().result.progress.repair);
-            return creation.start(false,entry);
-          }
-          entry.handled=true;if(!entry.preserve)writePrompt('');togglePreview(true);return;
-        }
-        if(!creation.enabled()){mode.value='generate';clear();setup(false);}
-        await creation.resume(entry);
-        return;
-      }
       if(!text.trim()&&mode.value!=='restore')throw Error(ui('请填写创作要求','Enter a brief first'));
       if(automaticMode&&mode.value!=='restore'){
-        let action=intent(text,{master:!Object.keys(read().choice).length,selected:entry.scope.kind==='selection'&&!!entry.scope.ids.length,
+        let action=messageAction(text,{master:!Object.keys(read().choice).length,selected:!!(entry.scope.targets??entry.scope.ids)?.length,
           video:latest()?.action==='generate'||!latest()&&chat.hasVideo(),preview:!!steps.length,empty:!scene.objects?.length});
-        if(entry.scope.kind==='range'){
+        if(entry.scope.kind==='range'||entry.scope.ids?.length){
           if(action==='generate')action='refine';
-          if(refs.refs().some(ref=>ref.type==='shot'))throw Error(ui('请移除时段或镜头引用，保留一个时间范围','Keep one time range or shot reference'));
-        }
-        if(entry.scope.kind!=='range'&&!entry.scope.ids?.length&&!Object.keys(read().choice).length&&['refine','rebuild'].includes(action)&&scene.objects?.length){
-          const kind=requestScope(scene,{prompt:text,frame:entry.frame,selection:entry.scope.ids},read().current.values).kind;
-          if(['operation','new','rule','structure','feedback'].includes(kind)||kind==='visual'&&(/第\s*\d+|\d+\s*帧/.test(text)||scene.trackIds?.length))action='generate';
         }
         if(action==='previous'||action==='undo'){
           entry.handled=true;
           if(steps.length>1&&action==='previous'){writePrompt('');return selectVersion(steps.slice(0,-1));}
           return back();
-        }
-        if(action!=='generate'&&entry.files.length){
-          warn(ui('必用素材用于制作整片。请明确说“制作视频”，或移除必用标记。','Specify “create video” or remove required media.'));
-          return;
         }
         if(action!==mode.value){
           if(action==='restore'){entry.handled=true;openHistory();return;}
@@ -427,20 +401,18 @@ export function mountAssistant(ctx) {
       }
       closeMenu();
       if(steps.length&&!fresh()){clear();render();}
-      if(creation.enabled())return creation.start(false,entry);
       const base=read(),restore=mode.value==='restore';
       if(restore&&!snapshots.value)throw Error(ui('请先选择快照','Select a snapshot'));
       const references=restore?[]:refs.valid(text);
       const doc=latest()?.result.previewOnly?base.current:latest()?.result.next??base.current;
-      const params={action:mode.value,prompt:text,model:model.value,preserve:true,snapshot:snapshots.value,
+      const params={action:creation.enabled()?'plan':mode.value,prompt:text,model:model.value,preserve:true,snapshot:snapshots.value,
+        files:entry.files,choice:read().choice,previewBase:latest()?.result.previewBase,
         id:scene.id,frame:entry.frame,doc,references,...chat.params(),attachment:entry.attachment,conversation:chat.context(conversation())};
       if(!restore){
         const target=doc.manifest.compositions.find(s=>s.id===scene.id);
         params.scope=entry.preserve||entry.scope.kind==='range'?referenceScope(entry.scope,references,ctx):inputScope(references);
-        if(automaticMode&&entry.scope.kind!=='range'&&!entry.explicitScope&&!references.some(r=>r.type==='shot')){
-          const range=shotScope(text,target.shots);
-          if(range)params.scope={...range,targets:params.scope.kind==='selection'?params.scope.ids:params.scope.targets};
-        }
+        if(entry.scope.kind==='range'&&latest()?.result.nextScope&&!references.some(r=>r.type!=='asset')&&
+          JSON.stringify(entry.scope)===JSON.stringify(latest().baseScope))params.scope=latest().result.nextScope;
         scopeFor(target,doc.values,params.scope,entry.frame);
       }
       return execute(entry,params,base);
@@ -455,23 +427,15 @@ export function mountAssistant(ctx) {
       run.textContent='■';run.ariaLabel=run.title=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading draft and rendering…'));
       try{
         if(!restore){warn('');chat.begin(ui('正在读取草稿','Reading draft'),entry);}
-        if(!ticket&&!restore){
-          const files=new Map(ctx.updateLibrary.files().map(f=>[f.path,f]));
-          const paths=new Set(params.references?.filter(r=>r.type==='asset'&&['image','video'].includes(files.get(r.path)?.kind)).map(r=>r.path));
-          for(const path of paths){
-            const {image}=await sample({rows:[],...files.get(path)},true,controller.signal,true);
-            if(!image||image.length>380000)throw Error(ui('无法读取引用画面','Cannot sample reference')+' '+path);
-            (params.visuals??=[]).push({path,image});
-          }
-        }
-        let result=await api(params,controller.signal,restore?undefined:chat.report,ticket);
+        let result=await api(params,controller.signal,restore?undefined:creation.report,ticket);
         if(!restore)result=await chat.follow(result,params,controller.signal);
         if(result.updatedBrief)params.prompt=result.updatedBrief;
         controller.signal.throwIfAborted();
         assertFresh(base,read());
         warn('');
         if(result.images?.length)ctx.updateLibrary.add(result.images);
-        if(result.answer){
+        if(!result.native&&result.sounds?.length)ctx.updateLibrary.add(result.sounds);
+        if(result.answer&&!result.next){
           accepted.push({prompt:params.prompt,result:result.answer.slice(0,1800),status:'accepted'});
           completed=true;return;
         }
@@ -484,20 +448,17 @@ export function mountAssistant(ctx) {
       }catch(err){warn(controller.signal.aborted?ui('已停止，草稿未改动','Stopped. Draft unchanged.'):err);}
       finally{
         controller=undefined;main.inert=false;
+        creation.clearStage();
+        if(!restore)void model.refreshConnection();
         mode.disabled=prompt.disabled=model.disabled=discard.disabled=false;
         accept.disabled=!fresh();
         sendLabel();
-        if(!restore)chat.end(false,completed);
+        if(!restore)chat.end(creation.enabled(),completed);
         drawChips();
       }
     }
     run.id='aiRequest';
-    const creation=creationTools({ctx,store,tokens,api,chat,left,right,footer,prompt,model,mode,lifetime,run,warn,safe,ready,
-      branch:item=>{
-        const key=crypto.randomUUID();
-        stores.set(key,{id:key,text:item.prompt,ignoreSelection:true,files:item.files.filter(f=>f.required).map(f=>f.path)});
-        switchChat(key);
-      },mediaChanged:drawChips,sourceRun:()=>latest()?.result.progress?.run,refreshPreview:render});
+    const creation=creationTools({ctx,store,chat,footer,prompt,mode,lifetime,warn,safe,mediaChanged:drawChips});
     function sendLabel(){
       run.ariaLabel=run.title=mode.value==='restore'?ui('预览快照','Preview snapshot'):ui('发送','Send');
       run.textContent='↑';
@@ -535,12 +496,9 @@ export function mountAssistant(ctx) {
       const current=latest(),result=current?.result;
       const live=!!result?.next&&fresh();
       compareBar.hidden=!live;conflict.hidden=true;conflict.replaceChildren();
-      continueVideo.hidden=!live||!result?.recoverable;
-      continueVideo.textContent=result?.progress?.repair?ui('继续修复并生成','Repair and resume'):ui('继续制作','Continue creating');
-      recheck.hidden=continueVideo.hidden||!!result?.progress?.repair?.stage.ad;
       accept.hidden=!result?.next||!!result.previewOnly;accept.disabled=(!live&&!result?.progress?.scoped)||!!result?.previewOnly;
       accept.textContent=!live&&result?.candidate?ui('重新核对预览','Refresh preview'):ui('应用到草稿','Apply to draft');discard.hidden=!result;
-      if(!controller&&!creation.busy())sendLabel();
+      if(!controller)sendLabel();
       right.replaceChildren();card.replaceChildren();card.hidden=!result?.next;
       drawChips();renderThread({thread,conversation,editing,steps,safe,back,lastApply,read});
       if(editing())prompt.placeholder=conversation().length?
@@ -566,15 +524,6 @@ export function mountAssistant(ctx) {
         if(mode.value==='rebuild')right.append(el('h3','',ui('重构前将保留快照','A snapshot will be kept')));
         return;
       }
-      const quality=result.progress?.report?.quality;
-      if(quality){
-        const labels={structure:'结构',gameplay:'玩法',art:'美术',motion:'动作',audio:'声音',creative:'广告表达'};
-        const info=el('details','aiUsage');
-        info.append(el('summary','',ui('广告验收','Ad review')+' · '+Object.values(quality.gates).filter(v=>v==='passed').length+'/6'));
-        for(const [key,value] of Object.entries(quality.gates))
-          info.append(el('p','',ui(labels[key],key)+' · '+(value==='passed'?ui('通过','Passed'):ui('待处理','Pending'))+' '+(quality.evidence[key]?.finding??'')));
-        right.append(info);
-      }
       renderReview({current,live,scene,studio,read,versions,card,right,conflict,prompt,task,
         safe,busy,selectVersion,togglePreview,writePrompt,reset});
     }
@@ -585,7 +534,7 @@ export function mountAssistant(ctx) {
     let automaticMode=true;
     const composer=el('div','chatComposer'),options=el('div','chatOptions');
     const queue=chatQueue({store,prompt,lifetime,snapshot,clear:clearDraft,send:sendTurn,steer:chat.steer,busy,warn,
-      waiting:creation.question.active});
+      waiting:()=>false});
     const more=button('＋',()=>{
       if(!options.hidden)return closeMenu();
       refs.hide();queue.close();tools.hidden=false;creation.media.hidden=true;
@@ -601,7 +550,6 @@ export function mountAssistant(ctx) {
     page.addEventListener('keydown',e=>{
       if(e.key!=='Escape'||e.defaultPrevented)return;
       if(!options.hidden){e.preventDefault();closeMenu();prompt.focus();}
-      else if(creation.question.active()){e.preventDefault();creation.question.cancel();}
     });
     function auto(){
       automaticMode=true;
@@ -619,31 +567,24 @@ export function mountAssistant(ctx) {
     options.append(tools,creation.media);
     const strip=el('div','chatSelectors');
     strip.append(more,modelField,chat.level,queue.actions,run);
-    const connection=el('details','piConnection'),status=el('summary');
-    const retry=button(ui('检测 Pi','Check Pi'),async()=>{
-      retry.disabled=true;
-      try{await model.reloadModels();}finally{retry.disabled=false;}
+    const connection=model.connection;
+    model.addEventListener('draftstate',()=>{
+      store.hasAgentDraft=model.hasAgentDraft;
+      if(!latest())recover.hidden=!store.hasAgentDraft;
     });
-    retry.id='checkPi';
-    const guidance=el('small','',ui('在工程库的工具中查看 Pi。已安装时打开 Pi 终端，输入 /login 登录，使用 /model 选模，再点检测 Pi。仅检测连接状态，不发送创作要求。',
-      'Open Tools in the project library. In the Pi terminal use /login and /model, then check Pi again. Your brief stays local.'));
-    connection.append(status,guidance,retry,button(ui('继续手动编辑','Continue manually'),()=>{connection.open=false;prompt.focus();}));
-    const syncConnection=()=>{
-      const state=model.models?.status;
-      const labels={ready:ui('可用模型','Models available'),empty:ui('无可选模型，请检查登录和配置','No models. Check login and configuration'),
-        login:ui('未登录','Login required'),missing:ui('未检测到安装','Installation not found'),disabled:ui('未启用','Disabled'),
-        failed:ui('检测失败，请检查版本和终端','Check failed. Check version and terminal')};
-      status.textContent='Pi · '+(labels[state]??ui('检测中','Checking'));
-      const current=model.value?model.models?.models.find(m=>m.provider+'/'+m.id===model.value):model.models?.selected;
-      if(current){
-        status.textContent+=' · '+(current.imageInput?ui('图片输入','Image input'):ui('图片输入未声明','Image input unlisted'));
-        status.textContent+=' · '+(current.imageOutput?ui('图片输出','Image output'):ui('图片输出未声明','Image output unlisted'));
-      }
-      connection.open=!!state&&state!=='ready';
-    };
-    model.addEventListener('modelsready',syncConnection);
-    model.addEventListener('change',syncConnection);
-    syncConnection();
+    function connectionFields(){
+      const protocol=model.models?.protocol;
+      const inherit=mode.value==='restore'||!protocol||['external','acp'].includes(protocol);
+      chat.level.hidden=inherit;
+      modelField.hidden=inherit;
+      connection.hidden=mode.value==='restore';
+    }
+    model.addEventListener('modelsready',connectionFields);
+    chat.loaded.then(async()=>{
+      if(lifetime.aborted)return;
+      await model.linkChat(store.id);
+      if(!latest())recover.hidden=!(model.hasAgentDraft||store.hasAgentDraft);
+    });
     composer.append(refs.menu,ideas,task,chips,briefField,strip,connection);
     main.before(chat.box);
     attach();
@@ -656,21 +597,19 @@ export function mountAssistant(ctx) {
     prompt.onkeydown=e=>{
       if(!e.defaultPrevented&&refs.menu.hidden&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.repeat){
         e.preventDefault();
-        if(creation.question.active())creation.question.reply();
-        else if(busy())queue.enqueue.click();
+        if(busy())queue.enqueue.click();
         else run.click();
       }
     };
-    creation.proceed.before(discard,continueVideo,recheck,accept);
+    footer.append(recover,discard,accept);
     function setup(load=true){
       const restore=mode.value==='restore';
       refs.hide();
-      chat.level.hidden=restore;chat.history.classList.toggle('snapshotMode',restore);
-      modelField.hidden=briefField.hidden=restore;snapshotField.hidden=!restore;
-      creation.proceed.hidden=true;
+      connectionFields();
+      chat.history.classList.toggle('snapshotMode',restore);
+      briefField.hidden=restore;snapshotField.hidden=!restore;
       if(creation.enabled())prompt.placeholder=ui('描述想做的视频，或提出修改要求…','Describe a video or ask for changes…');
       render();
-      if(load&&!latest())void creation.open().catch(warn);
     }
     mode.onchange=()=>{
       automaticMode=false;
@@ -692,39 +631,38 @@ export function mountAssistant(ctx) {
         explicitScope=false;
         if(!mode.disabled||prompt.value.trim())draftSelection=!!selected.length;
       }
-      if(changed&&selected.length&&automaticMode&&creation.enabled()&&!creation.required().length&&!mode.disabled&&!latest()&&!creation.question.active()){
+      if(changed&&selected.length&&automaticMode&&creation.enabled()&&!creation.required().length&&!mode.disabled&&!latest()){
         mode.value='refine';
         setup();
       }
       drawChips();
       // Navigating the editor must not discard the preview or abort the active turn.
       if(edited&&latest()){
-        if(!controller&&!creation.busy())render();
+        if(!controller)render();
       }else if(edited)renderThread({thread,conversation,editing,steps,safe,back,lastApply,read});
     };
     task.open=!!store.taskOpen;
     setup();refresh();
     current={store,id:chat.session,dispose,
       reconnect:safe(async ticket=>{
-        const generate=['plan','createShot'].includes(ticket.action);
+        const generate=ticket.action==='plan';
         mode.value=generate?'generate':ticket.action;
         setup(false);
         const entry={text:ticket.prompt||ui('继续生成','Continue video'),scope:ticket.scope,
           started:ticket.started,files:[],preserve:true};
-        if(generate)return creation.reconnect(entry,ticket);
         return execute(entry,{...ticket,conversation:[]},read(),ticket);
       }),
-      retain:()=>!!(creation.question.active()||store.queue?.length||prompt.value||store.attachment||store.range||creation.required().length||steps.length||lastApply||controller||creation.busy()||chat.recorded()),
+      retain:()=>!!(store.queue?.length||prompt.value||store.attachment||store.range||creation.required().length||steps.length||lastApply||controller||chat.recorded()),
       hide(){creation.hideStage();chat.pause();store.touched=Date.now();compareBar.remove();previewProposal(null);},
       show(){
         observed=[...studio.selection()];
         attach();creation.showStage();get('studio').append(compareBar);
         chat.resume();refresh();if(latest())render();prompt.focus();
       },
-      busy:()=>!!controller||creation.busy(),
+      busy:()=>!!controller,
       draft:()=>{
-        const running=!!controller||creation.busy();
-        const text=running?chat.current.textContent:creation.question.draft()??prompt.value;
+        const running=!!controller;
+        const text=running?chat.current.textContent:prompt.value;
         return draftRow({...store,files:creation.required()},text,running);
       },
       update};

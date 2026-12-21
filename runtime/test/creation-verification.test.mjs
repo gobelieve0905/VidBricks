@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fixture,example,prompt} from './creation-case.mjs';
-import {studioAgent} from '../studio-agent.mjs';
+import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
 import {compileScene} from '../agent-scene.mjs';
 import {creationIntent} from '../creation-intent.mjs';
 import {expectations,verifyEvents} from '../creation-verification.mjs';

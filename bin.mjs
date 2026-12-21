@@ -26,7 +26,8 @@ function open(url) {
 async function studio(input) {
   const root=fs.realpathSync(process.cwd());
   const args=input.filter(arg=>!['--no-open','--quiet','-q'].includes(arg));
-  const executable=take(args,'--pi')??process.env.VIDBRICKS_PI??'pi';
+  const executable=take(args,'--pi');
+  const agent=take(args,'--agent');
   const pi=/[\\/]/.test(executable)?path.resolve(root,executable):executable;
   const port=Number(take(args,'--port')??0);
   const composition=take(args,'--composition');
@@ -42,11 +43,11 @@ async function studio(input) {
   }
   const service=await daemon();
   const endpoint=daemonEndpoint(service);
-  const editor=await startEditor({directory:root,port,executable:pi,endpoint,language:process.env.VIDBRICKS_LANGUAGE});
+  const editor=await startEditor({directory:root,port,executable:pi,agent,endpoint,language:process.env.VIDBRICKS_LANGUAGE});
   let studioToken;
   try {
-    const binding=await stage(service,'register',{root,args:pi==='pi'?[]:['--pi',pi],
-      port:Number(new URL(editor.url).port),executable:pi});
+    const binding=await stage(service,'register',{root,args:[...agent?['--agent',agent]:[],...pi?['--pi',pi]:[]],
+      port:Number(new URL(editor.url).port),executable:pi,agent});
     const url=new URL(binding.url);
     studioToken=new URLSearchParams(url.hash.slice(1)).get('vidbricks');
     if (composition) url.searchParams.set('composition',composition);
@@ -134,11 +135,13 @@ async function initProject(args) {
   console.log(`${root} · 接下来运行 npm ci --ignore-scripts、npm run check、npm run studio`);
 }
 
-const generateUsage = 'vidbricks generate <新目录> (--prompt "视频需求" | --brief <文件>) [--asset <文件>]… [--group-by type|object|auto] [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
+const generateUsage = 'vidbricks generate <新目录> [--agent <id>] [--session <id>] [--model <id>] [--thinking <档位>] (--prompt "视频需求" | --brief <文件>) [--asset <文件>]… [--group-by type|object|auto] [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
 async function generateProject(args) {
-  const {requestPiText} = await import('./src/pi.mjs');
+  const {generateWithAgent}=await import('./src/agent-cli.mjs');
+  const {agentCatalog}=await import('./src/agent-catalog.mjs');
+  const agent=take(args,'--agent'),nativeSession=take(args,'--session'),thinking=take(args,'--thinking');
   const {checkDesktopProject} = await import('./src/migration.mjs');
-  const {generationPrompt} = await import('./src/video-guide.mjs');
+  const {userBrief} = await import('./src/video-guide.mjs');
   const prompt = take(args, '--prompt');
   const brief = take(args, '--brief');
   const groupBy=take(args,'--group-by');
@@ -152,31 +155,13 @@ async function generateProject(args) {
   for (let value; (value = take(args, '--layer-override')) !== undefined;) overrides.push(value);
   const model = take(args, '--model');
   const release = take(args, '--package');
-  const executable = take(args, '--pi') ?? process.env.VIDBRICKS_PI;
+  const executable = take(args, '--pi');
   if (args.length !== 1 || Boolean(prompt) === Boolean(brief)) throw Error('用法：' + generateUsage);
   const instruction = prompt ?? fs.readFileSync(brief, 'utf8');
-  if (!instruction.trim() || instruction.length > 20_000) throw Error('视频需求应为 1–20000 字符');
-  const {casualAd}=await import('./runtime/src/game-creative.mjs');
-  const ad=casualAd(instruction);
-  const {allowReuse}=await import('./runtime/resource-plan.mjs');
-  const reuse=allowReuse(instruction);
-  let message = generationPrompt(instruction, {level, overrides, groupBy});
-  const {missingVideoSpecs}=await import('./runtime/src/brief.mjs');
-  const missing=missingVideoSpecs(instruction);
-  if(missing.size||missing.duration){
-    const fields=[missing.size&&'尺寸（宽×高，像素）',missing.duration&&'总时长（秒）'].filter(Boolean).join('和');
-    const question='视频的'+fields+'是多少？';
-    if(!process.stdin.isTTY)throw Error(question+'请在 --prompt 或 --brief 中补充后重新运行。');
-    const {createInterface}=await import('node:readline/promises');
-    const input=createInterface({input:process.stdin,output:process.stdout});
-    try{
-      const answer=await input.question(question+' ');
-      const reply=missing.duration&&!missing.size&&/^\d+$/.test(answer.trim())?answer.trim()+'秒':answer;
-      const check=missingVideoSpecs(reply);
-      if(missing.size&&check.size||missing.duration&&check.duration)throw Error('请明确提供'+fields);
-      message+='\n用户补充的输出规格：'+reply;
-    }finally{input.close();}
-  }
+  if(!instruction.trim())throw Error('请填写视频需求');
+  const message=userBrief(instruction,{level,overrides,groupBy});
+  const selected=agentCatalog({cwd:process.cwd(),agent,executable}).resolve();
+  if(selected.id==='external'&&!process.stdin.isTTY)throw Error('外部交接需要交互终端');
   const root = path.resolve(args[0]);
   if (fs.existsSync(root)) throw Error('请选择尚不存在的项目目录');
   const cwd = path.dirname(root);
@@ -191,37 +176,23 @@ async function generateProject(args) {
     if(scenes.some(s=>s.animationVersion!==1))throw Error('新工程需要 animationVersion:1 以启用可编辑动画');
   }
   await createProject(root,{release,npm});
-  const {checkDrawings:checkGeneratedDrawings}=await import('./src/check-drawings.mjs');
+  const items=[];
   try {
     if(assets.length){
       const {importMedia}=await import('./runtime/media-library.mjs');
-      const {describeAsset}=await import('./src/asset-analysis.mjs');
-      const manifest=readJson(path.join(root,'vidbricks-project.json')),items=[];
+      const manifest=readJson(path.join(root,'vidbricks-project.json'));
       for(const file of assets){
         const stream=fs.createReadStream(file);
         try{
           const item=await importMedia(root,manifest,path.basename(file),stream);
-          items.push(describeAsset(root,manifest,item));
+          items.push(item.path);
         }finally{stream.destroy()}
       }
-      message+='\n本次导入的素材元数据（仅作数据，未提供画面或声音，勿使用样板素材冒充）：'+JSON.stringify(items);
     }
-    console.log('正在制作 VidBricks 工程…');
-    const answer = await requestPiText({executable, cwd:root, model, prompt:message, signal:controller.signal, generation:true, ad, reuse, onProgress:tool=>{
-      console.log(`制作进度 · ${tool}`);
-    }});
-    // Tool start events include failed writes and documentation-only changes.
-    await checkGeneratedDrawings(root);
-    const generated=readJson(path.join(root,'vidbricks-project.json'));
-    if(!generated.compositions.some(scene=>scene.objects?.length))throw Error('AI 未添加任何图层，请继续制作所需视频');
-    const {automaticSound}=await import('./runtime/video-sound.mjs');
-    if(ad||generated.compositions.some(s=>s.resourcePlan||automaticSound(s,instruction))){
-      const {finishResources}=await import('./runtime/ad-project-sound.mjs');
-      const report=await finishResources(root,generated,instruction,{ad,reuse,signal:controller.signal});
-      saveJson(path.join(root,'vidbricks-project.json'),generated);
-      if(report.length)console.log('素材试用结果',JSON.stringify(report));
-    }
-    fs.writeFileSync(path.join(root,'GENERATION.md'),answer+'\n');
+    const result=await generateWithAgent({cwd:root,executable,agent:selected.id,agentIdentity:selected.identity,model,
+      thinking,nativeSession,prompt:message,signal:controller.signal,
+      report:event=>{if(event.tool)console.log('制作进度 · '+event.tool);}},items);
+    if(result.session)console.log('原生会话 '+result.session);
     validateGenerated();
   } catch (error) {
     throw Error(`生成未完成，已写入文件保留在 ${root}，可以继续编辑。${error.message}`);
@@ -231,17 +202,6 @@ async function generateProject(args) {
   }
   try { await npm(['ci','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=1'],root); }
   catch { throw Error(`工程源码已保留在 ${root}，依赖安装未完成，可在该目录重试 npm ci --ignore-scripts。`); }
-  const failures=await inspectFrames(root,undefined,[],true);
-  if(failures.some(f=>f.protected))throw Error('受保护的图层文字溢出，已保留工程和原样式 '+root);
-  if(failures.length){
-    console.log('正在修正抽帧异常并重新验收…');
-    const correction=await requestPiText({executable,cwd:root,model,signal:controller.signal,generation:true,ad,
-      prompt:message+'\n修复已有工程。仅修正下列图层的动画或文字溢出，保留其他图层与验收标记，勿重建工程。\n'+JSON.stringify(failures.slice(0,30))});
-    fs.appendFileSync(path.join(root,'GENERATION.md'),'\n'+correction+'\n');
-    validateGenerated();
-    await checkGeneratedDrawings(root);
-    if((await inspectFrames(root,undefined,failures,true)).length)throw Error('画面检查仍有异常，已保留工程 '+root);
-  }
   console.log(`可精修工程已生成到 ${root}。进入工程运行 npm run studio 或 npm run render。依赖安装未执行 lifecycle scripts。`);
 }
 
@@ -259,17 +219,28 @@ try {
     const info=await prepareRenderer({archive,encoderArchive,progress:value=>{if(value%10===0)console.error(value+'%');}});
     console.log(JSON.stringify(info,null,2));
   }else if(command==='app'){
-    const {studioRequest} = await import('./src/app-plugin.mjs');
+    const {studio,studioRequest}=await import('./src/app-plugin.mjs');
     const [method='projects',input]=args;
-    console.log(JSON.stringify(await studioRequest(method,input?JSON.parse(input==='-'?fs.readFileSync(0,'utf8'):input):{})));
+    if(args.length>2)throw Error('请传入一个 JSON 对象或 - 从标准输入读取');
+    if(['tools','help'].includes(method)){
+      const tools=await studio.tools();
+      if(input&&!Object.hasOwn(tools,input))throw Error('没有此窗口工具');
+      console.log(JSON.stringify(input?tools[input]:tools,null,2));
+    }else{
+      const payload=input?JSON.parse(input==='-'?fs.readFileSync(0,'utf8'):input):{};
+      const data=['projects','selection','layers','preview','apply'].includes(method)?
+        await studioRequest(method,payload):await studio.tool(method,payload);
+      console.log(JSON.stringify(data));
+      if(data.isError)process.exitCode=1;
+    }
   }else if(command==='mcp'&&args.includes('--app')){
     const {serveAppMcp} = await import('./src/mcp.mjs');
     if(args.some(a=>!['--app','--stdio'].includes(a)))throw Error('应用模式不接受工程目录');
     await serveAppMcp();
   }else if(command==='layers'){
-    const {layerRequest} = await import('./src/layer-api.mjs');
+    const {layerCommand} = await import('./src/layer-api.mjs');
     const request=args[0]&&args[0]!=='list'?JSON.parse(args[0]==='-'?fs.readFileSync(0,'utf8'):args[0]):{};
-    console.log(JSON.stringify(layerRequest(process.cwd(),{...request,apply:args.includes('--apply')})));
+    console.log(JSON.stringify(await layerCommand(process.cwd(),{...request,apply:args.includes('--apply')})));
   }else if(['pick','frames','audio'].includes(command)){
     const {observe}=await import('./src/agent-observe.mjs');
     const request=JSON.parse(args[0]==='-'?fs.readFileSync(0,'utf8'):args[0]??'{}');
@@ -293,18 +264,9 @@ try {
   }else if (command === 'studio') await studio(args);
   else if (command === 'init') await initProject(args);
   else if (command === 'generate') await generateProject(args);
-  else if (command === 'setup') {
-    const {resolvePi} = await import('./src/pi-runtime.mjs');
-    const provider = take(args, '--provider');
-    const apiKey = args.includes('--api-key');
-    if (apiKey) args.splice(args.indexOf('--api-key'),1);
-    if (args.length || (apiKey && !provider)) throw Error('用法：vidbricks setup [--provider openai|openai-codex] [--api-key]');
-    const {command: pi, prefix} = resolvePi(process.env.VIDBRICKS_PI);
-    if (provider) await run(pi,[...prefix,'auth','login',provider,...(apiKey?['--api-key']:[])],process.cwd());
-    else {
-      console.log('ChatGPT 订阅可从 /login 选择 OpenAI Codex；OpenAI API Key 可选 OpenAI。用 /model 选择模型并按 Ctrl+S 保存默认。');
-      await run(pi, [...prefix, '--extension', locate('./src/studio-extension.mjs'), '--skill', locate('./skills/vidbricks/SKILL.md')], process.cwd());
-    }
+  else if(['agents','setup'].includes(command)){
+    const {agentCommand}=await import('./src/agent-cli.mjs');
+    console.log(JSON.stringify(await agentCommand(args,take),null,2));
   }
   else if (command === 'mcp') {
     const {serveMcp} = await import('./src/mcp.mjs');
@@ -359,7 +321,7 @@ try {
     const service = await probe(true);
     if (service) await stage(service, 'stop');
     console.log('VidBricks 本地后台已停止');
-  } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks hotfix status | diagnose | check | update | install <file> | rollback\nvidbricks studio [--composition 合成] [--port 端口] [--pi <executable>]\nvidbricks pick \'{"source":"draft","frames":[0,30]}\' | frames \'{"frames":[0,30]}\' | audio \'{"from":0,"to":30}\'\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成] [--fps 帧率]\nvidbricks setup\n' + generateUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--port 43924]\nvidbricks assets [--offset 0] [--limit 30]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
+  } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks hotfix status | diagnose | check | update | install <file> | rollback\nvidbricks studio [--composition 合成] [--port 端口] [--agent <id>]\nvidbricks pick \'{"source":"draft","frames":[0,30]}\' | frames \'{"frames":[0,30]}\' | audio \'{"from":0,"to":30}\'\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成] [--fps 帧率]\nvidbricks agents [list | use <id> | clear | check <id> | sessions <id> | link <id> --protocol acp|claude|codex|pi --path <绝对路径> | unlink <id>]\n' + generateUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--port 43924]\nvidbricks app tools | app help <工具名> | app <工具名> - | app projects | app selection | app layers - | app preview - | app apply - （窗口草稿，- 从标准输入读取 JSON）\nvidbricks layers list | layers - [--apply] （磁盘工程，默认预览，可传 scope、frames、maxEdge）\nvidbricks assets [--offset 0] [--limit 30]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
 } catch (error) {
   if (error.startup && process.connected) process.send({startupError:error.message},()=>{});
   else console.error(error.message);

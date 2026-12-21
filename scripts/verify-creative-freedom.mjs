@@ -9,14 +9,19 @@ import {run} from 'node:test';
 process.chdir(path.resolve(import.meta.dirname,'..'));
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'vb-freedom-'));
 try{
+  // Keep temporary projects and browser sessions inside this run. A separate
+  // test process should never discover or clear a sibling run's fixtures.
+  Object.assign(process.env,{TMPDIR:home,TEMP:home,TMP:home});
   const offline=path.join(home,'offline.mjs');
   fs.writeFileSync(offline,`import fs from 'node:fs';
 if(process.argv.includes('--version'))console.log('1.10.0');
 else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作回归必须显式提供本地替身');}`);
+  delete process.env.VIDBRICKS_AGENT;
   Object.assign(process.env,{VIDBRICKS_HOME:home,VIDBRICKS_PI:offline,VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'});
   if(!process.argv.includes('--integration')){
     const files=[
-      'test/author-js.test.mjs','test/author-parity.test.mjs',
+      'test/native-agents.test.mjs','test/author-js.test.mjs','test/author-parity.test.mjs','test/author-experiments.test.mjs','test/author-media-context.test.mjs',
+      'runtime/test/requirement-evidence.test.mjs','runtime/test/selection-author.test.mjs','runtime/test/chat-intent.test.mjs',
       'test/scene-compute.test.mjs',
       'runtime/test/production-session.test.mjs','runtime/test/pi-history.test.mjs','runtime/test/pi-branch.test.mjs',
       'test/skill.test.mjs','test/layers.test.mjs','test/transform.test.mjs','test/context-budget.test.mjs',
@@ -34,7 +39,9 @@ else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作�
     }
     const missing=new Set(files.map(file=>path.resolve(file)));
     let summary;
-    for await(const {type,data} of run({files,concurrency:3})){
+    const concurrency=Number(process.env.VIDBRICKS_TEST_CONCURRENCY??(process.env.CI?3:1));
+    if(!Number.isSafeInteger(concurrency)||concurrency<1)throw Error('无效的离线并发数');
+    for await(const {type,data} of run({files,concurrency})){
       if(type==='test:pass'&&!data.skip&&!data.todo&&data.file&&data.name!==path.relative(process.cwd(),data.file))
         missing.delete(path.resolve(data.file));
       if(type==='test:fail'||data.skip||data.todo)console.error(data.file,data.name,data.details?.error??data.skip??data.todo);
@@ -49,7 +56,7 @@ else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作�
     if(!summary?.success||!summary.counts.tests||summary.counts.skipped||summary.counts.todo)
       throw Error('创作回归存在未执行或未通过的测试');
   }
-  for(const check of ['verify-object-tracks','verify-creation-protection','verify-creation-overwrite','verify-tsx-agent','benchmark-creation']){
+  for(const check of ['verify-native-agents','verify-object-tracks','verify-creation-protection','verify-creation-overwrite','verify-tsx-agent','benchmark-creation']){
     console.log('▶ '+check);
     execFileSync(process.execPath,['runtime/test/'+check+'.mjs'],{stdio:'inherit'});
   }

@@ -1,0 +1,70 @@
+// Standalone task client copied to a private directory for one live turn.
+// Also used by the native MCP, CLI and plugin handoff. No daemon credentials.
+import fs from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {setTimeout as wait} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+
+const text=value=>({content:[{type:'text',text:value}]});
+const expired=()=>Error('This VidBricks task has ended.');
+export async function exchange(dir,name,args={},signal){
+  signal?.throwIfAborted();
+  const heartbeat=path.join(dir,'heartbeat');
+  function check(){
+    const beat=fs.lstatSync(heartbeat,{throwIfNoEntry:false});
+    if(!beat?.isFile()||Date.now()-beat.mtimeMs>90000)throw expired();
+  }
+  check();
+  const catalog=JSON.parse(fs.readFileSync(path.join(dir,'catalog.json'),'utf8'));
+  if(name==='list')return text(Object.entries(catalog).map(([key,v])=>key+'  '+v.description).join('\n'));
+  if(name==='help'){
+    if(!Object.hasOwn(catalog,args.name))throw Error('Unknown tool. Run list.');
+    return text(JSON.stringify(catalog[args.name],null,2));
+  }
+  if(!Object.hasOwn(catalog,name))throw Error('Unknown tool. Run list.');
+  if(!args||Array.isArray(args)||typeof args!=='object')throw Error('Expected a JSON object');
+  const file=path.join(dir,randomUUID());
+  fs.writeFileSync(file+'.tmp',JSON.stringify({name,args}),{mode:0o600,flag:'wx'});
+  fs.renameSync(file+'.tmp',file+'.req');
+  try{
+    while(!fs.existsSync(file+'.res')){
+      check();
+      await wait(55,undefined,{signal});
+    }
+    const response=JSON.parse(fs.readFileSync(file+'.res','utf8'));
+    fs.unlinkSync(file+'.res');
+    if(response.error)throw Error(response.error);
+    return response;
+  }finally{
+    if(signal?.aborted)fs.rmSync(file+'.req',{force:true});
+  }
+}
+function readInput(file){
+  // Accept the UTF-8 and UTF-16 BOMs written by different PowerShell versions.
+  const bytes=fs.readFileSync(file);
+  if(bytes[0]===0xff&&bytes[1]===0xfe)return bytes.subarray(2).toString('utf16le');
+  if(bytes[0]===0xfe&&bytes[1]===0xff)return bytes.subarray(2).swap16().toString('utf16le');
+  return bytes.toString('utf8').replace(/^\uFEFF/,'');
+}
+async function main(dir,[name='list',...input],structured){
+  const raw=input[0]==='-'?readInput(0):
+    input.length===1&&input[0].startsWith('@')?readInput(input[0].slice(1)):input.join(' ');
+  const help=['list','help'].includes(name);
+  const response=await exchange(dir,help?(input.length?'help':'list'):name,help?{name:input[0]}:JSON.parse(raw||'{}'));
+  if(response.isError)process.exitCode=1;
+  response.content=response.content.map(b=>b.file?{...b,file:path.join(dir,b.file)}:b);
+  if(structured&&!help)return JSON.stringify(response);
+  return response.content.map(b=>b.file?JSON.stringify(b):b.text).join('\n');
+}
+const self=fileURLToPath(import.meta.url);
+if(path.basename(self)==='vb.mjs'){
+  const flags=process.argv.slice(2),structured=flags[0]==='--json';
+  if(structured)flags.shift();
+  try{console.log(await main(path.dirname(self),flags,structured));}
+  catch(error){
+    if(structured)console.log(JSON.stringify({isError:true,content:[{type:'text',text:error.message}]}));
+    else console.error(error.message);
+    process.exitCode=1;
+  }
+}
