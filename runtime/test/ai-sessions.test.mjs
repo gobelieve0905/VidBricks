@@ -67,3 +67,20 @@ test('新会话读取不到历史消息，同名会话在不同合成间隔离',
   assert.deepEqual((await load(second)).turns,[]);
   assert.deepEqual((await load(first)).turns.map(t=>t.prompt),['A']);
 });
+
+test('原生错误保留失败状态和错误文本，用户主动停止仍显示已停止',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'chat-status-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const id='A',session=randomUUID();
+  await assert.rejects(assistant({directory,signal:new AbortController().signal,
+    dispatch:async()=>{throw Error('Request timed out: provider unavailable');}},
+    {action:'plan',id,session,prompt:'继续检查'}),/provider unavailable/);
+  assert.deepEqual(history(directory).map(t=>[t.status,t.result]),[['failed','Request timed out: provider unavailable']]);
+
+  const stopped= new AbortController(),second=randomUUID();
+  await assert.rejects(assistant({directory,signal:stopped.signal,
+    dispatch:async()=>{stopped.abort(Error('已停止任务'));throw Error('已停止');}},
+    {action:'plan',id,session:second,prompt:'停止任务'}),/已停止/);
+  assert.equal(history(directory).at(-1).status,'paused');
+  assert.equal(history(directory).at(-1).result,'已停止任务');
+});

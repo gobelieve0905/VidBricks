@@ -25,6 +25,7 @@ function diagnostic(text){
 }
 function eventLabel(e){
     if(e.phase==='commentary')return e.text;
+    if(e.phase==='reasoning')return e.text||ui('Agent 正在思考','Agent is reasoning');
     if(e.phase==='brief'){
       const {width,height,seconds,fps}=e.settings;
       return ui(`我会按 ${width} × ${height}、${seconds} 秒、${fps} fps 制作这条视频。`,`I’ll use ${width} × ${height} at ${fps} fps for ${seconds} seconds.`)+
@@ -72,7 +73,7 @@ function eventLabel(e){
     return text[e.phase]||(e.phase==='tool'?ui('正在调用工具','Using a tool')+(e.tool?' · '+e.tool:''):e.phase);
 }
 function appendEvent(container,e){
-  if(['reasoning','receiving','request','preparing'].includes(e.phase))return;
+  if(['receiving','request','preparing'].includes(e.phase))return;
   const label=eventLabel(e);
   if(!label||container.lastElementChild?.textContent===label)return;
   const prose=['commentary','brief','verified','retry'].includes(e.phase);

@@ -109,6 +109,12 @@ export function announce(ctx,model,thinking,entry){
 export function say(ctx,text){
   if(text?.trim())ctx.report?.({phase:'commentary',text:publicText(text).slice(0,1800)});
 }
+export function think(ctx,characters){
+  ctx.report?.({phase:'reasoning',reasoning:Number.isFinite(characters)?characters:0});
+}
+export function receive(ctx,characters){
+  ctx.report?.({phase:'receiving',characters:Number.isFinite(characters)?characters:0});
+}
 export async function askUser(ctx,request){
   if(!ctx.confirm){say(ctx,'此操作需要在原生客户端中确认，未授予权限');return null;}
   ctx.signal.throwIfAborted();

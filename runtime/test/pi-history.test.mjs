@@ -208,10 +208,14 @@ test('运行中的会话持久化增量进度并可从会话列表读取',async(
   try{
     finish.update({phase:'commentary',text:'正在分析素材'});
     finish.update({phase:'tool',tool:'video_frames'});
+    finish.update({phase:'reasoning',reasoning:42});
+    finish.update({phase:'receiving',characters:18});
     const group=api.list().groups.find(item=>item.current);
     const result=await api.request({selection:{project:group.project,composition:'LayeredScene',session}});
     const running=result.messages.find(item=>item.running);
-    assert.deepEqual(running.activity.map(item=>item.tool||item.text),['正在分析素材','video_frames']);
+    assert.deepEqual(running.activity.map(item=>item.tool||item.text||item.phase),['正在分析素材','video_frames','reasoning','receiving']);
+    assert.equal(running.activity[2].reasoning,42);
+    assert.equal(running.activity[3].characters,18);
   }finally{finish();api.close();}
 });
 

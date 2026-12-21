@@ -1,5 +1,5 @@
 import {setTimeout as delay} from 'node:timers/promises';
-import {useConnection,activity,say,askUser,publicText} from './agent-connection.mjs';
+import {useConnection,activity,say,think,receive,askUser,publicText} from './agent-connection.mjs';
 
 // The client owns its environment, built-in tools, skills, extensions,
 // approvals, persistence and compaction. No transcript replay or model hooks.
@@ -20,6 +20,7 @@ export function piClient(entry,ctx){
   if(ctx.thinking)flags.push('--thinking',ctx.thinking);
   return useConnection(entry,flags,ctx,async io=>{
     let last,session,legacy=false,ended=false,recovering=false,active=false,checking=false;
+    let reasoning=0,characters=0,lastUpdate=0;
     function finish(aborted){
       active=false;
       if(aborted||['aborted','error'].includes(last?.stopReason))return io.fail(Error(publicText(last?.errorMessage||'Pi 已中断')));
@@ -47,8 +48,24 @@ export function piClient(entry,ctx){
     io.on(e=>{
       if(e.type==='extension_ui_request')return dialog(ctx,io,e);
       if(e.type==='tool_execution_start')activity(ctx,e.toolName);
+      if(e.type==='message_update'){
+        const update=e.assistantMessageEvent;
+        if(update?.type==='thinking_delta'){
+          const first=reasoning===0;
+          reasoning+=update.delta?.length||0;
+          if(first||Date.now()-lastUpdate>=400){think(ctx,reasoning);lastUpdate=Date.now();}
+        }
+        if(update?.type==='text_delta'){
+          characters+=update.delta?.length||0;
+          if(Date.now()-lastUpdate>=400){receive(ctx,characters);lastUpdate=Date.now();}
+        }
+      }
       if(e.type==='message_end'&&e.message?.role==='assistant'){
         last=e.message;
+        for(const block of last.content??[])
+          if(block.type==='thinking'&&typeof block.thinking==='string'&&block.thinking.length>reasoning){
+            reasoning=block.thinking.length;think(ctx,reasoning);
+          }
         if(last.stopReason==='toolUse')for(const b of last.content??[])if(b.type==='text')say(ctx,b.text);
       }
       if(!active)return;

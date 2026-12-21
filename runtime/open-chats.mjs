@@ -9,7 +9,7 @@ import {activeChats,creationLocks,creationFile} from './trial.mjs';
 import {stateDir,projects as registry,daemonEndpoint,liveDaemon,daemonFile} from '../src/state.mjs';
 import {readLocal} from './trial.mjs';
 
-const progressPhases=new Set(['brief','commentary','tool','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render','reconnecting']);
+const progressPhases=new Set(['brief','commentary','reasoning','receiving','tool','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render','reconnecting']);
 
 // Editors may run in separate processes and on different ports. Only live
 // editors register roots. Never resolve a path supplied by the browser.
@@ -46,7 +46,7 @@ export function openChats(directory,port){
       if(!event||typeof event.phase!=='string')return;
       if(!progressPhases.has(event.phase))return;
       const item={phase:event.phase};
-      for(const key of ['tool','settings','references','samples','layers','animated','frames','assets','text']){
+      for(const key of ['tool','settings','references','samples','layers','animated','frames','assets','reasoning','characters','text']){
         const value=event[key];
         if(value===undefined)continue;
         if(key==='text')item.text=typeof value==='string'?value.slice(0,600):undefined;

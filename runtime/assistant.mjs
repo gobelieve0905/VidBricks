@@ -76,10 +76,10 @@ export async function assistant(ctx,body) {
   const activity=[],meter=modelUsage();
   const report=event=>{
     meter.observe(event);
-    if(tracked&&['brief','commentary','tool','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render'].includes(event.phase)){
-      const {phase,tool,settings,references,samples,layers,animated,frames,assets}=event;
+    if(tracked&&['brief','commentary','reasoning','receiving','tool','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render'].includes(event.phase)){
+      const {phase,tool,settings,references,samples,layers,animated,frames,assets,reasoning,characters}=event;
       const text=phase==='commentary'?event.text:phase==='retry'?event.reason:undefined;
-      const item={phase,tool,settings,references,samples,layers,animated,frames,assets,
+      const item={phase,tool,settings,references,samples,layers,animated,frames,assets,reasoning,characters,
         text:typeof text==='string'?text.replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,600):undefined};
       if(item.text)event={...event,text:item.text};
       if(JSON.stringify(activity.at(-1))!==JSON.stringify(item))activity.push(item);
@@ -129,9 +129,10 @@ export async function assistant(ctx,body) {
     return updates.length?{...result,updatedBrief:brief()}:result;
   } catch(error) {
     if(tracked && typeof id==='string' && id.length<=180){
-      const stopped=ctx.signal.aborted;
-      record(ctx.directory,{action,composition:id,prompt,sourceRun:body.sourceRun,status:stopped?'paused':'failed',
-        result:stopped?(ctx.signal.reason?.message==='编辑器连接已中断'?'编辑器连接已中断':''):String(error.message).replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,500)});
+      const reason=ctx.signal.reason?.message??'';
+      const userStopped=ctx.signal.aborted&&/^(已请求停止|已停止(?:任务)?)$/.test(reason);
+      const result=String(error?.message??error??'任务失败').replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,500);
+      record(ctx.directory,{action,composition:id,prompt,sourceRun:body.sourceRun,status:userStopped?'paused':'failed',result:userStopped?reason:result});
     }
     throw error;
   } finally {
