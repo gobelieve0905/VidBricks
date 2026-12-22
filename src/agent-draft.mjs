@@ -131,6 +131,7 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   let context=createTurnContext({projectId,composition:id,frame:current.frame??frame,selection:snap.selection,
     selectedLayers:current.selectedLayers,canvas,scope:pinned,revision:current.revision,mentions,
     references,required,attachments,settings:resolvedSettings,
+    codeVideoPipelineFingerprint:projectView.codeVideoPipeline?.fingerprint,
     mode:readOnly?'consult':w.scoped?'selection':'composition',
     permissionProfile:permissionProfile??(readOnly?'consult':'controlled-authoring'),windowId:w.windowId});
   // Seed only the canonical task metadata. This is context, not a workflow

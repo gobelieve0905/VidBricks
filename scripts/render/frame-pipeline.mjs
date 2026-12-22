@@ -8,6 +8,7 @@ import {openPage,withPage,sampleTree} from './browser.mjs';
 import {waveBlocks,rate} from './pcm.mjs';
 import {streamEncoder} from './encoder.mjs';
 import {seekAndCapture} from './surface.mjs';
+import {defaultCodeVideoPipeline,codeVideoAudio} from '../../src/code-video-pipeline.mjs';
 
 const save=(file,value)=>fs.writeFileSync(file,JSON.stringify(value,null,2)+'\n');
 const hash=buf=>createHash('sha256').update(buf).digest('hex');
@@ -17,6 +18,9 @@ const hash=buf=>createHash('sha256').update(buf).digest('hex');
 export async function renderStream({raw,job,assets,script,count,timing,makeAudio,mode='screen',reuseScreen=false,
   signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
   signal?.throwIfAborted();
+  const pipeline=job.pipeline??defaultCodeVideoPipeline({mode:job.mode??'export'});
+  assert.equal(pipeline.audio.sampleRate,codeVideoAudio.sampleRate);
+  if(job.pipeline)assert.equal(channels,pipeline.audio.channels,'代码视频音频声道与运行时契约不一致');
   const {width,height}=job.scene;
   const fps=timing?.fps??job.scene.fps;
   assert(Number.isFinite(fps)&&fps>0);
@@ -36,6 +40,7 @@ export async function renderStream({raw,job,assets,script,count,timing,makeAudio
   const freshTag=Buffer.of(0),repeatTag=Buffer.of(1);
   const encoder=streamEncoder({raw,temp,width,height,count,fps,channels,tagged});
   record.encoder=encoder.name;
+  record.pipeline={contract:pipeline.contract,fingerprint:pipeline.fingerprint};
   const mixedAt=performance.now();
   await onProgress('mix',0,count);
   const samples=await makeAudio();

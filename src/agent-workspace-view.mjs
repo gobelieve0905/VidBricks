@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
+import {readProjectManifest} from './content-project.mjs';
+import {createCodeVideoPipeline,collectCodeVideoFonts} from './code-video-pipeline.mjs';
 
 // This module is the read-only project view shared by native, task-channel and
 // MCP adapters. It deliberately keeps task scratch files outside this view.
@@ -32,6 +34,15 @@ function normalize(name,directory=false){
     throw Error('目录不能作为文件读取');
   }
   return parts;
+}
+
+function codeVideoPipeline(root) {
+  const manifest=readProjectManifest(root);
+  if (!manifest || manifest.runtimeVersion !== 1) return null;
+  const scene=manifest.compositions?.[0];
+  if (!scene) return null;
+  const fontPaths=collectCodeVideoFonts(...(manifest.compositions??[]));
+  return createCodeVideoPipeline({directory:root,manifest,scene,fontPaths,mode:'preview'});
 }
 
 function real(root){
@@ -203,14 +214,16 @@ export function createProjectWorkspaceView({root,taskScratchpad=null,agentCwd=ro
   const scratch=identity(taskScratchpad);
   const cwd=identity(agentCwd)??projectRoot;
   const boundaries={projectRoot,taskScratchpad:scratch,agentCwd:cwd};
+  const pipeline=codeVideoPipeline(projectRoot);
   return {
     boundaries,
+    codeVideoPipeline:pipeline,
     manifest:()=>manifest(projectRoot),
     execute(name,input={}){
       const spec=projectViewDefinitions[name];
       if(!spec)throw Error('未知项目资源工具');
       const args=spec.schema.parse(input);
-      if(name==='project_context')return {schema:'vidbricks.project-view.v1',boundaries,mount:manifest(projectRoot)};
+      if(name==='project_context')return {schema:'vidbricks.project-view.v1',boundaries,mount:manifest(projectRoot),codeVideoPipeline:pipeline};
       if(name==='project_list')return list(projectRoot,args.directory??'.');
       if(name==='project_read')return read(projectRoot,args.path,args);
       if(name==='project_search')return search(projectRoot,args);

@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import {toolCache,windowsEncoder} from './prepare.mjs';
 import path from 'node:path';
+import {rendererContract} from './renderer-contract.mjs';
 
 // The signed app carries a native helper. Development CLI builds go to a
 // user-owned cache, even when the CLI lives in a read-only installation.
@@ -35,7 +36,7 @@ const inspect=promisify(execFile);
 export function streamEncoder({raw,temp,width,height,count,fps,channels,tagged=false}) {
   let command,args,probe,probeArgs,name;
   if(process.platform==='darwin') {
-    name='AVFoundation';
+    name=rendererContract.encoder.darwin.id;
     command=probe=macEncoder();
     args=[raw,temp,width,height,count,fps,tagged?'--rgba-tagged':'--rgba'].map(String);
     probeArgs=['--inspect',temp];

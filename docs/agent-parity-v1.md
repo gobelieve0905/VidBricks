@@ -29,8 +29,10 @@ P0 入口契约已完成。工作区资源视图、统一工具注册表、TurnC
 - 图片和音频桥接结果同时提供统一 inline block 与 CLI 文件回退，MCP 和窗口入口继续只返回经过校验的 inline 内容。
 - legacy `video_*` 通过 canonical descriptor 先进入统一工具注册表，再由窗口、任务和工程 MCP 适配。source-only 项目的 `project_list`、`project_read` 和 `project_replace` 也使用同一注册表约束。
 - 跨入口回归覆盖 task、window、工程 MCP 和 source-only registry，检查工具描述、schema、权限和 annotations。
+- 代码视频管线通过 `src/code-video-pipeline.mjs` 生成共享指纹，统一 runtime entry、依赖声明与工程锁、字体字节哈希、浏览器渲染器、编码器、采样率、声道和解码后端。`runtime/host.mjs`、MCP、工作区视图、原生任务和导出帧管线使用同一份契约。
+- 字体通过 `listMedia(...,{fonts:true})` 进入任务、窗口和原生工具的项目资源视图，候选副本会保留依赖锁。
 
-代码视频运行时的完整统一、Skill 主副本跨客户端同步和多轮修订闭环仍待后续阶段收敛。
+代码视频运行时的契约已接入主要创作和导出入口。实际渲染工具的二进制版本强校验、运行时源码输入摘要、Skill 主副本跨客户端同步和多轮修订闭环仍待后续阶段收敛。
 
 ## 基本定义
 
@@ -307,7 +309,7 @@ Agent 处理选区时必须先确认 `studio_selection` 或等价结构化工具
 
 ### 代码视频运行时
 
-内外 Agent 使用同一套已审核的代码视频运行时，包括：
+内外 Agent 使用同一套已审核的代码视频运行时契约，包括：
 
 - React、TypeScript 和 esbuild 版本
 - Canvas 和绘制 API
@@ -317,8 +319,9 @@ Agent 处理选区时必须先确认 `studio_selection` 或等价结构化工具
 - 检查脚本
 - 依赖锁
 - 运行时资源版本
+- `codeVideoPipelineFingerprint` 能力握手和漂移拒绝
 
-不允许外部 Agent 使用项目没有的渲染后端，然后要求内置 Agent 复现同一效果。缺失依赖必须明确报告，不得静默改写成低保真实现。
+契约只允许项目资源视图中声明的字体和素材进入渲染。实际二进制工具仍需在主机上通过 VidBricks 的离线准备流程校验。不允许外部 Agent 使用项目没有的渲染后端，然后要求内置 Agent 复现同一效果。缺失依赖必须明确报告，不得静默改写成低保真实现。
 
 ### 观察与修订
 
@@ -428,6 +431,8 @@ approval profile
 | `src/agent-workspace-view.mjs` | 受控项目资源视图 | 统一 projectRoot、taskScratchpad、agentCwd 和资源挂载 |
 | `src/agent-tool-registry.mjs` | 工具 descriptor 注册表 | 统一名称、描述、schema、权限和入口范围 |
 | `src/live-production.mjs` | 代码视频工具 canonical descriptor | 为 `video_*` 提供跨入口共享的描述和 schema |
+| `src/code-video-pipeline.mjs` | 代码视频运行时契约 | 统一依赖、字体、渲染器、编码器、音频和指纹 |
+| `scripts/render/renderer-contract.mjs` | 渲染工具身份 | 统一浏览器、截图、编码和混音入口的版本描述 |
 | `src/turn-context.mjs` | TurnContext 规范化与断言 | 统一项目、选区、引用、附件和权限字段 |
 | `src/agent-profile.mjs` | 有效 Prompt、Skill、工具和工作区指纹 | 记录内外入口使用的有效上下文和注入层级 |
 | `src/agent-capabilities.mjs` | Agent 能力档案、指纹和要求校验 | 握手确认实际能力，缺失能力时在发送前拒绝 |
@@ -464,7 +469,7 @@ approval profile
 ### P1
 
 1. 统一 Skill 主副本、注入层级和 hash 记录。
-2. 统一代码视频运行时、依赖、字体、渲染器和音频管线。
+2. 统一代码视频运行时、依赖、字体、渲染器和音频管线。已完成共享契约和主要入口接入，工具二进制强校验及运行时源码摘要列入后续补齐项。
 3. 支持观察、渲染、读取和修订的多轮闭环。
 4. 支持主机发现、能力档位和明确的兼容模式。
 5. 保留项目可迁移信息，隔离主机专属会话和凭据。

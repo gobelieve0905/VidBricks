@@ -62,6 +62,8 @@ export function createTurnContext(input={}){
   if(source.settings&&typeof source.settings==='object')context.settings={...source.settings};
   if(source.required!==undefined)context.required=arrayOfStrings(source.required);
   if(source.mode!==undefined)context.mode=String(source.mode);
+  if(source.codeVideoPipelineFingerprint!==undefined)
+    context.codeVideoPipelineFingerprint=String(source.codeVideoPipelineFingerprint);
   return context;
 }
 
@@ -81,5 +83,7 @@ export function assertTurnContext(value){
     throw Error('TurnContext 引用无效');
   if(typeof value.permissionProfile!=='string'||!value.permissionProfile)
     throw Error('TurnContext 权限档位无效');
+  if(value.codeVideoPipelineFingerprint!==undefined&&
+    !/^[a-f\d]{64}$/i.test(value.codeVideoPipelineFingerprint))throw Error('代码视频管线指纹无效');
   return value;
 }

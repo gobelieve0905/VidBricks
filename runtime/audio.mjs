@@ -8,6 +8,7 @@ import {setImmediate} from 'node:timers/promises';
 import {rate} from '../scripts/render/pcm.mjs';
 import {validateProject} from './src/contract.mjs';
 import {assetUrl} from './src/scene.mjs';
+import {codeVideoAudio} from '../src/code-video-pipeline.mjs';
 
 const run=promisify(execFile);
 const formats='mov,matroska,webm,wav,flac,mp3,ogg,aac';
@@ -29,7 +30,7 @@ async function decode(data,signal,type) {
     const probe=await run('ffprobe',[...input,'-select_streams','a:0','-show_entries','stream=index','-of','csv=p=0'],options);
     if (!probe.stdout.trim()) return null;
     const {stdout}=await run('ffmpeg',['-nostdin','-xerror','-copyts','-start_at_zero',...input,
-      '-map','0:a:0','-af','aresample=48000:async=1:first_pts=0','-ac','2','-f','f32le','pipe:1'],
+      '-map','0:a:0','-af','aresample='+codeVideoAudio.sampleRate+':async=1:first_pts=0','-ac',String(codeVideoAudio.channels),'-f','f32le','pipe:1'],
       {...options,encoding:'buffer',maxBuffer:limit});
     if (!stdout.length || stdout.length%8) throw Error('无有效音频采样');
     return new Float32Array(stdout.buffer,stdout.byteOffset,stdout.length/4);
@@ -106,6 +107,9 @@ export function addFrame(out,pcm,at,fps,{position,speed=1,gain,loop=false},offse
 // frame rates that do not divide 48 kHz. Only the output index is rebased.
 export async function* mixChunks({job,registry,assets},{signal,solo=[],decoder=decode,blockFrames,onTrack,from=0,to}={}) {
   const {duration,fps,id}=job.scene;
+  const pipeline=job.pipeline;
+  if(pipeline && (pipeline.audio.sampleRate!==codeVideoAudio.sampleRate || pipeline.audio.channels!==codeVideoAudio.channels))
+    throw Error('代码视频音频管线与运行时契约不一致');
   const bound=validateProject(registry,job.manifest,job.values).get(id);
   const block=blockFrames??Math.round(fps*15);
   if(!Number.isSafeInteger(block)||block<1||Math.ceil(rate*Math.min(block,duration)/fps)*8>limit)

@@ -92,6 +92,13 @@ export async function inCopy(directory,doc,run,extraPaths=[],sources=stagedArt(d
     const {manifest,values}=doc;
     saveJson(path.join(folder,plan),manifest);
     saveJson(path.join(folder,refine),values);
+    // Keep the dependency identity in the isolated candidate identical to
+    // the source project. The renderer contract hashes this lock when it is
+    // present, so omitting it would make review and delivery disagree.
+    for (const name of ['package-lock.json','dependency-lock.json','pnpm-lock.yaml','yarn.lock','bun.lockb']) {
+      const source=path.join(directory,name),stat=fs.lstatSync(source,{throwIfNoEntry:false});
+      if(stat?.isFile())fs.copyFileSync(source,path.join(folder,name),fs.constants.COPYFILE_EXCL);
+    }
     if(manifest.art) {
       const art=projectArt(directory,manifest,sources);
       await bundle(manifest.entry,art);

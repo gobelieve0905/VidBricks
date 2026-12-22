@@ -10,7 +10,7 @@ import {projectViewDefinitions} from './agent-workspace-view.mjs';
 
 // One catalog for the editor's current task and all clients of a running
 // window. A task is already bound to a window and cannot confirm its own work.
-export function studioTools({bound=false}={}){
+export function studioTools({bound=false,pipeline=null}={}){
   const registry=createToolRegistry();
   const add=(name,description,fields,readOnly,method=name)=>{
     const {windowId,project,...rest}=fields;
@@ -38,6 +38,7 @@ export function studioTools({bound=false}={}){
   for(const [name,spec] of Object.entries(projectViewDefinitions))
     registerTool(registry,{name,description:spec.description,schema:spec.schema,readOnly:spec.readOnly,
       surfaces:[bound?'task':'window','project'],permissions:['read']});
+  Object.defineProperty(registry,'codeVideoPipeline',{value:pipeline,enumerable:false});
   return registry;
 }
 export function describeTools(registry){

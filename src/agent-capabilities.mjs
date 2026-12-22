@@ -27,6 +27,7 @@ export function capabilityProfile({entry,ctx,details={}}={}){
     reasoningSelection:optionalBool(detailOr('reasoningSelection',ctx?.thinking?true:null)),
     permissionRequests:optionalBool(detailOr('permissionRequests',true)),
     codeVideoRuntime:text(details.codeVideoRuntime),
+    codeVideoPipelineFingerprint:text(details.codeVideoPipelineFingerprint??details.codeVideoPipeline?.fingerprint),
     skillHash:text(details.skillHash),
     toolCatalogHash:text(details.toolCatalogHash),
     permissionProfile:text(details.permissionProfile??ctx?.permissionProfile)
@@ -51,6 +52,7 @@ export function capabilityRequirements(requirements={}){
     reasoningSelection:source.reasoningSelection===true,
     permissionRequests:source.permissionRequests===true,
     codeVideoRuntime:text(source.codeVideoRuntime),
+    codeVideoPipelineFingerprint:text(source.codeVideoPipelineFingerprint),
     ...(Array.isArray(source.tools)?{tools:source.tools.filter(text)}:{})
   };
 }
@@ -67,6 +69,8 @@ export function assertCapabilityRequirements(profile,requirements={}){
   }
   if(required.codeVideoRuntime&&profile?.codeVideoRuntime!==required.codeVideoRuntime)
     missing.push('代码视频运行时 '+required.codeVideoRuntime);
+  if(required.codeVideoPipelineFingerprint&&profile?.codeVideoPipelineFingerprint!==required.codeVideoPipelineFingerprint)
+    missing.push('代码视频管线指纹 '+required.codeVideoPipelineFingerprint);
   if(missing.length)throw Error('Agent 能力不足，未发送任务。缺少或未确认：'+missing.join('、'));
   return profile;
 }

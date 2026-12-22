@@ -17,6 +17,7 @@ import {queryContext,scopedPage} from './creation-query.mjs';
 import {hash,projectText} from './files.mjs';
 import {listMedia} from '../runtime/media-library.mjs';
 import {attachDrawings,drawingBundle} from '../runtime/generated-art.mjs';
+import {createCodeVideoPipeline,collectCodeVideoFonts} from './code-video-pipeline.mjs';
 
 const file='vidbricks-project.json',composition=z.string().optional(),page=z.number().int().positive().optional();
 const base={composition,revision:z.string().optional()};
@@ -55,6 +56,8 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
   const {width,height,fps,id}=original,task=authoring(ledger,id);
   const settings=task.settings??{width,height,fps,seconds:duration/fps};
   const scene={...original,duration,events:original.timing?.events??[]};
+  const codeVideoPipeline=manifest.runtimeVersion===1?createCodeVideoPipeline({directory:root,manifest,scene:original,
+    fontPaths:collectCodeVideoFonts(...(manifest.compositions??[])),mode:'preview'}):null;
   const text=JSON.stringify(scene),revision=hash(text);
   if(args.revision&&args.revision!==revision)throw Error('合成已变化，请重新查询');
   ledger?.selectAuthor?.(task,name==='video_begin');
@@ -68,7 +71,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     return {...r,details:{...r.details,image:args.image}};
   }
   if(name==='video_begin'){
-    const info=beginTask(task,args,settings,listMedia(root,manifest));
+    const info=beginTask(task,args,settings,listMedia(root,manifest,{fonts:true}));
     if(!workspace.bound){
       resetWorkspace(task);
       watch(task,{action:'unwatch'});
@@ -90,8 +93,8 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
   if(name==='video_task'&&args.section==='evidence')return result({...ledger?.summary(),watch:watching(task),providerInput:ledger?.providerInput?.()});
   if(name==='video_task')return result(args.section==='assets'?taskMedia(root,manifest,task):
     args.section==='layers'?scene.objects.map(({id,component,from,to,parentId})=>({id,component,from,to,parentId})):
-    {revision,id,settings,brief:task.prompt,references:task.references,required:task.required,duration,events:scene.events,objects:scene.objects.length,capabilities:authoringCapabilities(surface)});
-  if(name==='video_context')return result(queryContext(root,args,scene));
+    {revision,id,settings,brief:task.prompt,references:task.references,required:task.required,duration,events:scene.events,objects:scene.objects.length,capabilities:authoringCapabilities(surface),codeVideoPipeline});
+  if(name==='video_context')return result({...queryContext(root,args,scene),codeVideoPipeline});
   const prior=ledger?.plan(id);
   const authored=prior?.original;
   const matches=!prior||prior.revision===hash(JSON.stringify(original));
@@ -157,7 +160,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     if(changedDuration!==duration||next.width!==width||next.height!==height||next.fps!==fps)
       programSettings({...next,duration:changedDuration},settings);
     next.duration=changedDuration;
-    const files=listMedia(root,manifest);
+    const files=listMedia(root,manifest,{fonts:true});
     const media=new Map(files.map(f=>[f.path,f]));
     const ids=new Set();
     next.objects=next.objects.map(row=>{

@@ -38,7 +38,7 @@ function folder(root,relative,create) {
 
 // The media folder is the library. Importing never mutates the timeline or its
 // revision, and removing the last instance never removes an imported file.
-export function listMedia(root,manifest) {
+export function listMedia(root,manifest,{fonts=false}={}) {
   const dir=folder(root,publicPath(manifest),false);
   const result=[];
   function visit(current,prefix) {
@@ -46,7 +46,7 @@ export function listMedia(root,manifest) {
       const name=prefix+file.name;
       if (!isAssetPath(name)) continue;
       if (file.isDirectory()) visit(path.join(current,file.name),name+'/');
-      else if(file.isFile()&&item(name)) result.push(item(name));
+      else if(file.isFile()&&item(name,fonts)) result.push(item(name,fonts));
     }
   }
   if(dir)visit(dir,'');
@@ -54,9 +54,9 @@ export function listMedia(root,manifest) {
   const known=new Set(result.map(f=>f.path));
   for(const scene of manifest.compositions??[])for(const row of scene.objects??[]){
     for(const {path:name} of row.content?.asset?.options??[]){
-      if(known.has(name)||!item(name)||!pendingAsset(root,publicPath(manifest)+'/'+name))continue;
+      if(known.has(name)||!item(name,fonts)||!pendingAsset(root,publicPath(manifest)+'/'+name))continue;
       known.add(name);
-      result.push(item(name));
+      result.push(item(name,fonts));
     }
   }
   return result;

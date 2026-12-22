@@ -8,6 +8,8 @@ import {prepare,publishPreview} from '../host.mjs';
 import {root,bundle} from '../build.mjs';
 import {audit} from '../rights.mjs';
 import {assetUrl,selectScene} from '../src/scene.mjs';
+import {listMedia} from '../media-library.mjs';
+import {taskMedia} from '../../src/authoring-session.mjs';
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'独立预览 '));
@@ -82,4 +84,15 @@ test('a new dependency or an unreviewed license blocks the build without touchin
   const file = path.join(dir,'bad.js');
   fs.writeFileSync(file,"import '@"+legacyEngine+"/unavailable';");
   await assert.rejects(bundle(file),/不支持的运行时依赖/);
+});
+
+test('工作区媒体清单可在同一入口包含字体资源',async t=>{
+  const directory=fixture(t);
+  fs.mkdirSync(path.join(directory,'public/Media'),{recursive:true});
+  fs.writeFileSync(path.join(directory,'public/Media/标题.woff2'),Buffer.from('font-fixture'));
+  const manifest=JSON.parse(fs.readFileSync(path.join(directory,'vidbricks-project.json'),'utf8'));
+  assert(!listMedia(directory,manifest).some(file=>file.path==='Media/标题.woff2'));
+  const files=listMedia(directory,manifest,{fonts:true});
+  assert.equal(files.find(file=>file.path==='Media/标题.woff2')?.kind,'font');
+  assert(taskMedia(directory,manifest,{prompt:'使用本地字体'}).some(file=>file.path==='Media/标题.woff2'));
 });

@@ -5,8 +5,9 @@ import {promisify} from 'node:util';
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {pipeline} from 'node:stream/promises';
+import {rendererContract} from './renderer-contract.mjs';
 
-const version='159.0.8154.6';
+const version=rendererContract.shell.version;
 const builds={
   'darwin-arm64':{platform:'mac-arm64',size:105717002,
     sha256:'b08e7beaf02a19e2ee5ed6955f9c3853ab9176cd5bb57ba87afbb82e9f81cc29',
@@ -34,7 +35,7 @@ const builds={
 // External Windows tools are fetched only on an explicit request. Preserve the
 // upstream archive contents including the license, documentation and presets.
 const ffmpeg={
-  name:'ffmpeg-9.1-essentials_build',version:'9.1',platform:'win64',size:119467219,
+  name:'ffmpeg-9.1-essentials_build',version:rendererContract.encoder.win32.version,platform:'win64',size:119467219,
   sha256:'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd',
   binary:'ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07',
   probe:'df0199f606faa88e9ad192732a7c3987acfb647663534c297772e17730611a08',

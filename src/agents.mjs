@@ -46,6 +46,7 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
   const state=ctx.inspect?null:bind(ctx,entry);
   const initialCapability=capabilityProfile({entry,ctx:{...ctx,cwd},details:{cwdVerified:entry.protocol==='external'?null:ctx.capabilityDetails?.cwdVerified??null,
     permissionProfile:ctx.permissionProfile,codeVideoRuntime:ctx.capabilityDetails?.codeVideoRuntime,
+    codeVideoPipelineFingerprint:ctx.capabilityDetails?.codeVideoPipelineFingerprint,
     skillHash:ctx.agentProfile?.skill?.hash,toolCatalogHash:ctx.agentProfile?.toolCatalogHash}});
   const initialFingerprint=capabilityFingerprint(initialCapability);
   ctx.report?.({phase:'capabilityHandshake',status:'pending',capability:initialCapability,

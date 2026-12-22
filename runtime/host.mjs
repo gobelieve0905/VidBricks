@@ -13,6 +13,7 @@ import {openProject} from './src/project.mjs';
 import {validateProject} from './src/contract.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
 import {assetFile} from '../src/content-project.mjs';
+import {collectCodeVideoFonts,createCodeVideoPipeline} from '../src/code-video-pipeline.mjs';
 
 export {still};
 
@@ -53,12 +54,17 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
         }
       } catch (error) { throw Error(scene.id+' / '+obj.id+' / '+error.message,{cause:error}); }
     }
+    // The bound graph is the source of truth for generated instances and
+    // overrides. Include every referenced font before the page is opened.
+    const fontPaths=collectCodeVideoFonts(scene,selected.graph.all.filter(row=>!row.removed));
+    for (const file of fontPaths) add(file);
+    const pipeline=createCodeVideoPipeline({directory,manifest,scene,fontPaths,mode});
     const drawing=projectArt(directory,manifest);
     let {script,inputs}=await bundle(manifest.entry,drawing);
     const staged=levelDrawingModules(drawing.sources);
     if(staged)({script,inputs}=await bundle(manifest.entry,projectArt(directory,manifest,staged)));
     const job = {project,revision,manifest,values,mode,only,timeoutMs,scene:{id:scene.id,
-      width:scene.width,height:scene.height,fps:scene.fps,duration:selected.graph.duration}};
+      width:scene.width,height:scene.height,fps:scene.fps,duration:selected.graph.duration},pipeline};
     return {script,inputs,assets,job,registry};
   } catch (error) { throw Error(project+' / '+(id??'默认合成')+' / '+error.message,{cause:error}); }
 }
@@ -89,7 +95,10 @@ export function editionSnapshot(directory,snapshot,choice) {
       if(n.font)add(n.font);
     } catch(err){throw Error(id+' / '+n.id+' / '+err.message,{cause:err});}
   }
-  return {...snapshot,assets,job:{...job,manifest,values,
+  const fontPaths=collectCodeVideoFonts(scene,bound.graph.all.filter(row=>!row.removed));
+  for(const file of fontPaths)add(file);
+  const pipeline=createCodeVideoPipeline({directory,manifest,scene,fontPaths,mode:job.mode});
+  return {...snapshot,assets,job:{...job,manifest,values,pipeline,
     scene:{id,width:scene.width,height:scene.height,fps:scene.fps,duration:bound.graph.duration}}};
 }
 

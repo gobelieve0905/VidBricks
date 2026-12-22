@@ -30,6 +30,8 @@ import {liveTools} from './live-production.mjs';
 import {createProjectWorkspaceView,projectViewDefinitions} from './agent-workspace-view.mjs';
 import {createToolRegistry,registerTool,toolAnnotations} from './agent-tool-registry.mjs';
 import {studioTools} from './studio-tools.mjs';
+import {readProjectManifest} from './content-project.mjs';
+import {createCodeVideoPipeline,collectCodeVideoFonts} from './code-video-pipeline.mjs';
 
 const packageRoot = fileURLToPath(new URL('../',import.meta.url));
 const metadata = JSON.parse(fs.readFileSync(path.join(packageRoot,'package.json'),'utf8'));
@@ -61,11 +63,17 @@ function binding(root,workspace){
   return bindings.get(workspace);
 }
 export function makeMcpServer(root, workspace = createWorkspace(root)) {
+  const projectManifest=readProjectManifest(root);
+  const firstScene=projectManifest?.runtimeVersion===1?projectManifest.compositions?.[0]:undefined;
+  const codeVideoPipeline=firstScene?createCodeVideoPipeline({directory:root,manifest:projectManifest,scene:firstScene,
+    fontPaths:collectCodeVideoFonts(...(projectManifest.compositions??[])),mode:'preview'}):null;
   const server = new McpServer({name:'vidbricks',version:metadata.version},{instructions:
     'Create and refine editable VidBricks video projects in the user-selected directory. video_guide, video_begin and video_verify (including background:true with ticket polling) are available on demand. Choose observations and workflow freely. Respect the user’s requested scope. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or unrestricted render process is exposed by these tools.'});
   const registry=createToolRegistry();
-  Object.defineProperty(registry,'canonical',{value:studioTools({bound:true}),enumerable:false});
+  Object.defineProperty(registry,'canonical',{value:studioTools({bound:true,pipeline:codeVideoPipeline}),enumerable:false});
+  Object.defineProperty(registry,'codeVideoPipeline',{value:codeVideoPipeline,enumerable:false});
   Object.defineProperty(server,'toolRegistry',{value:registry,enumerable:false});
+  Object.defineProperty(server,'codeVideoPipeline',{value:codeVideoPipeline,enumerable:false});
   registerMcpTool(server,registry,'studio_task',{description:taskDescription,inputSchema:z.object(taskFields).strict(),annotations:writable},async(args,ctx)=>{
     const {content,isError}=await studioTask(args,ctx.signal,root);
     return {content,isError};

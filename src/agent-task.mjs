@@ -63,6 +63,7 @@ export async function withAgentTools(options,tools){
     const runOptions={...options,signal,prompt,ticket:link.ticket,target,
       developerInstructions:skill,agentProfile:profile,
       capabilityDetails:{...options.capabilityDetails,codeVideoRuntime:'vidbricks-task-v1',
+        codeVideoPipelineFingerprint:projectView.codeVideoPipeline?.fingerprint,
         skillHash:profile.skill.hash,toolCatalogHash:profile.toolCatalogHash}};
     return await Promise.race([runAgent(runOptions,entry),link.failure]);
   }finally{

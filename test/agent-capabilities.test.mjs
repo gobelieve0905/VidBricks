@@ -18,6 +18,18 @@ test('能力档案保留未知值并生成稳定指纹',()=>{
   assert.doesNotThrow(()=>assertCapabilityRequirements({...profile,imageInput:true},{imageInput:true}));
 });
 
+test('能力握手可绑定代码视频管线指纹并拒绝漂移',()=>{
+  const fingerprint='a'.repeat(64);
+  const profile=capabilityProfile({
+    entry:{id:'pipeline-agent',protocol:'acp',identity:'pipeline-agent'},
+    ctx:{cwd:'/tmp/project'},
+    details:{codeVideoPipelineFingerprint:fingerprint}
+  });
+  assert.equal(profile.codeVideoPipelineFingerprint,fingerprint);
+  assert.doesNotThrow(()=>assertCapabilityRequirements(profile,{codeVideoPipelineFingerprint:fingerprint}));
+  assert.throws(()=>assertCapabilityRequirements(profile,{codeVideoPipelineFingerprint:'b'.repeat(64)}),/代码视频管线指纹/);
+});
+
 test('runAgent 在 ACP 握手后返回能力档案并拒绝未确认的必需能力',async t=>{
   const root=path.resolve('starter');
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'vb-agent-capability-'));
