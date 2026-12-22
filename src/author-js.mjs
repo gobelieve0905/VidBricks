@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {parse} from '@babel/parser';
 import {build,transform} from 'esbuild';
 import puppeteer from 'puppeteer-core';
-import {shellPath} from '../scripts/render/prepare.mjs';
+import {rendererLaunchOptions,resolveRendererShell} from '../scripts/render/browser.mjs';
 
 const MiB=1024*1024,readLimit=128*MiB,writeLimit=32*MiB;
 const areas=['assets','project','work'];
@@ -324,13 +324,12 @@ export async function runScript({root,language,source,entry='work/inline.js',onR
     const files=sandbox(root,signal,onRead);
     const script=await compile(source,language,entry,files);
     signal?.throwIfAborted();
-    const shell=shellPath();
-    if(!shell||!/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell))||!fs.lstatSync(shell,{throwIfNoEntry:false})?.isFile())
-      return fail('请在工程库的「插件与工具」里准备离线渲染');
+    let shell;
+    try { shell=resolveRendererShell('请在工程库的「插件与工具」里准备离线渲染'); }
+    catch(error) { return fail(error.message); }
     const budget=Math.min(30000,Math.max(1,Number(timeoutMs)||30000));
-    browser=await puppeteer.launch({headless:'shell',executablePath:shell,pipe:true,timeout:15000,protocolTimeout:budget+10000,
-      args:['--proxy-server=http://127.0.0.1:0','--proxy-bypass-list=<-loopback>','--host-resolver-rules=MAP * ~NOTFOUND',
-        '--disable-background-networking','--disable-gpu','--js-flags=--max-old-space-size=128']});
+    browser=await puppeteer.launch({...rendererLaunchOptions({shell,networkBlocked:true,pipe:true,
+      protocolTimeout:budget+10000,extraArgs:['--disable-gpu','--js-flags=--max-old-space-size=128']}),timeout:15000});
     signal?.throwIfAborted();
     signal?.addEventListener('abort',close,{once:true});
     const page=await browser.newPage();

@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import {rate} from './pcm.mjs';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
-import {toolCache,windowsEncoder} from './prepare.mjs';
+import {toolCache,windowsEncoder,fileDigest} from './prepare.mjs';
 import path from 'node:path';
-import {rendererContract} from './renderer-contract.mjs';
+import {rendererContract,assertRendererIdentity,assertUsableRendererIdentity} from './renderer-contract.mjs';
 
 // The signed app carries a native helper. Development CLI builds go to a
 // user-owned cache, even when the CLI lives in a read-only installation.
@@ -29,12 +29,30 @@ export function macEncoder() {
   return encoder;
 }
 
+export function encoderIdentity() {
+  if(process.platform==='darwin') {
+    const executable=macEncoder();
+    return {id:rendererContract.encoder.darwin.id,version:rendererContract.encoder.darwin.version,
+      sha256:fileDigest(executable),source:fs.statSync(path.join(import.meta.dirname,'encode-stream'),{throwIfNoEntry:false})?.isFile()?'packaged':'compiled',available:true};
+  }
+  if(process.platform==='win32') {
+    const tools=windowsEncoder();
+    const sha256=fileDigest(tools.executable),probeSha256=fileDigest(tools.probe);
+    return {id:rendererContract.encoder.win32.id,version:tools.version,sha256,probeSha256,
+      expectedSha256:tools.executableSha256,expectedProbeSha256:tools.probeSha256,
+      source:'managed',available:true,verified:sha256===tools.executableSha256&&probeSha256===tools.probeSha256};
+  }
+  throw Error('视频编码支持 macOS 和 Windows x64');
+}
+
 const inspect=promisify(execFile);
 
 // Both backends consume tightly packed RGBA frames and the exact same PCM mix.
 // The Windows backend is an external process. Never search a project's PATH.
-export function streamEncoder({raw,temp,width,height,count,fps,channels,tagged=false}) {
+export function streamEncoder({raw,temp,width,height,count,fps,channels,tagged=false,expectedIdentity}) {
   let command,args,probe,probeArgs,name;
+  const identity=assertUsableRendererIdentity(encoderIdentity(),'视频编码器');
+  assertRendererIdentity(expectedIdentity,identity,'视频编码器');
   if(process.platform==='darwin') {
     name=rendererContract.encoder.darwin.id;
     command=probe=macEncoder();
@@ -56,7 +74,7 @@ export function streamEncoder({raw,temp,width,height,count,fps,channels,tagged=f
       '-movie_timescale',String(rate),'-movflags','+faststart+write_colr',temp];
     probeArgs=['-v','error','-threads','4','-count_frames','-show_streams','-of','json',temp];
   } else throw Error('视频编码支持 macOS 和 Windows x64');
-  return {name,command,args,async verify(signal) {
+  return {name,command,args,identity,async verify(signal) {
     const {stdout,stderr}=await inspect(probe,probeArgs,{signal,windowsHide:true,timeout:360000,encoding:'utf8'});
     if(stderr.trim())throw Error('成片检查失败 '+stderr.trim());
     const {streams}=JSON.parse(stdout);

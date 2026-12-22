@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {assetFile} from './content-project.mjs';
-import {rendererContract,encoderContract} from '../scripts/render/renderer-contract.mjs';
+import {rendererContract,encoderContract,assertUsableRendererIdentity} from '../scripts/render/renderer-contract.mjs';
+import {shellIdentity} from '../scripts/render/prepare.mjs';
+import {encoderIdentity} from '../scripts/render/encoder.mjs';
 
 export const codeVideoPipelineContract = 'vidbricks.code-video-pipeline.v1';
 export const codeVideoRuntime = Object.freeze({version: 1,entry: 'src/index.tsx',stage: 'src/Stage.tsx'});
@@ -121,9 +123,26 @@ export function createCodeVideoPipeline({directory,manifest,scene,fontPaths,mode
   return {...profile,fingerprint:pipelineFingerprint(profile)};
 }
 
+export function combineCodeVideoInputDigests(...digests) {
+  const values=digests.flat().filter(value=>typeof value==='string'&&/^[a-f\d]{64}$/i.test(value));
+  if(!values.length)return;
+  return hashJson(values.map((digest,index)=>({index,digest})));
+}
+
+export function attachCodeVideoRuntimeInputs(profile,{digest,inputs=[]}={}) {
+  if(typeof digest!=='string'||!/^[a-f\d]{64}$/i.test(digest))throw Error('代码视频输入摘要无效');
+  if(!Array.isArray(inputs)||inputs.some(value=>typeof value!=='string'))throw Error('代码视频输入清单无效');
+  return {...profile,runtimeInputs:{algorithm:'sha256',digest,inputs:[...inputs]}};
+}
+
 export function pipelineFingerprint(profile) {
   const identity=structuredClone(profile);
   delete identity.fingerprint;
+  delete identity.runtimeInputs;
+  // Actual executable bytes are pinned on the render job and checked at
+  // startup. They are host observations, so they do not change the portable
+  // capability contract shared by synchronous workspace and MCP entries.
+  if(identity.renderer)delete identity.renderer.identity;
   // Operation mode is metadata. Preview, review and export must share the
   // same capability fingerprint even though their lifecycle mode differs.
   delete identity.mode;
@@ -132,6 +151,28 @@ export function pipelineFingerprint(profile) {
 
 export function defaultCodeVideoPipeline({mode='preview',platform=process.platform} = {}) {
   return createCodeVideoPipeline({mode,platform});
+}
+
+// Resolve bytes only at a render boundary. Listing tools or opening a project
+// stays cheap, while prepare/export can pin the exact executable identities.
+export function resolveCodeVideoPipeline(profile,{encoder=true}={}) {
+  if (!profile || profile.contract !== codeVideoPipelineContract) throw Error('代码视频运行时契约无效');
+  const shell=shellIdentity();
+  const identity={shell:assertUsableRendererIdentity(shell,'浏览器渲染器')};
+  if(encoder) {
+    const value=encoderIdentity();
+    identity.encoder=assertUsableRendererIdentity(value,'视频编码器');
+  }
+  const resolved={...profile,renderer:{...profile.renderer,identity}};
+  return {...resolved,fingerprint:pipelineFingerprint(resolved)};
+}
+
+export function assertCodeVideoRuntimeInputsParity(...profiles) {
+  if(profiles.length<2)throw Error('代码视频运行时输入不足');
+  const inputs=profiles.map(profile=>profile?.runtimeInputs?.digest);
+  if(inputs.some(value=>typeof value!=='string'||!/^[a-f\d]{64}$/i.test(value))||new Set(inputs).size!==1)
+    throw Error('代码视频运行时源码输入不一致');
+  return true;
 }
 
 export function assertCodeVideoPipelineParity(...profiles) {

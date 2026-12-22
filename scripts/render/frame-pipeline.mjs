@@ -15,12 +15,16 @@ const hash=buf=>createHash('sha256').update(buf).digest('hex');
 
 // The caller owns an isolated job directory and provides only finalized scene inputs.
 // No previous output, fixture path or project-specific layers are consulted here.
-export async function renderStream({raw,job,assets,script,count,timing,makeAudio,mode='screen',reuseScreen=false,
+export async function renderStream({raw,job,assets,script,inputs,count,timing,makeAudio,mode='screen',reuseScreen=false,
   signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
   signal?.throwIfAborted();
   const pipeline=job.pipeline??defaultCodeVideoPipeline({mode:job.mode??'export'});
   assert.equal(pipeline.audio.sampleRate,codeVideoAudio.sampleRate);
   if(job.pipeline)assert.equal(channels,pipeline.audio.channels,'代码视频音频声道与运行时契约不一致');
+  if(pipeline.runtimeInputs){
+    assert(Array.isArray(inputs),'缺少代码视频运行时输入清单');
+    assert.deepEqual([...inputs].sort(),[...pipeline.runtimeInputs.inputs].sort(),'代码视频运行时输入清单已变化');
+  }
   const {width,height}=job.scene;
   const fps=timing?.fps??job.scene.fps;
   assert(Number.isFinite(fps)&&fps>0);
@@ -38,9 +42,14 @@ export async function renderStream({raw,job,assets,script,count,timing,makeAudio
   const compare=reuseScreen&&mode==='screen'&&workers===1;
   const tagged=compare&&process.platform==='darwin';
   const freshTag=Buffer.of(0),repeatTag=Buffer.of(1);
-  const encoder=streamEncoder({raw,temp,width,height,count,fps,channels,tagged});
+  const encoder=streamEncoder({raw,temp,width,height,count,fps,channels,tagged,
+    expectedIdentity:pipeline.renderer?.identity?.encoder});
   record.encoder=encoder.name;
-  record.pipeline={contract:pipeline.contract,fingerprint:pipeline.fingerprint};
+  record.renderer={...(record.renderer??{}),
+    ...(pipeline.renderer?.identity?.shell?{shell:pipeline.renderer.identity.shell}:{}),
+    encoder:encoder.identity};
+  record.pipeline={contract:pipeline.contract,fingerprint:pipeline.fingerprint,
+    ...(pipeline.runtimeInputs?{runtimeInputs:pipeline.runtimeInputs}: {})};
   const mixedAt=performance.now();
   await onProgress('mix',0,count);
   const samples=await makeAudio();

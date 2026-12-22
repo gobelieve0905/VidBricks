@@ -135,4 +135,9 @@ test('运行时、依赖、渲染器、字体和音频管线漂移会被跨入�
       /contract|指纹|parity|一致/i,
       `${field} 漂移必须被 parity 检查拒绝`);
   }
+
+  const observed = structuredClone(reference);
+  observed.renderer.identity = {shell: {id: 'chrome-headless-shell', version: 'observed', sha256: 'a'.repeat(64)}};
+  assert.equal(fingerprint(observed), fingerprint(reference),
+    '实际工具 SHA 只用于启动校验，不应改变跨入口能力指纹');
 });

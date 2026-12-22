@@ -6,10 +6,28 @@ import path from 'node:path';
 import {PNG} from 'pngjs';
 import {shellPath} from '../scripts/render/prepare.mjs';
 import {runScript} from '../src/author-js.mjs';
+import {rendererLaunchOptions} from '../scripts/render/browser.mjs';
 
 const shell=shellPath();
 const offline={skip:shell&&fs.existsSync(shell)?false:'未安装独立的离线渲染工具'};
 const MiB=1024*1024;
+
+test('author-js 与代码视频渲染共用浏览器启动契约',()=>{
+  const shell=process.platform==='win32'?'C:/tools/chrome-headless-shell.exe':'/tools/chrome-headless-shell';
+  const render=rendererLaunchOptions({shell,width:320,height:180});
+  const author=rendererLaunchOptions({shell,networkBlocked:true,pipe:true,protocolTimeout:40000,
+    extraArgs:['--disable-gpu','--js-flags=--max-old-space-size=128']});
+  assert.equal(render.executablePath,author.executablePath);
+  assert.equal(render.headless,author.headless);
+  assert.equal(render.networkEnabled,author.networkEnabled);
+  assert.ok(render.args.includes('--force-color-profile=srgb'));
+  assert.ok(author.args.includes('--force-color-profile=srgb'));
+  assert.ok(author.args.includes('--host-resolver-rules=MAP * ~NOTFOUND'));
+  assert.ok(author.args.includes('--disable-gpu'));
+  assert.deepEqual(render.defaultViewport,{width:320,height:180,deviceScaleFactor:1});
+  assert.equal(author.pipe,true);
+});
+
 function workspace(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vb-js-test-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:3}));

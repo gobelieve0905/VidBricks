@@ -13,7 +13,7 @@ import {openProject} from './src/project.mjs';
 import {validateProject} from './src/contract.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
 import {assetFile} from '../src/content-project.mjs';
-import {collectCodeVideoFonts,createCodeVideoPipeline} from '../src/code-video-pipeline.mjs';
+import {collectCodeVideoFonts,createCodeVideoPipeline,combineCodeVideoInputDigests,attachCodeVideoRuntimeInputs,resolveCodeVideoPipeline} from '../src/code-video-pipeline.mjs';
 
 export {still};
 
@@ -58,11 +58,16 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
     // overrides. Include every referenced font before the page is opened.
     const fontPaths=collectCodeVideoFonts(scene,selected.graph.all.filter(row=>!row.removed));
     for (const file of fontPaths) add(file);
-    const pipeline=createCodeVideoPipeline({directory,manifest,scene,fontPaths,mode});
     const drawing=projectArt(directory,manifest);
-    let {script,inputs}=await bundle(manifest.entry,drawing);
+    let {script,inputs,inputDigest}=await bundle(manifest.entry,drawing);
     const staged=levelDrawingModules(drawing.sources);
-    if(staged)({script,inputs}=await bundle(manifest.entry,projectArt(directory,manifest,staged)));
+    if(staged)({script,inputs,inputDigest}=await bundle(manifest.entry,projectArt(directory,manifest,staged)));
+    const pipeline=attachCodeVideoRuntimeInputs(resolveCodeVideoPipeline(createCodeVideoPipeline({directory,manifest,scene,fontPaths,mode}),{
+      // Preview and still checks need the browser identity. Export also pins
+      // the encoder so a later binary replacement cannot change the movie.
+      encoder:mode==='export'
+    }),{
+      digest:combineCodeVideoInputDigests(art.inputDigest,inputDigest),inputs});
     const job = {project,revision,manifest,values,mode,only,timeoutMs,scene:{id:scene.id,
       width:scene.width,height:scene.height,fps:scene.fps,duration:selected.graph.duration},pipeline};
     return {script,inputs,assets,job,registry};
@@ -97,7 +102,11 @@ export function editionSnapshot(directory,snapshot,choice) {
   }
   const fontPaths=collectCodeVideoFonts(scene,bound.graph.all.filter(row=>!row.removed));
   for(const file of fontPaths)add(file);
-  const pipeline=createCodeVideoPipeline({directory,manifest,scene,fontPaths,mode:job.mode});
+  const basePipeline=createCodeVideoPipeline({directory,manifest,scene,fontPaths,mode:job.mode});
+  const pipeline={...basePipeline,renderer:{...basePipeline.renderer,
+    ...(job.pipeline?.renderer?.identity?{identity:job.pipeline.renderer.identity}: {})},
+    ...(job.pipeline?.runtimeInputs?{runtimeInputs:job.pipeline.runtimeInputs}: {})};
+  pipeline.fingerprint=basePipeline.fingerprint;
   return {...snapshot,assets,job:{...job,manifest,values,pipeline,
     scene:{id,width:scene.width,height:scene.height,fps:scene.fps,duration:bound.graph.duration}}};
 }

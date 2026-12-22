@@ -1,10 +1,36 @@
 import {respond} from './serve.mjs';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
-import {shellPath} from './prepare.mjs';
+import {shellPath,shellIdentity} from './prepare.mjs';
 import path from 'node:path';
 import http from 'node:http';
 import puppeteer from 'puppeteer-core';
+import {assertRendererIdentity,assertUsableRendererIdentity} from './renderer-contract.mjs';
+
+export function resolveRendererShell(message='请在工程库的「插件与工具」里准备离线渲染，或运行 vidbricks prepare') {
+  const shell=shellPath();
+  if(!shell||!/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell))||!fs.statSync(shell,{throwIfNoEntry:false})?.isFile())
+    throw Error(message);
+  return shell;
+}
+
+// All browser-backed entries use this launch profile. The authoring worker
+// can add its stricter network and memory flags while retaining the same
+// browser executable, color profile and headless mode as the renderer.
+export function rendererLaunchOptions({shell,width,height,offlineFrames=false,isolatedProxy,networkBlocked=false,
+  protocolTimeout,pipe=false,extraArgs=[]}={}) {
+  if(typeof shell!=='string'||!/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell)))
+    throw Error('无效的离线渲染器');
+  const args=['--force-color-profile=srgb'];
+  if(offlineFrames)args.push('--disable-frame-rate-limit');
+  if(networkBlocked)args.push('--proxy-server=http://127.0.0.1:0','--proxy-bypass-list=<-loopback>',
+    '--host-resolver-rules=MAP * ~NOTFOUND','--disable-background-networking');
+  else if(isolatedProxy)args.push('--proxy-server=http://127.0.0.1:0','--proxy-bypass-list=<-loopback>;'+isolatedProxy);
+  args.push(...extraArgs);
+  return {...(protocolTimeout?{protocolTimeout}:{}),executablePath:shell,headless:'shell',networkEnabled:false,
+    ...(pipe?{pipe:true}:{}),...(Number.isSafeInteger(width)&&Number.isSafeInteger(height)?
+      {defaultViewport:{width,height,deviceScaleFactor:1}}:{}),args};
+}
 
 // Serve only the explicit in-memory input and assets.
 async function serve(script,job,assets,receive) {
@@ -39,22 +65,24 @@ export async function openPage(browser,url){
 }
 
 export async function withPage({script,job,assets=new Map(),receive,offlineFrames=false},run){
-  const shell=shellPath();
-  if(!shell||!/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell))||!fs.statSync(shell,{throwIfNoEntry:false})?.isFile())
-    throw Error('请在工程库的「插件与工具」里准备离线渲染，或运行 vidbricks prepare');
+  const shell=resolveRendererShell();
   const {width,height}=job.scene;
   const server=await serve(script,job,assets,receive);
   let browser;
   const start=performance.now();
   try{
+    const shellInfo=assertUsableRendererIdentity(shellIdentity(shell),'浏览器渲染器');
+    assertRendererIdentity(job.pipeline?.renderer?.identity?.shell,shellInfo,'浏览器渲染器');
     // Avoid duplicating large pixel uploads in DevTools network events.
-    browser=await puppeteer.launch({...((job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-'))?{protocolTimeout:30000}:{}),executablePath:shell,headless:'shell',networkEnabled:false,
-      defaultViewport:{width,height,deviceScaleFactor:1},args:['--force-color-profile=srgb',
-        // Offline frames are driven by seekFrame, never by monitor refresh.
-        ...(offlineFrames?['--disable-frame-rate-limit']:[]),
-        ...((job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-'))?['--proxy-server=http://127.0.0.1:0','--proxy-bypass-list=<-loopback>;'+server.url]:[])]});
+    browser=await puppeteer.launch(rendererLaunchOptions({shell,width,height,offlineFrames,
+      protocolTimeout:(job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-'))?30000:undefined,
+      isolatedProxy:(job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-'))?server.url:undefined}));
     const page=await openPage(browser,server.url);
-    const info={browser:await browser.version(),readyMs:Math.round(performance.now()-start)};
+    const browserVersion=await browser.version();
+    const browserVersionNumber=browserVersion.match(/\b\d+\.\d+\.\d+\.\d+\b/)?.[0]??null;
+    if(shellInfo.version&&browserVersionNumber&&shellInfo.version!==browserVersionNumber)
+      throw Error('浏览器版本已变化 '+shellInfo.version+' / '+browserVersionNumber);
+    const info={browser:browserVersion,renderer:{shell:{...shellInfo,browserVersion}},readyMs:Math.round(performance.now()-start)};
     await run({page,info});
   }finally{
     try{if(browser)await browser.close()}

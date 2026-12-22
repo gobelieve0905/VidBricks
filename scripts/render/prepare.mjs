@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {execFile} from 'node:child_process';
+import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {pipeline} from 'node:stream/promises';
 import {rendererContract} from './renderer-contract.mjs';
@@ -66,6 +67,10 @@ function digest(file) {
   verified.set(file,{key,value});
   return value;
 }
+export function fileDigest(file) {
+  try { return digest(file); }
+  catch { return null; }
+}
 function hasShell(folder) {
   try {
     return fs.lstatSync(folder).isDirectory()&&digest(path.join(folder,program))===build.binary&&
@@ -85,6 +90,28 @@ export function shellPath() {
     .map(name=>path.join(cache,name)).sort().at(-1);
 }
 
+// Return a path-free identity for the executable selected by this host. The
+// SHA is always computed from the bytes that will actually be launched. A
+// managed installation can also be compared with the signed expected hash.
+export function shellIdentity(file=shellPath()) {
+  const override=process.env.VIDBRICKS_SHELL||process.env.P0_SHELL;
+  if (!file || !fs.lstatSync(file,{throwIfNoEntry:false})?.isFile())
+    return {id:rendererContract.shell.id,version:null,sha256:null,source:override?'override':'unavailable',available:false,verified:false};
+  const sha256=fileDigest(file);
+  const expectedSha256=build?.binary??null;
+  const managed=!override&&build&&sha256===build.binary;
+  const source=override?'override':managed?'managed':'fallback';
+  let actualVersion=managed?version:null;
+  if(!actualVersion) {
+    try {
+      const output=execFileSync(file,['--version'],{encoding:'utf8',timeout:5000,stdio:['ignore','pipe','ignore']});
+      actualVersion=output.match(/\b\d+\.\d+\.\d+\.\d+\b/)?.[0]??null;
+    } catch { /* The SHA remains authoritative when a shell does not expose --version. */ }
+  }
+  return {id:rendererContract.shell.id,version:actualVersion,sha256,source,available:true,
+    ...(expectedSha256?{expectedSha256}:{ }),verified:!!expectedSha256&&sha256===expectedSha256};
+}
+
 const encoderDir=()=>path.join(toolCache(),ffmpeg.name+'-win64');
 function hasEncoder(folder) {
   try {
@@ -98,7 +125,8 @@ function encoderInfo() {
   const {name,version,platform,sha256}=ffmpeg,folder=encoderDir();
   const url='https://github.com/GyanD/codexffmpeg/releases/download/'+version+'/'+name+'.zip';
   return {version,platform,url,sha256,executable:path.join(folder,'bin','ffmpeg.exe'),
-    probe:path.join(folder,'bin','ffprobe.exe'),license:path.join(folder,'LICENSE')};
+    probe:path.join(folder,'bin','ffprobe.exe'),license:path.join(folder,'LICENSE'),
+    executableSha256:ffmpeg.binary,probeSha256:ffmpeg.probe};
 }
 export function windowsEncoder() {
   if(win&&process.arch==='x64'&&hasEncoder(encoderDir()))return encoderInfo();

@@ -5,11 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {prepare,publishPreview} from '../host.mjs';
-import {root,bundle} from '../build.mjs';
+import {root,bundle,digestInputManifest} from '../build.mjs';
 import {audit} from '../rights.mjs';
 import {assetUrl,selectScene} from '../src/scene.mjs';
 import {listMedia} from '../media-library.mjs';
 import {taskMedia} from '../../src/authoring-session.mjs';
+import {assertCodeVideoRuntimeInputsParity} from '../../src/code-video-pipeline.mjs';
+import {renderStream} from '../../scripts/render/frame-pipeline.mjs';
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'独立预览 '));
@@ -95,4 +97,35 @@ test('工作区媒体清单可在同一入口包含字体资源',async t=>{
   const files=listMedia(directory,manifest,{fonts:true});
   assert.equal(files.find(file=>file.path==='Media/标题.woff2')?.kind,'font');
   assert(taskMedia(directory,manifest,{prompt:'使用本地字体'}).some(file=>file.path==='Media/标题.woff2'));
+});
+
+
+test('代码视频运行时记录 bundle 输入摘要并拒绝输入漂移',async t=>{
+  const firstDirectory=fixture(t),secondDirectory=fixture(t);
+  for(const directory of [firstDirectory,secondDirectory]){
+    fs.mkdirSync(path.join(directory,'src'),{recursive:true});
+    fs.writeFileSync(path.join(directory,'src/art.tsx'),'export default {};\n');
+    const manifest=JSON.parse(fs.readFileSync(path.join(directory,'vidbricks-project.json'),'utf8'));
+    manifest.art='src/art.tsx';
+    fs.writeFileSync(path.join(directory,'vidbricks-project.json'),JSON.stringify(manifest));
+  }
+  fs.appendFileSync(path.join(secondDirectory,'src/art.tsx'),'\n// independent project source revision\n');
+  const first=await prepare({directory:firstDirectory});
+  const firstAgain=await prepare({directory:firstDirectory});
+  const second=await prepare({directory:secondDirectory});
+  assert.match(first.job.pipeline.runtimeInputs.digest,/^[a-f\d]{64}$/i);
+  assert.deepEqual(first.job.pipeline.runtimeInputs.inputs,first.inputs);
+  assert.equal(first.job.pipeline.runtimeInputs.digest,firstAgain.job.pipeline.runtimeInputs.digest);
+  assert.notEqual(first.job.pipeline.runtimeInputs.digest,second.job.pipeline.runtimeInputs.digest);
+  assert.doesNotThrow(()=>assertCodeVideoRuntimeInputsParity(first.job.pipeline,firstAgain.job.pipeline));
+  const drifted={...first.job.pipeline,runtimeInputs:{...first.job.pipeline.runtimeInputs,digest:'0'.repeat(64)}};
+  assert.throws(()=>assertCodeVideoRuntimeInputsParity(first.job.pipeline,drifted),/源码输入不一致/);
+  await assert.rejects(renderStream({job:first.job,inputs:[...first.inputs,'src/drifted.tsx']}),/运行时输入清单已变化/);
+  const inputs={'drawing:src/card.tsx':{bytes:3,imports:[]}};
+  const sources=new Map([['src/card.tsx','abc']]);
+  const original=digestInputManifest(inputs,sources);
+  sources.set('src/card.tsx','abd');
+  const changed=digestInputManifest(inputs,sources);
+  assert.notEqual(original,changed);
+  assert.match(original,/^[a-f\d]{64}$/i);
 });
