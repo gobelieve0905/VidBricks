@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {setTimeout as wait} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
+import {assertSkillManifest} from './skill-manifest.mjs';
 
 const text=value=>({content:[{type:'text',text:value}]});
 const expired=()=>Error('This VidBricks task has ended.');
@@ -24,7 +25,12 @@ export async function exchange(dir,name,args={},signal){
     return text(rows.join('\n'));
   }
   if(name==='context')return text(fs.readFileSync(path.join(dir,'context.json'),'utf8'));
-  if(name==='skill')return text(fs.readFileSync(path.join(dir,'SKILL.md'),'utf8'));
+  if(name==='skill'){
+    const value=fs.readFileSync(path.join(dir,'SKILL.md'),'utf8');
+    const manifest=JSON.parse(fs.readFileSync(path.join(dir,'skill-manifest.json'),'utf8'));
+    assertSkillManifest(manifest,{text:value});
+    return text(value);
+  }
   if(name==='help'){
     if(args.name==='context')return text(JSON.stringify({description:'Read the canonical VidBricks context for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}},null,2));
     if(args.name==='skill')return text(JSON.stringify({description:'Read the default VidBricks Skill loaded for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}},null,2));

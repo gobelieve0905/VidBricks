@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vidbricks.local/schemas/agent-runtime-result.v1.schema.json",
+  "title": "VidBricks generic Agent Runtime result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "answer"],
+  "properties": {
+    "schema": {"const": "vidbricks.agent-runtime-result.v1"},
+    "status": {"enum": ["completed", "failed"]},
+    "answer": {"type": "string"},
+    "error": {"type": "string"}
+  }
+}

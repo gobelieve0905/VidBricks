@@ -11,6 +11,7 @@ const text=value=>typeof value==='string'&&value.trim()?value:null;
 export function capabilityProfile({entry,ctx,details={}}={}){
   const projectCwd=text(details.projectCwd??ctx?.cwd);
   const detailOr=(key,fallback)=>Object.hasOwn(details,key)?details[key]:fallback;
+  const host=details.hostCapabilities&&typeof details.hostCapabilities==='object'?details.hostCapabilities:null;
   return {
     schema:CAPABILITY_SCHEMA,
     agentId:text(entry?.id)??'unknown',
@@ -20,6 +21,7 @@ export function capabilityProfile({entry,ctx,details={}}={}){
     projectCwd,
     cwdVerified:optionalBool(detailOr('cwdVerified',projectCwd!==null)),
     mcp:optionalBool(details.mcp),
+    mcpInjection:text(details.mcpInjection),
     imageInput:optionalBool(details.imageInput),
     audioInput:optionalBool(details.audioInput),
     sessionResume:optionalBool(detailOr('sessionResume',ctx?.session?true:null)),
@@ -29,7 +31,22 @@ export function capabilityProfile({entry,ctx,details={}}={}){
     codeVideoRuntime:text(details.codeVideoRuntime),
     codeVideoPipelineFingerprint:text(details.codeVideoPipelineFingerprint??details.codeVideoPipeline?.fingerprint),
     skillHash:text(details.skillHash),
+    skillBundleHash:text(details.skillBundleHash),
     toolCatalogHash:text(details.toolCatalogHash),
+    runSpecFingerprint:text(details.runSpecFingerprint),
+    agentHost:host?{
+      schema:text(host.schema),
+      fingerprint:hash(JSON.stringify(host)),
+      workspaceRead:optionalBool(host.workspaceRead),
+      workspaceWrite:optionalBool(host.workspaceWrite),
+      shell:optionalBool(host.shell),
+      terminal:optionalBool(host.terminal),
+      codeExecution:optionalBool(host.codeExecution),
+      network:optionalBool(host.network),
+      appBridge:optionalBool(host.appBridge),
+      versionSnapshot:optionalBool(host.versionSnapshot),
+      versionRestore:optionalBool(host.versionRestore)
+    }:null,
     permissionProfile:text(details.permissionProfile??ctx?.permissionProfile)
   };
 }
@@ -45,6 +62,7 @@ export function capabilityRequirements(requirements={}){
     projectCwd:source.projectCwd===true,
     cwdVerified:source.cwdVerified===true,
     mcp:source.mcp===true,
+    mcpInjection:text(source.mcpInjection),
     imageInput:source.imageInput===true,
     audioInput:source.audioInput===true,
     sessionResume:source.sessionResume===true,
@@ -67,6 +85,8 @@ export function assertCapabilityRequirements(profile,requirements={}){
     const satisfied=key==='projectCwd'?typeof profile?.projectCwd==='string'&&profile.projectCwd.length>0:profile?.[key]===true;
     if(!satisfied)missing.push(labels[key]);
   }
+  if(required.mcpInjection&&profile?.mcpInjection!==required.mcpInjection)
+    missing.push('VidBricks MCP 注入 '+required.mcpInjection);
   if(required.codeVideoRuntime&&profile?.codeVideoRuntime!==required.codeVideoRuntime)
     missing.push('代码视频运行时 '+required.codeVideoRuntime);
   if(required.codeVideoPipelineFingerprint&&profile?.codeVideoPipelineFingerprint!==required.codeVideoPipelineFingerprint)

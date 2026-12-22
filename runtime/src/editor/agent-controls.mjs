@@ -36,7 +36,8 @@ function handoffProgress(target,relay){
 }
 export function interaction(q,signal,relay={}){
   const handoff=q.kind==='handoff',confirm=q.kind==='confirm';
-  const box=modal('agentQuestion',handoff?ui('交给原生会话','Hand off to your session'):q.title||'Agent');
+  const autoStarted=q.target?.transport?.autoStarted===true;
+  const box=modal('agentQuestion',handoff?(autoStarted?ui('外部 Agent 已启动','External Agent started'):ui('交给原生会话','Hand off to your session')):q.title||'Agent');
   return new Promise(resolve=>{
     let answer=null;
     const finish=value=>{answer=value;box.dialog.close();};
@@ -48,6 +49,15 @@ export function interaction(q,signal,relay={}){
     if(handoff){
       const body=el('textarea'),details=el('details','handoffText');
       body.value=q.detail;body.readOnly=true;body.rows=6;
+      const transport=q.target?.transport;
+      if(transport?.schema==='vidbricks.agent-transport.v1'){
+        const runtime=el('small','handoffRuntime');
+        runtime.textContent=ui(
+          `${transport.autoStarted?'已自动启动未知 Agent · ':'已准备 Agent Host Runtime · '}工作区 ${transport.workspaceRoot} · ${transport.launchable?'可启动':'等待外部会话读取'}`,
+          `${transport.autoStarted?'Unknown Agent started automatically · ':'Agent Host Runtime ready · '}workspace ${transport.workspaceRoot} · ${transport.launchable?'launchable':'waiting for external session'}`
+        );
+        box.main.append(runtime);
+      }
       const copied=el('small');copied.setAttribute('role','status');
       const copy=button(ui('复制要求和选区','Copy request and context'),box.safe(()=>write(q.detail,copy)));
       async function write(value,control){
@@ -67,8 +77,11 @@ export function interaction(q,signal,relay={}){
       }
       if(q.ticket)box.main.append(handoffProgress(q.target,relay));
       details.append(el('summary','',ui('查看交接内容','View full request')),body);
-      box.main.append(el('p','',ui('粘贴到你信任的终端或 Agent APP。已连接 VidBricks MCP 时可复制短指令。完成后取回工作稿，本轮连接随即失效。',
-        'Paste into your trusted terminal or app. Use the shorter invitation with VidBricks MCP. Collecting the result closes this connection.')),actions,copied,details);
+      box.main.append(el('p','',autoStarted?
+        ui('外部 Agent 已在工程工作区启动。可在已打开的终端或 APP 中继续操作，也可以使用 MCP 短指令读取本轮请求。完成后取回工作稿，本轮 Runtime 随即关闭。',
+          'The external Agent has started in the project workspace. Continue in the opened terminal or app, or use the MCP invitation to read this request. Collecting the result closes this Runtime.'):
+        ui('粘贴到你信任的终端或 Agent APP。已连接 VidBricks MCP 时可复制短指令。完成后取回工作稿，本轮连接随即失效。',
+          'Paste into your trusted terminal or app. Use the shorter invitation with VidBricks MCP. Collecting the result closes this connection.')),actions,copied,details);
       for(const b of q.images??[]){
         if(!['image/png','image/jpeg','image/webp'].includes(b.mimeType))continue;
         const download=el('a','',ui('下载附图并一同发送','Download attachment to send with request'));
@@ -128,6 +141,28 @@ export function modelPicker(api,warn,compact=false,chat={}){
     }catch(e){warn(e);}finally{prefer.disabled=false;}
   });
   prefer.className='agentPreference';
+  const launcher=button(ui('配置工程 Launcher','Configure project launcher'),async()=>{
+    const row=current;
+    if(row?.protocol!=='external')return;
+    const protocol=window.prompt(ui('协议（acp、claude、codex、pi 或 terminal）','Protocol (acp, claude, codex, pi or terminal)'),row.launcher?.protocol||'acp')?.trim();
+    if(!protocol)return;
+    const command=window.prompt(ui('PATH 命令或工程内相对入口','PATH command or workspace-relative entry'),row.launcher?.command||'codex')?.trim();
+    if(!command)return;
+    const initial=Array.isArray(row.launcher?.args)?JSON.stringify(row.launcher.args):'[]';
+    const text=window.prompt(ui('启动参数（JSON 数组）','Launcher arguments (JSON array)'),initial);
+    if(text===null)return;
+    let args;
+    try{args=JSON.parse(text);if(!Array.isArray(args)||!args.every(value=>typeof value==='string'))throw Error();}
+    catch{warn(Error(ui('启动参数必须是字符串数组','Arguments must be a string array')));return;}
+    launcher.disabled=true;
+    try{await api({action:'configureExternalLauncher',launcher:{protocol,command,args}});await model.refreshConnection();}
+    catch(e){warn(e);}finally{launcher.disabled=false;}
+  });
+  const clearLauncher=button(ui('移除工程 Launcher','Remove project launcher'),async()=>{
+    clearLauncher.disabled=true;
+    try{await api({action:'configureExternalLauncher',clear:true});await model.refreshConnection();}
+    catch(e){warn(e);}finally{clearLauncher.disabled=false;}
+  });
   function preferenceButton(){
     prefer.hidden=!!explicit||!current?.available;
     prefer.textContent=preference&&current?.id===preference?ui('取消首选','Clear default'):ui('设为首选','Set as default');
@@ -196,15 +231,20 @@ export function modelPicker(api,warn,compact=false,chat={}){
     const available=row?.available;
     agent.value=row?.id??'';
     agent.disabled=!!saved;
-    summary.textContent=row?row.name+(saved?.session?ui(' · 已关联',' · Linked'):external?ui(' · 复制到会话',' · Handoff'):ui(' · 客户端协议',' · Client protocol')):ui('连接你的 Agent','Connect your agent');
-    path.textContent=[row?.wsl,row?.location].filter(Boolean).join(' · ');
+    summary.textContent=row?row.name+(saved?.session?ui(' · 已关联',' · Linked'):external&&row.launcher?.status!=='missing'?ui(' · 工程 Launcher',' · Project launcher'):external?ui(' · 复制到会话',' · Handoff'):ui(' · 客户端协议',' · Client protocol')):ui('连接你的 Agent','Connect your agent');
+    path.textContent=[row?.wsl,row?.location,row?.launcher?.command].filter(Boolean).join(' · ');
     path.title=path.textContent;
-    state.textContent=!row?ui('选择已安装的客户端，或交给正在使用的终端或 APP。','Select a client or hand off to an existing terminal or app.'):!available?ui('启动器不可用，请重新检测','Launcher unavailable. Rescan.'):external?
-      ui('发送时复制上下文，继续使用原来的终端或 APP。','Copy context at send time and stay in your existing terminal or app.'):
+    state.textContent=!row?ui('选择已安装的客户端，或交给正在使用的终端或 APP。','Select a client or hand off to an existing terminal or app.'):!available?ui('启动器不可用，请重新检测','Launcher unavailable. Rescan.'):external&&row.launcher?.status==='missing'?
+      ui('工程 Launcher 已配置，但当前电脑未找到它。可安装对应 Agent，或继续手工交接。','The project launcher is configured but missing on this computer. Install the Agent or use handoff.'):
+      external&&row.launcher?
+      ui('工程 Launcher 已解析，将在工作区内启动完整 Runtime。','Project launcher resolved. Full Runtime will start inside the workspace.'):
+      external?ui('发送时复制上下文，继续使用原来的终端或 APP。','Copy context at send time and stay in your existing terminal or app.'):
       saved?.resume===false?ui('此客户端无法接续。请在原生会话继续，或新建对话。','This session cannot be resumed. Continue in your client or start a new chat.'):
       saved?ui('此对话已关联，换用其他 Agent 请新建对话。','Linked chat. Start a new chat to switch agents.'):
       ui('由原客户端管理登录、模型和权限。部分 APP 功能仅在原窗口可用。','Your client manages sign-in, models and permissions. Some app features require the original window.');
     check.hidden=!available||external;
+    launcher.hidden=!external;
+    clearLauncher.hidden=!external||!row?.launcher;
     scope.hidden=!compact||external||!available;
     session.hidden=true;session.length=1;nextPage=undefined;
     list.hidden=!!saved||!['codex','acp'].includes(row?.protocol);
@@ -252,7 +292,7 @@ export function modelPicker(api,warn,compact=false,chat={}){
       };
       if(data.missingPreference&&!saved)state.textContent=ui('上次选择的启动路径已变化，请重新选择。','Launcher changed. Select again.');
       info.textContent=(needsConnection?missing+' ':'')+(data.apps.length?ui('检测到桌面应用 ','Desktop apps ')+data.apps.join(' · ')+'. ':'')+
-        ui('自定义连接可用 vidbricks agents link 添加。','Add a launcher with vidbricks agents link.');
+        ui('自定义连接可用 vidbricks agents link 添加，工程 Launcher 可在此配置。','Add a launcher with vidbricks agents link, or configure the project launcher here.');
       agent.onchange=()=>{
         const row=data.agents.find(a=>a.id===agent.value);
         show(row);
@@ -299,7 +339,7 @@ export function modelPicker(api,warn,compact=false,chat={}){
       if(turn===epoch){pending=undefined;check.disabled=false;model.removeAttribute('aria-busy');}
     }
   };
-  actions.append(refresh,check,prefer);
+  actions.append(refresh,check,prefer,launcher,clearLauncher);
   agent.setAttribute('aria-label',selectLabel);
   panel.append(summary,filter,agent,path,state,scope,actions,info);
   model.connection=panel;

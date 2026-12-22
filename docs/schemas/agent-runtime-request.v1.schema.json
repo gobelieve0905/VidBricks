@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vidbricks.local/schemas/agent-runtime-request.v1.schema.json",
+  "title": "VidBricks generic Agent Runtime request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "prompt", "workspaceRoot", "cwd", "resultFile"],
+  "properties": {
+    "schema": {"const": "vidbricks.agent-runtime-request.v1"},
+    "prompt": {"type": "string"},
+    "ticket": {"type": "string"},
+    "command": {"type": "string"},
+    "workspaceRoot": {"type": "string"},
+    "cwd": {"type": "string"},
+    "resultFile": {"type": "string"}
+  }
+}

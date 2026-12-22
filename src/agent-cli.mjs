@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createInterface} from 'node:readline/promises';
-import {agentCatalog,linkAgent,unlinkAgent,preferAgent} from './agent-catalog.mjs';
+import {agentCatalog,linkAgent,unlinkAgent,preferAgent,setProjectExternalLauncher,clearProjectExternalLauncher} from './agent-catalog.mjs';
 import {runAgent} from './agents.mjs';
 import {createWithAgent} from './agent-task.mjs';
 import {readJson} from './files.mjs';
@@ -12,11 +12,22 @@ import {checkDrawings} from './check-drawings.mjs';
 import {inCopy} from '../runtime/trial.mjs';
 import {saveProject} from '../runtime/src/project.mjs';
 import {schema} from '../runtime/src/schema.mjs';
+import {describeAgentTransport} from './agent-transport.mjs';
 
-export const usage='vidbricks agents [list | use <id> | clear | check <id> | sessions <id> | link <id> --protocol acp|claude|codex|pi --path <绝对路径> [--name <名称>] [--wsl <发行版>] [-- ...启动参数] | unlink <id>]';
+export const usage='vidbricks agents [list | use <id> | clear | check <id> | sessions <id> | launcher set --protocol acp|claude|codex|pi|terminal --command <PATH命令或工程相对入口> [-- ...启动参数] | launcher clear | link <id> --protocol acp|claude|codex|pi --path <绝对路径> [--name <名称>] [--wsl <发行版>] [-- ...启动参数] | unlink <id>]';
 export async function agentCommand(args,take){
   const sub=args.shift()??'list';
-  if(sub==='link'){
+  if(sub==='launcher'){
+    const action=args.shift();
+    if(action==='clear'&&!args.length)clearProjectExternalLauncher(process.cwd());
+    else if(action==='set'){
+      const at=args.indexOf('--');
+      const extra=at<0?[]:args.splice(at).slice(1);
+      const protocol=take(args,'--protocol'),command=take(args,'--command')??take(args,'--path');
+      if(args.length)throw Error(usage);
+      setProjectExternalLauncher(process.cwd(),{protocol,command,args:extra});
+    }else throw Error(usage);
+  }else if(sub==='link'){
     const at=args.indexOf('--');
     const extra=at<0?[]:args.splice(at).slice(1);
     const protocol=take(args,'--protocol'),command=take(args,'--path'),name=take(args,'--name'),wsl=take(args,'--wsl');
@@ -54,8 +65,17 @@ export async function generateWithAgent(options,assets){
     pending=reply.catch(()=>{});
     return reply;
   }
-  const handoff=async message=>{
-    const answer=await confirm({title:'请复制到原生会话，完成后按回车取回工作稿',detail:message});
+  const handoff=async(message,images,stop,ticket,target)=>{
+    const transport=target?.runSpec?describeAgentTransport(target):undefined;
+    const runtimeInfo=transport&&[
+      '',
+      '【VidBricks Agent Host Runtime】',
+      `工作区：${transport.workspaceRoot}`,
+      `运行目录：${transport.cwd}`,
+      `Bridge：${transport.appBridge}`,
+      `可启动：${transport.launchable?'是':'否'}`
+    ].join('\n');
+    const answer=await confirm({title:transport?.autoStarted?'外部 Agent 已启动，完成后按回车取回工作稿':'请复制到原生会话，完成后按回车取回工作稿',detail:message+(runtimeInfo??'')});
     if(answer==null)throw Error('外部交接需要交互终端');
     return {answer};
   };

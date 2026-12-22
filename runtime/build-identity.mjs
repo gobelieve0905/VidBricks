@@ -33,9 +33,9 @@ export function buildIdentity(runtime=import.meta.dirname){
       '../src/live-production.mjs','../src/video-guide.mjs'],
     agents:['agent-turn.mjs','staged-sound.mjs','../src/agent-interactions.mjs','../src/studio-tools.mjs','../src/studio-task.mjs','../src/app-plugin.mjs','open-chats.mjs','src/editor/assistant-service.mjs','src/editor/agent-controls.mjs',
       'src/editor/ai-conversation.mjs','src/editor/chat-sidebar.mjs','../src/agents.mjs','../src/agent-sessions.mjs',
-      '../src/agent-catalog.mjs','../src/agent-connection.mjs','../src/agent-pi.mjs','../src/pi-stream.mjs','../src/agent-codex.mjs',
+      '../src/agent-catalog.mjs','../src/agent-connection.mjs','../src/agent-transport.mjs','../src/agent-pi.mjs','../src/pi-stream.mjs','../src/agent-codex.mjs',
       '../src/agent-claude.mjs','../src/agent-acp.mjs','../src/agent-channel.mjs','../src/agent-tool.mjs','../src/agent-task.mjs',
-      '../src/agent-cli.mjs','../src/agent-draft.mjs','../src/agent-text.mjs','../src/agent-project.mjs','../src/agent-feedback.mjs'],
+      '../src/agent-mcp.mjs','../src/agent-turn-loop.mjs','../src/agent-cli.mjs','../src/agent-draft.mjs','../src/agent-text.mjs','../src/agent-project.mjs','../src/agent-feedback.mjs','../src/skill-manifest.mjs'],
     skill:['../skills/vidbricks/SKILL.md','../skills/vidbricks/references/workspace.md','../skills/vidbricks/references/authoring.md','../skills/vidbricks/references/workflow.md',
       '../skills/casual-game-creative-director/SKILL.md','../src/video-guide.mjs']
   };

@@ -30,6 +30,18 @@ test('reference prompt carries the same profile diagnostics to external and nati
   assert.match(prompt,new RegExp(profile.toolCatalogHash));
 });
 
+test('同一请求在外置与内置入口共享 Skill、上下文和工具目录指纹',()=>{
+  const base={request:'读取项目',effectivePrompt:'读取项目',context:{projectId:'p',frame:12},
+    catalog:{project_read:{description:'Read',inputSchema:{type:'object'}}},skill:'skill'};
+  const external=createAgentProfile({...base,entry:{id:'external',protocol:'external'}});
+  const native=createAgentProfile({...base,entry:{id:'codex',protocol:'codex'}});
+  assert.equal(external.skill.bundleHash,native.skill.bundleHash);
+  assert.equal(external.contextHash,native.contextHash);
+  assert.equal(external.toolCatalogHash,native.toolCatalogHash);
+  assert.notEqual(external.agent,native.agent);
+  assert.notEqual(external.protocol,native.protocol);
+});
+
 test('Codex 新会话接收 canonical Skill developerInstructions',async t=>{
   const root=path.resolve('starter'),temp=fs.mkdtempSync(path.join(os.tmpdir(),'vb-profile-codex-'));
   t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));

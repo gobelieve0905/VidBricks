@@ -7,7 +7,7 @@
 | 模块 | 职责 | 不能替用户做的决定 |
 | --- | --- | --- |
 | `src/agent-catalog.mjs` | 根据用户环境、安装路径与显式注册信息列出候选。用具体安装标识检查路径是否变化 | 不按厂商排优先级，不在列举时启动程序或尝试登录 |
-| `src/agents.mjs`、`agent-connection.mjs`、协议适配器 | 启动选定客户端或交给原会话。转发用户消息、附件、审批、进度与取消 | 不切换客户端和供应商，不注入创作系统提示，不代答审批 |
+| `src/agents.mjs`、`agent-catalog.mjs`、`agent-connection.mjs`、`agent-transport.mjs`、协议适配器 | 启动选定客户端或按工程 `vidbricks-agent.json` 解析 Agent APP / Terminal launcher。未知 `terminal` 进程不走 JSON 协议，只继承 RunSpec、工作区、Bridge 和请求文件 | 不切换客户端和供应商，不注入创作系统提示，不代答审批 |
 | `src/agent-sessions.mjs` | 按工程、合成和本地对话保存原生会话指针，防止同一原生会话被并发派发 | 不读取私有会话数据库，不复制或重放原生历史 |
 | `src/agent-task.mjs`、`agent-channel.mjs` | 传递原始要求、选区、画布和临时工具调用信息 | 不自动调用第二个模型来复核，也不替客户端选择观察帧 |
 | `src/agent-draft.mjs`、`app-hub.mjs`、`live-production.mjs` | 在同一份工作稿上解析实例、图层、源码、声音与候选版本 | 不强制分镜数量、固定选帧、固定创作步骤或固定重试次数 |

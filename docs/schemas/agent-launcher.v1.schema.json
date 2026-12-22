@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vidbricks.local/schemas/agent-launcher.v1.schema.json",
+  "title": "VidBricks portable Agent launcher",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "launcher"],
+  "properties": {
+    "schema": {"const": "vidbricks.agent-launcher.v1"},
+    "launcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "command", "args"],
+      "properties": {
+        "protocol": {"enum": ["acp", "claude", "codex", "pi", "terminal"]},
+        "command": {
+          "type": "string",
+          "pattern": "^(?:[A-Za-z0-9_.@+-]+|(?:\\./)?(?!\\.\\.?/)[^\\\\:]+)$"
+        },
+        "args": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

@@ -30,6 +30,16 @@ test('能力握手可绑定代码视频管线指纹并拒绝漂移',()=>{
   assert.throws(()=>assertCapabilityRequirements(profile,{codeVideoPipelineFingerprint:'b'.repeat(64)}),/代码视频管线指纹/);
 });
 
+test('能力握手区分原生 MCP 注入和任务通道桥接',()=>{
+  const configured=capabilityProfile({entry:{id:'codex',protocol:'codex'},ctx:{cwd:'/tmp/project'},
+    details:{mcp:true,mcpInjection:'configured'}});
+  assert.doesNotThrow(()=>assertCapabilityRequirements(configured,{mcp:true,mcpInjection:'configured'}));
+  const bridge=capabilityProfile({entry:{id:'acp',protocol:'acp'},ctx:{cwd:'/tmp/project'},
+    details:{mcp:false,mcpInjection:'bridge-only'}});
+  assert.throws(()=>assertCapabilityRequirements(bridge,{mcp:true}),/VidBricks MCP/);
+  assert.doesNotThrow(()=>assertCapabilityRequirements(bridge,{mcpInjection:'bridge-only'}));
+});
+
 test('runAgent 在 ACP 握手后返回能力档案并拒绝未确认的必需能力',async t=>{
   const root=path.resolve('starter');
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'vb-agent-capability-'));
@@ -46,6 +56,9 @@ test('runAgent 在 ACP 握手后返回能力档案并拒绝未确认的必需能
   assert.equal(result.capability.agentId,'offline-acp');
   assert.equal(result.capability.projectCwd,fs.realpathSync(root));
   assert.equal(result.capability.cwdVerified,true);
+  assert.equal(result.capability.agentHost.workspaceRead,true);
+  assert.equal(result.capability.agentHost.codeExecution,true);
+  assert.match(result.capability.runSpecFingerprint,/^[a-f0-9]{64}$/);
   assert.match(result.capabilityFingerprint,/^[a-f0-9]{64}$/);
   assert(events.some(event=>event.phase==='capabilityHandshake'&&event.status==='verified'));
   await assert.rejects(runAgent({...base,chat:randomUUID(),capabilityRequirements:{imageInput:true}},entry),/图片输入/);

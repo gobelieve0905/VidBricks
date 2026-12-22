@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 工程、窗口图层查询与预览 | src/layer-api.mjs 的 layerRequest、describeLayers | test/context-budget.test.mjs、test/app-hub.test.mjs |
 | 工具参数和协议 | src/mcp.mjs、src/studio-extension.mjs、STUDIO-EDITING-V1.md | test/mcp.test.mjs、test/client-plugins.test.mjs |
-| 启动路径、用户选择与原生协议 | src/agent-catalog.mjs、agents.mjs、agent-connection.mjs、agent-sessions.mjs | test/native-agents.test.mjs、test/integration.test.mjs |
+| 启动路径、用户选择、工程 launcher 与原生协议 | src/agent-catalog.mjs、agents.mjs、agent-connection.mjs、agent-transport.mjs、agent-sessions.mjs | test/native-agents.test.mjs、test/agent-launcher.test.mjs、test/agent-transport.test.mjs、test/integration.test.mjs |
 | 点选、整片、重构与咨询 | runtime/agent-turn.mjs、src/agent-task.mjs、agent-draft.mjs、app-hub.mjs、live-production.mjs | test/native-agents.test.mjs、runtime/test/verify-native-agents.mjs |
 | 工作稿、精修与素材保护 | src/native-tools.mjs、layer-tools.mjs、external-edits.mjs、runtime/src/guard.mjs | test/app-hub.test.mjs、runtime/test/verify-creation-protection.mjs |
 | 脚本、工作文件与观察 | src/author-workspace.mjs、author-watch.mjs、agent-observe.mjs、agent-channel.mjs | test/author-experiments.test.mjs、test/author-parity.test.mjs |

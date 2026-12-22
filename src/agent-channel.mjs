@@ -5,6 +5,7 @@ import {projectBytes} from './project-size.mjs';
 import {clientPath} from './agents.mjs';
 import {createInvitation} from './studio-task.mjs';
 import {publicText} from './agent-connection.mjs';
+import {assertSkillManifest,skillIdentity} from './skill-manifest.mjs';
 
 // The bridge works with a native terminal (including WSL) without network
 // access, editor authentication secrets, profile edits or an MCP install.
@@ -69,8 +70,15 @@ export async function taskChannel({catalog,execute,signal,entry,root,context={},
   try{
     const file=path.join(folder,'vb.mjs');
     fs.copyFileSync(new URL('./agent-tool.mjs',import.meta.url),file,fs.constants.COPYFILE_EXCL);
+    fs.copyFileSync(new URL('./skill-manifest.mjs',import.meta.url),path.join(folder,'skill-manifest.mjs'),fs.constants.COPYFILE_EXCL);
     saveJson(path.join(folder,'catalog.json'),catalog);
-    if(skill)fs.writeFileSync(path.join(folder,'SKILL.md'),skill,{mode:0o600,flag:'wx'});
+    if(skill){
+      const manifest=skillIdentity(skill);
+      if(!manifest.consistent)throw Error('Skill 主副本 hash 不一致，未启动 Agent 通道');
+      fs.writeFileSync(path.join(folder,'SKILL.md'),skill,{mode:0o600,flag:'wx'});
+      assertSkillManifest(manifest,{text:skill});
+      saveJson(path.join(folder,'skill-manifest.json'),manifest);
+    }
     saveJson(path.join(folder,'context.json'),context);
     const location=await clientPath(entry,file,signal);
     const windows=!entry.wsl&&process.platform==='win32';

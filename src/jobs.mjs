@@ -82,7 +82,7 @@ export function makeJobs() {
       session.turns.some(t=>t.nativeSession||t.agent==='external'))
       throw Error('此工程没有原生会话关联，请手动关联或新建对话');
     const selected=resolveAgent({cwd:project.root,agent,agentIdentity,executable,chat:session.id,composition});
-    if(!owner&&selected.protocol==='external')throw Error('请在编辑器中使用外部会话交接');
+    if(!owner&&selected.protocol==='external'&&!selected.launcherProtocol)throw Error('请在编辑器中使用外部会话交接');
     const modelId=typeof model==='string'?model:model&&(selected.protocol==='pi'?model.provider+'/'+model.id:model.id);
     const turn = {id: randomUUID(), instruction, context, agent:selected.id, agentIdentity:selected.identity, thinking, nativeSession, modelId, requestedModel:model, status: 'queued', createdAt: Date.now()};
     session.turns.push(turn);

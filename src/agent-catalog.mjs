@@ -15,8 +15,12 @@ const clients=[
   ['pi','Pi','pi','@earendil-works/pi-coding-agent']
 ];
 export const protocols=['acp','claude','codex','pi'];
+export const launcherProtocols=[...protocols,'terminal'];
+export const AGENT_LAUNCHER_FILE='vidbricks-agent.json';
+export const AGENT_LAUNCHER_SCHEMA='vidbricks.agent-launcher.v1';
 const ids=/^[a-z][a-z0-9_-]{0,47}$/;
 const clean=s=>typeof s==='string'&&!!s.trim()&&s.length<4096&&!/[\0\r\n]/.test(s);
+const secretArg=/(?:--(?:api[-_]?key|token|auth|password|secret)(?:$|=)|Bearer\s|(?:^|[\s"'=])sk-[\w-]{10})/i;
 const stat=file=>{try{return fs.statSync(file);}catch{return null;}};
 const isFile=file=>!!stat(file)?.isFile();
 const settings=()=>path.join(stateDir,'agent-connections.json');
@@ -73,12 +77,61 @@ export function profile(input){
     if(!clean(wsl)||wsl.startsWith('-')||!path.posix.isAbsolute(command))throw Error('WSL 需要发行版名称和 Linux 绝对路径');
   }else if(!path.isAbsolute(command))throw Error('请指定 Agent 启动器的绝对路径');
   // Profiles are only connection descriptors, never a place to store secrets.
-  if(args.some(s=>/--(?:api[-_]?key|token|auth|password|secret)(?:$|=)|Bearer\s|sk-[\w-]{10}/i.test(s)))
+  if(args.some(s=>secretArg.test(s)))
     throw Error('请在原生客户端中管理登录信息');
   return {id,name,protocol,command,args,...(wsl?{wsl}:{})};
 }
-// Only the native settings UI / explicit local CLI can register an executable.
-// No path or argument vector is accepted from an editor, project, or MCP call.
+
+// Agent APP / Terminal uses either a known native protocol or the generic
+// terminal transport after a launcher is configured. The descriptor
+// intentionally has no name or credential fields.
+export function launcherProfile(input){
+  const {protocol,command,args=[],wsl}=input??{};
+  if(!launcherProtocols.includes(protocol)||!clean(command)||!Array.isArray(args)||!args.every(clean))
+    throw Error('请指定外部 Agent 的协议、可执行文件和参数');
+  if(wsl!==undefined){
+    if(!clean(wsl)||wsl.startsWith('-')||!path.posix.isAbsolute(command))throw Error('WSL 需要发行版名称和 Linux 绝对路径');
+  }else if(!path.isAbsolute(command))throw Error('请指定 Agent 启动器的绝对路径');
+  if(args.some(s=>secretArg.test(s)))throw Error('请在原生客户端中管理登录信息');
+  return {protocol,command,args,...(wsl?{wsl}:{})};
+}
+function portableCommand(command){
+  if(!clean(command)||path.isAbsolute(command)||command.includes('\\')||command.includes(':')||command.startsWith('../')||command.includes('/../')||command==='.')
+    throw Error('工程 Agent 启动器必须使用 PATH 命令或工作区相对入口');
+  if(command.startsWith('./'))command=command.slice(2);
+  if(command.includes('/'))return command;
+  if(!/^[A-Za-z0-9_.@+-]+$/.test(command))throw Error('工程 Agent PATH 命令无效');
+  return command;
+}
+export function projectLauncherProfile(input){
+  const {protocol,command,args=[]}=input??{};
+  if(!launcherProtocols.includes(protocol)||!Array.isArray(args)||!args.every(clean))
+    throw Error('请指定工程 Agent 的协议、启动命令和参数');
+  const portable=portableCommand(command);
+  if(args.some(s=>secretArg.test(s)))throw Error('请在原生客户端中管理登录信息');
+  return {protocol,command:portable,args};
+}
+export function readProjectExternalLauncher(root){
+  if(typeof root!=='string'||!root.trim())return;
+  const file=path.join(root,AGENT_LAUNCHER_FILE);
+  if(!fs.existsSync(file))return;
+  let data;
+  try{data=readJson(file);}catch{throw Error('工程 Agent launcher 配置不是有效 JSON');}
+  if(data?.schema!==AGENT_LAUNCHER_SCHEMA)throw Error('工程 Agent launcher schema 无效');
+  return projectLauncherProfile(data.launcher);
+}
+export function setProjectExternalLauncher(root,input){
+  if(typeof root!=='string'||!path.isAbsolute(root))throw Error('工程工作区路径无效');
+  const item=projectLauncherProfile(input);
+  saveJson(path.join(root,AGENT_LAUNCHER_FILE),{schema:AGENT_LAUNCHER_SCHEMA,launcher:item});
+  return item;
+}
+export function clearProjectExternalLauncher(root){
+  if(typeof root!=='string'||!path.isAbsolute(root))throw Error('工程工作区路径无效');
+  fs.rmSync(path.join(root,AGENT_LAUNCHER_FILE),{force:true});
+}
+// Machine-local link records are only created by the native settings UI or
+// explicit local CLI. Portable project descriptors use the separate API above.
 export function linkAgent(entry){
   const item=profile(entry),data=connections();
   if(data.links.some(row=>row.id===item.id))throw Error('连接名已存在，请先移除原连接');
@@ -91,6 +144,14 @@ export function unlinkAgent(id){
   data.links=data.links.filter(p=>p.id!==id);
   if(data.choice?.id===id)delete data.choice;
   saveJson(settings(),data);
+}
+export function setExternalLauncher(input){
+  const item=launcherProfile(input),data=connections();
+  if(!item.wsl&&!isFile(item.command))throw Error('未找到指定的外部 Agent 启动器');
+  data.externalLauncher=item;saveJson(settings(),data);return item;
+}
+export function clearExternalLauncher(){
+  const data=connections();delete data.externalLauncher;saveJson(settings(),data);
 }
 export function preferAgent(id,catalog=agentCatalog()){
   const data=connections();
@@ -107,6 +168,27 @@ function usable(file){
   if(!isFile(file))return false;
   if(process.platform==='win32'||/\.[cm]?js$/i.test(file))return true;
   try{fs.accessSync(file,fs.constants.X_OK);return true;}catch{return false;}
+}
+function resolveProjectLauncher(item,{root,dirs,win,env}){
+  const candidates=[];
+  if(item.command.includes('/')){
+    if(!root)return;
+    const file=path.resolve(root,item.command);
+    if(file!==root&&!file.startsWith(root+path.sep)||!isFile(file))return;
+    candidates.push(file);
+  }else{
+    for(const dir of dirs)for(const filename of win?[item.command+'.exe',item.command+'.cmd',item.command]:[item.command]){
+      const file=path.join(dir,filename);
+      if(usable(file)){candidates.push(file);break;}
+    }
+  }
+  const file=candidates[0];
+  if(!file)return;
+  const cmd=nativeLauncher(file,null,'external',dirs);
+  if(!cmd)return;
+  const prefix=[...cmd.prefix,...item.args];
+  const nativePath=[path.dirname(cmd.command),path.dirname(file)];
+  return {cmd,prefix,nativePath,file};
 }
 function moduleEntry(file,pkg,id){
   if(!pkg)return;
@@ -222,7 +304,35 @@ export function agentCatalog({env=process.env,home=userHome(),cwd,executable,age
   }
   for(const item of options.links??[])add(profile(item),null,true);
   agents.sort((a,b)=>a.name.localeCompare(b.name,'en'));
-  agents.push({id:'external',name:'Agent APP / Terminal',protocol:'external',identity:'external',available:true,status:'external'});
+  const projectConfig=readProjectExternalLauncher(cwd);
+  const externalConfig=projectConfig??options.externalLauncher;
+  let externalRuntime,externalLauncherInfo;
+  if(externalConfig){
+    try{
+      const item=projectConfig?projectLauncherProfile(externalConfig):launcherProfile(externalConfig);
+      const resolved=projectConfig?resolveProjectLauncher(item,{root:cwd,dirs,win,env}):(()=>{
+        const special=item.wsl&&win&&env.SystemRoot?path.join(env.SystemRoot,'System32','wsl.exe'):null;
+        const cmd=item.wsl?special&&usable(special)&&{command:special,prefix:['--distribution',item.wsl,'--cd','.','--exec',item.command]}:
+          nativeLauncher(item.command,null,'external',dirs);
+        return cmd?{cmd,prefix:[...cmd.prefix,...item.args],nativePath:item.wsl?[]:[path.dirname(cmd.command),path.dirname(item.command)],file:item.command}:undefined;
+      })();
+      if(resolved){
+        const {cmd,prefix,nativePath}=resolved;
+        const identity=hash(JSON.stringify(['external',item.protocol,item.command,item.args,item.wsl,cmd.command,prefix]));
+        externalLauncherInfo={protocol:item.protocol,command:item.command,portable:!!projectConfig};
+        const publicEntry={id:'external',name:'Agent APP / Terminal',protocol:'external',identity,available:true,status:'external',
+          launcher:externalLauncherInfo};
+        externalRuntime={...publicEntry,...cmd,prefix,nativePath,dirs,launcherProtocol:item.protocol};
+        launchers.set('external',externalRuntime);
+        agents.push(publicEntry);
+      }
+    }catch(error){if(projectConfig)throw error;/* A stale local launcher falls back to manual handoff. */}
+  }
+  if(!externalRuntime){
+    const publicEntry={id:'external',name:'Agent APP / Terminal',protocol:'external',identity:'external',available:true,status:'external',
+      ...(externalConfig?{launcher:{protocol:externalConfig.protocol,command:externalConfig.command,portable:!!projectConfig,status:'missing'}}:{})};
+    agents.push(publicEntry);launchers.set('external',publicEntry);
+  }
   const choice=options.choice;
   const explicit=agent||env.VIDBRICKS_AGENT||(executable?'pi':undefined);
   const preferred=explicit??(agents.find(p=>p.available&&p.id===choice?.id&&p.identity===choice.identity)?.id??'');
@@ -230,7 +340,7 @@ export function agentCatalog({env=process.env,home=userHome(),cwd,executable,age
   // Callers can only serialize the public list, never launcher arguments.
   return Object.defineProperty(visible,'resolve',{value(id=preferred,identity){
     if(!id)throw Error('请先选择本机 Agent 或连接外部会话');
-    const row=id==='external'?agents.at(-1):launchers.get(id);
+    const row=launchers.get(id);
     if(!row)throw Error('所选 Agent 不可用，请重新检测或指定启动器');
     if(identity&&identity!==row.identity)throw Error('Agent 启动路径已变化，请重新选择');
     return row;
@@ -263,8 +373,8 @@ export function agentArguments(entry,cwd){
   return args;
 }
 
-// The OS file chooser and CLI are trusted local controls. The web editor
-// only ever sends an ID from the catalog and never invokes these operations.
+// The OS file chooser and CLI can register machine-local links. The editor's
+// launcher action writes only the validated portable project descriptor.
 export function desktopAgents(action='status',value){
   if(action==='use')preferAgent(value);
   else if(action==='unlink')unlinkAgent(value);

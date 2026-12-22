@@ -6,14 +6,21 @@ import {createTurnContext} from './turn-context.mjs';
 import {createProjectWorkspaceView,projectViewDefinitions,describeProjectViewTools} from './agent-workspace-view.mjs';
 import {createAgentProfile} from './agent-profile.mjs';
 import {hash} from './files.mjs';
+import {normalizeTurnLoop,nextTurn} from './agent-turn-loop.mjs';
+import {createAgentHost} from './agent-host.mjs';
 
-// One user request, one native turn. No message replay, hidden system prompt,
-// automatic steering, quality gate, provider fallback or turn limit.
+// One user request uses one native turn by default. An explicit turnLoop can
+// reuse this channel and native session for bounded observation and revision.
 export async function withAgentTools(options,tools){
   const entry=resolveAgent(options);
+  const externalHandoff=entry.protocol==='external'&&(!entry.launcherProtocol||entry.launcherProtocol==='terminal');
   const controller=new AbortController();
   const signal=AbortSignal.any([options.signal??new AbortController().signal,controller.signal]);
   const context=createTurnContext(tools.context);
+  // Every task gets one Host for both native and external entry points. A
+  // caller may provide a longer-lived Host when several panels share a run.
+  const agentHost=options.agentHost??createAgentHost({root:options.cwd,selection:context});
+  const ownsAgentHost=!options.agentHost;
   const contextTools={
     context:{description:'Read the canonical VidBricks context for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
     skill:{description:'Read the default VidBricks Skill loaded for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
@@ -24,7 +31,7 @@ export async function withAgentTools(options,tools){
       inputSchema:{type:'object',properties:{},additionalProperties:false}}},
     execute(name,args,stop){
       if(name!=='request')return tools.execute(name,args,stop);
-      if(entry.protocol==='external')options.report?.({phase:'handoffRead'});
+      if(externalHandoff)options.report?.({phase:'handoffRead'});
       return {content:[{type:'text',text:options.prompt},{type:'text',text:JSON.stringify(context)},...options.images??[]]};
     }
   };
@@ -44,8 +51,9 @@ export async function withAgentTools(options,tools){
       return {content:[{type:'text',text:JSON.stringify(projectView.execute(name,args))}]};
     return (invitation?.execute??tools.execute)(name,args,stop);
   };
-  const link=await taskChannel({...tools,entry,signal,root:options.cwd,context,skill,catalog,execute});
+  let link;
   try{
+    link=await taskChannel({...tools,entry,signal,root:options.cwd,context,skill,catalog,execute});
     projectView=createProjectWorkspaceView({root:options.cwd,taskScratchpad:link.folder,agentCwd:options.cwd});
     const workspace={...projectView.boundaries,mountHash:hash(JSON.stringify(projectView.manifest()))};
     const basePacket=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill});
@@ -57,18 +65,39 @@ export async function withAgentTools(options,tools){
     const packet=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill,profile});
     link.writeContext(packet);
     const prompt=referencePrompt(packet);
-    const target=entry.protocol==='external'&&context&&{composition:context.composition,frame:context.frame,
+    const target=externalHandoff&&context&&{composition:context.composition,frame:context.frame,
       names:context.selectedLayers?.map(row=>row.name||row.id),requestedModel:options.model,
       requestedThinking:options.thinking,profile};
-    const runOptions={...options,signal,prompt,ticket:link.ticket,target,
+    const runOptions={...options,signal,prompt,ticket:link.ticket,taskFolder:link.folder,taskCommand:link.command,target,agentHost,
       developerInstructions:skill,agentProfile:profile,
       capabilityDetails:{...options.capabilityDetails,codeVideoRuntime:'vidbricks-task-v1',
         codeVideoPipelineFingerprint:projectView.codeVideoPipeline?.fingerprint,
-        skillHash:profile.skill.hash,toolCatalogHash:profile.toolCatalogHash}};
-    return await Promise.race([runAgent(runOptions,entry),link.failure]);
+        skillHash:profile.skill.hash,skillBundleHash:profile.skill.bundleHash,
+        toolCatalogHash:profile.toolCatalogHash}};
+    const turnLoop=normalizeTurnLoop(options.turnLoop);
+    let result=await Promise.race([runAgent(runOptions,entry),link.failure]);
+    let turns=1;
+    while(turnLoop){
+      const decision=await nextTurn({policy:turnLoop,turn:turns,result,
+        snapshot:tools.snapshot?.(),context:tools.currentContext?.()??context,profile});
+      if(!decision)break;
+      if(turns>=turnLoop.maxTurns)break;
+      // External handoff has no resumable native session. Rebuild the same
+      // canonical packet so a follow-up turn keeps the Skill, project resource
+      // view and task-channel link instead of receiving an isolated sentence.
+      const nextPrompt=externalHandoff
+        ?referencePrompt(referencePacket({request:decision.prompt,context,link,images:options.images,catalog,skill,profile}))
+        :decision.prompt;
+      const nextOptions={...runOptions,prompt:nextPrompt,
+        ...(result?.session?{nativeSession:result.session}: {})};
+      result=await Promise.race([runAgent(nextOptions,entry),link.failure]);
+      turns++;
+    }
+    return {...result,...turnLoop?{turns,turnLoop:{schema:turnLoop.schema,maxTurns:turnLoop.maxTurns}}:{}};
   }finally{
     controller.abort();
-    await link.close();
+    await link?.close();
+    if(ownsAgentHost)await agentHost.close();
   }
 }
 export async function createWithAgent(options,request){

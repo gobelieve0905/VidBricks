@@ -166,7 +166,7 @@ const server = http.createServer(async (req, res) => {
       case '/refine/save':
         if (jobs.tasks({[project.id]: project}).length) throw Error('请等当前项目的 Agent 任务结束后再保存精修');
         return send(200, saveRefinement(project.root, body));
-      case '/agents': return send(200,await agentAction({directory:project.root,executable,agent},{action:'agents'}));
+      case '/agents': return send(200,await agentAction({directory:project.root,executable,agent},{...body,action:body.action??'agents'}));
       case '/models': return send(200,await agentAction({directory:project.root,executable,agent},{agent:body.agent,agentIdentity:body.agentIdentity,action:'models'}));
       case '/open': return send(200, await openProject(destination, body.composition, body.session));
       case '/submit': return send(200, jobs.submit(project, executable, {agent,...body},body.interactive===true?binding:undefined));

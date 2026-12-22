@@ -96,7 +96,8 @@ export function codexClient(entry,ctx){
     });
     await io.setup('initialize',{clientInfo:{name:'vidbricks',title:'VidBricks',version:ctx.version}});
     io.notify('initialized',{});
-    ctx.capabilityDetails={mcp:null,imageInput:true,audioInput:null,sessionResume:true,
+    const mcp=ctx.mcpInjection;
+    ctx.capabilityDetails={mcp:mcp?.status==='configured',mcpInjection:mcp?.status??'unavailable',imageInput:true,audioInput:null,sessionResume:true,
       modelSelection:true,reasoningSelection:true,permissionRequests:true};
     if(ctx.inspect){
       if(ctx.inspect==='sessions'){
@@ -113,9 +114,10 @@ export function codexClient(entry,ctx){
       }while(cursor);
       return {status:!account.account&&account.requiresOpenaiAuth?'login':'ready',models,auth:account.account?'authenticated':'unknown'};
     }
+    const mcpConfig=mcp?.config?{config:mcp.config}:{};
     const native=ctx.session
-      ?await io.request('thread/resume',{threadId:ctx.session})
-      :await io.request('thread/start',{cwd:ctx.cwd,ephemeral:false,...ctx.developerInstructions?{developerInstructions:ctx.developerInstructions}:{}});
+      ?await io.request('thread/resume',{threadId:ctx.session,...mcpConfig})
+      :await io.request('thread/start',{cwd:ctx.cwd,ephemeral:false,...mcpConfig,...ctx.developerInstructions?{developerInstructions:ctx.developerInstructions}:{}});
     thread=native.thread.id;
     if(ctx.session&&thread!==ctx.session)throw Error('返回的 Codex 会话不一致，未发送');
     for(const dir of [native.cwd,native.thread.cwd])if(dir&&!sameDirectory(dir,ctx.cwd))throw Error('Codex 会话工作目录不同，请在原工程连接');

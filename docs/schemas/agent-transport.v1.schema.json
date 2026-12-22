@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vidbricks.local/schemas/agent-transport.v1.schema.json",
+  "title": "VidBricks Agent Transport v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "surface", "workspaceRoot", "cwd", "runtime", "appBridge", "methods", "launchable"],
+  "properties": {
+    "schema": {"const": "vidbricks.agent-transport.v1"},
+    "surface": {"enum": ["internal", "external"]},
+    "workspaceRoot": {"type": "string", "minLength": 1},
+    "cwd": {"type": "string", "minLength": 1},
+    "runtime": {"type": "object"},
+    "appBridge": {"const": "vidbricks.app-bridge.v1"},
+    "methods": {"type": "array", "items": {"type": "string"}},
+    "launchable": {"type": "boolean"}
+  }
+}

@@ -86,6 +86,18 @@ test('ACP 只在能力声明后应用 VidBricks 选择的模型和推理强度',
   assert.equal(catalog.models[0].id,'local');
   assert.deepEqual(catalog.models[0].efforts,['low','high']);
 });
+
+test('Codex 新会话注入当前工程的 VidBricks MCP，并在能力握手中报告已配置',async()=>{
+  const result=await runAgent(options('codex',{prompt:'mcp 注入',chat:randomUUID()}));
+  assert.equal(result.capability.mcp,true);
+  assert.equal(result.capability.mcpInjection,'configured');
+  const request=requests().findLast(row=>row.method==='thread/start'&&row.params?.config?.mcp_servers?.vidbricks)?.params;
+  const server=request.config?.mcp_servers?.vidbricks;
+  assert.equal(server.command,process.execPath);
+  assert.equal(server.cwd,fs.realpathSync(root));
+  assert.equal(server.args[0],fileURLToPath(new URL('../bin.mjs',import.meta.url)));
+  assert.deepEqual(server.args.slice(1),['mcp',fs.realpathSync(root),'--stdio']);
+});
 test('ACP 未声明图片输入时仍把文字请求交给原生 Agent',async()=>{
   const result=await runAgent(options('acp',{prompt:'图片附件降级',images:[{mimeType:'image/png',data:'aGVsbG8='}]}));
   assert.equal(result.answer,'本地响应');
@@ -138,6 +150,15 @@ test('同一套任务工具可读取实际候选帧，重复修改选区，回�
   assert.equal(result.draft.affected.length,1);
   const file=requests().filter(m=>m.prompt).at(-1).prompt.split("'").find(s=>path.basename(s)==='vb.mjs');
   assert(file&&!fs.existsSync(file));
+});
+test('内置任务可在同一 ACP 会话中进行有界多轮观察',async()=>{
+  const seen=[];
+  const result=await createWithAgent(options('acp',{prompt:'第一轮观察',turnLoop:{maxTurns:2,
+    observe({turn}){seen.push(turn);return turn===1?{prompt:'第二轮观察'}:{done:true};}}}),
+    {id:composition,doc,frame:25,scope});
+  assert.equal(result.turns,2);
+  assert.deepEqual(seen,[1,2]);
+  assert.equal(result.turnLoop.maxTurns,2);
 });
 test('整片编程临时工作区与终端交接均保留用户的控制权',async()=>{
   const config={id:composition,doc,settings:{width:640,height:360,fps:30,seconds:3}};

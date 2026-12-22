@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vidbricks.local/schemas/agent-run.v1.schema.json",
+  "title": "VidBricks Agent RunSpec v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "runId",
+    "sessionId",
+    "surface",
+    "workspaceRoot",
+    "cwd",
+    "hostCwd",
+    "baseVersion",
+    "selection",
+    "runtime",
+    "model",
+    "thinking",
+    "skill",
+    "environment",
+    "permissions",
+    "appBridge",
+    "capabilityFingerprint"
+  ],
+  "properties": {
+    "schema": {"const": "vidbricks.agent-run.v1"},
+    "runId": {"type": "string", "minLength": 1},
+    "sessionId": {"type": "string", "minLength": 1},
+    "surface": {"enum": ["internal", "external"]},
+    "workspaceRoot": {"type": "string", "minLength": 1},
+    "cwd": {"type": "string", "minLength": 1},
+    "hostCwd": {"type": "string", "minLength": 1},
+    "baseVersion": {"type": "string", "minLength": 1},
+    "selection": {"type": "object"},
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "protocol", "identity", "version", "command", "args"],
+      "properties": {
+        "id": {"type": "string"},
+        "protocol": {"type": "string"},
+        "identity": {"type": ["string", "null"]},
+        "version": {"type": ["string", "null"]},
+        "command": {"type": ["string", "null"]},
+        "args": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "model": {"type": ["string", "null"]},
+    "thinking": {"type": ["string", "null"]},
+    "skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hash", "bundleHash", "source"],
+      "properties": {
+        "hash": {"type": ["string", "null"]},
+        "bundleHash": {"type": ["string", "null"]},
+        "source": {"type": "string"}
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "cwd", "hostCwd", "inheritedKeys", "injectedKeys", "secretValuesOmitted"],
+      "properties": {
+        "path": {"type": "string"},
+        "cwd": {"type": "string"},
+        "hostCwd": {"type": "string"},
+        "inheritedKeys": {"type": "array", "items": {"type": "string"}},
+        "injectedKeys": {"type": "array", "items": {"type": "string"}},
+        "secretValuesOmitted": {"const": true}
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspaceRead", "workspaceWrite", "shell", "codeExecution", "network"],
+      "properties": {
+        "workspaceRead": {"type": "boolean"},
+        "workspaceWrite": {"type": "boolean"},
+        "shell": {"type": "boolean"},
+        "codeExecution": {"type": "boolean"},
+        "network": {"type": "boolean"}
+      }
+    },
+    "appBridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "transport", "endpoint", "token", "sessionId", "runId", "methods"],
+      "properties": {
+        "schema": {"const": "vidbricks.app-bridge.v1"},
+        "transport": {"const": "loopback-bearer"},
+        "endpoint": {"type": "string", "format": "uri"},
+        "token": {"type": "string", "minLength": 1},
+        "sessionId": {"type": "string", "minLength": 1},
+        "runId": {"type": "string", "minLength": 1},
+        "methods": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "capabilityFingerprint": {"type": "string", "minLength": 1}
+  }
+}

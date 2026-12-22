@@ -2,6 +2,7 @@ import {maxLayers,maxMotionKeys,maxSeconds} from '../runtime/src/creation-limits
 import {projectBytes} from './project-size.mjs';
 import fs from 'node:fs';
 import {casualAd} from '../runtime/src/game-creative.mjs';
+import {readSkillDocument} from './skill-manifest.mjs';
 
 export const director='casual-game-creative-director';
 const topics=['creative-strategy','gameplay-design','art-direction','directing-editing','animation-physics',
@@ -35,7 +36,11 @@ export const guides = {
 
 export function videoGuide(document) {
   if (!Object.hasOwn(guides,document)) throw Error('未知制作文档');
-  try{return fs.readFileSync(new URL('../'+guides[document],import.meta.url),'utf8');}
+  try{
+    const relative=guides[document];
+    if(relative.startsWith('skills/'))return readSkillDocument(relative);
+    return fs.readFileSync(new URL('../'+relative,import.meta.url),'utf8');
+  }
   catch(error){throw Error('无法读取离线制作文档 '+guides[document]+'，请检查安装是否完整',{cause:error});}
 }
 

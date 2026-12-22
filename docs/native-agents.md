@@ -20,11 +20,11 @@ VidBricks Agent 的执行边界固定为原生 Agent、默认 VidBricks Skill、
 
 ## 选择连接方式
 
-如果希望和某个正在使用的 APP 或终端会话完全一致，请选择「Agent APP / Terminal」，把交接内容粘贴到原窗口。直接连接只具备那个安装实际开放的协议能力。即使账号和模型名相同，也无法由此推断两个窗口具有相同的扩展、隐藏状态或会话记忆。
+如果希望和某个正在使用的 APP 或终端会话完全一致，请选择「Agent APP / Terminal」。外部 Transport Adapter 会读取本轮 `target.runSpec`，准备同一工作区、cwd、PATH 和 App Bridge。工程配置了可解析的 launcher 时会自动启动完整 Runtime，未知 APP 仍需要把交接内容粘贴到原窗口。
 
 | 希望保留的体验 | 使用方式 | 可以确认的边界 |
 | --- | --- | --- |
-| 当前终端或 APP 中已打开的原会话、插件、上下文和交互 | 选择 Agent APP / Terminal，把交接内容粘贴到该会话，任务结束后在原窗口取回工作稿 | 由你确定实际接收消息的会话。客户端需能运行本机命令，或通过已连接的窗口工具读取和修改草稿 |
+| 当前终端或 APP 中已打开的原会话、插件、上下文和交互 | 选择 Agent APP / Terminal。可启动的 Transport Adapter 自动带入 Host Runtime，未知 APP 把交接内容粘贴到该会话，任务结束后在原窗口取回工作稿 | 由你确定实际接收消息的会话。客户端需能运行本机命令，或通过已连接的窗口工具读取和修改草稿 |
 | 直接在 VidBricks 发消息，在原生客户端中执行 | 选择已安装的客户端和具体路径，可检查连接、选择或填写客户端支持的会话 ID | 调用该安装提供的协议。登录、原生工具、模型、权限和会话可用性由客户端决定。桌面专属功能、交互式扩展和当前终端的未导出变量可能只在原窗口可用 |
 | 全程留在自己的 Agent 中操作编辑器 | 在原客户端配置应用 MCP 或使用命令行、Node 插件 | 由原客户端执行。用 `studio_selection` 读取当前点选，不用向它描述组件名 |
 | 在原客户端制作磁盘工程 | 使用工程 MCP 或直接调用 CLI | 工作对象是绑定的工程目录。如需未保存的窗口修改，请使用窗口连接 |
@@ -32,6 +32,22 @@ VidBricks Agent 的执行边界固定为原生 Agent、默认 VidBricks Skill、
 仅有云端对话且无法访问本机时，可以手工交换要求与文件。它无法执行本机工作区命令。交接包含当前要求、选区及本轮有效的本机调用方式，请只发给你信任的客户端。交接时保持任务打开，取消或取回后本轮临时工具失效。客户端自行操作文件时遵循它的原生权限，直接写磁盘的内容不经过编辑器的预览和撤销。
 
 ## 把点选直接交给正在用的会话
+
+### 外部 Transport Adapter
+
+外部交接请求首次返回时包含 `target.runSpec` 和 `target.transport`。Adapter 必须通过 `src/agent-transport.mjs` 的 `prepareAgentTransport` 或 `launchAgentTransport` 消费这份数据。
+
+- 工作目录使用 RunSpec 的 `hostCwd`，并校验它位于 `workspaceRoot` 内。
+- 环境变量由 Host 生成，包含 RunSpec、工作区和 App Bridge 会话变量。
+- 启动参数使用 RunSpec 的 Runtime 参数，禁止重新读取 shell profile 或拼接 shell 文本。
+- App Bridge token 只进入子进程环境，不拼入可复制的 Prompt 或 UI 文案。
+- `Agent APP / Terminal` 没有明确启动器时，`target.transport.launchable` 为 `false`，保留人工交接流程。
+- `terminal` launcher 不会走 ACP、Claude、Codex 或 Pi 的 JSON 协议适配器。VidBricks 会用 `shell:false` 自动启动未知进程，注入同一 cwd、PATH、RunSpec、Bridge 和 `VIDBRICKS_AGENT_HOST_REQUEST_FILE`。请求文件格式见 [`agent-runtime-request.v1.schema.json`](schemas/agent-runtime-request.v1.schema.json)。进程可以读取请求文件、调用 App Bridge，或使用本轮 MCP ticket。
+- `terminal` launcher 可以把完成结果原子写入 `VIDBRICKS_AGENT_HOST_RESULT_FILE`，格式见 [`agent-runtime-result.v1.schema.json`](schemas/agent-runtime-result.v1.schema.json)。结果有效时 VidBricks 自动结束本轮并取回已暂存工作稿。
+- `terminal` launcher 的 stdout/stderr 不会被解析成模型回复，也不会伪造模型、会话或媒体能力。未写入有效结果时，VidBricks 回退到现有外部交接流程。
+- 工程可以在根目录保存 [`vidbricks-agent.json`](schemas/agent-launcher.v1.schema.json)。它只允许记录 `acp`、`claude`、`codex`、`pi` 或 `terminal` 模式、PATH 命令或工程内相对入口和参数，不记录绝对路径、密钥或登录信息。
+- 启动时优先解析工程内 launcher，再扫描当前主机已安装的原生 Agent。工程从另一台电脑下载后，`codex`、`claude` 等 PATH 命令会按新主机的实际安装位置重新解析，解析失败时显示缺口并保留手工交接，不会伪造可用状态。
+- 编辑器中的「配置工程 Launcher」和 CLI `vidbricks agents launcher set` 写入同一份工程文件。用户可把它提交到开源工程，也可以删除它完全依赖本机发现。
 
 例如，选中画布上的一个价格标签并输入“能否让它弹出来，落下时轻一点？”。选「Agent APP / Terminal」发送，再按原会话的能力选用以下任一方式。
 
@@ -76,6 +92,7 @@ VidBricks Agent 的执行边界固定为原生 Agent、默认 VidBricks Skill、
 | OpenCode | ACP，启动参数 `acp` |
 | Pi | RPC |
 | 其他提供 ACP 的可执行程序 | 自定义绝对路径和该版本所需的启动参数 |
+| 未知 Agent APP / Terminal | `terminal` launcher。由 VidBricks 启动进程并注入 Host Runtime，进程通过工作区、App Bridge 或本轮 MCP ticket 工作 |
 
 在终端中可用下列命令管理连接。把 `<id>` 换成列表中的连接标识。指定默认值是可选的。连接缺失、会话不匹配或协议不支持时会提示，绝不代选另一个程序或模型。
 
@@ -85,6 +102,9 @@ vidbricks agents use <id>
 vidbricks agents clear
 vidbricks agents check <id>
 vidbricks agents sessions <id>
+vidbricks agents launcher set --protocol codex --command codex
+vidbricks agents launcher set --protocol terminal --command my-agent-app
+vidbricks agents launcher clear
 vidbricks agents link <id> --protocol acp --path "<绝对路径>" -- <启动参数>
 vidbricks agents unlink <id>
 vidbricks studio --agent <id>
@@ -94,7 +114,7 @@ vidbricks generate ./output --agent <id> --prompt "制作一段原创短片"
 - macOS 从 Finder 打开时的 PATH 可能与终端不同。可指定安装的绝对路径，保留原客户端设置。依赖 shell 函数、别名、临时环境或特定启动脚本时，请直接交给该终端。
 - Windows 可以选择原生可执行文件或受支持的 npm 安装。路径含空格时请加引号。任意批处理或 PowerShell 文本不会被当作启动命令执行。自定义路径应指向实际程序或受支持的 JS 入口。
 - 在 Windows 上连接已有 WSL 环境时，可用 `vidbricks agents link linux-agent --protocol acp --wsl Ubuntu --path /opt/my-agent/bin/agent -- acp`。示例的发行版、程序和参数均需按实际环境替换。需能从该发行版访问工程和本轮临时目录，并提供 `wslpath` 和运行工具所需的 Node.js。启动时按目标发行版转换路径。
-- 自定义连接及首选项保存在用户本机。请勿在启动参数中填写密钥。VidBricks 不安装或更新第三方客户端，不改写原客户端的全局配置、MCP、Skill、账号或模型默认值。原生客户端自身仍可按其配置读写会话和设置。仅在明确选定时请求模型或推理档位，能力以所用客户端为准。
+- 自定义连接及首选项保存在用户本机。工程 launcher 另存为工程根目录的 `vidbricks-agent.json`，只保留可迁移描述。请勿在启动参数中填写密钥。VidBricks 不安装或更新第三方客户端，不改写原客户端的全局配置、MCP、Skill、账号或模型默认值。原生客户端自身仍可按其配置读写会话和设置。仅在明确选定时请求模型或推理档位，能力以所用客户端为准。
 
 素材整理只在能够识别安装时复用分析结果。切换 Agent、切换安装位置或交给原有 APP / 终端时，旧结果不会替新客户端作答。收到格式无效的结果时，界面会显示错误，由你决定是否重试。
 

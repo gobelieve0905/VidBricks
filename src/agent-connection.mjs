@@ -4,6 +4,7 @@ import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {agentEnvironment,agentArguments} from './agent-catalog.mjs';
 import {piLines} from './pi-stream.mjs';
+import {launchAgentTransport} from './agent-transport.mjs';
 
 // One child owned by this request. Never signal a user's existing process,
 // never ask the shell to parse a command, never change a provider's settings.
@@ -12,9 +13,11 @@ export function connection(entry,args,ctx){
   const {cwd,signal}=ctx;
   signal.throwIfAborted();
   if(![...agentArguments(entry,ctx.cwd),...args].every(s=>typeof s==='string'&&!s.includes('\0')))throw Error('无效的 Agent 参数');
-  const child=spawn(entry.command,[...agentArguments(entry,ctx.cwd),...args],{
-    cwd:ctx.hostCwd??cwd,env:agentEnvironment(entry,process.env,cwd),windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']
-  });
+  const child=ctx.hostRuntime?.spawn(entry,args,ctx)??(ctx.runSpec
+    ?launchAgentTransport({runSpec:ctx.runSpec,entry,args,env:process.env}).child
+    :spawn(entry.command,[...agentArguments(entry,ctx.cwd),...args],{
+      cwd:ctx.hostCwd??cwd,env:agentEnvironment(entry,process.env,cwd),windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']
+    }));
   const pending=new Map(),complete=Promise.withResolvers();
   let closed=false,failed,onEvent=()=>{},interrupt,closing;
   // Always drain stderr. Clients may log authentication, command input or

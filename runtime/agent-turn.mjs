@@ -27,6 +27,19 @@ export function clearAgentDraft(directory,id,session){
 function identity(directory,id,doc){
   return {revision:digest(doc),resources:captureBaseline(directory,{id,doc}).resources};
 }
+export function observationLoop(turns){
+  if(turns===undefined||turns===null)return;
+  if(!Number.isSafeInteger(turns)||turns<1||turns>8)throw Error('多轮观察次数无效');
+  return {maxTurns:turns,observe({turn,snapshot}){
+    if(!snapshot?.next||snapshot.checked)return {done:true};
+    return {prompt:[
+      `这是第 ${turn+1} 轮观察与修订。`,
+      '读取当前候选、选区和最新工程版本，使用实际预览或检查工具观察结果。',
+      '如果发现问题，直接修订候选并重新检查。确认通过后调用相应的验证工具并说明结果。',
+      '不要覆盖其他窗口的新修改，也不要凭空重建不可见资源。'
+    ].join('\n')};
+  }};
+}
 function checkpoint(directory,file,base,body,snapshot){
   if(!snapshot.next){fs.rmSync(file,{force:true});return;}
   // A user-private checkpoint, outside the shared project. Do not serialize
@@ -109,7 +122,9 @@ export async function agentTurn(ctx,body){
   checkDocument(directory,state,doc,id);
   const projectId=body.projectId??ctx.projectId??ctx.project?.id;
   const attachments=[...(Array.isArray(body.attachments)?body.attachments:[])];
-  const options={...agentOptions(ctx,body),composition:id,projectId,chat:body.privateNotes?undefined:session,nativeSession:body.nativeSession,prompt,
+  const loop=observationLoop(body.turns);
+  const options={...agentOptions(ctx,body),composition:id,projectId,chat:body.privateNotes?undefined:session,nativeSession:body.nativeSession,
+    ...(loop?{turnLoop:loop}:{}),prompt,
     onBound:ctx.onBound};
   if(body.attachment){
     const {at,doc:source}=body.attachment;
@@ -135,13 +150,15 @@ export async function agentTurn(ctx,body){
       catch{stale=true;ctx.report?.({phase:'checkpointUnavailable'});}
     }});
   signal.throwIfAborted();
-  const {answer,draft}=result;
+  const {answer,draft,turns,turnLoop}=result;
   const response=draft.next?await present(ctx,body,draft):{native:true,answer,agentEvidence:draft.metrics};
   if(!draft.next&&!answer)response.answer=draft.partial?'已收到部分文件，尚未生成可预览的工作稿。':'会话已结束，未收到修改提案。';
   if(draft.next)response.summary=[answer,response.summary].filter(Boolean).join('\n');
   const text=answer||response.answer||'已收到工作稿';
   ctx.record(directory,{action,composition:id,prompt:ctx.brief(),native:true,agent:result.agent??'external',
     nativeSession:result.session,scope:body.scope?.kind,answer:text,result:text,agentEvidence:draft.metrics,
+    ...(turns?{turns}:{ }),...(turnLoop?{turnLoop}:{ }),
     ...(result.usage?{nativeUsage:result.usage}:{}),hasProposal:!!draft.next});
-  return {...response,previewBase:base,agent:result.agent??'external',nativeSession:result.session,checkpointUnavailable:stale};
+  return {...response,previewBase:base,agent:result.agent??'external',nativeSession:result.session,
+    ...(turns?{turns}:{ }),...(turnLoop?{turnLoop}:{ }),checkpointUnavailable:stale};
 }

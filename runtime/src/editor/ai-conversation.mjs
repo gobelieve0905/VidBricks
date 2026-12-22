@@ -47,6 +47,10 @@ function eventLabel(e){
     const text={
       reconnecting:ui('连接中断，正在重新获取进度','Reconnecting to task'),
       reasoning:ui('Agent 正在思考','Agent is reasoning'),
+      externalLaunchFailed:ui('未知 Agent 启动失败','Unknown Agent failed to start'),
+      externalExited:ui('未知 Agent 进程已退出','Unknown Agent process exited'),
+      externalResult:ui('已自动取回未知 Agent 结果','Unknown Agent result collected'),
+      externalResultMissing:ui('未收到自动结果，准备外部交接','No automatic result. Preparing handoff'),
       handoffRead:ui('原生会话已读取请求','Request retrieved by the native client'),
       toolFailed:ui('工具返回错误','Tool returned an error')+(e.tool?' · '+e.tool:''),
       draftChanged:ui('已更新工作稿','Draft updated'),

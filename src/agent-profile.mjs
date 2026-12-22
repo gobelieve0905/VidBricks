@@ -1,4 +1,5 @@
 import {hash} from './files.mjs';
+import {skillIdentity} from './skill-manifest.mjs';
 
 export const AGENT_PROFILE_SCHEMA='vidbricks.agent-profile.v1';
 
@@ -23,6 +24,7 @@ export function createAgentProfile({request='',effectivePrompt='',context={},cat
   model,thinking,permissionProfile,workspace,injectionLayer='userPrompt'}={}){
   const skillText=String(skill??'');
   const promptText=String(effectivePrompt??'');
+  const skillInfo=skillIdentity(skillText);
   return {
     schema:AGENT_PROFILE_SCHEMA,
     agent:entry?.id,
@@ -31,7 +33,8 @@ export function createAgentProfile({request='',effectivePrompt='',context={},cat
     thinking:thinking??null,
     permissionProfile:permissionProfile??context.permissionProfile??'controlled-authoring',
     prompt:{requestHash:digest(String(request??'')),effectiveHash:digest(promptText),injectionLayer},
-    skill:{path:'skills/vidbricks/SKILL.md',hash:digest(skillText),bytes:Buffer.byteLength(skillText)},
+    skill:{path:skillInfo.primary.path,hash:digest(skillText),bytes:Buffer.byteLength(skillText),
+      bundleHash:skillInfo.bundleHash,source:skillInfo.source,consistent:skillInfo.consistent},
     contextHash:digest(context),
     toolCatalogHash:digest(catalog),
     workspace:workspace??null
@@ -45,5 +48,7 @@ export function assertAgentProfile(value){
     throw Error('Agent 能力档案缺少上下文或工具指纹');
   if(!value.skill||typeof value.skill.hash!=='string'||!/^[a-f0-9]{64}$/.test(value.skill.hash))
     throw Error('Agent 能力档案缺少 Skill 指纹');
+  if(value.skill.bundleHash!==undefined&&!/^[a-f0-9]{64}$/.test(value.skill.bundleHash))
+    throw Error('Agent 能力档案缺少 Skill bundle 指纹');
   return value;
 }

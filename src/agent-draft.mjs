@@ -200,5 +200,5 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     observe(name,reply);
     return reply;
   }
-  return {catalog:taskTools,context,snapshot,execute,close:()=>releaseDraft(w)};
+  return {catalog:taskTools,context,currentContext:()=>context,snapshot,execute,close:()=>releaseDraft(w)};
 }

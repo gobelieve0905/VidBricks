@@ -9,7 +9,8 @@ const [protocol,log,...flags]=process.argv.slice(2);
 const send=data=>console.log(JSON.stringify(data));
 const write=data=>fs.appendFileSync(log,JSON.stringify(data)+'\n');
 process.on('uncaughtException',error=>{write({failure:error.message});process.exitCode=1;process.stdin.destroy();});
-write({flags,cwd:process.cwd(),protocol});
+write({flags,cwd:process.cwd(),protocol,hostWorkspace:process.env.VIDBRICKS_AGENT_HOST_WORKSPACE,
+  runSpec:!!process.env.VIDBRICKS_AGENT_HOST_RUN_SPEC,bridge:!!process.env.VIDBRICKS_AGENT_HOST_BRIDGE_TOKEN});
 const session=flags.some(x=>['--session','--resume'].includes(x))?
   flags[flags.findIndex(x=>['--session','--resume'].includes(x))+1]:randomUUID();
 let active=session,draining=false;

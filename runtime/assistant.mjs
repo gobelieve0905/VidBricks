@@ -26,7 +26,7 @@ function needsConnection(directory,id,session,saved){
 export async function assistant(ctx,body) {
   const {session,thinking,action,id,prompt,model}=body;
   if(session!==undefined && (typeof session!=='string'||!/^(legacy|[a-f0-9-]{36})$/.test(session)))throw Error('会话标识无效');
-  if(['agents','chooseAgent','inspectAgent','models','agentSessions'].includes(action)){
+  if(['agents','chooseAgent','inspectAgent','models','agentSessions','configureExternalLauncher'].includes(action)){
     const result=await agentAction(ctx,body);
     if(action==='agents'){
       result.hasAgentDraft=hasAgentDraft(ctx.directory,id,session);
