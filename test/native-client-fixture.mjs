@@ -104,6 +104,10 @@ for await(const line of createInterface({input:process.stdin})){
       const turn={id:'t'},text=p.input[0].text;
       reply({turn});event('turn/started',{threadId:active,turn});
       if(text.startsWith('stop'))continue;
+      if(text.startsWith('approve-outside')){
+        send({jsonrpc:'2.0',id:13,method:'item/commandExecution/requestApproval',params:{threadId:active,itemId:'1',command:'cat /tmp/vidbricks-approval-outside'}});
+        continue;
+      }
       if(text.startsWith('approve')){
         send({jsonrpc:'2.0',id:13,method:'item/commandExecution/requestApproval',params:{threadId:active,itemId:'1',command:'echo hello'}});
         continue;

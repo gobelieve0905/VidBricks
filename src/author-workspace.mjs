@@ -21,7 +21,7 @@ export const workLimits=Object.freeze({files:2048,fileBytes:64*MiB,totalBytes:12
 const fileName='.author-work.json';
 const decoder=new TextDecoder('utf-8',{fatal:true});
 const workspaces=new WeakMap();
-const rules='Use work/ for files and static relative .js, .mjs and .ts imports. Each run refreshes read-only project/scene.json, manifest.json, values.json, settings.json, task.json (including any editor selection), assets.json and drawings/. Mount selected originals under assets/. JS/TS: top-level await and return, vb.args, await vb.readText(path), vb.readBytes(path), vb.list(dir), vb.writeText(path,text), vb.writeBytes(path,bytes). history, diff and restore cover work/ only. compare before replacing an edited draft. See video_guide document workspace.';
+const rules='Use work/ for files and static relative .js, .mjs and .ts imports. Each run refreshes read-only project/scene.json, manifest.json, values.json, settings.json, task.json (including any editor selection), assets.json and drawings/. Project media are mounted read-only under assets/ by default. Pass assets to limit the mounted set for a deliberate smaller run. JS/TS: top-level await and return, vb.args, await vb.readText(path), vb.readBytes(path), vb.list(dir), vb.writeText(path,text), vb.writeBytes(path,bytes). history, diff and restore cover work/ only. compare before replacing an edited draft. See video_guide document workspace.';
 export function resetWorkspace(owner){workspaces.delete(owner);}
 export function runtimeNames(){
   const shell=shellPath();
@@ -146,11 +146,15 @@ async function runInCopy(ctx,files,args,signal){
     }
     install(temp,'project/scene.json',scene??'{"objects":[]}');
     for(const [file,text] of Object.entries(drawings??{}))install(temp,'project/'+checked(file,'drawings/'),text);
-    const allowed=new Set(assets.map(f=>f.path));
-    for(const asset of new Set(args.assets??[])){
+    const defaultMount=args.assets===undefined;
+    const mounted=defaultMount?(assets??[]).map(f=>f.path):args.assets;
+    const allowed=new Set((assets??[]).map(f=>f.path));
+    for(const asset of new Set(mounted??[])){
       signal?.throwIfAborted();
       if(!allowed.has(asset))throw Error('素材不在本次授权范围内');
-      const from=assetFile(root,(manifest.publicDir??'public')+'/'+asset);
+      let from;
+      try{from=assetFile(root,(manifest.publicDir??'public')+'/'+asset);}
+      catch(error){if(defaultMount)continue;throw error;}
       const to=path.join(temp,checked('assets/'+asset,'assets/'));
       fs.mkdirSync(path.dirname(to),{recursive:true,mode:0o700});
       await fs.promises.copyFile(from,to,fs.constants.COPYFILE_EXCL|fs.constants.COPYFILE_FICLONE);
@@ -338,7 +342,7 @@ export async function workspaceTool(context,name,args,signal){
       reply.language=args.language;
       reply.entry=args.path;
       reply.args=args.args;
-      reply.assets=args.assets;
+      reply.assets=args.assets??(ctx.assets??[]).map(asset=>asset.path);
       const update={last:reply,script:source};
       if(next){
         const records=new Map(origins);

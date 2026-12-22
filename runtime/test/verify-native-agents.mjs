@@ -92,10 +92,10 @@ try{
       await choose('offline');
       await page.$eval('.agentPreference',n=>n.click());
       await page.waitForFunction(()=>document.querySelector('.agentPreference').textContent==='取消首选');
-      await send('approve');
+      await send('approve-outside');
       await page.waitForSelector('#agentQuestion[open]');
       await snap(page,'approval');
-      assert.match(await page.$eval('#agentQuestion',n=>n.innerText),/echo hello/);
+      assert.match(await page.$eval('#agentQuestion',n=>n.innerText),/cat \/tmp\/vidbricks-approval-outside/);
       await page.click('#agentQuestion footer button.primary');await done();
       await page.waitForFunction(()=>document.querySelector('.aiLog')?.textContent.includes('accept'));
       await page.click('#aiNewChat');

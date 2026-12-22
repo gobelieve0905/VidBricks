@@ -1,5 +1,5 @@
 const contract=[
-  '声音由创作决定，按用户要求编排。需要宿主自动补声可用 soundtrack:"auto"。用户混音 path 保持整轨。原创用 kind:audio，配乐、旁白、音效分层，sound.tracks 每声部自动独立。如 sound:{kind:"music",bpm:120,beats:4,tracks:[{wave:"sine",notes:[[0,1,60,0.3]]}]}，音符为起拍、拍长、MIDI、音量、可选结束音高。sfx 用秒，波形 sine/triangle/bell/noise/pulse/saw。动作音效与主体共享 link，设 anchor 为主体 id，sync:"action"。按要求保留静音区间与指定次数。',
+  '所有视频默认进行音频编排。Agent 根据内容判断是否需要 BGM、动作音效、旁白或配音，并让声音与动作卡点。明确关闭某一类时只关闭该类，明确整片静音或纯视觉时才全部关闭。soundtrack:"authored" 保留已编排音轨，soundtrack:"auto" 可显式请求宿主补声。用户混音 path 保持整轨。原创用 kind:audio，配乐、旁白、音效分层，sound.tracks 每声部自动独立。如 sound:{kind:"music",bpm:120,beats:4,tracks:[{wave:"sine",notes:[[0,1,60,0.3]]}]}，音符为起拍、拍长、MIDI、音量、可选结束音高。sfx 用秒，波形 sine/triangle/bell/noise/pulse/saw。动作音效与主体共享 link，设 anchor 为主体 id，sync:"action"。按要求保留静音区间与指定次数。',
   'TSX、SVG、Canvas 可自由绘制。绘制的 time 是源帧，延迟入场的生命周期用 motion.localFrame（Canvas 用 row.motion.localFrame），如第 98 帧入场，第 105 帧局部帧为 7。每个 editable 参数必须真正改变输出，条件参数在 checks 给出有效 frame 和 value。Canvas 按每项 row.tr.pivot、row.tr.scale、row.alpha、props 绘制，逐帧提供紧凑 bounds，无内容返回 null，离散区域用 hitAreas。',
   '可操作主体分别保留图层或组与时间范围，重复主体声明 editableSets。允许聚合装饰粒子及用户指定合层。',
   '媒体路径仅放图层槽，自绘用可编辑 content.asset 接收 assetUrl。非必用素材可选，参考和模板不能冒充成片。',

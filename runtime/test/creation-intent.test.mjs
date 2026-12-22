@@ -230,6 +230,7 @@ for(const old of [false,true])test('P2-B 跨镜头保留、禁止与资源过滤
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-intent-'));
   t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
   const body=fixture(directory,old);
+  body.autoSound=false;
   const plan={name:'转场',shots:[{name:'开场',from:0,to:30},{name:'后续',from:30,to:90}],objects:[
     {id:'launch',name:'发射器',kind:'rectangle',size:[25,90],to:30,props:{tint:'#ffaa44'}},
     {id:'orb',name:'气球',kind:'ellipse',size:[28,28],from:30,motion:{x:'-80+160*t'},props:{tint:'#0099ff'}}

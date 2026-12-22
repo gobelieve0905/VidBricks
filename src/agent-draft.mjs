@@ -6,10 +6,25 @@ import {draftState,releaseDraft,draftLedger} from './live-production.mjs';
 import {windowLayerReply} from './layer-tools.mjs';
 import {scopeFor} from '../runtime/src/guard.mjs';
 import {stagedArt} from '../runtime/generated-art.mjs';
+import {taskMedia} from './authoring-session.mjs';
 
 const text=value=>({content:[{type:'text',text:typeof value==='string'?value:JSON.stringify(value)}]});
 const validators=studioTools({bound:true});
 export const taskTools=describeTools(validators);
+
+export function matchProjectAssets(media=[],prompt=''){
+  const briefText=String(prompt??'').normalize('NFKC').toLowerCase();
+  const keywords=[...briefText.matchAll(/[a-z0-9][a-z0-9_-]{1,}|[\p{Script=Han}]{2,}/gu)]
+    .map(m=>m[0]).filter(word=>!/^(?:this|that|with|from|the|and|for|use|need|make|create|video|please)$/i.test(word));
+  const ranked=media.map((file,index)=>{
+    const value=`${file.path??''} ${file.name??''}`.toLowerCase();
+    let score=(file.reference||file.required)?10000:0;
+    for(const word of keywords)if(value.includes(word))score+=100;
+    return {file,index,score};
+  }).filter(row=>row.score>0).sort((a,b)=>b.score-a.score||a.index-b.index);
+  return ranked.slice(0,120).map(row=>row.file)
+    .map(file=>({path:file.path,kind:file.kind,reference:!!file.reference,required:!!file.required}));
+}
 
 // An advisory for the user only. Seeing the same bytes may be intentional.
 // Never interrupt the client, edit its messages or send a "repair" turn.
@@ -41,7 +56,7 @@ function observations(report,counts){
   };
 }
 export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},selection,choice={},signal,workspaceFile,
-  readOnly=false,prompt,settings,mentions=[],references=[],required=[],report,onDraft,sources=stagedArt(root,doc.manifest)}){
+  readOnly=false,prompt,settings,autoSound,mentions=[],references=[],required=[],report,onDraft,sources=stagedArt(root,doc.manifest)}){
   const scene=doc.manifest.compositions.find(c=>c.id===id);
   if(!scene)throw Error('合成不存在');
   const resolved=scopeFor(scene,doc.values,scope,frame);
@@ -58,13 +73,19 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     return {writes,frameImages,toolErrors};
   };
   const observe=observations(report,counts);
-  const brief={prompt,references,required};
+  const brief={prompt,references,required,...autoSound===undefined?{}:{autoSound}};
   if(settings){
     const {width,height,fps,seconds}=settings;
     brief.settings={width,height,fps,seconds};
   }
   await send('video_begin',brief);
   const initial=draftState(w,id);
+  // Pre-index the selected project's imported media before the native Agent
+  // starts writing. This keeps the asset catalog inside the selected folder
+  // and gives the Agent concrete candidates for intent-based reuse.
+  const media=taskMedia(root,doc.manifest,{prompt,references,required});
+  const assetCatalog={total:media.length,kinds:Object.fromEntries([...new Set(media.map(file=>file.kind).filter(Boolean))].map(kind=>[kind,media.filter(file=>file.kind===kind).length])),matches:matchProjectAssets(media,prompt)};
+  report?.({phase:'assetsPreflight',total:assetCatalog.total,matches:assetCatalog.matches.length});
   function snapshot(){
     const {plan,metrics,partial}=draftState(w,id);
     const precision=w.proposal;
@@ -76,7 +97,8 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   }
   const context={composition:id,frame,selection:snap.selection,selectedLayers:base.selectedLayers,canvas:base.canvas,
     scope:pinned,revision:base.revision,...mentions.length?{mentions}:{},
-    mode:readOnly?'consult':w.scoped?'selection':'composition',references,required,settings:initial.settings};
+    mode:readOnly?'consult':w.scoped?'selection':'composition',references,required,settings:initial.settings,
+    assetCatalog};
   async function execute(name,input,stop=signal){
     const ledger=draftLedger(w);
     const previousErrors=ledger.counts.toolErrors;
@@ -103,6 +125,7 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     const args=schema.parse(input);
     if(args.composition&&args.composition!==id)throw Error('已绑定其他合成');
     report?.({phase:'tool',tool:name});
+    if(name==='video_guide')report?.({phase:'skill',document:args.document??'skill'});
     const docText=guide(name,args);
     if(docText!==undefined)return text(docText);
     if(name==='studio_selection'){
@@ -132,6 +155,10 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
       reply=await send(name,args,stop);
     }
     const revision=w.proposal?.candidate??w.stage?.revision;
+    if(['video_write','video_append','video_patch','video_compute','video_stage_file'].includes(name)){
+      const plan=draftState(w,id).plan;
+      report?.({phase:'assetUsage',used:Array.isArray(plan?.assets)?plan.assets.length:0,candidates:assetCatalog.matches.length});
+    }
     if(previous!==revision)report?.({phase:revision?'draftChanged':'draftDiscarded',tool:name,counts:counts()});
     if(previous!==revision||checked!==(w.proposal??w.stage)?.verified)await onDraft?.(snapshot());
     observe(name,reply);

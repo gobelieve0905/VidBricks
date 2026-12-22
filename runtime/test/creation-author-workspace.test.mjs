@@ -38,7 +38,7 @@ async function setup(t){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-author-'));
   t.after(()=>fs.rmSync(directory,{force:true,recursive:true,maxRetries:3}));
   const body={...fixture(directory,false),action:'plan',production:'author',model:'mock/author',session:crypto.randomUUID(),
-    prompt:'用选中的图片制作 3 秒 640x360 动画，包含竖向长方形、字母 A，独立可编辑。',files:['gel-1.svg'],frame:0,fresh:true};
+    prompt:'用选中的图片制作 3 秒 640x360 动画，包含竖向长方形、字母 A，独立可编辑。',files:['gel-1.svg'],frame:0,fresh:true,autoSound:false};
   body.doc.manifest.compositions[0].timing.events=[];
   saveJson(path.join(directory,'vidbricks-project.json'),body.doc.manifest);
   const state=await prepare({directory,id:body.id});
@@ -74,7 +74,7 @@ test('Pi 从素材原件和自选帧生成工作文件，写入后按最新版�
     const view=await work('view',{path:'work/ref.png'});
     assert(view.content.some(b=>b.type==='image'));
     await work('write',{path:'work/program.ts',content:${JSON.stringify(script)}});
-    await run('video_run',{language:'typescript',assets:['gel-1.svg'],path:'work/program.ts'});
+    await run('video_run',{language:'typescript',path:'work/program.ts'});
     await run('video_stage_file',{path:'work/out.json',target:'scene.json',sceneRevision:info.sceneRevision});
     await work('capture',{source:'draft',frame:37,path:'work/preview.png'});
     const held=await run('video_pick',{source:'draft',frames:[78,89]});

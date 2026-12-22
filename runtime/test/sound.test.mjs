@@ -53,16 +53,17 @@ test('模拟创作自写乐谱和滑音，跨工程导出音频保留配方并�
   assert.deepEqual(files.map(f=>readScore(fs.readFileSync(path.join(target,'public',f.path)))),[music,fx]);
   assert.ok((await installBundle(target,manifest,data)).files.every(f=>f.reused));
 });
-test('只描述画面时整片创作同步生成配乐与动作音效，不增加请求',async t=>{
+test('只描述画面时整片创作默认生成配乐与动作音效，不增加请求',async t=>{
   const directory=temp(t),body=fixture(directory,false);
   const program={objects:[{id:'title',kind:'text',text:'晨光',motion:{y:'12*(1-t)'}}]};
   let calls=0;
   const ctx={directory,signal:AbortSignal.timeout(30000),state:{job:body.doc,registry:new Map()},
     invoke:async({studio})=>{if(studio)calls++;return JSON.stringify(studio?program:{pass:true});}};
-  const result=await studioAgent(ctx,{...body,prompt:'晨光标题轻轻上移',autoSound:true},body.media,{});
+  const result=await studioAgent(ctx,{...body,prompt:'晨光标题轻轻上移'},body.media,{});
   assert.equal(calls,1);
   const voices=result.scene.objects.filter(n=>n.audio);
-  assert.deepEqual(voices.map(n=>n.component),[...score('dream').tracks.map(()=>'Music'),...score('sweep').tracks.map(()=>'AgentSfx')]);
+  assert.equal(voices.filter(n=>n.component==='Music').length,score('dream').tracks.length+1,'卡点重音应作为独立音乐声部');
+  assert.equal(voices.filter(n=>n.component==='AgentSfx').length,score('sweep').tracks.length);
   for(const voice of voices)assert.equal(readScore(fs.readFileSync(path.join(directory,'public',voice.content.asset.default))).tracks.length,1);
   assert.equal(result.scene.objects.at(-1).anchor,'title');
   const config={settings:body.settings,brief:'制作游戏广告',files:[{name:'bgm.wav',path:'bgm.wav',kind:'audio'}]};
@@ -85,6 +86,12 @@ test('只描述画面时整片创作同步生成配乐与动作音效，不增�
     assert.equal(musicOnly.objects.length,2);
     assert.equal(musicOnly.objects[1].path,'bgm.wav');
   }
+});
+test('空的 authored 声明不会绕过默认音频编排',()=>{
+  const program={soundtrack:'authored',objects:[{id:'shape',kind:'rectangle',keys:[{f:0},{f:12,x:20}]}]};
+  const result=completeSound(program,{brief:'制作一条产品演示视频',files:[],settings:{fps:30,seconds:3}});
+  assert(result.objects.some(row=>row.id==='vb-bed'));
+  assert(result.objects.some(row=>row.role==='sfx'));
 });
 test('音频页仅从现有音频进入参数编辑，支持试听、调整和另存配乐',async t=>{
   const directory=temp(t);

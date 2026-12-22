@@ -73,7 +73,7 @@ test('T2.4 修复省略旧会话及无关知识，保留硬约束和失败现场
 
 test('T2.4 短入口按需文档均可离线读取，缺件给出准确文件名',()=>{
   const skill=videoGuide('skill');
-  assert.ok(Buffer.byteLength(skill)<5000);
+  assert.ok(Buffer.byteLength(skill)<5200);
   const names=[...skill.matchAll(/\[(\w+)\]\(references\/(\w+).md\)/g)];
   assert.ok(names.length>=7);
   for(const [,name,file] of names){

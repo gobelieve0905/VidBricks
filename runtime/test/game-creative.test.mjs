@@ -123,7 +123,7 @@ test('只按用户要求关闭声音，静态场景仍配开场声，明确指�
   const track={kind:'audio',path:'my.wav',required:true,name:'BGM.wav'};
   assert.equal(fill(program,'',[track]).objects[1].path,track.path);
   const regular=completeSound(program,{files:[],settings,brief:'商品广告'});
-  assert.equal(regular.objects.length,2);
+  assert.equal(regular.objects.length,3);
 });
 function project(t){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-game-ad-'));

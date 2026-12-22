@@ -61,7 +61,7 @@ test('局部回复越界时不写入错误对象，最后一次仍可完整恢�
     };
     const result=await studioAgent({directory:dir,state:{job:{manifest:blank.manifest},registry:schema(blank.manifest)},
       signal:new AbortController().signal,report(){},invoke},
-      {id:scene.id,doc:blank,newVideo:true,prompt:p.brief,settings:generation.settings,autoMedia:true},generation.files,{});
+      {id:scene.id,doc:blank,newVideo:true,prompt:p.brief,settings:generation.settings,autoMedia:true,autoSound:false},generation.files,{});
     assert.deepEqual(seen,[false,true,false]);
     assert.deepEqual(result.scene.objects,scene.objects);
   });

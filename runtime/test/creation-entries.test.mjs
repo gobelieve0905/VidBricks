@@ -8,9 +8,9 @@ import {createAgentDraft} from '../../src/agent-draft.mjs';
 
 // Exercise the actual selection/whole-project bridge with deterministic input.
 async function writeScene(root,{id,doc,settings,prompt},program){
-  const task=await createAgentDraft({root,id,doc,prompt,settings,signal:AbortSignal.timeout(90000)});
+  const task=await createAgentDraft({root,id,doc,prompt,settings,autoSound:false,signal:AbortSignal.timeout(90000)});
   try{
-    await task.execute('video_write',{path:'scene.json',content:JSON.stringify(program)});
+    await task.execute('video_write',{path:'scene.json',content:JSON.stringify({...program,soundtrack:'authored'})});
     return task.snapshot().next.manifest.compositions.find(c=>c.id===id);
   }finally{task.close();}
 }

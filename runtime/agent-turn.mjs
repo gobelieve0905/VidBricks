@@ -117,7 +117,7 @@ export async function agentTurn(ctx,body){
   const base=typeof body.previewBase==='string'&&/^[a-f0-9]{64}$/.test(body.previewBase)?body.previewBase:digest(doc);
   let stale=false;
   const result=await createWithAgent(options,{id,doc,frame,readOnly:action==='consult',scope:body.scope,
-    settings:body.settings,choice:body.choice,selection:body.selection,references,required,
+    settings:body.settings,autoSound:body.autoSound,choice:body.choice,selection:body.selection,references,required,
     mentions:(body.references??[]).map(({type,name,path,token,id,from,to})=>({type,name,path,token,id,from,to})),
     workspaceFile:body.privateNotes?undefined:bindingPath(directory,id,session)+'.work',
     onDraft:snapshot=>{

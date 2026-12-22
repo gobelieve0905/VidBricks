@@ -23,7 +23,7 @@ async function setup(t){
   const ctx={directory,state:await prepare({directory}),signal:AbortSignal.timeout(60000),
     invoke:offlineReply(()=>JSON.stringify(program))};
   const file=creationFile(directory,id,session),call=(action,more={})=>assistant(ctx,{action,id,doc,session,...more});
-  const plan=(more={})=>call('plan',{settings,prompt:'制作一个圆形移动视频',files:[],...more});
+  const plan=(more={})=>call('plan',{settings,prompt:'制作一个圆形移动视频',files:[],autoSound:false,...more});
   const preview=({run,done})=>call('createShot',{run,done});
   const verify=result=>call('verifyCreation',{run:result.progress.run,candidate:result.candidate,
     resultDigest:hash(JSON.stringify(result.next)),intentRevision:result.progress.intent.revision});

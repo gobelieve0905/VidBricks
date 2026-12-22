@@ -1,6 +1,6 @@
 import {gameplayRequest} from './src/creation-requirements.mjs';
 import {mixChunks} from './audio.mjs';
-import {soundtrack,soundPlan,selectedCues} from './video-sound.mjs';
+import {allAudioDisabled,soundtrack,soundPlan,selectedCues} from './video-sound.mjs';
 
 export const reviewContract='另在顶层给出 evidence，包含 gameplay（玩法、选择和反馈是否符合参考和需求）、art（小屏层级与遮挡）、motion（动画是否连贯、操作前后是否可读）、creative（开场吸引点、结尾及广告承诺）。每项为 {"frames":[抽检绝对帧号],"finding":"可见事实","pass":true}。玩法与运动至少两个不同时刻。证据不足用 pass:null，禁止推测未抽样内容或投放效果。';
 
@@ -101,8 +101,9 @@ export function creativeQuality(report,verdict,brief=''){
     issues.push(label+'缺少通过依据');
     return item?.pass===false?'failed':'unverified';
   };
+  const audioDisabled=allAudioDisabled(brief);
   const gates={structure:validation.structure,gameplay:check('gameplay','玩法',2),art:check('art','美术',1),
-    motion:check('motion','动作',2),audio:validation.audio?.status??'unverified',creative:check('creative','广告表达',1)};
+    motion:check('motion','动作',2),audio:audioDisabled?'passed':validation.audio?.status??'unverified',creative:check('creative','广告表达',1)};
   const needsGameplay=missingGameplay(validation,brief);
   if(needsGameplay){
     gates.gameplay='unverified';issues.push(...(validation.requirements?.issues??['缺少实际操作和反馈的依据，请对照当前画面核实']));
@@ -112,7 +113,7 @@ export function creativeQuality(report,verdict,brief=''){
     issues.push(...validation.missing??[],'玩法事件待核实');
   }
   if(!report.changed){gates.motion='unverified';issues.push('未观察到画面变化');}
-  if(gates.audio!=='passed')issues.push(...(validation.audio?.issues??['混音未验收']));
+  if(!audioDisabled&&gates.audio!=='passed')issues.push(...(validation.audio?.issues??['混音未验收']));
   if(verdict?.pass!==true)issues.push(...(Array.isArray(verdict?.issues)?verdict.issues.map(String):['视觉复核未通过']));
   return {gates,evidence,needsGameplay,issues:issues.slice(0,12).map(s=>s.slice(0,260)),passed:verdict?.pass===true&&Object.values(gates).every(s=>s==='passed')};
 }

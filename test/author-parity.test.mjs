@@ -87,7 +87,9 @@ test('窗口与工程 MCP 用同一工具链读原件、运行脚本、暂存源
     await assert.rejects(call('video_stage_file',{...submit,fileRevision:'stale'}),/工作文件已变化/);
     await call('video_stage_file',submit);
     await assert.rejects(call('video_stage_file',submit),/工作稿已变化/);
-    assert.deepEqual(json(await call('video_read',{path:'scene.json'})),generated);
+    const staged=json(await call('video_read',{path:'scene.json'}));
+    assert.deepEqual(staged.objects.filter(n=>n.kind!=='audio'&&!n.audio).map(n=>n.id),['orb-0','orb-1']);
+    assert(staged.objects.some(n=>n.kind==='audio'||n.audio));
     const frame=await workspace('capture',{source:'draft',frame:37,path:'work/preview.png'});
     assert(picture(frame)?.length>100);
     assert.equal(picture(await workspace('view',{path:'work/preview.png'})),picture(frame));
@@ -100,7 +102,7 @@ test('窗口与工程 MCP 用同一工具链读原件、运行脚本、暂存源
     assert.equal(report.revision,evidence.drafts[0].revision);
     assert.equal(report.validation.structure,'passed');
     assert.equal(report.validation.audio.status,'passed');
-    assert.equal(report.validation.audio.peak,0);
+    assert(report.validation.audio.peak>0);
     assert(!report.quality.passed&&!report.frames.includes(37));
     const frames=[37,report.frames.at(-1)];
     const review={revision:report.revision,pass:true,issues:[],

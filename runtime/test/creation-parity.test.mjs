@@ -292,14 +292,22 @@ test('广告路由、分段静音、最后一次消除与自主配乐',()=>{
   assert(generationPrompt('产品演示').includes(agentContract()));
   const config={casualAd:true,brief:'开头3秒静音，仅在最后一次消除加音效，不要配乐',settings:{fps:30,seconds:6},files:[]};
   const program={objects:[ball],events:[10,102,134,150].map((base,i)=>({base,id:'e'+i,name:i===3?'结束':'消除'}))};
-  assert.equal(automaticSound(program,'制作消除广告'),false);
-  assert.equal(automaticSound({soundtrack:'authored'},'制作消除广告',true),false);
-  assert.equal(automaticSound(program,'制作消除广告，不要自动配乐'),false);
-  assert.equal(automaticSound(program,'制作消除广告，自动补声'),true);
+  assert.equal(automaticSound(program,'制作消除游戏广告'),true);
+  assert.equal(automaticSound({soundtrack:'authored',objects:[{kind:'audio',path:'mix.wav'}]},'制作消除广告',true),false);
+  assert.equal(automaticSound(program,'制作消除游戏广告，不要自动配乐'),true);
+  assert.equal(automaticSound(program,'制作消除游戏广告，自动补声'),true);
   const result=completeSound(program,config);
   assert.deepEqual(result.objects.filter(r=>r.kind==='audio').map(r=>r.from),[134]);
-  const authored={...program,soundtrack:'authored'};
+  const authored={...program,objects:[...program.objects,{id:'mix',kind:'audio',path:'mix.wav'}],soundtrack:'authored'};
   assert.deepEqual(completeSound(authored,config),authored);
+});
+test('普通视频默认补齐配乐、动作音效和卡点，整片静音才全部关闭',()=>{
+  const program={objects:[{id:'title',kind:'text',text:'产品',motion:{x:'40*t'}}]};
+  assert.equal(automaticSound(program,'制作一条产品演示视频'),true);
+  const filled=completeSound(program,{brief:'制作一条产品演示视频',settings:{fps:30,seconds:3},files:[]});
+  assert(filled.objects.some(row=>row.name==='背景音乐'));
+  assert(filled.objects.some(row=>row.role==='sfx'));
+  assert.equal(completeSound(program,{brief:'制作一条产品演示视频，整片静音',settings:{fps:30,seconds:3},files:[]}).objects.length,1);
 });
 test('13 个参考视频均可纳入场景，缺失分析定位到对应素材',async()=>{
   const {compileScene}=await import('../agent-scene.mjs');
@@ -311,7 +319,7 @@ test('13 个参考视频均可纳入场景，缺失分析定位到对应素材',
   references.pop();
   assert.throws(()=>compileScene(program,config),/12\.mp4/);
 });
-test('独立复核查阅默认拼图外的当前帧，分层和声音保持作者设计',async t=>{
+test('独立复核查阅默认拼图外的当前帧，分层和默认声音保持可编辑',async t=>{
   const {studioAgent}=await import('../../test/legacy/runtime/studio-agent.mjs');
   const {root,media,signal,...body}=setup(t);
   let seen=false;
@@ -332,7 +340,8 @@ test('独立复核查阅默认拼图外的当前帧，分层和声音保持作�
       return '{"pass":true}';
     }},{...body,prompt:'生成移动的小球和价格，单独分层',newVideo:true},media,{});
   assert(seen);
-  assert.deepEqual(plan.scene.objects.map(o=>o.id),['orb','price']);
+  assert.deepEqual(plan.scene.objects.slice(0,2).map(o=>o.id),['orb','price']);
+  assert(plan.scene.objects.some(o=>o.audio),'普通视频应保留默认音频层');
   assert.deepEqual(plan.report.croppedFrames,[37]);
   assert.deepEqual(plan.report.observedFrames,[]);
   assert(activity.some(e=>e.phase==='tool'&&e.tool==='video_frames'));

@@ -593,9 +593,10 @@ export function mountAssistant(ctx) {
     main.after(options);
     mode.hidden=true;
     left.prepend(mode,snapshotField,thread);
-    left.append(chat.history,chat.current);
-    // The progress details must stay outside inert regions so it can be collapsed during a run.
-    main.insertBefore(chat.trace,left);
+    // Keep the submitted user bubble before the live Agent trace. The old
+    // placement put the trace before the current message, which made the
+    // conversation read upside down while a task was running.
+    left.append(chat.history,chat.current,chat.trace);
     footer.prepend(card,queue.list,composer);
     briefField.firstChild.remove();
     prompt.onkeydown=e=>{

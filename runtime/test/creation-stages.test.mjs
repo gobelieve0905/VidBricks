@@ -215,7 +215,7 @@ test('单次提交玩法广告，缺失事件时自动回到草稿补齐，真�
   assert.equal(studio,2);assert.equal(audit,1);
   assert(progress.report.quality?.passed,JSON.stringify(progress.report.quality));
   assert.equal(progress.report.validation.audio.events,1);
-  assert.equal(progress.report.validation.audio.music,0);
+  assert(progress.report.validation.audio.music>0);
   const run=readLocal(file);
   assert.equal(run.scene.objects.find(o=>o.id==='tile-1').keys.at(-1).opacity,0);
   assert(!run.scene.objects.find(o=>o.id==='tile-0').keys);
@@ -310,7 +310,7 @@ test('普通视频一次提交连续处理不同诊断，保留已完成图层�
     rounds++;
     return JSON.stringify({objects});
   };
-  const {progress}=await call('plan',{prompt:'制作一条六个圆点同时下移的课堂演示，原创'});
+  const {progress}=await call('plan',{prompt:'制作一条六个圆点同时下移的课堂演示，原创',autoSound:false});
   assert.equal(rounds,7);
   assert.equal(progress.repair,undefined);
   assert.deepEqual(readLocal(file).program.objects,layers);

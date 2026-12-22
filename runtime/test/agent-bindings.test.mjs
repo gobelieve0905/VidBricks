@@ -29,8 +29,10 @@ test('复合主体独立替换一个子层，其他实例和同组其他子层�
   assert.deepEqual(['unit-0:item','unit-0:frame','unit-1:item','unit-2:item'].map(read),[other,file,other,file]);
 });
 
-test('无视觉模型、未调用 video_check 也会退回合层方案，重试成功后不带入旧组件',async()=>{
-  const directory=path.resolve(import.meta.dirname,'../../starter');
+test('无视觉模型、未调用 video_check 也会退回合层方案，重试成功后不带入旧组件',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-agent-bindings-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
   const read=key=>JSON.parse(fs.readFileSync(path.join(directory,'vidbricks-'+key+'.json'),'utf8'));
   const doc={manifest:read('project'),values:read('refine')};
   let attempt=0;
@@ -46,7 +48,7 @@ test('无视觉模型、未调用 video_check 也会退回合层方案，重试�
       }
       assert.match(prompt,/内嵌了素材路径 artwork\/night.svg/);
       return JSON.stringify({components:[],objects:[{id:'photo-{i}',kind:'image',path:file,repeat:2,pivot:['160+320*i',180]}]});
-    }},{doc,id:config.id,prompt:config.brief,settings:config.settings,files:[file]},config.files.slice(0,1),{});
+    }},{doc,id:config.id,prompt:config.brief,settings:config.settings,files:[file],autoSound:false},config.files.slice(0,1),{});
   assert.equal(attempt,2);
   assert.deepEqual(result.drawings,{});
   assert.deepEqual(result.scene.objects.map(n=>[n.id,n.component,n.content.asset.default]),

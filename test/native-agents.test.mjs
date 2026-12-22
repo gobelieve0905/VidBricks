@@ -76,9 +76,11 @@ for(const protocol of ['acp','claude','codex','pi']){
   });
 }
 test('原生审批须逐次同意，未授权时拒绝，停止只中断当前请求',async()=>{
-  const ctx=options('codex',{prompt:'approve'});
+  const ctx=options('codex',{prompt:'approve-outside'});
+  const inside=await runAgent({...ctx,prompt:'approve',confirm:async()=>{throw Error('项目内命令不应弹窗');}});
+  assert.equal(inside.answer,'accept');
   assert.equal((await runAgent(ctx)).answer,'decline');
-  const result=await runAgent({...ctx,confirm:async q=>q.detail==='echo hello'});
+  const result=await runAgent({...ctx,confirm:async q=>q.detail==='cat /tmp/vidbricks-approval-outside'});
   assert.equal(result.answer,'accept');
   const c=new AbortController();
   const done=runAgent({...ctx,signal:c.signal,prompt:'stop',onSteer:fn=>{if(fn)setImmediate(()=>c.abort());}});
@@ -109,7 +111,9 @@ test('同一套任务工具可读取实际候选帧，重复修改选区，回�
 test('整片编程临时工作区与终端交接均保留用户的控制权',async()=>{
   const config={id:composition,doc,settings:{width:640,height:360,fps:30,seconds:3}};
   const result=await createWithAgent(options('pi',{prompt:'full'}),config);
-  assert.equal(result.draft.next.manifest.compositions[0].objects.length,3);
+  const generated=result.draft.next.manifest.compositions[0].objects;
+  assert.deepEqual(generated.slice(0,3).map(o=>o.id),['o0','o1','o2']);
+  assert(generated.some(o=>o.audio),'默认视频应包含音频层');
   assert(result.draft.metrics.calculations>0);
   const external=await createWithAgent({agent:'external',cwd:root,prompt:'ask',handoff:async message=>{
     assert.match(message,/studio_preview/);return {answer:'外部回复'};
@@ -210,7 +214,8 @@ test('新建工程的 CLI 使用同一套原生编程工具写出可重新打开
   const {generateWithAgent}=await import('../src/agent-cli.mjs');
   const result=await generateWithAgent(options('acp',{cwd:dest,prompt:'full'}),[]);
   const saved=readJson(path.join(dest,'vidbricks-project.json'));
-  assert.deepEqual(saved.compositions[0].objects.map(o=>o.id),['o0','o1','o2']);
+  assert.deepEqual(saved.compositions[0].objects.slice(0,3).map(o=>o.id),['o0','o1','o2']);
+  assert(saved.compositions[0].objects.some(o=>o.audio),'默认视频应包含音频层');
   assert(result.metrics.calculations>0);
   assert.match(fs.readFileSync(path.join(dest,'GENERATION.md'),'utf8'),/原生工具/);
   const {checkDesktopProject}=await import('../src/migration.mjs');

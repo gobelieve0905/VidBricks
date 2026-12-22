@@ -397,7 +397,7 @@ test('极简标题与商品图在隔离预览前固定身份，重复差量保�
   const config={...body,files:body.media,brief:'晨光'};
   const {scene}=compileScene(input,config);
   const result=await studioAgent({...ctx,invoke:async({studio})=>JSON.stringify(studio?input:{pass:true})},
-    {...body,prompt:'标题晨光，商品图轻微上移'},body.media,{});
+    {...body,prompt:'标题晨光，商品图轻微上移',autoSound:false},body.media,{});
   assert.deepEqual(result.program.objects.map(n=>n.id),['vb-title','vb-product']);
   const [title,image]=scene.objects;
   assert.ok(title.pivot[1]+title.size[1]/2<image.pivot[1]-image.size[1]/2);

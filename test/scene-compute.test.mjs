@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {fixture,settings} from '../runtime/test/creation-case.mjs';
 import {compileScene} from '../runtime/agent-scene.mjs';
+import {completeSound} from '../runtime/video-sound.mjs';
+import {arrange} from '../runtime/agent-sound.mjs';
 import {computeTool} from '../src/scene-compute.mjs';
 import {appendTool} from '../src/scene-append.mjs';
 import {patchTool} from '../src/scene-patch.mjs';
@@ -48,7 +50,10 @@ test('同一个多行脚本在 Studio 工作稿和外置窗口生成一致的多
   await studio.call('replace',expression);
   await invoke('video_compute',{mode:'replace',expression});
   const check=()=>{
-    const expected=compileScene(studio.read(),{id,settings,files:[]}).scene;
+    const soundConfig={id,settings,files:[],brief:'制作可编辑的图层'};
+    const completed=completeSound(studio.read(),soundConfig);
+    const arranged=arrange(completed,soundConfig);
+    const expected=compileScene(arranged.program,arranged.config).scene;
     assert.deepEqual(JSON.parse(JSON.stringify(w.stage.manifest.compositions[0])),JSON.parse(JSON.stringify(expected)));
   };
   check();

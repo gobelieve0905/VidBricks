@@ -1,5 +1,6 @@
 import {activity,announce,askUser,publicText,say,useConnection} from './agent-connection.mjs';
 import {sameDirectory} from './agent-sessions.mjs';
+import {workspacePermissionAllowed,filesystemPermissionRequest} from './agent-permissions.mjs';
 
 // Native app-server v2 over stdio. Do not send provider, instructions,
 // sandbox, approvals, MCP configuration, disabled plugins or model defaults.
@@ -9,11 +10,17 @@ async function question(io,ctx,{id,method,params:q},items){
     const item=items.get(q.itemId);
     const action=q.command||item?.command||item?.changes?.map(c=>[c.path,c.diff].join('\n')).join('\n')||
       (q.grantRoot?'Write access to '+q.grantRoot:null);
+    const allowed=workspacePermissionAllowed(ctx.cwd,{cwd:q.cwd??item?.cwd,
+      command:method.includes('commandExecution')?action:undefined,
+      paths:method.includes('fileChange')?[q.grantRoot,item?.changes?.map(c=>c.path)]:undefined});
+    if(allowed)return io.reply(id,{decision:'accept'});
     const grant=action&&await prompt(method.includes('commandExecution')?'Codex · 运行命令':'Codex · 写入文件',
       [q.cwd,q.reason,action].filter(Boolean).join('\n'));
     return io.reply(id,{decision:grant===true?'accept':'decline'});
   }
   if(method==='item/permissions/requestApproval'){
+    if(filesystemPermissionRequest(q.permissions)&&workspacePermissionAllowed(ctx.cwd,{cwd:q.cwd,permissions:q.permissions}))
+      return io.reply(id,{permissions:q.permissions,scope:'turn'});
     const ok=await prompt('Codex · 本轮权限',[q.reason,JSON.stringify(q.permissions,null,2)].filter(Boolean).join('\n'));
     return io.reply(id,{permissions:ok===true?q.permissions:{},scope:'turn'});
   }

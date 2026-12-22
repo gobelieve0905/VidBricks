@@ -40,7 +40,7 @@ async function setup(t){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-author-'));
   t.after(()=>fs.rmSync(directory,{force:true,recursive:true,maxRetries:3}));
   const body={...fixture(directory,false),action:'plan',production:'author',model:'mock/author',session:crypto.randomUUID(),
-    prompt:'用选中的图片制作 3 秒 640x360 动画，包含竖向长方形、字母 A，独立可编辑。',files:['gel-1.svg'],frame:0,fresh:true};
+    prompt:'用选中的图片制作 3 秒 640x360 动画，包含竖向长方形、字母 A，独立可编辑。',files:['gel-1.svg'],frame:0,fresh:true,autoSound:false};
   body.doc.manifest.compositions[0].timing.events=[];
   saveJson(path.join(directory,'vidbricks-project.json'),body.doc.manifest);
   const state=await prepare({directory,id:body.id});
@@ -93,7 +93,7 @@ test('同一任务通过用户原生客户端和外部窗口，自主选帧、�
   assert.deepEqual(readJson(path.join(directory,'vidbricks-project.json')),base);
   const w={},snap={...body.doc,composition:body.id,production:true,base:1,generation:1};
   const invoke=(method,args)=>liveProduction(directory,w,snap,{method,...args},()=>assert.fail('只暂存'),ctx.signal);
-  await invoke('video_begin',{prompt:body.prompt,settings:body.settings,required:body.files});
+  await invoke('video_begin',{prompt:body.prompt,settings:body.settings,required:body.files,autoSound:false});
   for(const [name,args] of commands){
     const reply=await invoke(name,args);
     assert(!reply.isError,reply.content[0].text.slice(0,128));

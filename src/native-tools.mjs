@@ -85,7 +85,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     const {files,components}=drawing();
     return result({components,files:Object.keys({...files,...task.drawings})});
   }
-  if(name==='video_task'&&args.section==='instruction')return result({prompt:task.prompt??'',settings,references:task.references,required:task.required});
+  if(name==='video_task'&&args.section==='instruction')return result({prompt:task.prompt??'',settings,references:task.references,required:task.required,...Object.hasOwn(task,'autoSound')?{autoSound:task.autoSound}:{} });
   if(name==='video_task'&&args.section==='history')return result(task.history??[]);
   if(name==='video_task'&&args.section==='evidence')return result({...ledger?.summary(),watch:watching(task),providerInput:ledger?.providerInput?.()});
   if(name==='video_task')return result(args.section==='assets'?taskMedia(root,manifest,task):

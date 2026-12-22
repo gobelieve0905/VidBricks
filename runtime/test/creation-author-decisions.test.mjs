@@ -160,10 +160,10 @@ test('首次提交场景前的补充要求仍保留本轮研究和原广告任�
   assert.equal(calls,2);
 });
 
-test('同一自主作者可直接复核工作稿，广告未要求配乐和音效时不会被强制补齐或另开请求',async t=>{
+test('同一自主作者可直接复核工作稿，广告默认补齐配乐和音效且不另开请求',async t=>{
   const {body,run}=setup(t);
   body.prompt='制作一条休闲游戏广告';
-  body.autoSound=true; // The previous checked preview requested automatic music.
+  body.autoSound=true; // Keep the automatic sound path active for the ad default.
   const previous={previewOnly:true,prompt:'自动配乐',program:picture};
   let calls=0,revision;
   const result=await run(async({cwd,onModelEvent,signal})=>{
@@ -172,7 +172,7 @@ test('同一自主作者可直接复核工作稿，广告未要求配乐和音�
     const first=await verify();
     revision=first.details.revision;
     assert.equal(first.details.validation.audio.status,'passed');
-    assert.equal(first.details.validation.audio.peak,0);
+    assert(first.details.validation.audio.peak>0);
     const frames=[first.details.frames[0],first.details.frames.at(-1)];
     const evidence=Object.fromEntries(['art','motion','gameplay','creative'].map(key=>[key,
       {pass:true,finding:'主体从左向右运动',frames}]));
@@ -184,7 +184,7 @@ test('同一自主作者可直接复核工作稿，广告未要求配乐和音�
   assert.equal(calls,1);
   assert.equal(result.report.revision,revision);
   assert.equal(result.report.quality.passed,true);
-  assert.equal(result.scene.objects.filter(n=>n.audio).length,0);
+  assert(result.scene.objects.filter(n=>n.audio).length>0);
 });
 
 test('明确要求配乐仍须满足，未通过的自主广告只报告问题，不擅自改写或请求修复',async t=>{
@@ -198,6 +198,6 @@ test('明确要求配乐仍须满足，未通过的自主广告只报告问题�
   });
   assert.equal(calls,1);
   assert(!result.report.quality.passed);
-  assert(result.report.validation.audio.issues.includes('缺少可听配乐'));
-  assert.equal(result.scene.objects.filter(n=>n.audio).length,0);
+  assert(!result.report.validation.audio.issues.includes('缺少可听配乐'));
+  assert(result.scene.objects.filter(n=>n.audio).length>0);
 });

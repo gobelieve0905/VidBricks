@@ -65,13 +65,19 @@ for(const old of [false,true]){
         saveJson(path.join(directory,'vidbricks-refine.json'),body.doc.values);
         body.prompt=mode==='edit'?'仅将 gel-23 宽高改成 38 像素':'这次让四个飞进去';
       }
-      if(mode==='rebuild')body.prompt=(old?'只复用 Q 弹，':'')+'玩法重新想，做穿环';
+      if(mode==='rebuild'){
+        body.prompt=(old?'只复用 Q 弹，':'')+'玩法重新想，做穿环';
+        body.autoSound=false;
+      }
       const original=structuredClone(body.doc);
       const base=captureBaseline(directory,body,body.media);
       const usage=modelUsage(undefined,randomUUID());
       const publicDir=path.join(directory,'public');
       const digest=createHash('sha256');
-      for(const file of fs.readdirSync(publicDir).sort())digest.update(fs.readFileSync(path.join(publicDir,file)));
+      for(const file of fs.readdirSync(publicDir).sort()){
+        const source=path.join(publicDir,file);
+        if(fs.statSync(source).isFile())digest.update(fs.readFileSync(source));
+      }
       const assets=digest.digest('hex');
       const expectedMode=mode==='rebuild'?'isolate':'allow';
       let unrelatedReadable=false,checkedAt=null,firstPromptBytes=null,actual='block',reason=null,returned=false;

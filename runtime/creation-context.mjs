@@ -81,7 +81,7 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   if(direction){
     sections.push(direction);
     if(!target&&!options.local&&!options.adEdit&&!correction)
-      sections.push('关键动作标明 simulation.events 的 f，或 events 的 id、name、base、min、max。动作音效用 role:sfx，按实际事件帧填写 from。优先完成可验证的操作与结果，自主设计音轨，soundtrack:"authored" 保留编排，"auto" 请求补声。自编音轨用 sound:{kind:"sfx",tracks:[{wave:"bell",notes:[[0,0.2,72,0.3]]}]}，music 另写 bpm 和完整乐段总拍数 beats。');
+      sections.push('关键动作标明 simulation.events 的 f，或 events 的 id、name、base、min、max。默认设计 BGM、动作音效、旁白或配音，并让声音按实际事件帧卡点。动作音效用 role:sfx，按实际事件帧填写 from。明确静音或关闭某一类时遵守该范围。soundtrack:"authored" 保留编排，"auto" 请求补声。自编音轨用 sound:{kind:"sfx",tracks:[{wave:"bell",notes:[[0,0.2,72,0.3]]}]}，music 另写 bpm 和完整乐段总拍数 beats。');
   }
   if(!previous&&!target&&!prior.operation&&!options.local&&!correction){
     sections.push('直接创作整片。复杂场景可用 video_append 分批追加新对象，edit 改旧对象。');

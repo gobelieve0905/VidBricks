@@ -246,11 +246,13 @@ export async function observedReferences(root,manifest,files,sources=[],signal,s
   return result;
 }
 
-// Native and project clients must measure the same mix. An unspecified score is
-// an authored choice, not a request for both a music bed and effects.
+// Native and project clients must measure the same mix. Every video receives
+// the default audio pass. Explicit authored or disabled declarations remain
+// authoritative.
 function authorAudio(config,program){
-  return {...config,autoSound:automaticSound(program,config.brief,config.autoSound),
-    finalAudio:!!(config.finalAudio||config.casualAd||program?.soundtrack||program?.objects?.some?.(n=>n?.sound))};
+  const autoSound=automaticSound(program,config.brief,config.autoSound);
+  return {...config,autoSound,
+    finalAudio:!!(config.finalAudio||autoSound||program?.soundtrack||program?.objects?.some?.(n=>n?.sound))};
 }
 
 export async function review(folder,config,program,signal,host,shotPreview){
@@ -333,7 +335,8 @@ export async function review(folder,config,program,signal,host,shotPreview){
       snapshot,preview,next,host,program,config,signal,pending,structure,custom,files,subjects,needsMotion,musicRows,split});
     assessRequirements({validation,frames});
     config.captureSnapshot?.(snapshot,split);
-    return {sounds,scene,image,localImage,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{...(config.author?{revision:outputRevision(snapshot)}:{}),validation,metrics,tracks,subjects:verifiedIds.length,sources:Object.keys(files),layers:preview.objects.length,customLayers:custom.length,drawingDetails,animated:validation.motionSources?.tracks??animated,assets,frames,changed,simulated,verified:verified.length?verified:undefined,
+    const visualLayers=preview.objects.filter(row=>!(row.audio&&row.id?.startsWith('vb-'))).length;
+    return {sounds,scene,image,localImage,files,impact,conflict,proposal:host&&!host.drawing?candidate:undefined,final:host?next:undefined,report:{...(config.author?{revision:outputRevision(snapshot)}:{}),validation,metrics,tracks,subjects:verifiedIds.length,sources:Object.keys(files),layers:visualLayers,customLayers:custom.length,drawingDetails,animated:validation.motionSources?.tracks??animated,assets,frames,changed,simulated,verified:verified.length?verified:undefined,
         warnings:warnings?.filter(w=>w.code!=='PENDING_RENDER')}};
   },[],sources,sounds);
 }

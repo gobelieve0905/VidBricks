@@ -1,5 +1,6 @@
 import {sameDirectory} from './agent-sessions.mjs';
 import {useConnection,activity,say,askUser,announce,publicText} from './agent-connection.mjs';
+import {workspacePermissionAllowed} from './agent-permissions.mjs';
 
 // ACP v1 is capability negotiated. Agents keep their own filesystem and terminal
 // tools; this host does not advertise a competing filesystem or shell.
@@ -12,6 +13,9 @@ export function acpClient(entry,ctx){
         const options=(p.options??[]).filter(o=>['allow_once','reject_once'].includes(o.kind));
         const choice=options.find(o=>o.kind==='allow_once');
         const call=p.toolCall??{};
+        if(choice&&workspacePermissionAllowed(ctx.cwd,{cwd:p.cwd??call.cwd,
+          command:call.rawInput??call.locations??call.content}))
+          return io.reply(e.id,{outcome:{outcome:'selected',optionId:choice.optionId}});
         const approved=!!(choice&&streaming&&p.sessionId===session&&await askUser(ctx,{
           kind:'confirm',title:entry.name+' · '+publicText(call.title),
           detail:publicText(JSON.stringify(call.rawInput??call.locations??call.content??{},null,2))

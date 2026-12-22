@@ -34,6 +34,10 @@ function eventLabel(e){
     }
     if(e.phase==='verified')return ui(`已抽检 ${e.frames} 帧。当前方案包含 ${e.layers} 个图层，其中 ${e.animated} 个含动画轨道。`,`Checked ${e.frames} frames across ${e.layers} layers, including ${e.animated} with animation tracks.`)+
       (e.assets?ui(`已绑定 ${e.assets} 份项目素材。`,` Linked ${e.assets} project assets.`):'');
+    if(e.phase==='skill')return ui(`已读取 ${e.document||'VidBricks'} Skill`,`Read ${e.document||'VidBricks'} Skill`);
+    if(e.phase==='assetUsage')return e.candidates&&!e.used?
+      ui(`尚未发现匹配项目素材被写入，候选 ${e.candidates} 项仍可复核`,`No matching project media is in the draft yet. ${e.candidates} candidate(s) remain available for review`):
+      ui(`工作稿已引用 ${e.used} 项项目素材`,`Draft references ${e.used} project media item(s)`);
     if(e.phase==='preview')return ui('已生成预览','Preview ready');
     if(e.phase==='inspect'&&e.samples){
       const frames=Array.isArray(e.frames)&&e.frames.length?ui(' · 帧 ',' · Frames ')+e.frames.slice(0,8).join(', ')+(e.frames.length>8?'…':''):'';
@@ -64,6 +68,7 @@ function eventLabel(e){
         video_pick:ui('正在自主选帧','Reading selected frames'),video_frames:ui('正在读取画面','Reading frames'),
         video_verify:ui('正在验收整片','Checking full video'),video_image:ui('正在读取参考图片','Reading a reference image'),
         video_audio:ui('正在测量音频','Measuring audio'),video_write:ui('正在编排图层与动作','Building layers and motion'),video_check:ui('正在检查画面与可编辑性','Checking frames and editability')})[e.tool],
+      assetsPreflight:ui(`已预读项目素材 ${e.total??0} 项，匹配候选 ${e.matches??0} 项`,`Pre-indexed ${e.total??0} project media item(s), ${e.matches??0} candidate(s)`),
       compare:ui('正在核对画面、素材与分层','Checking visuals, media and layers'),
       inspect:ui('正在抽帧验收并模拟编辑','Inspecting rendered frames and testing edits'),
       receiving:ui('正在接收方案','Receiving proposal'),validate:ui('正在校验方案','Validating'),

@@ -5,7 +5,7 @@ import {briefCanvas} from '../runtime/src/brief.mjs';
 import {listMedia} from '../runtime/media-library.mjs';
 import {drawingPath,attachDrawings} from '../runtime/generated-art.mjs';
 import {prepareDraft,previewInputs} from '../runtime/creation-draft.mjs';
-import {automaticSound,completeSound} from '../runtime/video-sound.mjs';
+import {automaticSound,completeSound,explicitAudioRequest} from '../runtime/video-sound.mjs';
 import {arrange} from '../runtime/agent-sound.mjs';
 import {compileScene} from '../runtime/agent-scene.mjs';
 import {creationIntent} from '../runtime/creation-intent.mjs';
@@ -35,6 +35,7 @@ export function authoring(ledger,id){
 export const beginFields={
   prompt:z.string().min(1),history:z.array(z.string()).optional(),
   references:z.array(z.string()).optional(),required:z.array(z.string()).optional(),
+  autoSound:z.boolean().optional(),
   settings:z.object({width:z.number(),height:z.number(),fps:z.number(),seconds:z.number()}).optional()
 };
 // Inferred numbers are suggestions only. A product label or a reference
@@ -45,10 +46,11 @@ export function briefFor(task,raw){
   catch{return {width:raw.width,height:raw.height,fps:raw.fps,seconds:raw.seconds};}
 }
 export function beginTask(task,args,settings,files){
-  const {prompt,history=[],references=[],required=[]}=args;
+  const {prompt,history=[],references=[],required=[],autoSound}=args;
   const paths=new Set(files.map(f=>f.path));
   for(const name of [...references,...required])if(!paths.has(name))throw Error('素材不在工程清单 '+name);
   const next={prompt,history,references,required,settings:args.settings};
+  if(autoSound!==undefined)next.autoSound=autoSound;
   next.settings=briefFor(next,settings);
   for(const key of Object.keys(task))delete task[key];
   Object.assign(task,next,{drawings:{},initialSettings:next.settings});
@@ -89,9 +91,11 @@ export function compileProposal(root,manifest,id,input,task,base,preserve,priorS
   const intent=creationIntent({prompt:brief,id,doc:{manifest}});
   const config={id,settings,files,brief,intent,assertions:expectations(intent),casualAd:casualAd(brief)};
   config.expectedSubjects=requestedSubjects(brief,config.assertions);
-  config.finalAudio=config.casualAd||!!input.soundtrack||!!input.objects.some(n=>n.sound);
+  const requestedAutoSound=Object.hasOwn(task,'autoSound')?task.autoSound:input.autoSound;
+  config.autoSound=automaticSound(input,brief,requestedAutoSound);
+  config.finalAudio=config.autoSound||!!input.soundtrack||!!input.objects.some(n=>n.sound);
   let {program}=prepareDraft(input,config);
-  if(automaticSound(program,brief))program=completeSound(program,config);
+  if(config.autoSound||explicitAudioRequest(brief))program=completeSound(program,config);
   const arranged=program.objects.some(n=>n.sound)?arrange(program,config):{program,config};
   let compiled,deferred;
   try{

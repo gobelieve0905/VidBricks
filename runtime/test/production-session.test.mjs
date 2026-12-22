@@ -133,7 +133,7 @@ test('工程 HTTP 与窗口连续操作和 Studio 编译同一规格，重读、
   const windowCall=(method,args)=>liveProduction(root,w,snap,{method,...args},async()=>({applied:true}));
   const expected=compileScene(scene,{id,settings,files:[]}).scene;
   for(const invoke of [call,windowCall]){
-    await invoke('video_begin',brief);
+    await invoke('video_begin',{...brief,autoSound:false});
     const catalog=data(await invoke('video_resources',{queries:[{kind:'component',query:'Tile'}]}));
     assert.equal(catalog.results[0][0].component,'Tile');
     assert.equal(data(await invoke('video_task',{section:'instruction'})).prompt,brief.prompt);
@@ -211,7 +211,7 @@ test('HTTP 与窗口用同一 drawing、局部时钟、条件控件与合成音�
     components:[{name:'Splash',props:{life:{type:'number',label:'时长',default:18,range:[8,30],editable:true}}}],
     checks:[{id:'burst',op:'props',frame:105,value:{life:11}}],soundtrack:'authored'};
   for(const invoke of [windowCall,call]){
-    await invoke('video_begin',{prompt:'4秒，水花',settings:{width:640,height:360,fps:30,seconds:4}});
+    await invoke('video_begin',{prompt:'4秒，水花',settings:{width:640,height:360,fps:30,seconds:4},autoSound:false});
     await invoke('video_write',{path,content});
     assert.equal((await invoke('video_read',{path})).content[0].text,content);
     await invoke('video_write',{path:'scene.json',content:JSON.stringify(scene)});
@@ -267,7 +267,8 @@ test('直接和计算追加重复主体都保留既有原生行，切换草稿�
     await call(mode,mode==='video_compute'?{mode:'append',expression:JSON.stringify(scene.objects)}:{objects:scene.objects});
     const before=data(await call('video_read',{path:'vidbricks-project.json'})).compositions[0];
     assert.deepEqual(before.objects[0],native);
-    assert.equal(before.objects.length,3);
+    assert.deepEqual(before.objects.slice(0,3).map(o=>o.id),['base','ball-0','ball-1']);
+    assert(before.objects.some(o=>o.audio),'默认视频应包含音频层');
     const {ticket}=data(await call('video_verify',{background:true,composition:id}));
     await call('video_patch',{patches:[{id:'ball-0',changes:{pivot:[202,176]}}]});
     await assert.rejects(call('video_verify',{ticket}),/过期/);
