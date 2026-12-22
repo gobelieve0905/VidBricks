@@ -95,7 +95,10 @@ export function piClient(entry,ctx){
     ctx.report?.({phase:'request',agent:entry.id,model,nativeModel:publicModel(state.model),thinking:state.thinkingLevel});
     io.interrupt(()=>{void io.request('abort').catch(()=>{});});
     active=true;
-    const result=await io.request('prompt',{message:ctx.prompt,...ctx.images?.length?{images:ctx.images}:{}});
+    // Attachments are optional. If Pi explicitly reports no image modality,
+    // keep the text request alive so the Agent can inspect the project itself.
+    const images=state.model?.input?.includes?.('image')===true?ctx.images:undefined;
+    const result=await io.request('prompt',{message:ctx.prompt,...images?.length?{images}: {}});
     if(result?.disposition==='handled')return {answer:'',session};
     legacy=!result?.disposition;
     if(active)ctx.onSteer?.(message=>io.request('steer',{message}));

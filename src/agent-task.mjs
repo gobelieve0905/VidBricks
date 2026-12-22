@@ -32,7 +32,7 @@ export async function withAgentTools(options,tools){
   };
   const link=await taskChannel({...tools,entry,signal,root:options.cwd,context,skill,catalog,execute});
   try{
-    const packet=referencePacket({request:options.prompt,context,link,images:options.images,catalog});
+    const packet=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill});
     link.writeContext(packet);
     const prompt=referencePrompt(packet);
     const target=entry.protocol==='external'&&context&&{composition:context.composition,frame:context.frame,

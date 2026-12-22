@@ -88,7 +88,7 @@ for await(const line of createInterface({input:process.stdin})){
     ];
     if(m.method==='initialize')reply({protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{list:{},options:{}}}});
     if(m.method==='session/options')reply({configOptions});
-    if(m.method==='session/new'){write({configOptions:p.configOptions});reply({sessionId:active,configOptions});}
+    if(m.method==='session/new'){write({sessionNew:p});write({configOptions:p.configOptions});reply({sessionId:active,configOptions});}
     if(m.method==='session/list')reply({sessions:[{sessionId:active,cwd:process.cwd(),title:'本地测试'}]});
     if(m.method==='session/load'){active=p.sessionId;reply({configOptions});}
     if(m.method==='session/prompt'){
@@ -117,10 +117,16 @@ for await(const line of createInterface({input:process.stdin})){
         send({jsonrpc:'2.0',id:13,method:'item/commandExecution/requestApproval',params:{threadId:active,itemId:'1',command:'echo hello'}});
         continue;
       }
+      if(text.startsWith('elicitation-form')){
+        send({jsonrpc:'2.0',id:13,method:'mcpServer/elicitation/request',params:{threadId:active,serverName:'offline-mcp',request:{mode:'form',message:'填写离线测试字段',requestedSchema:{type:'object',properties:{answer:{type:'string'}}}}}});
+        continue;
+      }
       event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:perform(text)}});
       event('turn/completed',{threadId:active,turn:{...turn,status:'completed'}});
     }
     if(m.id===13){
+      if(m.result?.action){write({elicitation:m.result});event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:m.result.action}});event('turn/completed',{threadId:active,turn:{id:'t',status:'completed'}});continue;
+      }
       event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:m.result.decision}});
       event('turn/completed',{threadId:active,turn:{id:'t',status:'completed'}});
     }

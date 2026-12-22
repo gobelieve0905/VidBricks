@@ -56,7 +56,7 @@ installAuthor(executable,async({call,prompt})=>{
     await write(colorFile,"export const color:string='"+(branch?'#ff2244':'#66bbee')+"';");
   }else{
     assert(instruction.includes('用 TSX 创建轨道动画'));
-    assert(!prompt.includes(skill),'Skill 应由客户端自主读取');
+    assert(prompt.includes(skill),'VidBricks 默认 Skill 应随原生请求加载');
     await write('drawings/input.ts','export type Input={time:number,props:{speed:number}};');
     await write('drawings/art.tsx',source);
     await write(colorFile,'export const color:string=123;');

@@ -576,7 +576,10 @@ export function mountAssistant(ctx) {
     });
     function connectionFields(){
       const protocol=model.models?.protocol;
-      const inherit=mode.value==='restore'||!protocol||['external','acp'].includes(protocol);
+      // External handoff has no transport through which VidBricks can apply a
+      // model or reasoning choice. ACP exposes negotiated config options and
+      // must keep the same selectors as the other native protocols.
+      const inherit=mode.value==='restore'||!protocol||protocol==='external';
       chat.level.hidden=inherit;
       modelField.hidden=inherit;
       connection.hidden=mode.value==='restore';

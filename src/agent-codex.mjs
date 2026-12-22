@@ -35,7 +35,26 @@ async function question(io,ctx,{id,method,params:q},items){
     }
     return io.reply(id,{answers});
   }
-  if(method==='mcpServer/elicitation/request')return io.reply(id,{action:'decline',content:null,_meta:null});
+  if(method==='mcpServer/elicitation/request'){
+    const request=q.request??{};
+    const mode=request.mode;
+    const form=['form','openai/form','openaiForm'].includes(mode)||!!request.requestedSchema;
+    const meta=q._meta??request._meta??null;
+    const detail=[q.serverName&&`MCP ${q.serverName}`,request.message,
+      form&&request.requestedSchema&&'请按 requestedSchema 粘贴 JSON：'+JSON.stringify(request.requestedSchema),
+      mode==='url'&&request.url&&`外部页面：${request.url}`].filter(Boolean).join('\n');
+    if(form){
+      const value=await askUser(ctx,{kind:'text',title:'Codex · MCP 信息请求',detail:publicText(detail)});
+      if(typeof value!=='string'||!value.trim())return io.reply(id,{action:'decline',content:null,_meta:meta});
+      let content;
+      try{content=JSON.parse(value);}catch{return io.reply(id,{action:'decline',content:null,_meta:meta});}
+      if(!content||typeof content!=='object'||Array.isArray(content))
+        return io.reply(id,{action:'decline',content:null,_meta:meta});
+      return io.reply(id,{action:'accept',content,_meta:meta});
+    }
+    const ok=await askUser(ctx,{kind:'confirm',title:'Codex · MCP 外部请求',detail:publicText(detail)});
+    return io.reply(id,{action:ok===true?'accept':'decline',content:null,_meta:meta});
+  }
   io.unsupported(id);
 }
 

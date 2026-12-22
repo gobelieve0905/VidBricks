@@ -12,6 +12,12 @@ import {scopeFor} from './src/guard.mjs';
 
 const stateFile=(directory,id,session)=>bindingPath(directory,id,session??'legacy')+'.draft';
 const digest=doc=>hash(JSON.stringify([doc.manifest,doc.values]));
+const mentionFields=['type','name','path','token','id','from','to','detail','ids','component','kind'];
+export function mentionPacket(references=[]){
+  return (Array.isArray(references)?references:[]).map(reference=>Object.fromEntries(
+    mentionFields.filter(key=>reference?.[key]!==undefined).map(key=>[key,reference[key]])
+  ));
+}
 export function hasAgentDraft(directory,id,session){
   return !!id&&!!session&&fs.existsSync(stateFile(directory,id,session));
 }
@@ -118,7 +124,7 @@ export async function agentTurn(ctx,body){
   let stale=false;
   const result=await createWithAgent(options,{id,doc,frame,readOnly:action==='consult',scope:body.scope,
     settings:body.settings,autoSound:body.autoSound,choice:body.choice,selection:body.selection,references,required,
-    mentions:(body.references??[]).map(({type,name,path,token,id,from,to})=>({type,name,path,token,id,from,to})),
+    mentions:mentionPacket(body.references),
     workspaceFile:body.privateNotes?undefined:bindingPath(directory,id,session)+'.work',
     onDraft:snapshot=>{
       if(body.privateNotes)return;

@@ -59,8 +59,8 @@ export function acpClient(entry,ctx){
     io.on(async e=>{
       const p=e.params??{};
       if(e.method==='session/request_permission'&&e.id!=null){
-        const options=(p.options??[]).filter(o=>['allow_once','reject_once'].includes(o.kind));
-        const choice=options.find(o=>o.kind==='allow_once');
+        const options=(p.options??[]).filter(o=>['allow_once','allow_always','reject_once','reject_always'].includes(o.kind));
+        const choice=options.find(o=>o.kind==='allow_once')??options.find(o=>o.kind==='allow_always');
         const call=p.toolCall??{};
         if(choice&&workspacePermissionAllowed(ctx.cwd,{cwd:p.cwd??call.cwd,
           command:call.rawInput??call.locations??call.content}))
@@ -69,7 +69,7 @@ export function acpClient(entry,ctx){
           kind:'confirm',title:entry.name+' · '+publicText(call.title),
           detail:publicText(JSON.stringify(call.rawInput??call.locations??call.content??{},null,2))
         })===true);
-        const option=approved?choice:options.find(o=>o.kind==='reject_once');
+        const option=approved?choice:options.find(o=>o.kind==='reject_once')??options.find(o=>o.kind==='reject_always');
         return io.reply(e.id,{outcome:option?{outcome:'selected',optionId:option.optionId}:{outcome:'cancelled'}});
       }
       if(e.id!=null&&e.method)return io.unsupported(e.id);
@@ -100,8 +100,9 @@ export function acpClient(entry,ctx){
         configOptions:available,imageInput:caps.promptCapabilities?.image===true,
         resume:!!(caps.loadSession||caps.sessionCapabilities?.resume)};
     }
-    if(ctx.images?.length&&!caps.promptCapabilities?.image)throw Error('此 ACP 连接未声明图片输入，请在原生客户端查看工程画面');
-    const options={cwd:ctx.cwd,mcpServers:[]};
+    // Do not send an empty MCP list. ACP agents may have their own configured
+    // servers, and an explicit empty list would silently remove them.
+    const options={cwd:ctx.cwd};
     let available=[];
     const canResume=!!(caps.loadSession||caps.sessionCapabilities?.resume);
     if(ctx.session&&!canResume)throw Error('当前 ACP 连接无法恢复指定会话，未自动新建');
@@ -132,7 +133,10 @@ export function acpClient(entry,ctx){
       selectedConfig(actual,'thinking')||ctx.thinking,entry);
     io.interrupt(()=>io.notify('session/cancel',{sessionId:session}));
     streaming=true;
-    const prompt=[{type:'text',text:ctx.prompt},...(ctx.images??[]).map(b=>({type:'image',data:b.data,mimeType:b.mimeType}))];
+    // An attachment is a convenience from the VidBricks editor. It must not
+    // prevent an Agent from using its own project and video readers when the
+    // negotiated ACP surface has no image input capability.
+    const prompt=[{type:'text',text:ctx.prompt},...(caps.promptCapabilities?.image===true?(ctx.images??[]).map(b=>({type:'image',data:b.data,mimeType:b.mimeType})):[])];
     const result=await io.request('session/prompt',{sessionId:session,prompt});
     if(result.stopReason!=='end_turn')throw Error('ACP · '+publicText(result.stopReason||'未完成'));
     return {session,answer,usage:result.usage??usage};

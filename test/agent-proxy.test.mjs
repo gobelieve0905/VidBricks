@@ -8,6 +8,7 @@ import {test} from 'node:test';
 import {taskChannel} from '../src/agent-channel.mjs';
 import {videoGuide} from '../src/video-guide.mjs';
 import {createAgentDraft,referencePacket,referencePrompt} from '../src/agent-draft.mjs';
+import {mentionPacket} from '../runtime/agent-turn.mjs';
 import {readJson} from '../src/files.mjs';
 import {readRefinement} from '../src/refine-store.mjs';
 
@@ -41,7 +42,8 @@ test('用户指代载荷独立于 Agent 读取方式，桥接工具保持可选'
     context:{composition:'demo',frame:18,selection:['title'],mentions:[{text:'标题'}]},
     link:{ticket:'ticket-1',command:'/tmp/vb.mjs'},
     images:[{mimeType:'image/png',data:'abcd'}],
-    catalog:{studio_selection:{description:'读取选择'},video_preview:{description:'读取预览'}}
+    catalog:{studio_selection:{description:'读取选择'},video_preview:{description:'读取预览'}},
+    skill:videoGuide('skill')
   });
   const prompt=referencePrompt(packet);
   assert.equal(prompt.split('\n\n',1)[0],'把选中的标题改成蓝色');
@@ -50,6 +52,14 @@ test('用户指代载荷独立于 Agent 读取方式，桥接工具保持可选'
   assert.match(prompt,/Agent 可以使用自己的方式读取视频和工程/);
   assert.match(prompt,/仅在需要工程桥接时使用/);
   assert.match(prompt,/image\/png/);
+  assert.match(prompt,/【VidBricks 默认 Skill】/);
+  assert.match(prompt,/AI 决定如何创作/);
+});
+
+test('组件批注传输保留组件身份、实例集合和时间范围',()=>{
+  assert.deepEqual(mentionPacket([{type:'component',name:'卡片',component:'Card',id:'Card',ids:['a','b'],detail:'Card',token:'@卡片',from:12,to:36,ignored:'drop'}]),[
+    {type:'component',name:'卡片',token:'@卡片',id:'Card',from:12,to:36,detail:'Card',ids:['a','b'],component:'Card'}
+  ]);
 });
 
 test('Agent 自主绑定 brief，宿主上下文使用传入的画布设置', async () => {

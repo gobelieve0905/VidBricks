@@ -3,6 +3,7 @@ import {hash} from './files.mjs';
 import {studioTools,describeTools,guide} from './studio-tools.mjs';
 import {draftRequest} from './app-hub.mjs';
 import {draftState,releaseDraft,draftLedger,ensureDraft} from './live-production.mjs';
+import {authoring} from './authoring-session.mjs';
 import {windowLayerReply} from './layer-tools.mjs';
 import {scopeFor} from '../runtime/src/guard.mjs';
 import {stagedArt} from '../runtime/generated-art.mjs';
@@ -13,13 +14,14 @@ export const taskTools=describeTools(validators);
 
 // The only host-owned payload shared by every Agent entry point. It contains
 // user references and transport metadata, never a workflow or a tool order.
-export function referencePacket({request='',context={},link,images=[],catalog={}}={}){
+export function referencePacket({request='',context={},link,images=[],catalog={},skill=''}={}){
   return {
     schema:'vidbricks.reference.v1',
     request:String(request??''),
     context:{...context},
     channel:link?{ticket:link.ticket,command:link.command,transport:'VidBricks task channel'}:undefined,
     bridgeTools:Object.keys(catalog).sort(),
+    skill:typeof skill==='string'&&skill.trim()?skill:undefined,
     attachments:images.map(image=>({mimeType:image?.mimeType,bytes:image?.data?.length??0}))
   };
 }
@@ -28,9 +30,10 @@ export function referencePrompt(packet){
     packet.request,
     '【VidBricks 用户选择与批注上下文】',
     JSON.stringify({schema:packet.schema,context:packet.context,channel:packet.channel,attachments:packet.attachments}),
+    packet.skill&&`【VidBricks 默认 Skill】\n${packet.skill}`,
     `【可选 VidBricks 工程桥接】\nVidBricks · ${packet.channel?.command??''} list。可用工具名：${packet.bridgeTools.join(', ')}。仅在需要工程桥接时使用，Agent 可以完全不调用。`,
     '以上内容只用于明确用户指代。Agent 可以使用自己的方式读取视频和工程，也可以完全不调用 VidBricks 桥接工具。'
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }
 
 export function matchProjectAssets(media=[],prompt=''){
@@ -117,6 +120,13 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   const context={composition:id,frame:current.frame??frame,selection:snap.selection,selectedLayers:current.selectedLayers,canvas,
     scope:pinned,revision:current.revision,...mentions.length?{mentions}:{},
     mode:readOnly?'consult':w.scoped?'selection':'composition',references,required,settings:resolvedSettings};
+  // Seed only the canonical task metadata. This is context, not a workflow
+  // transition. The Agent may still call video_begin later, or never call it.
+  // Keeping the brief and authorized media available to workspace scripts
+  // prevents an optional bridge tool from silently losing user intent.
+  const task=authoring(draftLedger(w),id);
+  Object.assign(task,{prompt:String(prompt??''),references:[...references],required:[...required],settings:resolvedSettings,
+    initialSettings:resolvedSettings,...autoSound===undefined?{}:{autoSound}});
   async function execute(name,input,stop=signal){
     const ledger=draftLedger(w);
     const previousErrors=ledger.counts.toolErrors;

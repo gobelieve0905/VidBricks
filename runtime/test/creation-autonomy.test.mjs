@@ -63,7 +63,7 @@ test('同一任务通过用户原生客户端和外部窗口，自主选帧、�
   const result=await generate(ctx,body,`async ({call,prompt,images})=>{
     const skill=(await call('video_guide',{document:'skill'})).content[0].text;
     assert.equal(skill,${JSON.stringify(videoGuide('skill'))});
-    assert(!prompt.includes(skill));
+    assert(prompt.includes(skill));
     assert(Array.isArray(images));
     assert.equal(fs.realpathSync(process.cwd()),${JSON.stringify(fs.realpathSync(directory))});
     const list=await call('video_task',{section:'assets'});
@@ -108,7 +108,7 @@ test('Pi 自主制作不附加第二轮审美裁判，不触发资源替换，�
   const {body,ctx,events}=await setup(t);
   delete body.production; // The public assistant entry also defaults to author.
   const result=await generate(ctx,body,`async ({call,prompt})=>{
-    assert(!prompt.includes(${JSON.stringify(videoGuide('skill'))}));
+    assert(prompt.includes(${JSON.stringify(videoGuide('skill'))}));
     const data=async section=>JSON.parse((await call('video_task',{section})).content[0].text);
     assert.equal((await data('instruction')).prompt,${JSON.stringify(body.prompt)});
     assert((await data('assets')).some(f=>f.path==='gel-2.svg'));

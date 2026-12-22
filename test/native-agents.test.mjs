@@ -81,9 +81,20 @@ test('ACP 只在能力声明后应用 VidBricks 选择的模型和推理强度',
   assert.equal(result.answer,'本地响应');
   const launch=requests().filter(row=>row.configOptions).at(-1);
   assert.deepEqual(launch.configOptions,[{configId:'model',value:'local'},{configId:'reasoning',value:'high'}]);
+  assert.equal(requests().filter(row=>row.sessionNew).at(-1).sessionNew.mcpServers,undefined);
   const catalog=await runAgent(options('acp',{inspect:'catalog'}));
   assert.equal(catalog.models[0].id,'local');
   assert.deepEqual(catalog.models[0].efforts,['low','high']);
+});
+test('ACP 未声明图片输入时仍把文字请求交给原生 Agent',async()=>{
+  const result=await runAgent(options('acp',{prompt:'图片附件降级',images:[{mimeType:'image/png',data:'aGVsbG8='}]}));
+  assert.equal(result.answer,'本地响应');
+  assert.equal(requests().filter(row=>row.prompt).at(-1).prompt.split('\n',1)[0],'图片附件降级');
+});
+test('Pi 未声明图片输入时仍把文字请求交给原生 Agent',async()=>{
+  const result=await runAgent(options('pi',{prompt:'Pi 图片附件降级',images:[{mimeType:'image/png',data:'aGVsbG8='}]}));
+  assert.equal(result.answer,'本地响应');
+  assert.equal(requests().filter(row=>row.prompt).at(-1).prompt.split('\n',1)[0],'Pi 图片附件降级');
 });
 test('原生审批须逐次同意，未授权时拒绝，停止只中断当前请求',async()=>{
   const ctx=options('codex',{prompt:'approve-outside'});
@@ -97,6 +108,16 @@ test('原生审批须逐次同意，未授权时拒绝，停止只中断当前�
   await assert.rejects(done,/abort/i);
   await delay(50);
   assert(requests().some(row=>row.method==='turn/interrupt'));
+});
+test('Codex MCP elicitation 交给用户决定，不再静默拒绝',async()=>{
+  const result=await runAgent(options('codex',{prompt:'elicitation-form',confirm:async question=>{
+    assert.equal(question.kind,'text');
+    assert.match(question.detail,/离线测试字段/);
+    return '{"answer":"ok"}';
+  }}));
+  assert.equal(result.answer,'accept');
+  assert.deepEqual(requests().filter(row=>row.elicitation).at(-1).elicitation,
+    {action:'accept',content:{answer:'ok'},_meta:null});
 });
 test('固定选区可以多轮精修，越界、过期请求和直接应用均被拒绝',async()=>{
   const draft=await createAgentDraft({root,id:composition,doc,frame:25,scope,prompt:'修改',signal:AbortSignal.timeout(10000)});
