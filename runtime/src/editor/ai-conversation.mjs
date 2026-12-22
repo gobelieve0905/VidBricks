@@ -163,7 +163,10 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     const current=model.value?data?.models.find(m=>(data.protocol==='pi'?m.provider+'/'+m.id:m.id)===model.value):data?.selected;
     if(data?.identity!==store.agentIdentity){store.agentIdentity=data?.identity;store.thinking='';}
     for(const option of thinking.options)option.disabled=!!(option.value&&current?.efforts&&!current.efforts.includes(option.value));
-    thinking.disabled=current?.reasoning===false||['external','acp'].includes(data?.protocol)||!data?.protocol;
+    const acpThinking= data?.protocol==='acp'&&Array.isArray(data.configOptions)&&
+      data.configOptions.some(option=>option?.category==='thought_level'||/reason|think|effort/i.test(`${option?.id??''} ${option?.name??''}`));
+    thinking.disabled=current?.reasoning===false||data?.protocol==='external'||!data?.protocol||
+      (data?.protocol==='acp'&&!acpThinking);
     thinking.value=thinking.disabled||current?.efforts&&!current.efforts.includes(store.thinking)?'':store.thinking||'';
     const name=model.value||(current?current.provider+'/'+current.id:'');
     thinking.title=thinking.disabled?ui('不支持调整推理强度','Fixed effort'):ui('推理强度','Reasoning effort')+' · '+strength(thinking.value||data?.thinking);

@@ -159,7 +159,7 @@ export function modelPicker(api,warn,compact=false,chat={}){
   let pending;
   function modelMenu(){
     const protocol=current?.protocol;
-    if(!current?.available||!['codex','pi','claude'].includes(protocol))return;
+    if(!current?.available||!['codex','pi','claude','acp'].includes(protocol))return;
     function action(label,key){
       const option=new Option(label,'');
       option.dataset.action=key;
@@ -256,7 +256,7 @@ export function modelPicker(api,warn,compact=false,chat={}){
       agent.onchange=()=>{
         const row=data.agents.find(a=>a.id===agent.value);
         show(row);
-        if(row?.available&&['codex','pi'].includes(row.protocol))void model.reloadModels(true);
+        if(row?.available&&['codex','pi','acp'].includes(row.protocol))void model.reloadModels(true);
         filter.value='';filter.oninput();
         if(row&&(!needsConnection||row.protocol==='external'))panel.open=false;
       };
@@ -287,7 +287,7 @@ export function modelPicker(api,warn,compact=false,chat={}){
       model.dispatchEvent(new Event('modelsready'));
       state.textContent=data.status==='login'?ui('请先在原生客户端登录','Sign in using your client'):
         data.status==='ready'?ui('已连接','Connected'):ui('请在客户端确认状态','Check your client');
-      if(!data.models.length&&data.status!=='login'&&['codex','pi','claude'].includes(current.protocol)){
+      if(!data.models.length&&data.status!=='login'&&['codex','pi','claude','acp'].includes(current.protocol)){
         state.textContent=ui('客户端未列出模型。可输入模型 ID 或沿用原生设置。','No models listed. Enter a model ID or keep client defaults.');
         panel.open=true;
       }

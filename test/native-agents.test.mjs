@@ -75,6 +75,16 @@ for(const protocol of ['acp','claude','codex','pi']){
     await assert.rejects(runAgent({...ctx,agent:'external',handoff:async()=>{}}),/另一套/);
   });
 }
+test('ACP 只在能力声明后应用 VidBricks 选择的模型和推理强度',async()=>{
+  const chat=randomUUID();
+  const result=await runAgent(options('acp',{composition,chat,model:'local',thinking:'high'}));
+  assert.equal(result.answer,'本地响应');
+  const launch=requests().filter(row=>row.configOptions).at(-1);
+  assert.deepEqual(launch.configOptions,[{configId:'model',value:'local'},{configId:'reasoning',value:'high'}]);
+  const catalog=await runAgent(options('acp',{inspect:'catalog'}));
+  assert.equal(catalog.models[0].id,'local');
+  assert.deepEqual(catalog.models[0].efforts,['low','high']);
+});
 test('原生审批须逐次同意，未授权时拒绝，停止只中断当前请求',async()=>{
   const ctx=options('codex',{prompt:'approve-outside'});
   const inside=await runAgent({...ctx,prompt:'approve',confirm:async()=>{throw Error('项目内命令不应弹窗');}});

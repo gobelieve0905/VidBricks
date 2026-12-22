@@ -82,10 +82,15 @@ for await(const line of createInterface({input:process.stdin})){
     send({type:'system',subtype:'init',session_id:session,model:'offline'});
     send({type:'result',subtype:'success',result:perform(m.message.content[0].text),session_id:session});
   }else if(protocol==='acp'){
-    if(m.method==='initialize')reply({protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{list:{}}}});
-    if(m.method==='session/new')reply({sessionId:active});
+    const configOptions=[
+      {id:'model',name:'Model',category:'model',type:'select',currentValue:'local',options:[{value:'local',name:'Offline'}]},
+      {id:'reasoning',name:'Reasoning',category:'thought_level',type:'select',currentValue:'high',options:[{value:'low',name:'Low'},{value:'high',name:'High'}]}
+    ];
+    if(m.method==='initialize')reply({protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{list:{},options:{}}}});
+    if(m.method==='session/options')reply({configOptions});
+    if(m.method==='session/new'){write({configOptions:p.configOptions});reply({sessionId:active,configOptions});}
     if(m.method==='session/list')reply({sessions:[{sessionId:active,cwd:process.cwd(),title:'本地测试'}]});
-    if(m.method==='session/load'){active=p.sessionId;reply({});}
+    if(m.method==='session/load'){active=p.sessionId;reply({configOptions});}
     if(m.method==='session/prompt'){
       const text=perform(p.prompt[0].text);
       event('session/update',{sessionId:active,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}});

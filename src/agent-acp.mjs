@@ -2,6 +2,55 @@ import {sameDirectory} from './agent-sessions.mjs';
 import {useConnection,activity,say,askUser,announce,publicText} from './agent-connection.mjs';
 import {workspacePermissionAllowed} from './agent-permissions.mjs';
 
+function optionValues(option){
+  const values=[];
+  for(const item of option?.options??[]){
+    if(Array.isArray(item.options))values.push(...item.options);
+    else if(item?.value!=null)values.push(item);
+  }
+  return values;
+}
+
+function configOptions(result){
+  return Array.isArray(result?.configOptions)?result.configOptions:[];
+}
+
+function optionKind(option){
+  const text=[option?.id,option?.name,option?.category].filter(Boolean).join(' ').toLowerCase();
+  if(option?.category==='model'||/model/.test(text))return 'model';
+  if(option?.category==='thought_level'||/(reason|think|effort|推理)/.test(text))return 'thinking';
+}
+
+function findOption(options,kind){
+  return options.find(option=>optionKind(option)===kind&&option.type==='select');
+}
+
+function requestedConfig(options,model,thinking){
+  const entries=[];
+  for(const [kind,value] of [['model',model],['thinking',thinking]]){
+    if(value==null)continue;
+    const option=findOption(options,kind);
+    if(!option)throw Error(`当前 ACP Agent 未声明${kind==='model'?'模型':'推理强度'}配置能力，无法应用 VidBricks 的选择`);
+    const values=optionValues(option);
+    if(values.length&&!values.some(item=>item.value===value))
+      throw Error(`当前 ACP Agent 不支持所选${kind==='model'?'模型':'推理强度'}，未发送`);
+    entries.push({configId:option.id,value});
+  }
+  return entries;
+}
+
+function selectedConfig(options,kind){
+  return findOption(options,kind)?.currentValue;
+}
+
+function publicModels(options){
+  const model=findOption(options,'model');
+  const thinking=findOption(options,'thinking');
+  const efforts=optionValues(thinking).map(item=>item.value);
+  return optionValues(model).map(item=>({id:item.value,name:item.name,provider:'acp',
+    reasoning:!!thinking,efforts}));
+}
+
 // ACP v1 is capability negotiated. Agents keep their own filesystem and terminal
 // tools; this host does not advertise a competing filesystem or shell.
 export function acpClient(entry,ctx){
@@ -41,14 +90,31 @@ export function acpClient(entry,ctx){
       const page=await io.setup('session/list',{cwd:ctx.cwd,...ctx.cursor?{cursor:ctx.cursor}:{}});
       return {sessions:page.sessions.filter(t=>!t.cwd||sameDirectory(t.cwd,ctx.cwd)).map(t=>({id:t.sessionId,title:publicText(t.title||t.sessionId).slice(0,160)})),cursor:page.nextCursor};
     }
-    if(ctx.inspect)return {status:'ready',version:response.agentInfo?.version,auth:'unknown',models:[],
-      imageInput:caps.promptCapabilities?.image===true,resume:!!(caps.loadSession||caps.sessionCapabilities?.resume)};
-    if(ctx.model||ctx.thinking)throw Error('当前 ACP 连接沿用原生会话的模型及推理配置');
+    if(ctx.inspect){
+      let available=[];
+      if(caps.sessionCapabilities?.options){
+        const result=await io.setup('session/options',{cwd:ctx.cwd});
+        available=configOptions(result);
+      }
+      return {status:'ready',version:response.agentInfo?.version,auth:'unknown',models:publicModels(available),
+        configOptions:available,imageInput:caps.promptCapabilities?.image===true,
+        resume:!!(caps.loadSession||caps.sessionCapabilities?.resume)};
+    }
     if(ctx.images?.length&&!caps.promptCapabilities?.image)throw Error('此 ACP 连接未声明图片输入，请在原生客户端查看工程画面');
     const options={cwd:ctx.cwd,mcpServers:[]};
+    let available=[];
+    const canResume=!!(caps.loadSession||caps.sessionCapabilities?.resume);
+    if(ctx.session&&!canResume)throw Error('当前 ACP 连接无法恢复指定会话，未自动新建');
+    if(ctx.model||ctx.thinking){
+      if(!caps.sessionCapabilities?.options)
+        throw Error('当前 ACP Agent 未声明会话配置能力，无法应用 VidBricks 的模型或推理选择');
+      const query={cwd:ctx.cwd,...ctx.session?{sessionId:ctx.session}:{}};
+      available=configOptions(await io.setup('session/options',query));
+      const selected=requestedConfig(available,ctx.model,ctx.thinking);
+      if(selected.length)options.configOptions=selected;
+    }
     let state;
     if(ctx.session){
-      if(!caps.loadSession&&!caps.sessionCapabilities?.resume)throw Error('当前 ACP 连接无法恢复指定会话，未自动新建');
       session=ctx.session;
       state=await io.request(caps.loadSession?'session/load':'session/resume',{...options,sessionId:session});
     }else{
@@ -57,7 +123,13 @@ export function acpClient(entry,ctx){
     if(state?.sessionId&&session!==state.sessionId)throw Error('目标 Agent 返回了不同的会话，未发送');
     if(!session||state?.cwd&&!sameDirectory(state.cwd,ctx.cwd))throw Error('无法确认原生会话或工程目录，未发送');
     ctx.bound(session,{resume:!!(caps.loadSession||caps.sessionCapabilities?.resume)});
-    announce(ctx,state?.models?.currentModelId,undefined,entry);
+    const actual=configOptions(state);
+    for(const entry of options.configOptions??[]){
+      const applied=actual.find(option=>option.id===entry.configId);
+      if(applied?.currentValue!==entry.value)throw Error(`ACP Agent 未接受所选配置 ${entry.configId}，未发送`);
+    }
+    announce(ctx,selectedConfig(actual,'model')||ctx.model||state?.models?.currentModelId,
+      selectedConfig(actual,'thinking')||ctx.thinking,entry);
     io.interrupt(()=>io.notify('session/cancel',{sessionId:session}));
     streaming=true;
     const prompt=[{type:'text',text:ctx.prompt},...(ctx.images??[]).map(b=>({type:'image',data:b.data,mimeType:b.mimeType}))];

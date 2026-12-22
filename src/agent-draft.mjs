@@ -11,6 +11,28 @@ const text=value=>({content:[{type:'text',text:typeof value==='string'?value:JSO
 const validators=studioTools({bound:true});
 export const taskTools=describeTools(validators);
 
+// The only host-owned payload shared by every Agent entry point. It contains
+// user references and transport metadata, never a workflow or a tool order.
+export function referencePacket({request='',context={},link,images=[],catalog={}}={}){
+  return {
+    schema:'vidbricks.reference.v1',
+    request:String(request??''),
+    context:{...context},
+    channel:link?{ticket:link.ticket,command:link.command,transport:'VidBricks task channel'}:undefined,
+    bridgeTools:Object.keys(catalog).sort(),
+    attachments:images.map(image=>({mimeType:image?.mimeType,bytes:image?.data?.length??0}))
+  };
+}
+export function referencePrompt(packet){
+  return [
+    packet.request,
+    '【VidBricks 用户选择与批注上下文】',
+    JSON.stringify({schema:packet.schema,context:packet.context,channel:packet.channel,attachments:packet.attachments}),
+    `【可选 VidBricks 工程桥接】\nVidBricks · ${packet.channel?.command??''} list。可用工具名：${packet.bridgeTools.join(', ')}。仅在需要工程桥接时使用，Agent 可以完全不调用。`,
+    '以上内容只用于明确用户指代。Agent 可以使用自己的方式读取视频和工程，也可以完全不调用 VidBricks 桥接工具。'
+  ].join('\n\n');
+}
+
 export function matchProjectAssets(media=[],prompt=''){
   const briefText=String(prompt??'').normalize('NFKC').toLowerCase();
   const keywords=[...briefText.matchAll(/[a-z0-9][a-z0-9_-]{1,}|[\p{Script=Han}]{2,}/gu)]

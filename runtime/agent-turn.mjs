@@ -102,7 +102,7 @@ export async function agentTurn(ctx,body){
   const {action,doc,id,prompt,session='legacy',frame=0}=body;
   checkDocument(directory,state,doc,id);
   const options={...agentOptions(ctx,body),composition:id,chat:body.privateNotes?undefined:session,nativeSession:body.nativeSession,prompt,
-    threadTitle:body.privateNotes?undefined:prompt,onBound:ctx.onBound};
+    onBound:ctx.onBound};
   if(body.attachment){
     const {at,doc:source}=body.attachment;
     const target=checkDocument(directory,state,source,id);
