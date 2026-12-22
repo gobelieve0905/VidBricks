@@ -85,6 +85,11 @@ export function acpClient(entry,ctx){
     const response=await io.setup('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'vidbricks',version:ctx.version}});
     if(response.protocolVersion!==1)throw Error('Agent 未接受 ACP v1，请使用外部会话');
     const caps=response.agentCapabilities??{};
+    const canResume=!!(caps.loadSession||caps.sessionCapabilities?.resume);
+    ctx.capabilityDetails={version:response.agentInfo?.version,mcp:null,
+      imageInput:caps.promptCapabilities?.image===true,audioInput:caps.promptCapabilities?.audio===true,sessionResume:canResume,
+      modelSelection:!!caps.sessionCapabilities?.options,reasoningSelection:!!caps.sessionCapabilities?.options,
+      permissionRequests:true};
     if(ctx.inspect==='sessions'){
       if(!caps.sessionCapabilities?.list)throw Error('当前 Agent 不提供会话清单，可用会话 ID 连接');
       const page=await io.setup('session/list',{cwd:ctx.cwd,...ctx.cursor?{cursor:ctx.cursor}:{}});
@@ -104,7 +109,6 @@ export function acpClient(entry,ctx){
     // servers, and an explicit empty list would silently remove them.
     const options={cwd:ctx.cwd};
     let available=[];
-    const canResume=!!(caps.loadSession||caps.sessionCapabilities?.resume);
     if(ctx.session&&!canResume)throw Error('当前 ACP 连接无法恢复指定会话，未自动新建');
     if(ctx.model||ctx.thinking){
       if(!caps.sessionCapabilities?.options)
@@ -123,6 +127,7 @@ export function acpClient(entry,ctx){
     }
     if(state?.sessionId&&session!==state.sessionId)throw Error('目标 Agent 返回了不同的会话，未发送');
     if(!session||state?.cwd&&!sameDirectory(state.cwd,ctx.cwd))throw Error('无法确认原生会话或工程目录，未发送');
+    ctx.capabilityDetails.cwdVerified=true;
     ctx.bound(session,{resume:!!(caps.loadSession||caps.sessionCapabilities?.resume)});
     const actual=configOptions(state);
     for(const entry of options.configOptions??[]){

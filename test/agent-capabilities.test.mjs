@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {test} from 'node:test';
+import {runAgent} from '../src/agents.mjs';
+import {capabilityProfile,capabilityFingerprint,assertCapabilityRequirements} from '../src/agent-capabilities.mjs';
+
+test('能力档案保留未知值并生成稳定指纹',()=>{
+  const profile=capabilityProfile({entry:{id:'acp',protocol:'acp',identity:'one'},ctx:{cwd:'/tmp/project'},details:{imageInput:null}});
+  assert.equal(profile.imageInput,null);
+  assert.equal(profile.cwdVerified,true);
+  assert.match(capabilityFingerprint(profile),/^[a-f0-9]{64}$/);
+  assert.equal(capabilityFingerprint(profile),capabilityFingerprint({...profile}));
+  assert.doesNotThrow(()=>assertCapabilityRequirements(profile,{projectCwd:true}));
+  assert.throws(()=>assertCapabilityRequirements(profile,{imageInput:true}),/图片输入/);
+  assert.doesNotThrow(()=>assertCapabilityRequirements({...profile,imageInput:true},{imageInput:true}));
+});
+
+test('runAgent 在 ACP 握手后返回能力档案并拒绝未确认的必需能力',async t=>{
+  const root=path.resolve('starter');
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'vb-agent-capability-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const fixture=path.resolve('test/native-client-fixture.mjs'),log=path.join(temp,'requests.jsonl');
+  const entry={id:'offline-acp',name:'Offline ACP',protocol:'acp',identity:'offline-acp',
+    command:process.execPath,prefix:[fixture,'acp',log],nativePath:[]};
+  const events=[];
+  const base={cwd:root,composition:'LayeredScene',chat:randomUUID(),prompt:'能力握手',
+    signal:AbortSignal.timeout(15000),report:event=>events.push(event)};
+  const result=await runAgent(base,entry);
+  assert.equal(result.answer,'本地响应');
+  assert.equal(result.capability.schema,'vidbricks.agent-capabilities.v1');
+  assert.equal(result.capability.agentId,'offline-acp');
+  assert.equal(result.capability.projectCwd,fs.realpathSync(root));
+  assert.equal(result.capability.cwdVerified,true);
+  assert.match(result.capabilityFingerprint,/^[a-f0-9]{64}$/);
+  assert(events.some(event=>event.phase==='capabilityHandshake'&&event.status==='verified'));
+  await assert.rejects(runAgent({...base,chat:randomUUID(),capabilityRequirements:{imageInput:true}},entry),/图片输入/);
+});

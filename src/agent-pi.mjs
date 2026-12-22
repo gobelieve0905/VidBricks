@@ -81,6 +81,11 @@ export function piClient(entry,ctx){
     });
     const state=await io.setup('get_state');
     session=state.sessionId;
+    ctx.capabilityDetails={version:state.version,mcp:null,cwdVerified:null,
+      imageInput:state.model?.input?.includes?.('image')===true,
+      audioInput:state.model?.input?.includes?.('audio')===true,
+      sessionResume:!!state.sessionId,modelSelection:true,
+      reasoningSelection:state.thinkingLevel!==undefined,permissionRequests:true};
     if(ctx.inspect){
       const {models}=await io.setup('get_available_models');
       return {selected:publicModel(state.model),thinking:state.thinkingLevel,models:models.map(publicModel),

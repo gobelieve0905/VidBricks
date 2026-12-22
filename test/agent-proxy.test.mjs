@@ -6,6 +6,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {test} from 'node:test';
 import {taskChannel} from '../src/agent-channel.mjs';
+import {exchange} from '../src/agent-tool.mjs';
 import {videoGuide} from '../src/video-guide.mjs';
 import {createAgentDraft,referencePacket,referencePrompt} from '../src/agent-draft.mjs';
 import {mentionPacket} from '../runtime/agent-turn.mjs';
@@ -36,6 +37,33 @@ test('原生任务通道在工程内提供同一份 Skill、上下文和工具�
   assert.equal(fs.existsSync(link.folder), false);
 });
 
+test('任务桥接媒体同时提供统一 inline block 和 CLI 文件回退', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vidbricks-agent-media-'));
+  const link = await taskChannel({
+    root,
+    entry: {protocol: 'codex', command: process.execPath},
+    catalog: {media: {description: 'Return media', inputSchema: {type: 'object'}}},
+    context: {composition: 'demo'},
+    execute: async () => ({content: [
+      {type: 'image', mimeType: 'image/png', data: 'aGVsbG8='},
+      {type: 'audio', mimeType: 'audio/wav', data: 'd29ybGQ='}
+    ]}),
+    signal: AbortSignal.timeout(5000)
+  });
+  try {
+    const result = await exchange(link.folder, 'media', {});
+    assert.equal(result.content[0].data, 'aGVsbG8=');
+    assert.equal(result.content[1].data, 'd29ybGQ=');
+    for (const block of result.content) {
+      assert.match(block.file, /^[0-9a-f]{64}\.(png|wav)$/);
+      assert(fs.statSync(path.join(link.folder, block.file)).isFile());
+    }
+  } finally {
+    await link.close();
+    fs.rmSync(root, {recursive: true, force: true});
+  }
+});
+
 test('用户指代载荷独立于 Agent 读取方式，桥接工具保持可选', () => {
   const packet=referencePacket({
     request:'把选中的标题改成蓝色',
@@ -49,8 +77,8 @@ test('用户指代载荷独立于 Agent 读取方式，桥接工具保持可选'
   assert.equal(prompt.split('\n\n',1)[0],'把选中的标题改成蓝色');
   assert.match(prompt,/"title"/);
   assert.match(prompt,/标题/);
-  assert.match(prompt,/Agent 可以使用自己的方式读取视频和工程/);
-  assert.match(prompt,/仅在需要工程桥接时使用/);
+  assert.match(prompt,/需要读取项目源码、素材、字体或依赖时，必须先使用项目资源工具/);
+  assert.match(prompt,/资源不可见时必须返回诊断/);
   assert.match(prompt,/image\/png/);
   assert.match(prompt,/【VidBricks 默认 Skill】/);
   assert.match(prompt,/AI 决定如何创作/);

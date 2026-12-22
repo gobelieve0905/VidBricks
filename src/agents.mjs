@@ -9,6 +9,7 @@ import {acpClient} from './agent-acp.mjs';
 import {claudeClient} from './agent-claude.mjs';
 import {codexClient} from './agent-codex.mjs';
 import {piClient} from './agent-pi.mjs';
+import {capabilityProfile,capabilityFingerprint,assertCapabilityRequirements} from './agent-capabilities.mjs';
 
 const clients={acp:acpClient,claude:claudeClient,codex:codexClient,pi:piClient};
 const version=readJson(new URL('../package.json',import.meta.url)).version;
@@ -43,24 +44,44 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
   const model=option(ctx.model),thinking=option(ctx.thinking);
   const cwd=await clientPath(entry,ctx.cwd,signal);
   const state=ctx.inspect?null:bind(ctx,entry);
+  const initialCapability=capabilityProfile({entry,ctx:{...ctx,cwd},details:{cwdVerified:entry.protocol==='external'?null:ctx.capabilityDetails?.cwdVerified??null,
+    permissionProfile:ctx.permissionProfile,codeVideoRuntime:ctx.capabilityDetails?.codeVideoRuntime,
+    skillHash:ctx.agentProfile?.skill?.hash,toolCatalogHash:ctx.agentProfile?.toolCatalogHash}});
+  const initialFingerprint=capabilityFingerprint(initialCapability);
+  ctx.report?.({phase:'capabilityHandshake',status:'pending',capability:initialCapability,
+    capabilityFingerprint:initialFingerprint});
+  const finalize=(result,details={})=>{
+    const effective={...ctx,...details};
+    const capability=capabilityProfile({entry,ctx:{...ctx,cwd},details:{...effective.capabilityDetails,
+      ...(result?.capability??{}),permissionProfile:ctx.permissionProfile,
+      skillHash:effective.agentProfile?.skill?.hash??effective.capabilityDetails?.skillHash,
+      toolCatalogHash:effective.agentProfile?.toolCatalogHash??effective.capabilityDetails?.toolCatalogHash,
+      cwdVerified:entry.protocol==='external'?null:effective.capabilityDetails?.cwdVerified??null}});
+    const fingerprint=capabilityFingerprint(capability);
+    assertCapabilityRequirements(capability,ctx.capabilityRequirements);
+    ctx.report?.({phase:'capabilityHandshake',status:'verified',capability,capabilityFingerprint:fingerprint});
+    return {...result,capability,capabilityFingerprint:fingerprint};
+  };
   try{
     const input={...ctx,cwd,hostCwd:ctx.cwd,version,signal,model,thinking,session:state?.session,bound:state?.bound};
     if(entry.protocol==='external'){
       state.bound(undefined);
       const r=await ctx.handoff(ctx.prompt,ctx.images,signal,ctx.ticket,
         ctx.structuredReply?{...ctx.target,structuredReply:true}:ctx.target);
-      return {answer:r?.answer??'',external:true};
+      return finalize({answer:r?.answer??'',external:true,capability:{cwdVerified:null}},ctx);
     }
     const result=await clients[entry.protocol](entry,input);
     signal.throwIfAborted();
-    if(ctx.inspect)return result;
-    return {...result,answer:publicText(result.answer),agent:entry.id};
+    const finalized=finalize(result,input);
+    if(ctx.inspect)return finalized;
+    return {...finalized,answer:publicText(finalized.answer),agent:entry.id};
   }finally{state?.release();}
 }
 
 export function agentOptions(ctx,body){
   return {cwd:ctx.directory,executable:ctx.executable,agent:body.agent||ctx.agent,
     agentIdentity:body.agentIdentity,signal:ctx.signal,model:body.model,thinking:body.thinking,
+    permissionProfile:body.permissionProfile,capabilityRequirements:body.capabilityRequirements,
     confirm:ctx.confirm,report:ctx.report,onSteer:ctx.onSteer,handoff:ctx.handoff};
 }
 // Listing is filesystem-only. Start a client's handshake exclusively on an

@@ -96,6 +96,8 @@ export function codexClient(entry,ctx){
     });
     await io.setup('initialize',{clientInfo:{name:'vidbricks',title:'VidBricks',version:ctx.version}});
     io.notify('initialized',{});
+    ctx.capabilityDetails={mcp:null,imageInput:true,audioInput:null,sessionResume:true,
+      modelSelection:true,reasoningSelection:true,permissionRequests:true};
     if(ctx.inspect){
       if(ctx.inspect==='sessions'){
         const list=await io.setup('thread/list',{cwd:ctx.cwd,limit:50,...(ctx.cursor?{cursor:ctx.cursor}:{})});
@@ -113,10 +115,11 @@ export function codexClient(entry,ctx){
     }
     const native=ctx.session
       ?await io.request('thread/resume',{threadId:ctx.session})
-      :await io.request('thread/start',{cwd:ctx.cwd,ephemeral:false});
+      :await io.request('thread/start',{cwd:ctx.cwd,ephemeral:false,...ctx.developerInstructions?{developerInstructions:ctx.developerInstructions}:{}});
     thread=native.thread.id;
     if(ctx.session&&thread!==ctx.session)throw Error('返回的 Codex 会话不一致，未发送');
     for(const dir of [native.cwd,native.thread.cwd])if(dir&&!sameDirectory(dir,ctx.cwd))throw Error('Codex 会话工作目录不同，请在原工程连接');
+    ctx.capabilityDetails.cwdVerified=true;
     if(native.thread.status?.type==='active')throw Error('此 Codex 会话仍在执行任务，请稍后连接');
     ctx.bound(thread);
     announce(ctx,ctx.model||native.model,ctx.thinking||native.reasoningEffort,entry);

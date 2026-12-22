@@ -20,13 +20,15 @@ VidBricks 的内置 Agent、原生 Agent、外部 Agent、CLI、窗口和工程 
 
 ## P0 首阶段执行状态
 
-本轮已完成工作区资源视图、统一工具注册表和 TurnContext 的第一阶段接入。
+本轮已完成工作区资源视图、统一工具注册表、TurnContext、能力握手和媒体传输的首阶段接入。
 
 - 工作区资源视图通过 `project_context`、`project_list`、`project_read`、`project_search` 和 `project_assets` 在内置任务、窗口工具和工程 MCP 中共享项目边界、挂载清单、文本读取、搜索和素材元数据。
 - 工具注册表统一记录工具名称、描述、schema、读写属性、权限和入口范围，并拒绝注册表内同名工具的描述或 schema 漂移。
 - TurnContext 统一传递项目 ID、合成、版本、帧、范围、图层和组件元数据、批注、引用、附件及权限档位。
+- Agent 能力档案统一记录有效 Prompt、Skill、工具目录、工作区挂载、模型、推理档位和能力指纹。能力要求未满足时会在发送任务前拒绝并返回缺失项。
+- 图片和音频桥接结果同时提供统一 inline block 与 CLI 文件回退，MCP 和窗口入口继续只返回经过校验的 inline 内容。
 
-本阶段保留原有代码视频运行时、图片和音频回执、Skill 单一来源以及多轮修订闭环，后续 P0 继续按本协议收敛这些能力。
+代码视频运行时的完整统一、Skill 主副本跨客户端同步和多轮修订闭环仍待后续阶段收敛。
 
 ## 基本定义
 
@@ -424,6 +426,8 @@ approval profile
 | `src/agent-workspace-view.mjs` | 受控项目资源视图 | 统一 projectRoot、taskScratchpad、agentCwd 和资源挂载 |
 | `src/agent-tool-registry.mjs` | 工具 descriptor 注册表 | 统一名称、描述、schema、权限和入口范围 |
 | `src/turn-context.mjs` | TurnContext 规范化与断言 | 统一项目、选区、引用、附件和权限字段 |
+| `src/agent-profile.mjs` | 有效 Prompt、Skill、工具和工作区指纹 | 记录内外入口使用的有效上下文和注入层级 |
+| `src/agent-capabilities.mjs` | Agent 能力档案、指纹和要求校验 | 握手确认实际能力，缺失能力时在发送前拒绝 |
 | `src/agent-codex.mjs` | 连接 Codex app-server | 对齐 cwd、Skill、MCP、模型和审批 |
 | `src/agent-sessions.mjs` | 保存会话指针和锁 | 区分项目迁移和主机会话 |
 | `src/studio-tools.mjs` | 生成窗口和任务工具 | 与工程 MCP 使用同一注册表 |

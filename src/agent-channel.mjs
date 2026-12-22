@@ -18,7 +18,10 @@ function envelope(folder,result){
     const file=hash(data)+'.'+ext;
     try{fs.writeFileSync(path.join(folder,file),data,{flag:'wx',mode:0o600});}
     catch(error){if(error.code!=='EEXIST')throw error;}
-    return {type:b.type,file,mimeType:b.mimeType};
+    // Keep the canonical inline base64 payload and add a private file fallback
+    // for terminal clients that prefer filesystem reads. MCP converts the
+    // same block back to an inline media block without exposing this path.
+    return {type:b.type,mimeType:b.mimeType,data:b.data,file};
   }).filter(Boolean);
   return {content,details:result?.details,isError:!!result?.isError};
 }

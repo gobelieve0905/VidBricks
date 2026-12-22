@@ -51,7 +51,7 @@ function perform(prompt){
 }
 for await(const line of createInterface({input:process.stdin})){
   const m=JSON.parse(line),p=m.params??{};
-  write({method:m.method||m.type});
+  write({method:m.method||m.type,params:m.params});
   const reply=result=>send({jsonrpc:'2.0',id:m.id,result});
   const event=(method,params)=>send({jsonrpc:'2.0',method,params});
   if(protocol==='pi'){

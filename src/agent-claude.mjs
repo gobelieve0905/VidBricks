@@ -16,6 +16,8 @@ function auth(entry,ctx){
   });
 }
 export function claudeClient(entry,ctx){
+  ctx.capabilityDetails={mcp:null,imageInput:true,audioInput:null,sessionResume:true,cwdVerified:null,
+    modelSelection:true,reasoningSelection:true,permissionRequests:true};
   if(ctx.inspect)return auth(entry,ctx);
   const flags=['-p','--input-format','stream-json','--output-format','stream-json','--verbose','--permission-prompt-tool','stdio'];
   if(ctx.session)flags.push('--resume',ctx.session);

@@ -21,7 +21,7 @@ export const taskTools=describeTools(validators);
 
 // The only host-owned payload shared by every Agent entry point. It contains
 // user references and transport metadata, never a workflow or a tool order.
-export function referencePacket({request='',context={},link,images=[],catalog={},skill=''}={}){
+export function referencePacket({request='',context={},link,images=[],catalog={},skill='',profile}={}){
   return {
     schema:'vidbricks.reference.v1',
     request:String(request??''),
@@ -29,6 +29,7 @@ export function referencePacket({request='',context={},link,images=[],catalog={}
     channel:link?{ticket:link.ticket,command:link.command,transport:'VidBricks task channel'}:undefined,
     bridgeTools:Object.keys(catalog).sort(),
     skill:typeof skill==='string'&&skill.trim()?skill:undefined,
+    profile,
     attachments:images.map(image=>({mimeType:image?.mimeType,bytes:image?.data?.length??0}))
   };
 }
@@ -37,9 +38,10 @@ export function referencePrompt(packet){
     packet.request,
     '【VidBricks 用户选择与批注上下文】',
     JSON.stringify({schema:packet.schema,context:packet.context,channel:packet.channel,attachments:packet.attachments}),
+    packet.profile&&`【VidBricks 能力档案】\n${JSON.stringify(packet.profile)}`,
     packet.skill&&`【VidBricks 默认 Skill】\n${packet.skill}`,
-    `【可选 VidBricks 工程桥接】\nVidBricks · ${packet.channel?.command??''} list。可用工具名：${packet.bridgeTools.join(', ')}。仅在需要工程桥接时使用，Agent 可以完全不调用。`,
-    '以上内容只用于明确用户指代。Agent 可以使用自己的方式读取视频和工程，也可以完全不调用 VidBricks 桥接工具。'
+    `【VidBricks 工程资源视图】\nVidBricks · ${packet.channel?.command??''} list。可用工具名：${packet.bridgeTools.join(', ')}。需要读取项目源码、素材、字体或依赖时，必须先使用项目资源工具或等价的已授权项目 cwd。资源不可见时必须返回诊断，不能凭空重建或静默替代。`,
+    '当前任务的工程资源、选区和附件只能以实际可访问内容为准。没有使用资源工具的任务可以继续自主选择视频观察和创作流程。'
   ].filter(Boolean).join('\n\n');
 }
 
