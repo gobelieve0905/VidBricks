@@ -1,6 +1,42 @@
 import {resolveAgent,runAgent} from './agents.mjs';
 import {taskChannel} from './agent-channel.mjs';
 import {createAgentDraft} from './agent-draft.mjs';
+import {videoGuide} from './video-guide.mjs';
+
+function canonicalContext(context,link){
+  return {
+    ...context,
+    skill:{document:'skills/vidbricks/SKILL.md',loaded:true},
+    channel:{
+      ticket:link.ticket,
+      command:link.command,
+      files:{context:'context.json',skill:'SKILL.md',catalog:'catalog.json'},
+      transport:'VidBricks task channel'
+    }
+  };
+}
+
+function turnPrompt(raw,skill,context,link,catalog){
+  const user=String(raw??'');
+  const tools=Object.keys(catalog??{}).sort();
+  const attachment=[
+    'VidBricks 上下文附件。第一段保留用户原始要求，后续内容提供默认 Skill、选区和标注信息。',
+    skill&&`【默认 Skill：skills/vidbricks/SKILL.md】\n${skill}`,
+    `【本轮规范化上下文】\n${JSON.stringify(context)}`,
+    `【统一工具通道】\nVidBricks · ${link.command} list。需要 VidBricks 工具时按需调用，工具参数以 catalog.json 为准。可用工具名：${tools.join(', ')}`
+  ].filter(Boolean);
+  return [user,...attachment].join('\n\n');
+}
+
+function agentInstructions(skill,context,link){
+  return [
+    'VidBricks 默认加载以下 Skill，并提供当前选区、播放头、标注和工程上下文。Agent 自主决定工具、观察方式和制作顺序。',
+    `【${context.skill.document}】\n${skill}`,
+    `【规范化上下文】\n${JSON.stringify(context)}`,
+    'VidBricks 工具通过原生动态工具命名空间 vidbricks 提供。工具调用没有宿主预设顺序，Agent 可按需求选择。',
+    `需要兼容文件通道时使用 ${link.command}，上下文和 Skill 也保存在同一任务目录。`
+  ].join('\n\n');
+}
 
 // One user request, one native turn. No message replay, hidden system prompt,
 // automatic steering, quality gate, provider fallback or turn limit.
@@ -9,6 +45,10 @@ export async function withAgentTools(options,tools){
   const controller=new AbortController();
   const signal=AbortSignal.any([options.signal??new AbortController().signal,controller.signal]);
   const context=tools.context;
+  const contextTools={
+    context:{description:'Read the canonical VidBricks context for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
+    skill:{description:'Read the default VidBricks Skill loaded for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}}
+  };
   const invitation=tools.catalog.studio_selection&&{
     catalog:{...tools.catalog,request:{description:'Read the original user request, active selection, references and any attached frame.',
       inputSchema:{type:'object',properties:{},additionalProperties:false}}},
@@ -18,28 +58,23 @@ export async function withAgentTools(options,tools){
       return {content:[{type:'text',text:options.prompt},{type:'text',text:JSON.stringify(context)},...options.images??[]]};
     }
   };
-  const link=await taskChannel({...tools,...invitation,entry,signal,root:options.cwd});
-  const catalog=context.assetCatalog;
-  const assetInstruction=catalog&&[
-    `宿主已预读当前项目素材目录，共 ${catalog.total} 项。匹配需求的候选：${JSON.stringify(catalog.matches)}`,
-    '开始写入前必须调用 video_task({section:"assets"}) 复核完整清单，并用 video_pick 或 video_frames 查看与当前意图相关的原件。素材目录是可用上下文，Agent 结合意图、画面和审美自行决定复用、组合或自绘，不能因为用户没有点名就忽略目录中的合适素材。'
-  ].join('\n');
-  const help=[
-    'VidBricks · '+JSON.stringify(context),
-    link.ticket&&'已连接 VidBricks MCP 的会话也可通过 studio_task '+JSON.stringify({ticket:link.ticket,tool:'studio_selection',args:{}})+' 访问同一份工作稿。保持 ticket，按需替换 tool 和 args，工具列表用 list，参数用 help 和 {"name":"工具名"}。',
-    '本轮临时工具连接'+(link.windows?'（PowerShell）':'')+'，可用 '+link.command+' list 或将 list 换成 help 工具名、工具名 JSON、工具名 @参数文件、工具名 -（标准输入）。工具名前可加 --json 获取结构化结果和媒体路径。',
-    assetInstruction,
-    'Skill 选择由 Agent 根据用户意图负责。先调用 video_guide() 读取通用 VidBricks Skill，再仅在该 Skill 的适用范围与当前意图相符时读取对应专用 Skill。不要根据素材文件名、具体 UI 名称或当前项目样例猜测 Skill。',
-    '所有视频默认需要音频编排。Agent 结合内容决定 BGM、动作音效、旁白或配音，并与动作卡点。用户明确关闭某一类时只关闭该类，明确整片静音或纯视觉时才全部关闭。',
-    '工具可访问未保存的工作稿、项目内全部素材、画面和音频。未在用户原话中点名的项目素材也可以主动发现、查看并复用。先用 video_assets 或 video_task({section:"assets"}) 读取完整索引，再用 video_pick/video_frames 查看候选原件。video_run 默认可从只读 assets/ 读取项目内媒体。video_guide 可读取创作 Skill，studio_guide 可读取编辑协议。不要把项目外的文件当作素材。',
-    tools.help,
-    '这个连接只用于本轮，工作稿交由用户预览和应用。不要覆盖工程原件。'
-  ].filter(Boolean).join('\n');
+  const skill=videoGuide('skill');
+  const catalog={...(invitation?.catalog??tools.catalog),...contextTools};
+  const execute=async(name,args,stop)=>{
+    if(name==='context')return {content:[{type:'text',text:JSON.stringify(context)}]};
+    if(name==='skill')return {content:[{type:'text',text:skill}]};
+    return (invitation?.execute??tools.execute)(name,args,stop);
+  };
+  const link=await taskChannel({...tools,entry,signal,root:options.cwd,context,skill,catalog,execute});
   try{
-    const prompt=[options.prompt,help].join('\n\n');
+    const attached=canonicalContext(context,link);
+    link.writeContext(attached);
+    const prompt=entry.protocol==='codex'?String(options.prompt??''):turnPrompt(options.prompt,skill,attached,link,catalog);
     const target=entry.protocol==='external'&&context&&{composition:context.composition,frame:context.frame,
       names:context.selectedLayers?.map(row=>row.name||row.id)};
-    return await Promise.race([runAgent({...options,signal,prompt,ticket:link.ticket,target},entry),link.failure]);
+    return await Promise.race([runAgent({...options,signal,prompt,ticket:link.ticket,target,
+      ...(entry.protocol==='codex'?{agentSkill:skill,agentContext:attached,agentInstructions:agentInstructions(skill,attached,link),
+        toolCatalog:catalog,toolExecute:execute}: {})},entry),link.failure]);
   }finally{
     controller.abort();
     await link.close();
@@ -49,11 +84,7 @@ export async function createWithAgent(options,request){
   const draft=await createAgentDraft({...request,root:options.cwd,prompt:options.prompt,
     report:options.report,signal:options.signal??new AbortController().signal});
   try{
-    const help=draft.context.mode==='consult'?'本轮只咨询。':
-      (draft.context.mode==='selection'?'选区工作稿用 studio_preview 写入，可用 operations、layers、components 和 drawings，也可用 workFile 直接引用脚本生成的修改。':
-      '合成工作稿可用 video_write、video_append、video_patch、video_compute、video_stage_file 或 studio_preview 编辑。')+
-      ' video_begin 已由窗口提供。studio_preview 使用上面的 revision，连续追改和取帧默认基于最新候选。';
-    const result=await withAgentTools(options,{...draft,help});
+    const result=await withAgentTools(options,{...draft});
     return {...result,draft:draft.snapshot()};
   }finally{draft.close();}
 }

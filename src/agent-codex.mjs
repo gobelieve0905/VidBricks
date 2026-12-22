@@ -2,10 +2,45 @@ import {activity,announce,askUser,publicText,say,useConnection} from './agent-co
 import {sameDirectory} from './agent-sessions.mjs';
 import {workspacePermissionAllowed,filesystemPermissionRequest} from './agent-permissions.mjs';
 
-// Native app-server v2 over stdio. Do not send provider, instructions,
-// sandbox, approvals, MCP configuration, disabled plugins or model defaults.
+// Native app-server v2 over stdio. VidBricks supplies only the default Skill,
+// the current context and explicitly registered task tools. Provider,
+// sandbox, approvals and model defaults remain owned by the native client.
+function dynamicTools(ctx){
+  const catalog=ctx.toolCatalog;
+  if(!catalog||typeof catalog!=='object')return;
+  const tools=Object.entries(catalog).filter(([,spec])=>spec&&typeof spec.description==='string'&&spec.inputSchema)
+    .map(([name,spec])=>({type:'function',name,description:spec.description,inputSchema:spec.inputSchema}));
+  return tools.length?[{type:'namespace',name:'vidbricks',description:'VidBricks project and draft tools for the current bound task.',tools}]:undefined;
+}
+function dynamicReply(result){
+  if(result?.isError)return {success:false,errorMessage:result.content?.filter(b=>b.type==='text').map(b=>b.text).join('\n')||'VidBricks 工具执行失败'};
+  const contentItems=(result?.content??[]).flatMap(block=>{
+    if(block.type==='text')return [{type:'inputText',text:block.text??''}];
+    if(block.type==='image'&&block.data)return [{type:'inputImage',imageUrl:`data:${block.mimeType||'image/png'};base64,${block.data}`}];
+    if(block.type==='audio'&&block.data)return [{type:'inputAudio',audioUrl:`data:${block.mimeType||'audio/wav'};base64,${block.data}`}];
+    return [];
+  });
+  return {success:true,contentItems};
+}
+async function dynamicTool(io,ctx,id,params){
+  const raw=String(params.tool??'');
+  const name=raw.startsWith('vidbricks.')?raw.slice('vidbricks.'.length):raw;
+  if(!ctx.toolCatalog||!Object.hasOwn(ctx.toolCatalog,name)||typeof ctx.toolExecute!=='function')
+    return io.reply(id,{success:false,errorMessage:'VidBricks 动态工具不可用'});
+  activity(ctx,'vidbricks.'+name);
+  try{
+    let args=params.arguments??{};
+    if(typeof args==='string')args=JSON.parse(args);
+    if(!args||typeof args!=='object'||Array.isArray(args))throw Error('VidBricks 工具参数必须是 JSON 对象');
+    const result=await ctx.toolExecute(name,args,ctx.signal);
+    return io.reply(id,dynamicReply(result));
+  }catch(error){
+    return io.reply(id,{success:false,errorMessage:publicText(error?.message??error)});
+  }
+}
 async function question(io,ctx,{id,method,params:q},items){
   const prompt=(title,detail)=>askUser(ctx,{kind:'confirm',title,detail:publicText(detail)});
+  if(method==='item/tool/call')return dynamicTool(io,ctx,id,q);
   if(method==='item/commandExecution/requestApproval'||method==='item/fileChange/requestApproval'){
     const item=items.get(q.itemId);
     const action=q.command||item?.command||item?.changes?.map(c=>[c.path,c.diff].join('\n')).join('\n')||
@@ -91,8 +126,26 @@ export function codexClient(entry,ctx){
       }while(cursor);
       return {status:!account.account&&account.requiresOpenaiAuth?'login':'ready',models,auth:account.account?'authenticated':'unknown'};
     }
-    const native=ctx.session?await io.request('thread/resume',{threadId:ctx.session}):
-      await io.request('thread/start',{cwd:ctx.cwd,ephemeral:false});
+    const tools=dynamicTools(ctx);
+    const instructions=ctx.agentInstructions;
+    let native;
+    if(ctx.session){
+      const resume={threadId:ctx.session,...instructions?{developerInstructions:instructions}:{},...tools?{dynamicTools:tools}:{}};
+      try{native=await io.request('thread/resume',resume);}
+      catch(error){
+        if(!tools||!/(dynamic|unknown|unrecognized|invalid)/i.test(error?.message??''))throw error;
+        native=await io.request('thread/resume',{threadId:ctx.session,...instructions?{developerInstructions:instructions}:{}});
+      }
+    }else{
+      const start={cwd:ctx.cwd,ephemeral:false,...instructions?{developerInstructions:instructions}:{},...tools?{dynamicTools:tools}:{}};
+      try{native=await io.request('thread/start',start);}
+      catch(error){
+        // Older app-server builds reject dynamicTools. Keep the native thread
+        // usable with the same project-local vb.mjs fallback.
+        if(!tools||!/(dynamic|unknown|unrecognized|invalid)/i.test(error?.message??''))throw error;
+        native=await io.request('thread/start',{cwd:ctx.cwd,ephemeral:false,...instructions?{developerInstructions:instructions}:{} });
+      }
+    }
     thread=native.thread.id;
     if(ctx.session&&thread!==ctx.session)throw Error('返回的 Codex 会话不一致，未发送');
     for(const dir of [native.cwd,native.thread.cwd])if(dir&&!sameDirectory(dir,ctx.cwd))throw Error('Codex 会话工作目录不同，请在原工程连接');

@@ -15,28 +15,51 @@ function project(root){
   const name=fs.realpathSync(root);
   return hash(process.platform==='win32'?name.toLowerCase():name);
 }
-// Native terminal sandboxes commonly allow temporary files but not app
-// settings. Keep only a private locator in the host profile. In particular,
-// an MCP launched with a different TEMP must still find the same turn.
-const locator=ticket=>path.join(stateDir,'turns',hash(ticket)+'.json');
+// Keep the locator beside the bound project. Desktop Agent sandboxes often
+// cannot write the global VidBricks profile, while the host and its MCP can
+// both resolve a project-local capability without sharing a system TEMP.
+const locator=(root,ticket)=>path.join(root?path.join(root,'.vidbricks','turns'):path.join(stateDir,'turns'),hash(ticket)+'.json');
+const liveTickets=new Map();
 const expired=()=>Error('此 VidBricks 任务已结束或不在当前用户环境中');
-export function createInvitation(root){
-  const ticket=randomUUID(),file=locator(ticket);
+export function createInvitation(root,{storage='project'}={}){
+  root=fs.realpathSync(root);
+  const ticket=randomUUID(),file=locator(root,ticket),global=locator(undefined,ticket);
   fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
-  const location=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-turn-'));
+  // Native clients launched by a desktop app can be sandboxed to the bound
+  // project. Keep their task channel in the project so the external Agent and
+  // the host see the same files. The handoff mode may still use the system
+  // temporary directory because the user explicitly opens that path in the
+  // target client.
+  const parent=storage==='temp'?os.tmpdir():path.join(root,'.vidbricks','agent-turns');
+  fs.mkdirSync(parent,{recursive:true,mode:0o700});
+  const location=fs.mkdtempSync(path.join(parent,'vidbricks-turn-'));
   try{
     const folder=fs.realpathSync(location);
     const {dev,ino}=fs.lstatSync(folder);
     const record=JSON.stringify({folder,dev,ino,project:project(root)});
     fs.writeFileSync(file,record,{mode:0o600,flag:'wx'});
+    let globalFile;
+    try{
+      fs.mkdirSync(path.dirname(global),{recursive:true,mode:0o700});
+      fs.writeFileSync(global,record,{mode:0o600,flag:'wx'});
+      globalFile=global;
+    }catch{/* The project-local locator remains authoritative in restricted sandboxes. */}
+    liveTickets.set(ticket,{file,global:globalFile,record});
     return {ticket,folder,forget(){
-      if(fs.lstatSync(file,{throwIfNoEntry:false})?.isFile()&&fs.readFileSync(file,'utf8')===record)fs.unlinkSync(file);
+      for(const candidate of [file,globalFile])
+        if(candidate&&fs.lstatSync(candidate,{throwIfNoEntry:false})?.isFile()&&fs.readFileSync(candidate,'utf8')===record)fs.unlinkSync(candidate);
+      liveTickets.delete(ticket);
     }};
   }catch(error){fs.rmSync(location,{recursive:true,force:true});throw error;}
 }
 export async function studioTask({ticket,tool,args},signal,root){
-  const file=locator(ticket);
-  const info=fs.lstatSync(file,{throwIfNoEntry:false});
+  if(root)root=fs.realpathSync(root);
+  let file=locator(root,ticket),info=fs.lstatSync(file,{throwIfNoEntry:false});
+  if(!info?.isFile()){
+    const live=liveTickets.get(ticket);
+    const fallback=live?.file??locator(undefined,ticket);
+    if(fallback!==file){file=fallback;info=fs.lstatSync(file,{throwIfNoEntry:false});}
+  }
   if(!info?.isFile()||info.nlink!==1||info.size>65536)throw expired();
   const {folder,dev,ino,project:owner}=JSON.parse(fs.readFileSync(file,'utf8'));
   if(typeof folder!=='string'||!path.isAbsolute(folder)||!/^vidbricks-turn-[a-zA-Z0-9]{6}$/.test(path.basename(folder)))throw expired();

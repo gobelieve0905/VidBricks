@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {test} from 'node:test';
+import {taskChannel} from '../src/agent-channel.mjs';
+import {videoGuide} from '../src/video-guide.mjs';
+import {createAgentDraft} from '../src/agent-draft.mjs';
+import {readJson} from '../src/files.mjs';
+import {readRefinement} from '../src/refine-store.mjs';
+
+test('原生任务通道在工程内提供同一份 Skill、上下文和工具目录', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vidbricks-agent-proxy-'));
+  const link = await taskChannel({
+    root,
+    entry: {protocol: 'codex', command: process.execPath},
+    catalog: {video_task: {description: 'Read task', inputSchema: {type: 'object'}}},
+    context: {composition: 'demo',canvas: {width: 1080,height: 1920},revision: 'r1'},
+    skill: videoGuide('skill'),
+    execute: async () => ({content: [{type: 'text', text: 'ok'}]}),
+    signal: AbortSignal.timeout(5000)
+  });
+  try {
+    assert.match(link.folder, /[\\/]\.vidbricks[\\/]agent-turns[\\/]vidbricks-turn-/);
+    const run = name => promisify(execFile)(process.execPath, [link.location, name], {encoding: 'utf8'});
+    assert.match((await run('list')).stdout, /video_task/);
+    assert.match((await run('context')).stdout, /"width": 1080/);
+    assert.match((await run('skill')).stdout, /VidBricks/);
+  } finally {
+    await link.close();
+    fs.rmSync(root, {recursive: true, force: true});
+  }
+  assert.equal(fs.existsSync(link.folder), false);
+});
+
+test('Agent 自主绑定 brief，宿主上下文使用传入的画布设置', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vidbricks-agent-context-'));
+  const starter = path.resolve('starter');
+  for (const file of ['vidbricks-project.json', 'vidbricks-refine.json'])
+    fs.copyFileSync(path.join(starter, file), path.join(root, file));
+  const doc = {
+    manifest: readJson(path.join(root, 'vidbricks-project.json')),
+    values: readRefinement(root).values
+  };
+  const events = [];
+  const task = await createAgentDraft({
+    root,
+    id: 'LayeredScene',
+    doc,
+    prompt: '竖屏测试',
+    settings: {width: 1080, height: 1920, fps: 30, seconds: 59},
+    signal: AbortSignal.timeout(10000),
+    report: event => events.push(event)
+  });
+  try {
+    assert.deepEqual(task.context.canvas, {width: 1080, height: 1920, fps: 30, duration: 1770});
+    assert.deepEqual(task.context.settings, {width: 1080, height: 1920, fps: 30, seconds: 59});
+    assert.equal(events.some(event => event.tool === 'video_begin'), false);
+    await task.execute('video_begin', {prompt: 'Agent选择时绑定', settings: {width: 640, height: 360, fps: 30, seconds: 3}});
+    assert.equal(events.some(event => event.tool === 'video_begin'), true);
+    const instruction = JSON.parse((await task.execute('video_task', {section: 'instruction'})).content[0].text);
+    assert.equal(instruction.prompt, 'Agent选择时绑定');
+  } finally {
+    task.close();
+    fs.rmSync(root, {recursive: true, force: true});
+  }
+});

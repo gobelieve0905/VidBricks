@@ -15,6 +15,11 @@ function stateFor(w,stamp){
   return state;
 }
 export const draftLedger=w=>windowEvidence.get(w)?.ledger;
+// Initialize accounting for a context-only Agent turn. This does not bind a
+// brief or choose a production route.
+export function ensureDraft(w,snap,manifest){
+  return stateFor(w,snapshotStamp(snap,manifest??snap.manifest));
+}
 export function recordPreview(root,w,snap,run){
   const stamp=snapshotStamp(snap,snap.manifest??readProjectManifest(root));
   return stateFor(w,stamp).ledger.capture('studio_preview',run);

@@ -17,8 +17,17 @@ export async function exchange(dir,name,args={},signal){
   }
   check();
   const catalog=JSON.parse(fs.readFileSync(path.join(dir,'catalog.json'),'utf8'));
-  if(name==='list')return text(Object.entries(catalog).map(([key,v])=>key+'  '+v.description).join('\n'));
+  if(name==='list'){
+    const rows=Object.entries(catalog).map(([key,v])=>key+'  '+v.description);
+    if(!Object.hasOwn(catalog,'context'))rows.unshift('context  Read the canonical VidBricks context for this turn.');
+    if(!Object.hasOwn(catalog,'skill'))rows.splice(Object.hasOwn(catalog,'context')?1:1,0,'skill  Read the default VidBricks Skill loaded for this turn.');
+    return text(rows.join('\n'));
+  }
+  if(name==='context')return text(fs.readFileSync(path.join(dir,'context.json'),'utf8'));
+  if(name==='skill')return text(fs.readFileSync(path.join(dir,'SKILL.md'),'utf8'));
   if(name==='help'){
+    if(args.name==='context')return text(JSON.stringify({description:'Read the canonical VidBricks context for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}},null,2));
+    if(args.name==='skill')return text(JSON.stringify({description:'Read the default VidBricks Skill loaded for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}},null,2));
     if(!Object.hasOwn(catalog,args.name))throw Error('Unknown tool. Run list.');
     return text(JSON.stringify(catalog[args.name],null,2));
   }
@@ -50,8 +59,9 @@ function readInput(file){
 async function main(dir,[name='list',...input],structured){
   const raw=input[0]==='-'?readInput(0):
     input.length===1&&input[0].startsWith('@')?readInput(input[0].slice(1)):input.join(' ');
+  const builtIn=['list','help','context','skill'].includes(name);
   const help=['list','help'].includes(name);
-  const response=await exchange(dir,help?(input.length?'help':'list'):name,help?{name:input[0]}:JSON.parse(raw||'{}'));
+  const response=await exchange(dir,help?(input.length?'help':'list'):name,help?{name:input[0]}:builtIn?{}:JSON.parse(raw||'{}'));
   if(response.isError)process.exitCode=1;
   response.content=response.content.map(b=>b.file?{...b,file:path.join(dir,b.file)}:b);
   if(structured&&!help)return JSON.stringify(response);

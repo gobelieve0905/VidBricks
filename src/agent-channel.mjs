@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {hash,saveJson} from './files.mjs';
 import {projectBytes} from './project-size.mjs';
@@ -23,10 +22,10 @@ function envelope(folder,result){
   }).filter(Boolean);
   return {content,details:result?.details,isError:!!result?.isError};
 }
-export async function taskChannel({catalog,execute,signal,entry,root}){
+export async function taskChannel({catalog,execute,signal,entry,root,context={},skill=''}){
   signal.throwIfAborted();
-  const {ticket,folder,forget}=root&&catalog.studio_selection?createInvitation(root):
-    {folder:fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-turn-')))};
+  const {ticket,folder,forget}=root?createInvitation(root,{storage:entry.protocol==='external'?'temp':'project'}):
+    createInvitation(process.cwd(),{storage:'temp'});
   const initial=fs.lstatSync(folder);
   function own(){
     const stat=fs.lstatSync(folder,{throwIfNoEntry:false});
@@ -68,6 +67,8 @@ export async function taskChannel({catalog,execute,signal,entry,root}){
     const file=path.join(folder,'vb.mjs');
     fs.copyFileSync(new URL('./agent-tool.mjs',import.meta.url),file,fs.constants.COPYFILE_EXCL);
     saveJson(path.join(folder,'catalog.json'),catalog);
+    if(skill)fs.writeFileSync(path.join(folder,'SKILL.md'),skill,{mode:0o600,flag:'wx'});
+    saveJson(path.join(folder,'context.json'),context);
     const location=await clientPath(entry,file,signal);
     const windows=!entry.wsl&&process.platform==='win32';
     const node=entry.wsl?'node':quote(process.execPath,windows);
@@ -90,7 +91,11 @@ export async function taskChannel({catalog,execute,signal,entry,root}){
       busy=true;
       working=serve().catch(error=>{controller.abort();failure.reject(error);}).finally(()=>{busy=false;});
     },60);
-    return {command,location,windows,ticket,failure:failure.promise,async close(){
+    const writeContext=value=>{
+      if(!own())throw Error('工作连接已断开');
+      saveJson(path.join(folder,'context.json'),value);
+    };
+    return {command,location,windows,ticket,folder,failure:failure.promise,writeContext,async close(){
       clearInterval(timer);clearInterval(pulse);controller.abort();
       await working;
       cleanup();

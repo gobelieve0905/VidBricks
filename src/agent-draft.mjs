@@ -2,11 +2,10 @@ import {randomUUID} from 'node:crypto';
 import {hash} from './files.mjs';
 import {studioTools,describeTools,guide} from './studio-tools.mjs';
 import {draftRequest} from './app-hub.mjs';
-import {draftState,releaseDraft,draftLedger} from './live-production.mjs';
+import {draftState,releaseDraft,draftLedger,ensureDraft} from './live-production.mjs';
 import {windowLayerReply} from './layer-tools.mjs';
 import {scopeFor} from '../runtime/src/guard.mjs';
 import {stagedArt} from '../runtime/generated-art.mjs';
-import {taskMedia} from './authoring-session.mjs';
 
 const text=value=>({content:[{type:'text',text:typeof value==='string'?value:JSON.stringify(value)}]});
 const validators=studioTools({bound:true});
@@ -67,25 +66,16 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   const snap={...doc,composition:id,frame,selection:selection??scope.ids??scope.targets??[],choice,production:true,
     base:hash(JSON.stringify(doc)),version:1,generation:0,dirty:true,sources:sources?.size?[...sources]:undefined};
   const send=(method,args={},stop=signal)=>draftRequest(root,w,snap,{...args,method},stop);
+  // The host performs one read-only selection lookup for context. It does not
+  // bind a brief or choose a production workflow before the Agent starts.
   const base=await send('selection');
+  ensureDraft(w,snap,doc.manifest);
   const counts=()=>{
     const {writes,frameImages,toolErrors}=draftLedger(w).counts;
     return {writes,frameImages,toolErrors};
   };
   const observe=observations(report,counts);
-  const brief={prompt,references,required,...autoSound===undefined?{}:{autoSound}};
-  if(settings){
-    const {width,height,fps,seconds}=settings;
-    brief.settings={width,height,fps,seconds};
-  }
-  await send('video_begin',brief);
-  const initial=draftState(w,id);
-  // Pre-index the selected project's imported media before the native Agent
-  // starts writing. This keeps the asset catalog inside the selected folder
-  // and gives the Agent concrete candidates for intent-based reuse.
-  const media=taskMedia(root,doc.manifest,{prompt,references,required});
-  const assetCatalog={total:media.length,kinds:Object.fromEntries([...new Set(media.map(file=>file.kind).filter(Boolean))].map(kind=>[kind,media.filter(file=>file.kind===kind).length])),matches:matchProjectAssets(media,prompt)};
-  report?.({phase:'assetsPreflight',total:assetCatalog.total,matches:assetCatalog.matches.length});
+  const current=base;
   function snapshot(){
     const {plan,metrics,partial}=draftState(w,id);
     const precision=w.proposal;
@@ -95,10 +85,16 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
       sources:precision?.sources??plan?.sources??w.stage?.sources??sources,drawing:precision?.drawing,
       checked:!!(precision||w.stage)&&(precision??w.stage).verified===(precision?.candidate??w.stage?.revision)};
   }
-  const context={composition:id,frame,selection:snap.selection,selectedLayers:base.selectedLayers,canvas:base.canvas,
-    scope:pinned,revision:base.revision,...mentions.length?{mentions}:{},
-    mode:readOnly?'consult':w.scoped?'selection':'composition',references,required,settings:initial.settings,
-    assetCatalog};
+  const resolvedSettings=settings??{
+    width:current.canvas.width,height:current.canvas.height,fps:current.canvas.fps,
+    seconds:current.canvas.duration/current.canvas.fps
+  };
+  const canvasFor=settings=>settings?{...current.canvas,width:settings.width,height:settings.height,
+    fps:settings.fps,duration:Math.round(settings.seconds*settings.fps)}:current.canvas;
+  const canvas=canvasFor(resolvedSettings);
+  const context={composition:id,frame:current.frame??frame,selection:snap.selection,selectedLayers:current.selectedLayers,canvas,
+    scope:pinned,revision:current.revision,...mentions.length?{mentions}:{},
+    mode:readOnly?'consult':w.scoped?'selection':'composition',references,required,settings:resolvedSettings};
   async function execute(name,input,stop=signal){
     const ledger=draftLedger(w);
     const previousErrors=ledger.counts.toolErrors;
@@ -130,7 +126,8 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     if(docText!==undefined)return text(docText);
     if(name==='studio_selection'){
       const {frame,canvas,selectedLayers,candidate}=await send('selection',{candidate:args.candidate??w.proposal?.candidate},stop);
-      return text({...context,frame,canvas,selectedLayers,candidate,settings:draftState(w,id).settings,
+      const settings=draftState(w,id).settings??context.settings;
+      return text({...context,frame,canvas:canvasFor(settings)??canvas,selectedLayers,candidate,settings,
         scope:w.scoped?w.proposal?.scope??pinned:pinned});
     }
     const previous=w.proposal?.candidate??w.stage?.revision;
@@ -146,19 +143,9 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
       const data=await send(preview?'preview':'layers',args,stop);
       reply=windowLayerReply(data);
     }else{
-      if(name==='video_begin'){
-        // The editor already supplied the original user brief, never replace it
-        // with a different task or a paraphrase from a tool call.
-        if(!args.settings&&!args.references&&!args.required)return text(brief);
-        Object.assign(args,{prompt,references:args.references??references,required:[...new Set([...required,...args.required??[]])]});
-      }
       reply=await send(name,args,stop);
     }
     const revision=w.proposal?.candidate??w.stage?.revision;
-    if(['video_write','video_append','video_patch','video_compute','video_stage_file'].includes(name)){
-      const plan=draftState(w,id).plan;
-      report?.({phase:'assetUsage',used:Array.isArray(plan?.assets)?plan.assets.length:0,candidates:assetCatalog.matches.length});
-    }
     if(previous!==revision)report?.({phase:revision?'draftChanged':'draftDiscarded',tool:name,counts:counts()});
     if(previous!==revision||checked!==(w.proposal??w.stage)?.verified)await onDraft?.(snapshot());
     observe(name,reply);
