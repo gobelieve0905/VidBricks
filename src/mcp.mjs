@@ -3,7 +3,7 @@ import {authoring,referencePaths,checkList,clearAuthoring,abandonProposals,repla
 import {chunkField,receivePart,proposalPage,auditFields,shotFields,runAudit,validateCandidate} from './production-transport.mjs';
 
 import {evidenceLedger} from './agent-feedback.mjs';
-import {nativeTools,nativeTool} from './native-tools.mjs';
+import {nativeTool} from './native-tools.mjs';
 import {observationTools,observe} from './agent-observe.mjs';
 import {externalEdits} from './external-edits.mjs';
 import {resourceQuery,resourceFields} from './resource-query.mjs';
@@ -26,14 +26,32 @@ import {createWorkspace} from './project-workspace.mjs';
 import {checkDesktopProject} from './migration.mjs';
 import {inspectAssets} from './asset-analysis.mjs';
 import {guides, videoGuide} from './video-guide.mjs';
+import {liveTools} from './live-production.mjs';
 import {createProjectWorkspaceView,projectViewDefinitions} from './agent-workspace-view.mjs';
 import {createToolRegistry,registerTool,toolAnnotations} from './agent-tool-registry.mjs';
+import {studioTools} from './studio-tools.mjs';
 
 const packageRoot = fileURLToPath(new URL('../',import.meta.url));
 const metadata = JSON.parse(fs.readFileSync(path.join(packageRoot,'package.json'),'utf8'));
 const result = data => ({content:[{type:'text',text:typeof data==='string'?data:JSON.stringify(data)}]});
 const readable = {readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 const writable = {readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false};
+
+function toolSchema(inputSchema){
+  return inputSchema?._zod?inputSchema:z.object(inputSchema).strict();
+}
+
+// Every MCP tool is first registered in the transport-independent descriptor
+// registry. The server registration is only an adapter around that descriptor.
+function registerMcpTool(server,registry,name,{description,inputSchema,annotations=readable},handler){
+  const canonical=registry.canonical?.get(name);
+  const schema=canonical?.schema??toolSchema(inputSchema);
+  const spec=registerTool(registry,{name,description:canonical?.description??description,schema,
+    readOnly:canonical?.readOnly??(annotations.readOnlyHint!==false),
+    permissions:canonical?.permissions??(annotations.readOnlyHint===false?['write']:['read']),surfaces:['project-mcp']});
+  server.registerTool(name,{description:spec.description,inputSchema:spec.schema,annotations:toolAnnotations(spec)},handler);
+  return spec;
+}
 
 // HTTP transports are ephemeral. The workspace, evidence and review transaction
 // share exactly the same lifetime as the authenticated project binding.
@@ -45,18 +63,18 @@ function binding(root,workspace){
 export function makeMcpServer(root, workspace = createWorkspace(root)) {
   const server = new McpServer({name:'vidbricks',version:metadata.version},{instructions:
     'Create and refine editable VidBricks video projects in the user-selected directory. video_guide, video_begin and video_verify (including background:true with ticket polling) are available on demand. Choose observations and workflow freely. Respect the user’s requested scope. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or unrestricted render process is exposed by these tools.'});
-  server.registerTool('studio_task',{description:taskDescription,inputSchema:z.object(taskFields).strict(),annotations:writable},async(args,ctx)=>{
+  const registry=createToolRegistry();
+  Object.defineProperty(registry,'canonical',{value:studioTools({bound:true}),enumerable:false});
+  Object.defineProperty(server,'toolRegistry',{value:registry,enumerable:false});
+  registerMcpTool(server,registry,'studio_task',{description:taskDescription,inputSchema:z.object(taskFields).strict(),annotations:writable},async(args,ctx)=>{
     const {content,isError}=await studioTask(args,ctx.signal,root);
     return {content,isError};
   });
   const ctxState=binding(root,workspace);
   const {ledger,edits,parts}=ctxState;
   const projectView=createProjectWorkspaceView({root,agentCwd:root});
-  const projectRegistry=createToolRegistry();
   for(const [name,definition] of Object.entries(projectViewDefinitions)){
-    const spec=registerTool(projectRegistry,{name,description:definition.description,schema:definition.schema,
-      readOnly:definition.readOnly,surfaces:['project-mcp','task'],permissions:['read']});
-    server.registerTool(name,{description:spec.description,inputSchema:spec.schema,annotations:toolAnnotations(spec)},
+    registerMcpTool(server,registry,name,{description:definition.description,inputSchema:definition.schema,annotations:toolAnnotations({readOnly:definition.readOnly})},
       async args=>result(projectView.execute(name,args)));
   }
   const sounds=()=>new Map([...ledger.plans.values()].flatMap(plan=>[...plan.sounds??[]]));
@@ -82,9 +100,11 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
     if(revision!==edits.revision())throw Error('检查期间提案已变化，请重新检查');
     return report;
   };
-  for(const [name,[description,inputSchema]] of Object.entries(nativeTools)){
+  const manualLiveTools=new Set(['video_read','video_write','video_assets','video_resources','video_proposal','video_discard','video_apply','video_check','video_verify']);
+  for(const [name,[description,inputSchema]] of Object.entries(liveTools)){
+    if(manualLiveTools.has(name))continue;
     const read=['video_context','video_task','video_image'].includes(name);
-    server.registerTool(name,{description:description+(read?'':' Writes are staged only. Review with video_proposal.'),inputSchema:z.object(inputSchema).strict(),annotations:read?readable:writable},
+    registerMcpTool(server,registry,name,{description,inputSchema:z.object({...inputSchema,composition:z.string().optional()}).strict(),annotations:read?readable:writable},
       async(args,ctx)=>{
         if(name==='video_begin'&&(workspace.proposal().length||parts.size))throw Error('请先应用或丢弃待审提案');
         const {content,isError}=await native(name,args,ctx.signal);
@@ -92,16 +112,16 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
       });
   }
   for(const [name,{schema,description}] of Object.entries(observationTools))
-    server.registerTool(name,{description:description+' Use original:true to compare with the saved project.',inputSchema:schema.extend({composition:z.string().optional(),original:z.boolean().optional()}).strict(),annotations:readable},async({original,...args},ctx)=>{
+    registerMcpTool(server,registry,name,{description:description+' Use original:true to compare with the saved project.',inputSchema:schema.extend({composition:z.string().optional(),candidate:z.string().min(1).optional(),original:z.boolean().optional()}).strict(),annotations:readable},async({original,...args},ctx)=>{
       const before=original||name==='video_pick'&&args.source==='original';
       if(name==='video_pick'&&args.source==='original')args.source='draft';
       const {content}=await ledger.capture(name,()=>observe(root,name,args,ctx.signal,
         before?{allowAudio:true,previewOnly:true}:{allowAudio:true,workspace,sounds:sounds()}),args);
       return {content};
     });
-  server.registerTool('video_layers',{description:'Read staged layers and revision. Use summary:true to locate IDs or original:true to compare with saved layers.',inputSchema:{...layerLocation,...layerOptions,original:z.boolean().optional()},annotations:readable},
+  registerMcpTool(server,registry,'video_layers',{description:'Read staged layers and revision. Use summary:true to locate IDs or original:true to compare with saved layers.',inputSchema:{...layerLocation,...layerOptions,original:z.boolean().optional()},annotations:readable},
     async({original,...args})=>result(layerRequest(root,args,original?undefined:workspace)));
-  server.registerTool('video_edit_layers',{description:'Stage a layer change using the current video_layers revision. '+layerHelp+' video_frames and video_proposal can inspect the candidate.',
+  registerMcpTool(server,registry,'video_edit_layers',{description:'Stage a layer change using the current video_layers revision. '+layerHelp+' video_frames and video_proposal can inspect the candidate.',
     inputSchema:z.object({...layerLocation,...layerChange,...layerFile}).strict(),annotations:{...writable,destructiveHint:false}},
     async(args,ctx)=>{
       const id=args.composition??JSON.parse(workspace.read('vidbricks-project.json')).compositions[0].id;
@@ -111,13 +131,13 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
           {allowAudio:true,workspace,sounds:sounds()}),query),ctx.signal);
       return {content:reply.content};
     });
-  server.registerTool('video_guide',{description:'Read the production skill once. Fetch a specific contract only when needed.',inputSchema:{document:z.enum(Object.keys(guides)).default('skill')},annotations:readable},
-    async({document})=>result(videoGuide(document)));
-  server.registerTool('video_list',{description:'List files in the bound project directory.',inputSchema:{directory:z.string().default('.')},annotations:readable},async({directory})=>result(workspace.list(directory)));
-  server.registerTool('video_read',{description:'Read staged text. For excerpts use offset (UTF-16) or limit. Returns text, next and revision. ifRevision skips unchanged text.',
+  registerMcpTool(server,registry,'video_guide',{description:'VidBricks creation skill and optional technical references.',inputSchema:{document:z.enum(Object.keys(guides)).optional()},annotations:readable},
+    async({document})=>result(videoGuide(document??'skill')));
+  registerMcpTool(server,registry,'video_list',{description:'List files in the bound project directory.',inputSchema:{directory:z.string().default('.')},annotations:readable},async({directory})=>result(workspace.list(directory)));
+  registerMcpTool(server,registry,'video_read',{description:'Read staged text. For excerpts use offset (UTF-16) or limit. Returns text, next and revision. ifRevision skips unchanged text.',
     inputSchema:{path:z.string(),composition:z.string().optional(),page:z.number().int().positive().optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().optional(),ifRevision:z.string().optional()},annotations:readable},
     async({path:name,composition,page,...options},ctx)=>name==='scene.json'||name.startsWith('drawings/')?native('video_read',{path:name,composition,page},ctx.signal):result(Object.keys(options).length?workspace.excerpt(name,options):workspace.read(name)??'File does not exist.'));
-  for(const name of ['video_stage','video_write'])server.registerTool(name,{description:'Stage UTF-8 content or replace one unique literal excerpt using the current video_read revision. Does not alter the live project.',
+  for(const name of ['video_stage','video_write'])registerMcpTool(server,registry,name,{description:'Stage UTF-8 content or replace one unique literal excerpt using the current video_read revision. Does not alter the live project.',
     inputSchema:{path:z.string(),composition:z.string().optional(),chunk:chunkField,content:z.string().optional(),replace:z.object({revision:z.string(),before:z.string().min(1),after:z.string()}).optional()},
     annotations:{...writable,destructiveHint:false}},async({path:name,content,replace,chunk,composition},ctx)=>{
       if((content===undefined)===(replace===undefined))throw Error('请提供 content 或 replace 中的一项');
@@ -129,14 +149,14 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
       }
       return result(edits.stage(()=>replace?workspace.replace(name,replace):workspace.stage(name,content),true));
     });
-  server.registerTool('video_proposal',{description:'Review all pages of staged changes. Use the returned proposal revision when applying.',inputSchema:{page:z.number().int().positive().optional(),changesOnly:z.boolean().optional()},annotations:readable},async({changesOnly,page})=>{
+  registerMcpTool(server,registry,'video_proposal',{description:'Review all pages of staged changes. Use the returned proposal revision when applying.',inputSchema:{page:z.number().int().positive().optional(),changesOnly:z.boolean().optional()},annotations:readable},async({changesOnly,page})=>{
     const revision=edits.revision();
     const proposal=workspace.proposal({changesOnly}).map(c=>({...c,proposalRevision:revision}));
     const text=proposalPage(root,JSON.stringify(proposal),page,ctxState.pages);
     if(ctxState.pages.reviewed)edits.review();
     return result(text);
   });
-  server.registerTool('video_discard',{description:'Discard the proposal. Use keepWork:true to retain the brief, work files and observations for another experiment.',inputSchema:{revision:z.string().optional(),keepWork:z.boolean().optional()},annotations:writable},async({revision,keepWork})=>{
+  registerMcpTool(server,registry,'video_discard',{description:'Discard the proposal. Use keepWork:true to retain the brief, work files and observations for another experiment.',inputSchema:{revision:z.string().optional(),keepWork:z.boolean().optional()},annotations:writable},async({revision,keepWork})=>{
     if(revision&&revision!==edits.revision())throw Error('提案已变化');
     ctxState.job?.stop.abort();parts.clear();ctxState.pages={};delete ctxState.job;
     const discarded=edits.discard();
@@ -144,7 +164,7 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
     else{ledger.reset();clearAuthoring(ledger);}
     return result({discarded});
   });
-  server.registerTool('video_apply',{description:'After user confirmation, apply the reviewed revision. Visual review with video_verify is optional.',inputSchema:{revision:z.string().optional()},annotations:writable},async({revision},ctx)=>{
+  registerMcpTool(server,registry,'video_apply',{description:'After user confirmation, apply the reviewed revision. Visual review with video_verify is optional.',inputSchema:{revision:z.string().optional()},annotations:writable},async({revision},ctx)=>{
     edits.assertReviewed(revision);
     const stamp=edits.revision();
     if(parts.size)throw Error('仍有未完成的文件分段');
@@ -165,18 +185,18 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
     }
     return result({applied:edits.apply(stamp),revision:stamp});
   });
-  server.registerTool('video_undo',{description:'Undo the most recent MCP apply if those files have not changed since.',inputSchema:{},annotations:writable},async()=>result({restored:workspace.undo()}));
-  server.registerTool('video_resources',{description:'Search registered component schemas, resource IDs and batch motion/audio suggestions.',
+  registerMcpTool(server,registry,'video_undo',{description:'Undo the most recent MCP apply if those files have not changed since.',inputSchema:{},annotations:writable},async()=>result({restored:workspace.undo()}));
+  registerMcpTool(server,registry,'video_resources',{description:'Search registered component schemas, resource IDs and batch motion/audio suggestions.',
     inputSchema:{...resourceFields,composition:z.string().optional()},annotations:readable},
     async(args,ctx)=>{
       const manifest=JSON.parse(workspace.read('vidbricks-project.json')??'{}');
       const id=args.composition??manifest.compositions?.[0]?.id;
       return result(await resourceQuery(root,manifest,args,{signal:ctx.signal,brief:authoring(ledger,id).prompt}));
     });
-  server.registerTool('video_assets',{description:'Inspect saved media paths and available metadata without transmitting file contents.',
+  registerMcpTool(server,registry,'video_assets',{description:'Inspect saved media paths and available metadata without transmitting file contents.',
     inputSchema:{query:z.string().optional(),kind:z.string().optional(),offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(100).optional()},annotations:readable},
     async args=>result(inspectAssets(root,args)));
-  for(const name of ['video_check','video_verify'])server.registerTool(name,{
+  for(const name of ['video_check','video_verify'])registerMcpTool(server,registry,name,{
     description:name==='video_verify'?'Full validation of the staged project with rendered frames.':
       'Check staged structure. render:true also verifies actual controls and returns images. Use video_pick for fast inspection.',
     inputSchema:z.object({...(name==='video_check'?shotFields:{}),...auditFields,composition:z.string().optional()}).strict(),
@@ -196,8 +216,9 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
 export async function serveAppMcp(){
   const {windowTools,callWindow}=await import('./studio-tools.mjs');
   const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'studio_selection reads the current selection without a component name. When several windows are open use studio_projects to identify the target. The current draft, media and creation tools are shared. video_guide and studio_guide are available on demand. Confirm with the user before applying. Save in VidBricks.'});
-  for(const [name,{description,schema,readOnly}] of windowTools){
-    server.registerTool(name,{description,inputSchema:schema,annotations:readOnly?readable:writable},async(args,ctx)=>{
+  Object.defineProperty(server,'toolRegistry',{value:windowTools,enumerable:false});
+  for(const [name,spec] of windowTools){
+    server.registerTool(name,{description:spec.description,inputSchema:spec.schema,annotations:toolAnnotations(spec)},async(args,ctx)=>{
       const {content,isError}=await callWindow(studioRequest,name,args,ctx.signal);
       return {content,isError};
     });

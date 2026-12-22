@@ -60,15 +60,15 @@ import {schema} from '../runtime/src/schema.mjs';
 const page={query:z.string().optional(),kind:z.string().optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().max(80).optional()};
 export const liveTools={
   ...nativeTools,
-  video_read:['Read the current scene.json or staged drawings/ module.',{path:z.string(),page:z.number().int().positive().optional()}],
-  video_write:['Stage a Studio scene.json or a drawings/ module. Submit drawing modules before the scene.',{path:z.string(),content:z.string(),chunk:chunkField}],
-  video_assets:['Inspect the open project media index.',page],
-  video_resources:['Find registered component schemas, resource IDs and batch motion/audio suggestions.',resourceFields],
+  video_read:['Read staged text or a scene.json/drawings module. Use page, offset, limit and ifRevision for bounded reads. Optional candidate reads the matching draft.',{path:z.string(),page:z.number().int().positive().optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().optional(),ifRevision:z.string().optional()}],
+  video_write:['Stage UTF-8 content or replace one unique literal excerpt using the current video_read revision. Does not alter the live project.',{path:z.string(),content:z.string().optional(),chunk:chunkField,replace:z.object({revision:z.string(),before:z.string().min(1),after:z.string()}).optional()}],
+  video_assets:['Inspect saved media paths and available metadata without transmitting file contents.',page],
+  video_resources:['Search registered component schemas, resource IDs and batch motion/audio suggestions.',resourceFields],
   video_verify:['Check the complete proposal. For long renders use background:true and poll with ticket.',auditFields],
   video_check:['Render the proposed composition or preview one shot. render:false only checks structure.',{...shotFields,...auditFields}],
-  video_proposal:['Review all pending changes before confirmation. Returns the exact proposal revision.',{page:z.number().int().positive().optional()}],
+  video_proposal:['Review all pending changes before confirmation. Returns the exact proposal revision.',{page:z.number().int().positive().optional(),changesOnly:z.boolean().optional()}],
   video_apply:['Apply only a reviewed, user-confirmed proposal to the window as one undoable edit. Never saves.',{revision:z.string()}],
-  video_discard:['Discard a proposal. Use keepWork:true to retain the brief, work files and observations for another experiment.',{revision:z.string(),keepWork:z.boolean().optional()}]
+  video_discard:['Discard a proposal. Use keepWork:true to retain the brief, work files and observations for another experiment.',{revision:z.string().optional(),keepWork:z.boolean().optional()}]
 };
 // A revision-bound precision preview can be examined through the same
 // readers, workspace and validation tools as the current whole scene.

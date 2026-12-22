@@ -1,4 +1,3 @@
-import {z} from 'zod';
 import {hash,listSource,projectText,readJson,saveJson,sourceText} from './files.mjs';
 import {readWorkspace,createWorkspace} from './project-workspace.mjs';
 import {readRefinement} from './refine-store.mjs';
@@ -9,24 +8,22 @@ import {persistAssets} from '../runtime/version-restore.mjs';
 import {inCopy} from '../runtime/trial.mjs';
 import {checkDrawings} from './check-drawings.mjs';
 import {createTurnContext} from './turn-context.mjs';
-import {createToolRegistry,registerTool,describeTools} from './agent-tool-registry.mjs';
+import {createToolRegistry,registerSourceOnlyTools,describeTools} from './agent-tool-registry.mjs';
 
 // Source-only legacy projects have no composition snapshot. Keep their
 // compare-and-swap proposal operations independent of the selected client.
+export function sourceOnlyTools(){
+  return registerSourceOnlyTools(createToolRegistry());
+}
+
 function legacySources(root,file,context){
   const baseline=new Map();
-  const definitions={
-    project_list:['List text sources.',{directory:z.string().optional()}],
-    project_read:['Read a file including pending changes.',{path:z.string()}],
-    project_replace:['Stage an exact unique text replacement. Use empty before for a new file.',{path:z.string(),before:z.string(),after:z.string()}]
-  };
-  const registry=createToolRegistry();
-  for(const [name,[description,fields]] of Object.entries(definitions))
-    registerTool(registry,{name,description,schema:z.object(fields).strict(),surfaces:['project']});
+  const registry=sourceOnlyTools();
   const catalog=describeTools(registry);
   const reply=text=>({content:[{type:'text',text}]});
   return {context,catalog,execute(name,args){
-    const data=z.object(definitions[name][1]).strict().parse(args);
+    const data=registry.get(name)?.schema.parse(args);
+    if(!data)throw Error('未知项目工具');
     if(name==='project_list')return reply(listSource(root,data.directory));
     const {path,before,after}=data;
     const changes=readJson(file),prior=changes.find(c=>c.name===path),source=sourceText(root,path);

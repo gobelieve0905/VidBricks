@@ -5,6 +5,15 @@ import {z} from 'zod';
 // MCP adapters can expose the same name, schema and permission metadata.
 export const TOOL_REGISTRY_VERSION='vidbricks.tool-registry.v1';
 
+// Source-only projects use the same registry contract as runtime projects.
+// The project handler supplies compare-and-swap behavior, while descriptors
+// stay transport-independent and reusable by every adapter.
+export const sourceOnlyToolDefinitions=Object.freeze({
+  project_list:{description:'List text sources.',schema:z.object({directory:z.string().optional()}).strict(),readOnly:true,permissions:['read']},
+  project_read:{description:'Read a file including pending changes.',schema:z.object({path:z.string()}).strict(),readOnly:true,permissions:['read']},
+  project_replace:{description:'Stage an exact unique text replacement. Use empty before for a new file.',schema:z.object({path:z.string(),before:z.string(),after:z.string()}).strict(),readOnly:false,permissions:['write']}
+});
+
 function jsonSchema(schema){
   if(schema&&typeof schema==='object'&&schema._zod)
     return z.toJSONSchema(schema,{io:'input'});
@@ -17,6 +26,13 @@ function signature(schema){
 export function createToolRegistry(){
   const registry=new Map();
   Object.defineProperty(registry,'version',{value:TOOL_REGISTRY_VERSION,enumerable:false});
+  return registry;
+}
+
+export function registerSourceOnlyTools(registry,surfaces=['project']){
+  for(const [name,definition] of Object.entries(sourceOnlyToolDefinitions))
+    registerTool(registry,{name,description:definition.description,schema:definition.schema,
+      readOnly:definition.readOnly,permissions:definition.permissions,surfaces});
   return registry;
 }
 
