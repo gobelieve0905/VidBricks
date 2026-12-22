@@ -50,7 +50,7 @@ export function makeJobs() {
       const candidate = proposalFile(project.id, turn.id);
       saveJson(candidate, []);
       update(project.id, session, turn.id, {status: 'running'});
-      const {answer,session:nativeSession}=await projectTask({executable,cwd:project.root,chat:session,signal:controller.signal,
+      const {answer,session:nativeSession}=await projectTask({executable,cwd:project.root,projectId:project.id,chat:session,signal:controller.signal,
         agent:turn.agent,agentIdentity:turn.agentIdentity,model:turn.modelId,thinking:turn.thinking,
         confirm:prompts?.confirm,handoff:prompts?.handoff,nativeSession:turn.nativeSession,prompt:turn.instruction,report:updateProgress},candidate,turn.context);
       const {changes,sounds}=readProposal(candidate);

@@ -5,15 +5,18 @@ import {windowObservation,windowLocation,windowLayerTools,windowLayerReply} from
 import {observationTools} from './agent-observe.mjs';
 import {guides,videoGuide} from './video-guide.mjs';
 import {taskDescription,taskFields,studioTask} from './studio-task.mjs';
+import {createToolRegistry,registerTool,describeTools as describeRegistryTools} from './agent-tool-registry.mjs';
+import {projectViewDefinitions} from './agent-workspace-view.mjs';
 
 // One catalog for the editor's current task and all clients of a running
 // window. A task is already bound to a window and cannot confirm its own work.
 export function studioTools({bound=false}={}){
-  const registry=new Map();
+  const registry=createToolRegistry();
   const add=(name,description,fields,readOnly,method=name)=>{
     const {windowId,project,...rest}=fields;
     const schema=z.object(bound?rest:fields).strict();
-    registry.set(name,{name,method,description,schema,readOnly});
+    registerTool(registry,{name,method,description,schema,readOnly,
+      surfaces:[bound?'task':'window'],permissions:[readOnly?'read':'write']});
   };
   if(!bound)add('studio_task',taskDescription,taskFields,false);
   add('studio_guide','Editing operations, coordinates, keyframes and component API.',{},true);
@@ -32,11 +35,13 @@ export function studioTools({bound=false}={}){
     add(name,description+' Use candidate to inspect a preview or original:true for the unmodified draft.',
       {...schema.shape,...windowObservation},true);
   }
+  for(const [name,spec] of Object.entries(projectViewDefinitions))
+    registerTool(registry,{name,description:spec.description,schema:spec.schema,readOnly:spec.readOnly,
+      surfaces:[bound?'task':'window','project'],permissions:['read']});
   return registry;
 }
 export function describeTools(registry){
-  return Object.fromEntries([...registry].map(([name,{description,schema}])=>
-    [name,{description,inputSchema:z.toJSONSchema(schema,{io:'input'})}]));
+  return describeRegistryTools(registry);
 }
 export function guide(name,args){
   if(name==='video_guide')return videoGuide(args.document??'skill');
@@ -51,6 +56,7 @@ export async function callWindow(request,name,input={},signal){
   const doc=guide(name,args);
   if(doc!==undefined)return {content:[{type:'text',text:doc}],details:{}};
   const data=await request(spec.method,args,signal);
+  if(name.startsWith('project_'))return data;
   if(name.startsWith('video_'))return data;
   if(spec.method==='layers'&&data.total===undefined&&(args.query||args.selectedOnly||args.offset!==undefined||args.limit!==undefined)){
     const query=args.query?.toLowerCase()??'',offset=args.offset??0;

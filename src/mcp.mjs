@@ -26,6 +26,8 @@ import {createWorkspace} from './project-workspace.mjs';
 import {checkDesktopProject} from './migration.mjs';
 import {inspectAssets} from './asset-analysis.mjs';
 import {guides, videoGuide} from './video-guide.mjs';
+import {createProjectWorkspaceView,projectViewDefinitions} from './agent-workspace-view.mjs';
+import {createToolRegistry,registerTool,toolAnnotations} from './agent-tool-registry.mjs';
 
 const packageRoot = fileURLToPath(new URL('../',import.meta.url));
 const metadata = JSON.parse(fs.readFileSync(path.join(packageRoot,'package.json'),'utf8'));
@@ -49,6 +51,14 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
   });
   const ctxState=binding(root,workspace);
   const {ledger,edits,parts}=ctxState;
+  const projectView=createProjectWorkspaceView({root,agentCwd:root});
+  const projectRegistry=createToolRegistry();
+  for(const [name,definition] of Object.entries(projectViewDefinitions)){
+    const spec=registerTool(projectRegistry,{name,description:definition.description,schema:definition.schema,
+      readOnly:definition.readOnly,surfaces:['project-mcp','task'],permissions:['read']});
+    server.registerTool(name,{description:spec.description,inputSchema:spec.schema,annotations:toolAnnotations(spec)},
+      async args=>result(projectView.execute(name,args)));
+  }
   const sounds=()=>new Map([...ledger.plans.values()].flatMap(plan=>[...plan.sounds??[]]));
   function stage(file,text,plan){
     const ref='vidbricks-refine.json',current=JSON.parse(workspace.read(ref)??'{}');

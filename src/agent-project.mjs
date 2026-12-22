@@ -8,6 +8,8 @@ import {transferSounds,withSoundTickets} from '../runtime/staged-sound.mjs';
 import {persistAssets} from '../runtime/version-restore.mjs';
 import {inCopy} from '../runtime/trial.mjs';
 import {checkDrawings} from './check-drawings.mjs';
+import {createTurnContext} from './turn-context.mjs';
+import {createToolRegistry,registerTool,describeTools} from './agent-tool-registry.mjs';
 
 // Source-only legacy projects have no composition snapshot. Keep their
 // compare-and-swap proposal operations independent of the selected client.
@@ -18,8 +20,10 @@ function legacySources(root,file,context){
     project_read:['Read a file including pending changes.',{path:z.string()}],
     project_replace:['Stage an exact unique text replacement. Use empty before for a new file.',{path:z.string(),before:z.string(),after:z.string()}]
   };
-  const catalog=Object.fromEntries(Object.entries(definitions).map(([name,[description,fields]])=>
-    [name,{description,inputSchema:z.toJSONSchema(z.object(fields).strict())}]));
+  const registry=createToolRegistry();
+  for(const [name,[description,fields]] of Object.entries(definitions))
+    registerTool(registry,{name,description,schema:z.object(fields).strict(),surfaces:['project']});
+  const catalog=describeTools(registry);
   const reply=text=>({content:[{type:'text',text}]});
   return {context,catalog,execute(name,args){
     const data=z.object(definitions[name][1]).strict().parse(args);
@@ -103,13 +107,15 @@ export function commitProjectDraft(root,file,reverse,update){
 }
 export async function projectTask(options,file,context){
   const root=options.cwd;
+  const projectId=context?.projectId??options.projectId;
   const source=readWorkspace(root,projectFile);
   if(!source||JSON.parse(source).runtimeVersion!==1)
-    return withAgentTools({...options,composition:'source'},legacySources(root,file,context));
+    return withAgentTools({...options,composition:'source',projectId},legacySources(root,file,
+      createTurnContext({...context,projectId,composition:'source'})));
   const id=projectComposition(root,context,source);
   const base=projectBase(root);
   const scope=context.scope??(context.selection?.length?{kind:'selection',ids:context.selection}:undefined);
-  const result=await createWithAgent({...options,composition:id},{id,doc:{manifest:base.manifest,values:base.values},
+  const result=await createWithAgent({...options,composition:id,projectId},{id,projectId,doc:{manifest:base.manifest,values:base.values},
     workspaceFile:options.chat?bindingPath(root,id,options.chat)+'.work':undefined,
     scope,selection:context.selection,frame:context.frame,mentions:context.mentions,
     references:context.references,required:context.required,settings:context.settings});

@@ -107,7 +107,9 @@ export async function agentTurn(ctx,body){
   const {directory,state,signal}=ctx;
   const {action,doc,id,prompt,session='legacy',frame=0}=body;
   checkDocument(directory,state,doc,id);
-  const options={...agentOptions(ctx,body),composition:id,chat:body.privateNotes?undefined:session,nativeSession:body.nativeSession,prompt,
+  const projectId=body.projectId??ctx.projectId??ctx.project?.id;
+  const attachments=[...(Array.isArray(body.attachments)?body.attachments:[])];
+  const options={...agentOptions(ctx,body),composition:id,projectId,chat:body.privateNotes?undefined:session,nativeSession:body.nativeSession,prompt,
     onBound:ctx.onBound};
   if(body.attachment){
     const {at,doc:source}=body.attachment;
@@ -115,6 +117,7 @@ export async function agentTurn(ctx,body){
     if(!Number.isSafeInteger(at)||at<0||at>=(target.duration??target.timing.duration))throw Error('预览帧越界');
     const {src}=await sampleDocument(directory,source,id,at,signal);
     options.images=[{type:'image',mimeType:'image/png',data:src.split(',')[1]}];
+    attachments.push({kind:'frame',frame:at,mimeType:'image/png'});
   }
   const references=[...new Set([...(body.library??[]).filter(t=>t.reference).map(t=>t.path),
     ...(body.references??[]).filter(t=>t.type==='asset').map(t=>t.path)])];
@@ -122,9 +125,9 @@ export async function agentTurn(ctx,body){
   const file=stateFile(directory,id,session);
   const base=typeof body.previewBase==='string'&&/^[a-f0-9]{64}$/.test(body.previewBase)?body.previewBase:digest(doc);
   let stale=false;
-  const result=await createWithAgent(options,{id,doc,frame,readOnly:action==='consult',scope:body.scope,
+  const result=await createWithAgent(options,{id,projectId,doc,frame,readOnly:action==='consult',scope:body.scope,
     settings:body.settings,autoSound:body.autoSound,choice:body.choice,selection:body.selection,references,required,
-    mentions:mentionPacket(body.references),
+    mentions:mentionPacket(body.references),attachments,permissionProfile:body.permissionProfile,
     workspaceFile:body.privateNotes?undefined:bindingPath(directory,id,session)+'.work',
     onDraft:snapshot=>{
       if(body.privateNotes)return;

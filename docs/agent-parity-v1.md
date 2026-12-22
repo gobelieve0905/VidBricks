@@ -18,6 +18,16 @@ VidBricks 的内置 Agent、原生 Agent、外部 Agent、CLI、窗口和工程 
 
 本协议适用于整片创作、代码视频、组件精修、图层选区、音视频检查、CLI 生成、窗口 Agent、工程 MCP 和外部会话交接。
 
+## P0 首阶段执行状态
+
+本轮已完成工作区资源视图、统一工具注册表和 TurnContext 的第一阶段接入。
+
+- 工作区资源视图通过 `project_context`、`project_list`、`project_read`、`project_search` 和 `project_assets` 在内置任务、窗口工具和工程 MCP 中共享项目边界、挂载清单、文本读取、搜索和素材元数据。
+- 工具注册表统一记录工具名称、描述、schema、读写属性、权限和入口范围，并拒绝注册表内同名工具的描述或 schema 漂移。
+- TurnContext 统一传递项目 ID、合成、版本、帧、范围、图层和组件元数据、批注、引用、附件及权限档位。
+
+本阶段保留原有代码视频运行时、图片和音频回执、Skill 单一来源以及多轮修订闭环，后续 P0 继续按本协议收敛这些能力。
+
 ## 基本定义
 
 ### Agent Runtime
@@ -411,6 +421,9 @@ approval profile
 | `src/agent-task.mjs` | 创建内置任务和工具通道 | 使用统一工具注册表和有效 Prompt |
 | `src/agent-channel.mjs` | 文件型任务桥接 | 保持 typed tool、image 和 audio 语义 |
 | `src/agent-draft.mjs` | 生成上下文和工作稿 | 输出统一 TurnContext 和挂载清单 |
+| `src/agent-workspace-view.mjs` | 受控项目资源视图 | 统一 projectRoot、taskScratchpad、agentCwd 和资源挂载 |
+| `src/agent-tool-registry.mjs` | 工具 descriptor 注册表 | 统一名称、描述、schema、权限和入口范围 |
+| `src/turn-context.mjs` | TurnContext 规范化与断言 | 统一项目、选区、引用、附件和权限字段 |
 | `src/agent-codex.mjs` | 连接 Codex app-server | 对齐 cwd、Skill、MCP、模型和审批 |
 | `src/agent-sessions.mjs` | 保存会话指针和锁 | 区分项目迁移和主机会话 |
 | `src/studio-tools.mjs` | 生成窗口和任务工具 | 与工程 MCP 使用同一注册表 |

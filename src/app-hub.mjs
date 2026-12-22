@@ -4,6 +4,7 @@ import {layerSnapshot,layerProposal,layerView} from './layer-api.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {hash} from './files.mjs';
 import {layerGraph} from './layers.mjs';
+import {createProjectWorkspaceView,projectViewDefinitions} from './agent-workspace-view.mjs';
 
 function selectedContext({scene,doc},ids=[]){
   const {width,height,fps}=scene;
@@ -12,7 +13,9 @@ function selectedContext({scene,doc},ids=[]){
     const n=graph.nodes.get(id);
     if(!n||n.removed)return [];
     return [{id,name:n.name,component:n.component,family:n.family,parentId:n.parentId,
-      from:n.cutIn,to:n.cutOut,locked:n.disabled,protect:n.protect}];
+      from:n.cutIn,to:n.cutOut,locked:n.disabled,protect:n.protect,source:n.source,
+      props:n.props,content:n.content,keyframes:n.keys,frames:n.keys?.map(key=>key.f),
+      assets:n.content?.asset?[{...n.content.asset}]:[]}];
   });
   return {canvas:{width,height,fps,duration:graph.duration},selectedLayers};
 }
@@ -75,6 +78,13 @@ export function createHub(studios){
     const open=fresh();
     const projects=[...new Map([...studios.values()].filter(b=>b.ready).map(b=>[b.project.id,b.project])).values()];
     if(req.method==='projects')return projects.map(({id,name})=>({id,name,windows:open.filter(w=>w.binding.project.id===id).map(({windowId,composition,dirty})=>({windowId,composition,dirty}))}));
+    if(Object.hasOwn(projectViewDefinitions,req.method)){
+      const project=req.project?projects.find(item=>item.id===req.project):projects.length===1?projects[0]:undefined;
+      if(!project)throw Error('请列出工程并指定唯一的工程 project');
+      const view=createProjectWorkspaceView({root:project.root,agentCwd:project.root});
+      const {method:ignoredMethod,project:ignored,...args}=req;
+      return view.execute(req.method,args);
+    }
     const project=req.method==='selection'&&!req.project&&open.length===1?open[0].binding.project:projects.find(p=>p.id===req.project);
     if(req.method==='selection'&&!req.project&&open.length!==1)throw Error('请列出工程并指定唯一的窗口和工程');
     if(!project)throw Error('指定工程未在 VidBricks 中打开');

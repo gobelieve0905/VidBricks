@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import path from 'node:path';
 import {hash} from './files.mjs';
 import {studioTools,describeTools,guide} from './studio-tools.mjs';
 import {draftRequest} from './app-hub.mjs';
@@ -7,9 +8,15 @@ import {authoring} from './authoring-session.mjs';
 import {windowLayerReply} from './layer-tools.mjs';
 import {scopeFor} from '../runtime/src/guard.mjs';
 import {stagedArt} from '../runtime/generated-art.mjs';
+import {createTurnContext,updateTurnContext} from './turn-context.mjs';
+import {registerTool} from './agent-tool-registry.mjs';
+import {projectViewDefinitions,createProjectWorkspaceView} from './agent-workspace-view.mjs';
 
 const text=value=>({content:[{type:'text',text:typeof value==='string'?value:JSON.stringify(value)}]});
 const validators=studioTools({bound:true});
+for(const [name,spec] of Object.entries(projectViewDefinitions))
+  registerTool(validators,{name,description:spec.description,schema:spec.schema,readOnly:spec.readOnly,
+    surfaces:['task','project'],permissions:['read']});
 export const taskTools=describeTools(validators);
 
 // The only host-owned payload shared by every Agent entry point. It contains
@@ -80,9 +87,11 @@ function observations(report,counts){
   };
 }
 export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},selection,choice={},signal,workspaceFile,
-  readOnly=false,prompt,settings,autoSound,mentions=[],references=[],required=[],report,onDraft,sources=stagedArt(root,doc.manifest)}){
+  readOnly=false,prompt,settings,autoSound,mentions=[],references=[],required=[],attachments=[],projectId,
+  permissionProfile,report,onDraft,sources=stagedArt(root,doc.manifest)}){
   const scene=doc.manifest.compositions.find(c=>c.id===id);
   if(!scene)throw Error('合成不存在');
+  const projectView=createProjectWorkspaceView({root,taskScratchpad:workspaceFile?path.dirname(workspaceFile):null,agentCwd:root});
   const resolved=scopeFor(scene,doc.values,scope,frame);
   if(!Number.isSafeInteger(frame)||frame<0||frame>=(scene.timing?.duration??scene.duration))throw Error('预览帧越界');
   const pinned=scope.kind==='shot'?{...scope,kind:'range',from:resolved.from,to:resolved.to}:
@@ -117,9 +126,11 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   const canvasFor=settings=>settings?{...current.canvas,width:settings.width,height:settings.height,
     fps:settings.fps,duration:Math.round(settings.seconds*settings.fps)}:current.canvas;
   const canvas=canvasFor(resolvedSettings);
-  const context={composition:id,frame:current.frame??frame,selection:snap.selection,selectedLayers:current.selectedLayers,canvas,
-    scope:pinned,revision:current.revision,...mentions.length?{mentions}:{},
-    mode:readOnly?'consult':w.scoped?'selection':'composition',references,required,settings:resolvedSettings};
+  let context=createTurnContext({projectId,composition:id,frame:current.frame??frame,selection:snap.selection,
+    selectedLayers:current.selectedLayers,canvas,scope:pinned,revision:current.revision,mentions,
+    references,required,attachments,settings:resolvedSettings,
+    mode:readOnly?'consult':w.scoped?'selection':'composition',
+    permissionProfile:permissionProfile??(readOnly?'consult':'controlled-authoring'),windowId:w.windowId});
   // Seed only the canonical task metadata. This is context, not a workflow
   // transition. The Agent may still call video_begin later, or never call it.
   // Keeping the brief and authorized media available to workspace scripts
@@ -150,7 +161,8 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     stop.throwIfAborted();
     const schema=validators.get(name)?.schema;
     if(!schema)throw Error('未知制作工具');
-    const args=schema.parse(input);
+    const args=schema.parse(input??{});
+    if(projectViewDefinitions[name])return text(projectView.execute(name,args));
     if(args.composition&&args.composition!==id)throw Error('已绑定其他合成');
     report?.({phase:'tool',tool:name});
     if(name==='video_guide')report?.({phase:'skill',document:args.document??'skill'});
@@ -159,8 +171,10 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     if(name==='studio_selection'){
       const {frame,canvas,selectedLayers,candidate}=await send('selection',{candidate:args.candidate??w.proposal?.candidate},stop);
       const settings=draftState(w,id).settings??context.settings;
-      return text({...context,frame,canvas:canvasFor(settings)??canvas,selectedLayers,candidate,settings,
+      context=updateTurnContext(context,{frame,canvas:canvasFor(settings)??canvas,selectedLayers,candidate,settings,
+        revision:draftState(w,id).revision??context.revision,
         scope:w.scoped?w.proposal?.scope??pinned:pinned});
+      return text(context);
     }
     const previous=w.proposal?.candidate??w.stage?.revision;
     const checked=(w.proposal??w.stage)?.verified;

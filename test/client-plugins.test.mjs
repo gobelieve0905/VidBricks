@@ -55,7 +55,8 @@ test('GitHub marketplace and standalone ZIP expose the same portable Codex plugi
       env:{PATH:process.env.PATH,VIDBRICKS_APP_DIR:app,VIDBRICKS_HOME:temp}}));
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['studio_apply','studio_guide','studio_layers','studio_preview','studio_projects','studio_selection','studio_task',
+      ['project_assets','project_context','project_list','project_read','project_search',
+       'studio_apply','studio_guide','studio_layers','studio_preview','studio_projects','studio_selection','studio_task',
        'video_append','video_apply','video_assets','video_audio','video_begin','video_check','video_compute','video_context',
        'video_discard','video_frames','video_guide','video_image','video_patch','video_pick','video_proposal','video_read','video_resources','video_run','video_stage_file','video_task','video_verify','video_workspace','video_write']);
     const inputs=name=>tools.find(tool=>tool.name===name).inputSchema.properties;
