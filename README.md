@@ -282,6 +282,7 @@ Skill 源码在 [`skills/vidbricks/`](skills/vidbricks/)，可通过 [`node scri
 
 | 文档 | 内容 |
 |---|---|
+| [内外 Agent 能力对齐与可迁移协议](docs/agent-parity-v1.md) | 内置 Agent、原生 Agent、CLI、窗口和工程 MCP 的统一能力、工作区、选区、迁移与验收门禁 |
 | [VidBricks 精细编辑协议](STUDIO-EDITING-V1.md) | AI 客户端的图层操作、关键帧、共享属性与预览流程 |
 | [图层接口 v1](LAYERS-V1.md) | 工程清单、实例图层、层级与渲染运行时 |
 | [内容接口 v1](CONTENT-V1.md) | 文案、颜色与素材替换 |

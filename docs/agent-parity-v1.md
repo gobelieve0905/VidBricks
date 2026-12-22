@@ -1,0 +1,470 @@
+# 内外 Agent 能力对齐与可迁移协议
+
+版本：v1
+
+状态：规范性文档
+
+## 目标
+
+VidBricks 的内置 Agent、原生 Agent、外部 Agent、CLI、窗口和工程 MCP 都应遵守同一套能力协议。
+
+用户使用同一个模型、同一条创作要求和同一个项目时，各入口需要拥有相同的有效上下文、项目资源可见性、工具语义、运行时能力和权限边界。输出允许存在模型随机性，不能出现某个入口看不到已授权素材、源码或字体而静默降级的情况。
+
+本协议解决三类问题。
+
+- 内置 Agent 与外部 Agent 使用不同工作区，导致资源发现结果不同。
+- 不同入口使用不同的工具目录、媒体传输和 Skill 注入方式，导致思考和修订路径不同。
+- 项目迁移到另一台主机后，Agent 路径、凭据或原生会话无法复用。
+
+本协议适用于整片创作、代码视频、组件精修、图层选区、音视频检查、CLI 生成、窗口 Agent、工程 MCP 和外部会话交接。
+
+## 基本定义
+
+### Agent Runtime
+
+Agent Runtime 是负责模型会话、工具调用、Skill、权限、审批、工作目录和运行时的原生客户端或适配器。VidBricks 界面应作为 Agent Runtime 的前端入口。
+
+### 项目工作区
+
+项目工作区是用户工程根目录及其受控的项目相对文件视图。它包含已批准的源码、绘制模块、素材、字体、依赖锁、渲染配置和工程清单。
+
+### 任务工作区
+
+任务工作区是本轮 Agent 的可写实验空间。它用于生成脚本、暂存文件、渲染样本和检查报告。任务工作区不等同于项目根目录，也不能被工具描述为项目根目录。
+
+### Agent cwd
+
+Agent cwd 是原生客户端启动时使用的工作目录。代码视频创作模式下，Agent cwd 应指向当前项目根目录，或指向与项目工作区等价的受控工作区。
+
+### TurnContext
+
+TurnContext 是一次 Agent 回合的结构化上下文。它包含原始要求、工程、合成、选区、播放头、时间范围、引用、附件、版本和权限信息。
+
+### 能力档位
+
+能力档位描述一个入口实际能做什么。入口必须显示自身档位，不能用受限档位伪装成完整创作能力。
+
+建议使用以下档位。
+
+| 档位 | 能力范围 |
+| --- | --- |
+| 完整创作 | 项目 cwd、项目文件视图、VidBricks MCP、源码读写分支、代码运行、图片和音频检查、会话恢复 |
+| 受控创作 | 项目只读视图、任务工作区、已批准运行时、图片和音频检查、候选应用 |
+| 精修兼容 | 图层、选区、关键帧和局部 patch，不能承诺完整代码视频创作 |
+
+## 不可偏离的原则
+
+### 同一有效上下文
+
+“同一个 Prompt”必须同时包含以下内容。
+
+- 用户原始要求
+- 系统提示和 Developer Prompt
+- 当前 Skill 及其版本 hash
+- 当前模型、模型版本和推理强度
+- 当前工具目录和工具 schema
+- 项目文件清单及文件 hash
+- 素材、字体和依赖索引
+- 画布规格、播放头、选区和时间范围
+- 当前工程版本和会话版本
+- 运行时、渲染器和音频管线版本
+- 执行预算和审批策略
+
+宿主不得只比较用户输入文本而忽略上述条件。
+
+### 同一权限档位
+
+内置 Agent 和外部 Agent 如果声明同一能力档位，必须拥有相同的读、写、运行、观察和应用权限。
+
+项目文件默认只读。Agent 只能在任务分支或候选草稿中写入。应用、导出、发布和覆盖正式工程仍需要用户确认。
+
+安全限制应约束文件边界、凭据、网络、依赖和发布动作。它不能静默改变代码视频的创作表达能力。
+
+### 同一工具语义
+
+所有入口从同一份工具注册表生成工具名称、参数 schema、错误结构、版本检查和权限标记。
+
+同名工具不得在不同入口拥有不同的路径语义。例如，`video_read` 不能在一个入口读取任意项目源码，在另一个入口只能读取 `scene.json` 和 `drawings/`，除非入口明确报告能力差异。
+
+### 同一媒体传输
+
+`video_pick`、`video_frames` 和 `video_audio` 的返回内容在所有入口必须保持同一语义。
+
+- 图片应以 Agent 可直接消费的 image block 返回。
+- 音频应以 Agent 可直接消费的 audio block 返回。
+- 如果某个协议只能返回文件路径，必须同时提供统一的读取工具和读取说明。
+- UI 显示过画面不能代替 Agent 实际收到画面。
+
+### 不静默降级
+
+入口缺少项目文件、依赖、字体、图片输入或运行时能力时，必须返回明确诊断。
+
+禁止出现以下行为。
+
+- 看不到素材时自动使用相似素材而不报告。
+- 缺少依赖时静默改写成简单动画。
+- 无法读取组件源码时重新生成一个同名组件。
+- 没有图片输入能力时把 UI 预览当作模型已看过。
+- 发现首选 Agent 不可用时自动换用其他模型。
+
+## 目标架构
+
+```text
+VidBricks 内置界面 ─┐
+                    ├─ Agent Runtime Adapter
+外部 Agent 终端 ────┘
+                         ├─ 同一项目工作区视图
+                         ├─ 同一 Skill 和有效 Prompt
+                         ├─ 同一 VidBricks 工具注册表
+                         ├─ 同一权限和审批策略
+                         ├─ 同一代码视频运行时
+                         └─ 同一会话或同一项目上下文
+```
+
+VidBricks 界面负责输入、选区、附件、进度、预览、审批和候选应用。Agent Runtime 负责模型会话、工具选择、源码创作、观察和修订。
+
+兼容传输可以继续存在，但它必须实现同一套 Runtime Adapter 契约。不能通过一套能力更窄的 `taskChannel` 形成第二种创作语义。
+
+## 主机发现与可迁移性
+
+### 发现流程
+
+主机启动时使用 `src/agent-catalog.mjs` 发现可用客户端。发现过程只读取本机安装信息，不启动模型，不读取凭据，不修改客户端配置。
+
+每个候选 Agent 需要报告以下信息。
+
+```text
+agentId
+protocol
+identity
+version
+launch path
+project cwd
+MCP support
+image input
+audio input
+session resume
+model selection
+reasoning selection
+permission requests
+code-video runtime
+```
+
+项目只保存逻辑 Agent ID、能力要求和用户偏好，不保存主机专属路径、账号、凭据或原生客户端私有会话文件。
+
+### 能力握手
+
+任务开始前，VidBricks 与选定 Agent 进行能力握手。握手结果必须生成能力档位和能力指纹。
+
+能力不足时，界面显示缺失项并允许用户选择兼容模式。不能把兼容模式标记为完整创作。
+
+### 会话迁移
+
+项目迁移和原生会话迁移分开处理。
+
+项目需要保存源码、工程清单、素材索引、音频轨道、检查规则、依赖锁和渲染器版本。原生会话 ID、凭据、客户端私有历史和隐藏上下文留在原生客户端。
+
+迁移到新主机后，VidBricks 重新发现 Agent，并基于项目文件和结构化上下文继续工作。不能假设原生会话 ID 在不同主机上仍然有效。
+
+## 工作区与资源视图
+
+### 三层边界
+
+每个任务必须明确返回以下三个边界。
+
+```text
+projectRoot
+taskScratchpad
+agentCwd
+```
+
+项目工作区中的文件应通过受控的项目相对路径视图提供给内置和外部 Agent。建议提供以下能力。
+
+```text
+project_list
+project_read
+project_search
+project_copy_to_work
+project_assets
+```
+
+建议默认可读范围包括：
+
+```text
+scene.json
+drawings/
+已批准的 src/ 绘制模块
+已批准的 work/ 生成源码
+已登记的 public/ 素材
+fonts/
+依赖锁和渲染配置
+```
+
+项目外路径、凭据、用户家目录和未授权工程保持不可见。
+
+### 挂载清单
+
+每个回合需要生成只读挂载清单。
+
+```json
+{
+  "root": "项目相对根",
+  "files": [
+    {"path": "drawings/art.tsx", "hash": "...", "read": true},
+    {"path": "work/animation.ts", "hash": "...", "read": true}
+  ],
+  "assets": [
+    {"path": "public/product.svg", "hash": "...", "read": true}
+  ]
+}
+```
+
+外置和内置入口的挂载清单必须相同。文件变化后，原有挂载清单失效，Agent 需要重新读取。
+
+## TurnContext 与选区传递
+
+用户选中图层、组件或镜头后，必须发送结构化上下文，不能只发送对象名称。
+
+```json
+{
+  "schema": "vidbricks.turn-context.v1",
+  "projectId": "project-a",
+  "composition": "LayeredScene",
+  "revision": "当前版本",
+  "frame": 48,
+  "scope": {"kind": "selection", "ids": ["title", "card"]},
+  "selectedLayers": [
+    {
+      "id": "title",
+      "component": "Title",
+      "parentId": null,
+      "from": 0,
+      "to": 90,
+      "locked": false
+    }
+  ],
+  "mentions": [],
+  "references": [],
+  "attachments": [],
+  "permissionProfile": "controlled-authoring"
+}
+```
+
+组件选区还需要提供组件声明、props、content、源码入口、静态依赖、素材引用、父级关系、当前关键帧和当前画面。
+
+Agent 处理选区时必须先确认 `studio_selection` 或等价结构化工具，再读取 `video_context`、组件源码和素材。选区版本过期时必须重新读取，不能覆盖新修改。
+
+多个窗口同时打开时，必须携带明确的项目 ID、窗口 ID 和合成 ID。不能使用前台窗口或名称猜测目标。
+
+## Skill、模型与 Prompt
+
+### Skill 主副本
+
+创作 Skill 只能有一个权威主副本。客户端目录只保留同步副本或链接。每次任务记录 Skill hash。
+
+创作 Skill 和编辑器连接 Skill 可以分层，但必须记录入口加载的完整 Skill 集合和版本。
+
+### 注入层级
+
+优先使用原生 Agent 的 developer instructions 或原生 Skill 机制。客户端不支持时，使用项目内只读 Skill 资源和结构化工具读取。
+
+普通用户 Prompt 中拼接的 Skill 不能被视为等同于 developer instructions，必须在能力指纹中标记注入层级。
+
+### 有效 Prompt
+
+内外入口使用同一个有效 Prompt 生成器。宿主保留用户原话顺序，不根据入口偷偷缩短、改写或增加不同工作流要求。
+
+如果入口没有项目文件工具，Prompt 必须明确告知 Agent。不能声明 Agent 可以使用不存在的文件系统或工程读取能力。
+
+## 工具与运行时
+
+### 工具注册表
+
+工具注册表应由一份规范生成以下入口。
+
+- 原生 Codex MCP
+- Claude 或 ACP 连接
+- 内置 Agent
+- 工程 MCP
+- 窗口工具
+- CLI
+
+工具的名称、输入 schema、错误语义、版本校验、权限标记和媒体返回类型保持一致。
+
+### 代码视频运行时
+
+内外 Agent 使用同一套已审核的代码视频运行时，包括：
+
+- React、TypeScript 和 esbuild 版本
+- Canvas 和绘制 API
+- 动画和音频工具
+- 字体集合
+- 渲染器
+- 检查脚本
+- 依赖锁
+- 运行时资源版本
+
+不允许外部 Agent 使用项目没有的渲染后端，然后要求内置 Agent 复现同一效果。缺失依赖必须明确报告，不得静默改写成低保真实现。
+
+### 观察与修订
+
+代码视频创作至少支持以下循环。
+
+```text
+写入源码
+→ 运行
+→ 渲染关键帧和音频检查
+→ Agent 读取结果
+→ 修订
+→ 再次验证
+```
+
+用户审批放在候选应用、导出或发布之前。中间观察和修订不应要求用户逐步确认。
+
+## 权限和应用边界
+
+同一能力档位的内外 Agent 使用同一权限配置。
+
+- 项目源码默认只读。
+- 任务工作区可写。
+- 正式工程通过候选和版本检查应用。
+- 外部路径、凭据和网络能力需要显式授权。
+- 应用、导出、发布和分享需要用户确认。
+- 版本冲突必须停止应用并要求重新读取。
+
+原生客户端的批准 UI 和 VidBricks 的批准 UI 可以不同，但权限结果和审计记录必须一致。
+
+## 能力指纹
+
+每次任务记录以下信息。
+
+```text
+agent ID
+protocol
+model ID
+model version
+reasoning effort
+system prompt hash
+developer prompt hash
+skill hash
+tool catalog hash
+project root identity
+project mount manifest hash
+task scratchpad identity
+runtime version
+dependency lock hash
+renderer version
+font manifest hash
+audio pipeline version
+canvas settings
+random seed
+approval profile
+```
+
+能力指纹用于解释内外结果差异。它不能替代实际画面和音频检查。
+
+## 验收要求
+
+任何能力对齐改动至少覆盖以下测试。
+
+### 两个正例
+
+使用两个不同题材或工程，确认内外入口都能读取同一份源码、素材、字体和组件，并生成自定义代码视频。
+
+### 一个反例
+
+使用未登记素材、项目外路径或未批准依赖。所有入口都应拒绝，并返回同一类原因。不能静默换素材或降级动画。
+
+### 跨入口
+
+至少比较以下入口。
+
+- 原生客户端
+- VidBricks 内置 Agent
+- CLI
+- 窗口工具
+- 工程 MCP
+
+比较项目包括：
+
+- 可见文件清单
+- 工具目录和 schema
+- 图片和音频返回内容
+- 运行时能力
+- 依赖和字体
+- 工具调用轨迹
+- 场景和绘制源码
+- 关键帧差异
+- 音频测量
+- 结构诊断
+
+一条样片通过不能证明能力完成。缺少真实模型授权时，使用固定 Agent fixture、模拟数据和离线渲染验证，并明确标记未验证项。
+
+## 当前实现差异
+
+以下文件代表当前需要逐步收敛的边界。
+
+| 文件 | 当前职责 | 对齐要求 |
+| --- | --- | --- |
+| `src/agent-catalog.mjs` | 发现本机 Agent | 增加能力握手和能力档位 |
+| `src/agents.mjs` | 选择并连接 Agent | 统一 Runtime Adapter |
+| `src/agent-task.mjs` | 创建内置任务和工具通道 | 使用统一工具注册表和有效 Prompt |
+| `src/agent-channel.mjs` | 文件型任务桥接 | 保持 typed tool、image 和 audio 语义 |
+| `src/agent-draft.mjs` | 生成上下文和工作稿 | 输出统一 TurnContext 和挂载清单 |
+| `src/agent-codex.mjs` | 连接 Codex app-server | 对齐 cwd、Skill、MCP、模型和审批 |
+| `src/agent-sessions.mjs` | 保存会话指针和锁 | 区分项目迁移和主机会话 |
+| `src/studio-tools.mjs` | 生成窗口和任务工具 | 与工程 MCP 使用同一注册表 |
+| `src/mcp.mjs` | 工程和窗口 MCP | 暴露统一项目文件视图 |
+| `src/author-workspace.mjs` | 任务 scratchpad 和隔离运行 | 显式区分项目工作区和任务工作区 |
+| `src/author-js.mjs` | 隔离 JS、TS 执行 | 使用共享的受控代码视频运行时 |
+| `runtime/agent-turn.mjs` | 编辑器回合上下文 | 传递统一 TurnContext 和选区版本 |
+| `runtime/src/editor/agent-controls.mjs` | Agent 选择、连接和交互 | 显示能力档位、缺失能力和审批状态 |
+
+当前实现中出现以下任一差异时，不能把结果解释为单纯模型随机性。
+
+- 原生 Agent 以项目根目录运行，内置 Agent 只看到任务快照。
+- 一个入口有项目文件搜索，另一个入口只有 `scene.json`。
+- 一个入口收到 image data，另一个入口只收到文件路径。
+- 一个入口加载原生 developer instructions，另一个入口只收到普通 Prompt。
+- 一个入口能使用依赖或字体，另一个入口看不到它们。
+- 一个入口拥有多轮修订，另一个入口只执行一轮。
+
+## 改造顺序
+
+### P0
+
+1. 建立统一 Agent Runtime Adapter 和能力握手。
+2. 统一项目根目录、任务 scratchpad 和 Agent cwd 的可见性契约。
+3. 为内外入口提供同一项目文件、源码、素材和字体视图。
+4. 统一工具注册表、typed tool、图片和音频传输。
+5. 建立统一 TurnContext，支持图层、组件、镜头、时间范围、附件和版本。
+6. 禁止能力不足时静默换素材、换模型或降级创作。
+
+### P1
+
+1. 统一 Skill 主副本、注入层级和 hash 记录。
+2. 统一代码视频运行时、依赖、字体、渲染器和音频管线。
+3. 支持观察、渲染、读取和修订的多轮闭环。
+4. 支持主机发现、能力档位和明确的兼容模式。
+5. 保留项目可迁移信息，隔离主机专属会话和凭据。
+
+### P2
+
+1. 建立能力指纹和差异诊断。
+2. 增加双题材、反例和跨入口 parity 回归。
+3. 在 UI 中显示当前 Agent、模型、能力档位、可见文件和运行时版本。
+4. 清理文档、注释、测试和实现之间的契约漂移。
+
+## 变更控制
+
+后续任何 Agent、Skill、MCP、工作区、运行时、渲染器或素材挂载优化，都必须回答以下问题。
+
+1. 内置和外部入口是否仍使用同一有效上下文。
+2. 同一能力档位的读写和运行权限是否仍然一致。
+3. 用户选区、组件源码、附件和版本是否仍以 TurnContext 传递。
+4. 另一台主机能否重新发现可用 Agent 并继续项目创作。
+5. 是否补充了两个正例、一个反例和至少一个跨入口回归。
+6. 是否记录了新的能力指纹字段。
+
+任何只提升单一 Agent、单一客户端、单一题材或单一素材效果的特判，不能作为协议实现。需要真实模型测试时，必须取得当次明确授权，并记录模型、次数和费用范围。
+
