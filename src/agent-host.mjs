@@ -11,9 +11,17 @@ export const AGENT_HOST_CAPABILITIES='vidbricks.agent-host-capabilities.v1';
 export const AGENT_RUN_SCHEMA='vidbricks.agent-run.v1';
 export const capabilityFingerprint=value=>hash(JSON.stringify(value));
 
-const internalRoots=[path.join('.vidbricks','agent-host'),path.join('.vidbricks','agent-turns')];
+// Workspace manifests use POSIX relative paths on every platform. Keep these
+// policy paths in the same form instead of letting path.join emit `\\` on
+// Windows, otherwise Host metadata could leak into the project manifest.
+const internalRoots=['.vidbricks/agent-host','.vidbricks/agent-turns'];
 const internalRoot=internalRoots[0];
 const isInternal=name=>internalRoots.some(root=>name===root||name.startsWith(root+'/'));
+// Package managers create executable links and package links inside
+// node_modules. They are runtime dependencies rather than project payload,
+// so they must stay out of Host manifests and version snapshots. The files
+// remain available to the spawned Runtime through the real workspace.
+const isDependencyPath=name=>name.split('/').some(part=>part.toLowerCase()==='node_modules');
 const cleanRelative=value=>{
   if(typeof value!=='string'||!value||value.includes('\\')||value.includes('\0')||path.isAbsolute(value))
     throw Error('Agent Host 只接受工作区相对路径');
@@ -59,6 +67,7 @@ function walk(root,directory='',rows=[]){
     const relative=directory?directory+'/'+entry.name:entry.name;
     if(relative==='.git'||relative.startsWith('.git/'))continue;
     if(isInternal(relative))continue;
+    if(isDependencyPath(relative))continue;
     const file=path.join(root,relative);
     if(entry.isSymbolicLink())throw Error('Agent Host 工作区包含不受支持的符号链接 '+relative);
     if(entry.isDirectory()){

@@ -91,7 +91,81 @@ test('Agent Host 阻止越界和内部存储目录写入',async t=>{
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   const host=createAgentHost({root});
   const agent=host.attach('internal');
+  assert(!agent.workspace.list().directories.some(row=>row.startsWith('.vidbricks/agent-host')));
   assert.throws(()=>agent.workspace.readFile('../outside.txt'),/路径越界/);
   assert.throws(()=>agent.workspace.writeFile('.vidbricks/agent-host/evil.txt','x'),/内部目录/);
+  await host.close();
+});
+
+test('Agent Host 忽略依赖目录中的 npm 标准链接，但拒绝工程载荷链接',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-agent-host-links-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(root,'node_modules','.bin'),{recursive:true});
+  fs.mkdirSync(path.join(root,'node_modules','vidbricks-target'),{recursive:true});
+  fs.writeFileSync(path.join(root,'node_modules','vidbricks-target','package.json'),'{}');
+  fs.mkdirSync(path.join(root,'packages','demo','node_modules','.bin'),{recursive:true});
+  try{
+    // npm creates this kind of link for package executables. Windows uses a
+    // junction here so the same policy is exercised without requiring a
+    // developer-mode file-link privilege.
+    fs.symlinkSync(path.join(root,'node_modules','vidbricks-target'),
+      path.join(root,'node_modules','.bin','vidbricks'),
+      process.platform==='win32'?'junction':'dir');
+    fs.symlinkSync(path.join(root,'node_modules','vidbricks-target'),
+      path.join(root,'packages','demo','node_modules','.bin','vidbricks'),
+      process.platform==='win32'?'junction':'dir');
+  }catch(error){
+    if(['EPERM','EACCES','ENOTSUP'].includes(error?.code)){
+      t.skip('当前系统不允许创建测试符号链接');
+      return;
+    }
+    throw error;
+  }
+  fs.writeFileSync(path.join(root,'scene.json'),'{}');
+  const host=createAgentHost({root});
+  const manifest=host.workspace.list();
+  assert(!manifest.files.some(row=>row.path.startsWith('node_modules/')));
+  assert(!manifest.directories.some(row=>row.includes('node_modules')));
+  const version=host.createVersion({label:'依赖链接回归'});
+  assert.equal(version.workspace.files.some(row=>row.path.startsWith('node_modules/')),false);
+  assert.equal(version.workspace.directories.some(row=>row.includes('node_modules')),false);
+  await host.close();
+
+  const payloadRoot=fs.mkdtempSync(path.join(os.tmpdir(),'vb-agent-host-payload-link-'));
+  t.after(()=>fs.rmSync(payloadRoot,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(payloadRoot,'src'),{recursive:true});
+  fs.writeFileSync(path.join(payloadRoot,'src','main.ts'),'export {};');
+  try{
+    fs.symlinkSync(path.join(payloadRoot,'src','main.ts'),path.join(payloadRoot,'src','linked.ts'),'file');
+  }catch(error){
+    if(['EPERM','EACCES','ENOTSUP'].includes(error?.code)){
+      t.skip('当前系统不允许创建测试符号链接');
+      return;
+    }
+    throw error;
+  }
+  assert.throws(()=>createAgentHost({root:payloadRoot}),/符号链接/);
+});
+
+test('Agent Host 文件操作和命令 cwd 不沿工程符号链接穿透',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-agent-host-link-boundary-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(root,'src'),{recursive:true});
+  fs.writeFileSync(path.join(root,'src','main.ts'),'export {};');
+  const host=createAgentHost({root});
+  try{
+    fs.symlinkSync(path.join(root,'src'),path.join(root,'linked-src'),process.platform==='win32'?'junction':'dir');
+  }catch(error){
+    await host.close();
+    if(['EPERM','EACCES','ENOTSUP'].includes(error?.code)){
+      t.skip('当前系统不允许创建测试符号链接');
+      return;
+    }
+    throw error;
+  }
+  const agent=host.attach('internal');
+  assert.throws(()=>agent.workspace.readFile('linked-src/main.ts'),/符号链接/);
+  assert.throws(()=>agent.workspace.writeFile('linked-src/created.txt','x'),/符号链接/);
+  assert.throws(()=>agent.workspace.execute(process.execPath,['-e',''],{cwd:'linked-src'}),/符号链接/);
   await host.close();
 });

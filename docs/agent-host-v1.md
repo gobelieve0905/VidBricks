@@ -30,7 +30,7 @@ VidBricks 内部 Agent 应该拥有外部 Agent 在同一个工程工作区中�
 
 当前 VidBricks 工程的真实根目录。Agent 在该目录中读取源码、素材、字体、依赖、配置和工程文件，也可以在权限范围内写入这些文件。
 
-`.git/`、`.vidbricks/agent-host/` 和 `.vidbricks/agent-turns/` 属于版本控制或 Host 内部元数据，不作为 Agent 工程载荷快照。其他工作区文件进入同一份清单和能力范围。
+`.git/`、任意层级的 `node_modules/`、`.vidbricks/agent-host/` 和 `.vidbricks/agent-turns/` 属于版本控制、运行时依赖或 Host 内部元数据，不作为 Agent 工程载荷快照。`node_modules/` 仍留在真实工作区供 Runtime 使用。其他工作区文件进入同一份清单和能力范围。工程载荷中的符号链接仍会被拒绝，避免工作区读写和版本恢复沿链接访问工作区外内容。
 
 ### App Bridge
 
@@ -193,7 +193,7 @@ Agent 在正式工作区中读写
     └── 恢复 version-N
 ```
 
-版本快照必须包含 Agent 修改所涉及的完整工作区文件、文件 hash、父版本、运行时、会话、选区和检查结果。版本恢复不能删除或覆盖 Agent Host 自己的索引和锁文件。
+版本快照必须包含 Agent 修改所涉及的完整工程载荷文件、文件 hash、父版本、运行时、会话、选区和检查结果。`node_modules/` 等协议排除目录由 Runtime 直接使用，不进入载荷清单和版本恢复。版本恢复不能删除或覆盖 Agent Host 自己的索引和锁文件。
 
 ## App Bridge 最小能力
 
