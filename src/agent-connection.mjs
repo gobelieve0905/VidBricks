@@ -109,6 +109,18 @@ export function activity(ctx,tool){
 export function announce(ctx,model,thinking,entry){
   ctx.report?.({phase:'request',agent:entry.id,model:model||entry.name,thinking});
 }
+// Public reply chunks only. Keep one transient preview, never append raw
+// protocol events or private reasoning to the conversation history.
+export function publicProgress(ctx){
+  let last=-Infinity;
+  return text=>{
+    const now=performance.now();
+    if(!text||now-last<100)return;
+    last=now;
+    const safe=publicText(text).replace(/[\w.-]+$/,'');
+    ctx.report?.({phase:'receiving',characters:text.length,preview:safe.slice(-600)});
+  };
+}
 export function say(ctx,text){
   if(text?.trim())ctx.report?.({phase:'commentary',text:publicText(text).slice(0,1800)});
 }

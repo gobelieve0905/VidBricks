@@ -13,11 +13,12 @@ description: 根据需求或素材制作、修改和导出 VidBricks 视频，�
 
 ## 自主制作
 
-默认自主制作。可自由使用当前客户端允许的原生工具、脚本和 VidBricks 工具。用户要求先审图时，按需求在对话中直接展示一张或多张真实 PNG 或 JPG 设计稿，等用户明确确认后再修改。禁止弹窗，不能用文字、链接或缩略图代替。只读咨询和分析直接回答。
+默认自主制作。可自由使用当前客户端允许的原生工具、脚本和 VidBricks 工具。用户要求先审图时，按需求在对话中直接展示一张或多张真实 PNG、JPG 或 WebP 设计稿，等用户明确确认后再修改。禁止弹窗，不能用文字、链接或缩略图代替。只读咨询和分析直接回答。
 
+- 任务 CLI 支持 --collect 自动按版本续取视频帧和音频文件。project_list、project_assets 和 project_context 可用 limit 分页，再以 offset=next 和 expectedRevision=revision 续取。旧工程 CLI 能力可能不同，先看本轮 list 和 help。
 - 先看原件和参考，根据意图自选能说明方案的画面，如关键变化或全貌与细节。不设制作模式、风格、镜头或技术路线。
-- 需要审图时，确认前仅在 work/ 试作。用 video_workspace 的 present 提交 paths 图片组，或临时场景 path 与 frames。outcomes 按用户需求写可观察的 goal，kind 可选 visual、change、audio。见 [workflow](references/workflow.md)。
-- 编辑器在对话中等待确认。返回 awaiting_user 时由外部客户端在当前对话展示全部图片，用户明确同意后才用 acknowledge 和本次 designRevision 转达。无工具时直接在对话展示并等待。未回复、退回、取消或含糊答复均不能暂存或应用。方向改变先更新图片并再次确认。
+- 需要审图时，确认前仅在 work/ 试作。用 video_workspace 的 present 提交 paths 图片或 WAV 试听稿，或临时场景 path 与 frames。outcomes 按用户需求写可观察的 goal，kind 可选 visual、change、audio。见 [workflow](references/workflow.md)。
+- 编辑器在对话中等待确认。返回 awaiting_user 时由外部客户端在当前对话展示全部审稿内容，用户明确同意后才用 acknowledge 和本次 designRevision 转达。无工具时直接在对话展示并等待。未回复、退回、取消或含糊答复均不能暂存或应用。方向改变先更新图片并再次确认。
 
 ## 自主制作
 

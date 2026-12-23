@@ -1,4 +1,4 @@
-import {activity,announce,askUser,publicText,say,useConnection} from './agent-connection.mjs';
+import {publicProgress,activity,announce,askUser,publicText,say,useConnection} from './agent-connection.mjs';
 import {sameDirectory} from './agent-sessions.mjs';
 import {workspacePermissionAllowed,filesystemPermissionRequest} from './agent-permissions.mjs';
 
@@ -64,7 +64,7 @@ function normalizeModel(m){
 }
 export function codexClient(entry,ctx){
   return useConnection(entry,['app-server'],ctx,async io=>{
-    const items=new Map();
+    const items=new Map(),messages=new Map(),progress=publicProgress(ctx);
     let thread,turn,answer='',usage;
     io.on(async e=>{
       const p=e.params??{};
@@ -79,12 +79,19 @@ export function codexClient(entry,ctx){
         if(['commandExecution','fileChange'].includes(item.type))items.set(item.id,item);
         if(!['userMessage','agentMessage','reasoning','plan'].includes(item.type))activity(ctx,item.tool||item.type);
       }
+      if(e.method==='item/agentMessage/delta'&&p.itemId&&typeof p.delta==='string'){
+        const message=(messages.get(p.itemId)??'')+p.delta;
+        messages.set(p.itemId,message);
+        progress(message);
+      }
       if(e.method==='item/completed'){
         const item=p.item;
         items.delete(item.id);
-        if(item.type==='agentMessage'&&item.text){
-          answer=item.text;
-          if(item.phase==='commentary')say(ctx,item.text);
+        if(item.type==='agentMessage'){
+          const text=item.text||messages.get(item.id);
+          messages.delete(item.id);
+          if(text)answer=text;
+          if(item.phase==='commentary')say(ctx,text);
         }
       }
       if(e.method==='thread/tokenUsage/updated')usage=p.tokenUsage?.last;

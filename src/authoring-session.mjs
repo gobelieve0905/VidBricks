@@ -5,7 +5,7 @@ import {briefCanvas} from '../runtime/src/brief.mjs';
 import {listMedia} from '../runtime/media-library.mjs';
 import {drawingPath,attachDrawings} from '../runtime/generated-art.mjs';
 import {prepareDraft,previewInputs} from '../runtime/creation-draft.mjs';
-import {automaticSound,completeSound,explicitAudioRequest} from '../runtime/video-sound.mjs';
+import {automaticSound,completeSound} from '../runtime/video-sound.mjs';
 import {arrange} from '../runtime/agent-sound.mjs';
 import {compileScene} from '../runtime/agent-scene.mjs';
 import {creationIntent} from '../runtime/creation-intent.mjs';
@@ -52,7 +52,7 @@ export function beginTask(task,args,settings,files){
   const paths=new Set(files.map(f=>f.path));
   for(const name of [...references,...required])if(!paths.has(name))throw Error('素材不在工程清单 '+name);
   const next={prompt,history,references,required,settings:args.settings,requirementRevision:task.requirementRevision??0,
-    casualAd:args.reviewProfile===undefined?task.casualAd===true:args.reviewProfile==='game-ad'};
+    casualAd:args.reviewProfile==='game-ad'};
   const {confirmDesign,requireDesignApproval}=task;
   if(task.design)throw Error('已有设计稿，请沿用当前任务。需要调整时请重新展示设计稿');
   if(autoSound!==undefined)next.autoSound=autoSound;
@@ -102,7 +102,7 @@ export function compileProposal(root,manifest,id,input,task,base,preserve,priorS
   config.autoSound=automaticSound(input,brief,requestedAutoSound);
   config.finalAudio=config.autoSound||!!input.soundtrack||!!input.objects.some(n=>n.sound);
   let {program}=prepareDraft(input,config);
-  if(config.autoSound||explicitAudioRequest(brief))program=completeSound(program,config);
+  if(config.autoSound)program=completeSound(program,config);
   const arranged=program.objects.some(n=>n.sound)?arrange(program,config):{program,config};
   let compiled,deferred;
   try{

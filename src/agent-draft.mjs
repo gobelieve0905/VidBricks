@@ -7,6 +7,7 @@ import {hash} from './files.mjs';
 import {studioTools,describeTools,guide} from './studio-tools.mjs';
 import {draftRequest} from './app-hub.mjs';
 import {draftState,releaseDraft,draftLedger,ensureDraft} from './live-production.mjs';
+import {connectWorkspace} from './author-workspace.mjs';
 import {authoring} from './authoring-session.mjs';
 import {windowLayerReply} from './layer-tools.mjs';
 import {scopeFor,proposal} from '../runtime/src/guard.mjs';
@@ -42,6 +43,7 @@ export function referencePrompt(packet){
     '【VidBricks 用户选择与批注上下文】',
     JSON.stringify({schema:packet.schema,context:packet.context,channel:packet.channel,attachments:packet.attachments}),
     packet.profile&&`【VidBricks 能力档案】\n${JSON.stringify(packet.profile)}`,
+    packet.profile?.workspace?.projectCli?.status==='different'&&'工程附带的 CLI 与当前宿主实现不同。当前任务的工具以邀请通道 list 和 help 为准，旧 CLI 可用于复现原版工程。',
     packet.skill&&`【VidBricks 默认 Skill】\n${packet.skill}`,
     `【VidBricks 工程资源视图】\nVidBricks · ${packet.channel?.command??''} list。可用工具名：${packet.bridgeTools.join(', ')}。原生工具、已授权工程目录和任务工具均可自主使用。project_* 查看磁盘资源，video_* 和 studio_selection 读取编辑器当前草稿。资源不可见时必须返回诊断，不能凭空重建或静默替代。`,
     packet.bridgeTools.includes('studio_selection')&&'编辑器任务直接返回候选，由用户在编辑器应用。续改以当前草稿为准。仅确认应用时保留原候选，找不到时说明情况，勿重新创作。'
@@ -58,7 +60,7 @@ export function matchProjectAssets(media=[],prompt=''){
     for(const word of keywords)if(value.includes(word))score+=100;
     return {file,index,score};
   }).filter(row=>row.score>0).sort((a,b)=>b.score-a.score||a.index-b.index);
-  return ranked.slice(0,120).map(row=>row.file)
+  return ranked.map(row=>row.file)
     .map(file=>({path:file.path,kind:file.kind,reference:!!file.reference,required:!!file.required}));
 }
 
@@ -91,10 +93,11 @@ function observations(report,counts){
       source:details.asset??details.layer,mimeType:shown.mimeType,image:shown.data});
   };
 }
+const cancelReview=text=>/(?:不必|不要|无需|不用|跳过|取消).{0,6}(?:审图|确认|设计稿|试听)|(?:skip|cancel) (?:the )?(?:approval|review)/i.test(text.replace(/“[^”]*”|「[^」]*」|"[^"]*"/g,''));
 function designRequested(prompt=''){
   const request=prompt.replace(/“[^”]*”|「[^」]*」|"[^"]*"/g,'');
-  return !/(?:不必|不要|无需|不用|跳过).{0,6}(?:审图|确认|设计稿)/.test(request)&&
-    /(?:先|等待|等我).{0,12}(?:审图|看.{0,5}(?:稿|样)|设计稿|确认.{0,6}(?:再|后))|(?:approve|review) (?:the )?(?:design|preview) first/i.test(request);
+  return !cancelReview(request)&&
+    /(?:先|等待|等我).{0,12}(?:审图|试听|看.{0,5}(?:稿|样)|设计稿|确认.{0,6}(?:再|后))|(?:approve|review) (?:the )?(?:design|preview) first/i.test(request);
 }
 export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},selection,choice={},signal,workspaceFile,
   readOnly=false,prompt,settings,autoSound,mentions=[],references=[],required=[],attachments=[],projectId,
@@ -217,6 +220,7 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     task.requirementRevision=(task.requirementRevision??0)+1;
     if(designRequested(message))task.requireDesignApproval=true;
     if(task.design){delete task.design;task.requireDesignApproval=true;}
+    if(!requireDesignApproval&&cancelReview(message))task.requireDesignApproval=false;
     delete task.review;
     task.delivery={issue:'需求已更新，请按最新要求复核候选'};
     for(const candidate of [w.stage,w.proposal])if(candidate)delete candidate.verified;
@@ -224,11 +228,11 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   // Reconstruct an ordinary editor proposal from native refinement writes.
   // The complete document must round-trip. Unsupported changes never ride
   // along with an otherwise authorized edit.
-  function fromFiles(next,registry){
+  function fromFiles(next,registry,merge){
     const base=snapshot();
     const pending=issue=>({...base,next,previewOnly:true,checked:false,issue});
     const reason=deliveryIssue(task,null,hash(JSON.stringify(next)));
-    if(reason||readOnly||base.partial||base.next||task.required?.length||task.references?.length||
+    if(reason||readOnly||base.partial||base.next&&!merge||task.required?.length||task.references?.length||
        !registry||!isDeepStrictEqual(doc.manifest,next.manifest))
       return pending(reason??'原生文件修改需复核素材、范围或依赖，仅可预览。');
     const ops=[],layer=new Map();
@@ -239,7 +243,12 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     for(const {path:[group,key,property,target,attr,...rest],value,remove} of differences(doc.values,next.values)){
       if(group==='positions'&&!property)ops.push({op:'position',id:key,value:remove?[0,0]:value});
       else if(group==='scales'&&!property)ops.push({op:'scale',id:key,value:remove?100:value});
-      else if(['scalesX','scalesY'].includes(group)&&!property&&!remove)field(key,group==='scalesX'?'scaleX':'scaleY',value);
+      else if(['scalesX','scalesY'].includes(group)&&!property&&!remove){
+        // A uniform operation already writes both axes. Replaying the
+        // derived entries as separate edits can undo or duplicate it.
+        if(value!==next.values.scales?.[key]||value===doc.values.scales?.[key])
+          field(key,group==='scalesX'?'scaleX':'scaleY',value);
+      }
       else if(group==='content'&&['asset','color','text'].includes(property)&&!target)
         ops.push({op:property,id:key,value:remove?null:value});
       else if(group==='layers'&&key===id&&property==='edits'&&target&&attr&&!rest.length&&!remove&&
@@ -251,8 +260,16 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
       const checked=proposal(registry,doc,id,frame,pinned,ops);
       if(!checked.next||!isDeepStrictEqual(checked.next,next))
         return pending('原生修改与授权范围或编辑器的实际结果不一致，仅可预览。');
+      if(base.next){
+        const combined=merge(id,doc,base.next,next);
+        const replay=proposal(registry,base.next,id,frame,pinned,ops);
+        if(!isDeepStrictEqual(combined,replay.next))return pending('两份提案不能独立重放，原生文件另存待核对。');
+        return {...base,next:combined,output:undefined,revision:hash(JSON.stringify(combined)),checked:false,revalidated:true,
+          changes:[...base.changes??[],...replay.changes],affected:base.affected&&[...new Set([...base.affected,...replay.affected])]};
+      }
       return {...base,...checked,checked:false,revalidated:true};
     }catch(error){return pending(error.message);}
   }
-  return {catalog:taskTools,context,revise,fromFiles,currentContext:()=>context,snapshot,execute,close:()=>releaseDraft(w)};
+  const connectCopy=copy=>connectWorkspace({owner:task,root,workspaceFile},copy,report);
+  return {catalog:taskTools,context,revise,fromFiles,connectCopy,currentContext:()=>context,snapshot,execute,close:()=>releaseDraft(w)};
 }

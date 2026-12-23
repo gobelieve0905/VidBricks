@@ -83,6 +83,7 @@ export async function assistant(ctx,body) {
       const item={phase,tool,settings,references,samples,layers,animated,frames,assets,reasoning,characters,
         text:typeof text==='string'?text.replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,600):undefined};
       if(item.text)event={...event,text:item.text};
+      if(phase==='receiving'&&activity.at(-1)?.phase===phase)activity.pop();
       if(JSON.stringify(activity.at(-1))!==JSON.stringify(item))activity.push(item);
       while(activity.length>1&&(activity.length>60||Buffer.byteLength(JSON.stringify(activity))>12000))activity.splice(1,1);
     }

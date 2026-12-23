@@ -221,11 +221,19 @@ export async function verifyAgentDraft(ctx,body){
   if(!proof||digest(next)!==proof.revision)throw Error('候选已变化，请重新预览');
   checkDocument(directory,state,next,id);
   if(proof.resources!==identity(directory,id,next).resources)throw Error('素材或绘制脚本已变化，请重新预览');
-  if(!before&&!body.preserveManual)return {verified:true};
+  if(!before&&!body.preserveManual&&!body.noteTrial)return {verified:true};
+  if(body.noteTrial&&(before||body.preserveManual))throw Error('试改期间工程已变化，请重新预览');
   checkDocument(directory,state,doc,id);
   if(before)checkDocument(directory,state,before,id);
   if(before&&body.preserveManual)throw Error('工程已变化，请更新草稿后再选择保留手调');
-  const merged=before?mergeIndependent(id,before,doc,next):preserveManual(doc,next,id,body.preserveManual);
+  if(body.noteTrial){
+    checkDocument(directory,state,body.noteTrial,id);
+    const changes=propertyChanges(next,body.noteTrial,id);
+    if(!changes.length||!Array.isArray(body.noteGroups)||changes.some(c=>!body.noteGroups.some(({scope})=>
+      scope.targets.includes(c.layer)&&scope.from<=c.from&&scope.to>=c.to)))
+      throw Error('试改超出批注范围，请重新预览');
+  }
+  const merged=body.noteTrial??(before?mergeIndependent(id,before,doc,next):preserveManual(doc,next,id,body.preserveManual));
   checkDocument(directory,state,merged,id);
   const frame=Math.min(body.frame??0,(merged.manifest.compositions.find(s=>s.id===id).timing?.duration??1)-1);
   const compare=await Promise.all([doc,merged].map(doc=>sampleDocument(directory,doc,id,frame,signal)));
@@ -255,7 +263,7 @@ export async function agentTurn(ctx,body){
   const file=stateFile(directory,id,session);
   const base=typeof body.previewBase==='string'&&/^[a-f0-9]{64}$/.test(body.previewBase)?body.previewBase:digest(doc);
   let stale=false;
-  const result=await createWithAgent(options,{id,projectId,doc,frame,registry:state.registry,isolate:true,previewRevision:body.previewBase===base?digest(doc):undefined,readOnly:action==='consult',scope:body.scope,
+  const result=await createWithAgent(options,{id,projectId,doc,frame,registry:state.registry,isolate:true,merge:mergeIndependent,privateNotes:body.privateNotes,previewRevision:body.previewBase===base?digest(doc):undefined,readOnly:action==='consult',scope:body.scope,
     settings:body.settings,autoSound:body.autoSound,choice:body.choice,selection:body.selection,references,required,
     mentions:mentionPacket(body.references),attachments,permissionProfile:body.permissionProfile,
     workspaceFile:body.privateNotes?undefined:bindingPath(directory,id,session)+'.work',
@@ -269,7 +277,17 @@ export async function agentTurn(ctx,body){
   const response=draft.next?await present(ctx,body,draft):{native:true,answer,agentEvidence:draft.metrics};
   if(draft.previewOnly)Object.assign(response,{previewOnly:true,checked:false,summary:draft.issue,warnings:[draft.issue]});
   if(!draft.next&&!answer)response.answer=draft.partial?'已收到部分文件，尚未生成可预览的工作稿。':'会话已结束，未收到修改提案。';
-  if(draft.next)response.summary=[answer,response.summary].filter(Boolean).join('\n');
+  if(result.workspaceChanges?.length){
+    response.workspaceChanges=result.workspaceChanges;
+    const extra=result.workspaceChanges.filter(f=>!['vidbricks-refine.json','vidbricks-project.json'].includes(f.path));
+    if(extra.length){
+      const message='工作副本另有 '+extra.length+' 个文件变化，未写入原工程。'+extra.slice(0,5).map(f=>f.path).join('、');
+      response.warnings=[...response.warnings??[],message];
+      if(!draft.next)response.answer=[answer,message].filter(Boolean).join('\n');
+    }
+  }
+  if(draft.nativeIssue)response.warnings=[...response.warnings??[],draft.nativeIssue];
+  if(draft.next)response.summary=[answer,draft.nativeIssue,response.summary].filter(Boolean).join('\n');
   const text=answer||response.answer||'已收到工作稿';
   ctx.record(directory,{action,composition:id,prompt:ctx.brief(),native:true,agent:result.agent??'external',
     nativeSession:result.session,nativePermissions:result.capability?.nativePermissions,scope:body.scope?.kind,answer:text,result:text,agentEvidence:draft.metrics,

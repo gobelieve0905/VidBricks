@@ -11,7 +11,7 @@ import {editionKey} from '../editions.mjs';
 export function noteTargets(graph,boxes,selection,n){
   const locked=id=>{
     const row=graph.nodes.get(id);
-    return !row||[row,...graph.ancestors(row)].some(r=>r.removed||r.disabled||r.protect?.length);
+    return !row||[row,...graph.ancestors(row)].some(r=>r.removed||r.disabled||r.protect?.length&&(!n.property||r.protect.includes(effectKey(n.property)?'animation':n.property)));
   };
   const [x,y,w,h]=n.box??[];
   const candidates=boxes.filter(({left,top,width,height})=>
@@ -22,7 +22,7 @@ export function noteTargets(graph,boxes,selection,n){
   return {locked,candidates,pick};
 }
 
-export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,request,pause,change,collisions,proposed,occupied,previewProposal,preview}){
+export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,request,pause,change,collisions,proposed,occupied,previewProposal,preview,revisePreview}){
   const tool=get('markNote'),plane=el('div','notePlane'),panel=el('aside','notePanel');
   panel.hidden=plane.hidden=true;
   get('bounds').append(plane);document.body.append(panel);
@@ -538,9 +538,15 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
         const current=candidate={state,origin,...result};
         previewProposal(result.next);
         current.rendered=preview();
-        const apply=button(ui('整批应用','Apply all'),safe(async()=>{
+        const apply=button(origin?ui('保留为新候选','Keep as new candidate'):ui('整批应用','Apply all'),safe(async()=>{
           const fresh=()=>candidate===current&&state.generation===read().generation&&!read().conflict&&!occupied()&&state.version===read().version;
           if(pending||!fresh()||sequence!==data.revision)throw Error(ui('请重新预览','Preview again'));
+          if(origin){
+            const valid=()=>fresh()&&preview()===current.rendered&&sequence===data.revision;
+            await revisePreview(origin.input,result.next,valid,result.results.map(item=>item.group));
+            candidate=undefined;extras.replaceChildren();selected.clear();render();
+            return;
+          }
           const hits=collisions(result.next);
           if(hits.length&&!confirm(ui('确认覆盖手调属性？','Overwrite manual edits?')+' '+hits.length))return;
           const target=proposed(result.next);
@@ -552,9 +558,9 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
           if(!fresh())throw Error(ui('请重新预览','Preview again'));
           discard();change(result.next,'ai');selected.clear();render();
         }));
-        apply.disabled=!!origin||result.results.some(({diff})=>diff.some(d=>!d.complete||!d.changes.length));
+        apply.disabled=result.results.some(({diff})=>diff.some(d=>!d.complete||!d.changes.length));
         extras.replaceChildren(designs,button(ui('放弃预览','Discard preview'),()=>{discard();render();}),
-          origin?el('small','',ui('在候选上试改中。放弃预览可回到原候选。','Trying edits on a candidate. Discard to return to it.')):apply);
+          apply);
         for(const {group,diff,compare} of result.results){
           const block=el('div','versionPair');
           for(const image of compare??[]){const img=el('img');img.src=image.src;img.alt=image.frame+'f';block.append(img);}

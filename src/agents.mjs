@@ -97,7 +97,7 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
   const hostCapabilities=agentHost?.capabilities();
   const initialWorkspaceHash=agentHost?.workspace.list().hash;
   const captureProjectVersion=()=>{
-    if(!agentHost||agentHost.workspace.list({fresh:true}).hash===initialWorkspaceHash)return;
+    if(!agentHost||agentHost.workspace.list().hash===initialWorkspaceHash)return;
     return agentHost.createVersion({label:`${entry.name??entry.id??'Agent'} 工作版本`,metadata:{
       runId:hostRuntime?.runSpec.runId??null,sessionId:agentHost.sessionId,surface:hostRuntime?.runSpec.surface??
         (entry.protocol==='external'?'external':'internal'),runtime:entry.id??null,

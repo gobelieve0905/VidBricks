@@ -239,6 +239,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         const previous=events.findIndex(item=>item.event.phase==='stagePreview');
         if(previous>=0)events.splice(previous,1);
       }
+      if(event.phase==='receiving'&&events.at(-1)?.event.phase==='receiving')events.pop();
       events.push({index:++cursor,event});
       if(events.length>128)events.shift();
     },interactions).then(result=>{terminal={result};},error=>{terminal={error:error.message||String(error)};})

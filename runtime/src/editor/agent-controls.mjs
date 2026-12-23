@@ -45,7 +45,7 @@ export function designMessage(record,signal){
   if(record.detail)node.append(el('div','designDetail',record.detail));
   node.append(gallery,status);
   let approve,answer,feedback;
-  let remaining=Array.isArray(images)&&images.length>=2?images.length:Infinity;
+  let remaining=Array.isArray(images)&&images.length>0?images.length:Infinity;
   const showStatus=()=>{
     status.textContent=record.approved===true?ui('已确认','Approved'):record.approved===false?
       ui('已退回修改','Changes requested'):ui('未确认','Not approved');
@@ -90,12 +90,29 @@ export function designMessage(record,signal){
     if(approve&&approve.disabled&&!signal.aborted)
       status.textContent=ui('设计稿未能完整显示，请退回重做。','Some images could not be displayed. Request changes.');
   };
-  if(!Array.isArray(images)||images.length<2){
+  if(!Array.isArray(images)||!images.length){
     failed();
     return {node,answer};
   }
+  const ready=()=>{
+    if(--remaining===0&&approve&&!signal.aborted){
+      status.textContent='';
+      approve.disabled=!!feedback.value.trim();
+    }
+  };
   for(const [i,file] of images.entries()){
-    if(file?.type!=='image'||!['image/png','image/jpeg'].includes(file.mimeType)||!file.data){
+    if(file?.type==='audio'&&file.mimeType==='audio/wav'&&file.data){
+      const audio=el('audio');
+      audio.controls=true;
+      audio.preload='auto';
+      audio.setAttribute('aria-label',ui(`试听稿 ${i+1}`,`Audio preview ${i+1}`));
+      audio.addEventListener('loadeddata',ready,{once:true});
+      audio.onerror=failed;
+      audio.src='data:audio/wav;base64,'+file.data;
+      gallery.append(audio);
+      continue;
+    }
+    if(file?.type!=='image'||!['image/png','image/jpeg','image/webp'].includes(file.mimeType)||!file.data){
       failed();continue;
     }
     const item=el('figure'),img=el('img');
@@ -115,10 +132,7 @@ export function designMessage(record,signal){
     img.onerror=failed;
     img.onload=()=>{
       if(!img.naturalWidth||!img.naturalHeight)return failed();
-      if(--remaining===0&&approve&&!signal.aborted){
-        status.textContent='';
-        approve.disabled=!!feedback.value.trim();
-      }
+      ready();
     };
     img.src='data:'+file.mimeType+';base64,'+file.data;
   }

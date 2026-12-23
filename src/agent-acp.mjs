@@ -1,5 +1,5 @@
 import {sameDirectory} from './agent-sessions.mjs';
-import {useConnection,activity,say,askUser,announce,publicText} from './agent-connection.mjs';
+import {publicProgress,useConnection,activity,say,askUser,announce,publicText} from './agent-connection.mjs';
 import {workspacePermissionAllowed} from './agent-permissions.mjs';
 
 function optionValues(option){
@@ -55,6 +55,7 @@ function publicModels(options){
 // tools; this host does not advertise a competing filesystem or shell.
 export function acpClient(entry,ctx){
   return useConnection(entry,[],ctx,async io=>{
+    const progress=publicProgress(ctx);
     let session,streaming=false,answer='',usage;
     io.on(async e=>{
       const p=e.params??{};
@@ -75,7 +76,7 @@ export function acpClient(entry,ctx){
       if(e.id!=null&&e.method)return io.unsupported(e.id);
       if(e.method!=='session/update'||!streaming||p.sessionId!==session)return;
       const u=p.update;
-      if(u.sessionUpdate==='agent_message_chunk'&&u.content?.type==='text')answer+=u.content.text;
+      if(u.sessionUpdate==='agent_message_chunk'&&u.content?.type==='text'){answer+=u.content.text;progress(answer);}
       if(u.sessionUpdate==='tool_call'){
         if(answer){say(ctx,answer);answer='';}
         activity(ctx,u.title||u.kind);

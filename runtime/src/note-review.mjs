@@ -24,7 +24,7 @@ export function groupNotes(rows,{scene,values,edition,baseline,graph,selection=[
     if(!targets.length)fail('请指定与选区和引用相符的目标');
     for(const id of targets){
       const row=graph.nodes.get(id);
-      if(!row||row.removed||row.disabled||[row,...graph.ancestors(row)].some(r=>r.protect?.length))
+      if(!row||row.removed||row.disabled||[row,...graph.ancestors(row)].some(r=>r.disabled||r.protect?.length&&(!n.property||r.protect.includes(effectKey(n.property)?'animation':n.property))))
         fail('目标已删除、锁定或受保护 '+id);
     }
     let at=n.from;
@@ -85,6 +85,7 @@ export async function reviewGroups(groups,state,attached,send){
     if(!local)frames.add(frame);
     const result=local?{next:adjustDetails(next,state.composition,group)}:await send({action:'refine',privateNotes:true,id:state.composition,frame,scope,doc:next,
       version:state.version,revision:state.revision,prompt:notePrompt(group),attachment});
+    if(result.previewOnly)throw Error(result.summary||'未完成候选不能用于批注应用');
     if(!result.next)throw Error([...(result.conflicts??[]),...(result.outside??[])].join(' / ')||'没有可用的修改');
     const diff=noteDiff(group,next,result.next,state.composition);
     results.push({group,diff,compare:result.compare});

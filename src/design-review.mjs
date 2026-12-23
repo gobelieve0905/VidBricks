@@ -12,9 +12,9 @@ export function designInfo(task){
 const reply=(details,images=[])=>({details,content:[{type:'text',text:JSON.stringify(details)},...images]});
 export async function presentDesign(task,args,images,signal){
   if(!args.outcomes?.length)throw Error('请用 outcomes 指出用户需要看到或听到的结果');
-  if(!images.length||images.some(b=>!['image/png','image/jpeg'].includes(b.mimeType))||
+  if(!images.length||images.some(b=>!(b.type==='audio'?b.mimeType==='audio/wav':b.type==='image'&&['image/png','image/jpeg','image/webp'].includes(b.mimeType))||!b.data)||
      new Set(images.map(b=>hash(b.data))).size!==images.length)
-    throw Error('请提供一张或多张不同的 PNG 或 JPEG 设计稿');
+    throw Error('请提供不同的 PNG、JPEG、WebP 设计稿或 WAV 试听稿');
   const {paths,path,frames,outcomes}=args;
   const d=task.design={paths,path,frames,outcomes,status:'awaiting_user',revision:hash(JSON.stringify([
     randomUUID(),paths,outcomes,images.map(b=>hash(b.data))
@@ -22,11 +22,11 @@ export async function presentDesign(task,args,images,signal){
   delete task.delivery;
   delete task.review;
   if(!task.confirmDesign)return reply({...designInfo(task),next:
-    '请在当前对话展示所有图片，等待用户明确确认。确认后用 video_workspace 的 acknowledge 和本次 designRevision 转达。'},images);
-  const approved=await task.confirmDesign({kind:'confirm',design:true,title:'确认图片设计稿',
+    '请在当前对话展示全部设计稿或试听稿，等待用户明确确认。确认后用 video_workspace 的 acknowledge 和本次 designRevision 转达。'},images);
+  const approved=await task.confirmDesign({kind:'confirm',design:true,title:'确认设计稿',
     detail:outcomes.map(o=>o.goal).join('\n'),images},signal);
   signal?.throwIfAborted();
-  if(task.design!==d)throw Error('设计稿已更新，请查看最新一组图片');
+  if(task.design!==d)throw Error('设计稿已更新，请查看最新一组内容');
   d.status=approved===true?'approved':'declined';
   return reply({...designInfo(task),...approved===true?{}:{
     feedback:approved?.approved===false?approved.feedback:undefined,
@@ -39,13 +39,13 @@ export async function presentDesign(task,args,images,signal){
 export function acknowledgeDesign(task,args){
   const d=task.design;
   if(task.confirmDesign||d?.status!=='awaiting_user'||!args.designRevision||d.revision!==args.designRevision)
-    throw Error('请核对最新设计稿。编辑器内只能由用户在对话中的图片消息确认。');
+    throw Error('请核对最新设计稿。编辑器内只能由用户在对话中的审稿消息确认。');
   d.status='relayed';
   return reply(designInfo(task));
 }
 export function requireDesign(task){
   if((task.requireDesignApproval||task.design)&&!['approved','relayed'].includes(task.design?.status))
-    throw Error('请先用 video_workspace 的 present 展示 paths 中的临时图片和 outcomes，等用户明确确认。可继续在 work/ 试作。');
+    throw Error('请先用 video_workspace 的 present 展示 paths 中的临时图片或试听稿和 outcomes，等用户明确确认。可继续在 work/ 试作。');
 }
 
 // Delivery is keyed by proposal identity. Render evidence uses a separate

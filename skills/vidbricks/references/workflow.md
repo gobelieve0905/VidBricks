@@ -5,7 +5,7 @@
 ### 在对话里审图与核对成片
 
 - 先按参考的实际用途选帧。参考动作时对照变化前、过程中和结果，替换内容时还要核对旧内容是否仍可见。只以用户明确要求和确认的画面为准。不要由素材名或题材推断硬性标准。
-- 临时设计可用 `video_workspace` 的 `write` 在 work/ 写入含 objects 的场景 JSON。可用 work/drawings/ 放自绘模块。用 `view` 传 path、frames 和可选 maxEdge 查看临时渲染，或传 paths 查看已生成图片。准备好后用 `present` 和同样的参数，加上 `outcomes` 数组。让用户直接在聊天消息里看到多张图。不要用原片的随意抽帧冒充新设计，也不要在确认前暂存正式候选。
+- 临时设计可用 `video_workspace` 的 `write` 在 work/ 写入含 objects 的场景 JSON。可用 work/drawings/ 放自绘模块。用 `view` 传 path、frames 和可选 maxEdge 查看临时渲染，或传 paths 查看已生成的图片或试听 WAV。准备好后用 `present` 和同样的参数，加上 `outcomes` 数组。根据用户要求，在聊天里展示一张或多张设计稿或提供试听。不要用原片的随意抽帧冒充新设计，也不要在确认前暂存正式候选。
 - 每个结果用自己的话写 goal。静态或外观结果用 visual，依赖变化的结果用 change，混音相关结果才用 audio。设计方向由用户确认，具体实现由 Agent 自主决定。需要动态内容时，安排主体、变化原因、发生时间与结果，必要时关联反馈和声音。时间线可以体现在事件、轨道、程序或素材中，不要求使用特定字段。
 - 用 video_pick 或 video_frames 自选当前工作稿的全幅画面。变化项选择可比较的不同时间，保持相同尺寸。独显、裁剪与原片可辅助排查。声音项用 video_audio 检查同一版完整混音的对应区间。测量不能替代试听。取到画面或声音后直接调用一次 video_verify 即可，传 review 的 revision 用本次取帧或混音返回的值，pass 写整体结论，outcomes 按设计稿原顺序逐条提交 frames、finding 和 pass。用户明确要求玩法时，按需在 evidence.gameplay 同时给出实际操作与结果、涉及帧和可选 ids。
 - delivery.status 为 unverified 时看 issues。先分清缺的是观察证据还是成片效果。前者补查相关时刻，后者回到设计和实现，必要时换实现并保留用户确认的方向。不得靠填写通过、换工具或删掉目标规避。修订后核对新版本。结构通过、图层数量、尺寸和时长都不能证明视觉质量。

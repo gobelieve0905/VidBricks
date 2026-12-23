@@ -1,3 +1,4 @@
+import {buildIdentity} from '../runtime/build-identity.mjs';
 import {hash} from './files.mjs';
 import {skillIdentity} from './skill-manifest.mjs';
 
@@ -26,7 +27,7 @@ export function createAgentProfile({request='',effectivePrompt='',context={},cat
   const promptText=String(effectivePrompt??'');
   const skillInfo=skillIdentity(skillText);
   return {
-    schema:AGENT_PROFILE_SCHEMA,
+    schema:AGENT_PROFILE_SCHEMA,build:buildIdentity(),
     agent:entry?.id,
     protocol:entry?.protocol,
     model:model??null,

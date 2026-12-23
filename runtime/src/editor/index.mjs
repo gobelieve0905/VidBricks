@@ -616,7 +616,7 @@ mountNotes({...context,related:plane.related,seek,request,
     if(view?.seq!==serial||view.sample!==sample||view.at!==at)return [];
     return view.visuals.map(({row})=>({id:row.id,...plane.box(row)}));
   },
-  collisions,proposed,previewProposal,preview:()=>proposalView});
+  collisions,proposed,previewProposal,revisePreview:refreshAssistant.revisePreview,preview:()=>proposalView});
 window.vidbricks=studio;
 const token=new URLSearchParams(location.hash.slice(1)).get('vidbricks');
 if (token&&job.endpoint) connectEditor(async (route,data)=>{

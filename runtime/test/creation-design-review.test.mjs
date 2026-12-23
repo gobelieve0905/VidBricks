@@ -38,7 +38,7 @@ for(const [subject,kind] of [['风向标','change'],['音乐会标题','visual']
     const privateView=await work('view',spec);
     assert.equal(privateView.content.filter(b=>b.type==='image').length,2);
     assert.equal(seen.length,0);
-    await assert.rejects(work('present',{...spec,frames:[0,0]}),/多张/);
+    await assert.rejects(work('present',{...spec,frames:[0,0]}),/不同/);
     const declined=json(await work('present',spec));
     assert.equal(declined.status,'declined');
     assert.equal(declined.feedback,approval.feedback);

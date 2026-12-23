@@ -20,6 +20,7 @@ export function prepareAgentCopy(root,{id,doc,session,signal,report}){
     const next=fs.mkdtempSync(path.join(slot,'mount-'));
     try{
       const documents=['vidbricks-project.json','vidbricks-refine.json'];
+      const inputs=new Set(documents);
       const mount=(base,file)=>{
         const source=path.join(base,file.path),dest=path.join(next,file.path);
         try{
@@ -36,16 +37,29 @@ export function prepareAgentCopy(root,{id,doc,session,signal,report}){
         signal?.throwIfAborted();
         if(documents.includes(file.path))continue;
         if(file.issue){report?.({phase:'mountUnavailable',path:file.path,issue:file.issue});continue;}
+        inputs.add(file.path);
         mount(root,file);
       }
-      // Only the private work/ namespace survives a refresh. A project
-      // file always wins. Never follow a substituted work/ symlink.
-      const scratch=path.join(cwd,'work');
-      if(fs.lstatSync(cwd,{throwIfNoEntry:false})?.isDirectory()&&
-        fs.lstatSync(scratch,{throwIfNoEntry:false})?.isDirectory()&&!fs.existsSync(path.join(root,'work'))){
-        for(const file of workspaceFiles(scratch)){
+      // Preserve new scripts at their relative paths. Never reclassify a
+      // deleted project input as a private file on the next mount.
+      const index=path.join(slot,'mounted.json');
+      const tracked=fs.lstatSync(index,{throwIfNoEntry:false})?.isFile()?new Set(readJson(index)):null;
+      if(fs.lstatSync(cwd,{throwIfNoEntry:false})?.isDirectory()){
+        for(const file of workspaceFiles(cwd)){
           signal?.throwIfAborted();
-          if(!file.issue)mount(cwd,{path:'work/'+file.path});
+          if(file.issue||documents.includes(file.path)||
+             (tracked?tracked.has(file.path):!file.path.startsWith('work/')))continue;
+          if(inputs.has(file.path)||fs.existsSync(path.join(next,file.path))){
+            report?.({phase:'mountUnavailable',path:file.path,issue:'project-collision'});
+            continue;
+          }
+          const stat=fs.lstatSync(path.join(cwd,file.path));
+          if(stat.nlink!==1)continue;
+          try{mount(cwd,file);}
+          catch(error){
+            if(!['ENOTDIR','EEXIST','EISDIR'].includes(error.code))throw error;
+            report?.({phase:'mountUnavailable',path:file.path,issue:'project-collision'});
+          }
         }
       }
       saveJson(path.join(next,documents[0]),doc.manifest);
@@ -62,6 +76,7 @@ export function prepareAgentCopy(root,{id,doc,session,signal,report}){
         if(fs.existsSync(prior)&&!fs.existsSync(cwd))fs.renameSync(prior,cwd);
         throw error;
       }
+      saveJson(index,[...inputs]);
       const changed=()=>{
         if(!fs.lstatSync(cwd).isDirectory())throw Error('工作副本已被替换');
         const [manifest,values]=documents.map(name=>{
@@ -71,7 +86,7 @@ export function prepareAgentCopy(root,{id,doc,session,signal,report}){
         });
         if(!same(manifest,doc.manifest)||!same(values,doc.values))return {manifest,values};
       };
-      return {cwd,changed,close};
+      return {cwd,changed,inputs,close};
     }catch(error){fs.rmSync(next,{recursive:true,force:true});throw error;}
   }catch(error){close();throw error;}
 }

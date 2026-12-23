@@ -18,7 +18,12 @@ function envelope(folder,result){
     const ext=({'image/png':'png','image/jpeg':'jpg','audio/mpeg':'mp3','audio/wav':'wav','audio/x-wav':'wav','image/webp':'webp'})[b.mimeType]||'bin';
     const file=hash(data)+'.'+ext;
     try{fs.writeFileSync(path.join(folder,file),data,{flag:'wx',mode:0o600});}
-    catch(error){if(error.code!=='EEXIST')throw error;}
+    catch(error){
+      if(error.code!=='EEXIST')throw error;
+      const existing=path.join(folder,file),stat=fs.lstatSync(existing);
+      if(!stat.isFile()||stat.nlink!==1||stat.size!==data.length||!fs.readFileSync(existing).equals(data))
+        throw Error('任务媒体文件已变化，请重新读取');
+    }
     // The local client or MCP materializes bytes only when requested.
     return {type:b.type,mimeType:b.mimeType,file};
   }).filter(Boolean);

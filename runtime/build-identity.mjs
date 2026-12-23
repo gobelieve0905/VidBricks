@@ -21,7 +21,9 @@ export function buildIdentity(runtime=import.meta.dirname){
   // Two installs can have identical editor bytes and different production
   // tools. Hash only bundled code and documents, never project directories.
   const authoring={
-    author:['selection-candidate.mjs','src/guard.mjs','src/rebuild.mjs','requirement-evidence.mjs','creation-verification.mjs',
+    author:['video-sound.mjs','src/note-review.mjs','src/note-detail.mjs','../src/native-work-files.mjs','../src/design-review.mjs',
+      '../src/agent-observe.mjs','../src/agent-workspace-view.mjs','../src/agent-copy.mjs','../src/agent-permissions.mjs','../src/agent-host.mjs',
+      '../src/agent-profile.mjs','../src/agent-tool-registry.mjs','../src/changes.mjs','../src/files.mjs','selection-candidate.mjs','src/guard.mjs','src/rebuild.mjs','requirement-evidence.mjs','creation-verification.mjs',
       'creative-quality.mjs','src/creation-requirements.mjs','src/delivery-check.mjs','../src/author-watch.mjs','../src/author-history.mjs',
       '../src/layer-tools.mjs','../src/layer-api.mjs','../src/asset-analysis.mjs','../src/app-hub.mjs','../src/external-edits.mjs',
       'assistant.mjs','trial.mjs','generated-art.mjs','src/story.mjs','src/brief.mjs','creation-context.mjs','src/editor/creation.mjs',
@@ -36,7 +38,7 @@ export function buildIdentity(runtime=import.meta.dirname){
       '../src/agent-catalog.mjs','../src/agent-connection.mjs','../src/agent-transport.mjs','../src/agent-pi.mjs','../src/pi-stream.mjs','../src/agent-codex.mjs',
       '../src/agent-claude.mjs','../src/agent-acp.mjs','../src/agent-channel.mjs','../src/agent-tool.mjs','../src/agent-task.mjs',
       '../src/agent-mcp.mjs','../src/agent-turn-loop.mjs','../src/agent-cli.mjs','../src/agent-draft.mjs','../src/agent-text.mjs','../src/agent-project.mjs','../src/agent-feedback.mjs','../src/skill-manifest.mjs'],
-    skill:['../skills/vidbricks/SKILL.md','../skills/vidbricks/references/workspace.md','../skills/vidbricks/references/authoring.md','../skills/vidbricks/references/workflow.md',
+    skill:['../skills/vidbricks/references/assets.md','../skills/vidbricks/SKILL.md','../skills/vidbricks/references/workspace.md','../skills/vidbricks/references/authoring.md','../skills/vidbricks/references/workflow.md',
       '../skills/casual-game-creative-director/SKILL.md','../src/video-guide.mjs']
   };
   for(const [name,files] of Object.entries(authoring)){

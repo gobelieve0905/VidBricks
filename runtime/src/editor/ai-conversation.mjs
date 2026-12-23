@@ -25,6 +25,9 @@ function diagnostic(text){
   return text;
 }
 function eventLabel(e){
+    if(e.phase==='receiving'&&e.preview)return e.preview;
+    if(e.phase==='toolFinished')return (e.tool??'')+' · '+(e.status==='returned'?ui('完成','Done'):e.status==='cancelled'?ui('已取消','Cancelled'):ui('失败','Failed'))+' · '+e.elapsedMs+' ms';
+    if(e.phase==='mountUnavailable')return ui('工作副本未挂载 ','Skipped workspace file ')+e.path+' · '+e.issue;
     if(e.phase==='commentary')return e.text;
     if(e.phase==='reasoning')return e.text||ui('Agent 正在思考','Agent is reasoning');
     if(e.phase==='brief'){

@@ -49,7 +49,7 @@ test('desktop inspection ignores npm scripts, accepts current projects and only 
   const root=fixture(t);
   fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{studio:'exit 1'}}));
   assert.throws(()=>inspect(root),/清单/);
-  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
   const current=inspect(root);
   assert.equal(current.composition,'LayeredScene');
   assert.equal(current.migrate,false);assert.equal(current.install,false);

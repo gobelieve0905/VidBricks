@@ -55,17 +55,20 @@ export function inspectChanges(scene,values,scope,operations) {
   if (!Array.isArray(operations)||!operations.length)throw Error('请提供修改操作');
   const graph=layerGraph(scene,values),allowed=new Set(scope.ids);
   const affected=new Set(),conflicts=new Set(),outside=new Set();
+  const blocks=(protectedKey,key)=>protectedKey===key||
+    protectedKey==='scale'&&['scaleX','scaleY'].includes(key)||
+    key==='scale'&&['scaleX','scaleY'].includes(protectedKey);
   const visit=(row,keys)=>{
     if(!row||row.removed)return;
     affected.add(row.id);
     if(!allowed.has(row.id))outside.add(row.id);
     if(keys.includes('text')&&scene.translationLocks?.includes(row.id))conflicts.add(row.name+' · 译文已锁定');
     for(const parent of graph.ancestors(row)){
-      if(parent.disabled||parent.protect?.some(key=>keys.includes(key)||key==='scale'&&keys.some(k=>k==='scaleX'||k==='scaleY')))
+      if(parent.disabled||parent.protect?.some(lock=>keys.some(key=>blocks(lock,key))))
         conflicts.add(parent.name+' · 父组已保护');
     }
     if(row.disabled)conflicts.add(row.name+' · 图层已锁定');
-    for(const key of keys) if(row.protect?.includes(key)||key==='scale'&&row.protect?.some(k=>k==='scaleX'||k==='scaleY')||['scaleX','scaleY'].includes(key)&&row.protect?.includes('scale'))conflicts.add(row.name+' · '+properties[key]+'已保护');
+    for(const key of keys) if(row.protect?.some(lock=>blocks(lock,key)))conflicts.add(row.name+' · '+properties[key]+'已保护');
   };
   for (const {op,id,value} of operations) {
     const fields=k=>{

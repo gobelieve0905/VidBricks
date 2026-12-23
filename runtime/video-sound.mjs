@@ -1,24 +1,23 @@
 import {cleanBrief} from './src/creation-requirements.mjs';
-import {casualAd} from './src/game-creative.mjs';
 import {replay} from './src/rule-engine.mjs';
 import {resolveEvents} from './src/track-events.mjs';
 import {score} from './src/sound.mjs';
 
 const audioTerms='(?:背景音乐|音乐|配乐|BGM|soundtrack|music|音效|SFX|sound effects?|audio)';
 const musicTerms='(?:背景音乐|音乐|配乐|BGM|soundtrack|music)';
-const negativeAudio=new RegExp('(?:不要|不用|不需要|不加|无需|禁止|取消|关闭|去掉|移除|无|without|no|remove)\\s*(?:自动\\s*)?'+audioTerms,'i');
-const positiveAudio=new RegExp('(?:需要|请|要|加(?:上)?|添加|加入|带上|使用|保留|包含|配|include|add|with|need|want)\\s*'+audioTerms,'i');
-export function explicitAudioRequest(brief=''){
-  const text=String(brief??'').normalize('NFKC');
-  const stripped=text.replace(new RegExp('(?:不要|不用|不需要|不加|无需|禁止|取消|关闭|去掉|移除|无|without|no|remove)\\s*(?:自动\\s*)?'+audioTerms,'gi'),' ');
-  return positiveAudio.test(stripped)||new RegExp('(?:背景音乐|音乐|配乐|BGM|soundtrack|music|音效|SFX|sound effects?)','i').test(stripped)&&!negativeAudio.test(text);
+// Resolve decisions in order. A mention, a quoted title or an asset name
+// alone is not consent to synthesize a score.
+function requested(brief,terms){
+  const text=cleanBrief(String(brief??'').normalize('NFKC'));
+  const negative='不要|不用|不需要|不加|无需|禁止|取消|关闭|去掉|移除|无|without|no|remove|do not add';
+  const positive='需要|请|要|加(?:上)?|添加|加入|带上|使用|包含|自动|配|include|add|with|need|want';
+  const pattern=new RegExp('(?:('+negative+')|(?:'+positive+'))\\s*(?:自动|添加|加上|加|生成|制作|补充|背景|background\\s+)*\\s*'+terms,'gi');
+  let enabled=false;
+  for(const match of text.matchAll(pattern))enabled=!match[1];
+  return enabled;
 }
-export function explicitMusicRequest(brief=''){
-  const text=String(brief??'').normalize('NFKC');
-  const stripped=text.replace(new RegExp('(?:不要|不用|不需要|不加|无需|禁止|取消|关闭|去掉|移除|无|without|no|remove)\\s*(?:自动\\s*)?'+musicTerms,'gi'),' ');
-  return new RegExp('(?:需要|请|要|加(?:上)?|添加|加入|带上|使用|保留|包含|配|include|add|with|need|want)\\s*'+musicTerms,'i').test(stripped)||
-    new RegExp(musicTerms,'i').test(stripped)&&!new RegExp('(?:不要|不用|不需要|不加|无需|禁止|取消|关闭|去掉|移除|无|without|no|remove)\\s*(?:自动\\s*)?'+musicTerms,'i').test(text);
-}
+export const explicitAudioRequest=(brief='')=>requested(brief,audioTerms);
+export const explicitMusicRequest=(brief='')=>requested(brief,musicTerms);
 
 export function allAudioDisabled(brief=''){
   const text=cleanBrief(brief??'').normalize('NFKC');
@@ -42,7 +41,7 @@ export function automaticSound(program,brief='',enabled=undefined){
   if(choice&&typeof choice==='object'&&choice.music===false&&choice.effects===false&&choice.voice===false)return false;
   if(choice==='auto'||choice===true||choice?.music===true||choice?.effects===true)return true;
   if(Array.isArray(program?.resourcePlan)&&program.resourcePlan.some(r=>r?.kind==='audio'&&Number.isInteger(r.frame)))return true;
-  return enabled===true||explicitAudioRequest(brief)||/(?:^|[，。！,\s])(?:请|需要|帮我)?自动(?:配乐|配音效|补声|补齐声音)|\bauto[ -]?sound\b/i.test(brief);
+  return enabled===true||explicitAudioRequest(brief)||/(?:^|[，。！,\s])(?:请|需要|帮我)?自动(?:补声|补齐声音)|(?:^|\n)auto[ -]?sound\b/i.test(brief);
 }
 
 // Explicit time ranges take precedence over whole-film defaults. For more
@@ -71,7 +70,7 @@ export function selectedCues(rows,plan){
 
 // Use only the project audio already allowed by creation-scope. Unclassified
 // recordings (especially speech) are never guessed to be backing music.
-export function soundtrack(brief,files,settings,ad=casualAd(brief)){
+export function soundtrack(brief,files,settings,ad=false){
   brief=soundPlan(brief,settings).text;
   brief=cleanBrief(brief).replace(/(?:不要|不用|无需)(?:添加|补充|补|加)/g,'不要')
     .replace(/(?:在)?(?:静音|无声)(?:的)?(?:模式|状态|条件|环境)?(?:下|时|也|仍|依然)|(?:静音|无声)(?:观看|播放)(?:也|仍|依然)|(?:should work|readable|understandable) (?:on mute|without sound)/gi,' ')
@@ -171,7 +170,7 @@ function syncScore(objects,frames,fps,duration,unique){
 // composition, event targets, timing and existing links.
 export function completeSound(program,config,recovered){
   if(!Array.isArray(program?.objects))return program;
-  const ad=config.casualAd??casualAd(config.brief);
+  const ad=config.casualAd===true;
   const explicit=explicitMusicRequest(config.brief);
   const {fps,seconds}=config.settings;
   const duration=Math.round(fps*seconds);

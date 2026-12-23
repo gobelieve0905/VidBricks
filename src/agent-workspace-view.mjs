@@ -13,6 +13,10 @@ const hiddenSegment=/^(?:\.|node_modules$|coverage$|secrets?$|credentials?$|auth
 const textExt=/\.(?:[cm]?[jt]sx?|json|css|scss|svg|md|txt|html|xml|srt|vtt|yaml|yml|toml|csv|glsl|vert|frag)$/i;
 const binaryExt=/\.(?:png|jpe?g|webp|gif|bmp|ico|mp3|wav|m4a|ogg|avif|flac|opus|aac|m4v|mp4|mov|webm|woff2?|ttf|otf)$/i;
 
+export function visibleProjectPath(name){
+  try{return normalize(name).length>0;}catch{return false;}
+}
+
 function normalize(name,directory=false){
   if(name===undefined||name===null||name===''||name==='.')return [];
   if(typeof name!=='string'||name.includes('\\')||name.includes(':')||name.includes('\0')||path.isAbsolute(name))
@@ -41,7 +45,7 @@ function real(root){
   return resolved;
 }
 
-function resolvePath(root,name,directory=false){
+export function resolveWorkspacePath(root,name,directory=false){
   const parts=normalize(name,directory);
   let current=root;
   for(const [index,part] of parts.entries()){
@@ -56,7 +60,7 @@ function resolvePath(root,name,directory=false){
 }
 
 function visibleFile(root,name){
-  const file=resolvePath(root,name,false);
+  const file=resolveWorkspacePath(root,name,false);
   const stat=fs.statSync(file,{throwIfNoEntry:false});
   if(!stat)return null;
   return {file,stat};
@@ -81,7 +85,7 @@ function digest(file){
 }
 
 function walk(root,directory,rows,recursive=true,hashFiles=true){
-  const folder=resolvePath(root,directory,true);
+  const folder=resolveWorkspacePath(root,directory,true);
   if(!fs.existsSync(folder))return;
   for(const entry of fs.readdirSync(folder,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name,'en'))){
     if(entry.isSymbolicLink())continue;
@@ -92,9 +96,15 @@ function walk(root,directory,rows,recursive=true,hashFiles=true){
         if(recursive)walk(root,relative,rows,true,hashFiles);
         else rows.push({path:relative+'/',kind:'directory',read:true});
       }else if(entry.isFile()){
-        const file=resolvePath(root,relative),stat=fs.statSync(file);
+        const file=resolveWorkspacePath(root,relative),stat=fs.statSync(file);
         const row={path:relative,kind:kind(relative,stat),bytes:stat.size};
-        rows.push({...row,...hashFiles?{revision:digest(file)}:{},read:!binaryExt.test(relative)});
+        if(!hashFiles){rows.push({...row,read:!binaryExt.test(relative)});continue;}
+        if(binaryExt.test(relative)){rows.push({...row,read:false,revision:digest(file)});continue;}
+        try{rows.push({...row,read:true,revision:scanText(file,()=>{}).revision});}
+        catch(error){
+          if(!(error instanceof TypeError)&&!error.message.includes('UTF-8'))throw error;
+          rows.push({...row,read:false,revision:digest(file),issue:'not-utf8'});
+        }
       }
     }catch(error){rows.push({path:relative,read:false,issue:error.code??'unavailable'});}
   }
@@ -159,8 +169,8 @@ function search(root,{query,path:within,page=1,limit=20,ifRevision}={}){
   if(within){
     const pathParts=normalize(within,true);
     let absolute,isFile=false;
-    try{absolute=resolvePath(root,within,true);}
-    catch{absolute=resolvePath(root,within,false);isFile=true;}
+    try{absolute=resolveWorkspacePath(root,within,true);}
+    catch{absolute=resolveWorkspacePath(root,within,false);isFile=true;}
     const stat=fs.statSync(absolute,{throwIfNoEntry:false});
     if(!stat){
       if(ifRevision)throw Error('搜索范围已变化，请从第一页重新搜索');
@@ -221,12 +231,25 @@ function assets(root){
     .map(row=>row.path.startsWith(prefix)?{...row,source:row.path.slice(prefix.length)}:row);
 }
 
+const paging={offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().optional(),
+  expectedRevision:z.string().optional()};
+const pageHelp=' Pass limit for {items, revision, total, returned, next}. Continue at offset=next with expectedRevision.';
+function page(rows,{offset,limit,expectedRevision},scope){
+  if(offset===undefined&&limit===undefined&&expectedRevision===undefined)return rows;
+  const revision=createHash('sha256').update(JSON.stringify([scope,rows])).digest('hex');
+  if(expectedRevision!==undefined&&expectedRevision!==revision)throw Error('工程列表已变化，请重新读取第一页');
+  offset??=0;
+  if(offset>rows.length)throw Error('列表 offset 无效');
+  const items=rows.slice(offset,offset+(limit??rows.length)),end=offset+items.length;
+  return {items,revision,total:rows.length,offset,returned:items.length,next:end<rows.length?end:null};
+}
+
 export const projectViewDefinitions=Object.freeze({
-  project_context:{description:'Read the project workspace boundaries and immutable mount manifest.',schema:z.object({}).strict(),readOnly:true},
-  project_list:{description:'List visible files and directories in the project workspace.',schema:z.object({directory:z.string().optional()}).strict(),readOnly:true},
+  project_context:{description:'Read the project workspace boundaries and immutable mount manifest. Paging applies to mount.'+pageHelp,schema:z.object(paging).strict(),readOnly:true},
+  project_list:{description:'List visible files and directories in the project workspace.'+pageHelp,schema:z.object({...paging,directory:z.string().optional()}).strict(),readOnly:true},
   project_read:{description:'Read a visible project text source with revision and paging. Continue at next using expectedRevision. ifRevision is a conditional read.',schema:z.object({path:z.string(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().max(maxTextBytes).optional(),expectedRevision:z.string().optional(),ifRevision:z.string().optional()}).strict(),readOnly:true},
   project_search:{description:'Search visible project text sources without leaving the project workspace.',schema:z.object({query:z.string().min(1),ifRevision:z.string().optional(),path:z.string().optional(),page:z.number().int().positive().optional(),limit:z.number().int().positive().max(maxSearchMatches).optional()}).strict(),readOnly:true},
-  project_assets:{description:'List visible project assets, fonts and media metadata without transmitting binary contents. For pictures use video_pick with the media source field.',schema:z.object({}).strict(),readOnly:true}
+  project_assets:{description:'List visible project assets, fonts and media metadata without transmitting binary contents. For pictures use video_pick with the media source field.'+pageHelp,schema:z.object(paging).strict(),readOnly:true}
 });
 
 export function describeProjectViewTools(){
@@ -260,11 +283,11 @@ export function createProjectWorkspaceView({root,taskScratchpad=null,agentCwd=ro
       const spec=projectViewDefinitions[name];
       if(!spec)throw Error('未知项目资源工具');
       const args=spec.schema.parse(input);
-      if(name==='project_context')return {schema:'vidbricks.project-view.v1',boundaries,mount:manifest(projectRoot),codeVideoPipeline:pipeline};
-      if(name==='project_list')return list(projectRoot,args.directory??'.');
+      if(name==='project_context')return {schema:'vidbricks.project-view.v1',boundaries,mount:page(manifest(projectRoot),args,name),codeVideoPipeline:pipeline};
+      if(name==='project_list')return page(list(projectRoot,args.directory??'.'),args,[name,args.directory??'.']);
       if(name==='project_read')return read(projectRoot,args.path,args);
       if(name==='project_search')return search(projectRoot,args);
-      if(name==='project_assets')return assets(projectRoot);
+      if(name==='project_assets')return page(assets(projectRoot),args,name);
     }
   };
 }

@@ -87,10 +87,13 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     // A client can add context without replacing the user's original
     // instructions or dropping media selected in the editor.
     const brief=workspace.bound?{...args,prompt:task.prompt||args.prompt,settings:args.settings??task.settings,
+      history:args.history??task.history,reviewProfile:args.reviewProfile??(task.casualAd?'game-ad':'general'),
       references:[...new Set([...task.references??[],...args.references??[]])],
       required:[...new Set([...task.required??[],...args.required??[]])],
       autoSound:task.autoSound??args.autoSound}:args;
+    const retained=workspace.bound&&{drawings:task.drawings,pendingDrawing:task.pendingDrawing,delivery:task.delivery};
     const info=beginTask(task,brief,settings,listMedia(root,manifest,{fonts:true}));
+    if(retained)Object.assign(task,retained);
     if(workspace.bound&&brief.prompt!==args.prompt){
       task.authorBrief=args.prompt;
       return result({...info,prompt:task.authorBrief,userPrompt:task.prompt});

@@ -1,3 +1,4 @@
+import {nativeWorkFiles} from './native-work-files.mjs';
 import {presentDesign,acknowledgeDesign} from './design-review.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,6 +59,33 @@ export function initializeWorkspace({owner,root,persistent,workspaceFile}){
   const file=workspaceFile??(persistent?path.join(root,fileName):undefined);
   workspaces.set(owner,{file,...(file?readState(file,verifyWorkFiles):emptyState()),tail:Promise.resolve()});
 }
+export function connectWorkspace(context,copy,report){
+  initializeWorkspace(context);
+  const state=workspaces.get(context.owner);
+  state.native=nativeWorkFiles(copy,workLimits,report,checked);
+  for(const [name,data] of state.files){
+    try{state.native.publish(new Map(),new Map([[name,data]]));}
+    catch(error){report?.({phase:'mountUnavailable',path:name,issue:error.message});}
+  }
+}
+function importNative(state){
+  if(!state.native)return;
+  const changed=state.native.discover(state.files);
+  if(!changed.length)return;
+  const files=new Map(state.files),origins=new Map(state.origins);
+  for(const [name,data] of changed){
+    files.set(name,data);
+    // An external write invalidates any capture or generator proof.
+    const prior=origins.get(name);
+    origins.set(name,{base:prior?.base,initial:prior?.initial});
+  }
+  verifyWorkFiles(files);
+  const next={...state,files,origins,conflictToken:undefined,
+    history:[checkpoint(state,'原生文件同步前',undefined,true),...state.history]};
+  next.history=retain(next);
+  persist(state.file,next);
+  Object.assign(state,{files,origins,history:next.history,conflictToken:undefined});
+}
 export function workspaceCaptures(owner,pinnedOnly=false){
   const state=workspaces.get(owner),captures=[];
   if(!state)return captures;
@@ -106,6 +134,11 @@ function imageType(file){
     file.toString('ascii',0,4)==='RIFF'&&file.toString('ascii',8,12)==='WEBP'?'image/webp':null;
   if(!mimeType||file.length>8*MiB)throw Error('请查看 8 MiB 以内的 PNG、JPEG 或 WebP 图片');
   return mimeType;
+}
+function workMedia(file){
+  if(file.toString('ascii',0,4)==='RIFF'&&file.toString('ascii',8,12)==='WAVE')
+    return {type:'audio',mimeType:'audio/wav',data:file.toString('base64')};
+  return image(file);
 }
 function image(file){
   return {type:'image',mimeType:imageType(file),data:file.toString('base64')};
@@ -278,6 +311,7 @@ export async function workspaceEdit(owner,request,signal){
   await state.tail;
   signal?.throwIfAborted();
   if(workspaces.get(owner)!==state)throw Error('工作区已变化，请重新读取');
+  importNative(state);
   const bytes=get(state.files,workFile);
   if(fileRevision!==undefined&&fileRevision!==revision(bytes))throw Error('工作文件已变化，请重新读取');
   return {...outer,...editBody.parse(JSON.parse(decode(bytes)))};
@@ -296,6 +330,7 @@ export async function workspaceTool(context,name,args,signal){
   const live=()=>context.getCurrent?{...context,...context.getCurrent()}:context;
   const run=state.tail.then(async()=>{
     current();
+    importNative(state);
     const ctx=live(),{files,file,origins}=state;
     const meta=(k,v)=>{
       const source=state.origins.get(k);
@@ -310,6 +345,7 @@ export async function workspaceTool(context,name,args,signal){
       if(snapshot)next.history=[snapshot,...state.history];
       next.history=retain(next);
       if(snapshot&&change.last?.checkpoint===snapshot.id&&!next.history.includes(snapshot))delete change.last.checkpoint;
+      if(change.files)state.native?.publish(files,change.files);
       persist(file,next);
       Object.assign(state,change,{history:next.history,conflictToken:undefined});
     };
@@ -453,21 +489,21 @@ export async function workspaceTool(context,name,args,signal){
             }
             const info=meta(key,data);
             reply.details.files.push(info);
-            reply.content.push({type:'text',text:JSON.stringify(info)},image(data));
+            reply.content.push({type:'text',text:JSON.stringify(info)},workMedia(data));
           }
           const next=start+reply.details.files.length;
           Object.assign(reply.details,{total:args.paths.length,offset:start,returned:next-start,complete:next===args.paths.length,
             ...(next<args.paths.length?{next}:{})});
           if(next<args.paths.length)reply.content.push({type:'text',text:JSON.stringify({next,total:args.paths.length})});
           if(args.action==='present'){
-            const shown=await presentDesign(owner,args,reply.content.filter(b=>b.type==='image'),signal);
+            const shown=await presentDesign(owner,args,reply.content.filter(b=>b.type==='image'||b.type==='audio'),signal);
             current();
             return shown;
           }
           return reply;
         }
         const data=check(),info=meta(args.path,data),reply=result(info,info);
-        reply.content.push(image(data));
+        reply.content.push(workMedia(data));
         return reply;
       }
       case 'edit':

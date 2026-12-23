@@ -3,6 +3,7 @@ import path from 'node:path';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {visibleProjectPath} from './agent-workspace-view.mjs';
 import {hash,saveJson} from './files.mjs';
 import {agentArguments,agentEnvironment} from './agent-catalog.mjs';
 
@@ -29,6 +30,7 @@ const cleanRelative=value=>{
   if(!normalized||normalized==='.'||normalized==='..'||normalized.startsWith('../')||normalized.includes('/../'))
     throw Error('Agent Host 路径越界');
   if(isInternal(normalized))throw Error('Agent Host 内部目录不可通过工作区接口访问');
+  if(!visibleProjectPath(normalized))throw Error('Agent Host 路径不在工程视图内');
   return normalized;
 };
 
@@ -80,7 +82,7 @@ function walk(root,directory='',rows=[],cache){
     const relative=directory?directory+'/'+entry.name:entry.name;
     if(relative==='.git'||relative.startsWith('.git/'))continue;
     if(isInternal(relative))continue;
-    if(isDependencyPath(relative))continue;
+    if(isDependencyPath(relative)||!visibleProjectPath(relative))continue;
     const file=path.join(root,relative);
     if(entry.isSymbolicLink())throw Error('Agent Host 工作区包含不受支持的符号链接 '+relative);
     if(entry.isDirectory()){
@@ -91,7 +93,7 @@ function walk(root,directory='',rows=[],cache){
       const stamp=[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join('/');
       const old=cache?.get(relative);
       const digest=old?.stamp===stamp?old.digest:fileDigest(file);
-      if(cache&&cache.size<8192)cache.set(relative,{stamp,digest});
+      if(cache&&(old||cache.size<8192))cache.set(relative,{stamp,digest});
       rows.push({path:relative,kind:'file',bytes:Number(stat.size),digest,mode:Number(stat.mode)&0o777});
     }
   }
@@ -383,7 +385,7 @@ export function createAgentHost({root,selection={},bridge={}}={}){
     if(working)throw Error('Agent Host 正在登记版本');
     working=true;
     try{
-      const record=snapshot(workspaceRoot,label,pendingVersion??currentVersion);
+      const record=snapshot(workspaceRoot,label,pendingVersion??currentVersion,cache);
       if(metadata&&typeof metadata==='object'&&!Array.isArray(metadata)){
         record.agent=structuredClone(metadata);
         saveJson(storagePath(workspaceRoot,path.join('versions',record.id,'record.json')),record);
@@ -502,8 +504,8 @@ export function createAgentHost({root,selection={},bridge={}}={}){
 export async function capabilitySmokeTest(host){
   if(!host||typeof host.attach!=='function')throw Error('Agent Host smoke test 参数无效');
   const internal=host.attach('internal'),external=host.attach('external');
-  const probe='work/.vidbricks-agent-host-smoke-'+host.sessionId+'.txt';
-  const bridgeFile='work/.vidbricks-agent-host-bridge-'+host.sessionId+'.json';
+  const probe='work/vidbricks-agent-host-smoke-'+host.sessionId+'.txt';
+  const bridgeFile='work/vidbricks-agent-host-bridge-'+host.sessionId+'.json';
   const baseHash=host.workspace.list().hash;
   const result={schema:'vidbricks.agent-host-smoke.v1',checks:{}};
   const fixtureEntry={id:'agent-host-smoke',protocol:'exec',identity:'agent-host-smoke',command:process.execPath,prefix:[],nativePath:[]};

@@ -704,6 +704,24 @@ export function mountAssistant(ctx) {
     task.open=!!store.taskOpen;
     setup();refresh();
     current={store,id:chat.session,dispose,
+      async revisePreview(origin,next,valid,groups){
+        const step=latest(),result=step?.result;
+        const check=()=>{
+          if(!valid()||!visible()||controller||latest()!==step||step?.result!==result||result?.next!==origin||
+             !result.proof||result.previewOnly||!fresh())throw Error(ui('候选已切换或尚未完成，请重新预览。','Candidate changed or incomplete. Preview again.'));
+        };
+        check();
+        const prior=read();
+        const verified=await api({action:'verifyAgentDraft',id:scene.id,session:chat.session(),frame:prior.frame,
+          doc:prior.current,next:origin,proof:result.proof,noteTrial:next,noteGroups:groups},lifetime);
+        check();
+        if(!verified.refreshed)throw Error(ui('请重新预览','Preview again'));
+        const summary=ui('已将批注修改保留为新候选，请核对后应用。','Note edits saved as a candidate. Review before applying.');
+        steps=[...steps,{...step,number:++versionNumber,brief:summary,assessment:[],turn:undefined,
+          result:{...result,...verified,changes:[],summary,checked:false,revalidated:true}}];
+        versions.push(steps.slice());
+        render();
+      },
       reconnect:safe(async ticket=>{
         const generate=ticket.action==='plan';
         mode.value=generate?'generate':ticket.action;
@@ -741,5 +759,9 @@ export function mountAssistant(ctx) {
       if(panel.visible())refresh?.();
     }
   }
-  return Object.assign(()=>{if(panel.visible())current?.update();},{running,reconnect});
+  return Object.assign(()=>{if(panel.visible())current?.update();},{running,reconnect,
+    revisePreview(...args){
+      if(!current)throw Error(ui('请先打开候选','Open a candidate first'));
+      return current.revisePreview(...args);
+    }});
 }

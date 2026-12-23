@@ -209,6 +209,10 @@ const [command, ...args] = process.argv.slice(2);
 try {
   if(command==='--version'||command==='-v'){
     console.log('VidBricks '+readJson(locate('./package.json')).version);
+  }else if(command==='runtime-info'){
+    const {runtimeDiagnostic}=await import('./src/runtime-diagnostic.mjs');
+    if(args.length>1)throw Error('用法：vidbricks runtime-info [工程目录]');
+    console.log(JSON.stringify(runtimeDiagnostic(fs.realpathSync(args[0]??process.cwd()),{inspectArchive:true}),null,2));
   }else if(command==='hotfix'){
     const {hotfixCommand}=await import('./runtime/hotfix.mjs');
     console.log(JSON.stringify(await hotfixCommand(args[0],args[1]),null,2));

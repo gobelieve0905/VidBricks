@@ -49,7 +49,7 @@ export function projectPath(root, name, directory = false) {
 export function listSource(root, directory = '.') {
   return fs.readdirSync(projectPath(root, directory, true), {withFileTypes: true})
     .filter(entry => !blocked.test(entry.name) && (entry.isDirectory() || (entry.isFile() && sourceTypes.test(entry.name))))
-    .slice(0, 400).map(entry => entry.name + (entry.isDirectory() ? '/' : '')).join('\n');
+    .sort((a,b)=>a.name.localeCompare(b.name)).map(entry => entry.name + (entry.isDirectory() ? '/' : '')).join('\n');
 }
 
 export function sourceText(root, name) {

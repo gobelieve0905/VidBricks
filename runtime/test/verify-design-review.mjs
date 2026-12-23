@@ -13,12 +13,12 @@ const source=path.resolve(import.meta.dirname,'../src/editor');
 const bundle=await build({stdin:{resolveDir:source,contents:`
   export {aiConversation} from './ai-conversation.mjs';
   export {aiService} from './assistant-service.mjs';
-  export {interaction} from './agent-controls.mjs';
+  export {interaction,designMessage} from './agent-controls.mjs';
 `},bundle:true,write:false,globalName:'testUI',platform:'browser',format:'iife'});
 const browser=await launch({executablePath,headless:'shell',pipe:true});
 try{
   for(const [title,width,count,mimeType,language] of [
-    ['风景组照',800,2,'image/jpeg','zh'],['Animated title',360,3,'image/png','en']
+    ['单幅邀请函',640,1,'image/webp','zh'],['风景组照',800,2,'image/jpeg','zh'],['Animated title',360,3,'image/png','en']
   ]){
     const page=await browser.newPage();
     await page.setOfflineMode(true);
@@ -102,6 +102,18 @@ try{
     await page.evaluate(()=>{window.reply=testUI.interaction({kind:'confirm',title:'Regular permission'});});
     await page.click('#agentQuestion .primary');
     assert.equal(await page.evaluate(()=>window.reply),true);
+    await page.evaluate(async()=>{
+      const bytes=new Uint8Array(1644),v=new DataView(bytes.buffer);
+      for(const [at,text] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])bytes.set(new TextEncoder().encode(text),at);
+      for(const [at,n] of [[4,1636],[16,16],[24,8000],[28,16000],[40,1600]])v.setUint32(at,n,true);
+      for(const [at,n] of [[20,1],[22,1],[32,2],[34,16]])v.setUint16(at,n,true);
+      const {node,answer}=testUI.designMessage({images:[{type:'audio',mimeType:'audio/wav',data:btoa(String.fromCharCode(...bytes))}]},new AbortController().signal);
+      document.body.append(node);window.audioDecision=answer;
+    });
+    await page.waitForSelector('.designApprove:enabled');
+    assert(await page.$eval('.designGallery audio',a=>a.duration>0&&a.controls));
+    await page.click('.designApprove:enabled');
+    assert.equal(await page.evaluate(()=>window.audioDecision),true);
     await page.close();
   }
   console.log('Inline design reviews verified in Chromium Headless Shell');

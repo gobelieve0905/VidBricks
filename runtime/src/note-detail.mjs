@@ -1,4 +1,4 @@
-import {rangeValues} from './guard.mjs';
+import {rangeValues,inspectChanges,scopeFor} from './guard.mjs';
 import {differences} from '../../src/changes.mjs';
 import {detailParameters,parameter,setDetail} from './effect-detail.mjs';
 import {patchStack} from './effects.mjs';
@@ -21,6 +21,9 @@ export function adjustDetails(doc,id,group){
     let draft={...doc,values:base};
     for(const note of group.notes){
       const key=effectKey(note.property),value=parseFloat(note.message);
+      const guard=inspectChanges(scene,base,scopeFor(scene,base,group.scope,start),
+        note.targets.map(id=>({op:'layer',id,value:{effects:[]}})));
+      if(guard.conflicts.length||guard.outside.length)throw Error([...guard.conflicts,...guard.outside].join(' / '));
       draft=patchStack(draft,id,note.targets,stack=>{
         const matching=stack.filter(f=>parameter(f)?.key===key&&!f.disabled);
         if(matching.length!==1)throw Error('效果缺失或匹配多个实例，请在检查器选择');

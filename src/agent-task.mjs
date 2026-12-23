@@ -1,3 +1,4 @@
+import {runtimeDiagnostic} from './runtime-diagnostic.mjs';
 import {prepareAgentCopy} from './agent-copy.mjs';
 import {binding} from './agent-sessions.mjs';
 import {resolveAgent,runAgent} from './agents.mjs';
@@ -70,7 +71,8 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
     projectView=createProjectWorkspaceView({root:options.cwd,composition:context?.composition,taskScratchpad:link.folder,agentCwd:options.cwd});
     // The Host already hashed this exact fresh mount. Do not read every
     // original a second time just to identify the initial workspace.
-    const workspace={...projectView.boundaries,mountHash:ownsAgentHost?agentHost.baseVersion.workspace.hash:
+    const {status,different}=runtimeDiagnostic(options.bindingRoot??options.cwd).projectCli;
+    const workspace={...projectView.boundaries,projectCli:{status,different},mountHash:ownsAgentHost?agentHost.baseVersion.workspace.hash:
       hash(JSON.stringify(projectView.manifest()))};
     const basePacket=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill});
     const basePrompt=referencePrompt(basePacket);
@@ -117,6 +119,17 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
       result=await Promise.race([runAgent(nextOptions,entry),link.failure]);
       turns++;
     }
+    if(options.bindingRoot&&result.projectVersion){
+      const initial=new Map(agentHost.baseVersion.workspace.files.map(row=>[row.path,row]));
+      const changes=[];
+      for(const file of result.projectVersion.workspace.files){
+        const prior=initial.get(file.path);
+        if(prior?.digest!==file.digest)changes.push({path:file.path,action:prior?'modified':'created',bytes:file.bytes});
+        initial.delete(file.path);
+      }
+      for(const name of initial.keys())changes.push({path:name,action:'removed'});
+      result={...result,workspaceChanges:changes};
+    }
     return {...result,...turnLoop?{turns,turnLoop:{schema:turnLoop.schema,maxTurns:turnLoop.maxTurns}}:{}};
   }finally{
     controller.abort();
@@ -135,7 +148,8 @@ export async function createWithAgent(options,request){
   try{
     const previous=binding(options.cwd,options.composition,options.chat);
     const isolated=request.isolate&&!handsOff(entry)&&((!previous||previous.resume===false)&&!options.nativeSession||previous?.isolated);
-    if(isolated)copy=prepareAgentCopy(options.cwd,{...request,session:options.chat,signal:options.signal,report:options.report});
+    if(isolated)copy=prepareAgentCopy(options.cwd,{...request,session:request.privateNotes?undefined:options.chat,signal:options.signal,report:options.report});
+    if(copy&&!request.readOnly)draft.connectCopy(copy);
     let result;
     try{
       result=await withAgentTools(copy?{...options,cwd:copy.cwd,bindingRoot:options.cwd}:options,draft,entry);
@@ -150,15 +164,26 @@ export async function createWithAgent(options,request){
       throw error;
     }
     const snapshot=draft.snapshot();
-    if(snapshot.issue)throw Error('本次候选未通过验收。'+snapshot.issue);
-    await checkDraftOutput(options.cwd,request.id,snapshot);
-    if(copy&&!request.readOnly&&!snapshot.next){
-      const raw=copy.changed();
-      if(raw){
-        Object.assign(snapshot,draft.fromFiles(raw,request.registry));
+    let raw;
+    if(copy&&!request.readOnly){
+      try{raw=copy.changed();}
+      catch(error){
+        if(!snapshot.next)throw error;
+        snapshot.nativeIssue='原生文件未能解析，已保留工具候选。'+error.message;
+      }
+    }
+    if(raw){
+      const native=draft.fromFiles(raw,request.registry,request.merge);
+      if(snapshot.next&&native.previewOnly){
+        snapshot.nativeIssue='原生文件另存为待核对稿，当前显示工具候选。'+native.issue;
+        await request.onDraft?.({...native,plan:undefined,output:undefined,sources:request.sources,changes:undefined,affected:undefined});
+      }else{
+        Object.assign(snapshot,native);
         await request.onDraft?.(snapshot);
       }
     }
+    if(snapshot.issue&&!snapshot.previewOnly)throw Error('本次候选未通过验收。'+snapshot.issue);
+    await checkDraftOutput(options.cwd,request.id,snapshot);
     return {...result,draft:snapshot};
   }finally{try{copy?.close();}finally{draft.close();}}
 }

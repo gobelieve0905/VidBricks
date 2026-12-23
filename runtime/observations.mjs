@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {hash} from '../src/files.mjs';
 import {readProjectManifest,assetFile} from '../src/content-project.mjs';
+import {shellPath} from '../scripts/render/prepare.mjs';
 import {withPage} from '../scripts/render/browser.mjs';
 import {seekAndCapture} from '../scripts/render/surface.mjs';
 import {rate,wave} from '../scripts/render/pcm.mjs';
@@ -125,15 +126,31 @@ function picturePlan(q,meta){
   const {events,starts,...info}=meta;
   return {info:{...info,...size,count,lastFrame:count-1,total,offset},picks,size};
 }
-async function pictures({info,picks,size},signal,clock,capture){
+function rendererStamp(){
+  const file=shellPath();
+  const stat=file&&fs.statSync(file,{throwIfNoEntry:false,bigint:true});
+  return stat?[file,stat.dev,stat.ino,stat.size,stat.ctimeNs].join('/'):null;
+}
+async function pictures({info,picks,size},signal,clock,capture,namespace){
   const {total,offset}=info;
-  // Reuse only an identical seek in this page. A new request always observes
-  // the current source. Keep duplicates in the receipt, byte budget and sheet.
+  // Share exact pixels across overlapping requests, never their receipts.
+  const prefix=namespace&&hash(JSON.stringify([namespace,info.revision,info.asset,info.layer,info.composition,size]));
+  let reused=0;
   const seen=new Map(),order=[],blocks=[];let bytes=0;
   for(const pick of picks){
     signal?.throwIfAborted();
     const instant=clock(pick);
-    if(!seen.has(instant))seen.set(instant,{index:seen.size,data:await capture(instant,size)});
+    if(!seen.has(instant)){
+      const key=prefix&&prefix+':'+instant;
+      let data=key&&cache.get(key)?.result.content[0].data;
+      if(data)reused++;
+      else{
+        data=await capture(instant,size);
+        signal?.throwIfAborted();
+        if(key)rememberObservation(key,{content:[{data}]});
+      }
+      seen.set(instant,{index:seen.size,data});
+    }
     const {index,data}=seen.get(instant);
     if(bytes+data.length>16_000_000){
       if(!blocks.length)throw Error('图片超出单次传输预算，请指定 crop 或 maxEdge');
@@ -152,11 +169,11 @@ async function pictures({info,picks,size},signal,clock,capture){
     grouped.get(block.data).add(picks[i].frame);
   }
   const identical=[...grouped.values()].filter(set=>set.size>1).map(set=>[...set]);
-  return {order,result:reply({...info,requested:total,generated:seen.size,returned:blocks.length,encodedBytes:bytes,receipt:'returned',clientReceived:null,observed:null,
+  return {order,result:reply({...info,requested:total,generated:seen.size-reused,reused,returned:blocks.length,encodedBytes:bytes,receipt:'returned',clientReceived:null,observed:null,
     ...(next<total?{partialReason:blocks.length<picks.length?'byteBudget':'requestedLimit'}:{}),complete:next===total,next:next<total?next:undefined,frames:picks.slice(0,blocks.length),
     ...(identical.length?{identicalPictures:identical}:{})},blocks)};
 }
-async function mediaFrames(data,type,q,meta,signal){
+async function mediaFrames(data,type,q,meta,signal,namespace){
   let result;
   const video=type.startsWith('video/');
   if(!video&&!type.startsWith('image/'))throw Error('声音请用 video_audio');
@@ -209,7 +226,7 @@ async function mediaFrames(data,type,q,meta,signal){
           (window.tiles??=[]).push(tile);
         }
         return canvas.toDataURL(preview?'image/jpeg':'image/png',.94).split(',')[1];
-      },{seconds,...size,preview:video&&q.maxEdge===720&&q.preview===true}));
+      },{seconds,...size,preview:video&&q.maxEdge===720&&q.preview===true}),video&&q.preview&&q.maxEdge===720?null:namespace);
     result=batch.result;
     // Keep the contact sheet out of tool content. It only drives the editor's
     // progress preview. Include only frames that fit in the returned page.
@@ -283,7 +300,8 @@ export async function observeSnapshot(snapshot,name,q,signal,options={}){
   let result;
   const events=scene.timing?.events.map(e=>({...e,base:eventFrame(job.values,e,job.values.timing?.[e.legacyKey])}));
   const plan=picturePlan(q,{...meta,events});
-  const key=hash(JSON.stringify(['render',snapshot.directory,job.pipeline?.fingerprint,plan]));
+  const namespace=snapshot.directory&&['render',snapshot.directory,job.pipeline?.fingerprint,rendererStamp()];
+  const key=hash(JSON.stringify([namespace,plan]));
   const render=async signal=>{
   await withPage({...snapshot,job:{...job,isolated:true,mode:q.layer?'check':'export',only:q.layer}},async({page})=>{
     const batch=await pictures(plan,signal,pick=>pick.frame,async(frame,{box,w,h})=>{
@@ -298,7 +316,7 @@ export async function observeSnapshot(snapshot,name,q,signal,options={}){
         return PNG.sync.write({width:w,height:h,data},{deflateLevel:3}).toString('base64');
       }
       return Buffer.from(png).toString('base64');
-    });
+    },namespace);
     result=batch.result;
   });
   return result;
@@ -335,8 +353,9 @@ export async function observeProject(root,name,q,signal,options={}){
     const meta={asset:q.asset,fps,revision:hash(data)};
     if(name==='video_frames'){
       if(q.ifRevision&&q.ifRevision!==meta.revision)throw Error('观察版本已变化，请重新选择帧');
-      const key=hash(JSON.stringify(['media',root,type,meta,{...q,offset:q.offset??0,ifRevision:undefined}]));
-      return cachedObservation(key,signal,stop=>mediaFrames(data,type,q,meta,stop));
+      const namespace=['media',root,type,rendererStamp()];
+      const key=hash(JSON.stringify([namespace,meta,{...q,offset:q.offset??0,ifRevision:undefined}]));
+      return cachedObservation(key,signal,stop=>mediaFrames(data,type,q,meta,stop,namespace));
     }
     if(!/^(audio|video)\//.test(type))throw Error('请选择声音或视频');
     const pcm=await sessionDecoder()(data,signal,type);
