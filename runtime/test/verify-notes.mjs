@@ -200,6 +200,8 @@ try{
       assert.deepEqual(JSON.parse(sent.prompt).map(n=>n.number),[4,5]);
       await click('整批应用');
       await status('已应用');
+      await page.waitForFunction(()=>document.querySelector('.noteBindingHint')?.textContent.includes('#1'));
+      assert.equal(await page.$eval('.noteList article:first-child input',n=>n.disabled),true);
       await page.click('#undo');
       await status('待处理');
       await page.click('#redo');
@@ -306,6 +308,13 @@ try{
       await page.waitForSelector('.noteCard');
       await click('本地预览');
       await page.waitForFunction(()=>document.querySelector('.notePanel').innerText.includes('整批应用'));
+      await click('查看试改前');
+      const blocked=()=>page.evaluate(()=>[...document.querySelectorAll('.notePanel button')].find(b=>b.textContent==='整批应用').disabled);
+      assert.equal(await blocked(),true);
+      assert.equal(await page.$eval('#viewport',n=>n.classList.contains('proposal')),false);
+      await click('查看试改后');
+      assert.equal(await blocked(),false);
+      assert.equal(await page.$eval('#viewport',n=>n.classList.contains('proposal')),true);
       assert.equal(await page.evaluate(()=>window.noteCalls??0),0);
       await click('放弃预览');
       await page.setViewport({width:720,height:800,deviceScaleFactor:2});

@@ -110,5 +110,6 @@ export function resourceFacts(item){
   const category=item.category??part?.category??effect?.category??(effect?'effect':createsEvents?'gameplay':'component');
   return {category,preview:part?{width:part.width,height:part.height,root:part.root,asset:[...media][0]}:
     {type:effect?.type,duration:effect?.duration},slots:[...slots],objects,fields:[...fields],createsEvents,
+    ...(part?.bindings?.length?{anchors:list(part.bindings).map(({slot,name,requiresLink})=>({slot,name,requiresLink}))}:{}),
     dependencies:{resources:[...refs],media:[...media],effects:[...effects]},requiresReview:code,invalid};
 }

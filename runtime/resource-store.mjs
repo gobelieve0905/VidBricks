@@ -11,7 +11,7 @@ import {isAssetPath} from '../src/content.mjs';
 import {stateDir} from '../src/state.mjs';
 import {saveJson} from '../src/files.mjs';
 import {assetFile} from '../src/content-project.mjs';
-import {capturePart,builtins} from './src/portable-part.mjs';
+import {capturePart,builtins,partBindings} from './src/portable-part.mjs';
 export {capturePart};
 import {checkDocument,readLocal,localFolder,inCopy} from './trial.mjs';
 import {importMedia,mediaType} from './media-library.mjs';
@@ -91,6 +91,8 @@ export async function resourceStore(directory,state,body){
       part.drawing=await captureDrawing(directory,body.doc.manifest,part);
       return {name:t.name,part};
     }));
+    const anchors=items.flatMap(({name,part})=>(part?.bindings??[]).map(b=>name+' · '+b.slot+' · '+b.name));
+    if(anchors.length&&body.reviewAnchors)return {anchors};
     const fonts=[...new Set(items.flatMap(refs).filter(f=>mediaType(f)?.startsWith('font/')))];
     if(fonts.length&&!body.includeFonts)return {fonts};
     return exportBundle(directory,state.job.manifest,items,body.name,action==='prepareShare');
@@ -171,6 +173,7 @@ function validateBundle({items,media}){
       validateLayerScene({id:'Package',animationVersion:1,objects:part.layers.map(t=>t.layer)});
       if(part.drawing&&(!Array.isArray(part.drawing.components)||!part.drawing.components.length||
         typeof part.drawing.source!=='string'||Buffer.byteLength(part.drawing.source)>240000))throw Error('绘制代码无效');
+      partBindings(part);
       if(new Set(part.assets).size!==part.assets.length)throw Error('重复媒体依赖');
       const ids=new Set(part.layers.map(t=>t.layer.id));
       if(ids.size!==part.layers.length||!ids.has(part.root))throw Error('组件标识冲突');
@@ -185,7 +188,8 @@ function validateBundle({items,media}){
         if(layer.effects||!Array.isArray(effects)||position&&(!Array.isArray(position)||position.length!==2||!position.every(Number.isFinite))||
           scale!==undefined&&(!Number.isFinite(scale)||scale<0||scale>400))throw Error('组件变换无效');
         if(layer.keys)validateLayers({Package:{components:{},edits:{node:{keys:layer.keys}}}});
-        if(!builtins.has(layer.component)&&!part.drawing?.components?.some(c=>c.name===layer.component)||layer.parentId&&!ids.has(layer.parentId)||layer.anchor&&!ids.has(layer.anchor)||
+        if(!builtins.has(layer.component)&&!part.drawing?.components?.some(c=>c.name===layer.component)||
+          layer.parentId&&!ids.has(layer.parentId)||layer.anchor&&!ids.has(layer.anchor)||
           layer.font&&(!part.assets.includes(layer.font)||!mediaType(layer.font)?.startsWith('font/'))||
           layer.content?.asset&&(!part.assets.includes(layer.content.asset.default)||layer.content.asset.options?.some(o=>!part.assets.includes(o.path)))||effects.length>32)throw Error('组件含不支持的依赖');
         if(!Array.isArray(effects)||effects.some(f=>f?.shared!==undefined))throw Error('组件效果包含无效的跨工程共享关系，请在原工程重新导出');

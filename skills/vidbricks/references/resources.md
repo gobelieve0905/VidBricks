@@ -36,6 +36,7 @@
 有 `video_resources` 时传入 query 和 kind 搜索工程资源。工具仅返回摘要，按 offset 分页。工程清单的 `resources.portable` 为可复用快照数组。每项有 `hash`、`name` 和 `effect` 或 `part`。保留已有记录。导入 `.vbcomponent`、`.vbeffect`、`.vbpack` 后使用工程自己的 ID。先检索摘要，日常改稿只提供 ID 和实例参数。
 
 - App 生成的 `scene.json` 可在普通对象上写 `"effects":[{"id":"效果ID","params":{"strength":1.2},"stagger":0.05}]`。每次重复递增 0.05 秒。内置图层组成的数据组件可写 `{"id":"cta","resourceId":"组件ID","pivot":[320,180]}`。必须选择相关素材。
+- 如果组件摘要含 `anchors`，在 `resourceId` 同一对象中提供 `anchorBindings`。按实际 `slot` 逐项填写，例如 `"anchorBindings":{"anchor-1":"画面层ID","anchor-2":null}`。绑定目标须为时段重叠且有 `link` 的画面原层。`null` 表示独立声音。不要按名称推断关系。检查插入位置、目标移时和混音。
 - 上述短 ID 语法由生成编译器展开。独立制作完整工程时，直接将效果定义作为 `objects[].effects` 的一个元素，保持定义和实例参数独立。秒数按对象入点计算，随机粒子固定种子，跨画幅优先用对象宽高比例。
 - 新效果可使用版本 1 的受限表达式。例如下方效果让目标先放大再恢复。声明可复用效果时在 `resources.portable` 中加上唯一的 `hash` 和名称，将下方对象作为 `effect`。输出只计算数值，禁止访问网络、系统、DOM 或外部工程。
 

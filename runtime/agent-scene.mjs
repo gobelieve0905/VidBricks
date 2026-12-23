@@ -6,7 +6,7 @@ import {temporary,placeholder,checkDeliveryScene,hasOutput} from './src/delivery
 import {materialize} from './src/rule-engine.mjs';
 import {expand} from './creation-layer.mjs';
 import {objectTracks} from './object-tracks.mjs';
-import {importPart} from './src/editor/custom-parts.mjs';
+import {importPart,resolveAnchors} from './src/editor/custom-parts.mjs';
 import {checkEffect,templates,supportsField} from './src/effects.mjs';
 import {layerGraph} from '../src/layers.mjs';
 import {bindingSummary} from './creation-diagnostics.mjs';
@@ -170,7 +170,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
     scene.objects.push(layer);
     return layer;
   }
-  const repeated=[];
+  const repeated=[],anchors={pending:[],reserved:new Set()};
   for(const template of program.objects){
     if(!template||typeof template.id!=='string')throw Error('每个对象需提供有效的图层 ID');
     const n=template.repeat??1;
@@ -194,7 +194,7 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
         let sequence=0;
         const empty={...scene,objects:[]};
         const {doc,root}=importPart({manifest:{compositions:[empty]},values:{}},empty,layer.from,
-          {...item,files:deps},kind=>'vb-'+kind+'-'+layer.id+'-'+(++sequence));
+          {...item,files:deps,bindings:row.anchorBindings},kind=>'vb-'+kind+'-'+layer.id+'-'+(++sequence),anchors);
         const children=doc.manifest.compositions[0].objects;
         const base=children.find(n=>n.id===root);
         const delta=base.pivot.map((v,k)=>layer.pivot[k]-v);
@@ -242,6 +242,8 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
         fix:'将 parentId 指向现有组，或新增 kind:group 并将原父层和子层放入组，保留原父层的画面和运动。'}});
     }
   }
+  // Resolve against the completed scene, including targets declared after the component.
+  resolveAnchors(scene,{},anchors.pending);
   const {paths,subjects}=checkInstances(scene,program.editableSets??[],repeated,expectedSubjects);
   const visuals=scene.objects.filter(l=>!l.audio&&!l.group);
   if(!visuals.length)throw Error('没有可编辑画面');

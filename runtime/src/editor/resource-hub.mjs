@@ -15,7 +15,7 @@ import {editResources} from '../../../src/resources.mjs';
 import {isMaster} from '../editions.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,el,modal,input,field,dropdown} from './forms.mjs';
-import {importPart,custom,createPart} from './custom-parts.mjs';
+import {importPart,custom,createPart,anchorTarget} from './custom-parts.mjs';
 
 export function resourceHub({exportMedia,scene,read,select,change,request,error,pause,controls,recent=[]},catalog){
   document.head.append(el('style','',resourceStyle));
@@ -52,7 +52,10 @@ export function resourceHub({exportMedia,scene,read,select,change,request,error,
           if(result.files.length)catalog.add(result.files);
           if(read().generation!==generation)throw Error(ui('工程已变化，请重新导入','Project changed, import again'));
           if(result.part){
-            const {doc,root}=importPart(current,scene,frame,result);
+            const bindings=await bindExternal(result.part,current);
+            if(bindings===null)return;
+            if(read().generation!==generation)throw Error(ui('工程已变化，请重新导入','Project changed, import again'));
+            const {doc,root}=importPart(current,scene,frame,{...result,bindings});
             change(doc);select([root],frame);catalog.showParts();
           }else{
             const [file]=result.files;
@@ -94,6 +97,26 @@ export function resourceHub({exportMedia,scene,read,select,change,request,error,
     if(!Number.isFinite(interval)||interval<0||interval>60)throw Error('批量间隔应在 0 至 60 秒之间');
     change(patchStack(read().current,scene.id,ids,(stack,i)=>[...stack,{...f,delay:f.delay+i*interval}]));
   }
+  async function bindExternal(part,current){
+    if(!part.bindings?.length)return {};
+    const box=modal('bindComponent',ui('组件外部依赖','External component dependencies'),'component');
+    box.main.append(el('p','',ui('请选择每个外部锚点的处理方式。未绑定时该对象会独立插入，并保留依赖槽信息。','Choose how to handle each external anchor. Unbound objects are inserted independently and keep their dependency slot.')));
+    const graph=layerGraph(current.manifest.compositions.find(s=>s.id===scene.id),current.values);
+    const fields=[];
+    for(const dependency of part.bindings){
+      const choices=[['',ui('保持独立','Keep independent')],...graph.all.filter(anchorTarget).map(n=>[n.id,n.name+' · '+n.id])];
+      const target=dropdown(choices,'');
+      fields.push([dependency.slot,target]);
+      box.main.append(field(dependency.slot,dependency.slot+' · '+ui('原锚点：','Source anchor: ')+dependency.name,target));
+    }
+    const result=await new Promise(resolve=>{
+      box.dialog.addEventListener('close',()=>resolve(box.dialog.returnValue==='insert'?Object.fromEntries(fields.map(([slot,target])=>[slot,target.value||null])):null),{once:true});
+      box.footer.append(button(ui('取消','Cancel'),()=>box.dialog.close('cancel')),
+        button(ui('插入','Insert'),()=>box.dialog.close('insert'),'primary'));
+      box.show();
+    });
+    return result;
+  }
   async function insert(item,frame=read().frame,forExport=false){
     let current=read().current;
     const generation=read().generation;
@@ -110,8 +133,11 @@ export function resourceHub({exportMedia,scene,read,select,change,request,error,
     }
     const files=item.part.assets.map(k=>catalog.assets.get(k)??(/\.(woff2?|otf|ttf)$/i.test(k)?{kind:'font',path:k}:undefined));
     if(!files.every(Boolean))throw Error('找不到组件依赖素材');
+    const bindingMap=await bindExternal(item.part,current);
+    if(bindingMap===null)return false;
+    if(generation!==read().generation||read().conflict)throw Error(ui('工程已变化，请重新插入','Project changed, insert again'));
     const live=current.manifest.compositions.find(s=>s.id===scene.id);
-    const {doc,root}=importPart(current,live,frame,{...item,files});
+    const {doc,root}=importPart(current,live,frame,{...item,files,bindings:bindingMap});
     if(forExport)return {doc,root};
     change(doc);select([root],frame);catalog.showParts();
   }
@@ -160,7 +186,11 @@ export function resourceHub({exportMedia,scene,read,select,change,request,error,
     });
     const payload={action:mode==='share'?'prepareShare':'export',items,name:items.length>1?'工程资源合集':items[0].name,
       composition:scene.id,...(items.some(t=>t.instance)?{doc}:{})};
-    let result=await call(payload);
+    let result=await call({...payload,reviewAnchors:true});
+    if(result.anchors){
+      if(!confirm(ui('以下外部声音锚点会保存为槽，接收方须重新绑定或保持独立。继续？','These sound anchors will be exported as slots. Rebind or keep independent on insertion. Continue?')+'\n'+result.anchors.join('\n')))return;
+      result=await call(payload);
+    }
     if(result.fonts){
       if(!confirm('组件依赖以下字体，请确认有权随包分发后再继续。\n'+result.fonts.join('\n')))return;
       result=await call({...payload,includeFonts:true});

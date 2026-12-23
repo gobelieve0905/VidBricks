@@ -93,6 +93,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
   const labels=ui({open:'待处理',draft:'草拟',running:'处理中',review:'待确认',closed:'已关闭',applied:'已应用',stale:'需要复核'},
     {open:'Open',draft:'Draft',running:'Processing',review:'Review',closed:'Closed',applied:'Applied',stale:'Check target'});
   const available=()=>data.items.filter(n=>n.composition===scene.id&&n.edition===edition()&&!!n.deleted===(!panel.hidden&&deleted));
+  const bindingHint=el('small','noteBindingHint');
   const done=n=>['closed','applied'].includes(statusOf(n,digest));
   const filtered=()=>available().filter(n=>deleted||filter.value==='all'||done(n)===(filter.value==='done'));
   const safe=fn=>async(...args)=>{try{notice.textContent='';await fn(...args);}catch(e){notice.textContent=e.message;}};
@@ -182,6 +183,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
     const pendingCount=data.items.filter(n=>n.composition===scene.id&&n.edition===edition()&&!n.deleted&&!done(n)).length;
     count.hidden=!pendingCount;
     count.textContent=String(pendingCount);
+    const stale=[];
     for(const n of filtered()){
       const row=el('article'),go=button('#'+n.number+' · '+n.from+'–'+(n.to-1)+'f  '+n.message,()=>jump(n));
       row.dataset.id=n.id;go.ariaPressed=String(n.id===current);
@@ -190,6 +192,10 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
       check.onchange=()=>{if(check.checked)selected.add(n.id);else selected.delete(n.id);discard();updateCount();};
       const phase=selected.has(n.id)?candidate?'review':controller?'running':undefined:undefined;
       const status=statusOf(n,digest,phase);
+      if(status==='stale'&&!deleted){
+        stale.push('#'+n.number);
+        if(digest){selected.delete(n.id);check.checked=false;}
+      }
       check.disabled=!!controller||!check.checked&&['stale','closed','applied'].includes(status);
       row.append(go,check,el('small','',!n.targets.length&&status!=='closed'?ui('待关联对象 · 编辑后可预览','Bind a target to preview'):labels[status]));
       if(n.paths?.length)row.append(el('small','',n.paths.join(' / ')));
@@ -208,6 +214,9 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
       }
       list.append(row);
     }
+    bindingHint.hidden=!stale.length||!digest;
+    bindingHint.textContent=ui('版本已变化，请编辑并重新确认对象和帧段：','Version changed. Edit to confirm targets and frames: ')+
+      stale.slice(0,12).join('、')+(stale.length>12?' … ('+stale.length+')':'');
     bulk.hidden=deleted||!list.childElementCount;
     updateCount();
     if(!list.childElementCount)list.append(el('small','',ui('这里还没有批注','No notes here yet')));
@@ -283,8 +292,11 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
       const start=from.valueAsNumber;
       if(start>end.valueAsNumber)throw Error(ui('末帧不能早于起帧','End must follow start'));
       if(event.value&&eventAt(source,doc.values,event.value)===undefined)throw Error(ui('事件缺失，请重新选择','Select another event'));
+      const chosen=target.value==='*'?ids:target.value?[target.value]:[];
+      if(chosen.some(locked))throw Error(ui('目标已失效或受保护，请重新选择','Target unavailable or protected. Select again.'));
+      if(read().generation!==state.generation||preview()!==view||edition()!==editionKey(state.choice))throw Error(ui('版本已切换，请重新标记','Version changed. Mark again.'));
       const note={composition:scene.id,edition:editionKey(state.choice),baseline,sourceVersion:state.version,...(view?{candidate:baseline}:{}),width:source.width,height:source.height,fps:source.fps,
-        from:start,to:end.valueAsNumber+1,limit:limit.checked,box,targets:target.value==='*'?ids:target.value?[target.value]:[],
+        from:start,to:end.valueAsNumber+1,limit:limit.checked,box,targets:chosen,
         property:exact.value||prop.value.trim()||undefined,event:event.value||undefined,
         offset:event.value?start-eventAt(source,doc.values,event.value):undefined,message:exact.value?percent.value+'%':text.value.trim(),status};
       await call(n.id?'update':'create',{id:n.id,note});
@@ -389,7 +401,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
   }
   function discard(){
     controller?.abort();
-    if(candidate&&preview()===candidate.rendered)previewProposal(candidate.origin?.input??null);
+    if(candidate&&preview()===candidate.rendered&&!candidate.before)previewProposal(candidate.origin?.input??null,candidate.origin?.number);
     candidate=undefined;
     extras.replaceChildren();
   }
@@ -427,7 +439,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
   panel.append(head,el('small','',ui('点选或框选画面，拖动标尺选时段。','Mark the image or drag across the ruler.')),
     filter,button(ui('从选区新建','Note on selection'),()=>edit({targets:studio.selection()})),
     trash,button(ui('刷新','Refresh'),safe(()=>call('list'))),
-    notice,form,list,extras);
+    notice,form,bindingHint,list,extras);
   const bulk=el('div','noteBulk');
   const selectionCount=el('span');
   function updateCount(){
@@ -539,10 +551,12 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
         previewProposal(result.next);
         current.rendered=preview();
         const apply=button(origin?ui('保留为新候选','Keep as new candidate'):ui('整批应用','Apply all'),safe(async()=>{
-          const fresh=()=>candidate===current&&state.generation===read().generation&&!read().conflict&&!occupied()&&state.version===read().version;
+          const rendered=current.rendered;
+          const fresh=()=>candidate===current&&!current.before&&preview()===rendered&&state.generation===read().generation&&
+            !read().conflict&&!occupied()&&state.version===read().version;
           if(pending||!fresh()||sequence!==data.revision)throw Error(ui('请重新预览','Preview again'));
           if(origin){
-            const valid=()=>fresh()&&preview()===current.rendered&&sequence===data.revision;
+            const valid=()=>fresh()&&sequence===data.revision;
             await revisePreview(origin.input,result.next,valid,result.results.map(item=>item.group));
             candidate=undefined;extras.replaceChildren();selected.clear();render();
             return;
@@ -558,9 +572,19 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
           if(!fresh())throw Error(ui('请重新预览','Preview again'));
           discard();change(result.next,'ai');selected.clear();render();
         }));
-        apply.disabled=result.results.some(({diff})=>diff.some(d=>!d.complete||!d.changes.length));
-        extras.replaceChildren(designs,button(ui('放弃预览','Discard preview'),()=>{discard();render();}),
-          apply);
+        const incomplete=result.results.some(({diff})=>diff.some(d=>!d.complete||!d.changes.length));
+        apply.disabled=incomplete;
+        const compare=button(ui('查看试改前','Before trial'),safe(()=>{
+          if(candidate!==current||preview()!==current.rendered||state.generation!==read().generation||sequence!==data.revision)
+            throw Error(ui('请重新预览','Preview again'));
+          if(current.before)previewProposal(result.next);
+          else previewProposal(origin?.input??null,origin?.number);
+          current.before=!current.before;
+          current.rendered=preview();
+          compare.textContent=current.before?ui('查看试改后','After trial'):ui('查看试改前','Before trial');
+          apply.disabled=incomplete||current.before;
+        }));
+        extras.replaceChildren(designs,compare,button(ui('放弃预览','Discard preview'),()=>{discard();render();}),apply);
         for(const {group,diff,compare} of result.results){
           const block=el('div','versionPair');
           for(const image of compare??[]){const img=el('img');img.src=image.src;img.alt=image.frame+'f';block.append(img);}
@@ -581,7 +605,10 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
     const state=read();
     const view=preview();
     if(generation!==state.generation||lastPreview!==view){
-      if(generation!==state.generation&&(candidate||controller))discard();
+      if(generation!==state.generation||candidate&&view!==candidate.rendered){
+        if(candidate||controller)discard();
+        selected.clear();
+      }
       generation=state.generation;lastPreview=view;
       const subject=candidate&&view===candidate.rendered?candidate.state.current:
         view?{manifest:view.manifest,values:view.values}:state.current;

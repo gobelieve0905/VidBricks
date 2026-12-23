@@ -30,6 +30,13 @@ const fields = {
 function validProps(p){return record(p)&&Object.entries(p).every(([k,v])=>validId(k)&&(text(v)||typeof v==='boolean'||Number.isFinite(v)))}
 const blendModes=new Set(['normal','multiply','screen','overlay','darken','lighten','color-dodge','color-burn',
   'hard-light','soft-light','difference','exclusion','hue','saturation','color','luminosity','plus-lighter']);
+export function checkAnchorSlot(n){
+  if(n.anchorSlot===undefined&&n.anchorName===undefined)return false;
+  check(typeof n.anchorSlot==='string'&&/^anchor-[1-9][0-9]*$/.test(n.anchorSlot)&&text(n.anchorName)&&n.anchorName.trim()&&
+    n.audio===true&&n.anchor===undefined&&n.related===false&&frame(n.from)&&frame(n.to)&&n.to>n.from&&
+    n.content?.asset?.kind==='audio','外部锚点槽无效');
+  return true;
+}
 export function validateLayerScene(scene){
   check(record(scene)&&validId(scene.id)&&Array.isArray(scene.objects),'无效图层合成');
   check(!scene.placeholder&&!scene.prototypeOnly&&!scene.temporary,'临时原型不能保存或导出');
@@ -39,6 +46,7 @@ export function validateLayerScene(scene){
     if(scene.animationVersion===1&&n?.verifyVisible!==undefined)check(typeof n.verifyVisible==='boolean','verifyVisible 应为布尔值');
     check(!n?.placeholder&&!n?.prototypeOnly&&!n?.temporary,'图层仍为临时占位，请替换 '+n?.id);
     check(record(n)&&validId(n.id)&&text(n.name)&&n.name.trim()&&validId(n.component)&&validId(n.family??n.component),'图层定义无效');
+    checkAnchorSlot(n);
     check(Array.isArray(n.pivot)&&n.pivot.length===2&&n.pivot.every(Number.isFinite),`图层缺少坐标 ${n.id}`);
     check(n.parentId===undefined||validId(n.parentId));
     for(const k of ['from','to','visualTo'])check(n[k]===undefined||frame(n[k]),`图层时间无效 ${n.id}`);
@@ -94,7 +102,8 @@ export function layerGraph(scene,values){
     const e=edits[id]??{};
     check(!base.has(id)||e.source===undefined||e.source===id,`不能替换原始图层来源 ${id}`);
     check(validId(id)&&src&&!nodes.has(id),`找不到图层来源 ${id}`);
-    if(src.component==='AgentSfx'||(src.component==='Music'&&(src.related||src.anchor!==undefined))){
+    const independent=checkAnchorSlot(src);
+    if(!independent&&(src.component==='AgentSfx'||(src.component==='Music'&&(src.related||src.anchor!==undefined)))){
       const owner=base.get(src.anchor);
       check(src.audio===true&&src.related===true&&validId(src.link)&&owner&&!owner.audio&&owner.link===src.link,
         `音效 ${src.id} 需要关联同一 link 的操作或画面层`);
@@ -142,7 +151,7 @@ export function layerGraph(scene,values){
     for(const key of ['animation','timeMode','sync']){
       if(Object.hasOwn(e,key))check(scene.animationVersion===1,'请先迁移工程以启用动画接口');
       if(scene.animationVersion===1 && n[key]!==undefined){
-        check(fields[key](n[key]) && (key==='sync'?n.audio&&src.anchor&&frame(n.from)&&frame(n.to):!n.audio),
+        check(fields[key](n[key]) && (key==='sync'?n.audio&&(src.anchor||independent)&&frame(n.from)&&frame(n.to):!n.audio),
           `动画参数无效 ${id} / ${key}`);
       }
     }

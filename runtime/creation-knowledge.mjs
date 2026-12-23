@@ -21,6 +21,7 @@ const guide={
   resources:[
   '检索更多资源用 video_resources。新增可复用动画时优先在 scene.json 根级 effectDefinitions 中声明，例如 [{"id":"rise","name":"上浮","duration":0.5,"program":{"y":["mul",24,["sub",1,"p"]]}}]，再通过 effects 引用 id。program 仅用数值和受限数学表达式。不要覆盖现有效果。',
   'projectResources 提供可选效果和组件。scene.json 对象可用 effects:[{id:"工程效果ID",params:{strength:1},stagger:0.05}]，stagger 为重复实例的间隔秒数。数据组件用 resourceId 指定组件 ID，保留 id、name、pivot、from、to，勿填 component 或 part。不要把效果算法再写进绘制代码。',
+  '组件有 anchors 时，在 resourceId 所在对象用 anchorBindings 逐槽指定带 link 的画面层 ID 或 null（独立声音），不要按名称猜测。',
   ].join('\n'),
   rules:'可选根级 playback:{version:1,segments:[{level,from,to,seed,state,params,bodies:[{id,position,velocity,radius,team,tag,dormant}],inputs:[{f,id,position}],rules:[{id,op,when,ids,near,count,sameTeam,outputs,targets}],assertions:[{f,test,message}]}]}。每帧一步，位置为像素。op 可为 hit/merge/split/spawn/remove/force/velocity/set。when 和 test 用二元数组如 ["gt","elapsed",10]。每个输出先声明 dormant:true。对象与效果按 ID 另在 objects 声明外观，宿主计算轨道。',
   tracks:'集中计算状态用 simulation:{unit:"frame",objects:[{id,team,states:[{f,position:[x,y],offset:[dx,dy]}]}],events:[{id,f,sources:[id],result,targets:[效果或音轨ID]}]}。同色、同阵营等要求用 team 记录逻辑阵营，换皮不改变 team。吸引动作在 simulation.events 中写 action:"attract"，sources 依次列吸引者与实际受力对象，不填 result。与 objects 稳定 ID 绑定，绝对帧和绝对逻辑位置，视觉偏移可选，勿同时定义 keys/motion。事件 type 为 contact/hit/arrival/end，可用 after:事件ID 加 offset:整数帧 替代 f。来源 to 可等于事件帧，结果与联动目标 from 等于事件帧。',
@@ -37,7 +38,7 @@ export const knowledge=Object.freeze({
   drawing:item('drawing',2,guide.drawing,['base']),
   tracks:item('tracks',1,guide.tracks,['base']),
   rules:item('rules',1,guide.rules,['tracks'],['local']),
-  resources:item('resources',1,guide.resources,['base']),
+  resources:item('resources',2,guide.resources,['base']),
   reference:item('reference',2,guide.reference,['base']),
   conflict:item('conflict',1,'要求冲突时保留原稿，说明受影响对象与冲突字段，不得放宽范围。',['base']),
   repair:item('repair',1,'仅修复本轮诊断，勿修改无关项。',['base'])

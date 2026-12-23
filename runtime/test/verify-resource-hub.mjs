@@ -1,9 +1,12 @@
+import './offline-environment.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {withPage} from '../../scripts/render/browser.mjs';
 import {demo} from './media-demo.mjs';
+import {createPart} from '../src/editor/custom-parts.mjs';
+import {capturePart,exportBundle} from '../resource-store.mjs';
 
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-hub-'));
 console.log(out);
@@ -13,19 +16,23 @@ const dir=path.join(out,'a'),other=path.join(out,'b');
 demo(dir);
 fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),other,{recursive:true});
 for(const i of [1,2,3])fs.copyFileSync(path.join(other,'public/artwork',i===2?'night.svg':'sunrise.svg'),path.join(dir,'public','frame-00'+i+'.svg'));
+const manifest=JSON.parse(fs.readFileSync(path.join(dir,'vidbricks-project.json'))),source=manifest.compositions[0];
+const {id,values}=createPart(source,{},['exit'],'结束提示');
+const part=capturePart(source,{manifest,values},id);
 const editor=await startEditor({directory:dir}),second=await startEditor({directory:other});
 try{
   await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1470,height:940}}},async({page})=>{
     const errors=[];
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
-    page.on('dialog',d=>d.accept(d.type()==='prompt'?'潮汐片头':undefined));
+    const dialogs=[];
+    page.on('dialog',d=>{dialogs.push(d.message());return d.accept(d.type()==='prompt'?'潮汐片头':undefined);});
     page.setDefaultTimeout(7000);
     await page.evaluateOnNewDocument(()=>{
       const original=window.fetch.bind(window);
       window.fetch=async(url,opts)=>{
         if(url!=='/ai')return original(url,opts);
         const body=JSON.parse(opts.body);
-        if(body.action==='models')return Response.json({models:[{id:'local',provider:'fixture'}]});
+        if(body.action==='agents')return Response.json({agents:[{id:'fixture',protocol:'acp',identity:'hub-test',name:'Offline',available:true}],preferred:'fixture',apps:[]});
         if(body.action!=='organize')throw Error(body.action);
         window.sent=body;
         return Response.json({items:body.items.map(({path})=>({path,meta:{name:'落日海面',folder:'海报/场景',usage:'主视觉',tags:['黄昏']}}))});
@@ -41,10 +48,10 @@ try{
       await click(selector,{button:'right'});await click('[data-share]');
       await button('#resourceExport','完成');
     };
-    const shot=name=>page.screenshot({path:path.join(out,name+'.png')});
+    const shot=name=>page.screenshot({path:path.join(process.env.VB_SCREENSHOTS??out,name+'.png')});
     const open=async url=>{await page.goto(url);await page.waitForFunction(()=>window.vidbricks&&document.querySelector('#assets button'));};
     const save=async()=>{await click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');};
-    const rows=()=>page.evaluate(()=>window.vidbricks.sequences().filter(n=>!n.removed).map(n=>({id:n.id,component:n.component,anchor:n.anchorId,family:n.family,opacity:n.opacity})));
+    const rows=()=>page.evaluate(()=>window.vidbricks.sequences().filter(n=>!n.removed).map(n=>({id:n.id,component:n.component,anchor:n.anchorId,family:n.family,opacity:n.opacity,from:n.cutIn,to:n.cutOut})));
     try{
       await open(editor.url);
       await wait('.soundCard canvas');await wait('[data-sequence="3"]');
@@ -55,7 +62,9 @@ try{
       await click(audio+' .listen');await page.waitForFunction(()=>document.querySelector('.listen').textContent==='Ⅱ');
       await click(audio+' .listen');
       await click('[data-sequence]');await click('.expandSequence');await wait('[data-path="frame-003.svg"]');
-      await click(video);await click('#organize');await click('#organizeAssets footer button');
+      await click(video);await click('#organize');
+      await page.waitForFunction(()=>document.querySelector('#organizeAssets #utilityAgent')?.value==='fixture');
+      await click('#organizeAssets footer button');
       await wait('.assetReview [data-field=name]');
       assert(await page.evaluate(()=>window.sent.items[0].image.startsWith('/9j/')));
       await shot('analysis');await click('#organizeAssets .primary');
@@ -71,6 +80,11 @@ try{
       await page.$eval('#sharedValue',node=>{node.value='62';});
       await shot('shared');await click('#sharedEditor .primary');
       assert.deepEqual((await rows()).filter(n=>n.component==='Group').map(n=>n.opacity),[62,62]);
+      await click('#libraryInfo [data-shared]');
+      assert.equal(await page.$eval('#sharedEditor .primary',n=>n.disabled),true);
+      await page.select('#sharedEditor [data-field=scope]','all');
+      assert.equal(await page.$eval('#sharedEditor .primary',n=>n.disabled),false);
+      await click('#sharedEditor .close');
       await click('#libraryInfo [data-instance]');await click('#libraryInfo [data-detach]');
       assert.equal((await rows()).filter(n=>n.family.startsWith('vb-part-')).length,1);
       await exportItem(card);await save();
@@ -102,11 +116,40 @@ try{
       await page.waitForFunction(()=>window.vidbricks);assert.equal((await rows()).length,imported.length);
       await click('[data-filter=audio]');await wait('[data-path="Media/bed.wav"]');
       assert.ok(fs.existsSync(path.join(other,'public','Media','bed.wav')));
-      assert.deepEqual(errors,[]);console.log('PASS media, hub, AI, create, share, detach, import, save and reopen');
+      const standalone=exportBundle(dir,manifest,[{name:'结束提示',part}]);
+      const hub=async()=>{await click('[data-filter=effects]');await button('#effectPresets','导入 / 导出');};
+      const action=label=>page.evaluate(label=>{
+        const row=[...document.querySelectorAll('#resourceHub strong')].find(n=>n.textContent==='结束提示').parentElement;
+        [...row.querySelectorAll('button')].find(b=>b.textContent===label).click();
+      },label);
+      await hub();
+      const picker=page.waitForFileChooser();await button('#resourceHub','导入资源包');
+      await (await picker).accept([standalone.location]);await button('#resourceImport','导入当前工程');
+      await page.waitForSelector('#resourceImport',{hidden:true});
+      await action('导出');await button('#resourceExport','完成');
+      assert(dialogs.some(text=>text.includes('anchor-1')&&text.includes('潮汐')));
+      await action('插入');await button('#bindComponent','取消');
+      assert.deepEqual(await rows(),imported);
+      await action('插入');await wait('#bindComponent select');
+      assert.deepEqual(await page.$$eval('#bindComponent option',options=>options.map(o=>o.value)),['',sound.anchor]);
+      await page.select('#bindComponent select',sound.anchor);await shot('anchor');
+      await button('#bindComponent','插入');await page.waitForSelector('#resourceHub',{hidden:true});
+      const rebound=(await rows()).filter(n=>n.anchor===sound.anchor);
+      assert.equal(rebound.length,2);
+      assert.ok(rebound.every(n=>n.to>n.from));
+      await hub();await action('插入');await button('#bindComponent','插入');
+      await page.waitForSelector('#resourceHub',{hidden:true});
+      const after=await rows();
+      const independent=after.filter(n=>n.component==='AgentSfx'&&!n.anchor);
+      assert.equal(independent.length,1);
+      assert.ok(independent[0].to>independent[0].from);
+      await save();await page.reload();await page.waitForFunction(()=>window.vidbricks);
+      assert.deepEqual(await rows(),after);
+      assert.deepEqual(errors,[]);console.log('PASS media, hub, AI, create, share, detach, import, anchors, save and reopen');
     }catch(err){
       await shot('error');
       console.error(await page.evaluate(()=>[...document.querySelectorAll('.warning,#notice')].map(n=>n.textContent)));
       throw err;
     }
   });
-}finally{await editor.close();await second.close();}
+}finally{await editor.close();await second.close();fs.rmSync(out,{recursive:true,force:true});}

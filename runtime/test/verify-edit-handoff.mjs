@@ -7,6 +7,7 @@ import {withPage} from '../../scripts/render/browser.mjs';
 import {editLayers} from '../../src/layers.mjs';
 import {startEditor} from '../editor.mjs';
 import {installAuthor} from './offline-author.mjs';
+import {templates} from '../src/effects.mjs';
 import {saveJson,readJson} from '../../src/files.mjs';
 
 const home=process.env.VIDBRICKS_HOME,directory=path.join(home,'handoff'),executable=path.join(home,'peer.mjs');
@@ -15,7 +16,7 @@ const file=path.join(directory,'vidbricks-refine.json');
 const title='scene:title',art='scene:artwork';
 const scene=readJson(path.join(directory,'vidbricks-project.json')).compositions[0];
 const initial=editLayers(scene,{...readJson(file),positions:{[art]:[12,0],[title]:[-6,0]}},
-  {[art]:{protect:['scaleX']}});
+  {[art]:{protect:['scaleX']},[title]:{effects:[templates.find(f=>f.type==='glow')]}});
 saveJson(file,initial);
 installAuthor(executable,async({call,prompt})=>{
   fs.writeFileSync(import.meta.filename+'.once',prompt,{flag:'wx'});
@@ -121,6 +122,29 @@ try{
       await page.waitForSelector('.aiImpact input[data-property=opacity]');
       await page.click('.versionList button:last-child');
       assert.equal(await page.$('.aiImpact input[data-property=opacity]'),null);
+      await page.click('#markNote');
+      const note=async label=>{
+        const find=s=>[...document.querySelectorAll('.notePanel button')].find(b=>b.textContent===s&&!b.disabled);
+        await page.waitForFunction(find,{},label);
+        await page.evaluate(s=>[...document.querySelectorAll('.notePanel button')].find(b=>b.textContent===s&&!b.disabled).click(),label);
+      };
+      await note('从选区新建');
+      await page.select('[data-field=noteTarget]',title);
+      await page.select('[data-field=noteExact]','radius');
+      await page.$eval('[data-field=noteAmount]',n=>n.value='150');
+      await note('保存批注');
+      await page.waitForSelector('.noteProcess:enabled');
+      await note('核对参数');await note('本地预览');await note('查看试改前');
+      assert.equal(await titleText(),'开放日');
+      await note('查看试改后');await note('放弃预览');
+      assert.equal(await titleText(),'开放日');
+      await note('核对参数');await note('本地预览');await note('保留为新候选');
+      await page.waitForFunction(()=>document.querySelectorAll('.versionList button').length===3);
+      await page.waitForSelector('.noteBindingHint:not([hidden])');
+      await capture('note-trial');
+      assert.deepEqual(readJson(file),initial);
+      await page.click('#markNote');
+      await page.click('.versionList button:nth-child(2)');
       await page.click('#aiAccept');
       await page.waitForFunction(()=>document.querySelector('#aiAccept')?.hidden);
       assert.equal(await titleText(),'开放日');
