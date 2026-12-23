@@ -70,13 +70,14 @@ for(const label of ['画布尺寸','自定义','交换宽高']){
 assert(!windows.includes('registerRoot'));
 console.log('PASS macOS and Windows first-launch content and primary actions match');
 
-// A focus failure must never silently create another tab.
+// macOS opens the running project's URL without browser automation.
+// Windows keeps focus and explicit reopen separate.
 const macFocus=mac.slice(mac.indexOf('private func returnToEditor('),mac.indexOf('func inspect(_ folder:'));
 const windowsFocus=windows.slice(windows.indexOf('if(sessions.TryGetValue(dir,out live))'),windows.indexOf('var plan=await worker.Run("inspect"'));
-assert.match(macFocus,/active tab index/);
-assert.doesNotMatch(macFocus,/\bshow\(|NSWorkspace\.shared\.open\(/);
+assert.match(macFocus,/NSWorkspace\.shared\.open\(u\)/);
+assert.doesNotMatch(mac,/SBApplication\(|active tab index/);
+assert.doesNotMatch(fs.readFileSync(new URL('macos/Info.plist',root),'utf8'),/NSAppleEventsUsageDescription/);
 assert.match(windowsFocus,/FindEditor\(live.Url/);
 assert.doesNotMatch(windowsFocus,/ShowStudio\(|Process\.Start\(/);
 for(const source of [mac,windows])assert.ok(source.includes('"重新打开编辑器", "Reopen editor"'));
-console.log('PASS focus and explicit reopen are separate on both desktops');
-assert.match(mac,/SBApplication\(processIdentifier:app.processIdentifier\)/);
+console.log('PASS macOS opens the project URL directly and Windows separates focus from reopen');

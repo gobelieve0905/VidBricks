@@ -20,6 +20,10 @@ node scripts/desktop/distribution.mjs "$r" darwin-arm64
 ln -s ../npm/bin/npm-cli.js "$r/runtime/npm"
 ln -s ../npm/bin/npx-cli.js "$r/runtime/npx"
 tar -xzf "$archive" --strip-components=1 -C "$r/agent"
+tag=$(node scripts/desktop/test-package.mjs check "$r/agent/package.json")
+if [[ -n "$tag" ]]; then
+  /usr/libexec/PlistBuddy -c "Add :VidBricksTestTag string $tag" "$base/Info.plist"
+fi
 cp package-lock.json "$r/agent/"
 (cd "$r/agent" && npm ci --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund)
 swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 scripts/render/encode.swift -o "$r/agent/scripts/render/encode-stream"

@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 35
     env:
       VIDBRICKS_REQUIRE_HISTORY: '1'
+      VIDBRICKS_TEST_TAG: ${{ github.event_name == 'workflow_dispatch' && format('test.ci.{0}.{1}', github.run_id, github.run_attempt) || '' }}
       VIDBRICKS_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
@@ -62,7 +63,9 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           app="$RUNNER_TEMP/解压 测试/VidBricks.app/Contents/Resources"
-          test -f "$app/standard/src/art.tsx"
+          if [[ "$VIDBRICKS_PREVIEW" == 1 ]]; then
+            test "$(/usr/libexec/PlistBuddy -c 'Print :VidBricksTestTag' "$app/../Info.plist")" = "$VIDBRICKS_TEST_TAG"
+          fi
           node scripts/desktop/notices.mjs "$app" darwin-arm64 verify
           "$app/runtime/node" scripts/desktop/audit.mjs "$app" releases "$RUNNER_TEMP/contents.json"
           "$app/runtime/node" "$app/agent/bin.mjs" prepare
@@ -190,6 +193,7 @@ jobs:
           $setupInfo = (Get-Item $setup).VersionInfo
           $info = (Get-Item "$installed\VidBricks.exe").VersionInfo
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:VIDBRICKS_TEST_TAG) { $version = "$version-$env:VIDBRICKS_TEST_TAG" }
           if ($setupInfo.ProductName.Trim() -ne 'VidBricks' -or $setupInfo.ProductVersion.Trim() -ne $version) { throw 'Incorrect installer metadata' }
           if ($info.ProductName -ne 'VidBricks' -or $info.ProductVersion -ne $version) { throw 'Incorrect application metadata' }
           $portable = Join-Path $env:RUNNER_TEMP '解压 测试'
@@ -250,26 +254,29 @@ jobs:
         if: always() && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: preview-${{ runner.os }}-screens
+          name: preview-${{ runner.os }}-screens-${{ env.VIDBRICKS_TEST_TAG }}
           retention-days: 7
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/mac-library*.png
             ${{ runner.temp }}/windows-library*.png
             ${{ runner.temp }}/studio-preview-*.png
+      - name: 核对并标记测试包
+        if: github.event_name == 'workflow_dispatch'
+        run: node scripts/desktop/test-package.mjs label releases
       - name: 保存通过验收的测试包
         id: packages
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: preview-${{ runner.os }}-packages
+          name: preview-${{ runner.os }}-packages-${{ env.VIDBRICKS_TEST_TAG }}
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
           path: |
             releases/*-mac-arm64.dmg
             releases/*-mac-arm64.zip
-            releases/VidBricks-Codex.zip
+            releases/VidBricks-Codex-*.zip
             releases/VidBricks-Skill-*.zip
             releases/VidBricks-Skill-*.md
             releases/vidbricks-*.tgz
@@ -284,7 +291,7 @@ jobs:
         run: |
           {
             echo "### $RUNNER_OS · 中英文界面预览"
-            echo "构建版本 \`$GITHUB_SHA\`，文件保留 7 天。"
+            echo "测试包 $VIDBRICKS_TEST_TAG · 构建版本 \`$GITHUB_SHA\`，文件保留 7 天。"
             if [[ -n "$SCREENS" ]]; then echo "- [下载界面截图]($SCREENS)"; fi
             if [[ -n "$PACKAGES" ]]; then
               echo "- [下载安装包和便携版]($PACKAGES)"

@@ -31,7 +31,7 @@ function cleanup(stage) {
   fs.rmSync(stage,{recursive:true,force:true,maxRetries:8,retryDelay:100});
 }
 // Both the release ZIP and the desktop export use the same files as the GitHub marketplace.
-export function codexBundle(dir) {
+export function codexBundle(dir,pluginVersion) {
   const source = path.join(root, 'plugins', name);
   const market = JSON.parse(fs.readFileSync(path.join(root, '.agents/plugins/marketplace.json'), 'utf8'));
   const entry = market.plugins.find(plugin => plugin.name === name);
@@ -47,7 +47,9 @@ export function codexBundle(dir) {
     for (const file of files) {
       const dest = path.join(stage, file);
       fs.mkdirSync(path.dirname(dest), {recursive:true});
-      fs.copyFileSync(path.join(source, file), dest);
+      if(pluginVersion&&file==='.codex-plugin/plugin.json'){
+        write(dest,{...JSON.parse(fs.readFileSync(path.join(source,file),'utf8')),version:pluginVersion});
+      }else fs.copyFileSync(path.join(source, file), dest);
     }
     fs.copyFileSync(path.join(root, 'LICENSE'), path.join(stage, 'LICENSE'));
     const entries = ['.agents/plugins/marketplace.json', 'LICENSE', ...files];

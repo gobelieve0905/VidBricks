@@ -60,6 +60,9 @@ try{
         Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.invitation=text;}}});
       });
       await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);
+      const {version,vidbricksTestTag:tag}=JSON.parse(fs.readFileSync(path.join(root,'package.json')));
+      const label=await page.$eval('#buildIdentity',n=>n.textContent.split(' · ')[0]);
+      assert.equal(label,'VidBricks '+version+(tag?'-'+tag:''));
       await page.evaluate(()=>window.vidbricks.seek(26));
       await page.click('#hits [data-hit="scene:title"]:not(.outline)');
       await page.click('#assistant');

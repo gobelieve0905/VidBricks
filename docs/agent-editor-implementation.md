@@ -1,6 +1,6 @@
 # VidBricks 创作与编辑改动及验证记录
 
-本文记录 0.5.2 开发工作树的实现，配合[优化方案](agent-editor-optimization.md)、[排查记录](agent-editor-audit.md)和[产品原则](product-principles.md)阅读。安装包、用户工程附带的 CLI、已安装的 Skill 可能仍在运行旧实现。
+本文记录 0.6.0 开发工作树的实现，配合[优化方案](agent-editor-optimization.md)、[排查记录](agent-editor-audit.md)和[产品原则](product-principles.md)阅读。安装包、用户工程附带的 CLI、已安装的 Skill 可能仍在运行旧实现。
 
 **Agent 创作自由度与用户手动编辑自由度同等优先。** Agent 可以从空白开始、自选工具、读取原件、编程、渲染和验证。人可以在任何一次交接后，选中自己关心的文字、素材、时间或参数继续改。题材只影响明确启用的专项知识，不给通用层增加素材、品牌、对象编号、帧号或玩法分支。
 

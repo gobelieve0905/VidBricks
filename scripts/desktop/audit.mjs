@@ -1,4 +1,5 @@
 import {adGuides} from '../../src/video-guide.mjs';
+import {testTag} from './test-package.mjs';
 import {legacyEngine} from '../../src/legacy-identity.mjs';
 // Audit an extracted desktop build against its standalone distribution files.
 // Use only archives produced by this workspace. The npm CLI may be hoisted
@@ -117,7 +118,7 @@ if(import.meta.main) {
   const deployed=path.join(resources,'standard/node_modules',own.name);
   const archive=path.join(release,own.name+'-'+own.version+'.tgz');
   const expected=digest(archive);
-  const report={version:own.version,sha256:expected,items:[],legacy:0};
+  const report={version:own.version,testTag:json(path.join(source,'package.json')).vidbricksTestTag,sha256:expected,items:[],legacy:0};
   function check(root,label,project=false) {
     const entry=examine(root,label,[process.execPath,path.join(source,'bin.mjs')]);
     for(const nested of entry.embedded){
@@ -141,6 +142,11 @@ if(import.meta.main) {
     return {dir,record:check(dir,label)};
   }
   try {
+    assert.equal(report.testTag,testTag());
+    const template=json(path.join(resources,'standard/vidbricks-project.json'));
+    assert(template.compositions.length>0&&template.compositions.every(scene=>scene.objects.length===0),'标准工程应从空场景开始');
+    const cliVersion=execFileSync(process.execPath,[path.join(source,'bin.mjs'),'--version'],{encoding:'utf8'}).trim();
+    assert.equal(cliVersion,'VidBricks '+own.version+(report.testTag?'-'+report.testTag:''));
     report.sourceLocks={};
     for(const name of ['package-lock.json','starter/dependency-lock.json','runtime/package-lock.json','scripts/render/package-lock.json'])
       report.sourceLocks[name]=checkManifest(path.join(repo,name));

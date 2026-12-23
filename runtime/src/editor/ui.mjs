@@ -173,10 +173,10 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
   get('scenes').value=scene.id;
   get('locale').value=language;
   if(job.identity){
-    const {source,version,build,modules,sequence}=job.identity;
+    const {source,version,testTag,build,modules,sequence}=job.identity;
     const info=document.createElement('p');
     info.id='buildIdentity';info.style.cssText='padding:0 22px 14px;user-select:text;overflow-wrap:anywhere';
-    info.textContent='VidBricks '+version+' · '+source+' · '+build+' · '+ui('编辑器','Editor')+' p'+document.documentElement.dataset.hotfix+
+    info.textContent='VidBricks '+version+(testTag?'-'+testTag:'')+' · '+source+' · '+build+' · '+ui('编辑器','Editor')+' p'+document.documentElement.dataset.hotfix+
       ' · '+ui('运行时','Runtime')+' p'+sequence+' · '+modules.join('/');
     get('shortcuts').append(info);
   }

@@ -106,16 +106,16 @@ Open **Versions and production**. Define variables and create alternate openings
 
 This guide describes the source tree. The [latest release](https://github.com/gobelieve0905/VidBricks/releases/latest) includes installers, release notes, and checksums. When upgrading from 0.4.x or earlier on macOS, save your work, quit the old app and install `VidBricks.app` manually. Verify your projects before removing the old app. The Windows installer reuses the existing folder. Extract the portable build into a new folder. Re-export plugins or MCP configurations that reference the old app path. The current source uses `vidbricks` for npm, the plugin, its marketplace and the production Skill. Reinstall the plugin and migrate projects with previous filenames into separate copies. The macOS bundle ID has changed, so install manually for this transition.
 
-These filenames target 0.5.2. Until publication, choose an available build on the [latest release page](https://github.com/gobelieve0905/VidBricks/releases/latest).
+These filenames target 0.6.0. Until publication, choose an available build on the [latest release page](https://github.com/gobelieve0905/VidBricks/releases/latest).
 
 | Download | Requirements | Installation |
 |---|---|---|
-| [macOS DMG](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.2-mac-arm64.dmg) | macOS 13+, Apple silicon | Drag the app to Applications. The app is ad hoc signed. If macOS blocks the first launch, review the prompt under System Settings → Privacy & Security. |
-| [macOS ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.2-mac-arm64.zip) | macOS 13+, Apple silicon | Extract and open `VidBricks.app`. |
-| [Windows installer](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.2-win-x64-Setup.exe) | Windows 10/11 x64 | Run the installer to create Start menu and desktop shortcuts. Run a newer installer to update in place. |
-| [Windows portable ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.2-win-x64-Portable.zip) | Windows 10/11 x64 | Extract the entire archive and launch `VidBricks.exe` or `VidBricks.cmd`. |
-| [Video production Skill](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.2.zip) | Agent Skills client | Import the entire `skills/vidbricks/` directory, including assets and references. |
-| [SKILL.md](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.2.md) | Client with project context | Add the file using your client’s Skill installation process. |
+| [macOS DMG](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.6.0-mac-arm64.dmg) | macOS 13+, Apple silicon | Drag the app to Applications. The app is ad hoc signed. If macOS blocks the first launch, review the prompt under System Settings → Privacy & Security. |
+| [macOS ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.6.0-mac-arm64.zip) | macOS 13+, Apple silicon | Extract and open `VidBricks.app`. |
+| [Windows installer](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.6.0-win-x64-Setup.exe) | Windows 10/11 x64 | Run the installer to create Start menu and desktop shortcuts. Run a newer installer to update in place. |
+| [Windows portable ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.6.0-win-x64-Portable.zip) | Windows 10/11 x64 | Extract the entire archive and launch `VidBricks.exe` or `VidBricks.cmd`. |
+| [Video production Skill](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.6.0.zip) | Agent Skills client | Import the entire `skills/vidbricks/` directory, including assets and references. |
+| [SKILL.md](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.6.0.md) | Client with project context | Add the file using your client’s Skill installation process. |
 | [SHA-256 checksums](https://github.com/gobelieve0905/VidBricks/releases/latest/download/SHA256SUMS.txt) | All packages | Match the filename and verify the checksum. |
 | [npm CLI package](https://github.com/gobelieve0905/VidBricks/releases/latest) | Node.js 22.19+ | Install with npm. |
 
@@ -147,7 +147,7 @@ vidbricks prepare --archive chrome-headless-shell-win64.zip --encoder-archive ff
 The standalone Skill lets your current AI client work directly with the template. The CLI generation command requires Node.js 22.19+, npm and a client you choose. Replace `your-agent-id` with an ID from `agents list`. Run the following from the folder containing the downloaded CLI package. Stop the VidBricks server before running the final command, or run it in a second terminal.
 
 ```sh
-npm install -g ./vidbricks-0.5.2.tgz
+npm install -g ./vidbricks-0.6.0.tgz
 vidbricks prepare
 vidbricks agents list
 vidbricks agents use your-agent-id

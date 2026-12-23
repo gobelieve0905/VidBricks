@@ -1,6 +1,6 @@
 {
   "name": "vidbricks",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Create and edit layered video in a selected VidBricks window. Inspect reference and draft frames, check audio and review changes before applying them to the undoable draft.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

@@ -2,6 +2,9 @@
 #ifndef VERSION
   #define VERSION "@VERSION@"
 #endif
+#ifndef DISPLAY_VERSION
+  #define DISPLAY_VERSION VERSION
+#endif
 #ifndef SOURCE
   #define SOURCE "@SOURCE@"
 #endif
@@ -14,7 +17,7 @@
 [Setup]
 AppId={{BBAE82F5-2EA1-496A-8870-2EBEFCDE6F45}
 AppName={#AppName}
-AppVersion={#VERSION}
+AppVersion={#DISPLAY_VERSION}
 AppPublisher={#AppName}
 DefaultDirName={localappdata}\Programs\VidBricks
 DefaultGroupName={#AppName}

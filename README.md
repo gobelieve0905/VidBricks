@@ -114,16 +114,16 @@
 
 从 0.4.x 或更早版本升级时，macOS 请保存工程、退出旧版，手动安装 `VidBricks.app`，确认能打开工程后再移除旧应用。Windows 安装版沿用原安装目录，便携版请解压到新目录。升级后请重新导出使用旧应用路径的插件或 MCP 配置。当前源码的 npm 包、插件市场、插件和制作 Skill 统一使用 `vidbricks`。换用新标识时请重新安装插件，旧文件名的工程通过「打开工程」或新版 CLI 迁移到副本。macOS 的应用标识也已更新，首次切换请手动安装。
 
-本工作区对应 0.5.2。以下为该版本的目标文件名，正式发布前请从[已发布版本](https://github.com/gobelieve0905/VidBricks/releases/latest)选择实际可用的安装包。
+本工作区对应 0.6.0。以下为该版本的目标文件名，正式发布前请从[已发布版本](https://github.com/gobelieve0905/VidBricks/releases/latest)选择实际可用的安装包。
 
 | 下载项 | 适用平台 | 安装方式 |
 |---|---|---|
-| [macOS 一键安装 DMG](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.2-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications 后双击。免费 ad-hoc 签名不能消除 Gatekeeper 提示；首次启动请到“系统设置 → 隐私与安全性”选择“仍要打开”，或在 Finder 中按住 Control 点 App 并选择“打开”。 |
-| [macOS 便携 ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.2-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `VidBricks.app`。 |
-| [Windows 安装版](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.2-win-x64-Setup.exe) | Windows 10/11 x64 | 双击安装程序，自动创建开始菜单和桌面快捷方式。再次运行新版安装包可覆盖升级，卸载入口位于系统应用列表。 |
-| [Windows 便携版](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.5.2-win-x64-Portable.zip) | Windows 10/11 x64 | 完整解压后双击 `VidBricks.exe`，也可从 `VidBricks.cmd` 启动。 |
-| [VidBricks 视频制作 Skill ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.2.zip) | 支持 Agent Skills 的 AI 客户端 | 解压后导入整个 `skills/vidbricks/` 目录，保留 assets 和 references。 |
-| [单文件 SKILL.md](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.5.2.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。 |
+| [macOS 一键安装 DMG](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.6.0-mac-arm64.dmg) | macOS 13+，Apple 芯片 | 打开 DMG，将 App 拖入 Applications 后双击。免费 ad-hoc 签名不能消除 Gatekeeper 提示；首次启动请到“系统设置 → 隐私与安全性”选择“仍要打开”，或在 Finder 中按住 Control 点 App 并选择“打开”。 |
+| [macOS 便携 ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.6.0-mac-arm64.zip) | macOS 13+，Apple 芯片 | 解压后打开 `VidBricks.app`。 |
+| [Windows 安装版](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.6.0-win-x64-Setup.exe) | Windows 10/11 x64 | 双击安装程序，自动创建开始菜单和桌面快捷方式。再次运行新版安装包可覆盖升级，卸载入口位于系统应用列表。 |
+| [Windows 便携版](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-0.6.0-win-x64-Portable.zip) | Windows 10/11 x64 | 完整解压后双击 `VidBricks.exe`，也可从 `VidBricks.cmd` 启动。 |
+| [VidBricks 视频制作 Skill ZIP](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.6.0.zip) | 支持 Agent Skills 的 AI 客户端 | 解压后导入整个 `skills/vidbricks/` 目录，保留 assets 和 references。 |
+| [单文件 SKILL.md](https://github.com/gobelieve0905/VidBricks/releases/latest/download/VidBricks-Skill-v0.6.0.md) | 已有协议上下文的客户端 | 下载后按客户端的 Skill 安装方式添加。 |
 | [SHA-256 校验和](https://github.com/gobelieve0905/VidBricks/releases/latest/download/SHA256SUMS.txt) | 所有下载包 | 下载后按文件名核对 SHA-256。 |
 | [npm CLI 包](https://github.com/gobelieve0905/VidBricks/releases/latest) | Node.js 22.19+ | 下载后用 npm 安装。 |
 
@@ -155,7 +155,7 @@ vidbricks prepare --archive chrome-headless-shell-win64.zip --encoder-archive ff
 使用制作 Skill 时，当前客户端可以直接在样板上创作。单独使用生成命令需要 Node.js 22.19+、npm 和用户选择的客户端。先查看可用连接，把下方的 `your-agent-id` 替换为实际标识。手动编辑无需连接。
 
 ```sh
-npm install -g ./vidbricks-0.5.2.tgz
+npm install -g ./vidbricks-0.6.0.tgz
 vidbricks prepare
 vidbricks agents list
 vidbricks agents use your-agent-id

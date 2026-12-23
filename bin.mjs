@@ -208,7 +208,9 @@ async function generateProject(args) {
 const [command, ...args] = process.argv.slice(2);
 try {
   if(command==='--version'||command==='-v'){
-    console.log('VidBricks '+readJson(locate('./package.json')).version);
+    const {version,vidbricksTestTag:testTag}=readJson(locate('./package.json'));
+    const {displayVersion}=await import('./runtime/build-identity.mjs');
+    console.log('VidBricks '+displayVersion({version,testTag}));
   }else if(command==='runtime-info'){
     const {runtimeDiagnostic}=await import('./src/runtime-diagnostic.mjs');
     if(args.length>1)throw Error('用法：vidbricks runtime-info [工程目录]');

@@ -2,10 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 
+export const validTestTag=value=>typeof value==='string'&&/^test\.[a-z0-9]+(?:\.[a-z0-9]+){1,3}$/.test(value)&&value.length<=64;
+export const displayVersion=({version,testTag})=>testTag?version+'-'+testTag:version;
+
 // Only package-owned bytes. The editor bundle may contain private project art.
 export function buildIdentity(runtime=import.meta.dirname){
   const parent=path.dirname(runtime);
-  const version=JSON.parse(fs.readFileSync(path.join(parent,'package.json'),'utf8')).version;
+  const {version,vidbricksTestTag:testTag}=JSON.parse(fs.readFileSync(path.join(parent,'package.json'),'utf8'));
+  if(testTag!==undefined&&!validTestTag(testTag))throw Error('测试包标识无效');
   if(!/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.+-]+)?$/.test(version))throw Error('版本号无效');
   const source=path.basename(parent)==='agent'?'desktop':
     path.basename(path.dirname(parent))==='node_modules'?'npm':
@@ -49,9 +53,9 @@ export function buildIdentity(runtime=import.meta.dirname){
       if(!modules.includes(name))modules.push(name);
     }
   }
-  return {source,version,build:digest.digest('hex').slice(0,12),modules};
+  return {source,version,...testTag?{testTag}:{},build:digest.digest('hex').slice(0,12),modules};
 }
 
 export function describeBuild(info,sequence){
-  return 'VidBricks '+info.version+' · '+info.source+' · '+info.build+' · p'+sequence+' · '+info.modules.join('/');
+  return 'VidBricks '+displayVersion(info)+' · '+info.source+' · '+info.build+' · p'+sequence+' · '+info.modules.join('/');
 }

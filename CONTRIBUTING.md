@@ -29,6 +29,12 @@ npm test
 
 修改 App、Skill、渲染器或模型上下文时，日常开发可只跑相关用例。需要完整验收时按[创作自由与精修回归](docs/creative-freedom.md)运行 `npm run test:freedom`。新增可调参数或压缩方式时，覆盖真实输出、手调保护和未修改区域。
 
+### 打测试包
+
+本地运行 `npm run package:test`，只需要 CLI、Skill 和 Codex 插件时运行 `npm run package:test -- --tools-only`。每次构建在 `qa/test-packages/` 下新建目录，测试包标识为 `test.<UTC 时间>.<随机码>`。同批产物共用一个标识，重复打包会生成新标识。下方的正式构建命令不用于分发测试包。
+
+手动运行 GitHub Actions 时，同一轮 macOS 和 Windows 共用 `test.ci.<运行编号>.<尝试次数>`。重新运行会更新标识。测试包不创建 Git 标签，也不修改正式版本号。桌面端「版本诊断」、编辑器「帮助」和 CLI 的 `--version` 均显示完整版本。用 `vidbricks runtime-info <工程目录>` 比对当前运行时与工程自带的 CLI。
+
 ### 构建 macOS 应用
 
 需要 Xcode 命令行工具。构建脚本从 `releases/` 读取 npm 包，应用输出路径应指向尚不存在的位置。
@@ -73,8 +79,8 @@ bash macos/build.sh
 
 在运行摘要中按平台下载文件，保留期为 7 天。
 
-- `preview-*-screens` 包含工程库和 VidBricks 的简体中文、英文截图。若任务失败，可能只保留部分截图。
-- `preview-*-packages` 包含该平台验收通过的安装包和便携版。解压后可自行切换语言，检查布局与偏好保存。
+- `preview-*-screens-test.*` 包含工程库和 VidBricks 的简体中文、英文截图。若任务失败，可能只保留部分截图。
+- `preview-*-packages-test.*` 包含该平台验收通过的安装包和便携版。解压后可自行切换语言，检查布局与偏好保存。
 
 ## 版本发布
 

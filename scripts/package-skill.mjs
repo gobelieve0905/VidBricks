@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {testTag} from './desktop/test-package.mjs';
 import {guides,adGuides} from '../src/video-guide.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -18,6 +19,8 @@ const appendices=modules.map(([name,file])=>{
   const body=fs.readFileSync(path.join(root,file),'utf8');
   return '## 附录 '+name+'\n\n'+body;
 });
+const tag=testTag();
+if(tag)appendices.push('<!-- VidBricks '+version+'-'+tag+' -->\n');
 fs.writeFileSync(markdown,[inline,...appendices].join('\n'));
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-skill-'));
 const bundle=path.join(temp,basename);

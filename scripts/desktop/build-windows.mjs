@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {distribute} from './distribution.mjs';
+import {testTag,stampArchive} from './test-package.mjs';
+import {displayVersion} from '../../runtime/build-identity.mjs';
 import {installerFiles} from './windows-files.mjs';
 
 const root=path.resolve(import.meta.dirname,'../..');
@@ -54,6 +56,7 @@ try {
   const npmCli=path.join(app,'npm/bin/npm-cli.js');
   const npm=(args,cwd,extra={})=>node([npmCli,...args,'--ignore-scripts','--no-audit','--no-fund'],cwd,{...process.env,...extra});
   npm(['pack','--silent'],root,{npm_config_pack_destination:stage});
+  stampArchive(path.join(stage,cli));
   copy(path.join(stage,cli),path.join(app,'agent.tgz'));
   run(tar,['-xf','agent.tgz','-C','agent','--strip-components=1'],app);
   copy(path.join(root,'package-lock.json'),path.join(agent,'package-lock.json'));
@@ -68,7 +71,7 @@ try {
 [assembly: AssemblyProduct("VidBricks")]
 [assembly: AssemblyVersion("${version}.0")]
 [assembly: AssemblyFileVersion("${version}.0")]
-[assembly: AssemblyInformationalVersion("${version}")]
+[assembly: AssemblyInformationalVersion("${displayVersion({version,testTag:testTag()})}")]
 `);
   build(path.join(app,'VidBricks.exe'),'/target:winexe',metadata);
   if(win&&process.env.GITHUB_ACTIONS==='true'){

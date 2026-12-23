@@ -30,7 +30,8 @@ try {
     }
     & node.exe scripts/desktop/build-windows.mjs
     if ($LASTEXITCODE -ne 0) { throw "Windows folder build failed: $LASTEXITCODE" }
-    & $compiler "/DVERSION=$version" "/DSOURCE=$app" "/DOUTPUT=$destination" (Join-Path $PSScriptRoot 'installer.iss')
+    $displayVersion = if ($env:VIDBRICKS_TEST_TAG) { "$version-$env:VIDBRICKS_TEST_TAG" } else { $version }
+    & $compiler "/DVERSION=$version" "/DDISPLAY_VERSION=$displayVersion" "/DSOURCE=$app" "/DOUTPUT=$destination" (Join-Path $PSScriptRoot 'installer.iss')
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $setup)) { throw "Windows installer build failed: $LASTEXITCODE" }
     Get-FileHash -LiteralPath $setup,"$app-Portable.zip" -Algorithm SHA256
 } finally {
