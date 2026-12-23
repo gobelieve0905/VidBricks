@@ -39,9 +39,9 @@
 
 | 操作 | 取值和影响 |
 |---|---|
-| `move`、`position`、`scale` | `move` 传画面像素增量 `[dx,dy]`。`position` 传父级局部的绝对偏移 `[x,y]`。`scale` 传 10–400 的绝对百分比。有动画轨道时更新当前姿态。 |
+| `move`、`position`、`scale` | `move` 传画面像素增量 `[dx,dy]`。`position` 传父级局部的绝对偏移 `[x,y]`。`scale` 传 10–400 的绝对百分比。有动画轨道时更新当前姿态。编辑器的“应用到整个轨道”会按当前姿态计算统一倍率，覆盖该实例的全部关键帧并保留原有相对动画。 |
 | `layer` | 实例补丁可改 `name`、`hidden`、`opacity`、`shift`、`in`、`out`、`order`、`props`、`keys` 或 `keyEdits`。只使用声明的属性、枚举和范围。入出点是源帧，偏移是父时间轴帧。 |
-| `component` | 传准确的 `family` ID 和已声明的共享属性。仅在用户要求统一修改同族实例时使用。 |
+| `component` | 传准确的 `family` ID 和已声明的共享属性。仅在用户要求统一修改同族实例时使用。额外传 `scale` 时，按当前参考根实例计算统一倍率，同步同族全部根实例的完整缩放轨道，保留各实例相对动画。 |
 | `frame` | 将已声明事件移至允许范围内的绝对合成帧。 |
 | `duplicate` | 按是否保留子层、事件关联和共享定义选择 `visual`、`full` 或 `detached`。 |
 | `arrange` | 可选 `up`、`down`、`front`、`back`、`above`、`below`、`inside`、`out`、`group`、`delete`。按需传 `ids`、`target`。跨组默认保留画面位置、缩放与源帧，可用 `inheritTime` 继承父时间。外部也支持顶层 `action` 配合 `ids`。 |

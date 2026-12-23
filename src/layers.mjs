@@ -386,6 +386,60 @@ export function changePose(values,scene,n,frame,patch){
   const next={...values,positions:{...values.positions,[n.id]:[pose.x,pose.y]},scales:{...values.scales,[n.id]:pose.scale}};
   return patch.opacity===undefined?next:editLayers(scene,next,{[n.id]:{opacity:pose.opacity}});
 }
+
+function scaleTrackByRatio(values,scene,n,ratio){
+  if(!Number.isFinite(ratio)||ratio<=0)throw Error('缩放比例无效');
+  if(n.keys?.length){
+    const keys=n.keys.map(key=>{
+      const scale=key.scale*ratio;
+      if(!Number.isFinite(scale)||scale<limits.scale[0]||scale>limits.scale[1])
+        throw Error(`缩放会超出 ${n.name} 的 10–400% 范围`);
+      return {...key,scale};
+    });
+    return editLayers(scene,values,{[n.id]:{keys}});
+  }
+  const scale=scalePercent(values,n.id)*ratio;
+  if(!Number.isFinite(scale)||scale<limits.scale[0]||scale>limits.scale[1])
+    throw Error(`缩放会超出 ${n.name} 的 10–400% 范围`);
+  const scales={...values.scales};
+  if(scale===100)delete scales[n.id];else scales[n.id]=scale;
+  return {...values,scales};
+}
+
+// Apply the requested visible scale to an instance for its complete track.
+// Existing keyframe differences stay intact because the same ratio is used
+// for every key instead of replacing the current frame only.
+export function scaleWholeTrack(values,scene,n,frame,target){
+  if(!n?.scalable)throw Error(`对象不支持该缩放：${n?.id??''}`);
+  if(!Number.isFinite(target)||target<limits.scale[0]||target>limits.scale[1])
+    throw Error('缩放应在 10–400% 之间');
+  const current=sampleLayer(n,values,frame).scale;
+  if(!Number.isFinite(current)||current<=0)throw Error('当前缩放无效');
+  return scaleTrackByRatio(values,scene,n,target/current);
+}
+
+// Scale every root instance in one component family. Descendant slots inherit
+// the root transform, so they are deliberately excluded to avoid double scale.
+export function scaleComponentFamily(values,scene,family,frame,target,referenceId){
+  const graph=layerGraph(scene,values);
+  const members=graph.all.filter(n=>n.family===family&&!n.removed);
+  if(!members.length)throw Error(`找不到可编辑的共享组件 ${family}`);
+  if(members.some(n=>n.disabled))throw Error('共享组件含锁定实例');
+  const roots=members.filter(n=>!graph.ancestors(n).some(parent=>parent.family===family));
+  const reference=roots.find(n=>n.id===referenceId)??roots[0];
+  if(!reference?.scalable)throw Error(`共享组件不支持缩放：${family}`);
+  if(!Number.isFinite(target)||target<limits.scale[0]||target>limits.scale[1])
+    throw Error('组件缩放应在 10–400% 之间');
+  const current=sampleLayer(reference,values,frame).scale;
+  if(!Number.isFinite(current)||current<=0)throw Error('当前组件缩放无效');
+  const ratio=target/current;
+  let next=values;
+  for(const member of roots){
+    if(!member.scalable)throw Error(`共享组件成员不支持缩放：${member.id}`);
+    next=scaleTrackByRatio(next,scene,member,ratio);
+  }
+  return next;
+}
 const uid=()=>`i-${crypto.randomUUID()}`;
 export function groupLayers(scene,values,ids){
   const graph=layerGraph(scene,values),rows=graph.roots(ids);

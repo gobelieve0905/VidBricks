@@ -6,6 +6,7 @@ import {contentValue,record,visualSlot,validateContentDefinition,validateContent
 import {layerData,layerFrame,layerGraph,sourceTime} from '../../src/layers.mjs';
 import {isPositionId} from '../../src/position.mjs';
 import {eventFrame} from '../../src/timing.mjs';
+import {scaleMin,scaleMax} from '../../src/transform.mjs';
 
 const check = (ok,where,why) => { if (!ok) throw Error(where+' · '+why); };
 const validName = name => isPositionId(name) && !Object.hasOwn(Object.prototype,name);
@@ -238,9 +239,14 @@ export function bindScene(registry,scene,values) {
     if (op==='component') {
       const members = shared(id);
       check(members.length && !members.some(m=>m.locked),where,'共享组件不存在或含锁定实例');
+      if (has(value,'scale')) {
+        check(Number.isFinite(value.scale)&&value.scale>=scaleMin&&value.scale<=scaleMax,where,'组件缩放应在 10–400% 之间');
+        check(members.every(member=>graph.nodes.get(member.id).scalable===true),where,'共享组件含不可缩放实例');
+      }
+      const props=Object.fromEntries(Object.entries(value??{}).filter(([key])=>key!=='scale'));
       for (const member of members) {
         const row = graph.nodes.get(member.id);
-        checkPatch(definitions.get(row.source)??new Map(),value,scene.id+' / '+row.id,true);
+        checkPatch(definitions.get(row.source)??new Map(),props,scene.id+' / '+row.id,true);
       }
     } else if ((op==='layer' && has(value,'props')) || has(slots,op)) {
       const row = graph.nodes.get(id);

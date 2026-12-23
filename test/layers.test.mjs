@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {layerGraph,layerFrame,editLayers,layerData,duplicateLayers,groupLayers,changePose,sampleLayer,validateLayers,interpolateCurve} from '../src/layers.mjs';
+import {layerGraph,layerFrame,editLayers,layerData,duplicateLayers,groupLayers,changePose,sampleLayer,scaleWholeTrack,scaleComponentFamily,validateLayers,interpolateCurve} from '../src/layers.mjs';
 import {applyRefineOperations} from '../src/refine-operations.mjs';
 import {readRefinement,saveRefinement,validateRefinement} from '../src/refine-store.mjs';
 import {checkPositionProject} from '../src/position-check.mjs';
@@ -37,6 +37,19 @@ test('keyframes honor parent-local time, hold, linear and cubic interpolation',(
  assert.equal(sampleLayer(n,v,20).x,50);assert.equal(sampleLayer(n,v,20).opacity,70);assert.equal(sampleLayer(n,v,9).x,0);assert.equal(sampleLayer(n,v,100).x,100);
  const keys=n.keys.map((k,i)=>i?k:{...k,ease:'hold'});v=editLayers(scene,v,{ball:{keys}});assert.equal(get(v,20).get('ball').tr.pivot[0],100);
  assert.ok(Math.abs(interpolateCurve(.5,[.3,0,.7,1])-.5)<.0001);
+});
+test('整体组件缩放覆盖完整轨道，并按同一倍率同步组件族',()=>{
+ const keys=[{f:0,x:0,y:0,scale:100,opacity:100,ease:'linear'},{f:40,x:40,y:0,scale:150,opacity:100,ease:'linear'}];
+ let v=editLayers(scene,empty(),{ball:{keys}}),ball=layerGraph(scene,v).nodes.get('ball');
+ v=scaleWholeTrack(v,scene,ball,20,150);
+ let scaled=layerGraph(scene,v).nodes.get('ball');
+ assert.equal(sampleLayer(scaled,v,20).scale,150);
+ assert.deepEqual(scaled.keys.map(k=>k.scale),[120,180]);
+ assert.equal(sampleLayer(layerGraph(scene,v).nodes.get('other'),v,20).scale,100);
+ v=scaleComponentFamily(v,scene,'Disc',20,180,'ball');
+ scaled=layerGraph(scene,v).nodes.get('ball');
+ assert.equal(sampleLayer(scaled,v,20).scale,180);
+ assert.equal(sampleLayer(layerGraph(scene,v).nodes.get('other'),v,20).scale,120);
 });
 test('visual instances duplicate independently with shared defaults, detached family, and no sound triggers',()=>{
  let v=editLayers(scene,empty(),{ball:{props:{text:'C'}}},{Disc:{color:'#ff0000'}});

@@ -1,7 +1,7 @@
 import {parentDelta} from './transform.mjs';
 import {ui} from './language.mjs';
 import {timeModes,syncModes,effects,sourceTime,sourceToFrame} from './animation.mjs';
-import {limits,arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,duplicateLayers,groupLayers} from './layers.mjs';
+import {limits,arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,scaleWholeTrack,scaleComponentFamily,duplicateLayers,groupLayers} from './layers.mjs';
 
 const englishOptions = {
   adaptive:'Adaptive hold', stretch:'Stretch', loop:'Loop', hold:'Hold last frame', source:'Trim source', custom:'Custom',
@@ -521,6 +521,13 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     if(!n.audio)view.alignments(section);
     const labels=n.audio?{opacity:ui('音量 %', 'Volume %')}:{x:'X',y:'Y',scale:ui('缩放 %', 'Scale %'),opacity:ui('透明 %', 'Opacity %')};
     add(...Object.entries(labels).map(([k,label])=>field(label,p[k],v=>bulk({[k]:v}),'number',undefined,limits[k])));
+    if(!n.audio&&n.scalable){
+      if(n.keys?.length)add(button(ui('应用到整个轨道','Apply to whole track'),()=>apply(scaleWholeTrack(values,scene,n,frame,p.scale))));
+      const familyRoots=graph.all.filter(row=>row.family===n.family&&!row.removed&&
+        !graph.ancestors(row).some(parent=>parent.family===n.family));
+      if(familyRoots.length>1)add(button(ui('同步同组件尺寸','Sync component family size'),()=>
+        apply(scaleComponentFamily(values,scene,n.family,frame,p.scale,n.id))));
+    }
     const local=sourceTime(n,frame),k=n.keys?.find(x=>x.f===local);
     const key= ease=>apply(poseChange(values,n,{ease}));
     const keyButton=button(k?ui('◆ 删除关键帧', '◆ Remove key'):ui('◇ 添加关键帧', '◇ Add key'),()=>k?patchOne({keys:n.keys.filter(i=>i!==k)}):key('linear'));

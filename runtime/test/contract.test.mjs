@@ -38,6 +38,9 @@ test('instance and family patches inherit independently, shared preview exposes 
     {id:tileA,locked:false,overrides:[]},{id:tileB,locked:false,overrides:['tint']}]);
   const both = edit(draft,shared('#224466'));
   assert.deepEqual(colors(both),['#224466','#ff5533']);
+  const scaled = edit(base,{op:'component',id:'Tile',value:{scale:150}});
+  assert.equal(scaled.scales[tileA],150);
+  assert.equal(scaled.scales[tileB],150);
   const reset = edit(both,tint(null),{...title,value:null},{...artwork,value:null});
   assert.deepEqual(colors(reset),['#224466','#224466']);
   assert.deepEqual(reset.content,{});

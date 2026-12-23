@@ -13,7 +13,7 @@ export const properties={
 const all=Object.keys(properties);
 const classes={
   move:['position'],position:['position'],scale:['scale'],color:['style'],text:['text'],asset:['asset'],
-  component:['style'],frame:['timing'],duplicate:['structure'],arrange:['structure','position','timing'],
+  component:['style','scale'],frame:['timing'],duplicate:['structure'],arrange:['structure','position','timing'],
   hidden:['style','structure'],locked:['structure'],opacity:['style'],effects:['animation'],effect:['animation'],animation:['animation'],
   keys:['animation','position','scale','style'],props:['style'],typography:['style'],
   shift:['timing'],in:['timing'],out:['timing'],timeMode:['timing','animation'],sync:['timing'],order:['structure'],name:['structure']
@@ -71,8 +71,9 @@ export function inspectChanges(scene,values,scope,operations) {
         key==='x'||key==='y'?['position']:classes.keys))];
     };
     const keys=op==='layer'?[...new Set(Object.keys(value??{}).flatMap(fields))]:[...(classes[op]??all)];
-    const writesPose=['move','position','scale'].includes(op)||op==='layer'&&value?.opacity!==undefined;
-    if(writesPose&&graph.nodes.get(id)?.keys?.length&&!keys.includes('animation'))keys.push('animation');
+    const writesPose=['move','position','scale'].includes(op)||op==='component'&&value?.scale!==undefined||op==='layer'&&value?.opacity!==undefined;
+    const poseTargets=op==='component'?graph.all.filter(row=>row.family===id):[graph.nodes.get(id)];
+    if(writesPose&&poseTargets.some(row=>row?.keys?.length)&&!keys.includes('animation'))keys.push('animation');
     let targets=[graph.nodes.get(id)];
     if(op==='component')targets=graph.all.filter(n=>n.family===id);
     if(op==='arrange')targets=(value?.ids??[id]).map(id=>graph.nodes.get(id));

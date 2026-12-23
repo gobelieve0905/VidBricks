@@ -1,7 +1,7 @@
 import {expandKeyEdits} from './key-edits.mjs';
 import {contentValue, record, setContentValue, validateContentOverrides} from './content.mjs';
 import {positionOffset} from './position.mjs';
-import {changePose,duplicateLayers,editLayers,groupLayers,arrangeLayers,layerData,layerGraph,layerFrame,sampleLayer,validateLayers} from './layers.mjs';
+import {changePose,duplicateLayers,editLayers,groupLayers,arrangeLayers,layerData,layerGraph,layerFrame,sampleLayer,scaleComponentFamily,validateLayers} from './layers.mjs';
 import {eventFrame} from './timing.mjs';
 import {parentDelta, resolveTransforms, scaleMin, scaleMax, scalePercent} from './transform.mjs';
 
@@ -60,10 +60,21 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
       if(!record(value)||Object.keys(value).length===0)throw Error('组件属性补丁无效');
       const graph=layerGraph(scene,values),members=graph.all.filter(n=>n.family===id&&!n.disabled&&!n.removed);
       if(!members.length)throw Error(`找不到可编辑的共享组件 ${id}`);
-      const data=layerData(scene,values),components={...data.components,[id]:mergeProps(data.components[id],value,allowPropReset)};
-      const next=editLayers(scene,values,{},components);layerGraph(scene,next);
-      before=JSON.stringify(data.components[id]??{});after=JSON.stringify(components[id]);
-      label=`${id} · 共享组件属性`;values=next;
+      const {scale,...props}=value;
+      if(Object.hasOwn(value,'scale')){
+        const reference=members.find(n=>n.scalable);
+        const previous=reference?sampleLayer(reference,values,frame).scale:undefined;
+        values=scaleComponentFamily(values,scene,id,frame,scale,reference?.id);
+        if(previous!==scale){
+          changes.push({label:`${id} · 整体缩放 (%)`,before:previous,after:scale});
+        }
+      }
+      if(Object.keys(props).length){
+        const data=layerData(scene,values),components={...data.components,[id]:mergeProps(data.components[id],props,allowPropReset)};
+        const next=editLayers(scene,values,{},components);layerGraph(scene,next);
+        before=JSON.stringify(data.components[id]??{});after=JSON.stringify(components[id]);
+        label=`${id} · 共享组件属性`;values=next;
+      }
     } else if (op === 'frame') {
       const event = eventById.get(id) ?? (scene&&object.link?eventById.get(object.link):undefined);
       if (!event || !bounded(value, event.min, event.max)) throw Error(`事件或帧数无效：${id}`);
