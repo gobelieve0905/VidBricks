@@ -174,6 +174,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
   const appendProgram=task.prompt&&!authored&&!original.objects.length&&(name==='video_append'||args.mode==='append');
   const buffer=useProgram?JSON.stringify(authored):appendProgram?'{"objects":[]}':text;
   const writer={settings,read:()=>workspace.read(file)===raw?buffer:null,execute:async(_,{content})=>{
+    workspace.assertSceneWrite?.();
     if(workspace.read(file)!==raw)throw Error('工程已变化，请重读并重试');
     let next=sceneProgram(JSON.parse(content),id);
     // Both direct and computed appends can introduce authoring constructs into
@@ -188,11 +189,18 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     // before staging, without treating its expression fields as native keys.
     if(next.id===undefined&&Array.isArray(next.objects)){
       const start=performance.now();
-      const {plan,text:proposal}=compileProposal(root,manifest,id,next,task,settings,preserve,workspace.sources);
+      let compiled=compileProposal(root,manifest,id,next,task,settings,preserve,workspace.sources,prior?.sounds);
+      if(Array.isArray(compiled.plan.original.resourcePlan)&&compiled.plan.original.resourcePlan.length){
+        const {trialProposal}=await import('./resource-trials.mjs');
+        const values=workspace.values??JSON.parse(workspace.read('vidbricks-refine.json')??'{}');
+        compiled=await trialProposal(root,manifest,values,compiled,task,signal);
+      }
+      const {plan,text:proposal,resourceTrials}=compiled;
       const compileMs=Math.round(performance.now()-start);
       signal?.throwIfAborted();
       if(workspace.read(file)!==raw)throw Error('工程已变化，请重读并重试');
       const receipt=await staged(proposal,plan);
+      if(resourceTrials)receipt.resourceTrials=resourceTrials;
       receipt.performance={compileMs};
       const warnings=unitWarnings(plan.scene,{});
       if(warnings.length)receipt.unitWarnings=warnings;

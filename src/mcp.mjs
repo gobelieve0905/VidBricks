@@ -2,7 +2,7 @@ import {validateProject} from '../runtime/src/contract.mjs';
 import {schema} from '../runtime/src/schema.mjs';
 import {requireDesign,assertDelivery,noteDelivery,checkOutput} from './design-review.mjs';
 import {projectBytes} from './project-size.mjs';
-import {authoring,activeTasks,referencePaths,checkList,clearAuthoring,abandonProposals,replacementValues} from './authoring-session.mjs';
+import {authoring,taskMedia,activeTasks,referencePaths,checkList,clearAuthoring,abandonProposals,replacementValues} from './authoring-session.mjs';
 import {chunkField,receivePart,compositionSummary,proposalPage,auditFields,shotFields,runAudit,validateCandidate} from './production-transport.mjs';
 
 import {evidenceLedger} from './agent-feedback.mjs';
@@ -257,12 +257,12 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
     }))});
   });
   registerMcpTool(server,registry,'video_undo',{description:'Undo the most recent MCP apply if those files have not changed since.',inputSchema:{},annotations:writable},async()=>result({restored:workspace.undo()}));
-  registerMcpTool(server,registry,'video_resources',{description:'Search registered component schemas, resource IDs and batch motion/audio suggestions.',
+  registerMcpTool(server,registry,'video_resources',{description:'Search components and effects, or batch motion/audio queries. Optional scene.json resourcePlan accepts each query with target and chosen candidate. Check resourceTrials for actual use.',
     inputSchema:{...resourceFields,composition:z.string().optional()},annotations:readable},
     async(args,ctx)=>{
       const manifest=JSON.parse(workspace.read('vidbricks-project.json')??'{}');
       const id=args.composition??manifest.compositions?.[0]?.id;
-      return result(await resourceQuery(root,manifest,args,{signal:ctx.signal,brief:authoring(ledger,id).prompt}));
+      return result(await resourceQuery(root,manifest,args,{signal:ctx.signal,brief:authoring(ledger,id).prompt,library:authoring(ledger,id).library,files:()=>taskMedia(root,manifest,authoring(ledger,id))}));
     });
   registerMcpTool(server,registry,'video_assets',{description:'Inspect saved media paths and available metadata without transmitting file contents.',
     inputSchema:{query:z.string().optional(),kind:z.string().optional(),offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(100).optional()},annotations:readable},

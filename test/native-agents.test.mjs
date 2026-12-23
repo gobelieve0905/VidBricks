@@ -312,6 +312,7 @@ test('交给原生 APP 后可直接使用本轮命令，暂存的文字和选区
   let link;
   const result=await createWithAgent({agent:'external',cwd:root,prompt:'替换标题',handoff:async message=>{
     link=message.split("'").find(p=>path.basename(p)==='vb.mjs');
+    if(link)link=path.normalize(link);
     assert(link);
     assert.equal(path.dirname(path.dirname(link)),fs.realpathSync(os.tmpdir()));
     assert(!link.startsWith(home+path.sep));

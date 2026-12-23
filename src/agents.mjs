@@ -193,7 +193,7 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
       const known=state?.knownSkill===ctx.agentProfile.skill.bundleHash;
       const developer=executionEntry.protocol==='codex'&&!state?.session;
       if(known||developer){
-        input.prompt=ctx.promptWithoutSkill;
+        input.prompt=known&&state.knownCapabilities&&ctx.resumePrompt?ctx.resumePrompt:ctx.promptWithoutSkill;
         layer=developer?'developerInstructions':'session';
       }
       if(state?.restart)input.prompt+='\n本轮为新会话。请依据当前工程和候选继续，原生历史未恢复。';

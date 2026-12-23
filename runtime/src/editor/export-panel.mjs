@@ -3,7 +3,7 @@ import {ui} from '../../../src/language.mjs';
 import {componentRange} from '../component-export.mjs';
 import {icon} from './icons.mjs';
 
-export function exportPanel({get,pause,request,status,read,queue,draft}) {
+export function exportPanel({get,pause,request,status,read,queue,draft,save,commitText,preview,pending,hasSaved}) {
   const dialog=document.createElement('dialog');
   dialog.id='delivery';
   dialog.setAttribute('aria-labelledby','deliveryTitle');
@@ -14,6 +14,8 @@ export function exportPanel({get,pause,request,status,read,queue,draft}) {
     <div class="deliveryBody">
       <strong></strong><div class="spec"></div>
       <label>${ui('导出范围','Source')}<select id="exportSource">
+        <option value="preview">${ui('AI 预览 · 不应用','AI preview · Keep draft')}</option>
+        <option value="save">${ui('保存并导出','Save and export')}</option>
         <option value="saved">${ui('当前已保存版本','Current saved version')}</option>
         <option value="history">${ui('多个历史版本','Saved versions')}</option>
       </select></label>
@@ -38,6 +40,7 @@ export function exportPanel({get,pause,request,status,read,queue,draft}) {
   const history=historyPicker(draft,render,text=>{message.className='failure';message.textContent=text;});
   source.parentElement.after(history.box);
   format.parentElement.after(rate.label);
+  let candidate,snapshot;
   let running=false,token,component,savedFormat=format.value,batchToken;
   queue.observe((state,active)=>{
     if(batchToken&&batchToken!==state?.token){batchToken=undefined;reset();}
@@ -91,16 +94,18 @@ export function exportPanel({get,pause,request,status,read,queue,draft}) {
     progress.hidden=true;
     message.textContent='';
     message.className='';
-    render.textContent=start;
+    render.textContent=!component&&source.value==='save'?ui('保存并导出','Save and export'):start;
   };
   source.onchange=()=>{
     clear();
     const multiple=source.value==='history';
+    snapshot=source.value==='preview'?candidate:source.value==='saved'?read():pending();
+    heading.textContent=source.value==='saved'?savedTitle:source.selectedOptions[0].textContent;
     format.parentElement.hidden=find('.spec').hidden=multiple;
     rate.label.hidden=!multiple&&format.value==='png';
     render.disabled=false;
     if(multiple){
-      find('strong').textContent=read().scene.id+' · '+ui('版本导出','Version export');
+      find('strong').textContent=snapshot.scene.id+' · '+ui('版本导出','Version export');
       find('p').classList.remove('warning');
       find('p').textContent=ui('每版单独生成 MP4，帧率留空时沿用各版设置。导出期间可继续编辑。','One MP4 per version. Leave fps blank for original rates. Keep editing during export.');
       history.open();
@@ -127,16 +132,23 @@ export function exportPanel({get,pause,request,status,read,queue,draft}) {
     heading.textContent=savedTitle;
     instance.parentElement.hidden=still.parentElement.hidden=true;
     source.parentElement.hidden=false;
-    source.value='saved';source.onchange();
+    commitText();
+    candidate=preview();
+    const dirty=pending().dirty;
+    source.querySelector('[value=saved]').hidden=!hasSaved();
+    source.querySelector('[value=preview]').hidden=!candidate;
+    source.querySelector('[value=save]').hidden=!dirty;
+    source.value=candidate?'preview':dirty?'save':'saved';source.onchange();
     dialog.showModal();
   };
   function showSaved(){
-    const {scene,duration,title,dirty,frame}=read();
+    const {scene,duration,title,dirty,frame,previewDoc}=snapshot;
     find('strong').textContent=scene.id+' · '+title;
     find('.spec').textContent=[scene.width+' × '+scene.height,scene.fps+' fps',(duration/scene.fps).toFixed(2)+' s'].join('   ·   ');
     format.options[1].textContent='PNG · '+ui('当前帧 ','Frame ')+frame;
     find('p').classList.toggle('warning',dirty);
-    find('p').textContent=dirty?ui('有未保存的修改。导出将使用上次保存的完整合成。','Unsaved changes. Export uses the last saved composition.'):
+    find('p').textContent=previewDoc?ui('导出此预览，不会应用或覆盖草稿。','Export this preview without applying it.'):
+      source.value==='save'?ui('使用当前草稿，保存成功后开始导出。','Export the current draft after saving.'):dirty?ui('有未保存的修改。导出将使用上次保存的完整合成。','Unsaved changes. Export uses the last saved composition.'):
       ui('完整合成将保存到工程的 exports 文件夹。','The full composition will be saved in the project’s exports folder.');
   }
   stop.onclick=async()=>{
@@ -153,7 +165,8 @@ export function exportPanel({get,pause,request,status,read,queue,draft}) {
       if (!button.disabled) button.click();
       return;
     }
-    const {scene,choice,version,revision,frame}=read();
+    const selected=component?read():snapshot;
+    let {scene,choice,version,revision,frame,previewDoc}=selected;
     const multiple=!component&&source.value==='history';
     const png=!multiple&&format.value==='png';
     if(!png&&!rate.control.reportValidity())return;
@@ -169,6 +182,13 @@ export function exportPanel({get,pause,request,status,read,queue,draft}) {
       return;
     }
     if(component&&png&&!still.reportValidity())return;
+    if(!component&&source.value==='save'){
+      render.disabled=source.disabled=format.disabled=rate.control.disabled=true;
+      try{await save();}
+      finally{render.disabled=source.disabled=format.disabled=rate.control.disabled=false;}
+      if(pending().dirty||!hasSaved()){message.className='failure';message.textContent=ui('保存未完成，导出已停止。','Save incomplete. Export stopped.');return;}
+      ({scene,choice,version,revision,frame}=read());
+    }
     const componentExport=component?{doc:component.doc,ids:component.instances?[instance.value]:component.ids}:undefined;
     clear();
     running=true;
@@ -182,7 +202,7 @@ export function exportPanel({get,pause,request,status,read,queue,draft}) {
     message.textContent=ui('正在准备…','Preparing…');
     try {
       const response=await fetch('/export',{method:'POST',headers:{'content-type':'application/json'},
-        body:JSON.stringify({id:scene.id,choice,version,revision,componentExport,fps,frame:png?(component?still.valueAsNumber:frame):undefined})});
+        body:JSON.stringify({id:scene.id,choice,version,revision,componentExport,previewDoc,fps,frame:png?(component?still.valueAsNumber:frame):undefined})});
       if (!response.ok) throw Error(await response.text());
       let pending='';
       const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();

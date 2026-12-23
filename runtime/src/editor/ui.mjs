@@ -536,7 +536,7 @@ function verifyFields(ctx,row,section){
 export function editFields(ctx,row,info,apply,safe) {
   const {registry,job,scene,read,bound,section:group}=ctx;
   const {draft}=read();
-  const {controls}=bound.describe(row.id);
+  const {controls}=bound.describe(row.id,read().frame);
   const event=scene.timing?.events?.find(item=>item.id===row.eventId);
   if (!controls.length && !event) return;
   const section=document.createElement('section');
@@ -564,7 +564,19 @@ export function editFields(ctx,row,info,apply,safe) {
     if (control==='checkbox') {editor.checked=value;editor.setAttribute('role','switch');}
     else editor.value=value;
     const set=v=>slot==='props'?change('layer',{props:{[key]:v}}):change(key,v);
+    if(editor.tagName==='TEXTAREA'){
+      editor.oninput=()=>ctx.textInput(editor.value===value?undefined:editor);
+      editor.onkeydown=e=>{
+        if(e.key==='Escape'&&!e.isComposing){
+          editor.value=value;ctx.textInput();e.preventDefault();editor.blur();
+        }
+      };
+    }
     editor.onchange=async()=>{
+      if(editor.tagName==='TEXTAREA'){
+        ctx.textInput();
+        if(editor.value===value)return;
+      }
       const next=options?options[editor.selectedIndex]:control==='number'?editor.valueAsNumber:
         control==='checkbox'?editor.checked:editor.value;
       if(control==='number'&&(!Number.isFinite(next)||editor.validity.rangeOverflow||editor.validity.rangeUnderflow||

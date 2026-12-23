@@ -91,16 +91,19 @@ export function usageTargets(state,scene,item,scope){
 export function replaceMedia({current,bound,frame},scene,ids,file,old,scope,crop){
   const rows=[...new Set(ids)].map(id=>bound.graph.nodes.get(id));
   if(!rows.length||!rows.every(n=>editableAsset(bound,n,file.kind)))throw Error(ui('请选择兼容且未锁定的图层','Choose compatible unlocked layers'));
+  if(file.kind==='audio'&&file.duration>0&&rows.some(n=>!n.props?.loop&&n.props?.trimBefore>=Math.ceil(file.duration*scene.fps)))
+    throw Error(ui('起播位置超过新音源时长，请先调小源偏移。','Source offset exceeds the new audio duration.'));
   const sources=new Set(rows.map(n=>n.source));
   const part=current.manifest.compositions.find(s=>s.id===scene.id);
   const objects=part.objects.map(n=>{
     const slot=n.content?.asset;
     if(!sources.has(n.id)||!slot)return n;
     const existing=slot.options.find(o=>o.path===file.path);
-    if(existing&&!(file.kind==='video'&&file.duration>0))return n;
+    const timed=['audio','video'].includes(file.kind)&&Number.isFinite(file.duration)&&file.duration>0;
+    if(existing&&!timed)return n;
     const option=existing?{...existing}:{path:file.path,name:(file.name||file.path).slice(0,160)};
     if(slot.kind!==file.kind)option.kind=file.kind;
-    if(file.kind==='video'&&Number.isFinite(file.duration)&&file.duration>0)option.duration=file.duration;
+    if(timed)option.duration=file.duration;
     const options=existing?slot.options.map(o=>o===existing?option:o):[...slot.options,option];
     return {...n,content:{...n.content,asset:{...slot,options}}};
   });

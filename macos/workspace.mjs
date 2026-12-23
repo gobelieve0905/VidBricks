@@ -3,6 +3,7 @@ import path from 'node:path';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
+import {pipeline} from 'node:stream/promises';
 import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline';
@@ -112,9 +113,14 @@ export async function compactRuntime(template,to,signal){
   const tar=process.platform==='win32'?path.join(process.env.SystemRoot,'System32/tar.exe'):'/usr/bin/tar';
   const cli=path.join(to,'vidbricks'),archive=path.join(cli,'runtime.tar.gz');
   await fs.promises.mkdir(cli,{recursive:true});
-  await promisify(execFile)(tar,['-czf','runtime.tar.gz','-C',path.resolve(template),'node_modules'],{
-    cwd:cli,signal,windowsHide:true,env:{...process.env,COPYFILE_DISABLE:'1'}
-  });
+  // Pass non-ASCII paths only through Node's filesystem / cwd APIs.
+  const child=spawn(tar,['-czf','-','node_modules'],{cwd:template,signal,windowsHide:true,
+    stdio:['ignore','pipe','inherit'],env:{...process.env,COPYFILE_DISABLE:'1'}});
+  const [code]=await Promise.all([
+    once(child,'close').then(([status])=>status),
+    pipeline(child.stdout,fs.createWriteStream(archive,{flags:'wx'}),{signal})
+  ]);
+  if(code!==0)throw Error('无法压缩离线依赖 '+code);
   const digest=createHash('sha256').update(await fs.promises.readFile(archive)).digest('hex');
   const loader=await fs.promises.readFile(path.join(resources,'project-cli.mjs'),'utf8');
   await fs.promises.writeFile(path.join(cli,'bin.mjs'),loader.replace('__RUNTIME_SHA256__',digest),{mode:0o755});

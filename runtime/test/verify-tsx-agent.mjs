@@ -170,10 +170,13 @@ try{
     }
     const initial=await (await fetch(editor.url+'/job')).json();
     for(const api of ['/drawing','/save']){
-      const response=await fetch(editor.url+api,{method:'POST',headers:{Origin:editor.url,'Content-Type':'application/json'},
-        body:JSON.stringify({...initial,manifest:{...initial.manifest,art:'src/ai-'+'0'.repeat(32)+'/index.tsx'}})});
+      const response=await page.evaluate(async(api,initial)=>{
+        const res=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({...initial,manifest:{...initial.manifest,art:'src/ai-'+'0'.repeat(32)+'/index.tsx'}})});
+        return {ok:res.ok,text:await res.text()};
+      },api,initial);
       assert(!response.ok);
-      assert.match(await response.text(),/草稿组件版本/);
+      assert.match(response.text,/草稿组件版本/);
     }
     await run('用 TSX 创建轨道动画','#ff2244');
     assert.equal(manifest().art,'src/art.tsx');

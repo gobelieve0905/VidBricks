@@ -40,11 +40,10 @@ export function forgetBinding(root,composition,chat){
 // Different editor windows, CLI processes and the daemon may target the
 // same conversation. A unique owner file prevents a stale cleanup from
 // accidentally deleting the lock of a newer process.
-export function lockSession(key){
-  const dir=path.join(stateDir,'connections','running');
+export function lockSession(key,message='该原生会话正在执行另一项任务',dir=path.join(stateDir,'connections','running')){
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const lock=path.join(dir,hash(key)),token=process.pid+'-'+randomUUID();
-  const busy=()=>Error('该原生会话正在执行另一项任务');
+  const busy=()=>Error(message);
   // Publish a populated lock atomically, so an interrupted creator never
   // leaves an empty directory that prevents this session from being resumed.
   const incoming=path.join(dir,'.claim-'+token),name=path.join(incoming,token);
@@ -107,11 +106,14 @@ export function bind(ctx,entry){
       if(pointer)saveJson(pointer,data);
       ctx.onBound?.(data);
     }
+    const capabilityKey=ctx.agentProfile&&hash(JSON.stringify([ctx.agentProfile.build,ctx.agentProfile.toolCatalogHash,
+      ctx.agentProfile.permissionProfile,ctx.codexAccess,ctx.protectProject,ctx.capabilityRequirements,
+      ctx.agentProfile.workspace?.projectCli,ctx.agentProfile.model,ctx.agentProfile.thinking]));
     function delivered(){
       if(!pointer||!current||!ctx.agentProfile?.skill?.bundleHash)return;
       const saved=binding(cwd,composition,chat);
-      if(saved?.session===current)saveJson(pointer,{...saved,skillBundleHash:ctx.agentProfile.skill.bundleHash});
+      if(saved?.session===current)saveJson(pointer,{...saved,skillBundleHash:ctx.agentProfile.skill.bundleHash,capabilityKey});
     }
-    return {session,bound,release,delivered,restart,knownSkill:session&&previous?.skillBundleHash};
+    return {session,bound,release,delivered,restart,knownSkill:session&&previous?.skillBundleHash,knownCapabilities:!!session&&!!capabilityKey&&previous?.capabilityKey===capabilityKey};
   }catch(error){release();throw error;}
 }

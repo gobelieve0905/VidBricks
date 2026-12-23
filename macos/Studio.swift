@@ -562,7 +562,19 @@ private final class Library: ObservableObject {
         guard let worker=sessions[path], worker.process.isRunning, let u=worker.studio else {
             issue(ui("工程已停止，请重新打开工程。","Project stopped. Open it again."));return
         }
-        if reopen {show(u,worker:worker)} else {returnToEditor(u,worker:worker)}
+        guard reopen else {returnToEditor(u,worker:worker);return}
+        returning = true
+        Task { @MainActor in
+            let statusURL = URL(string:"/editor-status", relativeTo:u)!.absoluteURL
+            var request = URLRequest(url:statusURL)
+            request.timeoutInterval = 3
+            let response = try? await URLSession.shared.data(for:request)
+            returning = false
+            guard sessions[path] === worker, worker.process.isRunning, busy == nil else {return}
+            if let data = response?.0, String(decoding:data,as:UTF8.self) == "free" {
+                show(u,worker:worker)
+            } else {returnToEditor(u,worker:worker)}
+        }
     }
     private func returnToEditor(_ u:URL, worker:Worker) {
         guard !returning else {return}

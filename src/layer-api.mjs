@@ -191,5 +191,5 @@ function describeLayers(scene,values,frame,request,selection){
     visit(id);
   }}
   visit(undefined);
-  return {...(paged?{total,offset}:{}),...(summary?{summary:true}:{}),rows};
+  return {...(paged?{total,offset,...(offset+rows.length<total?{next:offset+rows.length}:{})}:{}),...(summary?{summary:true}:{}),rows};
 }

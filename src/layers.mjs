@@ -116,6 +116,10 @@ export function layerGraph(scene,values){
     if(e.crop)check(visualSlot(src),'此图层不支持裁剪');
     // Each instance (including region overrides) selects its own renderer.
     const native=['Artwork','Video'].includes(src.component);
+    if(src.audio&&src.content?.asset?.kind==='audio'){
+      const slot=src.content.asset,path=contentValue(values,n,'asset');
+      n.mediaDuration=slot.options.find(o=>o.path===path)?.duration??(path===slot.default?src.mediaDuration:undefined);
+    }
     if(visualSlot(src)){
       const path=contentValue(values,n,'asset');
       const option=src.content.asset.options.find(o=>o.path===path);

@@ -13,7 +13,7 @@ const media={skip:!available.includes('ffmpeg')||!available.includes('ffprobe')}
 function workspace(t){
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'vb-native-'));
   t.after(()=>fs.rmSync(tmp,{recursive:true,force:true,maxRetries:3}));
-  const root=path.join(tmp,'授权 "副本" (2)');
+  const root=path.join(tmp,process.platform==='win32'?'授权 “副本” (2)':'授权 "副本" (2)');
   for(const name of ['work','assets','project'])fs.mkdirSync(path.join(root,name),{recursive:true});
   fs.writeFileSync(path.join(tmp,'outside'),'outside');
   fs.writeFileSync(path.join(root,'assets','input'),'授权素材');

@@ -1,4 +1,6 @@
 import {interactions as createInteractions} from '../src/agent-interactions.mjs';
+import {claimEditor,editorSession} from './editor-session.mjs';
+import {lockSession} from '../src/agent-sessions.mjs';
 import {once} from 'node:events';
 import {projectBytes} from '../src/project-size.mjs';
 import {buildIdentity} from './build-identity.mjs';
@@ -33,11 +35,12 @@ import {respond} from '../scripts/render/serve.mjs';
 
 // Pin the HTML, both stylesheets and JS to one validated build. The bootstrap
 // is outside the patchable entry so even a broken module can be rolled back.
-function html(n,ticket) {
-  return `<!doctype html><html lang="zh-CN" data-hotfix="${n}"><meta charset="utf-8">
+function html(n,ticket,language) {
+  return `<!doctype html><html lang="${language==='en'?'en':'zh-CN'}" data-hotfix="${n}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VidBricks</title><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="stylesheet" href="/editor.css?p=${n}">
 <body><main id="workspace"></main><script type="module">
+if(await (${claimEditor.toString()})()){
 const report=state=>fetch('/hotfix/'+state,{method:'POST',headers:{'Content-Type':'application/json'},body:'${ticket}'});
 const resume=${n} && sessionStorage.getItem('vidbricks.session');
 const retryKey='vidbricks.boot.retry';
@@ -61,6 +64,7 @@ try {
   if (response.ok) location.reload();
   else throw err;
 } finally {clearTimeout(timer);}
+}
 </script></body></html>`;
 }
 const files = ['vidbricks-project.json','vidbricks-refine.json'];
@@ -104,6 +108,7 @@ async function compile(directory) {
 }
 
 export async function startEditor({directory=root,port=0,executable,agent,language,endpoint,hotfixes=hotfixStore()}={}) {
+  const session=editorSession();
   const online=onlineLibrary(undefined,undefined,{store:libraryCache()});
   const decoder=sessionDecoder();
   let current=await compile(directory),pending,active,batch,operations=0;
@@ -147,12 +152,12 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     }
   }
   function page(n,version){
-    if(!n)return html(0,'');
+    if(!n)return html(0,'',language);
     const ticket=randomUUID();
     for(const [key,boot] of boots)if(boot.expires<Date.now())boots.delete(key);
     if(boots.size>=64)boots.delete(boots.keys().next().value);
     boots.set(ticket,{n,version,expires:Date.now()+120000,served:false});
-    return html(n,ticket);
+    return html(n,ticket,language);
   }
   async function pageBuild(state) {
     const patch=selected();
@@ -254,6 +259,9 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       /^\/assets\/[^?]+\.woff2?$/i.test(req.url);
     if (req.headers.host!==host || (!font&&req.headers.origin && req.headers.origin!=='http://'+host))
       return res.writeHead(403).end();
+    if(req.method==='GET'&&req.url==='/editor-session')return session.accept(req,res);
+    if(req.method==='GET'&&req.url==='/editor-status')return respond(req,res,['text/plain',session.active()?'busy':'free']);
+    if(req.method==='POST'&&!session.allows(req))return res.writeHead(409).end('编辑会话已失效，请返回当前编辑器');
     if(font)res.setHeader('Access-Control-Allow-Origin','null');
     const json = value=>respond(req,res,['application/json',JSON.stringify(value)]);
     if(req.method==='POST'&&['/hotfix/ready','/hotfix/retry','/hotfix/failed'].includes(req.url)){
@@ -296,7 +304,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       }
       try{
         const file=await importMedia(directory,state.job.manifest,decodeURIComponent(req.headers['x-name']??''),req,{
-          reuse:req.headers['x-vidbricks-copy']!=='1',approval:check?.promise
+          reuse:req.headers['x-vidbricks-copy']!=='1',approval:check?.promise,canPublish:()=>session.allows(req)
         });
         return json(file);
       }finally{
@@ -315,6 +323,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         chunks.push(chunk);
       }
       const body=JSON.parse(Buffer.concat(chunks));
+      if(!session.allows(req))return res.writeHead(409).end('编辑会话已失效');
       if(req.url==='/ai-job'){
         if(body.command==='pending'&&typeof body.viewer==='string'){
           const pending=[...jobs.values()].map(p=>p.ticket).filter(t=>t&&t.viewer===body.viewer&&t.id===body.id);
@@ -353,13 +362,14 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         return json({ok:true});
       }
       const state=await refresh();
+      if(!session.allows(req))return res.writeHead(409).end('编辑会话已失效');
       const stale=state.version!==version||state.job.revision!==revision;
       const recheck=req.url==='/ai'&&body.action==='verifyAgentDraft'&&body.allowRebase===true&&!body.live;
       if(stale&&recheck&&body.dirty===false){
         body.before=body.doc;
         body.doc={manifest:state.job.manifest,values:state.job.values};
         body.version=state.version;body.revision=state.job.revision;
-      }else if(stale)return res.writeHead(409).end('工程已由其他窗口修改，请重新载入');
+      }else if(stale)return res.writeHead(409).end('工程文件已变化，请重新载入');
       if(req.url==='/notes')return json((await import('./notes.mjs')).notes(directory,body));
       if(req.url==='/control-audit'){
         approvedRegistry(directory,state,manifest);
@@ -487,16 +497,21 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         }
         const component=body.componentExport;
         const fps=frame===undefined?exportRate(body.fps):undefined;
-        if(component===undefined)snapshot=editionSnapshot(directory,snapshot,body.choice);
+        const preview=body.previewDoc;
+        if(preview!==undefined){
+          if(component!==undefined||!preview?.manifest||!preview.values)throw Error('预览版本无效');
+          approvedRegistry(directory,state,preview.manifest);
+        }else if(component===undefined)snapshot=editionSnapshot(directory,snapshot,body.choice);
         if (active||batch?.busy) return res.writeHead(409).end('已有导出任务，请稍后重试');
         if (values!==undefined || solo!==undefined) throw Error('导出不接受草稿和独显');
-        const file=id.replace(/[^a-zA-Z0-9_-]/g,'_')+(component===undefined?'-':'-component-')+Date.now()+(frame===undefined?'.mp4':'-f'+frame+'.png');
+        const file=id.replace(/[^a-zA-Z0-9_-]/g,'_')+(preview?'-preview-':component===undefined?'-':'-component-')+Date.now()+(frame===undefined?'.mp4':'-f'+frame+'.png');
         const destination=path.resolve(directory,'exports',file);
         active={controller,token:randomUUID()};
         res.writeHead(200,{'content-type':'application/x-ndjson;charset=utf-8'});
         const send=event=>{if(!res.destroyed)res.write(JSON.stringify(event)+'\n');};
         try {
           send({stage:'prepare',token:active.token});
+          if(preview)snapshot=await inCopy(directory,preview,root=>prepare({directory:root,id,mode:'export'}));
           if(component!==undefined){
             const {doc,ids}=component;
             approvedRegistry(directory,state,doc.manifest);
@@ -517,6 +532,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         return;
       }
       const {persistAssets}=await import('./version-restore.mjs');
+      if(!session.allows(req))return res.writeHead(409).end('编辑会话已失效');
       const saved=persistAssets(directory,manifest,values,()=>persistArt(directory,state,manifest,registry=>
         saveProject(directory,registry,{revision,values,manifest,expected:state.job.manifest})));
       const updated=await refresh();
@@ -565,7 +581,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       case '/icon.svg': return respond(req,res,['image/svg+xml',state.icon]);
       case '/editor.js': return respond(req,res,['text/javascript',state.script]);
       case '/editor.css': return respond(req,res,['text/css',state.css]);
-      case '/job': return json({...state.job,identity:{...identity,sequence:selected()?.sequence??0},manual:manualEdits(state.job),version:state.version,language,endpoint,recent:recentResources(directory),media:listMedia(directory,state.job.manifest)});
+      case '/job': return json({...state.job,editorEpoch:session.epoch(),identity:{...identity,sequence:selected()?.sequence??0},manual:manualEdits(state.job),version:state.version,language,endpoint,recent:recentResources(directory),media:listMedia(directory,state.job.manifest)});
       case '/library': return json(listMedia(directory,state.job.manifest));
       case '/version': {
         const patch=selected();
@@ -593,10 +609,17 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       res.end(error.message);
     });
   });
-  await new Promise((ok,fail)=>server.once('error',fail).listen(port,'127.0.0.1',ok));
-  const chats=openChats(directory,server.address().port);
-  const releaseArt=retainArt(directory);
-  return {url:'http://127.0.0.1:'+server.address().port,async close(){for(const check of checks.values())check.close();for(const poll of jobs.values())poll({command:'shutdown'});chats.close();releaseArt();server.close();server.closeAllConnections();await batch?.close();}};
+  const stat=fs.statSync(directory,{bigint:true});
+  const identityKey=stat.ino?stat.dev+'/'+stat.ino:fs.realpathSync(directory);
+  const release=lockSession('editor:'+identityKey,'此工程已打开，请回到原编辑器',localFolder(directory,'editors'));
+  try{await new Promise((ok,fail)=>server.once('error',fail).listen(port,'127.0.0.1',ok));}
+  catch(err){release();throw err;}
+  let chats,releaseArt;
+  try{
+    chats=openChats(directory,server.address().port);
+    releaseArt=retainArt(directory);
+  }catch(err){chats?.close();server.close();release();throw err;}
+  return {url:'http://127.0.0.1:'+server.address().port,async close(){for(const check of checks.values())check.close();for(const poll of jobs.values())poll({command:'shutdown'});chats.close();releaseArt();server.close();server.closeAllConnections();try{await batch?.close();}finally{release();}}};
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {

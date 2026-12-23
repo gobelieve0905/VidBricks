@@ -47,7 +47,7 @@ try{
   });
   const result=await createWithAgent({agent:'pi',cwd,executable,signal:AbortSignal.timeout(240000),
     model:'vbtest/vb-local',prompt:'字母运动动画，尺寸1080x1920，时长59s',
-    report:e=>{if(e.phase==='request')assert.equal(e.model,'vbtest/vb-local');if(e.tool)events.push(e.tool);if(e.phase==='stagePreview')previews.push(e);}},
+    report:e=>{if(e.phase==='request')assert.equal(e.model,'vbtest/vb-local');if(e.phase==='tool')events.push(e.tool);if(e.phase==='stagePreview')previews.push(e);}},
     {doc,id:'LayeredScene'});
   const scene=result.draft.next.manifest.compositions[0];
   assert.equal(result.answer,'完成');

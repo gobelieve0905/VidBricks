@@ -133,7 +133,7 @@ async function checkPng(file,size){
   }finally{await handle.close();}
 }
 
-export async function importMedia(root,manifest,name,stream,{reuse=true,fonts=false,approval}={}) {
+export async function importMedia(root,manifest,name,stream,{reuse=true,fonts=false,approval,canPublish}={}) {
   const file=name.normalize('NFC');
   if (!item(file,fonts)||file.length>150||Buffer.byteLength(file)>225||/[\/<>"|*]/.test(file)||
       /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(file)) throw Error('请使用有效的图片、视频或音频文件名');
@@ -162,6 +162,7 @@ export async function importMedia(root,manifest,name,stream,{reuse=true,fonts=fa
       const match=await duplicate(dir,manifest,file,size,digest,fonts);
       if(match)return {...match,reused:true};
     }
+    if(canPublish&&!canPublish())throw Error('编辑会话已失效，请重新导入');
     for (let i=1;i<=9999;i++) {
       const filename=base+(i===1?'':' ('+i+')')+extension;
       try {

@@ -49,7 +49,16 @@ const editionSession='vidbricks.edition.'+scene.id;
 let choice=resume?.choice??JSON.parse(sessionStorage.getItem(editionSession)??'{}');
 let {version,revision}=job;
 let past=[],future=[],dirty=false,busy=false,conflict=false,reloading=false;
-let refreshAssistant;
+let refreshAssistant,pendingText,disconnected=false;
+function textInput(field){
+  pendingText=field;
+  status();
+}
+function commitText(){
+  const field=pendingText;
+  if(field)field.dispatchEvent(new Event('change'));
+}
+
 const ownership=new WeakMap(),restored=new WeakMap();
 ownership.set(master,job.manual??{});
 const manualKey=()=>JSON.stringify([scene.id,editionKey(choice)]);
@@ -97,7 +106,7 @@ get('loop').onclick=()=>{
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const read=()=>({catalog:manifest.compositions.map(s=>s.id===scene.id?scene:s),composition:scene.id,frame,draft,busy,dirty,conflict,
   master,current,choice,version,revision,bound,generation,manual:ownership.get(master)});
-const locked=()=>busy || plane.dragging() || curves.dragging();
+const locked=()=>disconnected||busy || plane.dragging() || curves.dragging();
 const occupied=()=>locked() || layers?.context().dragging;
 function error(err) {
   const message=err?.message??'';
@@ -108,20 +117,22 @@ function error(err) {
 function status() {
   get('undo').disabled=busy||!past.length;
   get('redo').disabled=busy||!future.length;
-  const savedVersion=editionKey(sanitizeChoice(saved,scene.id,choice))===editionKey(choice);
+  const unsaved=dirty||!!pendingText;
   const task=get('export').dataset.task;
-  get('export').disabled=!task&&(busy||conflict||!savedVersion);
-  get('export').title=task?get('export').getAttribute('aria-label'):savedVersion?ui('导出已保存版本','Export saved version'):ui('先保存新版本','Save the new version first');
+  get('export').disabled=!task&&(busy||conflict);
+  get('export').title=task?get('export').getAttribute('aria-label'):ui('选择版本并导出','Choose a version to export');
   const production=get('production'),title=editionTitle(master,scene.id,choice,ui('母版','Master'));
   production.querySelector('span').textContent=title;
   production.classList.toggle('edition',!isMaster(choice));
   production.title=ui('批量制作 · ','Versions and production · ')+title;
   production.setAttribute('aria-label',production.title);
-  get('save').disabled=busy||!dirty||conflict;
+  get('save').disabled=busy||!unsaved||conflict;
   get('discard').disabled=busy||(!dirty&&!conflict);
-  get('status').classList.toggle('dirty',dirty);
+  get('status').classList.toggle('dirty',unsaved);
   get('status').textContent=conflict?ui('版本冲突','Conflict'):busy?ui('保存中','Saving'):
-    dirty?ui('未保存 · 导出使用已保存版本','Unsaved · Export uses saved edits'):ui('已保存','Saved');
+    pendingText?ui('正在编辑 · 未保存','Editing · Unsaved'):
+    proposalView?ui('AI 预览 · 尚未应用','AI preview · Not applied'):
+    dirty?ui('未保存','Unsaved'):ui('已保存','Saved');
   get('discard').hidden=!dirty&&!conflict;
   get('sync').classList.toggle('changed',dirty||conflict);
   get('sync').title=get('status').textContent;
@@ -140,7 +151,7 @@ function previewProposal(next){
     proposalView={...view,sample,source,input:next,frame:Math.min(sample.graph.duration-1,Math.round(frame*source.fps/scene.fps))};
   }else proposalView=null;
   get('viewport').classList.toggle('proposal',!!proposalView);
-  fit();layers.refresh(true);
+  fit();layers.refresh(true);status();
   void paint();
 }
 let noteFrameView;
@@ -322,6 +333,7 @@ function stepHistory(from,to) {
 }
 const undo=()=>stepHistory(past,future),redo=()=>stepHistory(future,past);
 async function save() {
+  commitText();
   if (occupied()||conflict||!dirty) return;
   pause();busy=true;status();
   try {
@@ -407,7 +419,7 @@ layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked:()=>!!prop
   protection:(info,ids)=>protectTools({scene,read,ids,commit,warn:error,section:()=>section(info,ui('已保护的属性','Protected properties'))}),
   quickEdit:(info,row,count)=>quickEdit(info,row,bound,count),
   fields:(row,info,...args)=>{
-    editFields({error,registry,request,options,occupied,job:{...job,manifest},scene,read,bound,section},row,info,...args);
+    editFields({error,textInput,registry,request,options,occupied,job:{...job,manifest},scene,read,bound,section},row,info,...args);
     if(!row.audio)updateLibrary.effects(row,section(info,ui('效果','Effects')));
   }
 }});
@@ -431,11 +443,20 @@ mountCommands(get,()=>[
   ...shadow.querySelectorAll('[data-command]'),
   ...get('agent-layers').shadowRoot.querySelectorAll('[data-command]')
 ],occupied);
-const exportMedia=exportPanel({get,pause,request,status,queue,draft:read,read:()=>{
-  const sceneSaved=selectScene(projectView(saved,scene.id,choice).manifest,scene.id);
-  const duration=sceneSaved.duration??sceneSaved.timing.duration;
-  return {version,revision,choice,title:editionTitle(saved,scene.id,choice,ui('母版','Master')),dirty,frame:Math.min(frame,duration-1),scene:sceneSaved,duration};
-}});
+const exportMedia=exportPanel({get,pause,request,status,queue,draft:read,save,commitText,
+  hasSaved:()=>editionKey(sanitizeChoice(saved,scene.id,choice))===editionKey(choice),
+  pending:()=>({scene,choice,version,revision,duration,frame,dirty,title:editionTitle(master,scene.id,choice,ui('母版','Master'))}),
+  preview:()=>{
+    if(!proposalView)return;
+    const {manifest,values,source,frame,sample}=proposalView;
+    return {version,revision,frame,scene:source,duration:sample.graph.duration,
+      title:ui('AI 预览','AI preview'),previewDoc:{manifest,values}};
+  },read:()=>{
+    const sceneSaved=selectScene(projectView(saved,scene.id,choice).manifest,scene.id);
+    const duration=sceneSaved.duration??sceneSaved.timing.duration;
+    return {version,revision,choice,title:editionTitle(saved,scene.id,choice,ui('母版','Master')),dirty,frame:Math.min(frame,duration-1),scene:sceneSaved,duration};
+  }
+});
 get('undo').onclick=undo;
 get('redo').onclick=redo;
 get('save').onclick=save;
@@ -513,12 +534,17 @@ window.addEventListener('keydown',e=>{
 },true);
 
 function saveTabState(sceneId) {
+  commitText();
   const same=sceneId===scene.id;
   const context=layers.context();
   const state={scene:sceneId,choice:same?choice:undefined,frame:same?frame:0,zoom:get('zoom').value,selection:same?context.selection:[],
     manual:[master,...past,...future].map(doc=>ownership.get(doc)),
     solo:same?solo:[],revision,baseManifest:saved.manifest,master,past,future,dirty};
-  sessionStorage.setItem(resumeKey,JSON.stringify(state));
+  try{sessionStorage.setItem(resumeKey,JSON.stringify(state));}
+  catch(err){
+    if(err.name!=='QuotaExceededError')throw err;
+    sessionStorage.setItem(resumeKey,JSON.stringify({...state,manual:state.manual.slice(0,1),past:[],future:[]}));
+  }
 }
 function reload(sceneId=scene.id) {
   if (occupied() || reloading) return;
@@ -535,15 +561,16 @@ get('locale').onchange=e=>{
   if (!allowReload()) {e.target.value=document.documentElement.lang.startsWith('en')?'en':'zh';return;}
   sessionStorage.setItem(key,e.target.value);reload();
 };
-// Browser reloads bypass reload(). Keep the draft against which the request started,
-// including the current composition, without saving anything to the project.
-window.addEventListener('pagehide',e=>{
-  if(!reloading&&!e.persisted&&!conflict&&refreshAssistant?.running()){
-    try{saveTabState(scene.id);}catch{/* The reconnect check rejects mismatched drafts. */}
-  }
-});
+// Native reload, browser close and a lost editor connection can precede blur.
+function preserveDraft(){
+  if(reloading||conflict)return;
+  commitText();
+  if(dirty||refreshAssistant?.running())try{saveTabState(scene.id);}catch(err){error(err);}
+}
+window.addEventListener('vidbricks-disconnected',()=>{preserveDraft();disconnected=true;});
+window.addEventListener('pagehide',preserveDraft);
 window.addEventListener('beforeunload',e=>{
-  if (!reloading && (exporting()||dirty||busy||refreshAssistant?.running())) {e.preventDefault();e.returnValue=true;}
+  if (!reloading && (exporting()||dirty||pendingText||busy||refreshAssistant?.running())) {e.preventDefault();e.returnValue=true;}
 });
 const hotfix=Number(document.documentElement.dataset.hotfix);
 const pointers=new Set();
@@ -570,8 +597,8 @@ async function watch() {
       return;
     }
     if (next.revision!==revision && dirty) {
-      conflict=true;status();error(Error(ui('其他窗口已保存。草稿已保留，放弃草稿可载入新版。',
-        'Another window saved changes. Your draft is preserved. Discard to reload.')));
+      conflict=true;status();error(Error(ui('工程文件已在外部更新。草稿已保留，放弃草稿可载入新版。',
+        'Project files changed externally. Your draft is preserved. Discard to reload.')));
     } else reload();
   } catch (err) {error(err);}
 }
@@ -591,7 +618,7 @@ if (resume) {
       const next=rebase(resume.master);
       if(changed&&next.manifest!==saved.manifest) {
         setDocument(next,false);
-        throw Error(ui('两处都修改了工程结构，已保留本窗口草稿','Structure changed in both windows. Your draft is preserved.'));
+        throw Error(ui('工程结构与磁盘版本冲突，已保留当前草稿','Draft and disk structure differ. Your draft is preserved.'));
       }
       setDocument(next,false);
       const compatible=doc=>!changed||equal(doc.manifest,resume.baseManifest);
@@ -620,12 +647,13 @@ mountNotes({...context,related:plane.related,seek,request,
 window.vidbricks=studio;
 const token=new URLSearchParams(location.hash.slice(1)).get('vidbricks');
 if (token&&job.endpoint) connectEditor(async (route,data)=>{
+  if(disconnected)throw Error('编辑器连接已断开');
   const response=await fetch(job.endpoint+route,{method:'POST',headers:{
-    'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data)});
+    'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({...data,editorEpoch:job.editorEpoch})});
   const value=await response.json();
   if (!response.ok) throw Error(value.error);
   return value;
-},()=>({composition:scene.id,frame,selection:studio.selection(),dirty,locked:occupied()||conflict||reloading,
+},()=>({composition:scene.id,frame,selection:studio.selection(),dirty,locked:occupied()||!!pendingText||conflict||reloading,
   version,manifest,values:draft,base:revision,choice}),(values,proposed,sounds)=>{
     change({...current,manifest:proposed??current.manifest,values},'ai');
     if(sounds?.length)updateLibrary.add(sounds);

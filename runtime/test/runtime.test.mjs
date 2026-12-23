@@ -9,7 +9,7 @@ import {root,bundle,digestInputManifest} from '../build.mjs';
 import {audit} from '../rights.mjs';
 import {assetUrl,selectScene} from '../src/scene.mjs';
 import {listMedia} from '../media-library.mjs';
-import {taskMedia} from '../../src/authoring-session.mjs';
+import {taskMedia} from '../../src/task-media.mjs';
 import {assertCodeVideoRuntimeInputsParity} from '../../src/code-video-pipeline.mjs';
 import {renderStream} from '../../scripts/render/frame-pipeline.mjs';
 

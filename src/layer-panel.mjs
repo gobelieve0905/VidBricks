@@ -50,6 +50,11 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   root.append(dock);dock.append(grip,nav,head,main,status);main.append(tree);
   let lastClick;
   function isolate(){view.isolate([...solo])}
+  function toggleSolo(id){
+    if(proposal)return;
+    solo=solo.includes(id)?solo.filter(item=>item!==id):[...solo,id];
+    isolate();draw();
+  }
   function apply(next,selection=ids){
     if(locked())throw Error(ui('请先结束预览或当前操作', 'Finish the preview or current action first'));
     // commit validates the full draft before installing the new binding.
@@ -333,7 +338,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       if(!matches.has(n.id))return;
       const item=el('div',null,`row${ids.includes(n.id)?' selected':''}${n.invisible?' dim':''}`);item.dataset.id=n.id;
       const label=el('div',null,'info'),opened=expanded.has(n.id)||!!query;
-      label.append(button(n.hidden?'○':'◉',()=>patch([n],{hidden:!n.hidden}),'',ui('显示 / 隐藏，影响导出', 'Show / hide in export')),button(n.disabled?'🔒':'·',()=>patch([n],{locked:!n.locked}),'',ui('锁定 / 解锁', 'Lock / unlock')),button(solo.includes(n.id)?'◆':'◇',()=>{solo=solo.includes(n.id)?solo.filter(x=>x!==n.id):[...solo,n.id];isolate();draw()},'',ui('Solo 临时隔离', 'Solo temporarily')));
+      label.append(button(n.hidden?'○':'◉',()=>patch([n],{hidden:!n.hidden}),'',ui('显示 / 隐藏，影响导出', 'Show / hide in export')),button(n.disabled?'🔒':'·',()=>patch([n],{locked:!n.locked}),'',ui('锁定 / 解锁', 'Lock / unlock')),button(solo.includes(n.id)?'◆':'◇',()=>toggleSolo(n.id),'',ui('Solo 临时隔离', 'Solo temporarily')));
       const toggle=button(n.group?opened?'▾':'▸':'',()=>{if(opened)expanded.delete(n.id);else expanded.add(n.id);renderTree()},'',ui('展开 / 折叠', 'Expand / collapse'));toggle.style.marginLeft=`${depth*11}px`;
       const title=button(n.name,e=>{
         const now=performance.now(),twice=n.group&&lastClick?.id===n.id&&now-lastClick.time<400;

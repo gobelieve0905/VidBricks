@@ -234,3 +234,19 @@ test('组件视频从源区间取音，仅混入所选实例',async()=>{
   }});
   assert.deepEqual(first(pcm),[1.5,2,2.5]);
 });
+
+test('换短音频后合法偏移实际解码出声，越界拒绝且允许同时修改偏移',async()=>{
+  const {editProject}=await import('../src/edit.mjs');
+  const {wave}=await import('../../scripts/render/pcm.mjs');
+  const row={...music,mediaDuration:6,props:{loop:false,trimBefore:30},content:asset('audio','long.wav')};
+  row.content.asset.options.push({name:'short',path:'short.wav',duration:.75});
+  const s={...scene,objects:[row]},snap=snapshot(s);
+  snap.assets.set('/assets/short.wav',['audio/wav',wave(new Float32Array(36000).fill(5000))]);
+  const edit=operations=>editProject(registry,snap.job.manifest,base,s.id,0,operations);
+  const change={op:'asset',id:'music',value:'short.wav'};
+  assert.throws(()=>edit([change]),/起播位置/);
+  snap.job.values=edit([change,{op:'layer',id:'music',value:{props:{trimBefore:22}}}]).values;
+  const audio=await mixAudio(snap);
+  assert(audio.slice(0,1600).some(v=>v>100));
+  assert(!audio.slice(3200).some(Boolean));
+});

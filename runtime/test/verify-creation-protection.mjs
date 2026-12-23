@@ -183,7 +183,7 @@ try{
       };
     });
     await page.click('#save');
-    await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('工程已由其他窗口修改'));
+    await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('工程文件已变化'));
     assert.equal(readJson(file).compositions[0].timing.events[0].sources.length,5);
     assert.deepEqual(await state(),[36,4,...original.slice(2)]);
     assert.deepEqual(fs.readFileSync(script),originalScript);

@@ -96,7 +96,10 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
     const target=externalHandoff&&context&&{composition:context.composition,frame:context.frame,
       names:context.selectedLayers?.map(row=>row.name||row.id),requestedModel:options.model,
       requestedThinking:options.thinking,profile};
-    const runOptions={...options,signal,prompt,promptWithoutSkill:referencePrompt({...packet,skill:undefined}),protectProject:!!invitation&&!options.bindingRoot&&(context.mode==='consult'||context.mode==='selection'),
+    const runOptions={...options,signal,prompt,
+      promptWithoutSkill:referencePrompt({...packet,skill:undefined}),
+      resumePrompt:referencePrompt({...packet,skill:undefined},{resume:true}),
+      protectProject:!!invitation&&!options.bindingRoot&&(context.mode==='consult'||context.mode==='selection'),
       onSteer:options.onSteer&&((send)=>options.onSteer(send&& (async message=>{
         const receipt=await send(message);
         currentRequest+='\n'+message;

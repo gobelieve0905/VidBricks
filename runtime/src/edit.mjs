@@ -1,6 +1,6 @@
 import {applyRefineOperations} from '../../src/refine-operations.mjs';
 import {supportsField} from './effects.mjs';
-import {bindScene,validateProject} from './contract.mjs';
+import {bindScene,validateProject,sourceOffsetLimit} from './contract.mjs';
 
 // Only the migration path opts into per-field null resets. Recheck against
 // the intermediate draft so a lock or a copy earlier in the batch is honored.
@@ -25,6 +25,11 @@ export function editProject(registry,manifest,values,sceneId,frame,operations,di
       (draft===values?current:bindScene(registry,scene,draft)).validateOperation(operation);
     }
   });
-  validateProject(registry,manifest,result.values);
+  const updated=validateProject(registry,manifest,result.values).get(sceneId);
+  for(const {op,id} of operations)if(op==='asset'){
+    const row=updated.graph.nodes.get(id);
+    if(row?.audio&&row.props?.trimBefore>sourceOffsetLimit(row,scene.fps))
+      throw Error('起播位置超过新音源时长，请同时调小源偏移。');
+  }
   return result;
 }

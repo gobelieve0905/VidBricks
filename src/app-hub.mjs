@@ -51,12 +51,28 @@ function preview(w,snap,root,base,query,current){
 
 // One mailbox per editor, never choose a target from focus or window order.
 export function createHub(studios){
-  const windows=new Map();
+  const windows=new Map(),owners=new WeakMap();
   const fresh=()=>[...windows.values()].filter(w=>Date.now()-w.last<8000&&studios.get(w.binding.token)===w.binding);
   function poll(binding,body){
     const {windowId,composition,reply}=body;
     if(!/^[a-f0-9-]{36}$/.test(windowId)||typeof composition!=='string')throw Error('无效编辑窗口');
     const key=binding.token+windowId;
+    // A reloaded editor replaces its old mailbox immediately. A delayed poll
+    // cannot revive that mailbox or receive work for the new page.
+    const owner=owners.get(binding),epoch=body.editorEpoch;
+    if(owner||epoch!==undefined){
+      if(!Number.isSafeInteger(epoch)||epoch<1||owner&&(epoch<owner.epoch||epoch===owner.epoch&&owner.key!==key))
+        return {};
+      if(owner&&epoch>owner.epoch){
+        const stale=windows.get(owner.key);
+        if(stale){
+          stale.expired=true;
+          stale.pending?.reject(Error('编辑窗口已刷新，请重新读取'));
+          windows.delete(owner.key);
+        }
+      }
+      if(!owner||epoch>owner.epoch)owners.set(binding,{key,epoch});
+    }
     for(const [k,w] of windows)if(!w.pending&&!w.running&&Date.now()-w.last>120000)windows.delete(k);
     const w=windows.get(key)??{binding,windowId};
     windows.set(key,w);Object.assign(w,{last:Date.now(),composition,dirty:!!body.dirty});
@@ -71,6 +87,7 @@ export function createHub(studios){
     return {id:p.id,...p.message};
   }
   function rpc(w,message){
+    if(w.expired)throw Error('编辑窗口已刷新，请重新读取');
     if(w.pending)throw Error('窗口正在处理另一项请求，请重新读取');
     return new Promise((resolve,reject)=>{
       const done=fn=>v=>{clearTimeout(timer);delete w.pending;fn(v)};

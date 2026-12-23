@@ -54,3 +54,31 @@ test('Codex 新会话接收 canonical Skill developerInstructions',async t=>{
   const start=rows.find(row=>row.method==='thread/start');
   assert.equal(start.params.developerInstructions,'# VidBricks Skill');
 });
+
+test('本地客户端实收请求只在同会话同权限同工具时省去重复档案',async t=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'vb-profile-resume-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const log=path.join(temp,'requests.jsonl'),fixture=path.resolve('test/native-client-fixture.mjs');
+  const entry={id:'profile-codex',name:'Profile Codex',protocol:'codex',identity:'profile-codex',
+    command:process.execPath,prefix:[fixture,'codex',log,'--capture-only'],nativePath:[]};
+  const chat=randomUUID(),skill='创作与精修';
+  const send=async(frame,permissionProfile,catalog)=>{
+    const context={frame,permissionProfile,required:['logo.svg']};
+    const request='保留商标 '+frame;
+    const profile=createAgentProfile({request,context,catalog,entry,skill,permissionProfile});
+    const packet=referencePacket({request,context,catalog,profile});
+    await runAgent({cwd:temp,composition:'LayeredScene',chat,agentProfile:profile,
+      prompt:referencePrompt({...packet,skill}),promptWithoutSkill:referencePrompt(packet),
+      resumePrompt:referencePrompt(packet,{resume:true}),developerInstructions:skill,
+      signal:AbortSignal.timeout(15000)},entry);
+    const rows=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
+    const text=rows.filter(r=>r.method==='turn/start').at(-1).params.input.find(r=>r.type==='text').text;
+    assert(text.includes(request)&&text.includes('logo.svg')&&text.includes(permissionProfile));
+    return text;
+  };
+  const tools={studio_selection:{}};
+  assert.match(await send(1,'controlled-authoring',tools),/能力档案/);
+  assert.doesNotMatch(await send(2,'controlled-authoring',tools),/能力档案/);
+  assert.match(await send(3,'consult',tools),/能力档案/);
+  assert.match(await send(4,'consult',{...tools,video_pick:{}}),/能力档案/);
+});

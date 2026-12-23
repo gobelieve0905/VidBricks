@@ -95,7 +95,7 @@ export function checkReferenceAnalysis(program,files,observed,{allowMissing=fals
   return evidence;
 }
 
-export function compileScene(program,{id,settings,files,brief,expectedSubjects,replayCache,intent,observedReferences,deferReferenceAnalysis},portable=[]){
+export function compileScene(program,{id,settings,files,brief,expectedSubjects,replayCache,intent,observedReferences,deferReferenceAnalysis,deferMotion=false},portable=[]){
   if(!program||typeof program!=='object'||program.events!==undefined&&!Array.isArray(program.events))throw Error('请提供有效的场景对象和 events 数组');
   program=creationDefaults(program,{settings,files});
   const metrics=program.playback?{}:undefined;
@@ -260,11 +260,12 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
       /动画(?!风|感|主题|设计|艺术)|旋转(?:起来|[，。！\s]|$|\d)|旋出|飞入|弹跳|运动(?:起来|[，。！\s]|$)|\b(?:animate|animation|rotate|bounce)\b/i.test(part)));
     return positive||(!/(?:静态|静止|不要动画|取消动画|无动画|no animation|static)/i.test(text)&&prior);
   },false);
-  if(needsMotion&&!timed)throw Error('需求包含动作，请添加可编辑关键帧或动画');
+  const pendingMotion=needsMotion&&!timed?'需求包含动作，请添加可编辑关键帧或动画':undefined;
+  if(pendingMotion&&!deferMotion)throw Error(pendingMotion);
   // A reference may accompany a perfectly valid video-only edit. A
   // specifically required original may itself be the user's desired clip.
   const referenceOnly=new Set(files.filter(f=>f.reference&&!f.required&&f.kind==='video').map(f=>f.path));
   if(needsMotion&&visuals.every(l=>l.component==='Video'&&referenceOnly.has(l.content?.asset?.default)))
     throw Error('成片只有参考视频，请使用创作素材或点名必用的原片');
-  return {scene,metrics,subjects,needsMotion,animated:motionSources(scene,program.components).tracks,assets:[...paths]};
+  return {scene,metrics,subjects,needsMotion,...(pendingMotion?{pendingMotion}:{}),animated:motionSources(scene,program.components).tracks,assets:[...paths]};
 }

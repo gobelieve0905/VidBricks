@@ -286,9 +286,20 @@ internal sealed partial class Library : Form
             else menu.Items.Add(Language.T("从列表移除", "Remove from list"),null,(s,e)=>{
                 settings.recent.Remove(dir); settings.entries.Remove(dir); Persist(); RefreshRows();
             });
-            if(live) menu.Items.Add(Language.T("重新打开编辑器", "Reopen editor"),null,(s,e)=>{
+            if(live) menu.Items.Add(Language.T("重新打开编辑器", "Reopen editor"),null,async (s,e)=>{
                 Workspace target;
-                if(current==null && sessions.TryGetValue(dir,out target)) ShowStudio(target.Url);
+                if(current!=null || !sessions.TryGetValue(dir,out target)) return;
+                bool free=false;
+                try {
+                    using(var client=new System.Net.WebClient()) {
+                        client.Proxy=null;
+                        free=await client.DownloadStringTaskAsync(new Uri(new Uri(target.Url),"/editor-status"))=="free";
+                    }
+                } catch(System.Net.WebException) {}
+                Workspace active;
+                if(current!=null || !sessions.TryGetValue(dir,out active) || active!=target) return;
+                if(free) ShowStudio(target.Url);
+                else Open(dir,false);
             });
             card.ContextMenuStrip=menu;
             card.Disposed+=(s,e)=>menu.Dispose();

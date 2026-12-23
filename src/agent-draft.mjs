@@ -38,16 +38,30 @@ export function referencePacket({request='',context={},link,images=[],catalog={}
     attachments:images.map(image=>({mimeType:image?.mimeType,bytes:image?.data?.length??0}))
   };
 }
-export function referencePrompt(packet){
+// Only the wire view changes. The task file, authorization checks and
+// studio_selection retain the canonical, ordered TurnContext.
+export function promptContext(context){
+  const {selectedLayers:rows,...rest}=context;
+  if(!Array.isArray(rows)||rows.length<2||context.selectedLayerTable)return context;
+  const common={};
+  for(const [key,value] of Object.entries(rows[0])){
+    if(key!=='id'&&rows.every(row=>Object.hasOwn(row,key)&&isDeepStrictEqual(value,row[key])))common[key]=value;
+  }
+  const table={common,rows:rows.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>!Object.hasOwn(common,key)))),
+    decode:'Merge common into each row for selectedLayers in order. Full context: studio_selection.'};
+  return Buffer.byteLength(JSON.stringify(table))<Buffer.byteLength(JSON.stringify(rows))?
+    {...rest,selectedLayerTable:table}:context;
+}
+export function referencePrompt(packet,{resume=false}={}){
   return [
     packet.request,
     '【VidBricks 用户选择与批注上下文】',
-    JSON.stringify({schema:packet.schema,context:packet.context,channel:packet.channel,attachments:packet.attachments}),
-    packet.profile&&`【VidBricks 能力档案】\n${JSON.stringify(packet.profile)}`,
+    JSON.stringify({schema:packet.schema,context:promptContext(packet.context),channel:packet.channel,attachments:packet.attachments}),
+    !resume&&packet.profile&&`【VidBricks 能力档案】\n${JSON.stringify(packet.profile)}`,
     packet.profile?.workspace?.projectCli?.status==='different'&&'工程附带的 CLI 与当前宿主实现不同。当前任务的工具以邀请通道 list 和 help 为准，旧 CLI 可用于复现原版工程。',
     packet.skill&&`【VidBricks 默认 Skill】\n${packet.skill}`,
-    packet.bridgeTools.includes('studio_selection')&&'当前草稿和素材可直接用本轮 VidBricks MCP（如 video_pick、video_verify），工具可延迟发现。只读终端优先用可用的 MCP，无需提权写文件。任务 CLI 可用 probe 实测队列，工具名前加 --files 返回单份 JSON 和按请求顺序的媒体路径、帧号、版本，--collect 自动续取。按返回索引查看，勿按目录时间推测。原生工具的参考观察可直接在 video_verify.references 补交。',
-    `【VidBricks 工程资源视图】\nVidBricks · ${packet.channel?.command??''} list。可用工具名：${packet.bridgeTools.join(', ')}。原生工具、已授权工程目录和任务工具均可自主使用。project_* 查看磁盘资源，video_* 和 studio_selection 读取编辑器当前草稿。资源不可见时必须返回诊断，不能凭空重建或静默替代。`,
+    !resume&&packet.bridgeTools.includes('studio_selection')&&'当前草稿和素材可直接用本轮 VidBricks MCP（如 video_pick、video_verify），工具可延迟发现。只读终端优先用可用的 MCP，无需提权写文件。任务 CLI 可用 probe 实测队列，工具名前加 --files 返回单份 JSON 和按请求顺序的媒体路径、帧号、版本，--collect 自动续取。按返回索引查看，勿按目录时间推测。原生工具的参考观察可直接在 video_verify.references 补交。',
+    `【VidBricks 工程资源视图】\nVidBricks · ${packet.channel?.command??''} list。${resume?'工具目录未变，按需用 list 或 help 查看':'可用工具名：'+packet.bridgeTools.join(', ')}。原生工具、已授权工程目录和任务工具均可自主使用。project_* 查看磁盘资源，video_* 和 studio_selection 读取编辑器当前草稿。资源不可见时必须返回诊断，不能凭空重建或静默替代。`,
     packet.bridgeTools.includes('studio_selection')&&'编辑器任务直接返回候选，由用户在编辑器应用。续改以当前草稿为准。仅确认应用时保留原候选，找不到时说明情况，勿重新创作。'
   ].filter(Boolean).join('\n\n');
 }
@@ -101,7 +115,7 @@ function designRequested(prompt=''){
   return !cancelReview(request)&&
     /(?:先|等待|等我).{0,12}(?:审图|试听|看.{0,5}(?:稿|样)|设计稿|确认.{0,6}(?:再|后))|(?:approve|review) (?:the )?(?:design|preview) first/i.test(request);
 }
-export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},selection,choice={},signal,workspaceFile,
+export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},selection,choice={},signal,workspaceFile,library,
   readOnly=false,prompt,settings,autoSound,reviewProfile,mentions=[],references=[],required=[],attachments=[],projectId,
   permissionProfile,report,onDraft,previewRevision,confirmDesign,requireDesignApproval=false,sources=stagedArt(root,doc.manifest)}){
   const scene=doc.manifest.compositions.find(c=>c.id===id);
@@ -158,6 +172,7 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   // Keeping the brief and authorized media available to workspace scripts
   // prevents an optional bridge tool from silently losing user intent.
   const task=authoring(draftLedger(w),id);
+  if(library!==undefined)task.library=library;
   if(!readOnly&&confirmDesign)task.confirmDesign=confirmDesign;
   if(!readOnly&&(requireDesignApproval||designRequested(prompt)))task.requireDesignApproval=true;
   Object.assign(task,{prompt:String(prompt??''),references:[...references],required:[...required],settings:resolvedSettings,
@@ -207,9 +222,14 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
       const preview=name==='studio_preview';
       if(preview){
         if(readOnly)throw Error('当前为咨询模式，不接收修改');
+        args.changesOnly??=true;
         if(w.scoped)args.scope=w.proposal?.scope??pinned;
       }
       if(w.proposal&&!args.candidate)args.candidate=w.proposal.candidate;
+      if(!preview&&w.scoped&&pinned.kind==='selection'&&!args.query&&args.selectedOnly===undefined&&
+         snap.selection.length){
+        args.selectedOnly=true;
+      }
       const data=await send(preview?'preview':'layers',args,stop);
       reply=windowLayerReply(data);
     }else{

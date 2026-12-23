@@ -2,7 +2,8 @@ import {z} from 'zod';
 import {hash,projectText} from './files.mjs';
 import {canvasSettings,replaceScene} from '../runtime/src/story.mjs';
 import {briefCanvas} from '../runtime/src/brief.mjs';
-import {listMedia} from '../runtime/media-library.mjs';
+import {taskMedia} from './task-media.mjs';
+export {taskMedia};
 import {drawingPath,attachDrawings} from '../runtime/generated-art.mjs';
 import {prepareDraft,previewInputs} from '../runtime/creation-draft.mjs';
 import {automaticSound,completeSound} from '../runtime/video-sound.mjs';
@@ -10,7 +11,6 @@ import {arrange} from '../runtime/agent-sound.mjs';
 import {compileScene} from '../runtime/agent-scene.mjs';
 import {creationIntent} from '../runtime/creation-intent.mjs';
 import {expectations,requestedSubjects} from '../runtime/creation-verification.mjs';
-import {mediaRole} from '../runtime/production-evidence.mjs';
 
 const sessions=new WeakMap();
 export function clearAuthoring(ledger){sessions.delete(ledger);}
@@ -53,12 +53,13 @@ export function beginTask(task,args,settings,files){
   for(const name of [...references,...required])if(!paths.has(name))throw Error('素材不在工程清单 '+name);
   const next={prompt,history,references,required,settings:args.settings,requirementRevision:task.requirementRevision??0,
     casualAd:args.reviewProfile==='game-ad'};
-  const {confirmDesign,requireDesignApproval}=task;
+  const {confirmDesign,requireDesignApproval,library}=task;
   if(task.design)throw Error('已有设计稿，请沿用当前任务。需要调整时请重新展示设计稿');
   if(autoSound!==undefined)next.autoSound=autoSound;
   next.settings=briefFor(next,settings);
   for(const key of Object.keys(task))delete task[key];
   Object.assign(task,next,{drawings:{},initialSettings:next.settings});
+  if(library!==undefined)task.library=library;
   if(confirmDesign)task.confirmDesign=confirmDesign;
   if(requireDesignApproval)task.requireDesignApproval=true;
   return next;
@@ -84,17 +85,11 @@ export function replacementValues(manifest,values,plan){
   if(!plan?.scene||plan.preserve)return values;
   return replaceScene({manifest,values},plan.scene.id,plan.scene).values;
 }
-export function taskMedia(root,manifest,task,input={}){
-  const brief=task.prompt??'';
-  const refs=new Set(task.references??input.references?.map(r=>r.path));
-  const files=listMedia(root,manifest,{fonts:true}).map(f=>({...f,reference:refs.has(f.path),required:task.required?.includes(f.path)??false}));
-  for(const file of files)if(file.reference||file.required)file.role=mediaRole(file,brief);
-  return files;
-}
-export function compileProposal(root,manifest,id,input,task,base,preserve,priorSources){
+export function compileProposal(root,manifest,id,input,task,base,preserve,priorSources,priorSounds){
   const brief=task.prompt??'';
   const settings=programSettings(input,task.settings??base);
   const files=taskMedia(root,manifest,task,input);
+  for(const path of priorSounds?.keys()??[])if(!files.some(f=>f.path===path))files.push({path,name:path.split('/').at(-1),kind:'audio'});
   const intent=creationIntent({prompt:brief,id,doc:{manifest}});
   const config={id,settings,files,brief,intent,assertions:expectations(intent),casualAd:task.casualAd===true,requirementRevision:task.requirementRevision??0};
   config.expectedSubjects=requestedSubjects(brief,config.assertions);
@@ -102,13 +97,17 @@ export function compileProposal(root,manifest,id,input,task,base,preserve,priorS
   config.autoSound=automaticSound(input,brief,requestedAutoSound);
   config.finalAudio=config.autoSound||!!input.soundtrack||!!input.objects.some(n=>n.sound);
   let {program}=prepareDraft(input,config);
-  if(config.autoSound)program=completeSound(program,config);
+  const cues=[];
+  if(config.autoSound)program=completeSound(program,Array.isArray(program.resourcePlan)&&program.resourcePlan.some(n=>n?.kind==='audio')?
+    {...config,onCue:cue=>cues.push(cue)}:config);
   const arranged=program.objects.some(n=>n.sound)?arrange(program,config):{program,config};
   let compiled,deferred;
   try{
     // Reading the source after the authoring write is valid as well.
     // Final verification checks the live ledger and the current media bytes.
-    compiled=compileScene(arranged.program,{...arranged.config,deferReferenceAnalysis:true},manifest.resources?.portable);
+    const deferMotion=Array.isArray(program.resourcePlan)&&program.resourcePlan.some(q=>q?.kind==='motion');
+    compiled=compileScene(arranged.program,{...arranged.config,deferReferenceAnalysis:true,deferMotion},manifest.resources?.portable);
+    deferred=compiled.pendingMotion;
   }catch(error){
     // A partial shot or layer batch is not an application candidate yet.
     // Recompile the full authoring program on every subsequent edit.
@@ -127,8 +126,9 @@ export function compileProposal(root,manifest,id,input,task,base,preserve,priorS
   const doc=replaceScene({manifest,values:{}},id,compiled.scene);
   const drawings=program.components?.length?task.drawings:{};
   const {next,sources}=attachDrawings(root,doc,program,drawings,id,priorSources);
-  const plan={...arranged,preserve,deferred,original:program,drawings,sources,subjects:compiled.subjects,needsMotion:compiled.needsMotion,assets:compiled.assets,
+  const plan={...arranged,cues,preserve,deferred,pendingMotion:compiled.pendingMotion,original:program,drawings,sources,subjects:compiled.subjects,needsMotion:compiled.needsMotion,assets:compiled.assets,
     scene:compiled.scene,revision:hash(JSON.stringify(compiled.scene))};
+  for(const [path,bytes] of priorSounds??[])if(compiled.assets.includes(path))(plan.sounds??=new Map()).set(path,bytes);
   return {plan,text:projectText(next.manifest)};
 }
 // Unbound references (e.g. a gameplay example) are intentionally absent

@@ -31,10 +31,10 @@ export function connectEditor(request,read,apply,applyDrawing,readDrawing,before
           let prepared;
           if(msg.drawing||msg.sounds){
             prepared=await applyDrawing(msg,now);
-            const after=read();
-            if(after.locked||after.manifest!==now.manifest||after.values!==now.values||after.base!==now.base||after.version!==now.version)
-              throw Error('准备绘制期间草稿已变化，请重新读取');
           }
+          const after=read();
+          if(after.locked||after.manifest!==now.manifest||after.values!==now.values||after.base!==now.base||after.version!==now.version)
+            throw Error('准备应用期间草稿已变化，请重新读取');
           apply(msg.values,msg.manifest,prepared?.sounds);reply.applied=true;
           if(checkpoint)reply.checkpoint=checkpoint;
         }catch(e){reply.error=e.message}

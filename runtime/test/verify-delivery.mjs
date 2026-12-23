@@ -136,8 +136,10 @@ try {
       });
       await page.waitForFunction(()=>!document.querySelector('#save').disabled);
       await page.evaluate(()=>{
-        document.querySelector('#agent-layers').shadowRoot.querySelector('.row[data-id="sea"] button[title*="Solo"]').click();
+        document.querySelector('#agent-layers').shadowRoot.querySelector('.row[data-id="sea"] button[aria-label="独显图层"]').click();
       });
+      assert.equal(await page.evaluate(()=>document.querySelector('#agent-layers').shadowRoot
+        .querySelector('.row[data-id="sea"] button[aria-label="取消独显"]')?.getAttribute('aria-pressed')),'true');
       await page.click('#play');
       await page.waitForFunction(()=>window.vidbricks.playback().frame>=127,{timeout:6000});
       assert.equal(await page.evaluate(()=>window.measure()),0);
@@ -145,6 +147,8 @@ try {
       await page.evaluate(()=>window.vidbricks.seek(120));
       save('draftMuteAndSolo',true);
       await page.click('#export');
+      assert.equal(await page.$eval('#exportSource',n=>n.value),'save');
+      await page.select('#exportSource','saved');
       await shot('export');
       await page.click('#render');
       await page.waitForFunction(()=>document.querySelector('#delivery progress').value>1);
@@ -155,6 +159,7 @@ try {
       assert.deepEqual(fresh(),[]);
       save('cancel',true);
       await page.click('#render'); // Reopen settings after cancellation.
+      await page.select('#exportSource','saved');
       await page.select('#format','png');
       await page.click('#render');
       await page.waitForFunction(()=>document.querySelector('#delivery output').textContent.includes('已保存至'));
@@ -162,6 +167,7 @@ try {
       save('still',fresh()[0]);
       await page.click('#export');
       await page.click('#render');
+      await page.select('#exportSource','saved');
       await page.select('#format','mp4');
       await page.click('#render');
       await page.waitForFunction(()=>document.querySelector('#delivery output').textContent.includes('已保存至'),{timeout:90000});

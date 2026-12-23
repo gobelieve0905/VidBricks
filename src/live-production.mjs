@@ -2,7 +2,7 @@ import {requireDesign,assertDelivery,noteDelivery,checkOutput} from './design-re
 import {protectLayers} from './external-edits.mjs';
 import {evidenceLedger} from './agent-feedback.mjs';
 import {afterWrite,watching} from './author-watch.mjs';
-import {authoring,referencePaths,checkList,replacementValues,abandonProposals} from './authoring-session.mjs';
+import {authoring,taskMedia,referencePaths,checkList,replacementValues,abandonProposals} from './authoring-session.mjs';
 import {chunkField,receivePart,compositionSummary,proposalPage,auditFields,shotFields,runAudit,validateCandidate} from './production-transport.mjs';
 import {saveJson} from './files.mjs';
 import path from 'node:path';
@@ -65,7 +65,7 @@ export const liveTools={
   video_read:['Read staged text or a scene.json/drawings module. Use page, offset, limit and ifRevision for bounded reads. Optional candidate reads the matching draft.',{path:z.string(),page:z.number().int().positive().optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().optional(),ifRevision:z.string().optional()}],
   video_write:['Stage UTF-8 content or replace one unique literal excerpt using the current video_read revision. Does not alter the live project.',{path:z.string(),content:z.string().optional(),chunk:chunkField,replace:z.object({revision:z.string(),before:z.string().min(1),after:z.string()}).optional()}],
   video_assets:['Inspect saved media paths and available metadata without transmitting file contents.',page],
-  video_resources:['Search registered component schemas, resource IDs and batch motion/audio suggestions.',resourceFields],
+  video_resources:['Search components and effects, or batch motion/audio queries. Optional scene.json resourcePlan accepts each query with target and chosen candidate. Check resourceTrials for actual use.',resourceFields],
   video_verify:['Check the current revision. section:summary for compact results. references accepts external inspection receipts. Sample checks are not full acceptance. After design approval supply review {revision,pass,outcomes:[{frames,finding,pass}]} in approved order using actual video_pick draft or video_audio mix evidence. Check delivery.status. For long renders use background:true and poll with ticket.',auditFields],
   video_check:['Render the proposed composition or preview one shot. render:false only checks structure.',{...shotFields,...auditFields}],
   video_proposal:['Read change summary. Set page:1 or changesOnly:false for full proposal. A write receipt also includes proposalRevision.',{page:z.number().int().positive().optional(),changesOnly:z.boolean().optional()}],
@@ -153,13 +153,18 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
   if(!Object.hasOwn(liveTools,method))throw Error('未知制作工具');
   const args=z.object({...liveTools[method][1],composition:z.string().optional()}).strict().parse(input);
   if(args.composition&&args.composition!==id)throw Error('请指定当前窗口的合成');
+  const assertSceneWrite=()=>{
+    if(w.readOnly)throw Error('当前为咨询模式，不接收写入');
+    if(w.scoped)throw Error('操作范围由用户指定，请用 studio_preview 提交选区修改');
+  };
+  if(method==='video_write'&&args.path==='scene.json')assertSceneWrite();
   if(method==='video_discard'&&w.proposal?.candidate===args.revision){
     delete w.proposal;
     return result({applied:false,saved:false});
   }
   const scene=m=>m.compositions.find(s=>s.id===id);
   if(method==='video_assets')return result(inspectAssets(root,args));
-  if(method==='video_resources')return result(await resourceQuery(root,manifest,args,{signal,brief:authoring(ledger,id).prompt}));
+  if(method==='video_resources')return result(await resourceQuery(root,manifest,args,{signal,brief:authoring(ledger,id).prompt,library:authoring(ledger,id).library,files:()=>taskMedia(root,manifest,authoring(ledger,id))}));
   const target=active??stage;
   const revision=target?.candidate??target?.revision;
   const verify=async(stop,shot,review,progress,references)=>{
@@ -243,15 +248,14 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
     delete w.stage;delete w.proposal;
     return result({applied:false,saved:false});
   }
-  return nativeTool(root,{previewRevision:w.previewRevision,proposalRevision:()=>w.stage?.revision,sources,workspaceFile:w.workspaceFile,values,bound:!!w.pinned,
+  return nativeTool(root,{assertSceneWrite,previewRevision:w.previewRevision,proposalRevision:()=>w.stage?.revision,sources,workspaceFile:w.workspaceFile,values,bound:!!w.pinned,
     context:{selection:snap.selection,frame:snap.frame,choice:snap.choice,scope:active?.scope??w.scope,mentions:w.mentions},
     capture:query=>{
       if(query.asset==='original')query={...query,asset:undefined,original:true};
       return capture('video_frames',query);
     },
     read:key=>key===file?JSON.stringify((precision??(w.pinned?w.proposal:undefined))?.next.manifest??w.stage?.manifest??original):null},(_,text,proposal)=>{
-    if(w.readOnly)throw Error('当前为咨询模式，不接收写入');
-    if(w.scoped)throw Error('操作范围由用户指定，请用 studio_preview 提交选区修改');
+    assertSceneWrite();
     if(stage!==w.stage)throw Error('提案已变化，请重新读取');
     if(!snap.production||Object.keys(snap.choice??{}).length)throw Error('请使用新版编辑器的母版草稿');
     const candidate=JSON.parse(text);

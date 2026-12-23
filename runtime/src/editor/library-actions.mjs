@@ -47,7 +47,7 @@ export function resourceActions(ctx,catalog){
     if((old||ids.length>1)&&!confirm(prefix+ui('确认替换 ','Replace ')+ids.length+ui(' 层的素材为 ',' layer(s) with ')+file.name+'?'))return;
     const state=read(),targets=[...ids];
     async function apply(){
-      const media=file.kind==='video'?{...file,...await dimensions(file)}:file;
+      const media=['video','audio'].includes(file.kind)?{...file,...await dimensions(file)}:file;
       if(occupied()||read().generation!==state.generation)throw Error(ui('工程已变更，请重新替换','Project changed. Try again.'));
       const next=replaceMedia(state,scene,targets,media,old,scope);
       await checkMedia(ctx,next,targets,media);
@@ -324,6 +324,9 @@ export function resourceActions(ctx,catalog){
         loading=true;
         const ready=async()=>{
           loading=false;
+          if(file.kind==='audio'&&!n.props?.loop&&n.props?.trimBefore>=Math.ceil(media.duration*scene.fps)){
+            problem=ui('起播位置超过新音源时长，请先调小源偏移再替换。','Start is beyond this audio file. Reduce the source offset first.');
+          }
           if(customImage&&file.kind==='video'){
             const task=checking=new AbortController();
             render();

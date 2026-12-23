@@ -208,7 +208,9 @@ export function bindScene(registry,scene,values) {
     .map(row=>[row.id,values.content[row.id]]));
   validateContentOverrides(overrides,graph.nodes);
 
-  function describe(id) {
+  function describe(id,frame) {
+    const region=intervals.find(item=>frame>=item.from&&frame<item.to);
+    if(region)return region.bound.describe(id);
     const row = graph.nodes.get(id);
     check(row,scene.id+' / '+id,'未知实例');
     const controls = [], parameters = [];

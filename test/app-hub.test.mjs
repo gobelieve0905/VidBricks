@@ -176,3 +176,19 @@ test('窗口精修支持按选区增加多轮独立自绘，复用前次源码�
   assert.deepEqual(commands[0].drawing.map(d=>d.components[0].name),['MarkOne','MarkTwo']);
   assert.deepEqual(commands[0].manifest.agentComponents,['MarkOne','MarkTwo']);
 });
+
+test('刷新只保留当前编辑页，取消旧请求并忽略迟到的轮询',async()=>{
+  const binding={project:{id:'film'},ready:true,token:randomUUID()};
+  const hub=createHub(new Map([[binding.token,binding]]));
+  const poll=(windowId,editorEpoch)=>hub.poll(binding,{windowId,editorEpoch,composition:'Film'});
+  const old=randomUUID(),current=randomUUID();
+  poll(old,1);
+  const pending=assert.rejects(hub.dispatch({method:'selection'}),/已刷新/);
+  assert.equal(poll(old,1).type,'snapshot');
+  poll(current,2);
+  await pending;
+  assert.deepEqual(poll(old,1),{});
+  assert.deepEqual(poll(old,2),{});
+  const [project]=await hub.dispatch({method:'projects'});
+  assert.deepEqual(project.windows.map(w=>w.windowId),[current]);
+});

@@ -103,6 +103,27 @@ try{
       await page.$eval('#agentPicker',n=>n.closest('details').open=false);
       await send('把选中的标题改成第一版');await acceptDesign();await title('第一版');await snap(page,'first');
       assert.equal(turns().length,1);
+      // Export exactly the candidate frame, without promoting it to the draft.
+      await page.evaluate(()=>window.vidbricks.seekPreview(47));
+      await page.click('#export');
+      assert.equal(await page.$eval('#exportSource',n=>n.value),'preview');
+      assert.match(await page.$eval('#format option[value=png]',n=>n.textContent),/47/);
+      await page.select('#format','png');
+      await page.click('#render');
+      await page.waitForFunction(()=>['done','failed'].includes(document.querySelector('#export').dataset.task));
+      assert.equal(await page.$eval('#export',n=>n.dataset.task),'done',await page.$eval('#delivery output',n=>n.textContent));
+      const exported=fs.readdirSync(path.join(directory,'exports')).find(n=>n.endsWith('-f47.png')&&n.includes('-preview-'));
+      assert(exported);
+      assert(!fs.readFileSync(path.join(directory,'vidbricks-refine.json'),'utf8').includes('第一版'));
+      const {prepare}=await load('runtime/host.mjs'),{still}=await load('runtime/delivery.mjs');
+      const original=await prepare({directory,mode:'export'});
+      const proof=fs.readFileSync(path.join(directory,'exports',exported));
+      assert(!proof.equals(await still(original,47)));
+      const values=original.job.values;
+      values.content={...values.content,'scene:title':{...values.content?.['scene:title'],text:'第一版'}};
+      assert(proof.equals(await still(original,47)));
+      await page.click('#export');await page.click('#delivery form button');
+      await page.evaluate(()=>window.vidbricks.seekPreview(26));
       await page.waitForFunction(()=>document.querySelector('#agentPicker').disabled);
       assert.equal(lastParams('thread/start').approvalsReviewer,'auto_review');
       assert.equal(lastParams('turn/start').approvalPolicy,'on-request');

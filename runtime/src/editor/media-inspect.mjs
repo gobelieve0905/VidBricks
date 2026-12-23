@@ -53,7 +53,7 @@ export async function waveform(path){
   cache.set(path,data);
   return data;
 }
-const time=duration=>Math.floor(duration/60)+':'+String(Math.floor(duration%60)).padStart(2,'0');
+const time=duration=>duration>0&&duration<1?Math.round(duration*1000)+' ms':Math.floor(duration/60)+':'+String(Math.floor(duration%60)).padStart(2,'0');
 export function mediaCards(pause,error){
   let active,queue=Promise.resolve(),cleanups=[];
   const observer=new IntersectionObserver(entries=>{

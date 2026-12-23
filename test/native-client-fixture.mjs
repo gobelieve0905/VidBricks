@@ -22,7 +22,7 @@ function launcherFrom(text){
 }
 function perform(prompt){
   write({prompt,active});
-  if(!prompt.includes('VidBricks · '))return '本地响应';
+  if(flags.includes('--capture-only')||!prompt.includes('VidBricks · '))return '本地响应';
   const row=prompt.split('\n').findLast(s=>s.includes("vb.mjs' list"));
   const file=row?.slice(0,row.indexOf("' list")).split(" '").at(-1).replaceAll("'\\''","'").replaceAll("''","'");
   if(!file||!path.isAbsolute(file)||!path.basename(path.dirname(file)).startsWith('vidbricks-turn-'))throw Error('Missing tool link');

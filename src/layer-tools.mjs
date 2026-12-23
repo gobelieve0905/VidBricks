@@ -24,8 +24,8 @@ export const windowLayerTools={
   projects:[{},'List open projects and editing windows.'],
   selection:[{project:z.string().optional(),windowId:z.string().optional(),candidate},'Read the current playhead, selection IDs, composition, window and revision. Optional candidate reads the corresponding preview. With one open window no names are needed. Pass its scope and revision to studio_preview.'],
   layers:[{...selector,...layerOptions,selectedOnly:z.boolean().optional()},
-    'Read the live unsaved draft, revision and selection. Query by ID/name or selectedOnly:true to get selection scope. Include candidate from studio_preview to inspect that version.'],
-  preview:[{...change,...layerFile},'Preview without applying. '+layerHelp+' Returns candidate for video_frames, video_pick and video_audio. Pass the same base revision and latest candidate to refine it, omit candidate to restart. changesOnly:true returns changed rows.'],
+    'Read the live unsaved draft, revision and selection. Query by ID/name or selectedOnly:true to get selection scope. Bound selection tasks default to selected rows. selectedOnly:false requests all. Continue with offset:next. Include candidate from studio_preview to inspect that version.'],
+  preview:[{...change,...layerFile},'Preview without applying. '+layerHelp+' Returns candidate for video_frames, video_pick and video_audio. Pass the same base revision and latest candidate to refine it, omit candidate to restart. Bound tasks default to changed rows for property edits. changesOnly:false returns all rows.'],
   apply:[change,'Apply revision and candidate from studio_preview as one undoable change after the task questions are answered. The project-local MCP path saves a recoverable checkpoint first. Alternatively repeat exactly one original preview request.']
 };
 

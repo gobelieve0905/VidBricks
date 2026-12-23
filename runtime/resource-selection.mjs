@@ -31,6 +31,7 @@ export function rankResources(input,items){
   const query=norm(input.query),need=[query,norm(input.material),norm(input.style)].join(' ');
   if(query.length<2||!['motion','audio'].includes(input.kind))return [];
   const action=marks(query,actions),material=marks(need,materials),style=marks(need,qualities);
+  const tone=input.kind==='audio'?marks(need,qualitiesOfSound):[];
   const avoid=(Array.isArray(input.avoid)?input.avoid:[input.avoid]).map(norm).filter(Boolean);
   const unknown=[input.style,input.material].map(norm).filter(v=>v&&!marks(v,materials).length&&
     !marks(v,qualities).length&&!(input.kind==='audio'&&marks(v,qualitiesOfSound).length));
@@ -50,8 +51,11 @@ export function rankResources(input,items){
     if(input.kind==='audio'&&/jingle|短句|配乐/.test(text)&&!exact&&!/配乐|短句|jingle/.test(query))continue;
     const ratio=input.duration>0&&item.duration>0?item.duration/input.duration:1;
     if(ratio>2||ratio<.35||item.kind==='audio'&&ratio>1.3)continue;
-    const score=Math.round((exact?100:91)+(item.local?3:0)-Math.abs(1-ratio)*18);
-    if(score>=75)matches.push({item,score:Math.min(score,100)});
+    const timbre=marks(text,qualitiesOfSound);
+    if(tone.length&&timbre.length&&!tone.every(t=>timbre.includes(t)))continue;
+    const toneUnknown=!!tone.length&&!timbre.length;
+    const score=Math.round((exact?100:91)-(toneUnknown?8:0)+(item.local?3:0)-Math.abs(1-ratio)*18);
+    if(score>=75)matches.push({item,score:Math.min(score,100),...(toneUnknown?{toneUnknown}: {})});
   }
   return matches.sort((a,b)=>b.score-a.score||Number(!!b.item.local)-Number(!!a.item.local)).slice(0,3);
 }
@@ -71,8 +75,9 @@ export function localRows(manifest,files=[]){
   for(const entry of manifest.resources?.portable??[])if(entry.effect){
     rows.push({id:entry.hash,name:entry.name,tags:entry.effect.type,kind:'motion',duration:entry.effect.duration,local:true,effect:entry.effect});
   }
-  for(const file of files)if(file.kind==='audio'&&!file.reference&&!file.required&&!/^VB-/.test(file.name)){
+  for(const file of files)if(file.kind==='audio'&&!file.reference&&!file.required){
     const meta=manifest.resources?.assets?.[file.path];
+    if(/^VB-/.test(file.name)&&!meta?.name)continue;
     if(!meta?.removed)rows.push({id:file.path,name:meta?.name??file.label??file.name,tags:[meta?.usage,file.usage,meta?.tags,file.tags].join(' '),kind:'audio',local:true,duration:file.duration});
   }
   return rows;
@@ -84,9 +89,10 @@ export async function searchCandidates(queries,local,library=publicLibrary,signa
     q.query.length>96||Buffer.byteLength(JSON.stringify(q))>800))throw Error('每项需指定 motion 或 audio 及简短用途 query');
   const catalog=library&&await catalogFor(library,signal);
   const rows=local.concat(catalog?.items??[]);
-  const results=queries.map(q=>rankResources(q,rows).map(({item,score})=>{
+  const results=queries.map(q=>rankResources(q,rows).map(({item,score,toneUnknown})=>{
     const info={id:item.id,name:item.name,from:item.local?'project':'public',duration:item.duration,score,
-      license:item.license,version:item.version};
+      license:item.license,version:item.version,...(!item.local?{catalogRevision:catalog.revision,contentKey:item.sha256?.slice(0,16)}:{}),
+      ...(toneUnknown?{tone:'待试听'}:{})};
     return Buffer.byteLength(JSON.stringify(info))<=300?info:null;
   }).filter(Boolean));
   return {results,more:!catalog?'公开库不可用，按需要原创':undefined};
