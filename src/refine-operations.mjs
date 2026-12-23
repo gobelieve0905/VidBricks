@@ -27,7 +27,7 @@ function mergeProps(previous, patch, allowReset) {
 }
 
 // Each batch is atomic. The caller publishes only the final, validated draft.
-export function applyRefineOperations(draft, operations, {objects, events, positionVersion, scene, frame=0, allowPropReset=false, validateOperation}) {
+export function applyRefineOperations(draft, operations, {objects, events, positionVersion, scene, frame=0, directTarget=false, allowUnchanged=false, allowPropReset=false, validateOperation}) {
   if (!Array.isArray(operations) || !operations.length) throw Error('请提供编辑操作');
   const byId = new Map(objects.map(object => [object.id, object]));
   const eventById = new Map(events.map(event => [event.id, event]));
@@ -103,10 +103,11 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         const result=duplicateLayers(scene,values,[id],{full:value==='full',detached:value==='detached',subtree:value==='full'||value==='detached'&&object.family.startsWith('vb-part-')});
         label=`${object.name} · 复制`;before=id;after=result.ids[0];values=result.values;
       } else if(scene&&op==='layer'){
-        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','scaleX','scaleY','props','typography','keys','keyEdits','effects','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
+        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','scaleX','scaleY','props','typography','keys','keyEdits','keyInsert','keyRemove','effects','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
         const old=layerData(scene,values).edits[id]??{};
         const patch={...expandKeyEdits(object,value)};
-        const transformTarget=componentRoot(layerGraph(scene,values),object);
+        const transformTarget=directTarget?object:componentRoot(layerGraph(scene,values),object);
+        const priorPose=sampleLayer(transformTarget,values,frame);
         let appliedKeys;
         if(transformTarget.id!==object.id&&value.keyEdits&&transformTarget.keys?.length){
           const rootPatch=expandKeyEdits(transformTarget,value);
@@ -142,11 +143,17 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
           const selected=keys=>JSON.stringify(keys.filter(k=>frames.has(k.f)));
           before=selected(transformTarget.id!==object.id?transformTarget.keys:object.keys);after=selected(appliedKeys??patch.keys??[]);
         }else{
-          before=JSON.stringify(old);after=JSON.stringify(layerData(scene,values).edits[id]??{});
+          const changed=layerData(scene,values).edits[id]??{};
+          if(Object.keys(posePatch).length||transformTarget.id!==object.id){
+            before=JSON.stringify({edit:old,pose:priorPose});
+            after=JSON.stringify({edit:changed,pose:sampleLayer(layerGraph(scene,values).nodes.get(transformTarget.id),values,frame)});
+          }else{
+            before=JSON.stringify(old);after=JSON.stringify(changed);
+          }
         }
       } else if (op === 'move' || op === 'position') {
         if (!Array.isArray(value) || value.length !== 2 || !value.every(n => inRange(n, -4096, 4096))) throw Error(`位置参数无效：${id}`);
-        const target=scene?componentRoot(layerGraph(scene,values),object):object;
+        const target=scene&&!directTarget?componentRoot(layerGraph(scene,values),object):object;
         const sample=scene&&sampleLayer(target,values,frame);
         before = sample?[sample.x,sample.y]:positionOffset(values.positions, target.id);
         const delta=op==='move'&&positionVersion===2?parentDelta(scene?
@@ -160,7 +167,7 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         else delete positions[target.id];
         values = target.keys?.length&&scene?changePose(values,scene,layerGraph(scene,values).nodes.get(target.id),frame,{x:after[0],y:after[1]}):{...values, positions};
       } else if (op === 'scale') {
-        const target=scene?componentRoot(layerGraph(scene,values),object):object;
+        const target=scene&&!directTarget?componentRoot(layerGraph(scene,values),object):object;
         if (positionVersion !== 2 || target.scalable !== true || !inRange(value, scaleMin, scaleMax)) throw Error(`对象不支持该缩放：${id}`);
         before = scene?sampleLayer(target,values,frame).scale:scalePercent(values, target.id);
         after = value;
@@ -184,6 +191,6 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
     }
     if (JSON.stringify(before) !== JSON.stringify(after)) changes.push({label, before, after});
   }
-  if (!changes.length) throw Error('AI 提议未改变当前草稿');
+  if (!changes.length&&!allowUnchanged) throw Error('AI 提议未改变当前草稿');
   return {values, changes};
 }

@@ -4,7 +4,7 @@ export function normalizeTurnLoop(value){
   if(value===undefined||value===null||value===false)return;
   if(typeof value!=='object'||Array.isArray(value))throw Error('Agent 多轮策略无效');
   const maxTurns=value.maxTurns===undefined?3:value.maxTurns;
-  if(!Number.isSafeInteger(maxTurns)||maxTurns<1||maxTurns>8)throw Error('Agent 多轮次数无效');
+  if(!Number.isSafeInteger(maxTurns)||maxTurns<1)throw Error('Agent 多轮次数无效');
   if(value.observe!==undefined&&typeof value.observe!=='function')throw Error('Agent 观察回调无效');
   if(value.revise!==undefined&&typeof value.revise!=='function')throw Error('Agent 修订回调无效');
   return {schema:TURN_LOOP_SCHEMA,maxTurns,observe:value.observe,revise:value.revise};

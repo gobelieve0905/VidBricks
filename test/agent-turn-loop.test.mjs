@@ -27,7 +27,9 @@ test('Agent 多轮策略在同一任务通道中观察后继续修订',async t=>
 test('多轮策略在完成、次数上限和取消条件下停止',async()=>{
   assert.equal(normalizeTurnLoop(undefined),undefined);
   assert.throws(()=>normalizeTurnLoop({maxTurns:0}),/次数/);
-  assert.throws(()=>normalizeTurnLoop({maxTurns:9}),/次数/);
+  assert.equal(normalizeTurnLoop({maxTurns:13}).maxTurns,13);
+  assert.equal(observationLoop(13).maxTurns,13);
+  assert.throws(()=>normalizeTurnLoop({maxTurns:Infinity}),/次数/);
   const policy=normalizeTurnLoop({maxTurns:2});
   assert.equal(await nextTurn({policy,turn:2}),undefined);
   assert.equal(await nextTurn({policy,turn:1,snapshot:{checked:true}}),undefined);

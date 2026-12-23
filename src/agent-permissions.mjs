@@ -46,11 +46,14 @@ function collect(value,base,output=new Set()){
   return output;
 }
 
-function localRuntimePath(value){
-  const target=path.resolve(value);
-  return target.startsWith('/Applications/VidBricks.app/')||
-    ['/bin/zsh','/bin/bash','/bin/sh','/usr/bin/env','/usr/bin/node','/usr/local/bin/node'].includes(target)||
-    /\/(?:vidbricks-turn-|vb-author-run-|vb-render-)[^/]*(?:\/|$)/.test(target);
+// A shell can do more than the paths in its command line suggest. Native
+// clients may request confirmation for arbitrary commands. Only recognize
+// a literal single-file read here, never installation or temp prefixes.
+function literalRead(command){
+  if(typeof command!=='string'||/[\r\n$`;&|<>*?{}()]/.test(command))return;
+  const body=command.match(/^\/bin\/(?:bash|zsh|sh)\s+-l?c\s+"([^"]+)"$/)?.[1]??command;
+  const m=body.match(/^(?:\/bin\/)?cat\s+(?:--\s+)?(?:'([^']+)'|"([^"]+)"|([^\s'"\\]+))$/);
+  return m&&(m[1]??m[2]??m[3]);
 }
 
 // The selected VidBricks project is the default trust boundary. Paths inside
@@ -61,23 +64,15 @@ export function workspacePermissionAllowed(root,{cwd,command,paths,permissions}=
   if(!boundary||!inside(boundary,existingRealpath(cwd??root)))return false;
   const values=[paths,permissions];
   const found=collect(values,cwd??root);
+  if(!found.size&&command==null)return false;
   for(const value of found){
     const real=existingRealpath(value);
-    if(inside(boundary,real)||localRuntimePath(real))continue;
+    if(inside(boundary,real))continue;
     return false;
   }
   if(command!==undefined){
-    const commands=collect(command,cwd??root);
-    for(const value of commands){
-      const real=existingRealpath(value);
-      if(inside(boundary,real)||localRuntimePath(real))continue;
-      return false;
-    }
-    if(typeof command==='string'&&(
-      /(?:^|[\s"'])\.\.(?:[\\/]|$)/.test(command)||
-      /(?:^|[\s"'`])~(?:[\\/]|$)/.test(command)||
-      /(?:^|[\s"'`])\$(?:\{)?(?:HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|TMPDIR|TEMP|TMP)(?:\})?(?:[\\/]|$)/i.test(command)
-    ))return false;
+    const file=literalRead(command);
+    if(!file||!pathInsideWorkspace(boundary,file))return false;
   }
   return true;
 }

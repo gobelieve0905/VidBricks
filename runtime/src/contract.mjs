@@ -23,7 +23,7 @@ function accepts(field,value) {
 
 function property(field,value,where) {
   check(accepts(field,value),where,'属性类型或值无效');
-  if (field.range) check(value>=field.range[0] && value<=field.range[1],where,'属性超出范围');
+  if (field.range) check(value>=field.range[0] && value<=field.range[1],where,'属性超出范围 '+field.range.join('–')+'，收到 '+value);
   if (field.options) check(field.options.includes(value),where,'属性不在选项中');
 }
 
@@ -126,7 +126,8 @@ function fieldsFor(entry,source,where) {
   const fields = new Map();
   for (const [key,value] of Object.entries(source.props??{})) {
     const path = where+' / '+key;
-    check(has(entry.props,key),path,'未声明属性');
+    check(has(entry.props,key),path,'未声明属性，可用属性为 '+(Object.keys(entry.props??{}).join(', ')||'无')+
+      (source.audio&&key==='volume'?'，音频音量请用图层 opacity（0–100）':''));
     const field = constrain(entry.props[key],source.ranges?.[key],source.options?.[key],path);
     property(field,value,path);
     fields.set(key,{...field,default:value,slot:'props'});

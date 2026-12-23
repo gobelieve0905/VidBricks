@@ -58,7 +58,8 @@ export function evidenceLedger(){
     if(e.type!=='tool_execution_end')return;
     const {result:r={},isError}=e,info=r.details??{};
     if(info.watch?.revision&&!isError)observe({type:'tool_execution_end',toolName:'video_frames',result:{content:r.content,details:info.watch}});
-    const name=e.toolName==='video_workspace'&&info.captured?'video_frames':e.toolName;
+    const frame=e.toolName==='video_image'||e.toolName==='video_workspace'&&info.captured;
+    const name=frame?'video_frames':e.toolName;
     const args=requests.get(e.toolCallId)??e.args;
     requests.delete(e.toolCallId);
     const images=r.content?.filter?.(b=>b.type==='image')??[];
@@ -75,9 +76,9 @@ export function evidenceLedger(){
     }
     if(writeTool(name)&&info.written?.length||name==='studio_preview'&&r.candidate){counts.writes++;failed.clear();}
     if(checkTool(name)&&images.length)counts.sheets++;
-    if(name==='video_image'||name==='video_task')counts.thumbnails+=images.length;
+    if(e.toolName==='video_image'||name==='video_task')counts.thumbnails+=images.length;
     if(name==='video_compute'&&info.inspect||name==='video_run'&&info.code===0)counts.calculations++;
-    if(name==='video_audio'&&info.levels?.length){
+    if(name==='video_audio'&&(info.levels?.length||info.summary)){
       if(info.clip&&r.content?.some(b=>b.type==='audio'))counts.clips++;
       counts.measurements++;
       const key=JSON.stringify([info.revision,info.asset,info.layer,info.from,info.to]);

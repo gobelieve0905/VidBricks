@@ -44,7 +44,7 @@ export function layerProposal(doc,id,frame,request,directory,priorSources){
   if(result.conflicts.length||result.outside.length)
     throw Error([...result.conflicts,...result.outside.map(id=>'范围外 '+id)].join('、'));
   if(!modern){
-    const edits=applyRefineOperations(values,operations,{scene,objects:layerGraph(scene,values).all,
+    const edits=applyRefineOperations(values,operations,{scene,directTarget:true,objects:layerGraph(scene,values).all,
       events:scene.timing?.events??[],frame,positionVersion:manifest.positionVersion});
     result.next={manifest,values:edits.values};
     result.changes=edits.changes;

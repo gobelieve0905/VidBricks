@@ -322,7 +322,7 @@ export function agentCatalog({env=process.env,home=userHome(),cwd,executable,age
         externalLauncherInfo={protocol:item.protocol,command:item.command,portable:!!projectConfig};
         const publicEntry={id:'external',name:'Agent APP / Terminal',protocol:'external',identity,available:true,status:'external',
           launcher:externalLauncherInfo};
-        externalRuntime={...publicEntry,...cmd,prefix,nativePath,dirs,launcherProtocol:item.protocol};
+        externalRuntime={...publicEntry,...cmd,prefix,nativePath,dirs,...item.wsl?{wsl:item.wsl}:{},launcherProtocol:item.protocol};
         launchers.set('external',externalRuntime);
         agents.push(publicEntry);
       }

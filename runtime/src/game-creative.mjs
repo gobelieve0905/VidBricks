@@ -69,8 +69,8 @@ const acquisition=/买量|投放素材|推广视频|安装引导|下载(?:页|�
 const production=/替换|改成|换成|换皮|改编|改为|更换|重做|reskin|replace/i;
 function signals(brief){
   const text=intentText(brief);
-  const blocked=noTask.test(text.replace(/(?:不要|不用|无需)\s*(?:音效|音乐|配乐|BGM|字幕|配音)/gi,''))||/关于|讲解|讨论|广告风格|关闭广告|没有广告|广告是什么|不含广告/.test(text)||other.test(text)||reference.test(text.replace(/参考素材(?:的)?玩法/g,'玩法'))||/(?:不做|并非|不要|不需要|不是|不用|禁止|不含|无须|取消|非休闲|do not|don't|not a)[^，。；,\n]{0,18}(?:广告|投放|买量|游戏|下载|ending|end card|ads?\b)|(?:游戏|广告).{0,8}(?:仅供参考|仅作参考)|咖啡|汽车广告|宣传片|演示文档|纯录屏|游戏实录/i.test(text);
-  const game=genre.test(text)||product.test(text);
+  const blocked=noTask.test(text.replace(/(?:不要|不用|无需)\s*(?:音效|音乐|配乐|BGM|字幕|配音)/gi,''))||/关于|讲解|讨论|广告风格|关闭广告|没有广告|广告是什么|不含广告/.test(text)||other.test(text)||reference.test(text.replace(/参考素材(?:的)?玩法/g,'玩法'))||/(?:不做|并非|不要|不需要|不是|不用|禁止|不含|无须|取消|非休闲|do not|don't|not a)[^，。；,\n]{0,18}(?:广告|投放|买量|游戏|下载|ending|end card|ads?\b)|(?:游戏|广告).{0,8}(?:仅供参考|仅作参考)/i.test(text);
+  const game=genre.test(text)||product.test(text)&&/游戏|手游|玩法|买量|玩家|安装|下载|game|install/i.test(text);
   const goal=acquisition.test(text)||ad.test(text);
   const makeover=/玩法|机制|gameplay/i.test(text)&&/界面|UI|换皮|reskin/i.test(text)&&production.test(text);
   const author=task.test(text)||production.test(text);

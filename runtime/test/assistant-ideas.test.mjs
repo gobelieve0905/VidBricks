@@ -92,7 +92,7 @@ test('明确移动绕过模型但保留锁定校验、实际前后画面和草�
   const {editLayers}=await import('../../src/layers.mjs');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-local-edit-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  fs.cpSync(directory,root,{recursive:true});
+  fs.cpSync(directory,root,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
   const request={...body,action:'refine',prompt:'将 scene:title 向右移动20像素'};
   const context={...ctx,directory:root,invoke:async()=>assert.fail('不应调用模型')};
   const original=structuredClone(doc);
@@ -110,7 +110,7 @@ test('明确目标按组和时间读取，补读只扩展上下文，禁止越�
   const fs=await import('node:fs'),os=await import('node:os');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-focus-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  fs.cpSync(directory,root,{recursive:true});
+  fs.cpSync(directory,root,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
   const seen=[];
   const request={...body,action:'refine',scope:{kind:'range',from:8,to:48},prompt:'只把图层 cards:a 的不透明度改为 72%，其他图层保持不变。'};
   const run=answer=>assistant({...ctx,directory:root,invoke:async({prompt})=>{
@@ -130,7 +130,7 @@ test('多目标补读后仍拒绝漏改、越界，合法操作产生独立图�
   const fs=await import('node:fs'),os=await import('node:os');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-pair-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  fs.cpSync(directory,root,{recursive:true});
+  fs.cpSync(directory,root,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
   const ids=['cards:a:disc','cards:a:tile'];
   const request={...body,action:'refine',scope:{kind:'all'},prompt:'只把图层 '+ids.join('、')+' 的不透明度改为 72%，其他图层保持不变。'};
   const run=operations=>{

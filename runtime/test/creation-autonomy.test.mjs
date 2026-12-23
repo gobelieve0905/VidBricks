@@ -65,7 +65,9 @@ test('同一任务通过用户原生客户端和外部窗口，自主选帧、�
     assert.equal(skill,${JSON.stringify(videoGuide('skill'))});
     assert(prompt.includes(skill));
     assert(Array.isArray(images));
-    assert.equal(fs.realpathSync(process.cwd()),${JSON.stringify(fs.realpathSync(directory))});
+    assert.notEqual(fs.realpathSync(process.cwd()),${JSON.stringify(fs.realpathSync(directory))});
+    assert(fs.existsSync('vidbricks-project.json'));
+    assert(fs.existsSync('public/gel-1.svg'));
     const list=await call('video_task',{section:'assets'});
     assert(!list.isError&&!list.content[0].text.includes('.studio.json'));
     const rows=[];
@@ -146,6 +148,7 @@ test('自主广告在同一会话内复核，只采纳同版证据，旧版结�
       const r=await call(name,args);
       assert(!r.isError,r.content[0].text?.slice(0,240));return r.details;
     };
+    await run('video_begin',{prompt:${JSON.stringify(body.prompt)},reviewProfile:'game-ad'});
     await run('video_write',{path:'scene.json',content:${JSON.stringify(JSON.stringify({...program,soundtrack:false}))}});
     const first=await run('video_verify');
     assert(!first.quality.passed&&first.revision);

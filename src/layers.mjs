@@ -24,7 +24,7 @@ const fields = {
   crop:c=>record(c)&&['cover','contain','fill'].includes(c.fit)&&number(c.x,0,100)&&number(c.y,0,100)&&
     number(c.zoom,10,400)&&number(c.zoomY,10,400)&&Object.keys(c).every(k=>['fit','x','y','zoom','zoomY'].includes(k)),
   effects:v=>Array.isArray(v)&&v.length<=32&&v.every(record),props:validProps,keys:validKeys,typography:validTypography,
-  protect:keys=>Array.isArray(keys)&&keys.length<=8&&keys.every(k=>['position','scale','style','text','asset','timing','animation','structure'].includes(k)),
+  protect:keys=>Array.isArray(keys)&&keys.length<=10&&keys.every(k=>['position','scale','scaleX','scaleY','style','text','asset','timing','animation','structure'].includes(k)),
   animation:validAnimation,timeMode:v=>isMode(timeModes,v),sync:v=>isMode(syncModes,v),
 };
 function validProps(p){return record(p)&&Object.entries(p).every(([k,v])=>validId(k)&&(text(v)||typeof v==='boolean'||Number.isFinite(v)))}
@@ -383,7 +383,7 @@ export function changePose(values,scene,n,frame,patch){
     pose.scaleX=pose.scaleY=pose.scale;
   if(patch.scaleX!==undefined)pose.scaleX=patch.scaleX;
   if(patch.scaleY!==undefined)pose.scaleY=patch.scaleY;
-  if(!Object.hasOwn(patch,'scaleX')&&!Object.hasOwn(patch,'scaleY')&&
+  if(!Object.hasOwn(patch,'scale')&&!Object.hasOwn(patch,'scaleX')&&!Object.hasOwn(patch,'scaleY')&&
      !n.keys?.some(key=>key.scaleX!==undefined||key.scaleY!==undefined)){
     delete pose.scaleX;delete pose.scaleY;
   }
@@ -404,8 +404,8 @@ export function changePose(values,scene,n,frame,patch){
   }
   const scales={...values.scales},scalesX={...values.scalesX},scalesY={...values.scalesY};
   if(pose.scale===100)delete scales[n.id];else scales[n.id]=pose.scale;
-  if(pose.scaleX!==undefined){if(pose.scaleX===100)delete scalesX[n.id];else scalesX[n.id]=pose.scaleX;}
-  if(pose.scaleY!==undefined){if(pose.scaleY===100)delete scalesY[n.id];else scalesY[n.id]=pose.scaleY;}
+  if(pose.scaleX!==undefined){if(pose.scaleX===pose.scale)delete scalesX[n.id];else scalesX[n.id]=pose.scaleX;}
+  if(pose.scaleY!==undefined){if(pose.scaleY===pose.scale)delete scalesY[n.id];else scalesY[n.id]=pose.scaleY;}
   const next={...values,positions:{...values.positions,[n.id]:[pose.x,pose.y]},scales};
   if(Object.keys(scalesX).length||values.scalesX!==undefined)next.scalesX=scalesX;
   if(Object.keys(scalesY).length||values.scalesY!==undefined)next.scalesY=scalesY;
@@ -451,8 +451,8 @@ function scaleTrackByRatio(values,scene,n,ratioX,ratioY=ratioX){
     throw Error(`宽高缩放会超出 ${n.name} 的 10–400% 范围`);
   const scales={...values.scales},scalesX={...values.scalesX},scalesY={...values.scalesY};
   if(scale===100)delete scales[n.id];else scales[n.id]=scale;
-  if(scaleX===100)delete scalesX[n.id];else scalesX[n.id]=scaleX;
-  if(scaleY===100)delete scalesY[n.id];else scalesY[n.id]=scaleY;
+  if(scaleX===scale)delete scalesX[n.id];else scalesX[n.id]=scaleX;
+  if(scaleY===scale)delete scalesY[n.id];else scalesY[n.id]=scaleY;
   return {...values,scales,scalesX,scalesY};
 }
 
@@ -642,7 +642,9 @@ export function arrangeLayers(scene, values, ids, action, targetId, {frame: at=0
     const convert=k=>{
       const [x,y]=rotateVector(k.x-pose.x,k.y-pose.y,angle);
       const v={...k,x:pose.x+dx+x*ratio,y:pose.y+dy+y*ratio,scale:k.scale*ratio};
-      for(const key of ['x','y','scale']){
+      for(const key of ['scaleX','scaleY'])if(k[key]!==undefined)v[key]=k[key]*ratio;
+      for(const key of ['x','y','scale','scaleX','scaleY']){
+        if(v[key]===undefined)continue;
         if(Math.abs(v[key]-Math.round(v[key]))<1e-8)v[key]=Math.round(v[key]);
         check(number(v[key],...limits[key]),'保持画面位置需要超出变换范围，请先调整父组缩放');
       }

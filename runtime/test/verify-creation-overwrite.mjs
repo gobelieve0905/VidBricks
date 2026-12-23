@@ -99,6 +99,15 @@ try{
       assert.equal(await original(),'scene:backdrop');
       assert.deepEqual(protectedVersions(),[]);
       assert.deepEqual(readJson(refine),doc.values);
+      // A different client can start from the candidate without applying
+      // it first. Only a user send may start a new native turn.
+      await page.$eval('#aiForkDraft',b=>b.click());
+      await page.waitForFunction(()=>document.querySelector('#aiPrompt')?.value.includes('标题缓慢移动')&&
+        !document.querySelector('#agentPicker')?.disabled);
+      await page.waitForSelector('#aiAccept:enabled',{visible:true});
+      assert.deepEqual(await panel(),preview);
+      assert.equal(await original(),'scene:backdrop');
+      assert.equal(fs.readFileSync(executable+'.once','utf8'),'1');
       await open();
       await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('制作视频'));
       await page.waitForSelector('#recoverAgentDraft',{visible:true});

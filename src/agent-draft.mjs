@@ -1,4 +1,6 @@
 import {deliveryIssue,designInfo} from './design-review.mjs';
+import {differences} from './changes.mjs';
+import {isDeepStrictEqual} from 'node:util';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {hash} from './files.mjs';
@@ -7,7 +9,7 @@ import {draftRequest} from './app-hub.mjs';
 import {draftState,releaseDraft,draftLedger,ensureDraft} from './live-production.mjs';
 import {authoring} from './authoring-session.mjs';
 import {windowLayerReply} from './layer-tools.mjs';
-import {scopeFor} from '../runtime/src/guard.mjs';
+import {scopeFor,proposal} from '../runtime/src/guard.mjs';
 import {stagedArt} from '../runtime/generated-art.mjs';
 import {createTurnContext,updateTurnContext} from './turn-context.mjs';
 import {registerTool} from './agent-tool-registry.mjs';
@@ -41,8 +43,8 @@ export function referencePrompt(packet){
     JSON.stringify({schema:packet.schema,context:packet.context,channel:packet.channel,attachments:packet.attachments}),
     packet.profile&&`【VidBricks 能力档案】\n${JSON.stringify(packet.profile)}`,
     packet.skill&&`【VidBricks 默认 Skill】\n${packet.skill}`,
-    `【VidBricks 工程资源视图】\nVidBricks · ${packet.channel?.command??''} list。可用工具名：${packet.bridgeTools.join(', ')}。需要读取项目源码、素材、字体或依赖时，必须先使用项目资源工具或等价的已授权项目 cwd。资源不可见时必须返回诊断，不能凭空重建或静默替代。`,
-    '当前任务的工程资源、选区和附件只能以实际可访问内容为准。没有使用资源工具的任务可以继续自主选择视频观察和创作流程。'
+    `【VidBricks 工程资源视图】\nVidBricks · ${packet.channel?.command??''} list。可用工具名：${packet.bridgeTools.join(', ')}。原生工具、已授权工程目录和任务工具均可自主使用。project_* 查看磁盘资源，video_* 和 studio_selection 读取编辑器当前草稿。资源不可见时必须返回诊断，不能凭空重建或静默替代。`,
+    packet.bridgeTools.includes('studio_selection')&&'编辑器任务直接返回候选，由用户在编辑器应用。续改以当前草稿为准。仅确认应用时保留原候选，找不到时说明情况，勿重新创作。'
   ].filter(Boolean).join('\n\n');
 }
 
@@ -80,7 +82,7 @@ function observations(report,counts){
     if(novel)repeated=0;
     else if(++repeated===3)report?.({phase:'repeatObservation',repeated});
     const details=result.details?.watch??result.details;
-    const frames=details?.frames?.map(r=>r.frame)??[];
+    const frames=Array.isArray(details?.frames)?details.frames.map(r=>r?.frame??r).filter(Number.isSafeInteger):[];
     report?.({phase:'inspect',samples:images.length,frames,counts:counts()});
     // The UI mirrors a picture actually requested by this client. It does
     // not capture an extra frame or send any new media to the model.
@@ -89,17 +91,22 @@ function observations(report,counts){
       source:details.asset??details.layer,mimeType:shown.mimeType,image:shown.data});
   };
 }
+function designRequested(prompt=''){
+  const request=prompt.replace(/“[^”]*”|「[^」]*」|"[^"]*"/g,'');
+  return !/(?:不必|不要|无需|不用|跳过).{0,6}(?:审图|确认|设计稿)/.test(request)&&
+    /(?:先|等待|等我).{0,12}(?:审图|看.{0,5}(?:稿|样)|设计稿|确认.{0,6}(?:再|后))|(?:approve|review) (?:the )?(?:design|preview) first/i.test(request);
+}
 export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},selection,choice={},signal,workspaceFile,
   readOnly=false,prompt,settings,autoSound,mentions=[],references=[],required=[],attachments=[],projectId,
-  permissionProfile,report,onDraft,confirmDesign,sources=stagedArt(root,doc.manifest)}){
+  permissionProfile,report,onDraft,previewRevision,confirmDesign,requireDesignApproval=false,sources=stagedArt(root,doc.manifest)}){
   const scene=doc.manifest.compositions.find(c=>c.id===id);
   if(!scene)throw Error('合成不存在');
-  const projectView=createProjectWorkspaceView({root,taskScratchpad:workspaceFile?path.dirname(workspaceFile):null,agentCwd:root});
+  const projectView=createProjectWorkspaceView({root,composition:id,taskScratchpad:workspaceFile?path.dirname(workspaceFile):null,agentCwd:root});
   const resolved=scopeFor(scene,doc.values,scope,frame);
   if(!Number.isSafeInteger(frame)||frame<0||frame>=(scene.timing?.duration??scene.duration))throw Error('预览帧越界');
   const pinned=scope.kind==='shot'?{...scope,kind:'range',from:resolved.from,to:resolved.to}:
     scope.kind==='all'&&!scope.targets?{kind:'all'}:scope;
-  const w={windowId:randomUUID(),pinned:true,workspaceFile,readOnly,scope:pinned,mentions,scoped:pinned.kind!=='all'||!!pinned.targets};
+  const w={windowId:randomUUID(),previewRevision,pinned:true,workspaceFile,readOnly,scope:pinned,mentions,scoped:pinned.kind!=='all'||!!pinned.targets};
   const snap={...doc,composition:id,frame,selection:selection??scope.ids??scope.targets??[],choice,production:true,
     base:hash(JSON.stringify(doc)),version:1,generation:0,dirty:true,sources:sources?.size?[...sources]:undefined};
   const send=(method,args={},stop=signal)=>draftRequest(root,w,snap,{...args,method},stop);
@@ -143,6 +150,7 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   // prevents an optional bridge tool from silently losing user intent.
   const task=authoring(draftLedger(w),id);
   if(!readOnly&&confirmDesign)task.confirmDesign=confirmDesign;
+  if(!readOnly&&(requireDesignApproval||designRequested(prompt)))task.requireDesignApproval=true;
   Object.assign(task,{prompt:String(prompt??''),references:[...references],required:[...required],settings:resolvedSettings,
     initialSettings:resolvedSettings,...autoSound===undefined?{}:{autoSound}});
   async function execute(name,input,stop=signal){
@@ -204,5 +212,47 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     observe(name,reply);
     return reply;
   }
-  return {catalog:taskTools,context,currentContext:()=>context,snapshot,execute,close:()=>releaseDraft(w)};
+  function revise(message){
+    task.prompt+='\n'+message;
+    task.requirementRevision=(task.requirementRevision??0)+1;
+    if(designRequested(message))task.requireDesignApproval=true;
+    if(task.design){delete task.design;task.requireDesignApproval=true;}
+    delete task.review;
+    task.delivery={issue:'需求已更新，请按最新要求复核候选'};
+    for(const candidate of [w.stage,w.proposal])if(candidate)delete candidate.verified;
+  }
+  // Reconstruct an ordinary editor proposal from native refinement writes.
+  // The complete document must round-trip. Unsupported changes never ride
+  // along with an otherwise authorized edit.
+  function fromFiles(next,registry){
+    const base=snapshot();
+    const pending=issue=>({...base,next,previewOnly:true,checked:false,issue});
+    const reason=deliveryIssue(task,null,hash(JSON.stringify(next)));
+    if(reason||readOnly||base.partial||base.next||task.required?.length||task.references?.length||
+       !registry||!isDeepStrictEqual(doc.manifest,next.manifest))
+      return pending(reason??'原生文件修改需复核素材、范围或依赖，仅可预览。');
+    const ops=[],layer=new Map();
+    const field=(target,key,value)=>{
+      if(!layer.has(target))layer.set(target,{});
+      layer.get(target)[key]=value;
+    };
+    for(const {path:[group,key,property,target,attr,...rest],value,remove} of differences(doc.values,next.values)){
+      if(group==='positions'&&!property)ops.push({op:'position',id:key,value:remove?[0,0]:value});
+      else if(group==='scales'&&!property)ops.push({op:'scale',id:key,value:remove?100:value});
+      else if(['scalesX','scalesY'].includes(group)&&!property&&!remove)field(key,group==='scalesX'?'scaleX':'scaleY',value);
+      else if(group==='content'&&['asset','color','text'].includes(property)&&!target)
+        ops.push({op:property,id:key,value:remove?null:value});
+      else if(group==='layers'&&key===id&&property==='edits'&&target&&attr&&!rest.length&&!remove&&
+        !['locked','protect','deleted','parentId','source','__proto__','constructor','prototype'].includes(attr))field(target,attr,value);
+      else return pending('原生文件中含未能独立验证的字段，仅可预览。');
+    }
+    for(const [id,value] of layer)ops.push({op:'layer',id,value});
+    try{
+      const checked=proposal(registry,doc,id,frame,pinned,ops);
+      if(!checked.next||!isDeepStrictEqual(checked.next,next))
+        return pending('原生修改与授权范围或编辑器的实际结果不一致，仅可预览。');
+      return {...base,...checked,checked:false,revalidated:true};
+    }catch(error){return pending(error.message);}
+  }
+  return {catalog:taskTools,context,revise,fromFiles,currentContext:()=>context,snapshot,execute,close:()=>releaseDraft(w)};
 }

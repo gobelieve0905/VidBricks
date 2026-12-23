@@ -150,12 +150,13 @@ async function runInCopy(ctx,files,args,signal){
     const defaultMount=args.assets===undefined;
     const mounted=defaultMount?(assets??[]).map(f=>f.path):args.assets;
     const allowed=new Set((assets??[]).map(f=>f.path));
+    const unavailable=[];
     for(const asset of new Set(mounted??[])){
       signal?.throwIfAborted();
       if(!allowed.has(asset))throw Error('素材不在本次授权范围内');
       let from;
       try{from=assetFile(root,(manifest.publicDir??'public')+'/'+asset);}
-      catch(error){if(defaultMount)continue;throw error;}
+      catch(error){if(defaultMount){unavailable.push(asset);continue;}throw error;}
       const to=path.join(temp,checked('assets/'+asset,'assets/'));
       fs.mkdirSync(path.dirname(to),{recursive:true,mode:0o700});
       await fs.promises.copyFile(from,to,fs.constants.COPYFILE_EXCL|fs.constants.COPYFILE_FICLONE);
@@ -166,6 +167,8 @@ async function runInCopy(ctx,files,args,signal){
     const reads=new Set(args.path?[args.path]:[]),writes=new Set();
     const reply=await run({root:temp,source,entry:args.path,onRead:key=>reads.add(key),onWrite:key=>writes.add(key),args:args.args??[],language,signal});
     signal?.throwIfAborted();
+    reply.unavailableAssets=unavailable;
+    reply.assets=mounted.filter(name=>!unavailable.includes(name));
     if(reply.code!==0)return {reply,source};
     const next=collect(temp),changed=[];
     for(const [k,v] of next){
@@ -343,7 +346,6 @@ export async function workspaceTool(context,name,args,signal){
       reply.language=args.language;
       reply.entry=args.path;
       reply.args=args.args;
-      reply.assets=args.assets??(ctx.assets??[]).map(asset=>asset.path);
       const update={last:reply,script:source};
       if(next){
         const records=new Map(origins);
@@ -436,18 +438,27 @@ export async function workspaceTool(context,name,args,signal){
           current();
           return shown;
         }
-        if(args.action==='present'&&!args.paths?.length)throw Error('请通过 paths 提供多张设计稿');
+        if(args.action==='present'&&!args.paths?.length)throw Error('请通过 paths 提供设计稿');
         if(args.paths){
           if(args.path||args.fileRevision||!args.paths.length)throw Error('请指定 path 或 paths，fileRevision 只适用于单个文件');
           const reply={content:[],details:{files:[]}};
           let bytes=0;
-          for(const key of args.paths){
+          const start=args.offset??0;
+          if(start>=args.paths.length||start&&args.action==='present')throw Error('请检查图片起始位置，审稿时需提交完整一组');
+          for(const key of args.paths.slice(start)){
             const data=get(files,key);
-            if((bytes+=data.length)>12*MiB||reply.content.length>=24)throw Error('单次对比最多 12 张、合计 12 MiB，请分批查看');
+            if((bytes+=data.length)>12*MiB){
+              if(args.action==='present'||!reply.details.files.length)throw Error('设计图超过传输预算，请调整分辨率或分组');
+              break;
+            }
             const info=meta(key,data);
             reply.details.files.push(info);
             reply.content.push({type:'text',text:JSON.stringify(info)},image(data));
           }
+          const next=start+reply.details.files.length;
+          Object.assign(reply.details,{total:args.paths.length,offset:start,returned:next-start,complete:next===args.paths.length,
+            ...(next<args.paths.length?{next}:{})});
+          if(next<args.paths.length)reply.content.push({type:'text',text:JSON.stringify({next,total:args.paths.length})});
           if(args.action==='present'){
             const shown=await presentDesign(owner,args,reply.content.filter(b=>b.type==='image'),signal);
             current();

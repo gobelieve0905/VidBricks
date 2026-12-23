@@ -10,7 +10,7 @@ import {capabilityProfile,capabilityFingerprint,assertCapabilityRequirements} fr
 test('能力档案保留未知值并生成稳定指纹',()=>{
   const profile=capabilityProfile({entry:{id:'acp',protocol:'acp',identity:'one'},ctx:{cwd:'/tmp/project'},details:{imageInput:null}});
   assert.equal(profile.imageInput,null);
-  assert.equal(profile.cwdVerified,true);
+  assert.equal(profile.cwdVerified,null);
   assert.match(capabilityFingerprint(profile),/^[a-f0-9]{64}$/);
   assert.equal(capabilityFingerprint(profile),capabilityFingerprint({...profile}));
   assert.doesNotThrow(()=>assertCapabilityRequirements(profile,{projectCwd:true}));
@@ -55,7 +55,7 @@ test('runAgent 在 ACP 握手后返回能力档案并拒绝未确认的必需能
   assert.equal(result.capability.schema,'vidbricks.agent-capabilities.v1');
   assert.equal(result.capability.agentId,'offline-acp');
   assert.equal(result.capability.projectCwd,fs.realpathSync(root));
-  assert.equal(result.capability.cwdVerified,true);
+  assert.equal(result.capability.cwdVerified,null);
   assert.equal(result.capability.agentHost.workspaceRead,true);
   assert.equal(result.capability.agentHost.codeExecution,true);
   assert.match(result.capability.runSpecFingerprint,/^[a-f0-9]{64}$/);

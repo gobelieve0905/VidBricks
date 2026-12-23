@@ -110,9 +110,9 @@ test('App 工具按任意时刻、区间、裁剪与事件查看最新工作稿�
   assert.notEqual(first.details.revision,second.details.revision);
   assert.notDeepEqual(picture(first).data,picture(second).data);
   assert.equal((await read({layer:'orb',frames:[105]})).content[1].data,second.content[1].data);
-  const page=await read({from:0,to:120,step:9,maxEdge:32});
-  assert.equal(page.details.next,12);
-  assert.deepEqual((await read({from:0,to:120,step:9,maxEdge:32,offset:12})).details.frames.map(f=>f.frame),[108,117]);
+  const page=await read({from:0,to:120,step:9,maxEdge:32,limit:8});
+  assert.equal(page.details.next,8);
+  assert.deepEqual((await read({from:0,to:120,step:9,maxEdge:32,offset:page.details.next})).details.frames.map(f=>f.frame),[72,81,90,99,108,117]);
   const mix=await call('video_audio',{layer:'cue',from:98,to:102});
   assert.equal(mix.details.levels[0][1],0);
   assert(mix.details.levels[1][1]>0);
@@ -292,18 +292,18 @@ test('广告路由、分段静音、最后一次消除与自主配乐',()=>{
   assert(generationPrompt('产品演示').includes(agentContract()));
   const config={casualAd:true,brief:'开头3秒静音，仅在最后一次消除加音效，不要配乐',settings:{fps:30,seconds:6},files:[]};
   const program={objects:[ball],events:[10,102,134,150].map((base,i)=>({base,id:'e'+i,name:i===3?'结束':'消除'}))};
-  assert.equal(automaticSound(program,'制作消除游戏广告'),true);
+  assert.equal(automaticSound(program,'制作消除游戏广告'),false);
   assert.equal(automaticSound({soundtrack:'authored',objects:[{kind:'audio',path:'mix.wav'}]},'制作消除广告',true),false);
-  assert.equal(automaticSound(program,'制作消除游戏广告，不要自动配乐'),true);
+  assert.equal(automaticSound(program,'制作消除游戏广告，不要自动配乐'),false);
   assert.equal(automaticSound(program,'制作消除游戏广告，自动补声'),true);
   const result=completeSound(program,config);
   assert.deepEqual(result.objects.filter(r=>r.kind==='audio').map(r=>r.from),[134]);
   const authored={...program,objects:[...program.objects,{id:'mix',kind:'audio',path:'mix.wav'}],soundtrack:'authored'};
   assert.deepEqual(completeSound(authored,config),authored);
 });
-test('普通视频默认补齐配乐、动作音效和卡点，整片静音才全部关闭',()=>{
+test('显式编排可以补齐配乐与音效，纯画面要求不自动补声',()=>{
   const program={objects:[{id:'title',kind:'text',text:'产品',motion:{x:'40*t'}}]};
-  assert.equal(automaticSound(program,'制作一条产品演示视频'),true);
+  assert.equal(automaticSound(program,'制作一条产品演示视频'),false);
   const filled=completeSound(program,{brief:'制作一条产品演示视频',settings:{fps:30,seconds:3},files:[]});
   assert(filled.objects.some(row=>row.name==='背景音乐'));
   assert(filled.objects.some(row=>row.role==='sfx'));
@@ -319,7 +319,7 @@ test('13 个参考视频均可纳入场景，缺失分析定位到对应素材',
   references.pop();
   assert.throws(()=>compileScene(program,config),/12\.mp4/);
 });
-test('独立复核查阅默认拼图外的当前帧，分层和默认声音保持可编辑',async t=>{
+test('独立复核查阅默认拼图外的当前帧，分层和显式编排的声音保持可编辑',async t=>{
   const {studioAgent}=await import('../../test/legacy/runtime/studio-agent.mjs');
   const {root,media,signal,...body}=setup(t);
   let seen=false;
@@ -338,10 +338,10 @@ test('独立复核查阅默认拼图外的当前帧，分层和默认声音保�
       assert.equal(read.content[1].type,'image');
       seen=true;
       return '{"pass":true}';
-    }},{...body,prompt:'生成移动的小球和价格，单独分层',newVideo:true},media,{});
+    }},{...body,prompt:'生成移动的小球和价格，单独分层',newVideo:true,autoSound:true},media,{});
   assert(seen);
   assert.deepEqual(plan.scene.objects.slice(0,2).map(o=>o.id),['orb','price']);
-  assert(plan.scene.objects.some(o=>o.audio),'普通视频应保留默认音频层');
+  assert(plan.scene.objects.some(o=>o.audio),'开启自动编排后应保留音频层');
   assert.deepEqual(plan.report.croppedFrames,[37]);
   assert.deepEqual(plan.report.observedFrames,[]);
   assert(activity.some(e=>e.phase==='tool'&&e.tool==='video_frames'));

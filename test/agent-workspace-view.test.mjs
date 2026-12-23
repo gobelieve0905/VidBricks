@@ -103,3 +103,22 @@ test('内置任务入口通过同一工具名读取项目资源',async t=>{
   assert.match(source.text,/export/);
 });
 
+
+test('大文本可跨解码块读取并检索，UTF-16 游标完整，换源后拒绝续取',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-text-view-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const view=createProjectWorkspaceView({root});
+ for(const [name,prefix] of [['art.py','x'.repeat(131070)],['transcript.txt','a'.repeat(8*1024*1024-2)]]){
+   const target=path.join(root,name);
+   fs.writeFileSync(target,prefix+'🌙标记\n第二行\n标记');
+   const call=(args={})=>view.execute('project_read',{path:name,offset:prefix.length,limit:1,...args});
+   const first=call();
+   assert.equal(first.text,'🌙');
+   assert.equal(call({offset:first.next,limit:2,expectedRevision:first.revision}).text,'标记');
+   const found=view.execute('project_search',{path:name,query:'标记'});
+   assert.deepEqual(found.matches.map(r=>r.line),[1,3]);
+   assert.equal(view.execute('project_search',{path:name,query:'🌙标记'}).matches[0].offset,prefix.length);
+   fs.writeFileSync(target,'新版');
+   assert.throws(()=>call({expectedRevision:first.revision}),/变化/);
+ }
+});

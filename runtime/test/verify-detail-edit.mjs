@@ -11,7 +11,7 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-detail-ui-'));
 let editor;
 try{
   const directory=path.join(root,'project');
-  fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true});
+  fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
   const plan=path.join(directory,'vidbricks-project.json');
   const manifest=readJson(plan),scene=manifest.compositions[0];
   const title=scene.objects.find(n=>n.id==='scene:title');

@@ -12,7 +12,7 @@ import {withPage} from '../../scripts/render/browser.mjs';
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-library-'));
 const directory=path.join(out,'fixture');
 const game=process.argv[2];
-fs.cpSync(game||path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+fs.cpSync(game||path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
 const file=path.join(directory,'vidbricks-project.json');
 const manifest=JSON.parse(fs.readFileSync(file));
 if(!game){

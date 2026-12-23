@@ -87,7 +87,7 @@ export function createHub(studios){
       const project=req.project?projects.find(item=>item.id===req.project):projects.length===1?projects[0]:undefined;
       if(!project)throw Error('请列出工程并指定唯一的工程 project');
       const view=createProjectWorkspaceView({root:project.root,agentCwd:project.root});
-      const {method:ignoredMethod,project:ignored,...args}=req;
+      const {method:ignoredMethod,project:ignored,mcpTrusted:transportOnly,...args}=req;
       return view.execute(req.method,args);
     }
     const project=req.method==='selection'&&!req.project&&open.length===1?open[0].binding.project:projects.find(p=>p.id===req.project);
@@ -96,9 +96,12 @@ export function createHub(studios){
     const candidates=open.filter(w=>w.binding.project.id===project.id).filter(w=>!req.windowId||w.windowId===req.windowId);
     if(candidates.length!==1)throw Error('请列出工程并指定在线编辑窗口 windowId');
     const w=candidates[0];
-    if(w.running)throw Error('请等待上次窗口请求完成');
-    w.running=true;
+    const previous=w.running;
+    const slot=Promise.withResolvers();
+    w.running=slot.promise;
     try{
+      if(previous)await previous;
+      signal?.throwIfAborted();
       const production=req.method.startsWith('video_');
       const snap=await rpc(w,{type:'snapshot',includeArt:production||req.method==='preview'});
       if(snap.composition!==w.composition||req.composition&&req.composition!==snap.composition)throw Error('合成已切换');
@@ -109,7 +112,7 @@ export function createHub(studios){
       if(!snap.sounds?.length)return await run();
       const {withSoundTickets}=await import('../runtime/staged-sound.mjs');
       return await withSoundTickets(root,snap.manifest,snap.sounds,run);
-    }finally{delete w.running;}
+    }finally{slot.resolve();if(w.running===slot.promise)delete w.running;}
   }
   return {poll,dispatch};
 }

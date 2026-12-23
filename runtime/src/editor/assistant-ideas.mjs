@@ -25,9 +25,9 @@ export function taskIdeas(rows,{master=true,files=0,shot=0}={}){
       add(ui('替换素材','Replace asset'),ui('只替换选中对象的素材，保留位置和动效。','Replace the selected asset and keep its position and motion.'));
     if(rows.length>1)add(ui('保留选区','Keep selection'),ui('只提建议，保留所选对象，检查关联音画是否同步。','Review only. Keep selected objects and check audio sync.'));
   }else if(master){
-    if(files)add(ui('从素材起稿','Use assets'),ui('用已选素材制作广告，先确认画幅、时长和素材用途。','Create an ad with the selected files. Confirm format and duration first.'));
-    add(ui('新建广告','New ad'),ui('制作一条 15 秒广告，主打','Create a 15-second ad featuring '));
-    add(ui('参考视频','Reference video'),ui('参考视频的镜头节奏制作广告，保留自己的品牌与素材。','Create an ad using the reference video for timing only.'));
+    if(files)add(ui('从素材起稿','Use assets'),ui('使用已选素材制作视频。','Create a video with the selected files.'));
+    add(ui('新建视频','New video'),ui('制作一条视频，主题是','Create a video about '));
+    add(ui('参考视频','Reference video'),ui('参考视频的镜头节奏，用自己的素材制作视频。','Create a video using the reference video for timing only.'));
   }
   if(shot){
     add(ui('限时修改','Edit shot'),ui('只修改第 '+shot+' 镜头，保留其他时段。','Edit only shot '+shot+'. Preserve all other frames.'));

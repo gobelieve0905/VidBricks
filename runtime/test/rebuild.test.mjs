@@ -31,7 +31,10 @@ test('选中组件的重构不能覆盖受保护位置、关联素材或范围�
   assert(run(edited,replace).conflicts.length);
   assert.deepEqual(run(doc,{...replace,anchor:'cards:a:disc'}).outside,['cards:a:disc']);
   const image=run(doc,{...replace,anchor:'scene:artwork'},{kind:'all'});
-  assert.match(image.conflicts.join(),/保留商品/);
+  assert(image.next);
+  const protectedDoc=structuredClone(doc);
+  protectedDoc.manifest.compositions[0].objects.find(row=>row.id==='scene:artwork').role='product';
+  assert.match(run(protectedDoc,{...replace,anchor:'scene:artwork'},{kind:'all'}).conflicts.join(),/保留商品/);
   assert(run(doc,replace).next);
 });
 test('未验证的组件类型、颜色、排版和时间不产生新版本',()=>{

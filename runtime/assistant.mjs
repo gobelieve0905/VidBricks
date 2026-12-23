@@ -30,6 +30,7 @@ export async function assistant(ctx,body) {
     const result=await agentAction(ctx,body);
     if(action==='agents'){
       result.hasAgentDraft=hasAgentDraft(ctx.directory,id,session);
+      result.hasPendingDraft=hasAgentDraft(ctx.directory,id,session,true);
       if(needsConnection(ctx.directory,id,session,result.binding)){
         result.needsConnection=true;
         result.preferred='';
@@ -224,7 +225,7 @@ async function execute(ctx,body) {
     .map(t=>({id:t.hash,name:t.name,type:t.effect.type,duration:t.effect.duration}));
   const payload={instruction:prompt,effects,conversation,references,attachedFrame:body.attachment?.at,frame:at,composition:id,scope:readScope,
     width:scene.width,height:scene.height,fps:scene.fps,objects};
-  const direction=adDirection(prompt,{conversation,local:true});
+  const direction=adDirection(prompt,{conversation,local:true,active:body.reviewProfile==='game-ad'});
   const operations=(direction?direction+'\n':'')+editInstructions(payload,{author:false});
   const {variants}=await import('./variants.mjs');
   return variants({...context,ask,remember},body,payload,operations);

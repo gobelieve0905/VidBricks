@@ -21,7 +21,7 @@ const doc={manifest,values};
 function project(t){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-test-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  fs.cpSync(directory,root,{recursive:true});return root;
+  fs.cpSync(directory,root,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});return root;
 }
 test('组件携带素材、独立效果、层级与相对时间，重复导入去重，移除来源后仍可渲染',async t=>{
   const source=project(t),target=project(t);

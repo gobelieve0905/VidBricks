@@ -186,6 +186,12 @@ export function createDocument(doc,id,run) {
 
 export function replaceScene(doc,id,scene){
   const source=selectScene(doc.manifest,id);
+  const incoming=new Map(scene.objects.map(row=>[row.id,row]));
+  const retained=new Set(source.objects.filter(row=>incoming.get(row.id)?.component===row.component).map(row=>row.id));
+  // Scene program writes omit editor-owned state. Absence is not deletion.
+  for(const key of ['production','translationLocks','regions']){
+    if(source[key]!==undefined&&scene[key]===undefined)scene={...scene,[key]:structuredClone(source[key])};
+  }
   const manifest={...doc.manifest,contentVersion:1,compositions:doc.manifest.compositions.map(c=>c===source?scene:c)};
   if(scene.effectDefinitions?.length){
     const resources=structuredClone(manifest.resources??{version:1});
@@ -203,8 +209,19 @@ export function replaceScene(doc,id,scene){
     for(const row of scene.objects)manifest.componentVersions[row.component]??=1;
   }
   const values=structuredClone(doc.values);
-  if(values.layers)delete values.layers[id];
-  for(const row of layerGraph(source,doc.values).all)
+  const layerState=values.layers?.[id];
+  if(layerState){
+    const families=new Set();
+    for(const row of layerGraph(source,doc.values).all){
+      const edit=layerState.edits?.[row.id];
+      if(edit?.source&&retained.has(edit.source)&&!incoming.has(row.id))retained.add(row.id);
+      if(retained.has(row.id))families.add(row.family);
+    }
+    for(const key of Object.keys(layerState.edits??{}))if(!retained.has(key))delete layerState.edits[key];
+    for(const key of Object.keys(layerState.components??{}))if(!families.has(key))delete layerState.components[key];
+    if(!retained.size)delete values.layers[id];
+  }
+  for(const row of layerGraph(source,doc.values).all)if(!retained.has(row.id))
     for(const key of ['positions','scales','scalesX','scalesY','content'])if(values[key])delete values[key][row.id];
   const keep=new Set(manifest.compositions.flatMap(c=>(c.timing?.events??[]).flatMap(e=>[e.id,e.legacyKey])));
   for(const event of source.timing?.events??[]) {

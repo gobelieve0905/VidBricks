@@ -58,7 +58,7 @@ test('窗口与工程 MCP 用同一工具链读原件、运行脚本、暂存源
   client=await projectClient(root);
   const w={},snap={...doc,composition:id,production:true,base:1,generation:1};
   const windowCall=(method,args)=>liveProduction(root,w,snap,{method,...args},()=>assert.fail('只应暂存'));
-  const task={prompt:'制作一条休闲游戏广告，三秒动画，两个图层',required:['gel-1.svg'],settings:{width:640,height:360,fps:30,seconds:3}};
+  const task={autoSound:true,reviewProfile:'game-ad',prompt:'制作一条休闲游戏广告，三秒动画，两个图层',required:['gel-1.svg'],settings:{width:640,height:360,fps:30,seconds:3}};
   const drafts=[];
   for(const request of [client.call,windowCall]){
     const call=async(name,args={})=>{

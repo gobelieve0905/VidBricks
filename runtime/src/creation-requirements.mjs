@@ -100,11 +100,14 @@ export function requirements(body,revisions){
       }
       const event=text.match(/^事件\s*([\w:-]+)\s*时/);
       if(event){text=text.slice(event[0].length).trim();shot=afterShot=window=fromLevel=undefined;}
-      const span=text.match(/(?:第|frames?\s*)?\s*(\d+)\s*帧?\s*(?:到|至|[-–~]|to)\s*第?\s*(\d+)\s*帧?/i)??text.match(/第\s*(\d+)\s*帧/);
+      // Ranges need a frame unit. Bare number pairs may be file names,
+      // dates, model numbers, prices or durations in an unrelated unit.
+      const ranges=text.matchAll(/(?:\bframes?\s*|第\s*)?(\d+)\s*帧?\s*(?:到|至|[-–~]|to)\s*第?\s*(\d+)\s*帧?/gi);
+      const span=Array.from(ranges).find(([label])=>/帧|frames?/i.test(label))??text.match(/第\s*(\d+)\s*帧/);
       if(span){
         window={from:Number(span[1]),to:Number(span[2]??span[1])+1};
         shot=afterShot=undefined;
-        if(!Number.isSafeInteger(window.to)||window.from>=window.to)throw Error('帧区间无效，请核对起止帧');
+        if(!Number.isSafeInteger(window.to)||window.from>=window.to)throw Error('帧区间无效，请核对起止帧 · '+span[0].trim());
         text=text.replace(span[0],'').trim();
       }
       if(!text)continue;
@@ -153,14 +156,23 @@ export function requirements(body,revisions){
           if(allow&&/^(保留|留下|恢复)$/.test(allow[1])&&
              !scene?.objects?.some(o=>o.name===key||o.id===key))
             key=key.replace(/^(?:上次|原来|之前|原有)的/,'').replace(/^(.+?)的(?:独立|单独|分层)(?:编辑能力|可编辑性)$/,'$1');
+          if(allow&&/^(保留|留下|恢复)$/.test(allow[1])&&!scene?.objects?.some(o=>o.id===key||o.name===key)&&
+            /风格|氛围|感觉|关系|节奏|质感|语气|调性|构图|排版|布局|比例|style|mood|tone/i.test(key)){
+            add('brief',text);continue;
+          }
           add('presence',ban?'exclude':/^允许|改为允许|allow/i.test(allow[1])?'allow':'keep',key);
           previousTerm=key;
         }
         continue;
       }
-      const count=[...text.matchAll(/(\d+|[一二两三四五六七八九十])\s*(?:个|颗)?\s*(?:同色)?(?:球|balls?)|(?:让|只用|改成|改为)\s*(\d+|[一二两三四五六七八九十])个(?:飞|进|参与)/gi)].at(-1);
+      const quantity=text.replace(/(?:最后|这)一(?:次|回)/g,'').split(/(?:改为|改成|改|还是)/).at(-1);
+      const count=[...quantity.matchAll(/(\d+|[一二两三四五六七八九十])\s*(?:个|颗|块|枚|件|只)?\s*(?:同色)?[^\d一二两三四五六七八九十，,。；;\s]{0,14}?(?=融合|合并|飞进|参与|merge|combine|例外|$)/giu)].at(-1);
       const amount=count?num(count[1]??count[2]):undefined;
-      if(count&&/融合|合并|飞进|参与|改|还是|merge|combine|例外/i.test(raw)){
+      const contextual=/改|还是/.test(raw)&&/^\s*(?:\d+|[一二两三四五六七八九十])\s*\p{L}+\s*$/u.test(quantity)&&
+        !/尺寸|宽度|高度|像素|时长|位置|秒|帧率/.test(text)&&
+        (messages.some(m=>/最后一(?:次|回).{0,6}例外/.test(m))||scene?.timing?.events?.some(e=>e.sources));
+      const participation=count&&(/融合|合并|飞进|参与|merge|combine|例外/i.test(text)||contextual);
+      if(participation){
         add('sources',amount);
         previousCount=amount;
       }else if(last&&/例外|except/i.test(text)){
@@ -173,7 +185,7 @@ export function requirements(body,revisions){
         [/位置|移动|position/i,'pivot'],[/特效|效果|更爽|feedback|effects?/i,'effects'],[/关键帧|运动|轨迹|motion/i,'keys']];
       const fields=property.filter(([re])=>re.test(text));
       for(const [,field] of fields)add(field,text);
-      if(!fields.length&&!count&&!last&&!gameplay)add('brief',text);
+      if(!fields.length&&!participation&&!last&&!gameplay)add('brief',text);
     }
   });
   return records;

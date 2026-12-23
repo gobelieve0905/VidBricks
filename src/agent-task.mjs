@@ -1,3 +1,5 @@
+import {prepareAgentCopy} from './agent-copy.mjs';
+import {binding} from './agent-sessions.mjs';
 import {resolveAgent,runAgent} from './agents.mjs';
 import {taskChannel} from './agent-channel.mjs';
 import {createAgentDraft,referencePacket,referencePrompt} from './agent-draft.mjs';
@@ -17,6 +19,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
   const externalHandoff=handsOff(entry);
   const controller=new AbortController();
   const signal=AbortSignal.any([options.signal??new AbortController().signal,controller.signal]);
+  let currentRequest=options.prompt;
   const context=createTurnContext(tools.context);
   // Every task gets one Host for both native and external entry points. A
   // caller may provide a longer-lived Host when several panels share a run.
@@ -33,7 +36,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
     execute(name,args,stop){
       if(name!=='request')return tools.execute(name,args,stop);
       if(externalHandoff)options.report?.({phase:'handoffRead'});
-      return {content:[{type:'text',text:options.prompt},{type:'text',text:JSON.stringify(context)},...options.images??[]]};
+      return {content:[{type:'text',text:currentRequest},{type:'text',text:JSON.stringify(tools.currentContext?.()??context)},...options.images??[]]};
     }
   };
   const skill=videoGuide('skill');
@@ -45,23 +48,35 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
   let projectView;
   let profile;
   const execute=async(name,args,stop)=>{
-    if(name==='context')return {content:[{type:'text',text:JSON.stringify(context)}]};
+    if(name==='context')return {content:[{type:'text',text:JSON.stringify(tools.currentContext?.()??context)}]};
     if(name==='skill')return {content:[{type:'text',text:skill}]};
     if(name==='profile')return {content:[{type:'text',text:JSON.stringify(profile)}]};
-    if(projectViewEnabled&&projectView&&Object.hasOwn(projectViewDefinitions,name))
-      return {content:[{type:'text',text:JSON.stringify(projectView.execute(name,args))}]};
-    return (invitation?.execute??tools.execute)(name,args,stop);
+    const start=performance.now();
+    let status='error';
+    try{
+      const response=projectViewEnabled&&projectView&&Object.hasOwn(projectViewDefinitions,name)
+        ?{content:[{type:'text',text:JSON.stringify(projectView.execute(name,args))}]}
+        :await (invitation?.execute??tools.execute)(name,args,stop);
+      status=response.isError?'error':'returned';
+      return response;
+    }finally{
+      options.report?.({phase:'toolFinished',tool:name,status:stop?.aborted?'cancelled':status,
+        elapsedMs:Math.round(performance.now()-start)});
+    }
   };
   let link;
   try{
     link=await taskChannel({...tools,entry,signal,root:options.cwd,context,skill,catalog,execute});
-    projectView=createProjectWorkspaceView({root:options.cwd,taskScratchpad:link.folder,agentCwd:options.cwd});
-    const workspace={...projectView.boundaries,mountHash:hash(JSON.stringify(projectView.manifest()))};
+    projectView=createProjectWorkspaceView({root:options.cwd,composition:context?.composition,taskScratchpad:link.folder,agentCwd:options.cwd});
+    // The Host already hashed this exact fresh mount. Do not read every
+    // original a second time just to identify the initial workspace.
+    const workspace={...projectView.boundaries,mountHash:ownsAgentHost?agentHost.baseVersion.workspace.hash:
+      hash(JSON.stringify(projectView.manifest()))};
     const basePacket=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill});
     const basePrompt=referencePrompt(basePacket);
     profile=createAgentProfile({request:options.prompt,effectivePrompt:basePrompt,context,catalog,skill,entry,
       model:options.model,thinking:options.thinking,permissionProfile:context.permissionProfile,workspace,
-      injectionLayer:entry.protocol==='codex'&&!options.session?'developerInstructions+userPrompt':'userPrompt'});
+      injectionLayer:externalHandoff?'userPrompt':'negotiated'});
     options.report?.({phase:'agentProfile',profile});
     const packet=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill,profile});
     link.writeContext(packet);
@@ -69,9 +84,17 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
     const target=externalHandoff&&context&&{composition:context.composition,frame:context.frame,
       names:context.selectedLayers?.map(row=>row.name||row.id),requestedModel:options.model,
       requestedThinking:options.thinking,profile};
-    const runOptions={...options,signal,prompt,ticket:link.ticket,taskFolder:link.folder,taskCommand:link.command,target,agentHost,
+    const runOptions={...options,signal,prompt,promptWithoutSkill:referencePrompt({...packet,skill:undefined}),protectProject:!!invitation&&!options.bindingRoot&&(context.mode==='consult'||context.mode==='selection'),
+      onSteer:options.onSteer&&((send)=>options.onSteer(send&& (async message=>{
+        const receipt=await send(message);
+        currentRequest+='\n'+message;
+        tools.revise?.(message);
+        options.report?.({phase:'steerDelivered'});
+        link.writeContext({...packet,request:currentRequest,context:tools.currentContext?.()??context});
+        return receipt;
+      }))),ticket:link.ticket,draftTicket:invitation?link.ticket:undefined,taskFolder:link.folder,taskCommand:link.command,target,agentHost,
       developerInstructions:skill,agentProfile:profile,
-      capabilityDetails:{...options.capabilityDetails,codeVideoRuntime:'vidbricks-task-v1',
+      capabilityDetails:{...options.capabilityDetails,tools:Object.keys(catalog),codeVideoRuntime:'vidbricks-task-v1',
         codeVideoPipelineFingerprint:projectView.codeVideoPipeline?.fingerprint,
         skillHash:profile.skill.hash,skillBundleHash:profile.skill.bundleHash,
         toolCatalogHash:profile.toolCatalogHash}};
@@ -87,9 +110,9 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
       // canonical packet so a follow-up turn keeps the Skill, project resource
       // view and task-channel link instead of receiving an isolated sentence.
       const nextPrompt=externalHandoff
-        ?referencePrompt(referencePacket({request:decision.prompt,context,link,images:options.images,catalog,skill,profile}))
+        ?referencePrompt(referencePacket({request:decision.prompt,context:tools.currentContext?.()??context,link,images:options.images,catalog,skill,profile}))
         :decision.prompt;
-      const nextOptions={...runOptions,prompt:nextPrompt,
+      const nextOptions={...runOptions,prompt:nextPrompt,promptWithoutSkill:undefined,
         ...(result?.session?{nativeSession:result.session}: {})};
       result=await Promise.race([runAgent(nextOptions,entry),link.failure]);
       turns++;
@@ -108,11 +131,34 @@ export async function createWithAgent(options,request){
   const confirmDesign=handsOff(entry)?undefined:options.confirmDesign??request.confirmDesign;
   const draft=await createAgentDraft({...request,root:options.cwd,prompt:options.prompt,confirmDesign,
     report:options.report,signal:options.signal??new AbortController().signal});
+  let copy;
   try{
-    const result=await withAgentTools(options,draft,entry);
+    const previous=binding(options.cwd,options.composition,options.chat);
+    const isolated=request.isolate&&!handsOff(entry)&&((!previous||previous.resume===false)&&!options.nativeSession||previous?.isolated);
+    if(isolated)copy=prepareAgentCopy(options.cwd,{...request,session:options.chat,signal:options.signal,report:options.report});
+    let result;
+    try{
+      result=await withAgentTools(copy?{...options,cwd:copy.cwd,bindingRoot:options.cwd}:options,draft,entry);
+    }catch(error){
+      if(copy&&!request.readOnly&&request.onDraft){
+        try{
+          const raw=copy.changed();
+          if(raw)await request.onDraft({...draft.snapshot(),next:raw,checked:false,previewOnly:true,
+            issue:'原生工作中断，保留最近的文件修改，仅供核对。'});
+        }catch{options.report?.({phase:'checkpointUnavailable'});}
+      }
+      throw error;
+    }
     const snapshot=draft.snapshot();
     if(snapshot.issue)throw Error('本次候选未通过验收。'+snapshot.issue);
     await checkDraftOutput(options.cwd,request.id,snapshot);
+    if(copy&&!request.readOnly&&!snapshot.next){
+      const raw=copy.changed();
+      if(raw){
+        Object.assign(snapshot,draft.fromFiles(raw,request.registry));
+        await request.onDraft?.(snapshot);
+      }
+    }
     return {...result,draft:snapshot};
-  }finally{draft.close();}
+  }finally{try{copy?.close();}finally{draft.close();}}
 }

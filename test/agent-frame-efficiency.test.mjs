@@ -34,10 +34,11 @@ test('按当前页实际时刻取图，逆序、重复、同帧秒数和翻页�
   assert.deepEqual(page.details.frames.map(p=>p.frame),[24,3,24,3,0]);
   assert.equal(page.details.count,25);
   assert.equal(page.details.lastFrame,24);
-  const frames=[...Array(12).fill(24),3,24,3];
-  const first=await get({frames});
-  assert.equal(first.details.next,12);
-  assert.deepEqual(samples(first),Array(12).fill([1,24]));
+  const frames=[...Array(8).fill(24),3,24,3];
+  assert.equal((await get({frames})).details.returned,frames.length);
+  const first=await get({frames,limit:8});
+  assert.equal(first.details.next,8);
+  assert.deepEqual(samples(first),Array(8).fill([1,24]));
   const second=await get({frames,offset:first.details.next});
   assert.equal(second.details.next,undefined);
   assert.equal(second.details.total,frames.length);

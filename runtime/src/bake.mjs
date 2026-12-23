@@ -98,12 +98,12 @@ export function overlayKeys(old,row,edit,mask,values,budget){
   const channels=new Set();
   for(let t=lo;t<=hi;t++){
     const a=at(previous,values,t),b=at(old,values,t);
-    for(const k of axes)if(Math.abs(a[k]-b[k])>1e-7&&!mask?.some(m=>m.fields.includes(k)&&t>=m.lo&&t<=m.hi))channels.add(k);
+    for(const k of axes)if(Math.abs(a[k]-b[k])>1e-7&&!mask?.some(m=>(m.fields.includes(k)||['scaleX','scaleY'].includes(k)&&m.fields.includes('scale'))&&t>=m.lo&&t<=m.hi))channels.add(k);
   }
   const samples=[];
   for(let t=lo;t<=hi;t++){
     const p=pose(t,at(row,values,t),holds.has(t)?'hold':'linear'),original=at(previous,values,t);
-    for(const k of axes)if(channels.has(k)||mask?.some(m=>m.fields.includes(k)&&t>=m.lo&&t<=m.hi))p[k]=original[k];
+    for(const k of axes)if(channels.has(k)||mask?.some(m=>(m.fields.includes(k)||['scaleX','scaleY'].includes(k)&&m.fields.includes('scale'))&&t>=m.lo&&t<=m.hi))p[k]=original[k];
     samples.push(p);
   }
   for(const k of edit.keys)pins.add(k.f);

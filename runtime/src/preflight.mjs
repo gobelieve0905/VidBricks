@@ -1,3 +1,4 @@
+import {rangeValues} from './guard.mjs';
 import {contentValue} from '../../src/content.mjs';
 import {selectScene} from './scene.mjs';
 import {bindScene} from './contract.mjs';
@@ -30,6 +31,19 @@ function coverage(a,b) {
   const h=Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top);
   return w>0&&h>0?w*h/Math.max(1,a.area):0;
 }
+export function* activeAssetUses(scene,values,graph){
+  for(const row of graph.all){
+    if(row.removed||!row.content?.asset||row.cutIn>=row.cutOut)continue;
+    const starts=new Set([row.cutIn]);
+    for(const region of scene.regions??[])for(const f of [region.from,region.to])
+      if(f>row.cutIn&&f<row.cutOut)starts.add(f);
+    for(const frame of starts){
+      const asset=contentValue(rangeValues(scene,values,frame),row,'asset');
+      if(asset)yield {row,asset,frame};
+    }
+  }
+}
+
 export function inspectEdition(master,id,choice,registry,{available,measure=()=>[],durations=()=>[],full=false}={}) {
   const issues=[],seen=new Set();
   const report=(kind,n,frame,message,detail={})=>{
@@ -37,8 +51,10 @@ export function inspectEdition(master,id,choice,registry,{available,measure=()=>
     if(seen.has(key))return;
     seen.add(key);issues.push({kind,id:n.id,name:n.name,frame,message,...detail});
   };
-  const view=projectView(master,id,choice),scene=selectScene(view.manifest,id);
+  const conflicts=[];
+  const view=projectView(master,id,choice,conflicts),scene=selectScene(view.manifest,id);
   const {graph,frame}=bindScene(registry,scene,view.values);
+  for(const conflict of conflicts)issues.push({kind:'conflict',id:conflict.path.join('/'),name:'版本冲突',frame:0,message:conflict.path.join(' / ')});
   if(choice.locale) {
     const item=production(master,id).locales.find(s=>s.id===choice.locale);
     const source=projectView(master,id,{variant:choice.variant});
@@ -48,13 +64,12 @@ export function inspectEdition(master,id,choice,registry,{available,measure=()=>
       if(needsReview(item.translations?.[key],row))report('translation',row,row.from);
     }
   }
+  if(available)for(const {row,frame,asset} of activeAssetUses(scene,view.values,graph)){
+    if(!available.has(asset))report('missing',row,frame,asset,{asset,media:row.content.asset.kind,other:asset});
+  }
   for(const row of graph.all) {
     if(row.removed||row.invisible||row.cutIn>=row.cutOut)continue;
     const at=Math.max(0,Math.floor((row.cutIn+row.cutOut-1)/2));
-    if(row.content?.asset) {
-      const asset=contentValue(view.values,row,'asset');
-      if(available&&!available.has(asset))report('missing',row,at,asset,{asset,media:row.content.asset.kind});
-    }
     for(const issue of [...measure(row,view.values,scene),...durations(row,scene)])report(issue.kind,row,at,issue.message);
   }
   const frames=points(scene,graph,full);

@@ -7,14 +7,14 @@ import {gameplayRequest} from '../runtime/src/creation-requirements.mjs';
 export function designInfo(task){
   const d=task.design;
   if(d)return {status:d.status,designRevision:d.revision,outcomes:d.outcomes,paths:d.paths,path:d.path,frames:d.frames};
-  if(task.confirmDesign)return {status:'required'};
+  if(task.requireDesignApproval)return {status:'required'};
 }
 const reply=(details,images=[])=>({details,content:[{type:'text',text:JSON.stringify(details)},...images]});
 export async function presentDesign(task,args,images,signal){
   if(!args.outcomes?.length)throw Error('请用 outcomes 指出用户需要看到或听到的结果');
-  if(images.length<2||images.some(b=>!['image/png','image/jpeg'].includes(b.mimeType))||
+  if(!images.length||images.some(b=>!['image/png','image/jpeg'].includes(b.mimeType))||
      new Set(images.map(b=>hash(b.data))).size!==images.length)
-    throw Error('请提供多张不同的 PNG 或 JPEG 设计稿');
+    throw Error('请提供一张或多张不同的 PNG 或 JPEG 设计稿');
   const {paths,path,frames,outcomes}=args;
   const d=task.design={paths,path,frames,outcomes,status:'awaiting_user',revision:hash(JSON.stringify([
     randomUUID(),paths,outcomes,images.map(b=>hash(b.data))
@@ -44,14 +44,16 @@ export function acknowledgeDesign(task,args){
   return reply(designInfo(task));
 }
 export function requireDesign(task){
-  if((task.confirmDesign||task.design)&&!['approved','relayed'].includes(task.design?.status))
-    throw Error('请先用 video_workspace 的 present 展示 paths 中的多张临时图片和 outcomes，等用户明确确认。可继续在 work/ 试作。');
+  if((task.requireDesignApproval||task.design)&&!['approved','relayed'].includes(task.design?.status))
+    throw Error('请先用 video_workspace 的 present 展示 paths 中的临时图片和 outcomes，等用户明确确认。可继续在 work/ 试作。');
 }
 
 // Delivery is keyed by proposal identity. Render evidence uses a separate
 // digest (including media bytes), checked again before the project is changed.
 export function deliveryIssue(task,plan,revision){
-  if((task.confirmDesign||task.design)&&!['approved','relayed'].includes(task.design?.status))return '最新设计稿尚未确认。';
+  if((task.requireDesignApproval||task.design)&&!['approved','relayed'].includes(task.design?.status))return '最新设计稿尚未确认。';
+  if(plan?.config&&(plan.config.requirementRevision??0)!==(task.requirementRevision??0))
+    return '制作要求已更新，请以最新要求重新编译当前工作稿。';
   if(plan?.deferred)return '工作稿尚未完成，'+plan.deferred;
   const check=task.delivery;
   if(check?.revision===revision&&check?.design===task.design?.revision)

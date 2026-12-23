@@ -6,7 +6,9 @@ import {listMedia} from '../runtime/media-library.mjs';
 export const resourceFields={
   query:z.string().optional(),kind:z.enum(['component','effect']).optional(),
   offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(80).optional(),
-  queries:z.array(z.object({kind:z.enum(['component','effect','motion','audio']),query:z.string()})).min(1).optional()
+  queries:z.array(z.object({kind:z.enum(['component','effect','motion','audio']),query:z.string(),
+    material:z.string().optional(),style:z.string().optional(),duration:z.number().positive().optional(),
+    avoid:z.union([z.string(),z.array(z.string())]).optional()}).strict()).min(1).optional()
 };
 // Portable resources use resourceId. Registered renderers use component,
 // even when a new project's portable library is entirely empty.

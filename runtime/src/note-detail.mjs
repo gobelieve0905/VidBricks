@@ -1,9 +1,9 @@
 import {rangeValues} from './guard.mjs';
 import {differences} from '../../src/changes.mjs';
-import {parameter,setDetail} from './effect-detail.mjs';
+import {detailParameters,parameter,setDetail} from './effect-detail.mjs';
 import {patchStack} from './effects.mjs';
 
-const names={radius:'radius','光晕半径':'radius',density:'density','蒸汽密度':'density'};
+const names=Object.fromEntries(detailParameters.flatMap(({key,label})=>[key,...label].map(name=>[name,key])));
 export const effectKey=property=>Object.hasOwn(names,property)?names[property]:undefined;
 export function localDetails(group){
   return group.notes.every(n=>effectKey(n.property)&&/^\s*\d+(?:\.\d+)?\s*%\s*$/.test(n.message));

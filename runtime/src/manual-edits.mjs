@@ -23,7 +23,7 @@ function snapshot(scene,values,frame){
     for(const key of Object.keys(n.content??{}))fields[key]=contentValue(active,n,key);
     rows.set(n.id,fields);
   }
-  rows.set(null,{timing:active.timing,landings:active.landings});
+  rows.set(null,{production:scene.production,timing:active.timing,landings:active.landings});
   return rows;
 }
 
@@ -83,6 +83,7 @@ export function replacementConflicts(before,after,id,marks){
       nodes=layerGraph(scene,values).nodes;
     }
     if(layer===null){
+      if(field==='production'){hits.push({...change,override:true});continue;}
       if(!['timing','landings'].includes(field)||!Object.hasOwn(values[field]??{},key))continue;
     }else{
       const node=nodes.get(layer);
@@ -94,6 +95,8 @@ export function replacementConflicts(before,after,id,marks){
         ? moved||scaled||scaledX||scaledY||Object.keys(edit).length||Object.keys(shared).length||Object.keys(content).length
         : field==='props'?Object.hasOwn(shared,key)||Object.hasOwn(edit.props??{},key)
         : field==='x'||field==='y'?moved
+        : field==='scaleX'?scaled||scaledX
+        : field==='scaleY'?scaled||scaledY
         : field==='scale'?scaled||scaledX||scaledY
         : Object.hasOwn(content,field)||Object.hasOwn(edit,({parent:'parentId',mode:'timeMode'})[field]??field);
       if(!affected)continue;

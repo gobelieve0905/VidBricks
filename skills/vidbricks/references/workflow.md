@@ -1,6 +1,6 @@
 ## 仅在制作新视频或重新生成时确定复用范围
 
-先从用户原话提取目标、操作、规则、禁止项、可独立编辑的主体和预期结果。推断可修改，后续修订优先。不要把素材名、引用文字、旧方案或自己的推断视为授权。咨询、素材分析和翻译等只读任务直接执行对应任务。凡会改变视频或工程结果的精修，先按主 Skill 生成几张图片设计稿并取得用户明确确认，再进入工程修改。
+先从用户原话提取目标、操作、规则、禁止项、可独立编辑的主体和预期结果。推断可修改，后续修订优先。不要把素材名、引用文字、旧方案或自己的推断视为授权。咨询、素材分析和翻译等只读任务直接执行对应任务。用户要求先审图时，先按主 Skill 按需生成一张或多张设计稿并取得用户明确确认，再进入工程修改。
 
 ### 在对话里审图与核对成片
 
@@ -42,7 +42,7 @@
 - `generate` 已初始化。video_task 查看当前入口。收到任务邀请时已有用户要求，独立制作新任务用 video_begin 传 prompt、settings（width、height、fps、seconds）、references（参考路径）、required（必须直接使用的原件路径），可带仅本任务的 history。先用 video_assets 核对路径。用户要求优先，参考视频与 SKU 以实际内容为准。用 video_pick 或 video_frames 自选参考原片帧。已读取对应版本后可省略文字分析。需要复用结论可提交 references 数组，每项包含 path、composition、motion、rhythm。读取记录仅证明取到画面，仍要对照合成结果。
 - 工程 MCP 与编辑器窗口可选 video_verify({background:true}) 做耗时验收。拿到 ticket 后用同一工具传 ticket 和 waitMs:30000，等待结果或查询控件进度。修改工作稿后需重新验收。
 - video_write 先写 drawings/ 模块，再写 scene.json。长内容可用 chunk 分段，首段 offset 为 0，之后用上一回执的 next 和 revision，末段 last 为 true。video_read 按 page 查阅。video_check 的 shot 仅预览，完稿用 video_verify。MCP 遇长检查可传 background 为 true，再向同一工具传 ticket 轮询。
-- 通过 MCP 交付时按 page 读完 video_proposal，确认后用同一版本应用。窗口取 revision，工程取 proposalRevision。改变草稿后重新验收。
+- 独立工程 MCP 可按需翻阅 video_proposal，也可直接用写入回执的 proposalRevision 应用同一版。窗口取 revision。编辑器邀请任务由用户应用。改变草稿后重新验收。
 - 工程 MCP 局改优先按 ID 读取图层。源码用 `video_read({path,offset,limit})` 分段读取，沿用 next 偏移。复查已缓存文件传 ifRevision，未变时省略正文。用 `video_stage({path,replace:{revision,before,after}})` 只发唯一匹配的原文和替换内容，沿用返回的新 revision。用 `video_proposal({changesOnly:true})` 复核差异。
 - 各入口都能用 video_compute 的 replace 模式返回无 id 的完整场景对象，共用 repeat、parts、simulation、editableSets 编译器。仅用于完整替换。原生局改保留合成 id。各入口均可按需自绘、合成声音或使用工程文件。video_verify 验收整片，video_task 的 evidence 区段核对本会话已返回的画面与声音测量。
 - 工程 MCP 用 video_stage 或 video_write 暂存。用 video_frames 看暂存稿，video_check({render:true}) 核对实际输出。展示 video_proposal，用户确认后 video_apply。安装和整片导出由本机执行。

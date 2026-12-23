@@ -70,12 +70,15 @@ export function applyShared(scene,values,control,value){
   return slot==='content'?values:editLayers(scene,values,edits);
 }
 export function editShared({scene,read,commit},item,selection){
-  const {bound,draft,generation}=read(),fields=sharedFields(bound,item.rows);
+  const {bound,draft,generation}=read();
+  const rows=item.rows.filter(n=>!n.disabled);
+  if(!rows.length)throw Error(ui('没有可编辑的关联实例','No unlocked instances'));
+  const fields=sharedFields(bound,rows);
   if(!fields.length)throw Error(ui('没有可同步的属性，关键帧请在时间轴编辑','No shared fields. Edit keyframes on the timeline.'));
   const chosen=new Set(selection);
-  const scope=dropdown([['all',ui('所有关联实例','All linked instances')],['selection',ui('仅选中实例','Selected instances')]]);
-  const targets=f=>scope.value==='all'?f.targets:f.targets.filter((_,i)=>chosen.has(item.rows[i].id));
-  scope.options[1].disabled=!item.rows.some(n=>chosen.has(n.id));
+  const scope=dropdown([['all',rows.length===item.rows.length?ui('所有关联实例','All linked instances'):ui('仅未锁定的关联实例','Unlocked linked instances')],['selection',ui('仅选中实例','Selected instances')]]);
+  const targets=f=>scope.value==='all'?f.targets:f.targets.filter((_,i)=>chosen.has(rows[i].id));
+  scope.options[1].disabled=!rows.some(n=>chosen.has(n.id));
   const box=modal('sharedEditor',ui('编辑共享组件','Edit linked instances'),'component');
   const picker=dropdown(fields.map((f,i)=>[String(i),f.source.name+' · '+(f.label||f.key)]));
   const holder=el('div'),summary=el('p');
@@ -86,7 +89,7 @@ export function editShared({scene,read,commit},item,selection){
       typeof f.value==='number'?'number':typeof f.value==='boolean'?'checkbox':f.control==='color'?'color':'text');
     entry.id='sharedValue';
     holder.replaceChildren(field('shared',ui('新值','New value'),entry));
-    scope.onchange=()=>{summary.textContent=item.name+' · '+ui('将覆盖此属性的实例数','Instances affected')+' '+targets(f).length;};scope.onchange();
+    scope.onchange=()=>{summary.textContent=item.name+' · '+ui('将覆盖此属性的实例数','Instances affected')+' '+targets(f).length+' · '+targets(f).map(n=>n.name||n.id).join('、');};scope.onchange();
   };
   picker.onchange();
   box.main.append(field('scope',ui('同步范围','Scope'),scope),field('property',ui('属性','Property'),picker),holder,summary);

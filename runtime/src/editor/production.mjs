@@ -4,7 +4,7 @@ import {sizeTools} from './size-tools.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,dropdown,el,field,input,modal} from './forms.mjs';
 import {production,setProduction,editionTitle,editionKey,addEdition,updateEdition,projectView,
-  targetOf,ownChanges,resetEdit,bind,variableValue,variableFields,setVariable,isMaster} from '../editions.mjs';
+  targetOf,ownChanges,resetEdit,bind,variableValue,variableFields,setVariable,setVariantValues,isMaster} from '../editions.mjs';
 import {aiService,comparison,modelPicker} from './assistant.mjs';
 import {assertFresh} from '../guard.mjs';
 import {selectScene} from '../scene.mjs';
@@ -142,7 +142,7 @@ export function mountProduction(ctx) {
 }
 
 async function preview(ctx,doc,choices) {
-  if(!choices.length||choices.length>8)throw Error(ui('请勾选 1–8 个版本','Select 1–8 versions'));
+  if(!choices.length)throw Error(ui('请勾选版本','Select versions'));
   const {id,frame,run,api}=ctx;
   const result=await run(ui('正在生成同帧预览…','Rendering comparisons…'),
     signal=>api({action:'previews',doc,id,frame,choices},signal));
@@ -215,7 +215,9 @@ function creatives(ctx) {
   const ai=el('details','editionAI');ai.id='createVariants';
   ai.append(el('summary','',ui('AI 批量创作','Generate multiple versions')));
   const fields=el('div','editionFields'),grid=el('div','twoFields');
-  const model=modelPicker(api,warn),count=input(5,'number',1,20),brief=el('textarea');
+  const model=modelPicker(api,warn),count=input(5,'number',1),brief=el('textarea');
+  const variable=dropdown([['',ui('按要求创作','Follow brief')],...production(master,id).variables.map(v=>[v.id,v.name+' · '+v.field])]);
+  variable.id='variantExperiment';
   brief.id='variantBrief';brief.placeholder=ui('例如，给开头写五个不同的短标题，保持后段不变。','Create five different opening headlines.');
   const scope=dropdown([['shot',ui('当前镜头','Current shot')],['selection',ui('选中图层','Selection')],
     ['range',ui('帧区间','Frame range')],['all',ui('全片','Whole composition')]]);
@@ -227,11 +229,11 @@ function creatives(ctx) {
   const generate=button(ui('生成创意提议','Preview ideas'),safe(async()=>{
     const token=read();
     const variants=await run(ui('正在根据母版生成创意…','Generating versions from master…'),signal=>
-      api({action:'variants',id,doc:master,frame,model:model.value,prompt:brief.value,count:count.valueAsNumber,
+      api({action:'variants',id,doc:master,frame,model:model.value,prompt:brief.value,count:count.valueAsNumber,variable:variable.value||undefined,
         scope:{kind:scope.value,ids:studio.selection(),from:from.valueAsNumber,to:to.valueAsNumber}},signal));
     if(!variants)return;
     const {next,choices}=variants;
-    const images=await preview(ctx,next,choices.slice(0,8));
+    const images=await preview(ctx,next,choices);
     if(!images)return;
     const accept=button(ui('加入草稿','Add to draft'),safe(()=>{assertFresh(token,read());save(next,choices[0]);}),'primary');
     accept.id='acceptVariants';
@@ -240,7 +242,7 @@ function creatives(ctx) {
     work.scrollTop=0;
   }),'primary');
   generate.id='generateVariants';
-  fields.append(grid,field('model',ui('模型','Model'),model),brief,row(generate));
+  fields.append(grid,field('variable',ui('实验变量','Experiment variable'),variable),field('model',ui('模型','Model'),model),brief,row(generate));
   ai.append(fields);work.append(ai);
 }
 
@@ -265,6 +267,22 @@ function variables(ctx) {
     if(isMaster(choice))entry.append(button(ui('解除绑定','Unlink'),safe(()=>save(setProduction(master,id,
       {...data,variables:data.variables.filter(item=>item!==variable)})))));
     box.append(entry);
+    if(data.variants.length){
+      const batch=el('details','editionAI');
+      batch.append(el('summary','',ui('将此值应用到指定创意版本','Apply this value to selected variants')));
+      const targets=data.variants.map(item=>{
+        const check=input(false,'checkbox');
+        const label=el('label');label.append(check,' '+item.name);
+        batch.append(label);
+        return {check,id:item.id};
+      });
+      batch.append(button(ui('仅更新勾选版本','Update checked variants only'),safe(()=>{
+        const ids=targets.filter(t=>t.check.checked).map(t=>t.id);
+        if(editor.disabled)throw Error(ui('当前变量不可用','Variable unavailable'));
+        save(setVariantValues(master,id,variable.id,ids,editor.value));
+      })));
+      box.append(batch);
+    }
   }
   if(!isMaster(choice)) {
     box.append(row(button(ui('回母版管理绑定','Manage on master'),safe(()=>save(master,{})))));

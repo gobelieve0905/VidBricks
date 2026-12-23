@@ -137,7 +137,7 @@ function previewProposal(next){
     const view=proposed(next);
     const sample=validateProject(catalogFor(view.manifest),view.manifest,view.values).get(scene.id);
     const source=selectScene(view.manifest,scene.id);
-    proposalView={...view,sample,source,frame:Math.min(sample.graph.duration-1,Math.round(frame*source.fps/scene.fps))};
+    proposalView={...view,sample,source,input:next,frame:Math.min(sample.graph.duration-1,Math.round(frame*source.fps/scene.fps))};
   }else proposalView=null;
   get('viewport').classList.toggle('proposal',!!proposalView);
   fit();layers.refresh(true);

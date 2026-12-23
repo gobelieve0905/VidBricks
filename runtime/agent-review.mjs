@@ -227,18 +227,48 @@ async function failureSite(snapshot,scene,signal,issue){
 
 // Only current source pixels can stand in for written reference notes.
 // Never treat a thumbnail, a draft or an old revision of the file as a read.
-export async function observedReferences(root,manifest,files,sources=[],signal,sequences){
+export async function observedReferences(root,manifest,files,sources=[],signal,sequences,references=[]){
   const result=new Set();
   for(const file of files){
     if(!file.reference||file.kind!=='video')continue;
     const reads=sources.filter(s=>s?.asset===file.path&&s.revision&&Array.isArray(s.frames)&&
       s.frames.some(f=>Number.isSafeInteger(f)&&f>=0));
-    if(!reads.length)continue;
+    const external=Array.isArray(references)&&references.find(r=>r?.path===file.path)?.nativeFrames;
+    if(!reads.length&&!external)continue;
     const digest=createHash('sha256');
     const full=assetFile(root,(manifest.publicDir??'public')+'/'+file.path);
     for await(const chunk of createReadStream(full,{signal}))digest.update(chunk);
     const revision=digest.digest('hex');
     const current=reads.filter(s=>s.revision===revision);
+    if(external){
+      if(!Array.isArray(external)||!external.length)throw Error('nativeFrames 需要帧记录 '+file.path);
+      const {observe}=await import('../src/agent-observe.mjs');
+      const groups=new Map();
+      for(const item of external){
+        if(item?.revision!==revision)throw Error('原生观察素材版本已变化 '+file.path);
+        if(!Number.isSafeInteger(item.frame)||item.frame<0||!/^[0-9a-f]{64}$/.test(item.rgbaSha256??''))
+          throw Error('请提供原生观察的 frame、revision 和 rgbaSha256');
+        const key=JSON.stringify([item.fps,item.crop]);
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(item);
+      }
+      for(const group of groups.values()){
+        const {crop,fps}=group[0],frames=group.map(item=>item.frame);
+        let offset=0;
+        while(offset<frames.length){
+          signal?.throwIfAborted();
+          const response=await observe(root,'video_frames',{asset:file.path,frames,crop,fps,offset,ifRevision:revision},signal,{doc:{manifest}});
+          const images=response.content.filter(b=>b.type==='image');
+          if(!images.length)throw Error('原生取帧未返回像素 '+file.path);
+          for(const block of images){
+            const item=group[offset++];
+            if(!item||hash(PNG.sync.read(Buffer.from(block.data,'base64')).data)!==item.rgbaSha256)
+              throw Error('原生取帧像素与当前素材不一致 '+file.path+' · '+item?.frame);
+          }
+        }
+        current.push({asset:file.path,revision,frames});
+      }
+    }
     if(current.length)result.add(file.path);
     if(sequences){
       const frames=current.flatMap(s=>s.frames).filter(f=>Number.isSafeInteger(f)&&f>=0);
@@ -248,9 +278,7 @@ export async function observedReferences(root,manifest,files,sources=[],signal,s
   return result;
 }
 
-// Native and project clients must measure the same mix. Every video receives
-// the default audio pass. Explicit authored or disabled declarations remain
-// authoritative.
+// Native and project clients measure the same authorized mix.
 function authorAudio(config,program){
   const autoSound=automaticSound(program,config.brief,config.autoSound);
   return {...config,autoSound,
@@ -268,7 +296,7 @@ export async function review(folder,config,program,signal,host,shotPreview){
   if(config.librarySounds?.size)sounds=new Map([...sounds??[],...config.librarySounds]);
   const doc={manifest:readLocal(path.join(folder,'vidbricks-project.json')),values:readLocal(path.join(folder,'vidbricks-refine.json'))};
   const sequences=new Set();
-  const observed=await observedReferences(folder,doc.manifest,config.files,config.sourceReceipts,signal,sequences);
+  const observed=await observedReferences(folder,doc.manifest,config.files,config.sourceReceipts,signal,sequences,program.references);
   config={...config,sequences};
   const {scene,metrics,subjects,needsMotion,animated,assets}=compileScene(program,{...config,observedReferences:observed},doc.manifest.resources?.portable);
   if(!shotPreview)for(const f of config.files.filter(f=>f.reference)){
@@ -588,6 +616,9 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
       const details={status:'preview',final:false,shot,frames,flat,revision:outputRevision(snapshot)};
       return {details,content:[{type:'text',text:JSON.stringify(details)},{type:'image',mimeType:'image/png',data:image}]};
     }
+    const requirementRevision=task.requirementRevision??0;
+    if(plan?.config&&(plan.config.requirementRevision??0)!==requirementRevision)
+      throw Error('需求已更新，请通过 video_patch 或 video_write 更新工作稿后再核对');
     if(plan?.deferred)throw Error('草稿尚未完成，'+plan.deferred);
     const program=plan?.original??{};
     const owner=plan??ledger;
@@ -599,8 +630,9 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
       controlProgress,controlMemo:owner?controlMemos.get(owner):undefined};
     if(plan||task.prompt||task.design){
       config.sequences=new Set();
-      checkReferenceAnalysis(program,config.files,await observedReferences(root,snapshot.job.manifest,config.files,
-        ledger?.summary().sources,signal,config.sequences));
+      const receipts=await observedReferences(root,snapshot.job.manifest,config.files,
+        ledger?.summary().sources,signal,config.sequences,program.references);
+      config.referenceEvidence=checkReferenceAnalysis(program,config.files,receipts);
       config.reviewSelection=revision=>({verdict:verdictFor(revision),observed:authorFrames(ledger,scene.id,revision)});
     }
     const files=plan?.drawings??drawingSources(root,snapshot);
@@ -611,11 +643,16 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
     const {frames,image,controls,changed,flat,validation}=await auditScene({snapshot,preview:scene,next:snapshot.job,
       program,config,signal,pending:report.pending,custom,files,subjects,needsMotion:plan?.needsMotion,
       musicRows:program.objects?.filter(n=>n.sound?.kind==='music'),split:plan?.split});
-    const details={composition:scene.id,frames,controls,changed,flat,validation,revision:outputRevision(snapshot)};
+    const details={composition:scene.id,frames,controls,changed,flat,validation,
+      ...config.referenceEvidence?.length?{referenceEvidence:config.referenceEvidence}:{},revision:outputRevision(snapshot)};
+    if(requirementRevision!==(task.requirementRevision??0))throw Error('核对期间需求更新，请重新检查');
     if(design!==task.design)throw Error('设计稿已更新，请重新检查');
     if(review)task.review={design:design?.revision,verdict:review};
     const verdict=verdictFor(details.revision);
     const requirements=assessRequirements(details,verdict);
+    // A successful render is not evidence of a semantic check. Keep a
+    // separate result for native callers that did not request any outcomes.
+    if(!requirements.items.length)requirements.status='not_requested';
     details.delivery=assessDelivery({task,details,review:verdict,ledger,scene,values:snapshot.job.values,
       components:snapshot.job.manifest.components,observed:authorFrames(ledger,scene.id,details.revision)});
     const pending=[...new Set([...details.delivery.issues,...requirements.issues])];

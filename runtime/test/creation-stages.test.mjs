@@ -211,7 +211,7 @@ test('单次提交玩法广告，缺失事件时自动回到草稿补齐，真�
     }
     return '';
   };
-  const {progress}=await call('plan',{prompt});
+  const {progress}=await call('plan',{prompt,autoSound:true});
   assert.equal(studio,2);assert.equal(audit,1);
   assert(progress.report.quality?.passed,JSON.stringify(progress.report.quality));
   assert.equal(progress.report.validation.audio.events,1);

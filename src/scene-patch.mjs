@@ -3,7 +3,7 @@ import {expandKeyEdits,instanceFields} from './key-edits.mjs';
 import {Type} from 'typebox';
 import {readWorkspace} from './project-workspace.mjs';
 
-const fields=['component','kind','content','path','typography','fontWeight','textAlign','align','name','from','to','pivot','size','x','y','scale','opacity','volume','rotate','rotation','parentId','keys','motion','text','fontSize','color','props','role','blendMode','link','anchor','related','sync','sound'];
+const fields=['component','kind','content','path','typography','fontWeight','textAlign','align','name','from','to','pivot','size','x','y','scale','scaleX','scaleY','opacity','volume','rotate','rotation','parentId','keys','motion','text','fontSize','color','props','role','blendMode','link','anchor','related','sync','sound'];
 // Keep the template and its formula index intact when editing one repeated
 // layer. Reject ambiguous IDs before any write.
 function instance(rows,id){
@@ -27,7 +27,7 @@ function instance(rows,id){
 export function patchTool(root,writer){
   return {
     name:'video_patch',label:'Correct related tracks',
-    description:'Patch existing scene.json layers by exact id including repeat instances (tile-2). sound merges recipe fields, tracks replaces all voices. Optional events upserts absolute timeline events by id with name,base,min,max. Opacity and scale are percentages, 100 is normal. changes replaces only listed fields ('+fields.join(', ')+'). keys replaces the track. keyEdits:[{f:12,x:8}] updates existing frames only. props and motion merge by property. Use edit for removals or other fields. Recheck with video_check.',
+    description:'Patch existing scene.json layers by exact id including repeat instances (tile-2). sound merges recipe fields, tracks replaces all voices. Optional events upserts absolute timeline events by id with name,base,min,max. Opacity and scale are percentages, 100 is normal. changes replaces only listed fields ('+fields.join(', ')+'). keys replaces the track. keyEdits:[{f:12,x:8}] updates existing frames. keyInsert adds keys, keyRemove deletes existing frames. props and motion merge by property. Use edit for removals or other fields. Recheck with video_check.',
     parameters:Type.Object({events:Type.Optional(Type.Array(Type.Unknown(),{minItems:1})),patches:Type.Optional(Type.Array(Type.Object({
       id:Type.String({minLength:1}),changes:Type.Object({},{additionalProperties:true})
     }),{minItems:1}))}),

@@ -30,7 +30,7 @@ test('同一个多行脚本在 Studio 工作稿和外置窗口生成一致的多
   const {id,doc}=fixture(root,false);
   const snap={composition:id,manifest:doc.manifest,values:doc.values,base:1,generation:1,production:true};
   const w={},invoke=(method,args)=>liveProduction(root,w,snap,{method,...args},assert.fail);
-  await invoke('video_begin',{prompt:'制作可编辑的图层',settings});
+  await invoke('video_begin',{prompt:'制作可编辑的图层',settings,autoSound:true});
   const studio=draft();
   const expression=`
     const objects=[];

@@ -1,14 +1,23 @@
+import {programUses} from './effect-source.mjs';
+
+export const detailParameters=[
+  {key:'radius',label:['光晕半径','Glow radius'],types:['glow','glow-detail']},
+  {key:'density',label:['蒸汽密度','Steam density'],types:['steam']},
+  {key:'intensity',label:['效果幅度','Effect intensity'],types:['bounce','shake','pulse','program']}
+].map(item=>Object.freeze({...item,unit:'%',min:0,max:300,initial:100,animatable:true,clock:'effectSeconds'}));
+
 // Percentages multiply the original time-varying result, never replace it.
 export function parameter(f){
-  const key=['glow','glow-detail'].includes(f.type)?'radius':f.type==='steam'?'density':null;
-  if(key)return {key,unit:'%',min:0,max:300,initial:100,animatable:true};
+  const spec=detailParameters.find(item=>item.types.includes(f.type));
+  if(spec?.key==='intensity'&&(f.program?!programUses(f.program,'strength'):f.type==='program'))return;
+  return spec;
 }
 export function validateDetail(f){
   if(f.type==='glow-detail'&&!f.detail)throw Error('缺少光晕参数');
   if(f.type==='steam'&&f.program)throw Error('蒸汽效果不接受其他绘制程序');
   if(f.detail===undefined)return;
   const spec=parameter(f),d=f.detail;
-  const valid=v=>Number.isFinite(v)&&v>=0&&v<=300;
+  const valid=v=>Number.isFinite(v)&&v>=spec.min&&v<=spec.max;
   if(!spec||f.type==='glow'||!d||Object.keys(d).some(k=>!['key','value','keys'].includes(k))||d.key!==spec.key||!valid(d.value)||!Array.isArray(d.keys)||d.keys.length>4096||
     d.keys.some((k,i)=>!k||Object.keys(k).some(name=>!['at','value'].includes(name))||!valid(k.value)||!Number.isFinite(k.at)||k.at<0||k.at>86400||(i&&k.at<=d.keys[i-1].at)))
     throw Error('效果参数或关键帧超出范围');
@@ -34,7 +43,7 @@ export function setDetail(f,value,at){
     return copy;
   }
   if(copy.type==='glow')copy.type='glow-detail';
-  const d=copy.detail??={key:spec.key,value:100,keys:[]};
+  const d=copy.detail??={key:spec.key,value:spec.initial,keys:[]};
   if(at===undefined){if(d.keys.length)throw Error('请调整当前关键帧或先重置');d.value=value;}
   else{
     d.keys=d.keys.filter(k=>k.at!==at);

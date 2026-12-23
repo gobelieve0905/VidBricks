@@ -30,7 +30,7 @@ export function validateContentDefinition(fields,allowVisualMix=false) {
   if (Object.hasOwn(fields, 'color') && !isColor(fields.color)) throw Error('颜色默认值需要 #RRGGBB');
   if (Object.hasOwn(fields, 'asset')) {
     const {kind, default: path, options} = fields.asset ?? {};
-    if (!Object.hasOwn(assetTypes, kind) || !Array.isArray(options) || !options.length) throw Error('素材需要声明类型与工程素材选项');
+    if (!Object.hasOwn(assetTypes, kind) || !Array.isArray(options) || !options.length) throw Error('素材需要声明类型与工程素材选项，content.asset 需要 {kind,default,options:[{name,path}]}，或使用 kind 和 path 创建媒体层');
     const paths = new Set();
     for (const item of options) {
       const type=item?.kind??kind;

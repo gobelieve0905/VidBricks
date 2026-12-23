@@ -16,7 +16,7 @@ export function trackDialog({read,change,pause,occupied,scene},selection){
   ];
   if(scene.trackIds?.length)options.push(['speed',ui('调整关联轨道速度','Retime linked tracks')],['detach',ui('解除选中对象的逻辑关联','Detach selected tracks')]);
   const mode=dropdown(options,ids.length>1?'selection':'object');
-  const property=dropdown(['x','y',['scale',ui('缩放','Scale')],['opacity',ui('透明度','Opacity')]]);
+  const property=dropdown(['x','y',['scale',ui('缩放','Scale')],['scaleX',ui('水平缩放','Scale X')],['scaleY',ui('垂直缩放','Scale Y')],['opacity',ui('透明度','Opacity')]]);
   const speed=input(scene.trackState?.speed??1,'number',0.1,10,0.05);
   const tolerance=input(0.1,'number',0,2,0.01);
   const tools=el('div','twoFields'),preview=el('div','trackPreview');

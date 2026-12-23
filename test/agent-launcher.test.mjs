@@ -9,7 +9,7 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb portable launcher-'));
 const taskRoot=fs.mkdtempSync(path.join(os.tmpdir(),'vb portable launcher-task-'));
 const fixture=fileURLToPath(new URL('./native-client-fixture.mjs',import.meta.url));
 fs.copyFileSync(fixture,path.join(root,'agent-fixture.mjs'));
-fs.cpSync(fileURLToPath(new URL('../starter/',import.meta.url)),taskRoot,{recursive:true});
+fs.cpSync(fileURLToPath(new URL('../starter/',import.meta.url)),taskRoot,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
 fs.copyFileSync(fixture,path.join(taskRoot,'agent-fixture.mjs'));
 fs.writeFileSync(path.join(root,'vidbricks-project.json'),JSON.stringify({runtimeVersion:1,compositions:[]},null,2));
 const {agentCatalog,setProjectExternalLauncher,readProjectExternalLauncher,projectLauncherProfile}=await import('../src/agent-catalog.mjs');
@@ -35,7 +35,7 @@ test('工程 launcher 只保存可迁移描述，并在本机解析后启动完�
   assert.equal(result.answer,'本地响应');
   assert.equal(result.agent,'external');
   assert.equal(result.capability.protocol,'acp');
-  assert.equal(result.capability.cwdVerified,true);
+  assert.equal(result.capability.cwdVerified,null);
   const request=JSON.parse(fs.readFileSync(path.join(root,'launcher-requests.jsonl'),'utf8').split('\n')[0]);
   assert.equal(request.cwd,fs.realpathSync(root));
   assert.equal(request.hostWorkspace,fs.realpathSync(root));

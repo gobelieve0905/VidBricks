@@ -1,5 +1,5 @@
 import {linkedOperations} from './editions.mjs';
-import {layerFrame,layerGraph,editLayers,sampleLayer,componentRoot} from '../../src/layers.mjs';
+import {layerFrame,layerGraph,editLayers,sampleLayer} from '../../src/layers.mjs';
 import {contentValue} from '../../src/content.mjs';
 import {differences,patch,same} from '../../src/changes.mjs';
 import {selectScene} from './scene.mjs';
@@ -12,7 +12,7 @@ export const properties={
 };
 const all=Object.keys(properties);
 const classes={
-  move:['position'],position:['position'],scale:['scale'],color:['style'],text:['text'],asset:['asset'],
+  move:['position'],position:['position'],scale:['scale'],scaleX:['scaleX'],scaleY:['scaleY'],color:['style'],text:['text'],asset:['asset'],
   component:['style','scale','scaleX','scaleY'],frame:['timing'],duplicate:['structure'],arrange:['structure','position','timing'],
   hidden:['style','structure'],locked:['structure'],opacity:['style'],effects:['animation'],effect:['animation'],animation:['animation'],
   keys:['animation','position','scale','scaleX','scaleY','style'],props:['style'],typography:['style'],
@@ -42,10 +42,6 @@ export function scopeFor(scene,values,options={},frame=0) {
   if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from||to>duration)throw Error('区间须在合成内，出点应晚于入点');
   const restrict=kind==='selection'||options.targets!==undefined;
   const selected=new Set(kind==='selection'?options.ids:options.targets);
-  if(restrict&&selected.size)for(const id of [...selected]){
-    const row=graph.nodes.get(id),root=componentRoot(graph,row);
-    if(root?.id)selected.add(root.id);
-  }
   if(restrict&&(!selected.size||[...selected].some(id=>!graph.nodes.has(id)||graph.nodes.get(id).removed)))
     throw Error('请选择当前合成中的有效图层');
   const ids=graph.all.filter(n=>!n.removed&&
@@ -64,8 +60,12 @@ export function inspectChanges(scene,values,scope,operations) {
     affected.add(row.id);
     if(!allowed.has(row.id))outside.add(row.id);
     if(keys.includes('text')&&scene.translationLocks?.includes(row.id))conflicts.add(row.name+' · 译文已锁定');
+    for(const parent of graph.ancestors(row)){
+      if(parent.disabled||parent.protect?.some(key=>keys.includes(key)||key==='scale'&&keys.some(k=>k==='scaleX'||k==='scaleY')))
+        conflicts.add(parent.name+' · 父组已保护');
+    }
     if(row.disabled)conflicts.add(row.name+' · 图层已锁定');
-    for(const key of keys) if(row.protect?.includes(key))conflicts.add(row.name+' · '+properties[key]+'已保护');
+    for(const key of keys) if(row.protect?.includes(key)||key==='scale'&&row.protect?.some(k=>k==='scaleX'||k==='scaleY')||['scaleX','scaleY'].includes(key)&&row.protect?.includes('scale'))conflicts.add(row.name+' · '+properties[key]+'已保护');
   };
   for (const {op,id,value} of operations) {
     const fields=k=>{
@@ -79,7 +79,6 @@ export function inspectChanges(scene,values,scope,operations) {
     const poseTargets=op==='component'?graph.all.filter(row=>row.family===id):[graph.nodes.get(id)];
     if(writesPose&&poseTargets.some(row=>row?.keys?.length)&&!keys.includes('animation'))keys.push('animation');
     let targets=[graph.nodes.get(id)];
-    if(op==='layer'&&['opacity','scaleX','scaleY'].some(key=>Object.hasOwn(value??{},key)))targets=[componentRoot(graph,graph.nodes.get(id))];
     if(op==='component')targets=graph.all.filter(n=>n.family===id);
     if(op==='arrange')targets=(value?.ids??[id]).map(id=>graph.nodes.get(id));
     if(op==='frame') {
@@ -143,12 +142,25 @@ export function proposal(registry,doc,id,at,options,operations) {
     return row.cutIn<scope.from||row.cutOut>scope.to;
   }));
   const base=limited?rangeValues(scene,values,frame):values;
-  const edited=editProject(registry,manifest,base,id,frame,operations);
+  const edited=limited?{changes:[],values:base}:editProject(registry,manifest,base,id,frame,operations,true);
   let next={manifest,values:edited.values};
   if(limited) {
-    const changes=differences(base,edited.values);
-    const local={from:scope.from,to:scope.to,changes};
-    const part={...scene,regions:[...(scene.regions??[]),local]};
+    const edges=new Set([scope.from,scope.to]);
+    for(const region of scene.regions??[])for(const t of [region.from,region.to])
+      if(t>scope.from&&t<scope.to)edges.add(t);
+    const cuts=[...edges].sort((a,b)=>a-b),regions=[...scene.regions??[]];
+    for(let i=1;i<cuts.length;i++){
+      const from=cuts[i-1],to=cuts[i],active=rangeValues(scene,values,from);
+      const check=inspectChanges(scene,active,scope,operations);
+      if(check.conflicts.length||check.outside.length)return {scope,...check,operations};
+      const actual=editProject(registry,manifest,active,id,Math.max(from,Math.min(frame,to-1)),operations,true,true);
+      if(!actual.changes.length)continue;
+      edited.changes.push(...actual.changes.map(change=>({...change,from,to})));
+      const changes=differences(active,actual.values);
+      if(changes.length)regions.push({from,to,changes});
+    }
+    if(!edited.changes.length)throw Error('AI 提议未改变当前草稿');
+    const part={...scene,regions};
     next={manifest:{...manifest,compositions:manifest.compositions.map(s=>s===scene?part:s)},values};
   }
   validateProject(registry,next.manifest,next.values);

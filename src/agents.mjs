@@ -87,7 +87,7 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
   if(ctx.inspect==='sessions'&&!['codex','acp'].includes(executionEntry.protocol))return {manual:true,sessions:[]};
   const model=option(ctx.model),thinking=option(ctx.thinking);
   const cwd=await clientPath(executionEntry,ctx.cwd,signal);
-  const mcpInjection=ctx.mcpInjection??agentMcpInjection(executionEntry,cwd);
+  const mcpInjection=ctx.mcpInjection??agentMcpInjection(executionEntry,cwd,ctx.draftTicket);
   const injectionStatus=mcpInjection?.status??'unavailable';
   const ownsAgentHost=!ctx.inspect&&!ctx.agentHost;
   const agentHost=ctx.agentHost??(ownsAgentHost?createAgentHost({root:ctx.cwd,selection:ctx.selection??ctx.turnContext??{}}):undefined);
@@ -97,14 +97,14 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
   const hostCapabilities=agentHost?.capabilities();
   const initialWorkspaceHash=agentHost?.workspace.list().hash;
   const captureProjectVersion=()=>{
-    if(!agentHost||agentHost.workspace.list().hash===initialWorkspaceHash)return;
+    if(!agentHost||agentHost.workspace.list({fresh:true}).hash===initialWorkspaceHash)return;
     return agentHost.createVersion({label:`${entry.name??entry.id??'Agent'} 工作版本`,metadata:{
       runId:hostRuntime?.runSpec.runId??null,sessionId:agentHost.sessionId,surface:hostRuntime?.runSpec.surface??
         (entry.protocol==='external'?'external':'internal'),runtime:entry.id??null,
       capabilityFingerprint:hostRuntime?.runSpec.capabilityFingerprint??null,selection:hostRuntime?.runSpec.selection??null
     }});
   };
-  const initialCapability=capabilityProfile({entry:executionEntry,ctx:{...ctx,cwd},details:{cwdVerified:manualExternal?null:ctx.capabilityDetails?.cwdVerified??null,
+  const initialCapability=capabilityProfile({entry:executionEntry,ctx:{...ctx,cwd},details:{...ctx.capabilityDetails,cwdVerified:manualExternal?null:ctx.capabilityDetails?.cwdVerified??null,
     mcp:injectionStatus==='configured'?true:injectionStatus==='bridge-only'?false:null,
     mcpInjection:injectionStatus,
     hostCapabilities,
@@ -119,7 +119,7 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
   const finalize=(result,details={})=>{
     const effective={...ctx,...details};
     const capability=capabilityProfile({entry:executionEntry,ctx:{...ctx,cwd},details:{...effective.capabilityDetails,
-      ...(result?.capability??{}),permissionProfile:ctx.permissionProfile,
+      tools:ctx.capabilityDetails?.tools,...(result?.capability??{}),permissionProfile:ctx.permissionProfile,
       skillHash:effective.agentProfile?.skill?.hash??effective.capabilityDetails?.skillHash,
       skillBundleHash:effective.agentProfile?.skill?.bundleHash??effective.capabilityDetails?.skillBundleHash,
       toolCatalogHash:effective.agentProfile?.toolCatalogHash??effective.capabilityDetails?.toolCatalogHash,
@@ -133,6 +133,9 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
   };
   let externalChild,requestCleanup;
   try{
+    const {tools,workspaceWrite,nativePermissions,codeVideoRuntime,codeVideoPipelineFingerprint}=ctx.capabilityRequirements??{};
+    assertCapabilityRequirements(initialCapability,{tools,codeVideoRuntime,codeVideoPipelineFingerprint,
+      ...(executionEntry.protocol==='codex'?{}:{workspaceWrite,nativePermissions})});
     hostRuntime=agentHost&&!ctx.inspect?await agentHost.prepareRuntime({entry:executionEntry,ctx:{...ctx,cwd},model,thinking,
       surface:entry.protocol==='external'?'external':'internal'}):undefined;
     const input={...ctx,cwd,hostCwd:ctx.cwd,version,signal,model,thinking,session:state?.session,bound:state?.bound,mcpInjection,hostRuntime,
@@ -185,7 +188,21 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
     }
     const client=clients[executionEntry.protocol];
     if(!client)throw Error('未找到外部 Agent 的原生协议适配器');
+    let layer='userPrompt';
+    if(ctx.agentProfile&&ctx.promptWithoutSkill&&ctx.developerInstructions){
+      const known=state?.knownSkill===ctx.agentProfile.skill.bundleHash;
+      const developer=executionEntry.protocol==='codex'&&!state?.session;
+      if(known||developer){
+        input.prompt=ctx.promptWithoutSkill;
+        layer=developer?'developerInstructions':'session';
+      }
+      if(state?.restart)input.prompt+='\n本轮为新会话。请依据当前工程和候选继续，原生历史未恢复。';
+      const instructions=developer?ctx.developerInstructions:'';
+      ctx.report?.({phase:'promptSent',layer,bytes:Buffer.byteLength(input.prompt)+Buffer.byteLength(instructions),
+        hash:capabilityFingerprint([instructions,input.prompt])});
+    }
     const result=await client(executionEntry,input);
+    state?.delivered?.();
     input.capabilityDetails={...input.capabilityDetails,
       mcpInjection:input.capabilityDetails?.mcpInjection??injectionStatus,
       ...(input.capabilityDetails?.mcp===null&&injectionStatus==='bridge-only'?{mcp:false}: {})};
@@ -194,6 +211,12 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
     if(ctx.inspect)return finalized;
     const projectVersion=captureProjectVersion();
     return {...finalized,answer:publicText(finalized.answer),agent:entry.id,...projectVersion?{projectVersion}: {}};
+  }catch(error){
+    try{
+      const projectVersion=captureProjectVersion();
+      if(projectVersion)ctx.report?.({phase:'projectVersion',version:projectVersion.id,interrupted:true});
+    }catch{ctx.report?.({phase:'checkpointUnavailable'});}
+    throw error;
   }finally{
     try{await stopExternalProcess(externalChild);}
     finally{

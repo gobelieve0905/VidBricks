@@ -28,11 +28,12 @@ export function extractReuse(doc,user,entries,previous){
   const request=text.match(/(?:只|仅)(?:想|要|需|希望)?(?:复用|提取|沿用|保留|借用|取|用|要)([^，。；,;\n]+)|(?:only (?:reuse|take)|reuse only) ([^,;.\n]+)/i);
   if(!request)return;
   const term=(request[1]??request[2]).trim();
-  const bounce=/q\s*弹|bounce/i.test(term);
+  const template=templates.find(f=>match(term,f.name)||match(term,f.type)||match(term,f.id))??
+    templates.find(f=>normalized(term).length>=2&&normalized(f.name).startsWith(normalized(term)));
   const kind=/外观|外形|造型|样式|appearance/i.test(term)?'appearance':/动作|运动|轨迹|motion/i.test(term)?'motion':'effect';
-  if(!bounce&&!/外观|外形|造型|样式|动作|运动|轨迹|特效|效果|appearance|motion|effect/i.test(term)&&!entries.some(t=>t.effect&&match(term,t.name)))return;
+  if(!template&&!/外观|外形|造型|样式|动作|运动|轨迹|特效|效果|appearance|motion|effect/i.test(term)&&!entries.some(t=>t.effect&&match(term,t.name)))return;
   const exact=/完全一致|一模一样|原封不动|exact(?:ly)?/i.test(text);
-  const matches=fx=>match(term,fx?.name)||match(term,fx?.id)||bounce&&fx?.type==='bounce';
+  const matches=fx=>match(term,fx?.name)||match(term,fx?.id)||template&&fx?.type===template.type;
   const sources=[previous?.scene,...doc.manifest.compositions,...entries.filter(t=>Array.isArray(t.part?.layers)&&!t.part.drawing&&!resourceFacts(t).invalid).map(t=>({
     ...t.part,objects:t.part.layers.map(({layer,effects})=>({...layer,effects:effects??layer.effects}))}))].filter(Boolean);
   const make=(item,note)=>({item,note,exact:!note});
@@ -52,7 +53,7 @@ export function extractReuse(doc,user,entries,previous){
     if(kind==='effect')for(const fx of n.effects??[])if(matches(fx)){effect=standalone(fx);if(effect)break;}
     if(effect||part)return make({name:effect?.name??'提取外观',hash:'extract-'+hash(JSON.stringify(effect??part)).slice(0,12),part,effect});
   }
-  if(bounce&&!exact)return make({name:'Q 弹近似重建',hash:'approx-bounce',effect:independentEffect(templates[0])},
-    '未找到可独立复用的原始曲线，使用 Q 弹近似重建。');
+  if(template&&!exact&&kind==='effect')return make({name:template.name+'近似重建',hash:'approx-'+template.type,effect:independentEffect(template)},
+    '未找到可独立复用的原始曲线，使用 '+template.name+' 近似重建。');
   throw Object.assign(Error('缺少可独立提取的原件，无法保证一致。请指定含可编辑属性的图层或效果 ID。'),{scopeConflict:true});
 }

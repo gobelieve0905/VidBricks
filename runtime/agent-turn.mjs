@@ -5,7 +5,7 @@ import {checkDraftOutput} from '../src/design-review.mjs';
 import {bindingPath} from '../src/agent-sessions.mjs';
 import {hash,readJson,saveJson} from '../src/files.mjs';
 import {checkDocument,sampleDocument,captureBaseline} from './trial.mjs';
-import {same} from '../src/changes.mjs';
+import {same,patch,differences} from '../src/changes.mjs';
 import {propertyChanges} from './src/manual-edits.mjs';
 import {rememberArt,drawingBundle} from './generated-art.mjs';
 import {draftSounds,stageSounds} from './staged-sound.mjs';
@@ -19,18 +19,19 @@ export function mentionPacket(references=[]){
     mentionFields.filter(key=>reference?.[key]!==undefined).map(key=>[key,reference[key]])
   ));
 }
-export function hasAgentDraft(directory,id,session){
-  return !!id&&!!session&&fs.existsSync(stateFile(directory,id,session));
+export function hasAgentDraft(directory,id,session,pending=false){
+  return !!id&&!!session&&fs.existsSync(stateFile(directory,id,session)+(pending?'.pending':''));
 }
 export function clearAgentDraft(directory,id,session){
   fs.rmSync(stateFile(directory,id,session),{force:true});
+  fs.rmSync(stateFile(directory,id,session)+'.pending',{force:true});
 }
 function identity(directory,id,doc){
   return {revision:digest(doc),resources:captureBaseline(directory,{id,doc}).resources};
 }
 export function observationLoop(turns){
   if(turns===undefined||turns===null)return;
-  if(!Number.isSafeInteger(turns)||turns<1||turns>8)throw Error('多轮观察次数无效');
+  if(!Number.isSafeInteger(turns)||turns<1)throw Error('多轮观察次数无效');
   return {maxTurns:turns,observe({turn,snapshot}){
     if(!snapshot?.next||snapshot.checked)return {done:true};
     return {prompt:[
@@ -42,25 +43,28 @@ export function observationLoop(turns){
   }};
 }
 function checkpoint(directory,file,base,body,snapshot){
-  if(!snapshot.next||snapshot.issue){fs.rmSync(file,{force:true});return;}
+  if(!snapshot.next)return;
+  const target=snapshot.issue?file+'.pending':file;
   // A user-private checkpoint, outside the shared project. Do not serialize
   // the Agent workspace, media samples, native transcript or command stream.
   const {next,scope,changes,affected,sources,metrics,plan,checked,output}=snapshot;
   const sounds=[...draftSounds(directory,next,plan?.sounds)].map(([p,b])=>[p,b.toString('base64')]);
-  saveJson(file,{base,frame:body.frame??0,action:body.action,requested:body.scope,next,scope,changes,affected,checked,output,
+  saveJson(target,{base,issue:snapshot.issue,frame:body.frame??0,action:body.action,requested:body.scope,next,scope,changes,affected,checked,output,
     warnings:plan?.deferred,metrics,sources:sources&&[...sources],sounds},0);
+  if(!snapshot.issue)fs.rmSync(file+'.pending',{force:true});
 }
 export async function recoverAgentDraft(ctx,body){
   const {directory,state}=ctx;
   checkDocument(directory,state,body.doc,body.id);
-  const data=readJson(stateFile(directory,body.id,body.session));
+  const data=readJson(stateFile(directory,body.id,body.session)+(body.pending?'.pending':''));
+  if(data.issue&&!body.pending)throw Error(data.issue);
   if(data.base!==digest(body.doc))throw Error('当前草稿已变化，请先回到原版本');
   const sources=data.sources&&new Map(data.sources);
   const sounds=data.sounds&&new Map(data.sounds.map(([p,b])=>[p,Buffer.from(b,'base64')]));
   const draft={...data,sources,plan:{sounds,deferred:data.warnings,assets:[]}};
-  await checkDraftOutput(directory,body.id,draft);
+  if(!body.pending)await checkDraftOutput(directory,body.id,draft);
   const result=await present(ctx,{...body,frame:data.frame,action:data.action,scope:data.requested},draft);
-  return {...result,previewBase:data.base};
+  return {...result,previewBase:data.base,...body.pending?{previewOnly:true,checked:false,summary:data.issue,warnings:[data.issue]}:{}};
 }
 async function present(ctx,body,draft){
   const {directory,signal,state}=ctx;
@@ -70,6 +74,7 @@ async function present(ctx,body,draft){
   const range=scopeFor(base,doc.values,body.scope??{kind:'all'},Math.min(frame,(base.timing?.duration??base.duration)-1));
   const at=Math.max(range.from,Math.min(range.to-1,frame));
   const sounds=stageSounds(directory,next,plan?.sounds);
+  if(!sources?.size)checkDocument(directory,state,next,id);
   // Render only for the user's before/after view, at the requested playhead.
   // It is never sent back into the conversation or treated as a review.
   ctx.report?.({phase:'render'});
@@ -79,30 +84,136 @@ async function present(ctx,body,draft){
   ]);
   signal.throwIfAborted();
   if(sources)rememberArt(directory,next.manifest,sources);
-  checkDocument(directory,state,next,id);
+  if(sources?.size)checkDocument(directory,state,next,id);
   const drawings=sources?.size&&next.manifest.art!==doc.manifest.art?drawingBundle(directory,next.manifest,sources).files:undefined;
-  return {native:true,next,compare,drawings,proof:identity(directory,id,next),scope:range,nextScope:scope,changes:changes??[],affected,sounds,
+  return {native:true,revalidated:!!draft.revalidated,next,compare,drawings,proof:identity(directory,id,next),scope:range,nextScope:scope,changes:changes??[],affected,sounds,
     replacesScene:!affected,agentEvidence:metrics,checked:!!draft.checked,
     warnings:plan?.deferred?[plan.deferred]:[],summary:plan?.deferred??''};
 }
 // Rebase only independent layer edits over a saved change in another window.
 // Never resolve a timing, component, hierarchy or lock conflict by overwriting it.
-function mergeIndependent(id,before,current,next){
+export function mergeIndependent(id,before,current,next){
   const conflict=()=>Error('草稿或轨道已变化，保留本地修改，请重新预览');
   const rows=doc=>doc.manifest.compositions.find(c=>c.id===id).objects;
   const structure=doc=>({...doc.manifest,compositions:doc.manifest.compositions.map(c=>c.id!==id?c:
-    {...c,objects:c.objects.map(({id,component,parentId,locked,protect,group})=>({id,component,parentId,locked,protect,group}))})});
-  if(!same(structure(before),structure(current))||!same(structure(before),structure(next))||!same(before.values,current.values))throw conflict();
-  const touched=new Set(propertyChanges(before,next,id).map(c=>c.layer));
-  if(touched.has(null))throw conflict();
+    {...c,regions:undefined,production:undefined,objects:c.objects.map(({id,component,parentId,locked,protect,group})=>({id,component,parentId,locked,protect,group}))})});
+  if(!same(structure(before),structure(current))||!same(structure(before),structure(next)))throw conflict();
+  const changes=propertyChanges(before,next,id),local=propertyChanges(before,current,id);
+  const intersects=(a,b)=>a.every((p,i)=>i>=b.length||p===b[i]);
+  const structural=new Set(['exists','parent','order','family','component','hidden','from','to','shift','mode','sync']);
+  const owners=new Set(rows(before).filter(row=>row.group).map(row=>row.id));
+  for(const l of local)for(const r of changes){
+    if(l.to<=r.from||r.to<=l.from)continue;
+    if(l.layer===null&&l.path[0]==='production'||r.layer===null&&r.path[0]==='production')continue;
+    if(l.layer===null||r.layer===null||owners.has(l.layer)||owners.has(r.layer))throw conflict();
+    if(l.layer===r.layer&&(structural.has(l.path[0])||structural.has(r.path[0])||
+      intersects(l.path,r.path)&&!same(l.value,r.value)))throw conflict();
+  }
+  function merge(base,live,proposed){
+    const ours=differences(base,live),theirs=differences(base,proposed);
+    for(const a of ours){
+      if(a.path.some(k=>['protect','locked','deleted','parentId','source'].includes(k)))throw conflict();
+      for(const b of theirs)if(intersects(a.path,b.path)&&!same(a,b))throw conflict();
+    }
+    return patch(live,theirs);
+  }
   const original=rows(before),proposed=rows(next);
-  const objects=rows(current).map((row,i)=>{
-    if(same(original[i],row))return proposed[i];
-    if(!same(original[i],proposed[i])||touched.has(row.id)||row.group)throw conflict();
-    return row;
-  });
-  return {...next,manifest:{...next.manifest,compositions:next.manifest.compositions.map(c=>c.id===id?{...c,objects}:c)}};
+  const objects=rows(current).map((row,i)=>merge(original[i],row,proposed[i]));
+  const values=merge(before.values,current.values,next.values);
+  const [base,live,proposal]=[before,current,next].map(doc=>doc.manifest.compositions.find(c=>c.id===id));
+  const scene={...proposal,objects};
+  if(!same(base.production,live.production)){
+    if(same(base.production,proposal.production))scene.production=live.production;
+    else if(!same(live.production,proposal.production)){
+      if(!base.production||!live.production||!proposal.production)throw conflict();
+      const axes=['variants','sizes','locales'];
+      // Compare independently owned edition rows by their stable ID. Leave
+      // ordering, additions and deletions to an explicit conflict resolution.
+      const without=data=>Object.fromEntries(Object.entries(data).filter(([key])=>!axes.includes(key)));
+      scene.production=merge(...[base,live,proposal].map(s=>without(s.production)));
+      for(const key of axes){
+        const [a,b,c]=[base,live,proposal].map(s=>s.production[key]??[]);
+        const ids=list=>list.map(item=>item.id);
+        if(!same(ids(a),ids(b))||!same(ids(a),ids(c)))throw conflict();
+        scene.production[key]=a.map((item,i)=>merge(item,b[i],c[i]));
+      }
+    }
+  }
+  if(!same(base.regions,live.regions)){
+    if(same(base.regions,proposal.regions))scene.regions=live.regions;
+    else if(!same(live.regions,proposal.regions)){
+      const original=base.regions??[];
+      for(const s of [live,proposal])if(!same(original,s.regions?.slice(0,original.length)))throw conflict();
+      scene.regions=[...live.regions,...proposal.regions.slice(original.length)];
+    }
+  }
+  const merged={...next,values,manifest:{...next.manifest,compositions:next.manifest.compositions.map(c=>c.id===id?scene:c)}};
+  // A successful structural merge must also preserve the effective value of
+  // each independent change after all overlays have been resolved.
+  const effective=propertyChanges(before,merged,id);
+  for(const expected of [...local,...changes]){
+    if(expected.path[0]==='production')continue;
+    let until=expected.from;
+    for(const row of effective)if(row.layer===expected.layer&&same(row.path,expected.path)&&
+      same(row.value,expected.value)&&row.from<=until&&row.to>until)until=row.to;
+    if(until<expected.to)throw conflict();
+  }
+  return merged;
+
 }
+// Keep independent changes only when the result is a provable subset of
+// the original proposal. Never synthesize a value or split a keyframe array.
+export function preserveManual(before,next,id,hits){
+  const fail=()=>Error('没有能安全拆分的修改，请保留原稿并重新预览');
+  if(!Array.isArray(hits)||!hits.length)throw fail();
+  const get=doc=>doc.manifest.compositions.find(c=>c.id===id);
+  const a=get(before),b=get(next);
+  const original=propertyChanges(before,next,id);
+  const allowed=original.filter(change=>!hits.some(h=>h.layer===change.layer&&
+    h.from<change.to&&h.to>change.from&&same(h.path,change.path)));
+  if(!allowed.length||allowed.length===original.length)throw fail();
+  const withScene=(doc,scene)=>({...doc,manifest:{...doc.manifest,
+    compositions:doc.manifest.compositions.map(s=>s.id===id?scene:s)}});
+  const included=change=>allowed.some(c=>c.layer===change.layer&&same(c.path,change.path)&&
+    c.from<=change.from&&c.to>=change.to&&same(c.value,change.value));
+  let result=before;
+  const accept=trial=>{
+    const edits=propertyChanges(before,trial,id);
+    if(edits.length&&edits.every(included))result=trial;
+  };
+  // Restrict value writes to this composition. Shared definitions, timing,
+  // links and layer structure are indivisible when keeping manual edits.
+  const rows=new Map(a.objects.map(n=>[n.id,n]));
+  for(const change of differences(before.values,next.values)){
+    const [field,key,type,target]=change.path;
+    if(field==='layers'&&key===id&&type==='edits'&&rows.has(target)||
+       ['positions','scales','scalesX','scalesY','content'].includes(field)&&rows.has(key)){
+      const value=patch(result.values,[change]);
+      const trial={...result,values:value};
+      if(propertyChanges(result,trial,id).length)accept(trial);
+    }
+  }
+  const existing=new Map(b.objects.map(n=>[n.id,n]));
+  for(const row of a.objects){
+    const candidate=existing.get(row.id);
+    if(!candidate||candidate.component!==row.component||candidate.parentId!==row.parentId)continue;
+    for(const change of differences(row,candidate)){
+      if(!['pivot','size','props','content','opacity','keys','crop','typography'].includes(change.path[0]))continue;
+      const scene=get(result);
+      const trial=withScene(result,{...scene,objects:scene.objects.map(n=>n.id===row.id?patch(n,[change]):n)});
+      if(propertyChanges(result,trial,id).length)accept(trial);
+    }
+  }
+  if(!same(a.regions,b.regions)&&same(a.regions??[],(b.regions??[]).slice(0,a.regions?.length??0))){
+    for(const region of b.regions.slice(a.regions?.length??0)){
+      const scene=get(result);
+      accept(withScene(result,{...scene,regions:[...scene.regions??[],region]}));
+    }
+  }
+  if(result===before||!propertyChanges(before,result,id).length)throw fail();
+  return result;
+}
+
 export async function verifyAgentDraft(ctx,body){
   const {directory,state,signal}=ctx;
   const {doc,id,before,next,proof}=body;
@@ -110,10 +221,11 @@ export async function verifyAgentDraft(ctx,body){
   if(!proof||digest(next)!==proof.revision)throw Error('候选已变化，请重新预览');
   checkDocument(directory,state,next,id);
   if(proof.resources!==identity(directory,id,next).resources)throw Error('素材或绘制脚本已变化，请重新预览');
-  if(!before)return {verified:true};
+  if(!before&&!body.preserveManual)return {verified:true};
   checkDocument(directory,state,doc,id);
-  checkDocument(directory,state,before,id);
-  const merged=mergeIndependent(id,before,doc,next);
+  if(before)checkDocument(directory,state,before,id);
+  if(before&&body.preserveManual)throw Error('工程已变化，请更新草稿后再选择保留手调');
+  const merged=before?mergeIndependent(id,before,doc,next):preserveManual(doc,next,id,body.preserveManual);
   checkDocument(directory,state,merged,id);
   const frame=Math.min(body.frame??0,(merged.manifest.compositions.find(s=>s.id===id).timing?.duration??1)-1);
   const compare=await Promise.all([doc,merged].map(doc=>sampleDocument(directory,doc,id,frame,signal)));
@@ -143,7 +255,7 @@ export async function agentTurn(ctx,body){
   const file=stateFile(directory,id,session);
   const base=typeof body.previewBase==='string'&&/^[a-f0-9]{64}$/.test(body.previewBase)?body.previewBase:digest(doc);
   let stale=false;
-  const result=await createWithAgent(options,{id,projectId,doc,frame,readOnly:action==='consult',scope:body.scope,
+  const result=await createWithAgent(options,{id,projectId,doc,frame,registry:state.registry,isolate:true,previewRevision:body.previewBase===base?digest(doc):undefined,readOnly:action==='consult',scope:body.scope,
     settings:body.settings,autoSound:body.autoSound,choice:body.choice,selection:body.selection,references,required,
     mentions:mentionPacket(body.references),attachments,permissionProfile:body.permissionProfile,
     workspaceFile:body.privateNotes?undefined:bindingPath(directory,id,session)+'.work',
@@ -155,13 +267,14 @@ export async function agentTurn(ctx,body){
   signal.throwIfAborted();
   const {answer,draft,turns,turnLoop}=result;
   const response=draft.next?await present(ctx,body,draft):{native:true,answer,agentEvidence:draft.metrics};
+  if(draft.previewOnly)Object.assign(response,{previewOnly:true,checked:false,summary:draft.issue,warnings:[draft.issue]});
   if(!draft.next&&!answer)response.answer=draft.partial?'已收到部分文件，尚未生成可预览的工作稿。':'会话已结束，未收到修改提案。';
   if(draft.next)response.summary=[answer,response.summary].filter(Boolean).join('\n');
   const text=answer||response.answer||'已收到工作稿';
   ctx.record(directory,{action,composition:id,prompt:ctx.brief(),native:true,agent:result.agent??'external',
-    nativeSession:result.session,scope:body.scope?.kind,answer:text,result:text,agentEvidence:draft.metrics,
+    nativeSession:result.session,nativePermissions:result.capability?.nativePermissions,scope:body.scope?.kind,answer:text,result:text,agentEvidence:draft.metrics,
     ...(turns?{turns}:{ }),...(turnLoop?{turnLoop}:{ }),
-    ...(result.usage?{nativeUsage:result.usage}:{}),hasProposal:!!draft.next});
-  return {...response,previewBase:base,agent:result.agent??'external',nativeSession:result.session,
+    ...(result.usage?{nativeUsage:result.usage}:{}),hasProposal:!!draft.next||body.previewBase===base});
+  return {...response,projectVersion:result.projectVersion?.id,previewBase:base,agent:result.agent??'external',nativeSession:result.session,
     ...(turns?{turns}:{ }),...(turnLoop?{turnLoop}:{ }),checkpointUnavailable:stale};
 }

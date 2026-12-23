@@ -39,6 +39,17 @@ function workspace(t){
   return {root,dir,run};
 }
 
+test('脚本错误提示给出语法位置和工作区读取方法，失败不提交文件',offline,async t=>{
+  const {run,root}=workspace(t);
+  const syntax=await run('return {x: 1, y: };');
+  assert.match(syntax.stderr,/inline\.js.*⟦此处⟧/);
+  const missing=await run('await vb.writeText("work/out.txt","x"); return scene.duration;');
+  assert.match(missing.stderr,/scene is not defined.*project\/scene.json/);
+  assert(!fs.existsSync(path.join(root,'work/out.txt')));
+  const fixed=await run('return JSON.parse(await vb.readText("project/scene.json")).duration;');
+  assert.equal(fixed.result,59);
+});
+
 test('拒绝模块导入、无效参数和不支持的运行时',async t=>{
   const {run}=workspace(t);
   for(const language of ['javascript','typescript']){

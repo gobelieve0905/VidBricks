@@ -42,7 +42,7 @@ export function resourceActions(ctx,catalog){
   const replace=guard((ids,file,old,scope)=>{
     if(!ids.length)return;
     if(ids.length===1&&!old)return replaceTrack(ids[0],file);
-    const shot=scope==='shot'&&shotAt(scene,read().draft,read().frame);
+    const shot=scope?.kind==='range'?scope:scope==='shot'&&shotAt(scene,read().draft,read().frame);
     const prefix=shot?(shot.name??ui('本镜头','Shot'))+' · '+shot.from+'–'+(shot.to-1)+'\n':'';
     if((old||ids.length>1)&&!confirm(prefix+ui('确认替换 ','Replace ')+ids.length+ui(' 层的素材为 ',' layer(s) with ')+file.name+'?'))return;
     const state=read(),targets=[...ids];
@@ -82,7 +82,6 @@ export function resourceActions(ctx,catalog){
   }
   dialog.onclose=()=>get('media').replaceChildren();
   function send(items){
-    if(items.length>40)throw Error(ui('一次最多引用 40 项','Reference up to 40 items at once'));
     if(!get('aiPrompt'))get('assistant').click();
     get('aiPrompt')?.dispatchEvent(new CustomEvent('resources',{detail:items}));
   }
@@ -203,14 +202,31 @@ export function resourceActions(ctx,catalog){
           .filter(f=>f.key!==item.key&&targets.every(n=>compatibleMedia(n,f.kind))).map(f=>[f.key,f.name])]);
         selectFile.setAttribute('aria-label',ui('选择新素材','New media'));
         const row=el('div','resourceTools');row.append(selectFile);
-        for(const [scope,label] of [['shot',ui('本镜头','Shot')],['all',ui('全部','All')]]){
+        for(const [scope,label] of [['shot',ui('本镜头','Shot')],['selection',ui('选中实例','Selection')],['all',ui('全部','All')]]){
           const apply=button(label,()=>{
-            const ids=usageTargets(read(),scene,item,scope).map(n=>n.id);
+            const ids=usageTargets(read(),scene,item,scope).filter(n=>scope!=='selection'||catalog.selection.includes(n.id)).map(n=>n.id);
             if(ids.length)replace(ids,catalog.assets.get(selectFile.value),item.path,scope);
-            else error(Error(ui('本镜头没有可替换的引用','No editable references in this shot')));
+            else error(Error(ui('当前范围没有可替换的引用','No editable references in this scope')));
           });
           apply.disabled=true;row.append(apply);
         }
+        const range=button(ui('指定帧段','Frame range'),()=>{
+          const box=modal('replaceRange',ui('仅替换指定帧段','Replace in frame range'),'component');
+          const state=read(),end=state.bound.graph.duration-1;
+          const from=input(state.frame,'number',0,end,1),to=input(end,'number',0,end,1);
+          box.main.append(field('from',ui('首帧','First frame'),from),field('to',ui('末帧','Last frame'),to),
+            el('small','',ui('保留原裁切、时长与同步关系','Keep crop, duration and sync')));
+          box.footer.append(button(ui('替换','Replace'),box.safe(()=>{
+            if(read().generation!==state.generation)throw Error(ui('工程已变化','Project changed'));
+            const scope={kind:'range',from:from.valueAsNumber,to:to.valueAsNumber+1};
+            const ids=usageTargets(state,scene,item,scope).map(n=>n.id);
+            if(!ids.length)throw Error(ui('区间内没有可替换的引用','No editable references in range'));
+            replace(ids,catalog.assets.get(selectFile.value),item.path,scope);
+            box.dialog.close();
+          })));
+          box.show();
+        });
+        range.disabled=true;row.append(range);
         selectFile.onchange=()=>{for(const b of row.querySelectorAll('button'))b.disabled=!selectFile.value;};
         box.append(row);
       }

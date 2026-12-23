@@ -36,7 +36,7 @@ export function rankResources(input,items){
     !marks(v,qualities).length&&!(input.kind==='audio'&&marks(v,qualitiesOfSound).length));
   const matches=[];
   for(const item of items){
-    if(item.kind!==input.kind||speech.test(item.tags+' '+item.name)||(!item.local&&!permitted(item)))continue;
+    if(item.kind!==input.kind||item.kind==='audio'&&speech.test(item.tags+' '+item.name)||(!item.local&&!permitted(item)))continue;
     const text=[item.name,item.tags,item.id].map(norm).join(' ');
     const has=(keys,table)=>keys.every(k=>table[k].test(text));
     if(avoid.some(word=>text.includes(word)||[actions,materials,qualities].some(table=>marks(word,table).some(k=>table[k].test(text)))))continue;

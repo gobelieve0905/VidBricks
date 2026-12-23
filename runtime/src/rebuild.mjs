@@ -8,10 +8,7 @@ import {validateProject} from './contract.mjs';
 
 export function identity(row) {
   if(['price','product','brand'].includes(row.role))return true;
-  const name=row.name+' '+row.id;
-  return /品牌|价格|商标|logo|brand|price|商品图|产品图/i.test(name)||
-    row.content?.asset?.kind==='image'||
-    (typeof row.content?.text==='string'&&/[¥￥$€£]\s?\d/.test(row.content.text));
+  return row.role==='logo'||row.protect?.includes('asset')||row.protect?.includes('text');
 }
 const intrinsic=['text','asset','hidden','order','opacity','in','out','shift','keys'];
 const supported=new Set(['layer','position','move','scale','color','text','asset','component']);

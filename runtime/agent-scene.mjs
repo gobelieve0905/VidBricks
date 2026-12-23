@@ -50,10 +50,14 @@ function checkInstances(scene,sets,repeated,expected){
         bindingSummary(set,ids,unique,visible,graph)+'。核对绑定和实际主体，保留正确轨道，不能在一个组件内部绘制所有实例');
     for(const id of ids)subjects.add(id);
   }
+  if(expected!==undefined&&!subjects.size&&visible.size>=expected){
+    for(const row of graph.all)if(visible.has(row.id)&&!row.group&&!row.audio&&
+      row.role!=='background'&&row.component!=='Backdrop')subjects.add(row.id);
+  }
   const results=new Set(scene.timing.events.map(e=>e.result).filter(Boolean));
   const independent=[...subjects].filter(id=>!results.has(id)&&!graph.ancestors(graph.nodes.get(id)).some(n=>subjects.has(n.id)));
   if(expected!==undefined&&(!Number.isSafeInteger(expected)||expected<1||expected>maxLayers||independent.length<expected))
-    throw Error('用户要求 '+expected+' 个可编辑主体，仅绑定 '+independent.length+' 个，请补全 editableSets 或 simulation 并绑定独立图层，禁止整屏代绘');
+    throw Error('用户要求 '+expected+' 个可编辑主体，仅绑定 '+independent.length+' 个，请提供独立图层或通过 editableSets、simulation 明确绑定，禁止整屏代绘');
   return {paths,subjects:[...subjects]};
 }
 // Timing cuts, clips and custom drawing code may change what is visible,
@@ -61,7 +65,7 @@ function checkInstances(scene,sets,repeated,expected){
 export function motionSources(scene,components=[]){
   const custom=new Set(components.map(c=>c.name));
   const summary={tracks:0,cutsOnly:0,clips:0,custom:0};
-  const channels=['x','y','scale','opacity','rotate','rotation'];
+  const channels=['x','y','scale','scaleX','scaleY','opacity','rotate','rotation'];
   for(const row of scene.objects){
     if(row.audio||row.disabled)continue;
     const keys=row.keys;
@@ -79,12 +83,14 @@ export function motionSources(scene,components=[]){
 // The host supplies verified pixel receipts separately from scene.json.
 // Reusable notes are optional when the host has the matching receipt.
 export function checkReferenceAnalysis(program,files,observed){
-  const analyses=new Map(program.references?.map(r=>[r.path,r]));
+  const analyses=new Map(program.references?.map(r=>[r.path,r])),evidence=[];
   for(const f of files.filter(f=>f.reference&&f.kind==='video')){
     const analysis=analyses.get(f.path);
+    evidence.push({asset:f.path,source:observed?.has(f.path)?'currentPixels':'selfReport',observed:null});
     if(!observed?.has(f.path)&&!['composition','motion','rhythm'].every(k=>typeof analysis?.[k]==='string'&&analysis[k].trim()))
       throw Error('需分析引用视频 '+f.path+'。用 video_pick 自选原片帧，或在 references 记录 path、composition、motion、rhythm。');
   }
+  return evidence;
 }
 
 export function compileScene(program,{id,settings,files,brief,expectedSubjects,replayCache,intent,observedReferences,deferReferenceAnalysis},portable=[]){
@@ -242,12 +248,14 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   if(!isolated)checkDeliveryScene(scene,{});
   const timed=scene.objects.some(l=>!l.audio&&(l.from>0||l.to<scene.timing.duration||l.keys?.length>1||l.effects?.length||l.animation||l.component==='Video'||program.components?.some(c=>c.name===l.component)));
   const needsMotion=[brief,...(intent?.user?.revisions??[])].reduce((prior,message)=>{
-    const text=cleanBrief(message??'').replace(/(?:动画|运动)(?:海报|风格|风|感|主题|设计|插画|原画|艺术)|旋转(?:木马|门|餐厅)|\b(?:animation|animated)\s+(?:style|poster|film|look)\b/gi,' ');
+    const text=cleanBrief(message??'');
+    const staticOutput=/(?:海报|静帧|插画|静物|单图|一张|poster|illustration|still image|animation style)/i.test(text);
     const still=/(?:全片|只要|只需|仅做|做成|保持)?(?:静态(?:画面|海报|图片|示意图)|静止不动|不要动画|无动画|static (?:image|poster))/i.test(text);
     const positive=text.split(/[，,。；;！!\n]/).some(part=>
       !/(?:不要|不需要|无需|不用|取消|禁止|静态|静止|无动画|不动|\b(?:no|without|static|still)\b)/i.test(part)&&
       (!still&&/参考[^。]{0,24}玩法|演示玩法|玩法演示|游戏操作|gameplay\s+(?:demo|video)/i.test(part)||
-      /动画|旋转|旋出|飞入|弹跳|运动(?!会|鞋|员|衫|装|服|场|风|品牌)|\b(?:animate|animation|rotate|bounce)\b/i.test(part)));
+      (!staticOutput||/动起来|播放|动效|动画视频/.test(part))&&
+      /动画(?!风|感|主题|设计|艺术)|旋转(?:起来|[，。！\s]|$|\d)|旋出|飞入|弹跳|运动(?:起来|[，。！\s]|$)|\b(?:animate|animation|rotate|bounce)\b/i.test(part)));
     return positive||(!/(?:静态|静止|不要动画|取消动画|无动画|no animation|static)/i.test(text)&&prior);
   },false);
   if(needsMotion&&!timed)throw Error('需求包含动作，请添加可编辑关键帧或动画');

@@ -9,7 +9,7 @@ import {exchange} from './agent-tool.mjs';
 
 // A native client can access one task by invitation. There is deliberately
 // no discovery of other pending turns, conversation IDs or prompt history.
-export const taskDescription='Use only with a current VidBricks invitation. Ask concise questions in the conversation when the brief is missing a required setting, then continue with the user’s answers. Call a tool on that exact draft. tool: request (user brief and attachments), list, help with args.name, studio_selection, or a listed tool with its args. Read tool=skill. Before edits present multiple design images and wait for explicit user confirmation. Verify the approved outcomes. Return the candidate to the inviting editor for application.';
+export const taskDescription='Use only with a current VidBricks invitation. Ask concise questions in the conversation when the brief is missing a required setting, then continue with the user’s answers. Call a tool on that exact draft. tool: request (user brief and attachments), list, help with args.name, studio_selection, or a listed tool with its args. Use native tools or the task channel freely. When design approval is requested, present images and wait for confirmation. Verify the approved outcomes. Return the candidate to the inviting editor for application.';
 export const taskFields={ticket:z.string().uuid(),tool:z.string(),args:z.record(z.string(),z.unknown()).optional()};
 function project(root){
   const name=fs.realpathSync(root);
@@ -66,7 +66,7 @@ export async function studioTask({ticket,tool,args},signal,root){
   const stat=fs.lstatSync(folder,{throwIfNoEntry:false});
   if(!stat?.isDirectory()||stat.ino!==ino||stat.dev!==dev)throw expired();
   if(root&&owner!==project(root))throw Error('任务不属于当前绑定的工程');
-  const result=await exchange(folder,tool,args,signal);
+  const result=await exchange(folder,tool,args,signal,false);
   // MCP clients may have no filesystem access. Transport the same pixels or
   // audio as the CLI, without disclosing a host path or opening arbitrary files.
   result.content=result.content.map(row=>{

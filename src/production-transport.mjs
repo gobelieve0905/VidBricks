@@ -24,6 +24,17 @@ export function receivePart(parts,{path,content,chunk,composition}){
   parts.set(key,next);
   return {receipt:{next:text.length,revision:next.revision,complete:false}};
 }
+export function compositionSummary(before,after){
+  const prior=new Map((before?.objects??[]).map(n=>[n.id,JSON.stringify(n)]));
+  const changed=after.objects.filter(n=>prior.get(n.id)!==JSON.stringify(n))
+    .map(({id,name,component})=>({id,name,component}));
+  const ids=new Set(after.objects.map(n=>n.id));
+  const removed=[...prior.keys()].filter(id=>!ids.has(id));
+  const meta=({objects,...rest}={})=>rest;
+  return {changed,removed,compositionChanged:JSON.stringify(meta(before))!==JSON.stringify(meta(after)),
+    orderChanged:JSON.stringify([...prior.keys()])!==JSON.stringify([...ids])};
+}
+
 export function proposalPage(root,text,page,state){
   const value=scopedPage(root,text,page);
   const header=value.match(/^Page (\d+) \/ (\d+)\n/);

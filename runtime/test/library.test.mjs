@@ -158,3 +158,13 @@ test('custom image sequence accepts video and restores its painter after saving'
   assert.equal(restored.bound.videoSample('card',17),undefined);
   assert.equal(card.content.asset.options.length,1);
 });
+
+test('换源限定半开帧区间，跨剪点只改匹配的素材',()=>{
+  const state={bound,current,frame:22};
+  const initial=replaceMedia(state,scene,[id],files.get(night),sunrise,{kind:'range',from:22,to:30});
+  const next=replaceMedia({...state,current:initial},initial.manifest.compositions[0],[id],
+    {path:'other.svg',kind:'image'},sunrise,{kind:'range',from:20,to:32});
+  const read=frame=>contentValue(rangeValues(next.manifest.compositions[0],next.values,frame),bound.graph.nodes.get(id),'asset');
+  assert.deepEqual([19,20,21,22,29,30,31,32].map(read),[sunrise,'other.svg','other.svg',night,night,'other.svg','other.svg',sunrise]);
+  assert.throws(()=>replaceMedia(state,scene,[id],files.get(night),sunrise,{kind:'range',from:29,to:19}),/区间/);
+});

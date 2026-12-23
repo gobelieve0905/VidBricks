@@ -36,7 +36,7 @@ export function studioTools({bound=false,pipeline=null}={}){
       {...schema.shape,...windowObservation},true);
   }
   for(const [name,spec] of Object.entries(projectViewDefinitions))
-    registerTool(registry,{name,description:spec.description,schema:spec.schema,readOnly:spec.readOnly,
+    registerTool(registry,{name,description:spec.description,schema:bound?spec.schema:spec.schema.extend({project:z.string().optional()}),readOnly:spec.readOnly,
       surfaces:[bound?'task':'window','project'],permissions:['read']});
   Object.defineProperty(registry,'codeVideoPipeline',{value:pipeline,enumerable:false});
   return registry;
@@ -57,7 +57,7 @@ export async function callWindow(request,name,input={},signal){
   const doc=guide(name,args);
   if(doc!==undefined)return {content:[{type:'text',text:doc}],details:{}};
   const data=await request(spec.method,args,signal);
-  if(name.startsWith('project_'))return data;
+  if(name.startsWith('project_'))return {details:data,content:[{type:'text',text:JSON.stringify(data)}]};
   if(name.startsWith('video_'))return data;
   if(spec.method==='layers'&&data.total===undefined&&(args.query||args.selectedOnly||args.offset!==undefined||args.limit!==undefined)){
     const query=args.query?.toLowerCase()??'',offset=args.offset??0;

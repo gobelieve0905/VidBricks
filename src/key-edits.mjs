@@ -3,6 +3,18 @@ export const instanceFields=new Set(['keys','motion','from','to','pivot','size',
 
 // Sparse updates never synthesize missing keys or replace a partial track.
 export function expandKeyEdits(row,changes){
+  if(Object.hasOwn(changes,'keyInsert')||Object.hasOwn(changes,'keyRemove')){
+    const {keyInsert=[],keyRemove=[],...rest}=changes;
+    if(rest.keys||!Array.isArray(keyInsert)||!Array.isArray(keyRemove))throw Error('请单独指定增删的关键帧');
+    const keys=new Map((row.keys??[]).map(k=>[k.f,k]));
+    for(const f of keyRemove)if(!keys.delete(f))throw Error('未找到要移除的帧 '+f);
+    for(const k of keyInsert){
+      if(!Number.isSafeInteger(k?.f)||k.f<0||keys.has(k.f))throw Error('新增关键帧重复或无效');
+      keys.set(k.f,k);
+    }
+    const ordered=[...keys.values()].sort((a,b)=>a.f-b.f);
+    return {keys:ordered,...expandKeyEdits({...row,keys:ordered},rest)};
+  }
   if(!Object.hasOwn(changes,'keyEdits'))return changes;
   const {keyEdits,...rest}=changes;
   if(!Array.isArray(row.keys)||!Array.isArray(keyEdits)||!keyEdits.length||Object.hasOwn(rest,'keys'))

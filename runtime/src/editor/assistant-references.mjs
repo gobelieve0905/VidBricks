@@ -49,7 +49,7 @@ export function referencePicker(ctx,prompt,tokens,changed){
   menu.setAttribute('role','listbox');
   prompt.setAttribute('aria-controls',menu.id);
   const refs=(text=prompt.value)=>[...tokens].filter(([token])=>text.includes(token)).map(([token,r])=>({...r,token}));
-  let start,index=0,options=[];
+  let start,index=0,options=[],matches=[];
   function hide(){menu.hidden=true;prompt.removeAttribute('aria-activedescendant');}
   function highlight(){
     [...menu.children].forEach((n,i)=>n.setAttribute('aria-selected',i===index));
@@ -88,18 +88,29 @@ export function referencePicker(ctx,prompt,tokens,changed){
     if(!match||prompt.disabled){hide();return;}
     start=prefix.length-match[0].length;
     const q=match[1].trim().toLowerCase();
-    options=catalog(ctx).filter(r=>
-      [labels[r.type],r.name,r.detail].some(t=>t.toLowerCase().includes(q))).slice(0,40);
-    index=0;menu.replaceChildren();
-    for(const r of options){
+    matches=catalog(ctx).filter(r=>
+      [labels[r.type],r.name,r.detail].some(t=>t.toLowerCase().includes(q)));
+    options=[];index=0;menu.replaceChildren();
+    showMore();
+    menu.hidden=!options.length;
+    if(!menu.hidden)highlight();
+  }
+  function showMore(){
+    menu.querySelector('[data-more]')?.remove();
+    const page=matches.slice(options.length,options.length+40);
+    options.push(...page);
+    for(const r of page){
       const item=button('',()=>choose(r));
       item.id='aiMention'+menu.childElementCount;item.setAttribute('role','option');
       item.append(el('span','',labels[r.type]),el('strong','',r.name),el('small','',r.detail));
       item.onmousedown=e=>e.preventDefault();
       menu.append(item);
     }
-    menu.hidden=!options.length;
-    if(!menu.hidden)highlight();
+    if(options.length<matches.length){
+      const more=button(ui('显示更多','Show more')+' · '+options.length+'/'+matches.length,showMore);
+      more.dataset.more='';more.onmousedown=e=>e.preventDefault();
+      menu.append(more);
+    }
   }
   prompt.addEventListener('keydown',e=>{
     if(menu.hidden||e.isComposing||e.metaKey||e.ctrlKey)return;
@@ -107,7 +118,9 @@ export function referencePicker(ctx,prompt,tokens,changed){
     e.preventDefault();
     if(e.key==='Escape')hide();
     else if(e.key==='Enter')choose(options[index]);
-    else {index=(index+(e.key==='ArrowDown'?1:-1)+options.length)%options.length;highlight();}
+    else {
+      if(e.key==='ArrowDown'&&index===options.length-1&&options.length<matches.length)showMore();
+      index=(index+(e.key==='ArrowDown'?1:-1)+options.length)%options.length;highlight();}
   });
   prompt.addEventListener('blur',()=>{hide();});
   prompt.addEventListener('compositionend',search);

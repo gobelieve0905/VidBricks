@@ -1,4 +1,4 @@
-import {parameter} from '../effect-detail.mjs';
+import {detailParameters,parameter} from '../effect-detail.mjs';
 import {effectKey,localDetails} from '../note-detail.mjs';
 import {el,button,field,input,dropdown} from './forms.mjs';
 import {ui} from '../../../src/language.mjs';
@@ -254,8 +254,8 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
     const updateOptions=()=>{
       exact.length=1;
       const keys=new Set((graph.nodes.get(target.value)?.effects??[]).filter(f=>!f.disabled).map(f=>parameter(f)?.key));
-      if(keys.has('radius'))exact.add(new Option(ui('本地 · 光晕半径 %','Local · Glow radius %'),'radius'));
-      if(keys.has('density'))exact.add(new Option(ui('本地 · 蒸汽密度 %','Local · Steam density %'),'density'));
+      for(const spec of detailParameters)if(keys.has(spec.key))
+        exact.add(new Option(ui('本地 · ','Local · ')+ui(...spec.label)+' '+spec.unit,spec.key));
       updateMode();
     };
     updateOptions();
@@ -389,7 +389,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
   }
   function discard(){
     controller?.abort();
-    if(candidate)previewProposal(null);
+    if(candidate&&preview()===candidate.rendered)previewProposal(candidate.origin?.input??null);
     candidate=undefined;
     extras.replaceChildren();
   }
@@ -446,12 +446,13 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
   const summarize=safe(async()=>{
     if(controller)return;
     discard();
-    const state=read(),baseline=await noteDigest(state.current),sequence=data.revision;
-    if(preview())throw Error(ui('请先采用或退出当前预览','Accept or close the preview first'));
-    const selection=studio.selection().slice();
+    const origin=preview(),base=read();
+    const state=origin?{...base,current:{manifest:origin.manifest,values:origin.values},bound:origin.sample,frame:origin.frame}:base;
+    const baseline=await noteDigest(state.current),sequence=data.revision;
+    const selection=origin?[]:studio.selection().slice();
     const rows=filtered().filter(n=>selected.has(n.id));
     if(!rows.length||rows.length!==selected.size)throw Error(ui('请重新选择当前画面的批注','Reselect notes in this composition'));
-    const context={scene,edition:editionKey(state.choice),values:state.current.values,baseline,graph:state.bound.graph,selection};
+    const context={scene:origin?.source??scene,edition:editionKey(state.choice),values:state.current.values,baseline,graph:state.bound.graph,selection};
     const blocked=[];
     for(const n of rows){
       try{
@@ -510,8 +511,8 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
     attach.onchange=output;output();
     const copy=button(ui('复制所选摘要','Copy selection'),safe(()=>navigator.clipboard.writeText(copied)));
     const send=button(local?ui('本地预览','Local preview'):ui('发送并预览','Send and preview'),safe(async()=>{
-      if(controller||pending||occupied()||preview())return;
-      if(read().conflict||state.version!==read().version||sequence!==data.revision||JSON.stringify(selection)!==JSON.stringify(studio.selection())||state.generation!==read().generation)throw Error(ui('请重新核对','Review again'));
+      if(controller||pending||occupied()||preview()!==origin)return;
+      if(read().conflict||state.version!==read().version||sequence!==data.revision||!origin&&JSON.stringify(selection)!==JSON.stringify(studio.selection())||state.generation!==read().generation)throw Error(ui('请重新核对','Review again'));
       controller=new AbortController();
       const {signal}=controller;
       const session=crypto.randomUUID();
@@ -533,8 +534,10 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
           api({...body,model,session,...options},signal,undefined,undefined,reviewDesign));
         signal.throwIfAborted();
         if(sequence!==data.revision||state.generation!==read().generation||read().conflict)throw Error(ui('草稿已变化','Draft changed'));
-        const current=candidate={state,...result};
+        if(preview()!==origin)throw Error(ui('预览已切换，请重新整理','Preview changed. Review again.'));
+        const current=candidate={state,origin,...result};
         previewProposal(result.next);
+        current.rendered=preview();
         const apply=button(ui('整批应用','Apply all'),safe(async()=>{
           const fresh=()=>candidate===current&&state.generation===read().generation&&!read().conflict&&!occupied()&&state.version===read().version;
           if(pending||!fresh()||sequence!==data.revision)throw Error(ui('请重新预览','Preview again'));
@@ -549,8 +552,9 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
           if(!fresh())throw Error(ui('请重新预览','Preview again'));
           discard();change(result.next,'ai');selected.clear();render();
         }));
-        apply.disabled=result.results.some(({diff})=>diff.some(d=>!d.complete||!d.changes.length));
-        extras.replaceChildren(designs,button(ui('放弃预览','Discard preview'),()=>{discard();render();}),apply);
+        apply.disabled=!!origin||result.results.some(({diff})=>diff.some(d=>!d.complete||!d.changes.length));
+        extras.replaceChildren(designs,button(ui('放弃预览','Discard preview'),()=>{discard();render();}),
+          origin?el('small','',ui('在候选上试改中。放弃预览可回到原候选。','Trying edits on a candidate. Discard to return to it.')):apply);
         for(const {group,diff,compare} of result.results){
           const block=el('div','versionPair');
           for(const image of compare??[]){const img=el('img');img.src=image.src;img.alt=image.frame+'f';block.append(img);}
@@ -565,14 +569,19 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
   const review=button(ui('核对所选','Review selection'),summarize);
   bulk.append(allNotes,selectionCount,review);
   panel.insertBefore(bulk,extras);
-  let last;
+  let last,lastPreview;
   function tick(){
     if(panel.hidden)return;
     const state=read();
-    if(generation!==state.generation){
-      generation=state.generation;
-      if(candidate||controller)discard();
-      noteDigest(state.current).then(key=>{if(read().generation===state.generation){digest=key;render();}});
+    const view=preview();
+    if(generation!==state.generation||lastPreview!==view){
+      if(generation!==state.generation&&(candidate||controller))discard();
+      generation=state.generation;lastPreview=view;
+      const subject=candidate&&view===candidate.rendered?candidate.state.current:
+        view?{manifest:view.manifest,values:view.values}:state.current;
+      noteDigest(subject).then(key=>{
+        if(read().generation===state.generation&&preview()===view){digest=key;render();}
+      });
     }
     const key=[preview()?.frame??state.frame,state.generation,edition(),!!preview()].join('/');
     if(key!==last||ruler()!==previous){last=key;previous=ruler();paint();}

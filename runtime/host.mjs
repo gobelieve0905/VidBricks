@@ -1,3 +1,4 @@
+import {activeAssetUses} from './src/preflight.mjs';
 import {projectView,isMaster} from './src/editions.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,9 +46,13 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
       if (!type) throw Error('未知素材类型 '+file);
       assets.set(url,[type,fs.readFileSync(location)]);
     }
+    const requiredFiles=new Set([...activeAssetUses(scene,values,selected.graph)].map(use=>use.asset));
+    for(const file of requiredFiles)add(file);
     for (const obj of scene.objects) {
       try {
-        for (const item of obj.content?.asset?.options??[]) add(item.path);
+        for (const item of obj.content?.asset?.options??[])if(!requiredFiles.has(item.path)){
+          try{add(item.path);}catch(error){if(error.code!=='ENOENT'&&!/不存在|找不到/.test(error.message))throw error;}
+        }
         if (obj.font!==undefined) {
           if (typeof obj.font!=='string' || !/\.(woff2?|ttf|otf)$/i.test(obj.font)) throw Error('无效字体 '+obj.font);
           add(obj.font);
@@ -70,7 +75,7 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
       digest:combineCodeVideoInputDigests(art.inputDigest,inputDigest),inputs});
     const job = {project,revision,manifest,values,mode,only,timeoutMs,scene:{id:scene.id,
       width:scene.width,height:scene.height,fps:scene.fps,duration:selected.graph.duration},pipeline};
-    return {script,inputs,assets,job,registry};
+    return {directory,script,inputs,assets,job,registry};
   } catch (error) { throw Error(project+' / '+(id??'默认合成')+' / '+error.message,{cause:error}); }
 }
 
@@ -94,9 +99,9 @@ export function editionSnapshot(directory,snapshot,choice) {
     }
     assets.set(url,data);
   }
+  for(const {asset} of activeAssetUses(scene,values,bound.graph))add(asset);
   for(const n of scene.objects) {
     try {
-      for(const file of n.content?.asset?.options??[])add(file.path);
       if(n.font)add(n.font);
     } catch(err){throw Error(id+' / '+n.id+' / '+err.message,{cause:err});}
   }

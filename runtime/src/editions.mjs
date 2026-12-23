@@ -221,6 +221,34 @@ export function setVariable(doc,id,binding,value) {
   }
   return withScene({...doc,values},scene);
 }
+// Project each choice independently. Never mutate the master or an
+// existing edition while preparing a batch that may still fail.
+export function setVariantValues(doc,id,variableId,ids,value){
+  const data=production(doc,id),binding=data.variables.find(v=>v.id===variableId);
+  if(!binding||!Array.isArray(ids)||!ids.length)throw Error('请选择变量和创意版本');
+  let next=doc;
+  for(const variant of new Set(ids)){
+    const item=data.variants.find(v=>v.id===variant);
+    if(!item)throw Error('版本已变化，请重新选择');
+    const choice={variant},issues=[];
+    const view=projectView(next,id,choice,issues);
+    if(issues.length)throw Error('请先处理版本冲突 '+item.name);
+    const scene=selectScene(view.manifest,id),graph=layerGraph(scene,view.values);
+    for(const key of binding.ids){
+      const row=graph.nodes.get(key);
+      const locked=['color','tint'].includes(binding.field)?'style':binding.field;
+      if(!row||row.removed||row.disabled||[row,...graph.ancestors(row)].some(n=>n.protect?.includes(locked))||
+        binding.field==='text'&&scene.translationLocks?.includes(key))
+        throw Error('存在锁定或缺失的变量目标 '+item.name+' · '+key);
+    }
+    const edited=setVariable(view,id,binding,value);
+    next=changeEdition(next,id,choice,view,edited);
+    const check=projectView(next,id,choice);
+    if(binding.ids.some(key=>variableValue(check,id,binding,key)!==value))
+      throw Error('变量未生效 '+item.name);
+  }
+  return next;
+}
 export function bind(doc,id,name,field,ids) {
   const data=production(doc,id);
   name=cleanName(name);

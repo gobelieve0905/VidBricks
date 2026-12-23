@@ -330,8 +330,8 @@ export function modelPicker(api,warn,compact=false,chat={}){
       external&&row.launcher?
       ui('工程 Launcher 已解析，将在工作区内启动完整 Runtime。','Project launcher resolved. Full Runtime will start inside the workspace.'):
       external?ui('发送时复制上下文，继续使用原来的终端或 APP。','Copy context at send time and stay in your existing terminal or app.'):
-      saved?.resume===false?ui('此客户端无法接续。请在原生会话继续，或新建对话。','This session cannot be resumed. Continue in your client or start a new chat.'):
-      saved?ui('此对话已关联，换用其他 Agent 请新建对话。','Linked chat. Start a new chat to switch agents.'):
+      saved?.resume===false?ui('下次发送将从当前工程新开原生会话，不继承客户端记忆。','The next message starts a new native session with the current project and no client memory.'):
+      saved?ui('此对话已关联。可从当前稿新开会话以更换 Agent。','Linked chat. Start from this draft to switch agents.'):
       ui('由原客户端管理登录、模型和权限。部分 APP 功能仅在原窗口可用。','Your client manages sign-in, models and permissions. Some app features require the original window.');
     check.hidden=!available||external;
     launcher.hidden=!external;
@@ -361,6 +361,7 @@ export function modelPicker(api,warn,compact=false,chat={}){
       saved=data.binding;
       needsConnection=!!data.needsConnection;
       model.hasAgentDraft=!!data.hasAgentDraft;
+      model.hasPendingDraft=!!data.hasPendingDraft;
       model.dispatchEvent(new Event('draftstate'));
       preference=data.preferred;
       explicit=data.explicit;

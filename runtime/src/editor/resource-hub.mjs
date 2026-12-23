@@ -697,7 +697,7 @@ export function resourceHub({exportMedia,scene,read,select,change,request,error,
       const spec=parameter(f);
       if(spec){
         const time=()=>read().frame/scene.fps-row.cutIn/scene.fps;
-        const name=spec.key==='radius'?ui('光晕半径','Glow radius'):ui('蒸汽密度','Steam density');
+        const name=ui(...spec.label);
         const value=input(+detailValue(f,time()).toFixed(3),'number',spec.min,spec.max,'any');
         const update=(v,t)=>modify(items=>items[index]=setDetail(items[index],v,t));
         const atKey=()=>update(value.valueAsNumber,time());

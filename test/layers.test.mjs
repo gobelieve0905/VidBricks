@@ -130,7 +130,7 @@ test('saved layers, copies and keyframes reopen identically and revision conflic
 });
 test('new projects require the shared runtime and strict layer checks',t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-starter-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- fs.cpSync(new URL('../starter/',import.meta.url),dir,{recursive:true});
+ fs.cpSync(new URL('../starter/',import.meta.url),dir,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'vidbricks render',check:'agent check --layers'},dependencies:{'vidbricks':'0.5.0'}}));
  assert.equal(checkPositionProject(dir,{requireLayers:true}).count,10);
  const manifest=JSON.parse(fs.readFileSync(path.join(dir,'vidbricks-project.json')));delete manifest.compositions[0].layerVersion;

@@ -100,3 +100,45 @@ test('素材引用按登记路径传递，选择与对话无需读取其他工�
   assert.equal(context.references[0].path,objects[0].assets[0]);
   assert.equal(context.withMedia([]),doc);
 });
+
+import {preserveManual} from '../agent-turn.mjs';
+test('保留手调后只采用其他图层或同一图层的独立通道，冲突不可拆时原稿不变',()=>{
+  for(const [target,offset] of [[art,19],[title,42]]){
+    const before=text(doc,'保留我的标题');
+    const candidate=text(before,'新提议');
+    const next={...candidate,values:{...candidate.values,
+      positions:{...candidate.values.positions,[target]:[offset,0]}}};
+    const hits=conflictsWith(manual(doc,before),delta(before,next));
+    assert(hits.length);
+    const saved=JSON.stringify(before);
+    const independent=preserveManual(before,next,id,hits);
+    assert.deepEqual(independent.values.positions[target],[offset,0]);
+    assert.deepEqual(delta(before,independent).map(c=>[c.layer,c.path[0]]),[[target,'x']]);
+    assert.throws(()=>preserveManual(before,candidate,id,hits),/安全拆分/);
+    assert.equal(JSON.stringify(before),saved);
+  }
+});
+
+import {createAgentDraft} from '../../src/agent-draft.mjs';
+test('原生文件与界面精修使用同一选区和保护规则，不能夹带其他对象或绕过审图',async()=>{
+  for(const [target,op,value] of [[title,'text','活动时间变更'],[art,'position',[18,21]]]){
+    const scope={kind:'selection',ids:[target]};
+    const expected=proposal(state.registry,doc,id,25,scope,[{id:target,op,value}]);
+    for(const approval of [false,true]){
+      const agent=await createAgentDraft({root:directory,id,doc,frame:25,scope,requireDesignApproval:approval,
+        signal:AbortSignal.timeout(5000),prompt:'调整指定对象'});
+      try{
+        const actual=agent.fromFiles(structuredClone(expected.next),state.registry);
+        assert.equal(!!actual.previewOnly,approval,actual.issue);
+        assert.equal(actual.checked,false);
+        if(!approval)assert.deepEqual(actual.next,expected.next);
+        const outside=structuredClone(expected.next);
+        outside.values.positions[target===art?title:art]=[10,20];
+        assert(agent.fromFiles(outside,state.registry).previewOnly);
+        const other=structuredClone(expected.next);
+        other.manifest.compositions[0].name='another version';
+        assert(agent.fromFiles(other,state.registry).previewOnly);
+      }finally{agent.close();}
+    }
+  }
+});

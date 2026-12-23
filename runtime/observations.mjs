@@ -20,6 +20,59 @@ import {listMedia,mediaType} from './media-library.mjs';
 import {readDrawings} from './generated-art.mjs';
 import {readWorkspace} from '../src/project-workspace.mjs';
 
+// Store only completed immutable responses. Authorization, file hashing and
+// revision checks run before lookup. Never share in-flight abort signals.
+const cache=new Map(),inFlight=new Map();
+let footprint=0;
+const capacity=32*1024*1024;
+export async function cachedObservation(key,signal,read){
+  signal?.throwIfAborted();
+  const prior=cache.get(key);
+  if(prior){
+    cache.delete(key);cache.set(key,prior);
+    return structuredClone(prior.result);
+  }
+  let job=inFlight.get(key);
+  if(!job){
+    const controller=new AbortController();
+    job={controller,consumers:0};
+    job.promise=Promise.resolve().then(()=>read(controller.signal)).finally(()=>{
+      job.finished=true;
+      if(inFlight.get(key)===job)inFlight.delete(key);
+    });
+    inFlight.set(key,job);
+  }
+  job.consumers++;
+  let cancel;
+  try{
+    const stop=signal&&new Promise((_,reject)=>{
+      cancel=()=>reject(signal.reason);
+      signal.addEventListener('abort',cancel,{once:true});
+    });
+    const result=await (stop?Promise.race([job.promise,stop]):job.promise);
+    signal?.throwIfAborted();
+    if(!cache.has(key))rememberObservation(key,result);
+    return structuredClone(result);
+  }finally{
+    if(cancel)signal.removeEventListener('abort',cancel);
+    if(!--job.consumers&&!job.finished){
+      if(inFlight.get(key)===job)inFlight.delete(key);
+      job.controller.abort();
+    }
+  }
+}
+function rememberObservation(key,result){
+  const bytes=result.content.reduce((sum,b)=>sum+(b.data?.length??0)+Buffer.byteLength(b.text??''),0);
+  if(bytes>0&&bytes<=capacity&&!cache.has(key)){
+    while(footprint+bytes>capacity||cache.size>=96){
+      const oldest=cache.keys().next().value;
+      footprint-=cache.get(oldest).bytes;
+      cache.delete(oldest);
+    }
+    cache.set(key,{bytes,result});
+    footprint+=bytes;
+  }
+}
 function reply(details,blocks=[]){
   return {details,content:[{type:'text',text:JSON.stringify(details)},...blocks]};
 }
@@ -42,7 +95,7 @@ function select(q,{fps,duration,events=[],asset,starts}){
   const total=q.seconds?.length??frames?.length??Math.ceil((to-from)/step);
   if(offset>=total)throw Error('没有更多帧');
   const picks=[],invalid=[],valid=[];
-  for(let i=offset;i<Math.min(total,offset+12);i++){
+  for(let i=offset;i<Math.min(total,offset+(q.limit??total));i++){
     const frame=q.seconds?(starts?atTime(starts,q.seconds[i]):Math.floor(q.seconds[i]*fps+1e-8)):frames?.[i]??from+i*step;
     const seconds=q.seconds?.[i]??starts?.[frame]??frame/fps;
     const value=q.seconds?seconds:frame;
@@ -67,6 +120,7 @@ function crop(q,width,height){
   return {box,w,h};
 }
 function picturePlan(q,meta){
+  if(q.ifRevision&&q.ifRevision!==meta.revision)throw Error('观察版本已变化，请重新选择帧');
   const {total,offset,picks,count}=select(q,meta),size=crop(q,meta.width,meta.height);
   const {events,starts,...info}=meta;
   return {info:{...info,...size,count,lastFrame:count-1,total,offset},picks,size};
@@ -98,7 +152,8 @@ async function pictures({info,picks,size},signal,clock,capture){
     grouped.get(block.data).add(picks[i].frame);
   }
   const identical=[...grouped.values()].filter(set=>set.size>1).map(set=>[...set]);
-  return {order,result:reply({...info,next:next<total?next:undefined,frames:picks.slice(0,blocks.length),
+  return {order,result:reply({...info,requested:total,generated:seen.size,returned:blocks.length,encodedBytes:bytes,receipt:'returned',clientReceived:null,observed:null,
+    ...(next<total?{partialReason:blocks.length<picks.length?'byteBudget':'requestedLimit'}:{}),complete:next===total,next:next<total?next:undefined,frames:picks.slice(0,blocks.length),
     ...(identical.length?{identicalPictures:identical}:{})},blocks)};
 }
 async function mediaFrames(data,type,q,meta,signal){
@@ -172,12 +227,30 @@ async function mediaFrames(data,type,q,meta,signal){
   return result;
 }
 async function audio(q,meta,signal,read,allowAudio){
+  if(q.ifRevision&&q.ifRevision!==meta.revision)throw Error('音频版本已变化，请重新选择区间');
   const {fps,duration}=meta,from=q.from??0,end=Math.ceil(duration*fps-1e-8);
   // A source SFX may end mid-request. Return its real samples and disclose
   // the shorter range. A composition range remains an exact contract.
   const requested=q.to??end,until=meta.asset?Math.min(requested,end):requested;
   if(from>=until||until>end)throw Error('音频区间越界，有效范围 [0,'+end+')');
-  const to=Math.min(until,from+Math.max(1,Math.min(300,Math.floor(fps*6))));
+  const chunk=Math.max(1,Math.min(300,Math.floor(fps*6)));
+  const bounds={clientReceived:null,listened:null,requestedTo:requested,...requested>until?{availableTo:end,truncated:true}:{}};
+  if(q.summary){
+    if(q.wav)throw Error('summary 汇总完整区间，试听请单独用 wav 和 from/to');
+    let peak=0,sum=0,count=0,clippedSamples=0;
+    for(let start=from;start<until;start+=chunk){
+      signal?.throwIfAborted();
+      const samples=await read(start,Math.min(start+chunk,until));
+      for(const sample of samples){
+        const v=Math.abs(sample);
+        peak=Math.max(peak,v);sum+=v*v;count++;
+        if(v>32767)clippedSamples++;
+      }
+    }
+    return reply({...meta,...bounds,from,to:until,complete:until===requested,clip:false,
+      summary:{peak16:Math.round(peak),rms16:Math.round(Math.sqrt(sum/Math.max(1,count))),clippedSamples}});
+  }
+  const to=Math.min(until,from+chunk);
   const samples=await read(from,to),levels=[];
   signal?.throwIfAborted();
   const index=f=>2*(Math.round(f*rate/fps)-Math.round(from*rate/fps));
@@ -190,7 +263,7 @@ async function audio(q,meta,signal,read,allowAudio){
     levels.push([f,Math.round(peak),Math.round(Math.sqrt(sum/Math.max(1,stop-start))),clipped]);
   }
   const blocks=q.wav&&allowAudio?[{type:'audio',mimeType:'audio/wav',data:wave(samples,2).toString('base64')}]:[];
-  return reply({...meta,from,to,...(requested>until?{requestedTo:requested,availableTo:end,truncated:true}:{}),next:to<until?to:undefined,columns:['frame','peak16','rms16','clippedSamples'],levels,clip:!!blocks.length},blocks);
+  return reply({...meta,...bounds,from,to,complete:to===requested,next:to<until?to:undefined,columns:['frame','peak16','rms16','clippedSamples'],levels,clip:!!blocks.length},blocks);
 }
 export async function observeSnapshot(snapshot,name,q,signal,options={}){
   const {job}=snapshot,{width,height,duration,fps,id}=job.scene;
@@ -210,6 +283,8 @@ export async function observeSnapshot(snapshot,name,q,signal,options={}){
   let result;
   const events=scene.timing?.events.map(e=>({...e,base:eventFrame(job.values,e,job.values.timing?.[e.legacyKey])}));
   const plan=picturePlan(q,{...meta,events});
+  const key=hash(JSON.stringify(['render',snapshot.directory,job.pipeline?.fingerprint,plan]));
+  const render=async signal=>{
   await withPage({...snapshot,job:{...job,isolated:true,mode:q.layer?'check':'export',only:q.layer}},async({page})=>{
     const batch=await pictures(plan,signal,pick=>pick.frame,async(frame,{box,w,h})=>{
       await page.evaluate(seekAndCapture,{f:frame,width,height});
@@ -227,6 +302,8 @@ export async function observeSnapshot(snapshot,name,q,signal,options={}){
     result=batch.result;
   });
   return result;
+  };
+  return snapshot.directory?cachedObservation(key,signal,render):render(signal);
 }
 
 // These failures occur while assembling a partial scene, before any selected
@@ -249,12 +326,18 @@ export async function observeProject(root,name,q,signal,options={}){
   if(q.asset){
     if(q.layer)throw Error('素材查询不能指定图层');
     const files=config?.files??listMedia(root,manifest);
-    if(!files.some(f=>f.path===q.asset))throw Error('素材不在当前授权清单中');
+    const prefix=(manifest.publicDir??'public')+'/';
+    if(!files.some(f=>f.path===q.asset)&&q.asset.startsWith(prefix))q={...q,asset:q.asset.slice(prefix.length)};
+    if(!files.some(f=>f.path===q.asset))throw Error('素材不在当前授权清单中，请从 video_assets 选择 path');
     const file=assetFile(root,(manifest.publicDir??'public')+'/'+q.asset);
     const type=mediaType(q.asset),data=await fs.promises.readFile(file,{signal});
     const fps=q.fps??config?.settings?.fps??manifest.compositions.find(s=>s.id===q.composition)?.fps??manifest.compositions[0].fps;
     const meta={asset:q.asset,fps,revision:hash(data)};
-    if(name==='video_frames')return mediaFrames(data,type,q,meta,signal);
+    if(name==='video_frames'){
+      if(q.ifRevision&&q.ifRevision!==meta.revision)throw Error('观察版本已变化，请重新选择帧');
+      const key=hash(JSON.stringify(['media',root,type,meta,{...q,offset:q.offset??0,ifRevision:undefined}]));
+      return cachedObservation(key,signal,stop=>mediaFrames(data,type,q,meta,stop));
+    }
     if(!/^(audio|video)\//.test(type))throw Error('请选择声音或视频');
     const pcm=await sessionDecoder()(data,signal,type);
     if(!pcm)throw Error('未检测到音轨');

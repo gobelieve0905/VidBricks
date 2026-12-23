@@ -54,7 +54,7 @@ import {noteDigest} from '../src/notes.mjs';
 
 async function sample(t){
   const root=setup(t);
-  fs.cpSync(new URL('../../starter/',import.meta.url),root,{recursive:true});
+  fs.cpSync(new URL('../../starter/',import.meta.url),root,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
   const state=await prepare({directory:root});
   const {manifest,values}=state.job,scene=manifest.compositions[0],current={manifest,values};
   const baseline=await noteDigest(current),graph=layerGraph(scene,values);

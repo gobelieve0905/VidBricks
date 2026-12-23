@@ -19,7 +19,8 @@ export function capabilityProfile({entry,ctx,details={}}={}){
     identity:text(entry?.identity),
     version:text(details.version),
     projectCwd,
-    cwdVerified:optionalBool(detailOr('cwdVerified',projectCwd!==null)),
+    cwdVerified:optionalBool(detailOr('cwdVerified',null)),
+    tools:details.tools??[],
     mcp:optionalBool(details.mcp),
     mcpInjection:text(details.mcpInjection),
     imageInput:optionalBool(details.imageInput),
@@ -34,7 +35,9 @@ export function capabilityProfile({entry,ctx,details={}}={}){
     skillBundleHash:text(details.skillBundleHash),
     toolCatalogHash:text(details.toolCatalogHash),
     runSpecFingerprint:text(details.runSpecFingerprint),
+    nativePermissions:details.nativePermissions??null,
     agentHost:host?{
+      scope:'host',
       schema:text(host.schema),
       fingerprint:hash(JSON.stringify(host)),
       workspaceRead:optionalBool(host.workspaceRead),
@@ -59,6 +62,7 @@ export function capabilityFingerprint(profile){
 export function capabilityRequirements(requirements={}){
   const source=requirements&&typeof requirements==='object'&&!Array.isArray(requirements)?requirements:{};
   return {
+    workspaceWrite:source.workspaceWrite===true||source.nativePermissions?.workspaceWrite===true,
     projectCwd:source.projectCwd===true,
     cwdVerified:source.cwdVerified===true,
     mcp:source.mcp===true,
@@ -91,6 +95,8 @@ export function assertCapabilityRequirements(profile,requirements={}){
     missing.push('代码视频运行时 '+required.codeVideoRuntime);
   if(required.codeVideoPipelineFingerprint&&profile?.codeVideoPipelineFingerprint!==required.codeVideoPipelineFingerprint)
     missing.push('代码视频管线指纹 '+required.codeVideoPipelineFingerprint);
+  for(const tool of required.tools??[])if(!profile?.tools?.includes(tool))missing.push(tool);
+  if(required.workspaceWrite&&profile?.nativePermissions?.workspaceWrite!==true)missing.push('原生工作区写入');
   if(missing.length)throw Error('Agent 能力不足，未发送任务。缺少或未确认：'+missing.join('、'));
   return profile;
 }

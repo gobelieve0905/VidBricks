@@ -14,13 +14,13 @@ async function question(io,ctx,{id,method,params:q},items){
     const allowed=workspacePermissionAllowed(ctx.cwd,{cwd:q.cwd??item?.cwd,
       command:method.includes('commandExecution')?action:undefined,
       paths:method.includes('fileChange')?[q.grantRoot,item?.changes?.map(c=>c.path)]:undefined});
-    if(allowed)return io.reply(id,{decision:'accept'});
+    if(!ctx.protectProject&&allowed)return io.reply(id,{decision:'accept'});
     const grant=action&&await prompt(method.includes('commandExecution')?'Codex · 运行命令':'Codex · 写入文件',
       [q.cwd,q.reason,action].filter(Boolean).join('\n'));
     return io.reply(id,{decision:grant===true?'accept':'decline'});
   }
   if(method==='item/permissions/requestApproval'){
-    if(filesystemPermissionRequest(q.permissions)&&workspacePermissionAllowed(ctx.cwd,{cwd:q.cwd,permissions:q.permissions}))
+    if(!ctx.protectProject&&filesystemPermissionRequest(q.permissions)&&workspacePermissionAllowed(ctx.cwd,{cwd:q.cwd,permissions:q.permissions}))
       return io.reply(id,{permissions:q.permissions,scope:'turn'});
     const ok=await prompt('Codex · 本轮权限',[q.reason,JSON.stringify(q.permissions,null,2)].filter(Boolean).join('\n'));
     return io.reply(id,{permissions:ok===true?q.permissions:{},scope:'turn'});
@@ -97,7 +97,7 @@ export function codexClient(entry,ctx){
     await io.setup('initialize',{clientInfo:{name:'vidbricks',title:'VidBricks',version:ctx.version}});
     io.notify('initialized',{});
     const mcp=ctx.mcpInjection;
-    ctx.capabilityDetails={mcp:mcp?.status==='configured',mcpInjection:mcp?.status??'unavailable',imageInput:true,audioInput:null,sessionResume:true,
+    ctx.capabilityDetails={...ctx.capabilityDetails,mcp:mcp?.status==='configured',mcpInjection:mcp?.status??'unavailable',imageInput:true,audioInput:null,sessionResume:true,
       modelSelection:true,reasoningSelection:true,permissionRequests:true};
     if(ctx.inspect){
       if(ctx.inspect==='sessions'){
@@ -121,13 +121,24 @@ export function codexClient(entry,ctx){
     thread=native.thread.id;
     if(ctx.session&&thread!==ctx.session)throw Error('返回的 Codex 会话不一致，未发送');
     for(const dir of [native.cwd,native.thread.cwd])if(dir&&!sameDirectory(dir,ctx.cwd))throw Error('Codex 会话工作目录不同，请在原工程连接');
-    ctx.capabilityDetails.cwdVerified=true;
+    ctx.capabilityDetails.cwdVerified=native.cwd||native.thread.cwd?true:null;
+    const policy=native.sandbox??native.sandboxPolicy;
+    const type=typeof policy==='string'?policy:policy?.type;
+    const mode=typeof type==='string'?type.replace(/[-_]/g,'').toLowerCase():null;
+    const full=mode==='dangerfullaccess';
+    ctx.capabilityDetails.nativePermissions={
+      sandbox:type??null,approvalPolicy:typeof native.approvalPolicy==='string'?native.approvalPolicy:null,
+      workspaceWrite:mode==='readonly'?false:mode==='workspacewrite'||full?true:null,
+      network:typeof policy?.networkAccess==='boolean'?policy.networkAccess:full?true:null
+    };
+    if((ctx.capabilityRequirements?.workspaceWrite||ctx.capabilityRequirements?.nativePermissions?.workspaceWrite)&&
+      ctx.capabilityDetails.nativePermissions.workspaceWrite!==true)throw Error('原生工作区写入权限未确认，未发送任务');
     if(native.thread.status?.type==='active')throw Error('此 Codex 会话仍在执行任务，请稍后连接');
     ctx.bound(thread);
     announce(ctx,ctx.model||native.model,ctx.thinking||native.reasoningEffort,entry);
     const input=[{type:'text',text:ctx.prompt,text_elements:[]},...(ctx.images??[]).map(b=>({type:'image',url:'data:'+b.mimeType+';base64,'+b.data}))];
     io.interrupt(()=>{if(turn)io.notify('turn/interrupt',{threadId:thread,turnId:turn});});
-    const created=await io.request('turn/start',{threadId:thread,input,...ctx.model?{model:ctx.model}:{},...ctx.thinking?{effort:ctx.thinking}:{}});
+    const created=await io.request('turn/start',{threadId:thread,input,...ctx.protectProject?{sandboxPolicy:{type:'readOnly'}}:{},...ctx.model?{model:ctx.model}:{},...ctx.thinking?{effort:ctx.thinking}:{}});
     turn=created.turn.id;
     io.interrupt(()=>{void io.request('turn/interrupt',{threadId:thread,turnId:turn}).catch(()=>{});});
     ctx.onSteer?.(message=>io.request('turn/steer',{threadId:thread,expectedTurnId:turn,input:[{type:'text',text:message,text_elements:[]}]}));

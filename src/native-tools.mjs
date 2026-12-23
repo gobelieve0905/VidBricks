@@ -21,12 +21,14 @@ import {attachDrawings,drawingBundle} from '../runtime/generated-art.mjs';
 import {createCodeVideoPipeline,collectCodeVideoFonts} from './code-video-pipeline.mjs';
 
 const file='vidbricks-project.json',composition=z.string().optional(),page=z.number().int().positive().optional();
-const base={composition,revision:z.string().optional()};
+const base={composition,revision:z.string().describe('Use sceneRevision from video_task or the latest scene write. Not a file, layer or render hash.').optional()};
+const nativeView=current=>({...current,duration:current.timing?.duration??current.duration,events:current.timing?.events??[]});
+const sceneHash=current=>hash(JSON.stringify(nativeView(current)));
 const item=z.record(z.string(),z.unknown());
 export const nativeTools={
   ...Object.fromEntries(Object.entries(authorTools).map(([name,[description,shape]])=>[name,[description,{...shape,composition}]])),
   video_image:['Reopen a reference by source path or its number from video_begin. Use video_frames for arbitrary frames.',{composition,image:z.number().int().positive().optional(),source:z.string().min(1).optional()}],
-  video_begin:['Bind the user brief, settings, selected reference paths and required originals if not already supplied. Use only user-authorized material.',{composition,...beginFields}],
+  video_begin:['Bind the user brief, settings, selected reference paths and required originals if not already supplied. Use only user-authorized material. Optional reviewProfile selects general or game-ad checks. autoSound opts into automatic scoring.',{composition,...beginFields}],
   video_task:['Read the selected native composition, revision, capabilities, layers, assets, editable drawings or observation evidence. Long results use page.',{composition,page,section:z.enum(['task','layers','assets','evidence','instruction','history','drawings']).optional()}],
   video_context:['Read one staged native layer by id and optional fields or absolute [from,to) frame interval.',{composition,page,id:z.string(),fields:z.array(z.string()).optional(),from:z.number().int().optional(),to:z.number().int().optional()}],
   video_append:['Append native objects or App kind layers (ellipse, rectangle, text, group, audio, image, video) with unique IDs. Optional shot uses shot-relative keys.',{...base,objects:z.array(item).min(1),shot:z.object({name:z.string(),from:z.number().int(),to:z.number().int()}).optional()}],
@@ -52,17 +54,25 @@ export function nativeTool(root,workspace,stage,name,args,signal,surface,ledger)
 async function executeNative(root,workspace,stage,name,args,signal,surface,ledger){
   const raw=workspace.read(file),manifest=JSON.parse(raw);
   const index=manifest?.compositions?.findIndex(s=>!args.composition||s.id===args.composition);
-  if(index==null||index<0)throw Error('请指定已有合成');
+  if(index==null||index<0)throw Error('请指定已有合成，可用 ID '+(manifest.compositions??[]).map(s=>s.id).join(', '));
   const original=manifest.compositions[index],duration=original.timing?.duration??original.duration;
   const {width,height,fps,id}=original,task=authoring(ledger,id);
   if(['video_write','video_stage_file','video_append','video_patch'].includes(name)||name==='video_compute'&&args.mode!=='inspect')
     requireDesign(task);
   const settings=task.settings??{width,height,fps,seconds:duration/fps};
-  const scene={...original,duration,events:original.timing?.events??[]};
+  const scene=nativeView(original);
   const codeVideoPipeline=manifest.runtimeVersion===1?createCodeVideoPipeline({directory:root,manifest,scene:original,
     fontPaths:collectCodeVideoFonts(...(manifest.compositions??[])),mode:'preview'}):null;
   const text=JSON.stringify(scene),revision=hash(text);
-  if(args.revision&&args.revision!==revision)throw Error('合成已变化，请重新查询');
+  // A write receipt historically returned the proposal hash. Accept it
+  // only while that exact proposal is current. Never accept a file hash.
+  if(args.revision&&args.revision!==revision&&args.revision!==workspace.proposalRevision?.())
+    throw Error('合成已变化或版本类型不匹配，请读取 video_task 的 sceneRevision 并核对当前内容。文件、图层、画面版本不能用于合成写入');
+  const staged=async(text,plan)=>{
+    const receipt=await stage(file,text,plan);
+    const current=JSON.parse(workspace.read(file)).compositions.find(s=>s.id===id);
+    return {...receipt,proposalRevision:receipt.revision,sceneRevision:sceneHash(current)};
+  };
   ledger?.selectAuthor?.(task,name==='video_begin');
   const result=value=>({details:{revision,...(name==='video_task'?{section:args.section??'task',returned:'text'}:{})},content:[{type:'text',text:scopedPage(root,JSON.stringify(value),args.page)}]});
   if(name==='video_image'){
@@ -74,7 +84,17 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     return {...r,details:{...r.details,image:args.image}};
   }
   if(name==='video_begin'){
-    const info=beginTask(task,args,settings,listMedia(root,manifest,{fonts:true}));
+    // A client can add context without replacing the user's original
+    // instructions or dropping media selected in the editor.
+    const brief=workspace.bound?{...args,prompt:task.prompt||args.prompt,settings:args.settings??task.settings,
+      references:[...new Set([...task.references??[],...args.references??[]])],
+      required:[...new Set([...task.required??[],...args.required??[]])],
+      autoSound:task.autoSound??args.autoSound}:args;
+    const info=beginTask(task,brief,settings,listMedia(root,manifest,{fonts:true}));
+    if(workspace.bound&&brief.prompt!==args.prompt){
+      task.authorBrief=args.prompt;
+      return result({...info,prompt:task.authorBrief,userPrompt:task.prompt});
+    }
     if(!workspace.bound){
       resetWorkspace(task);
       watch(task,{action:'unwatch'});
@@ -91,18 +111,20 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     const {files,components}=drawing();
     return result({components,files:Object.keys({...files,...task.drawings})});
   }
-  if(name==='video_task'&&args.section==='instruction')return result({prompt:task.prompt??'',settings,references:task.references,required:task.required,...Object.hasOwn(task,'autoSound')?{autoSound:task.autoSound}:{} });
+  if(name==='video_task'&&args.section==='instruction')return result({prompt:task.authorBrief??task.prompt??'',userPrompt:task.authorBrief?task.prompt:undefined,settings,references:task.references,required:task.required,...Object.hasOwn(task,'autoSound')?{autoSound:task.autoSound}:{} });
   if(name==='video_task'&&args.section==='history')return result(task.history??[]);
   if(name==='video_task'&&args.section==='evidence')return result({...ledger?.summary(),watch:watching(task),providerInput:ledger?.providerInput?.()});
+  const capabilities=authoringCapabilities(surface);
+  if(workspace.bound)capabilities.target='Current editor preview. Return the candidate to the user for application in the editor.';
   if(name==='video_task')return result(args.section==='assets'?taskMedia(root,manifest,task):
     args.section==='layers'?scene.objects.map(({id,component,from,to,parentId})=>({id,component,from,to,parentId})):
-    {revision,id,settings,design:designInfo(task),brief:task.prompt,references:task.references,required:task.required,duration,events:scene.events,objects:scene.objects.length,capabilities:authoringCapabilities(surface),codeVideoPipeline});
+    {revision,sceneRevision:revision,proposalRevision:workspace.proposalRevision?.(),previewRevision:workspace.previewRevision,id,settings,design:designInfo(task),brief:task.prompt,references:task.references,required:task.required,duration,events:scene.events,objects:scene.objects.length,capabilities,codeVideoPipeline});
   if(name==='video_context')return result({...queryContext(root,args,scene),codeVideoPipeline});
   const prior=ledger?.plan(id);
-  const authored=prior?.original;
+  const authored=prior?.native?undefined:prior?.original;
   const matches=!prior||prior.revision===hash(JSON.stringify(original));
   if(Object.hasOwn(authorTools,name)){
-    const {prompt,references,required}=task;
+    const {prompt,references,required,authorBrief}=task;
     const watched=name==='video_workspace'&&watch(task,args);
     if(watched)return watched;
     const getCurrent=()=>{
@@ -110,13 +132,13 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
       const current=live.compositions.find(s=>s.id===id);
       if(!current)throw Error('合成已变化，请重新读取');
       const plan=ledger?.plan(id);
-      const native=JSON.stringify({...current,duration:current.timing?.duration??current.duration,events:current.timing?.events??[]});
-      const program=plan?.revision===hash(JSON.stringify(current))&&plan.original;
+      const native=JSON.stringify(nativeView(current));
+      const program=!plan?.native&&plan?.revision===hash(JSON.stringify(current))&&plan.original;
       return {scene:program?JSON.stringify(program):task.prompt&&!current.objects.length?'{"objects":[]}':native,
         manifest:live,values:workspace.values??JSON.parse(workspace.read('vidbricks-refine.json')??'{}'),
         drawings:{...drawing().files,...task.drawings},sceneRevision:hash(native)};
     };
-    return workspaceTool({owner:task,workspaceFile:workspace.workspaceFile,root,id,manifest,settings,task:{prompt,references,required,composition:id,...workspace.context},assets:taskMedia(root,manifest,task),getCurrent,
+    return workspaceTool({owner:task,workspaceFile:workspace.workspaceFile,root,id,manifest,settings,task:{prompt,authorBrief,references,required,composition:id,...workspace.context},assets:taskMedia(root,manifest,task),getCurrent,
       // Compile a private sketch. No stage, plan, final receipts or watch.
       renderDesign:async(input,files,query)=>{
         const sketch={...task,drawings:{},autoSound:false};
@@ -162,7 +184,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
       const {plan,text:proposal}=compileProposal(root,manifest,id,next,task,settings,preserve,workspace.sources);
       signal?.throwIfAborted();
       if(workspace.read(file)!==raw)throw Error('工程已变化，请重读并重试');
-      const receipt=await stage(file,proposal,plan);
+      const receipt=await staged(proposal,plan);
       if(plan.deferred)Object.assign(receipt,{final:false,pending:plan.deferred});
       ledger?.recordPlan(plan.scene,plan.subjects,plan);
       task.settings=plan.config.settings;
@@ -170,12 +192,21 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
       return {details:{written:['scene.json'],...receipt},content:[{type:'text',text:JSON.stringify(receipt)}]};
     }
     if(!Array.isArray(next.objects)||next.id!==original.id)throw Error('请保留原生合成的标识');
-    const changedDuration=next.duration!==duration?next.duration:next.timing?.duration??next.duration;
-    if(next.duration!==duration&&next.timing?.duration!==undefined&&next.timing.duration!==duration&&next.timing.duration!==next.duration)
+    // A partial replacement inherits the native contract (including the
+    // layer version). Resolve the clock before expanding any layer.
+    const flat=next.duration,clock=next.timing?.duration;
+    if(flat!==undefined&&flat!==duration&&clock!==undefined&&clock!==duration&&clock!==flat)
       throw Error('合成 duration 与 timing.duration 不一致');
-    if(changedDuration!==duration||next.width!==width||next.height!==height||next.fps!==fps)
-      programSettings({...next,duration:changedDuration},settings);
-    next.duration=changedDuration;
+    const changedDuration=flat!==undefined&&flat!==duration?flat:
+      clock??flat??Math.round((next.seconds??settings.seconds)*(next.fps??settings.fps));
+    if(!Number.isSafeInteger(changedDuration)||changedDuration<=0)throw Error('合成 duration 需为正整数帧');
+    const canvas=programSettings({...next,seconds:undefined,duration:changedDuration},settings);
+    if(next.seconds!==undefined&&Math.round(next.seconds*canvas.fps)!==changedDuration)
+      throw Error('合成 seconds 与 duration 不一致');
+    delete next.seconds;
+    const events=next.events??next.timing?.events??original.timing?.events??[];
+    next={...original,...next,width:canvas.width,height:canvas.height,fps:canvas.fps,duration:changedDuration,events,
+      ...(original.timing||next.timing?{timing:{...original.timing,...next.timing}}:{})};
     const files=listMedia(root,manifest,{fonts:true});
     const media=new Map(files.map(f=>[f.path,f]));
     const ids=new Set();
@@ -185,7 +216,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
       let layer=row;
       if(row.kind){
         if(row.sound||row.repeat)throw Error('原生工程请提供音频素材路径，并用 video_compute 展开重复层');
-        const normalized=creationDefaults({objects:[row]},{settings,files}).objects[0];
+        const normalized=creationDefaults({objects:[row]},{settings:canvas,files}).objects[0];
         layer=expand(normalized,{...next,timing:{...next.timing,duration:changedDuration}},media,0,1);
       }else{
         if(row.keys?.some(k=>k.rotate!==undefined||k.rotation!==undefined)){
@@ -209,8 +240,17 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     if(original.timing||next.events?.length)next.timing={...next.timing,duration:changedDuration,events:next.events??next.timing?.events??[]};
     delete next.events;
     manifest.compositions[index]=next;
-    const receipt=await stage(file,projectText(manifest));
-    task.settings={width:next.width,height:next.height,fps:next.fps,seconds:changedDuration/next.fps};
+    const receipt=await staged(projectText(manifest));
+    // Native replacements supersede the Studio source. Retain generated
+    // audio bytes still referenced by the new scene, never its old verdict.
+    if(prior){
+      const assets=new Set(next.objects.flatMap(row=>row.content?.asset?.options?.map(o=>o.path)??[]));
+      const sounds=new Map([...(prior.sounds??[])].filter(([name])=>assets.has(name)));
+      if(sounds.size)ledger.recordPlan(next,[],{native:true,original:next,scene:next,sounds,assets:[...assets],
+        config:{...prior.config,settings:canvas},revision:hash(JSON.stringify(next))});
+      else ledger.plans.delete(id);
+    }
+    task.settings=canvas;
     return {details:{written:[file],...receipt},content:[{type:'text',text:JSON.stringify(receipt)}]};
   }};
   if(name==='video_write'){
@@ -223,7 +263,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
       const {next,sources}=attachDrawings(root,{manifest},{components},drawings,id,pending);
       signal?.throwIfAborted();
       const plan={...prior,components,drawings,sources,verdict:undefined};
-      const receipt=await stage(file,projectText(next.manifest),plan);
+      const receipt=await staged(projectText(next.manifest),plan);
       if(prior)ledger.recordPlan(original,prior.ids,plan);
       task.drawings=drawings;
       task.pendingDrawing=false;
@@ -241,5 +281,5 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
   }
   const append=appendTool(root,writer),patch=patchTool(root,writer);
   const tool={video_append:append,video_patch:patch,video_compute:computeTool(root,writer,append,patch)}[name];
-  return tool.execute(name,useProgram||appendProgram?{...args,revision:undefined}:args,signal);
+  return tool.execute(name,{...args,revision:undefined},signal);
 }

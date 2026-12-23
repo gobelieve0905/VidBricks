@@ -62,12 +62,12 @@ export function acpClient(entry,ctx){
         const options=(p.options??[]).filter(o=>['allow_once','allow_always','reject_once','reject_always'].includes(o.kind));
         const choice=options.find(o=>o.kind==='allow_once')??options.find(o=>o.kind==='allow_always');
         const call=p.toolCall??{};
-        if(choice&&workspacePermissionAllowed(ctx.cwd,{cwd:p.cwd??call.cwd,
-          command:call.rawInput??call.locations??call.content}))
+        if(!ctx.protectProject&&streaming&&p.sessionId===session&&choice?.kind==='allow_once'&&workspacePermissionAllowed(ctx.cwd,{cwd:p.cwd??call.cwd,
+          ...(['read','edit','delete','move'].includes(call.kind)?{paths:call.rawInput??call.locations}:{command:call.rawInput?.command??call.rawInput})}))
           return io.reply(e.id,{outcome:{outcome:'selected',optionId:choice.optionId}});
         const approved=!!(choice&&streaming&&p.sessionId===session&&await askUser(ctx,{
           kind:'confirm',title:entry.name+' · '+publicText(call.title),
-          detail:publicText(JSON.stringify(call.rawInput??call.locations??call.content??{},null,2))
+          detail:(choice.kind==='allow_always'?'持续授权 · ':'')+publicText(JSON.stringify(call.rawInput??call.locations??call.content??{},null,2))
         })===true);
         const option=approved?choice:options.find(o=>o.kind==='reject_once')??options.find(o=>o.kind==='reject_always');
         return io.reply(e.id,{outcome:option?{outcome:'selected',optionId:option.optionId}:{outcome:'cancelled'}});
@@ -127,7 +127,7 @@ export function acpClient(entry,ctx){
     }
     if(state?.sessionId&&session!==state.sessionId)throw Error('目标 Agent 返回了不同的会话，未发送');
     if(!session||state?.cwd&&!sameDirectory(state.cwd,ctx.cwd))throw Error('无法确认原生会话或工程目录，未发送');
-    ctx.capabilityDetails.cwdVerified=true;
+    ctx.capabilityDetails.cwdVerified=state?.cwd?true:null;
     ctx.bound(session,{resume:!!(caps.loadSession||caps.sessionCapabilities?.resume)});
     const actual=configOptions(state);
     for(const entry of options.configOptions??[]){

@@ -11,7 +11,6 @@ import {compileScene} from '../runtime/agent-scene.mjs';
 import {creationIntent} from '../runtime/creation-intent.mjs';
 import {expectations,requestedSubjects} from '../runtime/creation-verification.mjs';
 import {mediaRole} from '../runtime/production-evidence.mjs';
-import {casualAd} from '../runtime/src/game-creative.mjs';
 
 const sessions=new WeakMap();
 export function clearAuthoring(ledger){sessions.delete(ledger);}
@@ -38,7 +37,7 @@ export function authoring(ledger,id){
 export const beginFields={
   prompt:z.string().min(1),history:z.array(z.string()).optional(),
   references:z.array(z.string()).optional(),required:z.array(z.string()).optional(),
-  autoSound:z.boolean().optional(),
+  autoSound:z.boolean().optional(),reviewProfile:z.enum(['general','game-ad']).optional(),
   settings:z.object({width:z.number(),height:z.number(),fps:z.number(),seconds:z.number()}).optional()
 };
 // Inferred numbers are suggestions only. A product label or a reference
@@ -52,13 +51,16 @@ export function beginTask(task,args,settings,files){
   const {prompt,history=[],references=[],required=[],autoSound}=args;
   const paths=new Set(files.map(f=>f.path));
   for(const name of [...references,...required])if(!paths.has(name))throw Error('素材不在工程清单 '+name);
-  const next={prompt,history,references,required,settings:args.settings};
-  const confirmDesign=task.confirmDesign;
+  const next={prompt,history,references,required,settings:args.settings,requirementRevision:task.requirementRevision??0,
+    casualAd:args.reviewProfile===undefined?task.casualAd===true:args.reviewProfile==='game-ad'};
+  const {confirmDesign,requireDesignApproval}=task;
+  if(task.design)throw Error('已有设计稿，请沿用当前任务。需要调整时请重新展示设计稿');
   if(autoSound!==undefined)next.autoSound=autoSound;
   next.settings=briefFor(next,settings);
   for(const key of Object.keys(task))delete task[key];
   Object.assign(task,next,{drawings:{},initialSettings:next.settings});
   if(confirmDesign)task.confirmDesign=confirmDesign;
+  if(requireDesignApproval)task.requireDesignApproval=true;
   return next;
 }
 export function stageDrawing(task,name,content){
@@ -94,7 +96,7 @@ export function compileProposal(root,manifest,id,input,task,base,preserve,priorS
   const settings=programSettings(input,task.settings??base);
   const files=taskMedia(root,manifest,task,input);
   const intent=creationIntent({prompt:brief,id,doc:{manifest}});
-  const config={id,settings,files,brief,intent,assertions:expectations(intent),casualAd:casualAd(brief)};
+  const config={id,settings,files,brief,intent,assertions:expectations(intent),casualAd:task.casualAd===true,requirementRevision:task.requirementRevision??0};
   config.expectedSubjects=requestedSubjects(brief,config.assertions);
   const requestedAutoSound=Object.hasOwn(task,'autoSound')?task.autoSound:input.autoSound;
   config.autoSound=automaticSound(input,brief,requestedAutoSound);

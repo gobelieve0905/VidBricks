@@ -69,3 +69,54 @@ test('AI 预览前检查全部变量绑定目标的选区和保护',async()=>{
   assert(run({...linked,values},ids).conflicts.length);
   assert.equal(run(linked,ids).next.values.layers[id].edits[b].props.tint,'#55239a');
 });
+
+import {checkExperiment} from '../variants.mjs';
+import {translate} from '../translation.mjs';
+test('实验变量只改变指定通道，拒绝额外位移，母版和未选版本保持原值',()=>{
+  const variant=addEdition(original,id,'variant','A');
+  const other=addEdition(variant.doc,id,'variant','B');
+  const choice={variant:variant.item.id};
+  const view=projectView(other.doc,id,choice);
+  const desired=setVariable(view,id,price,'活动标题');
+  const saved=changeEdition(other.doc,id,choice,view,desired);
+  const result=projectView(saved,id,choice);
+  checkExperiment(view,result,id,price);
+  assert.throws(()=>checkExperiment(view,{...result,values:{...result.values,positions:{...result.values.positions,[title]:[19,1]}}},id,price),/实验变量/);
+  assert.equal(variableValue(saved,id,price),variableValue(original,id,price));
+  assert.equal(variableValue(projectView(saved,id,{variant:other.item.id}),id,price),variableValue(original,id,price));
+});
+test('术语表只随选中语言发送，翻译不影响母版和其余语言',async()=>{
+ const en=addEdition(original,id,'locale','English',{glossary:'特惠 = Special offer'});
+ const es=addEdition(en.doc,id,'locale','Español',{glossary:'特惠 = Oferta'});
+ for(const item of [en.item,es.item]){
+   const result=await translate({ask:async(ctx,instruction,payload,validate)=>{
+     assert.equal(payload.glossary,item.glossary);
+     assert.match(instruction,/glossary/);
+     return validate({items:payload.items.map(({key,text})=>({key,text}))});
+   }},{id,doc:es.doc,locale:item.id});
+   assert(result.count>0);
+ }
+ assert(!production(es.doc,id).locales.some(row=>Object.keys(row.translations??{}).length));
+});
+import {setVariantValues} from '../src/editions.mjs';
+test('可向指定创意版本投放新素材或文字，漏选版本和母版不变，失效目标使整批撤回',()=>{
+  for(const [field,key,value] of [['text',title,'新版活动'],['asset','scene:artwork','artwork/night.svg']]){
+    let doc=bind(original,id,'单一变量',field,[key]);
+    const binding=production(doc,id).variables[0];
+    const versions=[];
+    for(const name of ['A','B','C']){
+      const added=addEdition(doc,id,'variant',name);
+      doc=added.doc;versions.push(added.item.id);
+    }
+    const before=variableValue(doc,id,binding);
+    const after=setVariantValues(doc,id,binding.id,[versions[0],versions[2]],value);
+    assert.equal(variableValue(after,id,binding),before);
+    for(const [i,variant] of versions.entries()){
+      const view=projectView(after,id,{variant});
+      check(view);
+      assert.equal(variableValue(view,id,binding),i===1?before:value);
+    }
+    assert.throws(()=>setVariantValues(doc,id,binding.id,[versions[0],'missing'],value),/版本/);
+    assert.equal(variableValue(projectView(doc,id,{variant:versions[0]}),id,binding),before);
+  }
+});

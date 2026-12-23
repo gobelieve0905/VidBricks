@@ -66,7 +66,7 @@ function perform(prompt){
       {id:'chime',kind:'audio',sound:{kind:'sfx',tracks:[{wave:'sine',notes:[[0,.25,44,.3,75]]}]}}
     ]})});
   }else if(prompt.startsWith('full')){
-    const code='const objects=Array.from({length:3},(_,i)=>({id:"o"+i,kind:"rectangle",color:"#3b73f5",size:[96,72],pivot:[100+i*160,118],keys:[{f:0,x:0},{f:59,x:45}]}));await vb.writeText("work/from-agent.json",JSON.stringify({objects}));';
+    const code='const objects=Array.from({length:3},(_,i)=>({id:"o"+i,kind:"rectangle",color:"#3b73f5",size:[96,72],pivot:[100+i*160,118],keys:[{f:0,x:0},{f:59,x:45}]}));await vb.writeText("work/from-agent.json",JSON.stringify({objects,soundtrack:"auto"}));';
     write({compute:run('video_run',{language:'javascript',source:code})});
     write({staged:run('video_stage_file',{path:'work/from-agent.json',target:'scene.json'})});
   }
@@ -126,7 +126,7 @@ for await(const line of createInterface({input:process.stdin})){
     if(m.method==='thread/list')reply({data:[{id:session,cwd:process.cwd()}]});
     if(['thread/start','thread/resume'].includes(m.method)){
       active=p.threadId??session;
-      reply({thread:{id:active},cwd:process.cwd(),model:'offline'});
+      reply({thread:{id:active},cwd:process.cwd(),model:'offline',sandbox:{type:'readOnly',networkAccess:false},approvalPolicy:'on-request'});
     }
     if(m.method==='turn/start'){
       const turn={id:'t'},text=p.input[0].text;

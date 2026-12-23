@@ -5,9 +5,7 @@ import {duplicateLayers,editLayers,layerGraph,layerFrame,sampleLayer,changePose}
 import {ui} from '../../../src/language.mjs';
 import {shotAt} from '../insert.mjs';
 
-const names={IslandBackground:'海岛背景',SwimLane:'螺旋泳道',Water:'水流粒子',LetterBubble:'字母泡泡',BubbleBank:'泡泡组',
-  RingSlot:'泳圈槽位',SwimRing:'救生圈',Warning:'警戒线',BubblePop:'泡泡破裂',FlyLetter:'飞行字母',LandingSplash:'落槽水花',
-  ClearBurst:'消除爆炸',PraiseCard:'鼓励字卡',Hand:'提示手指',ButtonText:'按钮文字',EndingPart:'片尾元素',TitlePlate:'标题底板',
+const names={
   Shape:'形状',Disc:'圆盘',Tile:'卡片',Group:'对象组',Folder:'图层组',Title:'标题文字',Artwork:'图片',Video:'视频',
   Music:'音频',AgentSfx:'动作音效',Backdrop:'背景',Platform:'展示台',Ribbon:'飘带'};
 export const componentName=(key,meta)=>meta?.name||ui(names[key]??key,key.replace(/([a-z])([A-Z])/g,'$1 $2'));
@@ -54,7 +52,7 @@ export function compatibleMedia(n,kind){
   return original===kind||(visualSlot(n)&&['image','video'].includes(kind));
 }
 export function editableAsset(bound,n,kind){
-  return n&&!n.locked&&!n.disabled&&!n.removed&&compatibleMedia(n,kind)&&
+  return n&&!n.locked&&!n.disabled&&!n.removed&&![n,...bound.graph.ancestors(n)].some(row=>row.protect?.includes('asset'))&&compatibleMedia(n,kind)&&
     bound.describe(n.id).controls.some(c=>c.key==='asset');
 }
 // Resolve the last active region for each span, including resets to defaults.
@@ -74,8 +72,16 @@ function spans(scene,values,n,range={}){
   return frames.slice(0,-1).map((at,i)=>({from:at,to:frames[i+1],
     path:overrides.findLast(r=>at>=r.from&&at<r.to)?.path??contentValue(values,n,'asset')}));
 }
+function mediaRange(scene,values,frame,scope){
+  if(scope==='shot')return shotAt(scene,values,frame);
+  if(scope?.kind!=='range')return {};
+  const {from,to}=scope;
+  if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||from>=to||to>(scene.timing?.duration??scene.duration))
+    throw Error(ui('换源帧区间无效','Invalid replacement range'));
+  return {from,to};
+}
 export function usageTargets(state,scene,item,scope){
-  const range=scope==='shot'?shotAt(scene,state.draft,state.frame):{};
+  const range=mediaRange(scene,state.draft,state.frame,scope);
   return item.rows.filter(n=>editableAsset(state.bound,n,item.kind)&&
     spans(scene,state.draft,n,range).some(s=>s.path===item.path));
 }
@@ -99,7 +105,7 @@ export function replaceMedia({current,bound,frame},scene,ids,file,old,scope,crop
     return {...n,content:{...n.content,asset:{...slot,options}}};
   });
   let values=current.values;
-  const range=scope==='shot'?shotAt(scene,values,frame):{};
+  const range=mediaRange(scene,values,frame,scope);
   const windows=new Map(),globalIds=new Set();
   for(const n of rows){
     const all=spans(scene,values,n,range);

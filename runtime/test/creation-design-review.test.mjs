@@ -17,7 +17,7 @@ for(const [subject,kind] of [['风向标','change'],['音乐会标题','visual']
     const {id,doc}=fixture(root,false),seen=[];
     let approval={approved:false,feedback:'请把主体调亮'};
     const task=await createAgentDraft({root,id,doc,signal:AbortSignal.timeout(45000),prompt:'请制作'+subject+'，静音',
-      confirmDesign:async request=>{seen.push(request);return approval;}});
+      requireDesignApproval:true,confirmDesign:async request=>{seen.push(request);return approval;}});
     t.after(()=>{task.close();fs.rmSync(root,{recursive:true,force:true});});
     const work=(action,args)=>task.execute('video_workspace',{action,...args});
     const input={width:640,height:360,fps:30,seconds:2,soundtrack:false,objects:[
@@ -81,7 +81,7 @@ for(const [subject,kind] of [['风向标','change'],['音乐会标题','visual']
 
 test('短入口同时包含对话审图、自主制作和当前版本复核',()=>{
   const guide=agentContract();
-  assert.match(guide,/在对话中直接展示多张/);
+  assert.match(guide,/一张或多张/);
   assert.match(guide,/确认后再修改/);
   assert.match(guide,/video_frames/);
   assert.match(guide,/review\.outcomes/);

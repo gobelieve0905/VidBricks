@@ -1,4 +1,3 @@
-import {casualAd} from '../game-creative.mjs';
 import {canvasRequest,hypothetical,cleanBrief,wholeVideoBrief,imageRequest} from '../creation-requirements.mjs';
 // Scope is resolved locally before sharing the request. Ambiguous edits on
 // existing layers stay scoped. Explicit overrides always take precedence.
@@ -18,14 +17,15 @@ export function intent(text,{selected=false,master=true,preview=false,video=fals
   if(!selected&&imageRequest(value))return 'consult';
   const canvas=canvasRequest(text,selected);
   if(master&&canvas)return canvas.only?'refine':'generate';
-  if(casualAd(value)){
-    const request=cleanBrief(value);
-    const produce=/制作|直接做|生成|拍一|剪一|做成|重做|\b(?:make|generate|produce)\b/i.test(request);
-    if(!produce&&/^(?:休闲游戏|三消游戏?)广告创意$|分析|评审|复盘|评价|评估|拆解|构思|策划|方案|思路|帮我想|\b(?:analy[sz]e|review|pitch|plan)\b/i.test(request))return 'consult';
-    if(master&&!selected&&/我要|我需要|来一|出一|买量|投放|获客|\b(?:create|make|generate|produce)\b/i.test(request)
-      &&!/只改|调整|优化|精修|迭代|修改|评估/.test(request))return 'generate';
-  }
-  if(master&&/(?:^|[。；，,])\s*(?:(?:请|这次)\s*)?(?:沿用旧玩法|沿用已有玩法|基于已有工程|只(?:提取|复用|取)\s*Q\s*弹)|(?:第.\s*镜|首镜).*(?:后面|之后|后续|第二镜)/i.test(cleanBrief(value)))return 'generate';
+  // Route by the requested action. The topic of a reference cannot
+  // authorize a larger scope or choose a specialized review profile.
+  const task=cleanBrief(value);
+  const produce=/制作|直接做|生成|拍一|剪一|做成|重做|创作|创建|\b(?:make|create|generate|produce)\b/i.test(task);
+  if(!produce&&/(?:创意|构思|方案|思路)$|^(?:请|帮我)?(?:分析|评审|复盘|评价|评估|拆解|构思|策划|想一)|\b(?:analy[sz]e|review|pitch|plan)\b/i.test(task)&&
+    !/只改|调整|优化|精修|迭代|修改|做一|来一|出一/.test(task))return 'consult';
+  if(master&&!selected&&/^(?:请|帮我|我需要|我要)?(?:做一|来一|出一)|\b(?:create|make|generate|produce)\b/i.test(task)
+    &&!/只改|调整|优化|精修|迭代|修改|评估/.test(task))return 'generate';
+  if(master&&/(?:^|[。；，,])\s*(?:(?:请|这次)\s*)?(?:沿用旧玩法|沿用已有玩法|基于已有工程)|(?:第.\s*镜|首镜).*(?:后面|之后|后续|第二镜)/i.test(cleanBrief(value)))return 'generate';
   if(master&&(wholeVideoBrief(value)||/整片重做/.test(value)||!selected&&/重新生成/.test(value)))return 'generate';
   if(/重构|重新设计|重新布局|重排|替换场景|rebuild|redesign|rearrange/i.test(value))return 'rebuild';
   if(selected||/@【(?:图层|镜头|组件|Shot|Layer|Part) · /i.test(text)||!master)return 'refine';
@@ -42,7 +42,7 @@ export function messageAction(text,context={}){
   // Only an explicit instruction to review is read-only. A title containing
   // "read only" or a request to preserve other layers is still editable.
   const instruction=text.replace(/@【[^】]*】|“[^”]*”|「[^」]*」|"[^"]*"|\x60[^\x60]*\x60/g,' ').trim();
-  if(/只(?:提建议|分析|给建议|做分析|讨论|要建议|回答)|仅(?:分析|讨论|给建议)|(?:不要|不许|别)(?:修改|改动)(?=$|[，。！、,;；\s])|\b(?:read[- ]only|advice only|review only|do not (?:make (?:any )?changes|edit)|don't edit)(?=$|[.,;!?\n]|\s+(?:please|anything|this|it)\b)/i.test(instruction))return 'consult';
+  if(/(?:请勿|禁止|不要|不许)(?:动手|操作|改稿)|仅(?:指出问题|查看|给出意见)|只(?:提建议|分析|给建议|做分析|讨论|要建议|回答)|仅(?:分析|讨论|给建议)|(?:不要|不许|别)(?:修改|改动)(?=$|[，。！、,;；\s])|\b(?:read[- ]only|advice only|review only|do not (?:make (?:any )?changes|edit)|don't edit)(?=$|[.,;!?\n]|\s+(?:please|anything|this|it)\b)/i.test(instruction))return 'consult';
   if(action!=='consult')return action;
   return context.selected||context.master===false?'refine':'generate';
 }

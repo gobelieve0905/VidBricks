@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
-import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {hash,saveJson} from './files.mjs';
 import {agentArguments,agentEnvironment} from './agent-catalog.mjs';
 
@@ -14,7 +14,7 @@ export const capabilityFingerprint=value=>hash(JSON.stringify(value));
 // Workspace manifests use POSIX relative paths on every platform. Keep these
 // policy paths in the same form instead of letting path.join emit `\\` on
 // Windows, otherwise Host metadata could leak into the project manifest.
-const internalRoots=['.vidbricks/agent-host','.vidbricks/agent-turns'];
+const internalRoots=['.vidbricks/agent-host','.vidbricks/agent-turns','.vidbricks/turns'];
 const internalRoot=internalRoots[0];
 const isInternal=name=>internalRoots.some(root=>name===root||name.startsWith(root+'/'));
 // Package managers create executable links and package links inside
@@ -41,6 +41,12 @@ function realRoot(root){
 
 function storagePath(root,relative=''){
   const storage=path.join(root,internalRoot);
+  let part=root;
+  for(const name of [internalRoot.split('/'),relative.split(path.sep)].flat().filter(Boolean)){
+    if(name==='.'||name==='..')throw Error('Agent Host 版本目录无效');
+    part=path.join(part,name);
+    if(fs.lstatSync(part,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('Agent Host 版本目录禁止符号链接');
+  }
   fs.mkdirSync(storage,{recursive:true,mode:0o700});
   return relative?path.join(storage,relative):storage;
 }
@@ -59,7 +65,14 @@ function resolveWorkspacePath(root,relative,{create=false}={}){
   return {name,file:current};
 }
 
-function walk(root,directory='',rows=[]){
+function fileDigest(file){
+  const input=fs.openSync(file,'r'),bytes=Buffer.allocUnsafe(256*1024),h=createHash('sha256');
+  try{
+    for(let n;(n=fs.readSync(input,bytes,0,bytes.length,null));)h.update(bytes.subarray(0,n));
+    return h.digest('hex');
+  }finally{fs.closeSync(input);}
+}
+function walk(root,directory='',rows=[],cache){
   const folder=directory?path.join(root,directory):root;
   if(!fs.existsSync(folder))return rows;
   const entries=fs.readdirSync(folder,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name,'en'));
@@ -72,17 +85,21 @@ function walk(root,directory='',rows=[]){
     if(entry.isSymbolicLink())throw Error('Agent Host 工作区包含不受支持的符号链接 '+relative);
     if(entry.isDirectory()){
       rows.push({path:relative+'/',kind:'directory'});
-      walk(root,relative,rows);
+      walk(root,relative,rows,cache);
     }else if(entry.isFile()){
-      const data=fs.readFileSync(file);
-      rows.push({path:relative,kind:'file',bytes:data.length,digest:hash(data),mode:fs.statSync(file).mode&0o777});
+      const stat=fs.statSync(file,{bigint:true});
+      const stamp=[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join('/');
+      const old=cache?.get(relative);
+      const digest=old?.stamp===stamp?old.digest:fileDigest(file);
+      if(cache&&cache.size<8192)cache.set(relative,{stamp,digest});
+      rows.push({path:relative,kind:'file',bytes:Number(stat.size),digest,mode:Number(stat.mode)&0o777});
     }
   }
   return rows;
 }
 
-function manifest(root){
-  const entries=walk(root);
+function manifest(root,cache){
+  const entries=walk(root,'',[],cache);
   const files=entries.filter(row=>row.kind==='file');
   const directories=entries.filter(row=>row.kind==='directory').map(row=>row.path).sort();
   return {schema:'vidbricks.agent-workspace.v1',root,files,directories,hash:hash(JSON.stringify({files,directories}))};
@@ -92,16 +109,16 @@ function copyFile(source,destination,mode){
   fs.mkdirSync(path.dirname(destination),{recursive:true,mode:0o700});
   const temp=destination+'.'+randomUUID()+'.tmp';
   try{
-    fs.copyFileSync(source,temp,fs.constants.COPYFILE_EXCL);
+    fs.copyFileSync(source,temp,fs.constants.COPYFILE_EXCL|fs.constants.COPYFILE_FICLONE);
     if(mode!==undefined)fs.chmodSync(temp,mode);
     fs.renameSync(temp,destination);
   }finally{fs.rmSync(temp,{force:true});}
 }
 
-function snapshot(root,label,parent){
+function snapshot(root,label,parent,cache){
   const id=randomUUID(),folder=storagePath(root,path.join('versions',id));
   fs.mkdirSync(path.join(folder,'files'),{recursive:true,mode:0o700});
-  const view=manifest(root);
+  const view=manifest(root,cache);
   for(const file of view.files)copyFile(path.join(root,file.path),path.join(folder,'files',file.path),file.mode);
   const record={schema:'vidbricks.agent-host-version.v1',id,label,parent:parent??null,createdAt:new Date().toISOString(),workspace:view};
   saveJson(path.join(folder,'record.json'),record);
@@ -120,20 +137,31 @@ function readSnapshot(root,id){
   return record;
 }
 
-function restore(root,record){
+function restore(root,record,beforeWrite){
+  // Validate every source before touching any live file.
+  for(const row of record.workspace.files){
+    const {name}=resolveWorkspacePath(root,row.path,{create:true});
+    const source=storagePath(root,path.join('versions',record.id,'files',name));
+    if(!fs.lstatSync(source,{throwIfNoEntry:false})?.isFile()||fileDigest(source)!==row.digest)
+      throw Error('Agent Host 版本文件损坏 '+name);
+  }
   const expected=new Set(record.workspace.files.map(row=>row.path));
-  for(const row of walk(root).filter(item=>item.kind==='file')){
+  const current=walk(root);
+  for(const folder of record.workspace.directories??[])resolveWorkspacePath(root,folder.replace(/\/$/,''),{create:true});
+  beforeWrite?.();
+  for(const row of current.filter(item=>item.kind==='file')){
     if(!expected.has(row.path))fs.rmSync(path.join(root,row.path),{force:true});
   }
   const directories=new Set(record.workspace.directories??[]);
-  for(const row of walk(root).filter(item=>item.kind==='directory').sort((a,b)=>b.path.split('/').length-a.path.split('/').length)){
+  for(const row of current.filter(item=>item.kind==='directory').sort((a,b)=>b.path.split('/').length-a.path.split('/').length)){
     if(directories.has(row.path))continue;
     const folder=path.join(root,row.path);
     if(fs.readdirSync(folder).length===0)fs.rmSync(folder,{recursive:true,force:true});
   }
+  for(const folder of directories)fs.mkdirSync(path.join(root,folder),{recursive:true});
   for(const row of record.workspace.files){
     const source=storagePath(root,path.join('versions',record.id,'files',row.path));
-    if(!fs.existsSync(source)||hash(fs.readFileSync(source))!==row.digest)throw Error('Agent Host 版本文件损坏 '+row.path);
+    if(!fs.existsSync(source)||fileDigest(source)!==row.digest)throw Error('Agent Host 版本文件损坏 '+row.path);
     copyFile(source,path.join(root,row.path),row.mode);
   }
 }
@@ -303,13 +331,14 @@ export async function callAgentHostBridge(runSpec,method,args={},signal){
 export function createAgentHost({root,selection={},bridge={}}={}){
   const workspaceRoot=realRoot(root);
   const sessionId=randomUUID();
-  const base=snapshot(workspaceRoot,'Agent Host 基础版本',null);
+  const cache=new Map();
+  const base=snapshot(workspaceRoot,'Agent Host 基础版本',null,cache);
   const versions=new Map([[base.id,base]]);
   let currentVersion=base.id,pendingVersion;
   let closed=false,working=false;
   const activeRuntimes=new Set();
   const builtin={
-    'workspace.describe':()=>({schema:'vidbricks.agent-workspace.v1',root:workspaceRoot,version:currentVersion,manifest:manifest(workspaceRoot)}),
+    'workspace.describe':()=>({schema:'vidbricks.agent-workspace.v1',root:workspaceRoot,version:currentVersion,manifest:manifest(workspaceRoot,cache)}),
     'selection.get':()=>structuredClone(selection),
     'version.current':()=>({currentVersion,pendingVersion})
   };
@@ -317,7 +346,7 @@ export function createAgentHost({root,selection={},bridge={}}={}){
   const ensureOpen=()=>{if(closed)throw Error('Agent Host 已关闭');};
   const workspace={
     root:workspaceRoot,
-    list:()=>{ensureOpen();return manifest(workspaceRoot);},
+    list:({fresh=false}={})=>{ensureOpen();return manifest(workspaceRoot,fresh?undefined:cache);},
     readFile(relative,options={}){
       ensureOpen();
       const {file,name}=resolveWorkspacePath(workspaceRoot,relative);
@@ -367,7 +396,21 @@ export function createAgentHost({root,selection={},bridge={}}={}){
     if(working)throw Error('Agent Host 正在恢复版本');
     const record=versions.get(id)??readSnapshot(workspaceRoot,id);
     working=true;
-    try{restore(workspaceRoot,record);currentVersion=record.id;pendingVersion=undefined;return structuredClone(record);}
+    let rollback;
+    try{
+      restore(workspaceRoot,record,()=>{
+        rollback=snapshot(workspaceRoot,'恢复前的工作副本',pendingVersion??currentVersion);
+      });
+      if(manifest(workspaceRoot).hash!==record.workspace.hash)throw Error('恢复后的工作区与快照不一致');
+      currentVersion=record.id;pendingVersion=undefined;
+      return structuredClone(record);
+    }catch(error){
+      if(rollback){
+        try{restore(workspaceRoot,rollback);}
+        catch(recovery){throw new AggregateError([error,recovery],'恢复未完成，保留恢复前版本 '+rollback.id);}
+      }
+      throw error;
+    }
     finally{working=false;}
   };
   const applyVersion=id=>{
@@ -398,9 +441,10 @@ export function createAgentHost({root,selection={},bridge={}}={}){
           cwd:ctx.cwd??workspaceRoot,hostCwd:ctx.hostCwd??workspaceRoot,
           inheritedKeys:Object.keys(inheritedEnvironment).sort(),injectedKeys:Object.keys(injectedEnvironment).sort(),
           secretValuesOmitted:true},
-        // P1 inherits the selected local Agent's network policy. A future
-        // sandbox may change this to false only after it is actually enforced.
-        permissions:{workspaceRead:true,workspaceWrite:true,shell:true,codeExecution:true,network:true},
+        // Host facilities are not grants from a client's sandbox. The
+        // negotiated policy is recorded separately after the handshake.
+        permissions:entry?{source:'native',workspaceRead:null,workspaceWrite:null,shell:null,codeExecution:null,network:null}:
+          {source:'host',workspaceRead:true,workspaceWrite:true,shell:true,codeExecution:true,network:null},
         appBridge:{schema:bridgeTransport.schema,transport:bridgeTransport.transport,endpoint:bridgeTransport.endpoint,
           token:bridgeTransport.token,sessionId:bridgeTransport.sessionId,runId:bridgeTransport.runId,methods:bridgeTransport.methods}
       };

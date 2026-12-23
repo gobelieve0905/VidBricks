@@ -28,8 +28,8 @@ export function validateRefinement(value) {
   return {positions: Object.fromEntries(positions.filter(([, [x, y]]) => x || y)), landings: Object.fromEntries(landings.filter(([, n]) => n)),
     ...(value.timing === undefined ? {} : {timing:Object.fromEntries(timing.filter(([,n])=>n))}),
     ...(value.scales === undefined ? {} : {scales:Object.fromEntries(scales.filter(([, n]) => n !== 100))}),
-    ...(value.scalesX === undefined ? {} : {scalesX:Object.fromEntries(scalesX.filter(([, n]) => n !== 100))}),
-    ...(value.scalesY === undefined ? {} : {scalesY:Object.fromEntries(scalesY.filter(([, n]) => n !== 100))}),
+    ...(value.scalesX === undefined ? {} : {scalesX:Object.fromEntries(scalesX.filter(([id, n]) => n !== 100 || (value.scales?.[id]??100)!==100))}),
+    ...(value.scalesY === undefined ? {} : {scalesY:Object.fromEntries(scalesY.filter(([id, n]) => n !== 100 || (value.scales?.[id]??100)!==100))}),
     ...(value.layers === undefined ? {} : {layers:validateLayers(value.layers)}),
     ...(value.content === undefined ? {} : {content: validateContentOverrides(value.content)})};
 }

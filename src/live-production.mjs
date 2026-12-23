@@ -3,7 +3,7 @@ import {protectLayers} from './external-edits.mjs';
 import {evidenceLedger} from './agent-feedback.mjs';
 import {afterWrite,watching} from './author-watch.mjs';
 import {authoring,referencePaths,checkList,replacementValues,abandonProposals} from './authoring-session.mjs';
-import {chunkField,receivePart,proposalPage,auditFields,shotFields,runAudit,validateCandidate} from './production-transport.mjs';
+import {chunkField,receivePart,compositionSummary,proposalPage,auditFields,shotFields,runAudit,validateCandidate} from './production-transport.mjs';
 import {saveJson} from './files.mjs';
 import path from 'node:path';
 const windowEvidence=new WeakMap();
@@ -68,7 +68,7 @@ export const liveTools={
   video_resources:['Search registered component schemas, resource IDs and batch motion/audio suggestions.',resourceFields],
   video_verify:['Check the complete proposal. After design approval supply review {revision,pass,outcomes:[{frames,finding,pass}]} in approved order using actual video_pick draft or video_audio mix evidence. Check delivery.status. For long renders use background:true and poll with ticket.',auditFields],
   video_check:['Render the proposed composition or preview one shot. render:false only checks structure.',{...shotFields,...auditFields}],
-  video_proposal:['Review all pending changes and return the exact proposal revision before applying.',{page:z.number().int().positive().optional(),changesOnly:z.boolean().optional()}],
+  video_proposal:['Read change summary. Set page:1 or changesOnly:false for full proposal. A write receipt also includes proposalRevision.',{page:z.number().int().positive().optional(),changesOnly:z.boolean().optional()}],
   video_apply:['Apply the current proposal to the window as one undoable edit. Project-local MCP calls save a recoverable version first. The revision is optional when the current proposal is unambiguous.',{revision:z.string().optional()}],
   video_discard:['Discard a proposal. Use keepWork:true to retain the brief, work files and observations for another experiment.',{revision:z.string().optional(),keepWork:z.boolean().optional()}]
 };
@@ -173,7 +173,7 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
     if(task.design!==design)throw Error('设计稿已更新，请重新检查');
     if((active?w.proposal:w.stage)!==target)throw Error('检查期间提案已变化');
     if(target&&!shot)target.verified=noteDelivery(task,revision,report)&&
-      report.details.validation?.requirements?.status==='passed'&&report.details.quality?.passed!==false?revision:undefined;
+      ['passed','not_requested'].includes(report.details.validation?.requirements?.status)&&report.details.quality?.passed!==false?revision:undefined;
     return report;
   };
   if(method==='video_check'||method==='video_verify'){
@@ -198,6 +198,8 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
     }
   }
   if(method==='video_proposal'){
+    if(!stage&&w.previewRevision)return result({pending:true,previewRevision:w.previewRevision,
+      next:'当前编辑器预览已载入。使用 video_task、video_read 或 video_pick 查看，用户可直接在编辑器中应用。'});
     if(!stage)return result({pending:false});
     const before=scene(original),after=scene(manifest);
     const prior=new Map(before.objects.map(n=>[n.id,JSON.stringify(n)]));
@@ -205,6 +207,15 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
     const ids=new Set(after.objects.map(n=>n.id));
     const removed=before.objects.filter(n=>!ids.has(n.id)).map(n=>n.id);
     const meta=({objects,...rest})=>rest;
+    if(!args.page&&args.changesOnly!==false&&(w.pinned||mcpTrusted||args.changesOnly)){
+      const summary={revision:stage.revision,proposalRevision:stage.revision,
+        ...compositionSummary(before,after),
+        drawings:Object.keys(stage.drawing?.files??{}),risks:[plan?.deferred].filter(Boolean),
+        full:{page:1}};
+      const text=proposalPage(root,JSON.stringify(summary),undefined,{});
+      stage.summaryRevision=stage.revision;
+      return {content:[{type:'text',text}],details:{revision:stage.revision}};
+    }
     const text=JSON.stringify({revision:stage.revision,changed,removed,order:[...ids],composition:meta(after),drawings:stage.drawing?.files,checks:plan?.original.checks,sounds:plan?.original.objects.filter(n=>n.sound)});
     return {content:[{type:'text',text:proposalPage(root,text,args.page,stage)}],details:{revision:stage.revision}};
   }
@@ -212,7 +223,7 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
     if(!stage||args.revision&&stage.revision!==args.revision)throw Error('请先读取当前提案');
     if(method==='video_apply'){
       assertDelivery(task,plan,stage.revision);
-      if(!stage.reviewed&&!mcpTrusted)throw Error('请用 video_proposal 预览后再确认');
+      if(!stage.reviewed&&!mcpTrusted&&!(args.revision&&stage.summaryRevision===args.revision))throw Error('请用 video_proposal 预览后再确认');
       if(mcpTrusted)stage.reviewed=stage.revision;
       const checkpoint=await captureApplyCheckpoint(root,{paths:['vidbricks-project.json','vidbricks-refine.json',...(stage.drawing?.files?Object.keys(stage.drawing.files):[])],signal,name:'画布应用前自动保存',fast:true});
       const ack=await applyWindow(root,w,snap,signal,{manifest,values},sources,stage.drawing,apply);
@@ -232,7 +243,7 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
     delete w.stage;delete w.proposal;
     return result({applied:false,saved:false});
   }
-  return nativeTool(root,{sources,workspaceFile:w.workspaceFile,values,bound:!!w.pinned,
+  return nativeTool(root,{previewRevision:w.previewRevision,proposalRevision:()=>w.stage?.revision,sources,workspaceFile:w.workspaceFile,values,bound:!!w.pinned,
     context:{selection:snap.selection,frame:snap.frame,choice:snap.choice,scope:active?.scope??w.scope,mentions:w.mentions},
     capture:query=>{
       if(query.asset==='original')query={...query,asset:undefined,original:true};

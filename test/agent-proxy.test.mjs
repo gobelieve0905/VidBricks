@@ -77,7 +77,8 @@ test('用户指代载荷独立于 Agent 读取方式，桥接工具保持可选'
   assert.equal(prompt.split('\n\n',1)[0],'把选中的标题改成蓝色');
   assert.match(prompt,/"title"/);
   assert.match(prompt,/标题/);
-  assert.match(prompt,/需要读取项目源码、素材、字体或依赖时，必须先使用项目资源工具/);
+  assert.match(prompt,/原生工具、已授权工程目录和任务工具均可自主使用/);
+  assert.doesNotMatch(prompt,/必须先使用项目资源工具/);
   assert.match(prompt,/资源不可见时必须返回诊断/);
   assert.match(prompt,/image\/png/);
   assert.match(prompt,/【VidBricks 默认 Skill】/);
@@ -117,6 +118,7 @@ test('Agent 自主绑定 brief，宿主上下文使用传入的画布设置', as
     assert.equal(events.some(event => event.tool === 'video_begin'), true);
     const instruction = JSON.parse((await task.execute('video_task', {section: 'instruction'})).content[0].text);
     assert.equal(instruction.prompt, 'Agent选择时绑定');
+    assert.equal(instruction.userPrompt, '竖屏测试');
   } finally {
     task.close();
     fs.rmSync(root, {recursive: true, force: true});

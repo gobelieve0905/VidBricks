@@ -11,11 +11,13 @@ function parseBrief(brief){
   const size=sizes.filter(m=>{
     const clause=text.slice(0,m.index).split(/[,。;!\n]/).at(-1);
     return !/(?:不要|别改|不改|保持|禁止)/.test(clause)&&
-      (!/(?:参考|素材|原图|源视频|图层|按钮|图标|图片|标题|文字|logo)/i.test(clause)||/输出|画布|成片/.test(clause));
+      (!/(?:参考|素材|原图|背景图|源视频|图层|按钮|图标|图片|标题|文字|logo)/i.test(clause)||/输出|画布|成片/.test(clause));
   }).at(-1);
-  const ratio=last(/(9\s*:\s*16|16\s*:\s*9|1\s*:\s*1|竖屏|横屏|正方形|portrait|landscape|square)/gi);
-  const rate=last(/(\d+(?:\.\d+)?)\s*(?:fps\b|帧每秒|帧\s*\/\s*秒)|(?:帧率|fps)\s*[:为]?\s*(\d+(?:\.\d+)?)/gi);
-  const total=text
+  const output=text.split(/[,。;!\n]/).filter(c=>!/(?:素材|原图|参考|输入|图层|背景图|追加|补上|增加|延长|缩短|不改|保留)/.test(c)||/输出|画布|成片|总长/.test(c)).join('\n');
+  const specLast=re=>[...output.matchAll(re)].at(-1);
+  const ratio=specLast(/(9\s*:\s*16|16\s*:\s*9|1\s*:\s*1|竖屏|横屏|正方形|portrait|landscape|square)/gi);
+  const rate=specLast(/(\d+(?:\.\d+)?)\s*(?:fps\b|帧每秒|帧\s*\/\s*秒)|(?:帧率|fps)\s*[:为]?\s*(\d+(?:\.\d+)?)/gi);
+  const total=output
     .replace(/(?:第\s*[\d一二三四五六七八九十]+\s*(?:个?镜头|幕|段)|每(?:个)?镜头|片头|片尾|开头|结尾|转场|淡入|淡出|停留|延迟|前|后|第|shot\s*\d+)\s*[:为约]?\s*(?:时长|持续)?\s*\d+(?:\.\d+)?\s*(?:秒|分钟|s\b|sec(?:onds?)?\b)/gi,' ');
   const explicit=[...total.matchAll(/(?:时长|全长|长度|duration|总长|改成|改为|调整为)\s*[:为约]?\s*(\d+(?:\.\d+)?)\s*(秒|s(?:ec(?:onds?)?)?\b|分钟|min(?:utes?)?\b)/gi)].at(-1);
   const times=[...total.matchAll(/(?:^|[^\d.第到至前后每-])(\d+(?:\.\d+)?)\s*(秒|s(?:ec(?:onds?)?)?\b|分钟|min(?:utes?)?\b)(?!处|时|后|前)/gi)];

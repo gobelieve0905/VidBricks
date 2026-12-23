@@ -19,10 +19,8 @@ function envelope(folder,result){
     const file=hash(data)+'.'+ext;
     try{fs.writeFileSync(path.join(folder,file),data,{flag:'wx',mode:0o600});}
     catch(error){if(error.code!=='EEXIST')throw error;}
-    // Keep the canonical inline base64 payload and add a private file fallback
-    // for terminal clients that prefer filesystem reads. MCP converts the
-    // same block back to an inline media block without exposing this path.
-    return {type:b.type,mimeType:b.mimeType,data:b.data,file};
+    // The local client or MCP materializes bytes only when requested.
+    return {type:b.type,mimeType:b.mimeType,file};
   }).filter(Boolean);
   return {content,details:result?.details,isError:!!result?.isError};
 }
@@ -36,7 +34,7 @@ export async function taskChannel({catalog,execute,signal,entry,root,context={},
     return stat?.isDirectory()&&stat.ino===initial.ino&&stat.dev===initial.dev;
   }
   const controller=new AbortController(),stop=AbortSignal.any([signal,controller.signal]);
-  let timer,pulse,working=Promise.resolve(),busy=false;
+  let timer,pulse,watcher,queued=false,working=Promise.resolve(),busy=false;
   const cleanup=()=>{
     try{forget?.();}
     finally{if(own())fs.rmSync(folder,{recursive:true,force:true,maxRetries:3});}
@@ -97,19 +95,28 @@ export async function taskChannel({catalog,execute,signal,entry,root,context={},
         fs.utimesSync(heartbeat,now,now);
       }catch(error){controller.abort();failure.reject(error);}
     },5000);
-    timer=setInterval(()=>{
-      if(busy||stop.aborted)return;
+    function drain(){
+      if(stop.aborted)return;
+      if(busy){queued=true;return;}
       busy=true;
-      working=serve().catch(error=>{controller.abort();failure.reject(error);}).finally(()=>{busy=false;});
-    },60);
+      working=serve().catch(error=>{controller.abort();failure.reject(error);}).finally(()=>{
+        busy=false;
+        if(queued){queued=false;drain();}
+      });
+    }
+    try{
+      watcher=fs.watch(folder,(_,file)=>{if(!file||file.endsWith('.req'))drain();});
+      watcher.on('error',()=>watcher.close());
+    }catch{/* Network mounts may not support notifications. */}
+    timer=setInterval(drain,watcher?350:60);
     const writeContext=value=>{
       if(!own())throw Error('工作连接已断开');
       saveJson(path.join(folder,'context.json'),value);
     };
     return {command,location,windows,ticket,folder,failure:failure.promise,writeContext,async close(){
-      clearInterval(timer);clearInterval(pulse);controller.abort();
+      watcher?.close();clearInterval(timer);clearInterval(pulse);controller.abort();
       await working;
       cleanup();
     }};
-  }catch(error){clearInterval(pulse);cleanup();throw error;}
+  }catch(error){watcher?.close();clearInterval(timer);clearInterval(pulse);cleanup();throw error;}
 }

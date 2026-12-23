@@ -69,7 +69,7 @@ export function authoringCapabilities(surface){
     verify:'video_verify',evidence:'video_task section=evidence',
     begin:studio?'host supplied':'video_begin (optional if the brief is supplied)',history:'video_task section=history',instruction:'video_task section=instruction',
     check:studio?'video_check without shot':'video_check with render:true',
-    limits:{dataBytes:projectBytes,moduleBytes:256000,framePage:12,layers:maxLayers,keys:maxMotionKeys,seconds:maxSeconds},
+    limits:{dataBytes:projectBytes,moduleBytes:256000,frameBytes:16_000_000,layers:maxLayers,keys:maxMotionKeys,seconds:maxSeconds},
     frameOrigin:0,interval:'[from,to)',drawingClock:'time = source frame, motion.localFrame = elapsed since entry'};
 }
 

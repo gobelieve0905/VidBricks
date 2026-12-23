@@ -1,15 +1,14 @@
 // Standalone task client copied to a private directory for one live turn.
 // Also used by the native MCP, CLI and plugin handoff. No daemon credentials.
 import fs from 'node:fs';
-import {randomUUID} from 'node:crypto';
-import {setTimeout as wait} from 'node:timers/promises';
+import {randomUUID,createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {assertSkillManifest} from './skill-manifest.mjs';
 
 const text=value=>({content:[{type:'text',text:value}]});
 const expired=()=>Error('This VidBricks task has ended.');
-export async function exchange(dir,name,args={},signal){
+export async function exchange(dir,name,args={},signal,inline=true){
   signal?.throwIfAborted();
   const heartbeat=path.join(dir,'heartbeat');
   function check(){
@@ -42,16 +41,39 @@ export async function exchange(dir,name,args={},signal){
   const file=path.join(dir,randomUUID());
   fs.writeFileSync(file+'.tmp',JSON.stringify({name,args}),{mode:0o600,flag:'wx'});
   fs.renameSync(file+'.tmp',file+'.req');
+  let watcher,wake;
+  const notify=()=>wake?.();
   try{
+    try{
+      watcher=fs.watch(dir,(_,name)=>{if(!name||name===path.basename(file)+'.res')notify();});
+      watcher.on('error',notify);
+    }catch{/* Poll when the filesystem has no notification support. */}
+    signal?.addEventListener('abort',notify);
     while(!fs.existsSync(file+'.res')){
+      signal?.throwIfAborted();
       check();
-      await wait(55,undefined,{signal});
+      await new Promise(resolve=>{
+        const timer=setTimeout(resolve,watcher?350:55);
+        wake=()=>{clearTimeout(timer);resolve();};
+      });
     }
+    signal?.throwIfAborted();
     const response=JSON.parse(fs.readFileSync(file+'.res','utf8'));
     fs.unlinkSync(file+'.res');
     if(response.error)throw Error(response.error);
+    if(inline)for(const block of response.content??[]){
+      if(!block.file)continue;
+      if(!/^[0-9a-f]{64}\.(png|jpg|mp3|wav|webp|bin)$/.test(block.file))throw expired();
+      const location=path.join(dir,block.file);
+      if(!fs.lstatSync(location).isFile())throw expired();
+      const bytes=fs.readFileSync(location);
+      if(!block.file.startsWith(createHash('sha256').update(bytes).digest('hex')+'.'))throw expired();
+      block.data=bytes.toString('base64');
+    }
     return response;
   }finally{
+    signal?.removeEventListener('abort',notify);
+    watcher?.close();
     if(signal?.aborted)fs.rmSync(file+'.req',{force:true});
   }
 }
@@ -67,7 +89,7 @@ async function main(dir,[name='list',...input],structured){
     input.length===1&&input[0].startsWith('@')?readInput(input[0].slice(1)):input.join(' ');
   const builtIn=['list','help','context','skill'].includes(name);
   const help=['list','help'].includes(name);
-  const response=await exchange(dir,help?(input.length?'help':'list'):name,help?{name:input[0]}:builtIn?{}:JSON.parse(raw||'{}'));
+  const response=await exchange(dir,help?(input.length?'help':'list'):name,help?{name:input[0]}:builtIn?{}:JSON.parse(raw||'{}'),undefined,structured);
   if(response.isError)process.exitCode=1;
   response.content=response.content.map(b=>b.file?{...b,file:path.join(dir,b.file)}:b);
   if(structured&&!help)return JSON.stringify(response);

@@ -251,17 +251,22 @@ export function mountAssistant(ctx) {
       controller?.abort();compareBar.remove();refresh=undefined;
       if(page.isConnected)previewProposal(null);
     });
-    const recover=button(ui('恢复工作稿','Recover draft'),safe(async()=>{
+    const restoreDraft=pending=>safe(async()=>{
       if(busy()||occupied())return;
       const base=read();
-      const result=await api({action:'recoverAgentDraft',session:store.id,id:scene.id,doc:base.current},lifetime);
+      const result=await api({action:'recoverAgentDraft',pending,session:store.id,id:scene.id,doc:base.current},lifetime);
       assertFresh(base,read());
       ready(base,result,{prompt:'',scope:result.nextScope,doc:base.current});
-      recover.hidden=true;
-    }));
+      (pending?incomplete:recover).hidden=true;
+    });
+    const recover=button(ui('恢复工作稿','Recover draft'),restoreDraft(false));
+    const incomplete=button(ui('查看未完成稿','Inspect unfinished draft'),restoreDraft(true));
+    incomplete.hidden=true;
     recover.id='recoverAgentDraft';recover.hidden=true;
     function releaseDraft(){
       model.hasAgentDraft=store.hasAgentDraft=false;
+      model.hasPendingDraft=false;
+      incomplete.hidden=true;
       recover.hidden=true;
       void api({action:'clearAgentDraft',id:scene.id,session:store.id}).catch(warn);
     }
@@ -288,7 +293,7 @@ export function mountAssistant(ctx) {
         }
         if(!checked.verified||read().conflict)throw Error(ui('草稿已变化，请重新预览','Draft changed. Refresh preview.'));
       }
-      if(current.result.revalidated&&!confirm(ui('请确认画面、声音和图层符合要求。将恢复版本应用到草稿？','Reviewed the recovered frames, audio and layers? Apply to draft?')))return;
+      if(current.result.revalidated&&!confirm(ui('请确认画面、声音和图层符合要求。将此版本应用到草稿？','Reviewed the recovered frames, audio and layers? Apply to draft?')))return;
       const hits=collisions(current.result.next,current.result.replacesScene);
       if(hits.length){
         const lines=hits.slice(0,8).map(conflictText);
@@ -381,6 +386,11 @@ export function mountAssistant(ctx) {
       pause();
       await chat.loaded;
       await model.linkChat(store.id);
+      if(store.fromProject){
+        delete store.fromProject;
+        connection.open=true;
+        warn(ui('新会话仅沿用当前稿和可修改的要求。请核对内容并选择 Agent 后发送。','New chat with the draft and an editable brief. Review and choose an agent before sending.'));
+      }
       if(lifetime.aborted||controller||chat.busy())return;
       if(!text.trim()&&mode.value!=='restore')throw Error(ui('请填写创作要求','Enter a brief first'));
       if(automaticMode&&mode.value!=='restore'){
@@ -514,6 +524,21 @@ export function mountAssistant(ctx) {
             conflict.hidden=false;
             conflict.append(el('strong','',ui('将覆盖手调内容','Manual edits will change')+' · '+hits.length));
             for(const hit of hits)conflict.append(el('div','',conflictText(hit)));
+            if(result.native&&result.proof)conflict.append(button(ui('保留手调，预览其余修改','Keep manual edits and preview other changes'),safe(async()=>{
+              if(occupied()||controller||current!==latest())return;
+              const prior=read();
+              assertFresh(current,prior);
+              const checked=await api({action:'verifyAgentDraft',id:scene.id,session:chat.session(),
+                frame:prior.frame,doc:prior.current,next:result.next,proof:result.proof,
+                preserveManual:hits.map(({layer,path,from,to})=>({layer,path,from,to}))},lifetime);
+              if(!visible()||current!==latest()||current.result!==result||occupied()||controller)return;
+              assertFresh(prior,read());
+              if(!checked.refreshed||collisions(checked.next,result.replacesScene).length)
+                throw Error(ui('仍有手调冲突，请重新预览','Manual conflicts remain. Refresh preview.'));
+              togglePreview(false);
+              current.result={...result,...checked,checked:false,revalidated:true,changes:[],summary:ui('已保留手调，应用前请核对其余修改。','Manual edits retained. Review the remaining changes before applying.')};
+              render();
+            })));
           }
         }else if(result?.next)warn(ui('草稿已变化，请重新核对预览','Draft changed. Preview again.'));
       }catch(error){accept.disabled=true;compareBar.hidden=true;warn(error);}
@@ -570,8 +595,27 @@ export function mountAssistant(ctx) {
     const strip=el('div','chatSelectors');
     strip.append(more,modelField,chat.level,queue.actions,run);
     const connection=model.connection;
+    const fork=button(ui('从当前稿新开会话','Start a chat from this draft'),safe(async()=>{
+      if(busy()||occupied()||chat.busy())return;
+      const step=latest();
+      if(step?.result.next)assertFresh(step,read());
+      if(step?.result.previewOnly)throw Error(ui('请先回到可编辑的草稿','Return to an editable draft first'));
+      const id=crypto.randomUUID();
+      // Keep the project and editable brief. Do not copy native history,
+      // credentials, agent identity, queued sends or approval decisions.
+      const previous=step?.brief||conversation().at(-1)?.prompt||chat.context().at(-1)?.prompt;
+      const text=[previous,prompt.value].filter((s,i,rows)=>s&&rows.indexOf(s)===i).join('\n');
+      const carry=step?.result.native&&step.result.next?[{...step,turn:undefined,
+        result:{...step.result,checked:false,revalidated:true},number:1}]:[];
+      cache.set(id,{id,text,tokens:new Map(tokens),selection:selected.slice(),explicitScope,
+        range:store.range&&{...store.range},steps:carry,versionNumber:carry.length,fromProject:true});
+      switchChat(id,true);
+    }));
+    fork.id='aiForkDraft';
+    connection.append(fork);
     model.addEventListener('draftstate',()=>{
       store.hasAgentDraft=model.hasAgentDraft;
+      incomplete.hidden=!model.hasPendingDraft;
       if(!latest())recover.hidden=!store.hasAgentDraft;
     });
     function connectionFields(){
@@ -588,6 +632,11 @@ export function mountAssistant(ctx) {
     chat.loaded.then(async()=>{
       if(lifetime.aborted)return;
       await model.linkChat(store.id);
+      if(store.fromProject){
+        delete store.fromProject;
+        connection.open=true;
+        warn(ui('新会话仅沿用当前稿和可修改的要求。请核对内容并选择 Agent 后发送。','New chat with the draft and an editable brief. Review and choose an agent before sending.'));
+      }
       if(!latest())recover.hidden=!(model.hasAgentDraft||store.hasAgentDraft);
     });
     composer.append(refs.menu,ideas,task,chips,briefField,strip,connection);
@@ -612,7 +661,7 @@ export function mountAssistant(ctx) {
         else run.click();
       }
     };
-    footer.append(recover,discard,accept);
+    footer.append(recover,incomplete,discard,accept);
     function setup(load=true){
       const restore=mode.value==='restore';
       refs.hide();

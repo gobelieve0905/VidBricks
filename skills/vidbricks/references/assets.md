@@ -25,7 +25,7 @@
 
 先按当前要求区分 SKU 原件、风格参考、必用素材和可选资源。用 video_task({section:"assets"}) 查询路径。按需查看原始尺寸、文字、边缘、透明区、状态变化，按镜头目的自由选择帧数和位置。参考视频可先看概览，再缩小切点与动作窗口。
 
-- video_pick({source:"Media/ref.mp4",frames:[3,40]}) 自选原片帧，静态图用 [0]，当前稿用 source:"draft"。每页最多 12 张，长边最多 720，后续另传剩余帧号。窗口工具另传 project、windowId。video_task 查任务，video_image 按路径或编号查看参考。video_check({shot:1}) 预览镜头，video_verify({}) 验收整片。未返回画面就不能认定看过，测量不等于听评。
+- video_pick({source:"Media/ref.mp4",frames:[3,40]}) 自选原片帧，静态图用 [0]，当前稿用 source:"draft"。可传 limit 和 maxEdge，长边默认 720，有 next 时加 offset=next 与 ifRevision=revision 续取。窗口工具另传 project、windowId。video_task 查任务，video_image 按路径或编号查看参考。video_check({shot:1}) 预览镜头，video_verify({}) 验收整片。未返回画面就不能认定看过，测量不等于听评。
 - video_frames({asset:"Media/ref.mp4",seconds:[0.13,1.75,7.01]}) 读取素材时间点。普通单轨 MP4 优先按显示时间表取帧，返回 clock 为 presentation。无法确定时间表时以工程帧率换算，返回 fps 时钟。显式给 fps 可覆盖时间基准，按秒查询可直接定位时间。
 - video_frames({frames:[98,105],crop:{x:100,y:260,width:480,height:300}}) 查看当前稿的局部原像素。坐标从原图左上角起。省略 crop 看全图，maxEdge 可缩小图像。layer 用于单独检视图层。
 - video_frames({event:"clear",offsets:[-3,-1,0,1,5]}) 检查事件前后。区间用 {from:90,to:121,step:2}，含起点不含终点。选帧方式四选一，帧从 0 开始。按返回的 next 设置 offset 继续。可乱序、重读同一帧。

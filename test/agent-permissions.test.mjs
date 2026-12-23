@@ -29,11 +29,11 @@ test('项目目录内默认放行，目录外仍需审批',()=>{
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
 
-test('所有视频默认补齐音频并卡点，明确静音才关闭',()=>{
+test('普通制作和广告均尊重声音选择，按需调用自动编排',()=>{
   assert.equal(explicitAudioRequest('制作一条休闲游戏广告，需要加 BGM'),true);
-  assert.equal(automaticSound({objects:[]},'制作一条产品演示视频'),true);
-  assert.equal(automaticSound({objects:[]},'制作一条休闲游戏广告'),true);
-  assert.equal(automaticSound({objects:[]},'制作消除游戏广告，不要自动配乐'),true);
+  assert.equal(automaticSound({objects:[]},'制作一条产品演示视频'),false);
+  assert.equal(automaticSound({objects:[]},'制作一条休闲游戏广告'),false);
+  assert.equal(automaticSound({objects:[]},'制作消除游戏广告，不要自动配乐'),false);
   const base={objects:[{id:'title',kind:'text',text:'A'}]};
   const scored=completeSound(base,{casualAd:true,brief:'制作一条休闲游戏广告',settings:{fps:30,seconds:3},files:[]});
   assert(scored.objects.some(row=>row.kind==='audio'&&row.name==='背景音乐'));
@@ -84,5 +84,15 @@ test('未点名的项目媒体默认可读，显式 assets 仅用于缩小范围
     assert.equal(output.code,0);
     assert.equal(output.result,'12:11');
     assert.deepEqual(output.assets,['ui/marker.bin','audio/theme.bin']);
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('临时目录名、安装位置和命令中的项目路径不能代替授权',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-permission-check-'));
+  try{
+    for(const file of ['/Applications/VidBricks.app/other','/tmp/vb-render-other/result','/bin/bash'])
+      assert.equal(workspacePermissionAllowed(root,{paths:[file]}),false);
+    for(const command of ['echo hello','cat '+root+'/a && echo more','cat '+root+'/a | other','node '+root+'/a.js'])
+      assert.equal(workspacePermissionAllowed(root,{command}),false);
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });

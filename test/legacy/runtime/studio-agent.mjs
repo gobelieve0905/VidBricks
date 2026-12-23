@@ -215,7 +215,7 @@ async function generate(ctx,body,media,initial,source,intent){
   const needsDecision=!author&&route==='review'&&!adEdit&&!ad;
   // A checked preview may have opted in via its old prompt or source. A
   // follow-up can remove that choice; never promote it to a session default.
-  const soundPreference=author&&ctx.continueChecked&&!resumed?undefined:body.autoSound;
+  const soundPreference=body.autoSound;
   let autoSound=!adEdit&&automaticSound(undefined,request.prompt,soundPreference);
   const say=text=>report?.({phase:'commentary',text});
   if(ad)say('已加载休闲游戏广告创意 Skill · '+(resumed?'恢复原任务':'根据用户创作要求'));

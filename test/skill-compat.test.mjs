@@ -43,7 +43,7 @@ test('Skill 文档中的原生清单可直接打开、精修并重开，不依�
 
 test('Skill CLI 和工程库同时拦截桌面不支持的画面依赖',t=>{
   const root=temporary(t);
-  fs.cpSync(path.join(repo,'starter'),root,{recursive:true});
+  fs.cpSync(path.join(repo,'starter'),root,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
   fs.appendFileSync(path.join(root,'src/art.tsx'),"\nexport const lazy=()=>import('./components/Ribbon');\n");
   assert.throws(()=>inspect(root),/动态导入/);
   const check=spawnSync(process.execPath,[path.join(repo,'bin.mjs'),'check','--edits'],{cwd:root,encoding:'utf8'});

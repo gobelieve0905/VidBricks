@@ -160,10 +160,10 @@ test('首次提交场景前的补充要求仍保留本轮研究和原广告任�
   assert.equal(calls,2);
 });
 
-test('同一自主作者可直接复核工作稿，广告默认补齐配乐和音效且不另开请求',async t=>{
+test('同一自主作者可直接复核工作稿，显式启用自动配乐和音效且不另开请求',async t=>{
   const {body,run}=setup(t);
   body.prompt='制作一条休闲游戏广告';
-  body.autoSound=true; // Keep the automatic sound path active for the ad default.
+  body.autoSound=true;
   const previous={previewOnly:true,prompt:'自动配乐',program:picture};
   let calls=0,revision;
   const result=await run(async({cwd,onModelEvent,signal})=>{

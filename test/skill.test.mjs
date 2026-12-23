@@ -16,7 +16,7 @@ function fixture(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks 技能 '));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const root=path.join(dir,'source');
-  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
   function check(...cases){
     fs.writeFileSync(path.join(root,'vidbricks-checks.json'),JSON.stringify(cases.map(row=>({composition,...row}))));
     const {verified=[],pending=[]}=checkPositionProject(root,{requireLayers:true,edits:true});

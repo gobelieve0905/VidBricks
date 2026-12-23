@@ -73,9 +73,10 @@ export function sampleEffects(stack,time,width,height,observe){
     if(f.disabled||time<f.delay)continue;
     const elapsed=(time-f.delay)/f.duration;
     if(!f.loop&&elapsed>1&&f.type!=='keys')continue;
-    const p=f.loop?elapsed%1:Math.min(1,elapsed),s=f.strength,c=f.color;
+    const p=f.loop?elapsed%1:Math.min(1,elapsed),c=f.color;
     const wave=Math.sin(2*Math.PI*p*f.cycles),fade=1-p;
     const gain=detailValue(f,time-(f.origin??0))/100;
+    const s=f.detail?.key==='intensity'?f.strength*gain:f.strength;
     switch(f.program?'program':f.type){
       case 'program':{
         const v=evaluateProgram(f.program,{p,t:p*f.duration,width,height,strength:s,cycles:f.cycles,squash:f.squash,pi:Math.PI});

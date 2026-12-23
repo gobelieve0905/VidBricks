@@ -20,7 +20,8 @@ const {createAgentDraft}=await import('../src/agent-draft.mjs');
 const {binding,bind,sessionId}=await import('../src/agent-sessions.mjs');
 const {readJson}=await import('../src/files.mjs');
 const {readRefinement}=await import('../src/refine-store.mjs');
-const root=fileURLToPath(new URL('../starter/',import.meta.url));
+const root=path.join(fs.realpathSync(home),'starter');
+fs.cpSync(fileURLToPath(new URL('../starter/',import.meta.url)),root,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
 const doc={manifest:readJson(path.join(root,'vidbricks-project.json')),values:readRefinement(root).values};
 const composition='LayeredScene',scope={kind:'selection',ids:['cards:a:tile']};
 const log=path.join(home,'requests.jsonl');
@@ -91,6 +92,7 @@ test('Codex 新会话注入当前工程的 VidBricks MCP，并在能力握手中
   const result=await runAgent(options('codex',{prompt:'mcp 注入',chat:randomUUID()}));
   assert.equal(result.capability.mcp,true);
   assert.equal(result.capability.mcpInjection,'configured');
+  assert.deepEqual(result.capability.nativePermissions,{sandbox:'readOnly',workspaceWrite:false,network:false,approvalPolicy:'on-request'});
   const request=requests().findLast(row=>row.method==='thread/start'&&row.params?.config?.mcp_servers?.vidbricks)?.params;
   const server=request.config?.mcp_servers?.vidbricks;
   assert.equal(server.command,process.execPath);
@@ -110,7 +112,7 @@ test('Pi 未声明图片输入时仍把文字请求交给原生 Agent',async()=>
 });
 test('原生审批须逐次同意，未授权时拒绝，停止只中断当前请求',async()=>{
   const ctx=options('codex',{prompt:'approve-outside'});
-  const inside=await runAgent({...ctx,prompt:'approve',confirm:async()=>{throw Error('项目内命令不应弹窗');}});
+  const inside=await runAgent({...ctx,prompt:'approve',confirm:async q=>q.detail==='echo hello'});
   assert.equal(inside.answer,'accept');
   assert.equal((await runAgent(ctx)).answer,'decline');
   const result=await runAgent({...ctx,confirm:async q=>q.detail==='cat /tmp/vidbricks-approval-outside'});
@@ -142,6 +144,22 @@ test('固定选区可以多轮精修，越界、过期请求和直接应用均�
     assert.equal(draft.snapshot().next,undefined);
   }finally{draft.close();}
 });
+test('Codex 编辑器新建和续接时绑定各自的临时任务，原生沙箱与审批由客户端决定',async()=>{
+  const chat=randomUUID();
+  for(const method of ['thread/start','thread/resume']){
+    const result=await createWithAgent(options('codex',{chat,composition,prompt:'observe'}),{id:composition,doc,frame:25,scope});
+    const params=requests().findLast(row=>row.method===method).params;
+    const ticket=params.config.mcp_servers.vidbricks.env.VIDBRICKS_TASK_TICKET;
+    assert.match(ticket,/^[a-f0-9-]{36}$/);
+    assert(!('sandbox' in params)&&!('approvalPolicy' in params));
+    assert.equal(result.capability.nativePermissions.workspaceWrite,false);
+    assert.equal(JSON.parse(result.answer).composition,composition);
+    const prompt=requests().findLast(row=>row.prompt).prompt;
+    assert(prompt.includes(ticket));
+    assert(!prompt.includes('【VidBricks 默认 Skill】'));
+    if(method==='thread/start')assert(params.developerInstructions.includes('VidBricks'));
+  }
+});
 test('同一套任务工具可读取实际候选帧，重复修改选区，回收临时权限',async()=>{
   const result=await createWithAgent(options('acp',{prompt:'selection render'}),{id:composition,doc,frame:25,scope});
   assert.equal(result.answer,'已使用原生工具');
@@ -165,7 +183,7 @@ test('整片编程临时工作区与终端交接均保留用户的控制权',asy
   const result=await createWithAgent(options('pi',{prompt:'full'}),config);
   const generated=result.draft.next.manifest.compositions[0].objects;
   assert.deepEqual(generated.slice(0,3).map(o=>o.id),['o0','o1','o2']);
-  assert(generated.some(o=>o.audio),'默认视频应包含音频层');
+  assert(generated.some(o=>o.audio),'作者请求自动配乐时应包含音频层');
   assert(result.draft.metrics.calculations>0);
   const external=await createWithAgent({agent:'external',cwd:root,prompt:'ask',handoff:async message=>{
     assert.match(message,/studio_preview/);return {answer:'外部回复'};
@@ -262,12 +280,12 @@ test('交给原生 APP 后可直接使用本轮命令，暂存的文字和选区
 });
 test('新建工程的 CLI 使用同一套原生编程工具写出可重新打开的工程',async()=>{
   const dest=path.join(home,'CLI_制作');
-  fs.cpSync(root,dest,{recursive:true});
+  fs.cpSync(root,dest,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
   const {generateWithAgent}=await import('../src/agent-cli.mjs');
   const result=await generateWithAgent(options('acp',{cwd:dest,prompt:'full'}),[]);
   const saved=readJson(path.join(dest,'vidbricks-project.json'));
   assert.deepEqual(saved.compositions[0].objects.slice(0,3).map(o=>o.id),['o0','o1','o2']);
-  assert(saved.compositions[0].objects.some(o=>o.audio),'默认视频应包含音频层');
+  assert(saved.compositions[0].objects.some(o=>o.audio),'作者请求自动配乐时应包含音频层');
   assert(result.metrics.calculations>0);
   assert.match(fs.readFileSync(path.join(dest,'GENERATION.md'),'utf8'),/原生工具/);
   const {checkDesktopProject}=await import('../src/migration.mjs');
@@ -327,7 +345,7 @@ test('编辑器、Node 插件、扩展与命令行共享窗口工具目录，只
   const r=await studio.tool('video_guide',{document:'workspace'});
   assert.match(r.content[0].text,/video_run/);
   await assert.rejects(studio.tool('constructor'),/没有此窗口工具/);
-  const cli=await promisify(execFile)(process.execPath,[path.resolve(root,'../bin.mjs'),'app','tools'],{maxBuffer:8e6});
+  const cli=await promisify(execFile)(process.execPath,[fileURLToPath(new URL('../bin.mjs',import.meta.url)),'app','tools'],{maxBuffer:8e6});
   assert.deepEqual(JSON.parse(cli.stdout),window);
 });
 
@@ -435,7 +453,7 @@ test('原生会话短指令通过 MCP、CLI 和插件交接同一选区和画面
       assert.deepEqual(context.selection,scope.ids);
       const other=fs.mkdtempSync(path.join(home,'other-'));
       await assert.rejects(studioTask({ticket,tool:'request'},stop,other),/不属于/);
-      const data=await promisify(execFile)(process.execPath,[path.resolve(root,'../bin.mjs'),'app','studio_task',JSON.stringify({ticket,tool:'studio_selection'})],
+      const data=await promisify(execFile)(process.execPath,[fileURLToPath(new URL('../bin.mjs',import.meta.url)),'app','studio_task',JSON.stringify({ticket,tool:'studio_selection'})],
         {env:{...process.env,TEMP:home,TMP:home,TMPDIR:home}});
       assert.deepEqual(JSON.parse(JSON.parse(data.stdout).content[0].text),context);
       const action={revision:context.revision,operations:[{op:'layer',id:'cards:a:tile',value:{opacity:0.47}}]};

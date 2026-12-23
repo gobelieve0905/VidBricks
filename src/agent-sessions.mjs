@@ -40,7 +40,7 @@ export function forgetBinding(root,composition,chat){
 // Different editor windows, CLI processes and the daemon may target the
 // same conversation. A unique owner file prevents a stale cleanup from
 // accidentally deleting the lock of a newer process.
-function lockSession(key){
+export function lockSession(key){
   const dir=path.join(stateDir,'connections','running');
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const lock=path.join(dir,hash(key)),token=process.pid+'-'+randomUUID();
@@ -79,7 +79,8 @@ function lockSession(key){
 // Store only a pointer. Native transcripts, context, credentials and client
 // preferences always stay under the client's control.
 export function bind(ctx,entry){
-  const {cwd,composition,chat,nativeSession}=ctx;
+  const {composition,chat,nativeSession}=ctx;
+  const cwd=ctx.bindingRoot??ctx.cwd;
   const locks=new Map();
   const acquire=key=>{if(!locks.has(key))locks.set(key,lockSession(key));};
   const lock=id=>acquire(JSON.stringify(['session',entry.protocol,entry.wsl,id]));
@@ -90,9 +91,10 @@ export function bind(ctx,entry){
     const previous=binding(cwd,composition,chat);
     if(previous&&(previous.agent!==entry.id||previous.identity!==entry.identity))
       throw Error('此对话已连接到另一套 Agent 环境，请切回原连接或新建对话');
-    if(previous?.resume===false)throw Error('此客户端不支持接续，请在原生客户端继续或新建对话');
+    const restart=previous?.resume===false&&!nativeSession;
+    if(restart)ctx.report?.({phase:'newSession',reason:'resumeUnavailable',context:'currentProject'});
     if(previous&&nativeSession&&previous.session!==nativeSession)throw Error('原生会话 ID 已变化，请新建对话后连接');
-    const session=previous?.session||(nativeSession?sessionId(nativeSession):undefined);
+    const session=restart?undefined:previous?.session||(nativeSession?sessionId(nativeSession):undefined);
     if(entry.protocol==='external'&&session)throw Error('请在目标 APP 或终端中直接选择会话');
     if(session)lock(session);
     let current;
@@ -101,10 +103,15 @@ export function bind(ctx,entry){
       if((session||current)&&id!==(session??current))throw Error('原生客户端返回了不同的会话 ID');
       if(id)lock(id);
       current=id;
-      const data={agent:entry.id,identity:entry.identity,session:id,resume:!!resume&&(!!id||entry.protocol==='external')};
+      const data={agent:entry.id,identity:entry.identity,session:id,...ctx.bindingRoot?{isolated:true}:{},resume:!!resume&&(!!id||entry.protocol==='external')};
       if(pointer)saveJson(pointer,data);
       ctx.onBound?.(data);
     }
-    return {session,bound,release};
+    function delivered(){
+      if(!pointer||!current||!ctx.agentProfile?.skill?.bundleHash)return;
+      const saved=binding(cwd,composition,chat);
+      if(saved?.session===current)saveJson(pointer,{...saved,skillBundleHash:ctx.agentProfile.skill.bundleHash});
+    }
+    return {session,bound,release,delivered,restart,knownSkill:session&&previous?.skillBundleHash};
   }catch(error){release();throw error;}
 }

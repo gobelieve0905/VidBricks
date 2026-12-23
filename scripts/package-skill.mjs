@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {guides,adGuides,director} from '../src/video-guide.mjs';
+import {guides,adGuides} from '../src/video-guide.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {version}=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
@@ -14,10 +14,8 @@ const markdown=path.join(out,`${basename}.md`);
 const entry=path.join(root,guides.skill);
 const modules=Object.entries(guides).filter(([,file])=>file.startsWith('skills/vidbricks/references/'));
 const inline=fs.readFileSync(entry,'utf8').replace(/\[([\w-]+)\]\(references\/[\w-]+\.md\)/g,'附录 $1');
-const appendices=[...modules,...Object.entries(adGuides)].map(([name,file])=>{
-  let body=fs.readFileSync(path.join(root,file),'utf8');
-  if(name===director)body=body.replace(/^---[^]*?---\s*/,'')
-    .replace(/\[([^\]]+)\]\(references\/([\w-]+)\.md\)/g,'$1（附录 ad-$2）');
+const appendices=modules.map(([name,file])=>{
+  const body=fs.readFileSync(path.join(root,file),'utf8');
   return '## 附录 '+name+'\n\n'+body;
 });
 fs.writeFileSync(markdown,[inline,...appendices].join('\n'));

@@ -47,8 +47,13 @@ function copyEditor(ctx,item) {
   const filter=dropdown([['all',ui('全部','All')],['review',ui('待复核','Review')],['missing',ui('未翻译','Untranslated')],['locked',ui('已锁定','Locked')]]);
   const note=el('small','copyState');
   const changed=()=>{note.textContent=ui('有未应用的译文，请先应用再切换。','Apply the edits before switching.');};
+  const glossary=el('textarea');
+  glossary.id='localeGlossary';
+  glossary.value=item.glossary??'';
+  glossary.placeholder=ui('每行一条，填写原文和指定译法','One source term and preferred translation per line');
+  glossary.oninput=changed;
   const apply=button(ui('应用文案表','Apply copy'),safe(()=>{
-    save(updateEdition(master,id,choice,v=>({...v,translations})));
+    save(updateEdition(master,id,choice,v=>({...v,translations,glossary:glossary.value.trim()})));
   }),'primary');
   apply.id='applyTranslations';
   function draw() {
@@ -111,7 +116,7 @@ function copyEditor(ctx,item) {
   filter.onchange=draw;
   const scope=dropdown([['all',ui('全部未锁译文','All unlocked')],['new',ui('仅缺失和待复核','Missing or stale')]]);
   const translate=button(ui('AI 翻译','Translate'),safe(async()=>{
-    const doc=updateEdition(master,id,choice,v=>({...v,translations}));
+    const doc=updateEdition(master,id,choice,v=>({...v,translations,glossary:glossary.value.trim()}));
     const result=await run(ui('正在翻译未锁定文案…','Translating unlocked text…'),signal=>
       api({action:'translate',id,doc,locale:item.id,prompt:brief.value,model:model.value,onlyNew:scope.value==='new'},signal));
     if(!result)return;
@@ -121,7 +126,7 @@ function copyEditor(ctx,item) {
   translate.id='translateCopy';
   controls.append(filter,scope,translate,apply);
   const list=el('div','copyScroll');list.append(table);
-  editor.append(row(field('model',ui('翻译模型','Model'),model),field('tone',ui('语气与长度','Style and length'),brief)),controls,note,list);
+  editor.append(row(field('model',ui('翻译模型','Model'),model),field('tone',ui('语气与长度','Style and length'),brief)),field('glossary',ui('本语言术语表','Glossary for this language'),glossary),controls,note,list);
   const count=rows.filter(r=>needsReview(translations[r.key],r)).length;
   work.append(heading(ui('文案表','Copy table')+' · '+rows.length+(count?' · '+ui('待复核 ','Review ')+count:''),
     ui('包含母版和独立开头。锁定可阻止重译。点对象名称定位。','Includes creative versions. Locks protect manual translations. Click a layer to inspect it.')),editor);
@@ -159,19 +164,28 @@ function localMedia(ctx,item) {
   function populate(node,kind,value) {
     node.replaceChildren(new Option(ui('沿用母版','Inherit'),''));node.options[0].value='';
     for(const file of updateLibrary.files())if(file.kind===kind)node.add(new Option(file.name,file.path));
+    if(value&&![...node.options].some(o=>o.value===value)){
+      const missing=new Option(ui('待重新绑定 · ','Missing · ')+value,value);
+      missing.disabled=true;node.add(missing);
+    }
     node.value=value??'';
   }
   layer.onchange=()=>populate(media,options.find(n=>n.id===layer.value)?.content.asset.kind,item.media?.[layer.value]?.path);
   function refresh() {
-    populate(voice,'audio',voice.value||item.voice?.path);layer.onchange();
+    const previous=voice.options.length?voice.value:item.voice?.path;
+    const selected=media.options.length?media.value:item.media?.[layer.value]?.path;
+    populate(voice,'audio',previous);
+    voice.options[0].textContent=ui('不添加配音','No voice');
+    populate(media,options.find(n=>n.id===layer.value)?.content.asset.kind,selected);
   }
   picker.onchange=safe(async()=>{
     const list=[...picker.files];picker.value='';
     const {failed}=await upload(list);warn(failed.join(' / '));refresh();
   });
   refresh();
-  voice.options[0].textContent=ui('不添加配音','No voice');
   const apply=button(ui('应用素材','Apply media'),safe(async()=>{
+    if([media,voice].some(node=>node.selectedOptions[0]?.disabled))
+      throw Error(ui('请替换缺失的素材或明确解除绑定','Replace missing media or clear its binding'));
     const items={...item.media};
     if(media.value) {
       const file=updateLibrary.file(media.value);

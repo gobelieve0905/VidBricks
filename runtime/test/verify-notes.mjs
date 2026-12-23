@@ -12,7 +12,7 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-note-ui-'));
 let editor;
 try{
   const directory=path.join(root,'project');
-  fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true});
+  fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
   const plan=path.join(directory,'vidbricks-project.json');
   const manifest=JSON.parse(fs.readFileSync(plan,'utf8'));
   manifest.compositions[0].objects.find(row=>row.id==='scene:title').effects=

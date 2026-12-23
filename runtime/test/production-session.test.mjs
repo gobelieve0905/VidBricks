@@ -268,7 +268,7 @@ test('直接和计算追加重复主体都保留既有原生行，切换草稿�
     const before=data(await call('video_read',{path:'vidbricks-project.json'})).compositions[0];
     assert.deepEqual(before.objects[0],native);
     assert.deepEqual(before.objects.slice(0,3).map(o=>o.id),['base','ball-0','ball-1']);
-    assert(before.objects.some(o=>o.audio),'默认视频应包含音频层');
+    assert(!before.objects.some(o=>o.audio),'只追加图形时不改声音');
     const {ticket}=data(await call('video_verify',{background:true,composition:id}));
     await call('video_patch',{patches:[{id:'ball-0',changes:{pivot:[202,176]}}]});
     await assert.rejects(call('video_verify',{ticket}),/过期/);

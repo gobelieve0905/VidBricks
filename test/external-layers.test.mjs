@@ -8,7 +8,7 @@ import {layerRequest} from '../src/layer-api.mjs';
 test('external reorder is staged, reviewable, reversible and rejects stale revisions',t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'studio-order-'));
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+ fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
  const w=createWorkspace(root),before=layerRequest(root);
  const change={revision:before.revision,ids:['scene:backdrop'],action:'front'};
  layerRequest(root,change,w);
@@ -21,7 +21,7 @@ test('external reorder is staged, reviewable, reversible and rejects stale revis
 test('局部自绘、精修值和清单一起暂存，遇到同名源码时保留原文件并回退整次暂存',t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-layer-art-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
   const w=createWorkspace(root),before=layerRequest(root),target='cards:a:tile';
   const change={revision:before.revision,scope:{kind:'selection',ids:[target]},
     layers:[{name:'描边',kind:'drawing',anchor:target,replace:true,component:'Frame',x:35,y:40,width:21,height:23}],

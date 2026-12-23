@@ -2,8 +2,8 @@ import {cleanBrief} from './src/creation-requirements.mjs';
 
 export function allowReuse(brief='',strategy){
   if(strategy==='free')return false;
-  const text=cleanBrief(brief).replace(/(?:不合适|不匹配|不符合要求|不符合|不满足|没有合适的|无匹配)(?:时|则|就|再|用|转|改用|走|选|才|要|必须|，|\s)*原创/g,'');
-  return !/不复用|离线|不联网|禁止联网|原创|从零|自行生成|自由创作|(?:不|禁|别|勿|无须|无需)[^，。；,;\n]{0,12}(?:公开库|公共库|在线库|素材库|资源库|联网|外部素材)|(?:仅|只)[^，。；,;\n]{0,8}(?:本地|工程|项目|已有|现有|指定素材)|from scratch|offline|no reuse|(?:no|without|avoid|don't|do not|never) (?:use )?(?:the )?(?:online|public|external|library)|(?:local|project) only/i.test(text);
+  const text=cleanBrief(brief).replace(/(?:不要|无需|不用|不要求)原创/g,'').replace(/(?:不合适|不匹配|不符合要求|不符合|不满足|没有合适的|无匹配)(?:时|则|就|再|用|转|改用|走|选|才|要|必须|，|\s)*原创/g,'');
+  return !/不复用|(?:^|[，。；,;\s])(?:仅|只|请|保持)?离线(?:制作|创作|运行|模式|处理|$|[，。；,;\s])|不联网|禁止联网|原创|从零|自行生成|自由创作|(?:不|禁|别|勿|无须|无需)[^，。；,;\n]{0,12}(?:公开库|公共库|在线库|素材库|资源库|联网|外部素材)|(?:仅|只)[^，。；,;\n]{0,8}(?:本地|工程|项目|已有|现有|指定素材)|from scratch|offline|no reuse|(?:no|without|avoid|don't|do not|never) (?:use )?(?:the )?(?:online|public|external|library)|(?:local|project) only/i.test(text);
 }
 
 export const reuseHint='先完成原创，再按需在合成顶层写 resourcePlan:[{kind:"motion",target:"层ID",query:"果冻弹入",duration:0.6}]。audio 指向原创音效层或填 frame。宿主自动试用，最多6项，冲突留原创。需要查候选时可分批调用 video_resources({queries:[{kind,query}]})，详见 resource-selection。';

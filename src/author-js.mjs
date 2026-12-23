@@ -168,7 +168,8 @@ function workerMain(main){
       if(overflow||encoder.encode(output).length>limit)throw Error('脚本输出超过 1 MiB');
       send({output});
     }catch(error){
-      const reason=String(error?.message??error).slice(0,2048);
+      const hint=error instanceof ReferenceError?' · 检查局部声明和作用域。video_run 提供 vb 和 console，场景数据可用 JSON.parse(await vb.readText("project/scene.json")) 读取。':'';
+      const reason=String(error?.message??error).slice(0,2048)+hint;
       send({output:JSON.stringify({code:1,stdout,stderr:stderr+reason})});
     }
   };
@@ -261,8 +262,15 @@ function relativeModule(importer,specifier){
   return names.join('/');
 }
 function parseModule(source,file,language,entry){
-  const script=parse(source,{sourceType:'module',strictMode:true,allowReturnOutsideFunction:entry,allowAwaitOutsideFunction:true,
-    plugins:language==='typescript'?['typescript']:[]});
+  let script;
+  try{
+    script=parse(source,{sourceType:'module',strictMode:true,allowReturnOutsideFunction:entry,allowAwaitOutsideFunction:true,
+      plugins:language==='typescript'?['typescript']:[]});
+  }catch(error){
+    if(!Number.isSafeInteger(error.pos))throw error;
+    const at=error.pos;
+    throw Error(file+' · '+error.message+' · '+source.slice(Math.max(0,at-64),at)+'⟦此处⟧'+source.slice(at,at+48));
+  }
   const stack=[script.program];
   while(stack.length){
     const item=stack.pop();

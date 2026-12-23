@@ -2,12 +2,13 @@ import {readWorkspace} from './project-workspace.mjs';
 import {hash} from './files.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {layerRequest,layerSnapshot} from './layer-api.mjs';
+import {patch} from './changes.mjs';
 import {layerGraph} from './layers.mjs';
 
 // A protected background should not prevent editing every other layer.
 // Compare effective rows as well as authored fields so removing an override,
 // changing an ancestor, or moving a linked event cannot silently unlock it.
-export function protectLayers(original,values,candidate,refined){
+export function protectLayers(original,values,candidate,refined,atRegion=false){
   const guarded=r=>r?.locked||r?.protect?.length;
   const reject=()=>{throw Error('合成含锁定或受保护的内容，请用图层工具只修改未锁定的属性');};
   for(const scene of original.compositions){
@@ -17,6 +18,12 @@ export function protectLayers(original,values,candidate,refined){
     if(!isDeepStrictEqual(locks(scene),locks(next))||!isDeepStrictEqual(scene.translationLocks,next.translationLocks))reject();
     if(!scene.translationLocks?.length&&!scene.objects.some(guarded)&&
       !Object.values(values.layers?.[id]?.edits??{}).some(guarded))continue;
+    if(!atRegion&&(scene.regions?.length||next.regions?.length)){
+      const edges=new Set([0,...[...scene.regions??[],...next.regions??[]].flatMap(r=>[r.from,r.to])]);
+      const active=(source,base,f)=>(source.regions??[]).reduce((v,r)=>f>=r.from&&f<r.to?patch(v,r.changes):v,base);
+      for(const f of edges)protectLayers({...original,compositions:[scene]},active(scene,values,f),
+        {...candidate,compositions:[next]},active(next,refined,f),true);
+    }
     const environment=(m,s)=>[m.art,m.components,m.publicDir,s.width,s.height,s.fps,
       s.timing?.duration??s.duration,s.effectDefinitions,s.animationVersion,s.playback];
     if(!isDeepStrictEqual(environment(original,scene),environment(candidate,next)))reject();
