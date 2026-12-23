@@ -1,6 +1,5 @@
 import SwiftUI
 import AppKit
-import ScriptingBridge
 import CryptoKit
 
 private let languageKey = "vidbricks.language"
@@ -48,6 +47,7 @@ private final class Worker {
     let input = Pipe()
     let output = Pipe()
     var studio: URL?
+    var browser: NSRunningApplication?
     func start(_ args:[String], deliver:@escaping (Message?)->Void) throws {
         process.executableURL = resources.appendingPathComponent("runtime/node")
         process.arguments = [resources.appendingPathComponent("workspace.mjs").path] + args
@@ -543,29 +543,68 @@ private final class Library: ObservableObject {
         }
     }
     private func issue(_ text:String){status = text; failed = true; busy = nil; current = nil}
-    private func show(_ u:URL) {
-        if NSWorkspace.shared.open(u) {status = ui("编辑器已在默认浏览器打开，可在此切换工程。", "The editor opened in your browser. Switch projects here."); failed = false}
-        else {issue(ui("无法打开系统浏览器。请设置默认浏览器后重试。", "Cannot open the browser. Set a default browser and try again."))}
+    private var returning = false
+    private func show(_ u:URL, worker:Worker) {
+        NSWorkspace.shared.open(u,configuration:.init()) { [weak self,weak worker] app,_ in
+            DispatchQueue.main.async {
+                guard let self, let worker, worker.process.isRunning else {return}
+                worker.browser = app
+                guard self.busy == nil else {return}
+                self.failed = app == nil
+                self.status = app == nil
+                    ? ui("无法打开系统浏览器。请设置默认浏览器后重试。","Cannot open the browser. Set a default browser and try again.")
+                    : ui("编辑器已在默认浏览器打开，可在此切换工程。","The editor opened in your browser. Switch projects here.")
+            }
+        }
     }
     func resumeEditor(_ path:String, reopen:Bool=false) {
-        guard busy == nil else {return}
+        guard busy == nil, !returning else {return}
         guard let worker=sessions[path], worker.process.isRunning, let u=worker.studio else {
             issue(ui("工程已停止，请重新打开工程。","Project stopped. Open it again."));return
         }
-        if reopen {show(u)} else {returnToEditor(u)}
+        if reopen {show(u,worker:worker)} else {returnToEditor(u,worker:worker)}
     }
-    private func returnToEditor(_ u:URL) {
-        if NSWorkspace.shared.open(u) {
-            failed=false
-            status=ui("编辑器已打开。","The editor is open.")
-        } else {
-            issue(ui("无法打开编辑器，请重试。","Could not open the editor. Please retry."))
+    private func returnToEditor(_ u:URL, worker:Worker) {
+        guard !returning else {return}
+        let missing = ui("未找到原标签页。如果已关闭，请在更多操作中选择「重新打开编辑器」。","Tab not found. If closed, choose Reopen editor in More actions.")
+        guard let id = worker.browser?.bundleIdentifier ?? NSWorkspace.shared.urlForApplication(toOpen:u).flatMap({Bundle(url:$0)?.bundleIdentifier})
+            else {issue(missing);return}
+        var apps = NSRunningApplication.runningApplications(withBundleIdentifier:id)
+        if let first = worker.browser, !first.isTerminated {
+            apps.removeAll{$0.processIdentifier == first.processIdentifier}
+            apps.insert(first,at:0)
+        }
+        let candidates = apps
+        returning = true
+        failed = false
+        status = ui("正在切回工程…","Switching to project…")
+        DispatchQueue.global(qos:.userInitiated).async { [weak self,weak worker] in
+            let editor = EditorFocus(target:u)
+            var result = EditorFocus.Result.missing
+            for app in candidates {
+                result = editor.focus(in:app)
+                if result != .missing {break}
+            }
+            let outcome = result
+            DispatchQueue.main.async {
+                guard let self else {return}
+                self.returning = false
+                guard let worker, worker.process.isRunning, self.busy == nil,
+                      self.sessions.values.contains(where:{$0 === worker}) else {return}
+                self.failed = outcome != .focused
+                switch outcome {
+                case .focused: self.status = ui("已回到当前工程。","Returned to the project.")
+                case .missing: self.status = missing
+                case .denied: self.status = ui("请手动切回原标签页，或在系统设置 → 隐私与安全性 → 自动化中允许切换浏览器标签。","Switch tabs manually or allow browser automation in System Settings → Privacy & Security.")
+                case .unavailable: self.status = ui("未能切换标签页，请手动切回原编辑器。","Could not switch tabs. Please return to the editor manually.")
+                }
+            }
         }
     }
     func inspect(_ folder:URL){
         guard busy == nil else {return}
         let path = folder.standardizedFileURL.resolvingSymlinksInPath().path
-        if let worker = sessions[path], worker.process.isRunning, let u = worker.studio {returnToEditor(u);return}
+        if let worker = sessions[path], worker.process.isRunning, let u = worker.studio {returnToEditor(u,worker:worker);return}
         failed = false; status = ui("正在检查工程…", "Checking project…"); busy = path
         let w = Worker(); current = w
         do {
@@ -637,7 +676,7 @@ private final class Library: ObservableObject {
                 guard let ready = msg?.ready, let u = URL(string:ready), u.scheme=="http",u.host=="127.0.0.1",u.port != nil,u.fragment?.hasPrefix("vidbricks=") == true else {return}
                 w.studio = u; self.sessions[path] = w; self.running.insert(path); self.busy = nil; self.current = nil
                 self.recent.removeAll{$0 == path}; self.recent.insert(path,at:0)
-                self.persist(); self.show(u)
+                self.persist(); self.show(u,worker:w)
             }
         } catch {issue(ui("无法启动内置运行环境，请重新安装应用。", "Cannot start bundled runtime. Reinstall the app."))}
     }

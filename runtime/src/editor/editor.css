@@ -935,6 +935,8 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .agentConnection[open] .formField{display:grid!important;gap:4px;font-size:11px!important}
 .agentConnection :is(input,select){width:100%;min-width:0;max-width:100%}
 .agentConnection small{overflow-wrap:anywhere}
+.agentAccess{margin-top:7px}
+.agentAccess[data-mode="full"] :is(small,select){color:#ffb783}
 #agentQuestion .agentActions,.agentConnection .agentActions,.agentConnection .agentSession:not([hidden]){display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-block:6px}
 .agentConnection button{font-size:11px;padding:4px 9px;height:auto}
 #agentQuestion{max-width:min(580px,92vw)}

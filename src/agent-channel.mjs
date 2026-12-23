@@ -3,6 +3,7 @@ import path from 'node:path';
 import {hash,saveJson} from './files.mjs';
 import {projectBytes} from './project-size.mjs';
 import {clientPath} from './agents.mjs';
+import {taskCommandGuard} from './task-command.mjs';
 import {createInvitation} from './studio-task.mjs';
 import {publicText} from './agent-connection.mjs';
 import {assertSkillManifest,skillIdentity} from './skill-manifest.mjs';
@@ -129,7 +130,9 @@ export async function taskChannel({catalog,execute,signal,entry,root,report,cont
       if(!own())throw Error('工作连接已断开');
       saveJson(path.join(folder,'context.json'),value);
     };
-    return {command,location,windows,ticket,folder,failure:failure.promise,writeContext,async close(){
+    const allowsTaskCommand=root&&entry.protocol!=='external'&&!entry.wsl
+      ?taskCommandGuard({root,file,catalog,own,stop}):undefined;
+    return {command,location,windows,ticket,folder,allowsTaskCommand,failure:failure.promise,writeContext,async close(){
       watcher?.close();clearInterval(timer);clearInterval(pulse);controller.abort();
       await working;
       cleanup();

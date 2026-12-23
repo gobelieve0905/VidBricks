@@ -235,7 +235,7 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
 export function agentOptions(ctx,body){
   return {cwd:ctx.directory,executable:ctx.executable,agent:body.agent||ctx.agent,
     agentIdentity:body.agentIdentity,signal:ctx.signal,model:body.model,thinking:body.thinking,
-    permissionProfile:body.permissionProfile,capabilityRequirements:body.capabilityRequirements,
+    codexAccess:body.codexAccess,permissionProfile:body.permissionProfile,capabilityRequirements:body.capabilityRequirements,
     confirm:ctx.confirm,report:ctx.report,onSteer:ctx.onSteer,handoff:ctx.handoff,
     ...(body.turnLoop?{turnLoop:body.turnLoop}: {})};
 }

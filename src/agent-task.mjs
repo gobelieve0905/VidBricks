@@ -105,7 +105,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
         link.writeContext({...packet,request:currentRequest,context:tools.currentContext?.()??context});
         return receipt;
       }))),ticket:link.ticket,draftTicket:invitation?link.ticket:undefined,taskFolder:link.folder,taskCommand:link.command,target,agentHost,
-      developerInstructions:skill,agentProfile:profile,taskTransports:transports,
+      developerInstructions:skill,agentProfile:profile,taskTransports:transports,allowsTaskCommand:invitation?link.allowsTaskCommand:undefined,
       capabilityDetails:{...options.capabilityDetails,tools:Object.keys(catalog),codeVideoRuntime:'vidbricks-task-v1',
         codeVideoPipelineFingerprint:projectView.codeVideoPipeline?.fingerprint,
         skillHash:profile.skill.hash,skillBundleHash:profile.skill.bundleHash,

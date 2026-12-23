@@ -70,14 +70,17 @@ for(const label of ['画布尺寸','自定义','交换宽高']){
 assert(!windows.includes('registerRoot'));
 console.log('PASS macOS and Windows first-launch content and primary actions match');
 
-// macOS opens the running project's URL without browser automation.
-// Windows keeps focus and explicit reopen separate.
+// Only an explicit reopen may create another editor, even when focus fails.
+const focus = fs.readFileSync(new URL('macos/EditorFocus.swift',root),'utf8');
+const resume = mac.slice(mac.indexOf('func resumeEditor('),mac.indexOf('private func returnToEditor('));
+assert.match(resume,/if reopen \{show\(.+\)\} else \{returnToEditor\(/);
+assert.match(mac,/let u = worker\.studio \{returnToEditor\(/);
 const macFocus=mac.slice(mac.indexOf('private func returnToEditor('),mac.indexOf('func inspect(_ folder:'));
 const windowsFocus=windows.slice(windows.indexOf('if(sessions.TryGetValue(dir,out live))'),windows.indexOf('var plan=await worker.Run("inspect"'));
-assert.match(macFocus,/NSWorkspace\.shared\.open\(u\)/);
-assert.doesNotMatch(mac,/SBApplication\(|active tab index/);
-assert.doesNotMatch(fs.readFileSync(new URL('macos/Info.plist',root),'utf8'),/NSAppleEventsUsageDescription/);
+assert.match(macFocus,/editor\.focus\(in:app\)/);
+assert.doesNotMatch(macFocus+focus,/\.open\(|\bshow\(|\.launch\(|\.openApplication\(/);
+assert.match(fs.readFileSync(new URL('macos/Info.plist',root),'utf8'),/NSAppleEventsUsageDescription/);
 assert.match(windowsFocus,/FindEditor\(live.Url/);
 assert.doesNotMatch(windowsFocus,/ShowStudio\(|Process\.Start\(/);
 for(const source of [mac,windows])assert.ok(source.includes('"重新打开编辑器", "Reopen editor"'));
-console.log('PASS macOS opens the project URL directly and Windows separates focus from reopen');
+console.log('PASS macOS and Windows separate focus from explicit reopen');

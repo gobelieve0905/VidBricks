@@ -118,6 +118,48 @@ test('Pi 未声明图片输入时仍把文字请求交给原生 Agent',async()=>
   assert.equal(result.answer,'本地响应');
   assert.equal(requests().filter(row=>row.prompt).at(-1).prompt.split('\n',1)[0],'Pi 图片附件降级');
 });
+test('Codex 本轮草稿工具连续请求无需重复确认，附带权限和复合命令仍走确认',async()=>{
+  for(const isolate of [false,true]){
+    const questions=[];
+    const result=await createWithAgent(options('codex',{chat:randomUUID(),composition,prompt:'bridge-approvals',
+      confirm:async q=>{questions.push(q.detail);return false;}}),{id:composition,doc,frame:0,isolate,scope});
+    assert.deepEqual(questions.map(q=>q.split(' ').at(-1)).sort(),['context','extra','probe']);
+    assert.equal(result.answer,'accept,accept,accept,decline,decline,decline');
+    assert.equal(result.capability.nativePermissions.workspaceWrite,false);
+  }
+});
+test('ACP 的单次命令审批沿用相同任务身份校验，附加环境仍需确认',async()=>{
+  const questions=[];
+  const result=await createWithAgent(options('acp',{chat:randomUUID(),composition,prompt:'bridge-approvals',
+    confirm:async q=>{questions.push(q.detail);return false;}}),{id:composition,doc,frame:0,scope});
+  assert.equal(result.answer,'ok,ok,no');
+  assert.equal(questions.length,1);
+  assert.match(questions[0],/extra/);
+});
+test('Codex 权限随每次发送生效，续接可撤回，不写入新对话或全局设置',async()=>{
+  const chat=randomUUID();
+  const ask=codexAccess=>runAgent(options('codex',{chat,composition,codexAccess,prompt:'权限模式'}));
+  const params=method=>requests().findLast(row=>row.method===method).params;
+  const full=await ask('full');
+  assert.equal(params('thread/start').sandbox,'danger-full-access');
+  assert.equal(params('turn/start').approvalPolicy,'never');
+  assert.equal(full.capability.nativePermissions.network,true);
+  await ask('auto');
+  assert.equal(params('thread/resume').approvalsReviewer,'auto_review');
+  assert.equal(params('turn/start').sandboxPolicy.type,'workspaceWrite');
+  assert.equal(params('turn/start').approvalPolicy,'on-request');
+  await ask('manual');
+  assert.equal(params('thread/resume').approvalsReviewer,'user');
+  assert.equal(params('turn/start').sandboxPolicy.type,'readOnly');
+  await ask();
+  assert(!('sandbox' in params('thread/resume')));
+  assert(!('approvalPolicy' in params('turn/start')));
+  const before=requests().filter(r=>r.method==='turn/start').length;
+  await assert.rejects(ask('unknown'),/未知的 Codex 权限模式/);
+  linkAgent({id:'manual-only',protocol:'codex',command:process.execPath,args:[fixture,'codex',log,'--manual-only']});
+  await assert.rejects(runAgent(options('codex',{agent:'manual-only',codexAccess:'auto'})),/未确认所选权限模式/);
+  assert.equal(requests().filter(r=>r.method==='turn/start').length,before);
+});
 test('原生审批须逐次同意，未授权时拒绝，停止只中断当前请求',async()=>{
   const ctx=options('codex',{prompt:'approve-outside'});
   const inside=await runAgent({...ctx,prompt:'approve',confirm:async q=>q.detail==='echo hello'});

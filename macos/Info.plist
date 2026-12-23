@@ -13,6 +13,7 @@
 <key>NSHighResolutionCapable</key><true/>
 
 <key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSAppleEventsUsageDescription</key><string>点击“回到编辑器”时，定位并切换到这个工程已打开的浏览器标签页。</string>
 <key>NSDocumentsFolderUsageDescription</key><string>用于打开你选择的视频工程，并保存新工程与精修记录。</string>
 <key>NSDesktopFolderUsageDescription</key><string>用于打开或创建你选择的桌面工程。</string>
 </dict></plist>

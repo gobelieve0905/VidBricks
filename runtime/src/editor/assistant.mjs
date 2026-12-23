@@ -146,7 +146,7 @@ export function mountAssistant(ctx) {
     mode.id='aiMode';
     if(Object.keys(read().choice).length)for(const option of mode.options)
       if(['generate','restore'].includes(option.value)){option.disabled=true;option.textContent+=ui('（切回母版）',' (master only)');}
-    const model=modelPicker(api,warn,true,{id:scene.id,session:store.id});
+    const model=modelPicker(api,warn,true,{id:scene.id,session:store.id},store);
     const snapshots=dropdown([]);snapshots.id='snapshots';
     const editing=()=>!creation.enabled()&&mode.value!=='restore';
     function sameSelection(ids){return ids.length===observed.length&&ids.every((v,i)=>v===observed[i]);}

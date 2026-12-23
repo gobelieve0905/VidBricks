@@ -214,7 +214,10 @@ export function interaction(q,signal,relay={}){
 }
 
 export const modelKey=(m,protocol)=>protocol==='pi'?m.provider+'/'+m.id:m.id;
-export function modelPicker(api,warn,compact=false,chat={}){
+// Remember explicit selections while the same chat is mounted/reopened.
+// Never serialize permission grants into a project, transcript or localStorage.
+const chatAccess=new WeakMap();
+export function modelPicker(api,warn,compact=false,chat={},owner=chat){
   const defaultLabel=ui('沿用原生模型','Native model');
   const model=dropdown([['',defaultLabel]]);
   model.id=document.getElementById('aiModel')?'editionModel':'aiModel';
@@ -287,13 +290,45 @@ export function modelPicker(api,warn,compact=false,chat={}){
       if(session.hidden)state.textContent=ui('此工程暂未列出会话，可输入 ID','No sessions listed. Enter an ID.');
     }catch(e){warn(e);}finally{list.disabled=false;}
   });
-  session.onchange=()=>{manual.value=session.value;};
-  manual.oninput=()=>{session.value=manual.value;};
+  session.onchange=()=>{manual.value=session.value;chatAccess.delete(owner);accessMode='';displayAccess();};
+  manual.oninput=()=>{session.value=manual.value;chatAccess.delete(owner);accessMode='';displayAccess();};
   const missing=ui('本机只有对话记录。请连接原会话 ID，交给原生客户端，或新建对话。','Only history is available here. Link the original session ID, hand off, or start a new chat.');
   const refresh=button(ui('重新检测','Rescan'),()=>model.refreshConnection());
   const info=el('small');
   const selectLabel=ui('选择 Agent','Choose agent');
   const scope=el('div','agentSession');
+  const accessBox=el('div','agentAccess');
+  const access=dropdown([['',ui('沿用原生设置','Client defaults')],
+    ['auto',ui('帮我批准权限','Auto-review approvals')],
+    ['full',ui('完全访问权限','Full access')],
+    ['manual',ui('手动批准权限','Manual approvals')]]);
+  const accessHint=el('small');
+  access.id=compact?'agentAccess':'utilityAccess';
+  accessHint.id=access.id+'Hint';
+  access.setAttribute('aria-describedby',accessHint.id);
+  accessBox.append(field('agentAccess',ui('Codex 权限','Codex permissions'),access),accessHint);
+  let accessMode='',baseSummary='';
+  function displayAccess(){
+    access.value=accessMode;
+    summary.textContent=baseSummary+(accessMode?' · '+access.selectedOptions[0].text:'');
+    accessBox.dataset.mode=accessMode;
+    accessHint.textContent=({
+      auto:ui('Codex 自动审查需要授权的操作，可拒绝高风险请求。','Codex reviews permission requests and may deny risky operations.'),
+      full:ui('可直接运行命令、联网和修改工程外文件。原生操作无法通过撤销草稿恢复。','Commands, network and files outside the project are accessible. Draft undo cannot revert native operations.'),
+      manual:ui('终端只读。需要额外权限时由你决定。','Read-only terminal. You decide on additional permissions.')
+    })[accessMode]??ui('使用原生权限设置。本次选择仅在当前对话中生效。','Use the native settings. Changes apply only to this chat.');
+  }
+  access.onchange=()=>{
+    if(access.value==='full'&&accessMode!=='full'&&!window.confirm(ui(
+      '为当前对话开启完全访问权限？\nCodex 可直接执行命令、联网、读取和修改工程外文件，无需逐次确认。撤销草稿无法恢复这些改动。仅在信任此工程和任务时开启。',
+      'Allow full access in this chat?\nCodex can run commands, use the network, and read or change files outside the project without asking each time. Draft undo cannot restore them. Only enable this for trusted work.'))){
+      access.value=accessMode;return;
+    }
+    accessMode=access.value;
+    if(accessMode)chatAccess.set(owner,{mode:accessMode,session:chat.session,identity:current.identity});
+    else chatAccess.delete(owner);
+    displayAccess();
+  };
   const codex=el('a','nativeThread',ui('在 Codex 中打开','Open in Codex'));
   codex.rel='noreferrer noopener';
   let pending;
@@ -336,7 +371,14 @@ export function modelPicker(api,warn,compact=false,chat={}){
     const available=row?.available;
     agent.value=row?.id??'';
     agent.disabled=!!saved;
-    summary.textContent=row?row.name+(saved?.session?ui(' · 已关联',' · Linked'):external&&row.launcher?.status!=='missing'?ui(' · 工程 Launcher',' · Project launcher'):external?ui(' · 复制到会话',' · Handoff'):ui(' · 客户端协议',' · Client protocol')):ui('连接你的 Agent','Connect your agent');
+    accessBox.hidden=!available||row?.protocol!=='codex';
+    const remembered=chatAccess.get(owner);
+    if(accessBox.hidden||!remembered||remembered.identity!==row.identity||remembered.session!==chat.session){
+      chatAccess.delete(owner);
+      accessMode='';
+    }else accessMode=remembered.mode;
+    baseSummary=row?row.name+(saved?.session?ui(' · 已关联',' · Linked'):external&&row.launcher?.status!=='missing'?ui(' · 工程 Launcher',' · Project launcher'):external?ui(' · 复制到会话',' · Handoff'):ui(' · 客户端协议',' · Client protocol')):ui('连接你的 Agent','Connect your agent');
+    displayAccess();
     path.textContent=[row?.wsl,row?.location,row?.launcher?.command].filter(Boolean).join(' · ');
     path.title=path.textContent;
     state.textContent=!row?ui('选择已安装的客户端，或交给正在使用的终端或 APP。','Select a client or hand off to an existing terminal or app.'):!available?ui('启动器不可用，请重新检测','Launcher unavailable. Rescan.'):external&&row.launcher?.status==='missing'?
@@ -447,12 +489,13 @@ export function modelPicker(api,warn,compact=false,chat={}){
   };
   actions.append(refresh,check,prefer,launcher,clearLauncher);
   agent.setAttribute('aria-label',selectLabel);
-  panel.append(summary,filter,agent,path,state,scope,actions,info);
+  panel.append(summary,filter,agent,accessBox,path,state,scope,actions,info);
   model.connection=panel;
   let ready;
   model.optionsForAgent=async()=>{
     await ready;
     const options=value();
+    if(!accessBox.hidden&&accessMode)options.codexAccess=accessMode;
     if(needsConnection&&options.agent!=='external'&&!options.nativeSession)throw Error(missing);
     return options;
   };
@@ -460,6 +503,9 @@ export function modelPicker(api,warn,compact=false,chat={}){
   const register=()=>api.connection.set(chat.session??'',model.optionsForAgent);
   model.linkChat=session=>{
     if(chat.session===session&&ready)return ready;
+    accessMode='';
+    displayAccess();
+    if(api.connection.get(chat.session??'')===model.optionsForAgent)api.connection.delete(chat.session??'');
     chat.session=session;
     register();
     return ready=load();

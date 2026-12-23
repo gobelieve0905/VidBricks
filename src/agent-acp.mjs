@@ -63,9 +63,16 @@ export function acpClient(entry,ctx){
         const options=(p.options??[]).filter(o=>['allow_once','allow_always','reject_once','reject_always'].includes(o.kind));
         const choice=options.find(o=>o.kind==='allow_once')??options.find(o=>o.kind==='allow_always');
         const call=p.toolCall??{};
-        if(!ctx.protectProject&&streaming&&p.sessionId===session&&choice?.kind==='allow_once'&&workspacePermissionAllowed(ctx.cwd,{cwd:p.cwd??call.cwd,
-          ...(['read','edit','delete','move'].includes(call.kind)?{paths:call.rawInput??call.locations}:{command:call.rawInput?.command??call.rawInput})}))
-          return io.reply(e.id,{outcome:{outcome:'selected',optionId:choice.optionId}});
+        if(streaming&&p.sessionId===session&&choice?.kind==='allow_once'){
+          const raw=call.rawInput,command=raw?.command??raw;
+          const task=call.kind==='execute'&&!p.permissions&&!call.permissions&&!call.locations?.length&&
+            (typeof raw==='string'||Array.isArray(raw)||raw&&Object.keys(raw).every(k=>['command','cwd'].includes(k)))&&
+            ctx.allowsTaskCommand?.(command,raw?.cwd??call.cwd??p.cwd)&&
+            [p.cwd,call.cwd,raw?.cwd].every(dir=>dir==null||sameDirectory(ctx.cwd,dir));
+          if(task||!ctx.protectProject&&workspacePermissionAllowed(ctx.cwd,{cwd:p.cwd??call.cwd,
+            ...(['read','edit','delete','move'].includes(call.kind)?{paths:raw??call.locations}:{command})}))
+            return io.reply(e.id,{outcome:{outcome:'selected',optionId:choice.optionId}});
+        }
         const approved=!!(choice&&streaming&&p.sessionId===session&&await askUser(ctx,{
           kind:'confirm',title:entry.name+' · '+publicText(call.title),
           detail:(choice.kind==='allow_always'?'持续授权 · ':'')+publicText(JSON.stringify(call.rawInput??call.locations??call.content??{},null,2))

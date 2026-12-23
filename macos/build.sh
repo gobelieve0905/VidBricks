@@ -10,7 +10,7 @@ trap 'rm -rf "$stage"' EXIT
 base="$stage/VidBricks.app/Contents"
 r="$base/Resources"
 mkdir -p "$base/MacOS" "$r/runtime" "$r/agent"
-swiftc -parse-as-library -O -swift-version 5 -target arm64-apple-macosx13.0 macos/Studio.swift -o "$base/MacOS/VidBricks"
+swiftc -parse-as-library -O -swift-version 5 -target arm64-apple-macosx13.0 macos/Studio.swift macos/EditorFocus.swift -o "$base/MacOS/VidBricks"
 cp macos/Info.plist "$base/Info.plist"
 cp macos/AppIcon.icns "$r/AppIcon.icns"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$base/Info.plist"

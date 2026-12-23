@@ -14,6 +14,12 @@ write({flags,cwd:process.cwd(),protocol,hostWorkspace:process.env.VIDBRICKS_AGEN
 const session=flags.some(x=>['--session','--resume'].includes(x))?
   flags[flags.findIndex(x=>['--session','--resume'].includes(x))+1]:randomUUID();
 let active=session,draining=false;
+const approvals=[];
+let acpReply;
+function launcherFrom(text){
+  const row=text.split('\n').find(s=>s.startsWith('VidBricks · '));
+  return row.split("' list")[0].slice('VidBricks · '.length)+"'";
+}
 function perform(prompt){
   write({prompt,active});
   if(!prompt.includes('VidBricks · '))return '本地响应';
@@ -114,7 +120,26 @@ for await(const line of createInterface({input:process.stdin})){
     if(m.method==='session/new'){write({sessionNew:p});write({configOptions:p.configOptions});reply({sessionId:active,configOptions});}
     if(m.method==='session/list')reply({sessions:[{sessionId:active,cwd:process.cwd(),title:'本地测试'}]});
     if(m.method==='session/load'){active=p.sessionId;reply({configOptions});}
+    if(m.id>=200&&m.id<=202&&m.result?.outcome){
+      approvals[m.id-200]=m.result.outcome.optionId;
+      if(approvals.filter(Boolean).length===3){
+        event('session/update',{sessionId:active,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:approvals.join(',')}}});
+        acpReply({stopReason:'end_turn'});
+      }
+    }
     if(m.method==='session/prompt'){
+      if(p.prompt[0].text.startsWith('bridge-approvals')){
+        acpReply=reply;
+        const launcher=launcherFrom(p.prompt[0].text);
+        for(const [i,tool] of ['context','--json studio_selection','profile'].entries()){
+          const rawInput={command:launcher+' '+tool,cwd:process.cwd()};
+          if(i===2)rawInput.env={extra:true};
+          send({jsonrpc:'2.0',method:'session/request_permission',id:200+i,params:{sessionId:active,
+            options:[{kind:'allow_once',optionId:'ok'},{kind:'reject_once',optionId:'no'}],
+            toolCall:{toolCallId:'request'+i,kind:'execute',title:'task',rawInput}}});
+        }
+        continue;
+      }
       const text=perform(p.prompt[0].text);
       event('session/update',{sessionId:active,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}});
       reply({stopReason:'end_turn'});
@@ -126,7 +151,11 @@ for await(const line of createInterface({input:process.stdin})){
     if(m.method==='thread/list')reply({data:[{id:session,cwd:process.cwd()}]});
     if(['thread/start','thread/resume'].includes(m.method)){
       active=p.threadId??session;
-      reply({thread:{id:active},cwd:process.cwd(),model:'offline',sandbox:{type:'readOnly',networkAccess:false},approvalPolicy:'on-request'});
+      const sandbox=p.sandbox==='danger-full-access'?{type:'dangerFullAccess'}:
+        p.sandbox==='workspace-write'?{type:'workspaceWrite',writableRoots:[],networkAccess:false,excludeTmpdirEnvVar:false,excludeSlashTmp:false}:
+          {type:'readOnly',networkAccess:false};
+      reply({thread:{id:active},cwd:process.cwd(),model:'offline',sandbox,
+        approvalsReviewer:flags.includes('--manual-only')?'user':p.approvalsReviewer??'user',approvalPolicy:p.approvalPolicy??'on-request'});
     }
     if(m.method==='turn/start'){
       const turn={id:'t'},text=p.input[0].text;
@@ -138,6 +167,24 @@ for await(const line of createInterface({input:process.stdin})){
             total:{totalTokens,inputTokens:totalTokens-10,cachedInputTokens:10,outputTokens:10},
             last:{totalTokens:totalTokens===35?35:20}}});
         }
+      }
+      if(text.startsWith('bridge-approvals')){
+        const launcher=launcherFrom(text);
+        const relative=path.relative(process.cwd(),launcher.split(" '").at(-1).slice(0,-1));
+        const first=process.platform==='win32'?launcher:process.execPath+' '+relative;
+        const body=first+" video_begin '"+JSON.stringify({prompt:'A | B; C',settings:{seconds:6}})+"'";
+        for(const [i,command] of [
+          process.platform==='win32'?body:'/bin/zsh -lc '+JSON.stringify(body),
+          launcher+" --files studio_selection '{}'",launcher+' help video_begin',
+          launcher+' probe',launcher+' probe; echo extra',launcher+' context'
+        ].entries()){
+          const params={threadId:active,turnId:turn.id,itemId:'call'+i,cwd:process.cwd(),command};
+          if(i===3)params.additionalPermissions={network:{enabled:true}};
+          if(i===5)params.kind='writeStdin';
+          event('item/started',{threadId:active,turnId:turn.id,item:{id:params.itemId,type:'commandExecution',command,cwd:params.cwd}});
+          send({jsonrpc:'2.0',id:200+i,method:'item/commandExecution/requestApproval',params});
+        }
+        continue;
       }
       if(text.startsWith('approve-outside')){
         send({jsonrpc:'2.0',id:13,method:'item/commandExecution/requestApproval',params:{threadId:active,itemId:'1',command:'cat /tmp/vidbricks-approval-outside'}});
@@ -153,6 +200,13 @@ for await(const line of createInterface({input:process.stdin})){
       }
       event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:perform(text)}});
       event('turn/completed',{threadId:active,turn:{...turn,status:'completed'}});
+    }
+    if(m.id>=200&&m.id<=205&&m.result?.decision){
+      approvals[m.id-200]=m.result.decision;
+      if(approvals.filter(Boolean).length===6){
+        event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:approvals.join(',')}});
+        event('turn/completed',{threadId:active,turn:{id:'t',status:'completed'}});
+      }
     }
     if(m.id===13){
       if(m.result?.action){write({elicitation:m.result});event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:m.result.action}});event('turn/completed',{threadId:active,turn:{id:'t',status:'completed'}});continue;
