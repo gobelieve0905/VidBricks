@@ -6,14 +6,15 @@ import {bindingPath} from '../src/agent-sessions.mjs';
 import {hash,readJson,saveJson} from '../src/files.mjs';
 import {checkDocument,sampleDocument,captureBaseline} from './trial.mjs';
 import {same,patch,differences} from '../src/changes.mjs';
-import {propertyChanges} from './src/manual-edits.mjs';
+import {propertyChanges,handoffReview} from './src/manual-edits.mjs';
 import {rememberArt,drawingBundle} from './generated-art.mjs';
 import {draftSounds,stageSounds} from './staged-sound.mjs';
+import {editLayers} from '../src/layers.mjs';
 import {scopeFor} from './src/guard.mjs';
 
 const stateFile=(directory,id,session)=>bindingPath(directory,id,session??'legacy')+'.draft';
 const digest=doc=>hash(JSON.stringify([doc.manifest,doc.values]));
-const mentionFields=['type','name','path','token','id','from','to','detail','ids','component','kind'];
+const mentionFields=['type','name','path','token','id','from','to','detail','ids','component','kind','referenceOnly'];
 export function mentionPacket(references=[]){
   return (Array.isArray(references)?references:[]).map(reference=>Object.fromEntries(
     mentionFields.filter(key=>reference?.[key]!==undefined).map(key=>[key,reference[key]])
@@ -90,24 +91,28 @@ async function present(ctx,body,draft){
     replacesScene:!affected,agentEvidence:metrics,checked:!!draft.checked,
     coverage:draft.coverage,warnings:[plan?.deferred,draft.scopeNote].filter(Boolean),summary:plan?.deferred};
 }
-// Rebase only independent layer edits over a saved change in another window.
+// Rebase only independent layer edits over the latest draft in this editor.
 // Never resolve a timing, component, hierarchy or lock conflict by overwriting it.
 export function mergeIndependent(id,before,current,next){
-  const conflict=()=>Error('草稿或轨道已变化，保留本地修改，请重新预览');
+  const conflict=row=>Error('草稿或轨道已变化，保留本地修改，请重新预览'+
+    (row?' · '+row.name+' · '+row.path.join(' / ')+' · '+row.from+'–'+(row.to-1)+' 帧':''));
   const rows=doc=>doc.manifest.compositions.find(c=>c.id===id).objects;
   const structure=doc=>({...doc.manifest,compositions:doc.manifest.compositions.map(c=>c.id!==id?c:
     {...c,regions:undefined,production:undefined,objects:c.objects.map(({id,component,parentId,locked,protect,group})=>({id,component,parentId,locked,protect,group}))})});
   if(!same(structure(before),structure(current))||!same(structure(before),structure(next)))throw conflict();
-  const changes=propertyChanges(before,next,id),local=propertyChanges(before,current,id);
+  const local=propertyChanges(before,current,id);
+  const {changes,hits}=handoffReview(before,next,id,local);
+  const linked=hits.find(c=>c.dependent)??handoffReview(before,current,id,changes).hits.find(c=>c.dependent);
+  if(linked)throw conflict(linked);
   const intersects=(a,b)=>a.every((p,i)=>i>=b.length||p===b[i]);
   const structural=new Set(['exists','parent','order','family','component','hidden','from','to','shift','mode','sync']);
   const owners=new Set(rows(before).filter(row=>row.group).map(row=>row.id));
   for(const l of local)for(const r of changes){
     if(l.to<=r.from||r.to<=l.from)continue;
     if(l.layer===null&&l.path[0]==='production'||r.layer===null&&r.path[0]==='production')continue;
-    if(l.layer===null||r.layer===null||owners.has(l.layer)||owners.has(r.layer))throw conflict();
+    if(l.layer===null||r.layer===null||owners.has(l.layer)||owners.has(r.layer))throw conflict(l);
     if(l.layer===r.layer&&(structural.has(l.path[0])||structural.has(r.path[0])||
-      intersects(l.path,r.path)&&!same(l.value,r.value)))throw conflict();
+      intersects(l.path,r.path)&&!same(l.value,r.value)))throw conflict(l);
   }
   function merge(base,live,proposed){
     const ours=differences(base,live),theirs=differences(base,proposed);
@@ -119,7 +124,22 @@ export function mergeIndependent(id,before,current,next){
   }
   const original=rows(before),proposed=rows(next);
   const objects=rows(current).map((row,i)=>merge(original[i],row,proposed[i]));
-  const values=merge(before.values,current.values,next.values);
+  // A position is stored as a pair but its two axes are independently editable.
+  const normalized=[before,current,next].map(doc=>({...doc.values}));
+  const positions=normalized.map(v=>v.positions??{});
+  for(const key of new Set([...Object.keys(positions[0]),...Object.keys(positions[2])])){
+    const [base,live,proposal]=positions.map(p=>p[key]??[0,0]);
+    if(same(positions[1][key],positions[0][key])||same(positions[2][key],positions[0][key])||same(positions[1][key],positions[2][key]))continue;
+    const pair=proposal.map((v,i)=>{
+      if(v===base[i])return live[i];
+      if(live[i]!==base[i]&&live[i]!==v)throw conflict();
+      return v;
+    });
+    normalized[0].positions={...normalized[0].positions,[key]:live};
+    normalized[1].positions={...normalized[1].positions,[key]:live};
+    normalized[2].positions={...normalized[2].positions,[key]:pair};
+  }
+  const values=merge(...normalized);
   const [base,live,proposal]=[before,current,next].map(doc=>doc.manifest.compositions.find(c=>c.id===id));
   const scene={...proposal,objects};
   if(!same(base.production,live.production)){
@@ -163,37 +183,55 @@ export function mergeIndependent(id,before,current,next){
 }
 // Keep independent changes only when the result is a provable subset of
 // the original proposal. Never synthesize a value or split a keyframe array.
-export function preserveManual(before,next,id,hits){
+export function preserveManual(before,next,id,hits,selection){
   const fail=()=>Error('没有能安全拆分的修改，请保留原稿并重新预览');
-  if(!Array.isArray(hits)||!hits.length)throw fail();
+  if(!Array.isArray(hits)||selection!==undefined&&!Array.isArray(selection)||(!hits.length&&!selection))throw fail();
   const get=doc=>doc.manifest.compositions.find(c=>c.id===id);
   const a=get(before),b=get(next);
   const original=propertyChanges(before,next,id);
-  const allowed=original.filter(change=>!hits.some(h=>h.layer===change.layer&&
-    h.from<change.to&&h.to>change.from&&same(h.path,change.path)));
-  if(!allowed.length||allowed.length===original.length)throw fail();
+  const matches=(h,c)=>h.layer===c.layer&&same(h.path,c.path)&&h.from===c.from&&h.to===c.to;
+  const allowed=original.filter(change=>selection?selection.some(h=>matches(h,change)):
+    !hits.some(h=>h.layer===change.layer&&h.from<change.to&&h.to>change.from&&same(h.path,change.path)));
+  if(!allowed.length||!selection&&allowed.length===original.length||
+    selection&&selection.length!==allowed.length)throw fail();
   const withScene=(doc,scene)=>({...doc,manifest:{...doc.manifest,
     compositions:doc.manifest.compositions.map(s=>s.id===id?scene:s)}});
   const included=change=>allowed.some(c=>c.layer===change.layer&&same(c.path,change.path)&&
     c.from<=change.from&&c.to>=change.to&&same(c.value,change.value));
   let result=before;
   const accept=trial=>{
-    const edits=propertyChanges(before,trial,id);
+    let edits;
+    try{
+      if(!propertyChanges(result,trial,id).length)return;
+      edits=propertyChanges(before,trial,id);
+    }catch{return;} // An intermediate fragment may require another field.
     if(edits.length&&edits.every(included))result=trial;
   };
   // Restrict value writes to this composition. Shared definitions, timing,
   // links and layer structure are indivisible when keeping manual edits.
-  const rows=new Map(a.objects.map(n=>[n.id,n]));
+  const existing=new Map(b.objects.map(n=>[n.id,n]));
+  const rows=new Map(a.objects.filter(n=>{
+    const other=existing.get(n.id);
+    return other&&n.component===other.component&&n.parentId===other.parentId;
+  }).map(n=>[n.id,n]));
   for(const change of differences(before.values,next.values)){
     const [field,key,type,target]=change.path;
-    if(field==='layers'&&key===id&&type==='edits'&&rows.has(target)||
-       ['positions','scales','scalesX','scalesY','content'].includes(field)&&rows.has(key)){
-      const value=patch(result.values,[change]);
-      const trial={...result,values:value};
-      if(propertyChanges(result,trial,id).length)accept(trial);
+    if(field==='positions'&&rows.has(key)){
+      const pair=[...before.values.positions?.[key]??[0,0]];
+      for(const [i,axis] of ['x','y'].entries()){
+        if(allowed.some(c=>c.layer===key&&c.path[0]===axis))pair[i]=change.value?.[i]??0;
+      }
+      if(!same(pair,before.values.positions?.[key]??[0,0]))
+        accept({...result,values:patch(result.values,[{path:change.path,value:pair}])});
+      continue;
+    }
+    if(field==='layers'&&key===id&&type==='edits'&&rows.has(target)&&
+       !['source','locked','protect','parentId','deleted','link','family','editGroup','group'].includes(change.path[4])||
+       ['scales','scalesX','scalesY','content'].includes(field)&&rows.has(key)){
+      const base=field==='layers'&&!result.values.layers?.[id]?editLayers(a,result.values,{}):result.values;
+      accept({...result,values:patch(base,[change])});
     }
   }
-  const existing=new Map(b.objects.map(n=>[n.id,n]));
   for(const row of a.objects){
     const candidate=existing.get(row.id);
     if(!candidate||candidate.component!==row.component||candidate.parentId!==row.parentId)continue;
@@ -201,7 +239,7 @@ export function preserveManual(before,next,id,hits){
       if(!['pivot','size','props','content','opacity','keys','crop','typography'].includes(change.path[0]))continue;
       const scene=get(result);
       const trial=withScene(result,{...scene,objects:scene.objects.map(n=>n.id===row.id?patch(n,[change]):n)});
-      if(propertyChanges(result,trial,id).length)accept(trial);
+      accept(trial);
     }
   }
   if(!same(a.regions,b.regions)&&same(a.regions??[],(b.regions??[]).slice(0,a.regions?.length??0))){
@@ -210,7 +248,8 @@ export function preserveManual(before,next,id,hits){
       accept(withScene(result,{...scene,regions:[...scene.regions??[],region]}));
     }
   }
-  if(result===before||!propertyChanges(before,result,id).length)throw fail();
+  const applied=propertyChanges(before,result,id);
+  if(!applied.length||selection&&allowed.some(row=>!applied.some(c=>matches(row,c)&&same(c.value,row.value))))throw fail();
   return result;
 }
 
@@ -221,11 +260,12 @@ export async function verifyAgentDraft(ctx,body){
   if(!proof||digest(next)!==proof.revision)throw Error('候选已变化，请重新预览');
   checkDocument(directory,state,next,id);
   if(proof.resources!==identity(directory,id,next).resources)throw Error('素材或绘制脚本已变化，请重新预览');
-  if(!before&&!body.preserveManual&&!body.noteTrial)return {verified:true};
-  if(body.noteTrial&&(before||body.preserveManual))throw Error('试改期间工程已变化，请重新预览');
+  const split=body.preserveManual||body.selectionChanges;
+  if(!before&&!split&&!body.noteTrial)return {verified:true};
+  if(body.noteTrial&&(before||split))throw Error('试改期间工程已变化，请重新预览');
   checkDocument(directory,state,doc,id);
   if(before)checkDocument(directory,state,before,id);
-  if(before&&body.preserveManual)throw Error('工程已变化，请更新草稿后再选择保留手调');
+  if(before&&split)throw Error('工程已变化，请更新草稿后再选择保留手调');
   if(body.noteTrial){
     checkDocument(directory,state,body.noteTrial,id);
     const changes=propertyChanges(next,body.noteTrial,id);
@@ -233,7 +273,8 @@ export async function verifyAgentDraft(ctx,body){
       scope.targets.includes(c.layer)&&scope.from<=c.from&&scope.to>=c.to)))
       throw Error('试改超出批注范围，请重新预览');
   }
-  const merged=body.noteTrial??(before?mergeIndependent(id,before,doc,next):preserveManual(doc,next,id,body.preserveManual));
+  const merged=body.noteTrial??(before?mergeIndependent(id,before,doc,next):
+    preserveManual(doc,next,id,body.preserveManual??[],body.selectionChanges));
   checkDocument(directory,state,merged,id);
   const frame=Math.min(body.frame??0,(merged.manifest.compositions.find(s=>s.id===id).timing?.duration??1)-1);
   const compare=await Promise.all([doc,merged].map(doc=>sampleDocument(directory,doc,id,frame,signal)));

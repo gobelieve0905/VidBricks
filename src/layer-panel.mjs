@@ -94,7 +94,61 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   function group(){const result=groupLayers(scene,values,ids);expanded.add(result.ids[0]);revealCreated(result)}
   function remove(){if(ids.length){patch(graph.roots(ids),{deleted:true});ids=[];studio.clear();draw()}}
   function poseChange(next,n,patch){return changePose(next,scene,n,frame,patch)}
-  function bulk(patch){let next=values;for(const n of componentTransformRoots(graph,ids)){if(!n.disabled)next=poseChange(next,n,patch)}apply(next)}
+  let relative=false;
+  function multiTransform(add){
+    const roots=componentTransformRoots(graph,ids);
+    const sampled=roots.map(n=>({n,pose:sampleLayer(n,values,frame),
+      locks:new Set([n,...graph.ancestors(n)].flatMap(row=>row.protect??[]))}));
+    const modes=[ui('统一设值','Absolute'),ui('按原值增减','Relative')].map((label,i)=>{
+      const control=button(label,()=>{relative=!!i;inspect();});
+      control.dataset.poseMode=i?'relative':'absolute';
+      control.setAttribute('aria-pressed',String(relative===!!i));
+      return control;
+    });
+    add(...modes);
+    add(el('small',ui('可改数量 / 同类对象','Editable / same type')));
+    const labels={x:'X',y:'Y',scale:ui('缩放 %','Scale %'),scaleX:ui('宽度 %','Width %'),
+      scaleY:ui('高度 %','Height %'),opacity:ui('透明 %','Opacity %'),volume:ui('音量 %','Volume %')};
+    for(const [channel,label] of Object.entries(labels)){
+      const key=channel==='volume'?'opacity':channel;
+      const rows=sampled.filter(({n})=>!!n.audio===(channel==='volume'));
+      if(!rows.length)continue;
+      const protectedBy={x:['position'],y:['position'],scale:['scale','scaleX','scaleY'],
+        scaleX:['scale','scaleX'],scaleY:['scale','scaleY'],opacity:['style']}[key];
+      const targets=rows.filter(({n,locks})=>!n.disabled&&!protectedBy.some(k=>locks.has(k))&&
+        !(n.keys?.length&&locks.has('animation')));
+      const [lo,hi]=limits[key],numbers=targets.flatMap(({pose})=>key==='scale'?
+        [pose.scale,pose.scaleX,pose.scaleY]:[pose[key]]);
+      const mixed=numbers.some(v=>v!==numbers[0]);
+      // Validate the common interval before changing any track. Never clamp
+      // one member of a relative adjustment and distort the spacing.
+      const range=relative&&targets.length?[lo-Math.min(...numbers),hi-Math.max(...numbers)]:[lo,hi];
+      const control=field(label,relative||mixed?'':numbers[0]??'',value=>{
+        let next=values;
+        for(const {n,pose} of targets){
+          const v=relative?pose[key]+value:value;
+          if(v!==pose[key]||key==='scale'&&!relative&&(pose.scaleX!==v||pose.scaleY!==v)){
+            const patch=key==='scale'&&relative?
+              {scale:v,scaleX:pose.scaleX+value,scaleY:pose.scaleY+value}:{[key]:v};
+            next=poseChange(next,n,patch);
+          }
+        }
+        if(next!==values)apply(next);else inspect();
+      },'number',undefined,range);
+      const input=control.querySelector('input');
+      control.className='poseField';
+      input.disabled=!targets.length;
+      input.placeholder=!targets.length?'—':relative?'±':mixed?ui('混合','Mixed'):'';
+      const skipped=rows.length-targets.length;
+      const note=el('small',targets.length+'/'+rows.length+(skipped?ui(' · 锁定 ',' · Locked ')+skipped:''));
+      if(skipped){
+        const enabled=new Set(targets);
+        note.title=rows.filter(t=>!enabled.has(t)).map(t=>t.n.name).join(' / ');
+      }
+      input.setAttribute('aria-description',modes[Number(relative)].textContent+' · '+note.textContent);
+      add(control,note);
+    }
+  }
   function move(base,key,dx,dy,ratio=1){
     if(ratio===1&&ids.includes(key)&&ids.length>1&&graph.nodes.get(key)?.editGroup)
       return translateSelection(scene,base,graph,ids,frame,dx,dy);
@@ -224,7 +278,14 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       const detail=blocked?ui('不能越过相邻关键帧','Cannot cross adjacent keyframes'):
         key?ui('关键帧','Keyframe')+'  '+at:
         row.cutIn+' – '+row.cutOut+(delta?'   ('+(delta>0?'+':'')+delta+')':'');
-      status.textContent=n.name+'   '+detail+(blocked?'':ui(' 帧',' f'));
+      const followers=changes&&!key?preview.all.filter(t=>{
+        if(t.removed||Object.hasOwn(changes,t.id))return false;
+        const old=graph.nodes.get(t.id);
+        return t.cutIn!==old.cutIn||t.cutOut!==old.cutOut||t.offset!==old.offset;
+      }):[];
+      const sounds=followers.filter(t=>t.audio).length;
+      status.textContent=n.name+'   '+detail+(blocked?'':ui(' 帧',' f'))+
+        (followers.length?ui(' · 联动 '+followers.length+' 层，含 '+sounds+' 条声音',' · '+followers.length+' linked, '+sounds+' audio'):'');
     }
     bar.onpointercancel=bar.onlostpointercapture=cancel;
     bar.onpointerup=ev=>{
@@ -501,6 +562,11 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     add(el('strong',ids.length>1?ui(`已选 ${ids.length} 层`, `${ids.length} selected`):n.component),button(ui('定位', 'Locate'),()=>seek(n.cutIn)),...(n.group?[button(ui('进入', 'Enter'),()=>enter(n))]:[]));
     if(n.editGroup)add(el('small',ui('关联对象 ','Linked object ')+n.editGroup),
       button(ui('选整体','Select linked'),()=>select(n.id,false,true)),button(ui('只选此层','Select layer'),()=>select(n.id)));
+    if(ids.length>1){
+      section=view.section(info,ui('多选变换','Selection transforms'),'both');
+      multiTransform(add);
+      section=info;
+    }else relative=false;
     if(n.disabled){add(el('small',ui('已锁定，请先解锁父组或当前层', 'Unlock the layer or its parent first')));return}
     const transformNode=componentTransformRoots(graph,[n.id])[0]??n;
     const patchOne=v=>patch([n],v),p=sampleLayer(transformNode,values,frame),edit=layerData(scene,values);
@@ -548,7 +614,8 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     heading(n.audio?'音量':'变换',n.audio?'Volume':'Transform','both');
     if(!n.audio)view.alignments(section);
     const labels=n.audio?{opacity:ui('音量 %', 'Volume %')}:{x:'X',y:'Y',scale:ui('缩放 %', 'Scale %'),scaleX:ui('宽度 %','Width %'),scaleY:ui('高度 %','Height %'),opacity:ui('透明 %', 'Opacity %')};
-    add(...Object.entries(labels).map(([k,label])=>field(label,p[k],v=>bulk({[k]:v}),'number',undefined,limits[k])));
+    if(ids.length===1)add(...Object.entries(labels).map(([k,label])=>field(label,p[k],v=>apply(poseChange(values,transformNode,{[k]:v})),'number',undefined,limits[k])));
+    else add(el('small',ui('以下轨道操作以此层为准 · ','Track controls use ')+n.name));
     if(!n.audio&&transformNode.scalable){
       if(transformNode.keys?.length)add(button(ui('应用到整个轨道','Apply to whole track'),()=>apply(scaleWholeTrack(values,scene,transformNode,frame,p.scale))));
       add(button(ui('应用宽度到整个轨道','Apply width to whole track'),()=>apply(scaleWholeTrackAxis(values,scene,transformNode,frame,'x',p.scaleX))),
@@ -663,7 +730,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         // Without keys the sampled transform is constant. Only the toggle
         // availability depends on the playhead crossing a cut.
         const n=primary();
-        if(n?.component!=='Video'||n.keys?.length||info.dataset.selected!==n.id)inspect();
+        if(ids.length>1||n?.component!=='Video'||n.keys?.length||info.dataset.selected!==n.id)inspect();
         else{
           const toggle=info.querySelector('[data-key-action="toggle"]');
           if(toggle)toggle.disabled=frame<n.cutIn||frame>=n.cutOut;

@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
 import {prepare} from '../host.mjs';
-import {editLayers} from '../../src/layers.mjs';
+import {editLayers,layerGraph} from '../../src/layers.mjs';
 import {proposal,scopeFor,describeScope} from '../src/guard.mjs';
-import {trackEdits,propertyChanges,conflictsWith,replacementConflicts} from '../src/manual-edits.mjs';
-import {referenceScope} from '../src/editor/assistant-references.mjs';
+import {trackEdits,propertyChanges,conflictsWith,replacementConflicts,handoffReview} from '../src/manual-edits.mjs';
+import {referenceScope,checkReferences} from '../src/editor/assistant-references.mjs';
+import {preserveManual,mergeIndependent,mentionPacket} from '../agent-turn.mjs';
 import {assistantContext} from '../assistant-context.mjs';
 
 const directory=path.resolve(import.meta.dirname,'../../starter');
@@ -59,6 +60,7 @@ test('跨镜头的局部 AI 修改仅清除已确认时段的手调归属',()=>{
   const [hit]=conflictsWith(marks,changes);
   assert.deepEqual([hit.from,hit.to,hit.before,hit.value],[10,30,'手调','提议']);
   const retained=trackEdits(marks,changes,false);
+  assert.deepEqual(handoffReview(edited,next,id,marks).retained,retained);
   assert.deepEqual(retained.map(m=>[m.from,m.to]),[[0,10],[30,90]]);
   assert.deepEqual(conflictsWith(retained,delta(next,text(next,'追改',range(12,25)))),[]);
   assert.equal(conflictsWith(retained,delta(next,text(next,'另一区间',range(30,40)))).length,1);
@@ -101,7 +103,6 @@ test('素材引用按登记路径传递，选择与对话无需读取其他工�
   assert.equal(context.withMedia([]),doc);
 });
 
-import {preserveManual} from '../agent-turn.mjs';
 test('保留手调后只采用其他图层或同一图层的独立通道，冲突不可拆时原稿不变',()=>{
   for(const [target,offset] of [[art,19],[title,42]]){
     const before=text(doc,'保留我的标题');
@@ -141,4 +142,73 @@ test('原生文件与界面精修使用同一选区和保护规则，不能夹�
       }finally{agent.close();}
     }
   }
+});
+
+
+test('分轴复核和部分采用保留同一实例的其他手调，无法拆开的关键帧不进入草稿',()=>{
+  const move=(x,y)=>({manifest,values:{...values,positions:{[art]:[x,y]}}});
+  const local=move(19,0),preview=move(0,27);
+  assert.deepEqual(mergeIndependent(id,doc,local,preview).values.positions[art],[19,27]);
+  assert.throws(()=>mergeIndependent(id,doc,local,move(32,27)),/变化/);
+  const both=move(32,27);
+  const review=handoffReview(local,both,id,manual(doc,local));
+  assert.deepEqual(review.hits.map(h=>h.path),[['x']]);
+  assert.deepEqual(preserveManual(local,both,id,review.hits).values.positions[art],[19,27]);
+  const key={f:10,x:25,y:0,scale:100,opacity:90,ease:'linear'};
+  const track=set(doc,art,{keys:[key]});
+  assert.throws(()=>preserveManual(doc,track,id,[],[delta(doc,track)[0]]),/安全拆分/);
+  assert.deepEqual(local.values.positions[art],[19,0]);
+});
+
+test('属性勾选首次写入图层覆盖，另一处文案、旧稿和选区外的实例不变',()=>{
+  const next=set(text(doc,'展厅开放'),art,{opacity:62});
+  const requested=delta(doc,next).filter(c=>c.layer===art);
+  const part=preserveManual(doc,next,id,[],requested);
+  assert.deepEqual(delta(doc,part),requested);
+  assert.deepEqual(part.values.layers[id].components,{});
+  assert.throws(()=>preserveManual(doc,next,id,[],[{...requested[0],from:1}]),/安全拆分/);
+  assert.equal(delta(doc,next).length,2);
+});
+
+test('只读参照跟随请求送达，不接管选区，包含参照子层的组也不能作为目标',()=>{
+  const reference={type:'layer',id:'cards:a:tile',referenceOnly:true};
+  const refs=mentionPacket([reference]),graph=layerGraph(scene,values);
+  assert.deepEqual(refs,[reference]);
+  const scope=referenceScope({kind:'selection',ids:[title]},refs);
+  assert.deepEqual(scope,{kind:'selection',ids:[title]});
+  checkReferences(refs,scopeFor(scene,values,scope,22),graph);
+  for(const restricted of [{kind:'selection',ids:['cards:a']},{kind:'all'},{kind:'range',from:0,to:50}]){
+    assert.throws(()=>checkReferences(refs,scopeFor(scene,values,restricted,22),graph),/仅参考/);
+  }
+  const write=proposal(state.registry,doc,id,22,scope,[{op:'position',id:reference.id,value:[1,1]}]);
+  assert(write.outside.includes(reference.id)&&!write.next);
+});
+
+test('分组示意图与教程声音分别追踪父级位置和跟随时段，保留子层和音量归属',()=>{
+  const child='cards:a:tile',group='cards:a';
+  const local={manifest,values:{...values,positions:{[child]:[0,8]}}};
+  const next={manifest,values:{...local.values,positions:{...local.values.positions,[group]:[0,15]}}};
+  const marks=manual(doc,local);
+  const result=handoffReview(local,next,id,marks);
+  assert(result.affected.includes(child));
+  assert(result.hits.some(h=>h.dependent===child&&h.layer===group));
+  assert.deepEqual(trackEdits(marks,result.changes,false),marks);
+  const lesson={id,layerVersion:1,layerEntry:scene.layerEntry,fps:25,width:800,height:600,duration:100,objects:[
+    {id:'cursor',name:'操作指针',component:'Shape',pivot:[50,50],link:'click',from:0,to:80},
+    {id:'cue',name:'按键音',component:'AgentSfx',pivot:[0,0],audio:true,related:true,
+      anchor:'cursor',link:'click',from:6,to:14,content:{asset:{kind:'audio',default:'click.wav',options:[]}}}
+  ]};
+  const base={manifest:{...manifest,compositions:[lesson]},values:{}};
+  const volume={...base,values:editLayers(lesson,{}, {cue:{opacity:42}})};
+  const offset={...base,values:editLayers(lesson,volume.values,{cursor:{shift:7}})};
+  const linked=handoffReview(volume,offset,id,manual(base,volume));
+  const sound=linked.effects.find(e=>e.layer==='cue');
+  assert.deepEqual([sound.before,sound.value],[[6,14],[13,21]]);
+  assert(linked.hits.some(h=>h.dependent==='cue'));
+  const shift={...base,values:editLayers(lesson,{}, {cursor:{shift:7}})};
+  assert.throws(()=>mergeIndependent(id,base,volume,shift),/操作指针/);
+  const cut={...base,manifest:{...manifest,compositions:[{...lesson,duration:60}]}};
+  const shorter=handoffReview(base,cut,id);
+  assert.deepEqual(shorter.duration,[100,60]);
+  assert.equal(shorter.removed,false);
 });

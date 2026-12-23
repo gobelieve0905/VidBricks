@@ -3,7 +3,7 @@ import {quickEdit} from './edit-scope.mjs';
 import {generated} from '../generated.mjs';
 import {drawingPreview} from './drawing-preview.mjs';
 import {projectView,changeEdition,editionTitle,sanitizeChoice,editionKey,isMaster} from '../editions.mjs';
-import {propertyChanges,trackEdits,conflictsWith,replacementConflicts} from '../manual-edits.mjs';
+import {propertyChanges,trackEdits,handoffReview} from '../manual-edits.mjs';
 import {mountProduction} from './production.mjs';
 import {mountAssistant,protectTools} from './assistant.mjs';
 import {insertTools} from './insert.mjs';
@@ -70,10 +70,8 @@ function proposed(next){
   const doc=changeEdition(master,scene.id,choice,current,next);
   return projectView(doc,scene.id,choice);
 }
-function collisions(next,replacesScene=false){
-  if(replacesScene)return replacementConflicts(current,proposed(next),scene.id,marks());
-  return marks().length?conflictsWith(marks(),propertyChanges(current,proposed(next),scene.id)):[];
-}
+const review=(next,replace=false)=>handoffReview(current,proposed(next),scene.id,marks(),replace);
+const collisions=(next,replace=false)=>review(next,replace).hits;
 let generation=0,frame=0,solo=[],layers,playing=false,tick,serial=0;
 const bind=values=>validateProject(registry,manifest,values).get(scene.id);
 let bound=bind(draft);
@@ -105,6 +103,7 @@ get('loop').onclick=()=>{
 };
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const read=()=>({catalog:manifest.compositions.map(s=>s.id===scene.id?scene:s),composition:scene.id,frame,draft,busy,dirty,conflict,
+  editingField:!!pendingText||!!shadow.activeElement?.matches('input,textarea,select'),
   master,current,choice,version,revision,bound,generation,manual:ownership.get(master)});
 const locked=()=>disconnected||busy || plane.dragging() || curves.dragging();
 const occupied=()=>locked() || layers?.context().dragging;
@@ -131,7 +130,7 @@ function status() {
   get('status').classList.toggle('dirty',unsaved);
   get('status').textContent=conflict?ui('版本冲突','Conflict'):busy?ui('保存中','Saving'):
     pendingText?ui('正在编辑 · 未保存','Editing · Unsaved'):
-    proposalView?ui('AI 预览 · 尚未应用','AI preview · Not applied'):
+    proposalView?(proposalView.number?'V'+proposalView.number+' ':'')+ui('AI 预览 · 尚未应用','AI preview · Not applied'):
     dirty?ui('未保存','Unsaved'):ui('已保存','Saved');
   get('discard').hidden=!dirty&&!conflict;
   get('sync').classList.toggle('changed',dirty||conflict);
@@ -141,15 +140,19 @@ function status() {
 }
 // Preview uses the same stage and mixer but never swaps out the editable
 // project, undo stack, save target or export source.
-function previewProposal(next){
+function previewProposal(next,number){
   if(!next&&!proposalView)return;
   pause();
+  const seconds=proposalView?proposalView.frame/proposalView.source.fps:frame/scene.fps;
   if(next){
     const view=proposed(next);
     const sample=validateProject(catalogFor(view.manifest),view.manifest,view.values).get(scene.id);
     const source=selectScene(view.manifest,scene.id);
-    proposalView={...view,sample,source,input:next,frame:Math.min(sample.graph.duration-1,Math.round(frame*source.fps/scene.fps))};
-  }else proposalView=null;
+    proposalView={...view,sample,source,input:next,number,frame:Math.min(sample.graph.duration-1,Math.round(seconds*source.fps))};
+  }else{
+    frame=Math.min(duration-1,Math.round(seconds*scene.fps));
+    proposalView=null;
+  }
   get('viewport').classList.toggle('proposal',!!proposalView);
   fit();layers.refresh(true);status();
   void paint();
@@ -433,7 +436,7 @@ function syncSavedBase(base){
   setDocument(saved,false);
   layers.refresh(true);
 }
-refreshAssistant=mountAssistant({...context,syncSavedBase,reserveAssistant,collisions,previewProposal,undo,canUndo:()=>past.length>0,
+refreshAssistant=mountAssistant({...context,syncSavedBase,reserveAssistant,collisions,review,previewProposal,undo,canUndo:()=>past.length>0,
   captureFrame:()=>proposalView?{at:proposalView.frame,doc:{manifest:proposalView.manifest,values:proposalView.values}}:{at:frame,doc:current}});
 const queue=mountProduction(context);
 installHints(shadow,get('agent-layers').shadowRoot);

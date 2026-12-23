@@ -314,8 +314,10 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     if (req.method==='POST' && ['/online-library','/notes','/ai-job','/chats','/drawing','/control-audit','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
       if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
+      // A local recheck compares the sent draft, the live draft and the proposal.
       const limit=req.url==='/online-library'?14*1024*1024:req.url==='/resources'?92_000_000:
-        ['/save','/ai','/export','/mix','/drawing','/control-audit','/batch'].includes(req.url)?projectBytes*2+100_000:8_100_000;
+        req.url==='/ai'?projectBytes*3+100_000:
+        ['/save','/export','/mix','/drawing','/control-audit','/batch'].includes(req.url)?projectBytes*2+100_000:8_100_000;
       let bytes=0;
       for await (const chunk of req) {
         bytes+=chunk.length;
@@ -365,7 +367,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       if(!session.allows(req))return res.writeHead(409).end('编辑会话已失效');
       const stale=state.version!==version||state.job.revision!==revision;
       const recheck=req.url==='/ai'&&body.action==='verifyAgentDraft'&&body.allowRebase===true&&!body.live;
-      if(stale&&recheck&&body.dirty===false){
+      if(stale&&recheck&&body.dirty===false&&!body.before){
         body.before=body.doc;
         body.doc={manifest:state.job.manifest,values:state.job.values};
         body.version=state.version;body.revision=state.job.revision;

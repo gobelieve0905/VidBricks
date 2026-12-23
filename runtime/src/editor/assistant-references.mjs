@@ -20,6 +20,7 @@ function catalog({read,scene,updateLibrary}){
 }
 
 export function referenceScope(base,refs,ctx){
+  refs=refs.filter(r=>!r.referenceOnly);
   const shots=refs.filter(r=>r.type==='shot');
   if(shots.length>1)throw Error(ui('一次只能引用一个镜头','Reference one shot at a time'));
   const range=shots[0]??(base.kind==='range'?base:base.kind==='shot'&&ctx?
@@ -40,6 +41,18 @@ export function referenceScope(base,refs,ctx){
   }
   if(!ids.length)return base;
   return ['range','shot'].includes(base.kind)?{...base,targets:ids}:{kind:'selection',ids};
+}
+
+// Mentions used for comparison stay readable. Check the expanded scope as
+// well, since selecting a group authorizes changes to its descendants.
+export function checkReferences(refs,scope,graph){
+  const ids=new Set(scope.ids);
+  for(const ref of refs)if(ref.referenceOnly){
+    const excluded=new Set(ref.type==='component'?ref.ids:[ref.id]);
+    if(scope.kind==='all'||graph.all.some(n=>ids.has(n.id)&&
+      (excluded.has(n.id)||graph.ancestors(n).some(p=>excluded.has(p.id)))))
+      throw Error(ui('请选中修改目标，并将仅参考的对象移出修改范围。','Select edit targets outside the reference layers.'));
+  }
 }
 
 export function referencePicker(ctx,prompt,tokens,changed){

@@ -319,7 +319,13 @@ async function verify({page,info}) {
   assert.ok(await (await panel(page,'#speedTrace')).evaluate(n=>n.getAttribute('d').includes('L')));
   await clickCurve('#returnTimeline');
   await (await tree(page,'.expandKeys')).click();
-  assert.equal(await page.evaluate(()=>document.querySelector('#agent-layers').shadowRoot.querySelectorAll('.keyLane').length),4);
+  const channels=await page.evaluate(()=>{
+    const root=document.querySelector('#agent-layers').shadowRoot;
+    return {names:[...root.querySelectorAll('.keyName')].map(node=>node.textContent),
+      editable:[...root.querySelectorAll('.keyLane')].map(node=>!!node.querySelector('.keyValue:enabled'))};
+  });
+  assert.deepEqual(channels.names,['X','Y','缩放 %','宽度 %','高度 %','透明度 %']);
+  assert.deepEqual(channels.editable,[true,true,true,true,true,true]);
   const originalX=(await readKeys())[0].x;
   await (await tree(page,'.keyLane .keyValue')).click();
   await page.keyboard.type(String(originalX+1));await page.keyboard.press('Enter');await ready(page);
@@ -572,19 +578,22 @@ async function verify({page,info}) {
   await page.waitForFunction(()=>window.vidbricks?.composition().id==='LayeredScene');
   assert.equal(await page.$eval('[data-demo-title]',el=>el.textContent),'夏日特惠');
   record('compositionSwitch',true);
+  // A duplicate navigation must never mount a second editor. Check both
+  // ownership and optimistic revision rejection in the original window.
+  const stale=await page.evaluate(()=>fetch('/job').then(r=>r.json()));
+  const saveOld=async ({version,revision,values})=>(await fetch('/save',{method:'POST',
+    headers:{'content-type':'application/json'},body:JSON.stringify({version,revision,values})})).status;
   const second=await page.browser().newPage();
-  await open(second);
-  await second.click(hit(A));
-  if(await second.$eval('#panel',el=>!el.offsetWidth))await second.click('#expand');
-  await field(second,'[data-field=tint]','#123456');
-  const stale=await second.evaluate(()=>fetch('/job').then(r=>r.json()));
+  try{
+    await second.goto(server.url);
+    await second.waitForFunction(()=>document.body.innerText.includes('此工程已打开'));
+    assert.equal(await second.evaluate(()=>!!window.vidbricks),false);
+    assert.equal(await second.evaluate(saveOld,stale),409);
+  }finally{await second.close();}
   await page.click('#save');
   await page.waitForFunction(()=>document.getElementById('status').textContent==='已保存');
-  await second.waitForFunction(()=>document.getElementById('status').textContent==='版本冲突');
-  const status=await second.evaluate(async ({version,revision,values})=>(await fetch('/save',{method:'POST',
-    headers:{'content-type':'application/json'},body:JSON.stringify({version,revision,values})})).status,stale);
+  const status=await page.evaluate(saveOld,stale);
   assert.equal(status,409);
-  assert.equal((await row(second,A)).props.tint,'#123456');
   await page.reload();
   await wait(page);
   assert.equal(await page.$eval('[data-demo-title]',el=>el.textContent),'夏日特惠');
@@ -592,7 +601,7 @@ async function verify({page,info}) {
   assert.equal((await row(page,A)).props.tint,'#ffc45e');
   const fresh=digest(await still(await prepare({directory}),18));
   assert.notEqual(fresh,expected);
-  record('reopen',{stale:status,newSaved:fresh,otherDraft:'preserved'});
+  record('reopen',{stale:status,newSaved:fresh,duplicateEditor:'blocked'});
   await page.click('#moreWorkspace');await page.select('#locale','en');
   await page.waitForFunction(()=>document.documentElement.lang==='en');
   await wait(page);

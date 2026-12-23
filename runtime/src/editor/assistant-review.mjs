@@ -34,20 +34,86 @@ export function protectTools({scene,read,ids,commit,warn,section}) {
   }
 }
 
-const fieldNames={x:'水平位置',y:'垂直位置',scale:'缩放',text:'文字',color:'颜色',asset:'素材',
+const fieldNames={x:'水平位置',y:'垂直位置',scale:'缩放',scaleX:'宽度',scaleY:'高度',text:'文字',color:'颜色',asset:'素材',
   opacity:'透明度 / 音量',shift:'时移',in:'入点',out:'出点',parent:'分组',order:'层级',keys:'关键帧',name:'名称',
   props:'属性',typography:'排版',animation:'动画',enter:'入场',exit:'退场',hidden:'隐藏',exists:'图层',timing:'时序'};
+const property=path=>path.map(k=>ui(fieldNames[k]??k,k)).join(' / ');
+const span=({from,to})=>from+'–'+(to-1)+ui(' 帧',' f');
+const short=v=>{const s=stringify(v);return s.length>70?s.slice(0,69)+'…':s;};
 export function conflictText(c){
-  if(c.override)return c.name+' · '+(c.layer===null?ui('手调时序将被替换','Timing overrides will be replaced'):
-    ui('整片替换会覆盖已有调整','Replacing the video will overwrite existing edits'));
-  const name=c.manualPath.map(k=>ui(fieldNames[k]??k,k)).join(' / ');
-  const short=v=>stringify(v).slice(0,70);
-  return c.name+' · '+name+' · '+c.from+'–'+(c.to-1)+ui(' 帧',' f')+'\n'+
+  const name=property(c.manualPath??c.path);
+  const layer=c.dependent?c.name+' · '+property(c.path)+' → '+c.dependentName:c.name;
+  if(c.path[0]==='duration')return layer+' · '+name+' · '+span(c)+ui(' 超出新时长',' exceeds new duration');
+  return layer+' · '+name+' · '+span(c)+(c.override?ui(' · 已有调整',' · Existing override'):'')+'\n'+
     (c.path[0]==='exists'?ui('图层将被替换或删除','Layer replacement or deletion'):
       short(c.before)+' → '+short(c.value));
 }
 
-export function renderReview({current,live,scene,studio,read,versions,card,right,conflict,prompt,task,
+function impactPanel({current,review,split,studio,togglePreview,safe}){
+  const {changes,effects,duration:[before,after],retained,affected,shots,removed}=review;
+  const {result}=current,scope=current.scope??result.scope;
+  const layers=new Map(studio.sequences().map(n=>[n.id,n]));
+  const field=c=>c.path[0]==='opacity'?(layers.get(c.layer)?.audio?ui('音量','Volume'):ui('透明度','Opacity')):property(c.path);
+  const box=el('details','aiDiff aiImpact');
+  const area=scope?.kind==='selection'?ui('选中 ','Selection ')+scope.ids.length:
+    Number.isInteger(scope?.from)&&scope.kind!=='all'?span(scope):ui('整片','Whole video');
+  box.append(el('summary','',area+' · '+ui('影响图层 ','Affected layers ')+affected.length+
+    ' · '+ui('保留手调 ','Manual edits kept ')+retained.length));
+  const jump=(text,frame)=>button(text,safe(async()=>{
+    togglePreview(true);await studio.seekPreview(Math.max(0,Math.min(after-1,frame)));
+  }));
+  if(before!==after)box.append(el('p','',ui('总帧数 ','Frames ')+before+' → '+after+
+    (after<before?ui(' · 原稿尾段 ',' · Draft tail ')+span({from:after,to:before})+ui(' 超出新时长',' exceeds new duration'):'')));
+  if(shots)for(const [i,list] of shots.entries())for(const shot of list){
+    const text=(i?ui('候选 ','Preview '):ui('原稿 ','Draft '))+(shot.name??'')+' · '+span(shot)+' · '+(shot.to-shot.from)+ui(' 帧',' f');
+    box.append(i?jump(text,shot.from):el('p','',text));
+  }
+  if(removed)box.append(el('p','warning',ui('有原图层被移除，无法按名称继承手调。','Some layers were removed. Manual edits cannot be matched by name.')));
+  const coverage=result.coverage;
+  if(coverage?.missing?.length){
+    const gaps=el('details');
+    gaps.append(el('summary','',ui('未复核区间 ','Unreviewed intervals ')+coverage.missing.length));
+    for(const gap of coverage.missing)gaps.append(jump(span(gap),gap.from));
+    box.append(gaps);
+  }else if(!coverage)box.append(el('small','',ui('本版无逐帧复核记录','No frame review recorded for this version')));
+  if(retained.length){
+    const list=el('details');
+    list.append(el('summary','',ui('保留的手调','Manual edits kept')));
+    for(const m of retained)list.append(el('p','',(layers.get(m.layer)?.name??m.layer??ui('合成','Composition'))+' · '+field(m)+' · '+span(m)));
+    box.append(list);
+  }
+  for(const e of effects){
+    const time=([from,to])=>to>from?span({from,to})+' ('+(to-from)+')':ui('无有效帧','No active frames');
+    const cause=[...new Set(e.causes.map(c=>c.name))].join(' / ');
+    const label=(e.audio?ui('声音 ','Audio '):'')+(cause?cause+' → ':'')+e.name;
+    box.append(jump(label+(e.moved?' · '+time(e.before)+' → '+time(e.value):ui(' · 父组变换',' · Parent transform')),e.value[0]));
+  }
+  const chosen=new Set();
+  const partial=button(ui('预览勾选的修改','Preview selected changes'),safe(async()=>{
+    partial.disabled=true;
+    try{await split([...chosen]);}finally{partial.disabled=!chosen.size;}
+  }));
+  partial.disabled=true;partial.dataset.previewSelection='';
+  for(const c of changes){
+    const line=el('div','impactRow'),label=el('label');
+    if(result.native&&result.proof&&!result.previewOnly&&c.layer&&
+      !['exists','component','parent','family','order','anchor','link'].includes(c.path[0])){
+      const pick=el('input');pick.type='checkbox';
+      pick.dataset.layer=c.layer;pick.dataset.property=c.path.join('.');
+      pick.onchange=()=>{if(pick.checked)chosen.add(c);else chosen.delete(c);partial.disabled=!chosen.size;};
+      label.append(pick);
+    }
+    const text=el('span','',c.name+' · '+field(c)+'\n'+short(c.before)+' → '+short(c.value));
+    text.title=(c.layer??'')+' · '+stringify(c.before)+' → '+stringify(c.value);
+    label.append(text);line.append(label,jump(span(c),c.from));box.append(line);
+  }
+  if(box.querySelector('input')){
+    box.append(el('small','',ui('关联修改无法单独采用时保留原版。','Inseparable edits stay in the original version.')),partial);
+  }
+  return box;
+}
+
+export function renderReview({current,live,scene,studio,read,versions,card,right,conflict,prompt,task,review,split,
   safe,busy,selectVersion,togglePreview,writePrompt,reset}){
   const {result}=current;
   const {changes=[],outside=[],conflicts=[],affected=[],compare}=result;
@@ -67,6 +133,7 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
     }
 
   }
+  if(review)right.append(impactPanel({current,review,split,studio,togglePreview,safe}));
   if(result.previewOnly&&!result.conflict)right.append(el('p','',ui('独立方案，仅预览。原稿保持不变。','Independent preview. Your draft is unchanged.')));
   if(result.conflict){
     conflict.hidden=false;
@@ -82,7 +149,7 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
   for(const note of result.warnings??[])right.append(el('p','warning',note));
   if(result.visual&&!result.visual.changed)right.append(el('small','',ui('此抽检帧未见画面差异，请查看事件前后。','No difference at this frame. Check adjacent frames.')));
   const details=el('details','aiDiff');
-  details.append(el('summary','',ui('查看修改','Changes')+' · '+changes.length));
+  details.append(el('summary','',changes.length?ui('查看修改','Changes')+' · '+changes.length:ui('查看对比与检查记录','Compare and review')));
   if(current.assessment?.length){
     const review=el('details','briefReview');
     review.append(el('summary','',ui('逐条核对','Review requirements')));
@@ -118,7 +185,7 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
     right.append(creationSteps({scene:result.next.manifest.compositions.find(c=>c.id===scene.id),
       values:result.next.values,report:result.progress.report,studio,safe,show:()=>togglePreview(true),details,prompt}));
   }
-  if(changes.length||validation)right.append(details);
+  if(changes.length||validation||result.summary&&(compare||outside.length||conflicts.length))right.append(details);
   if(compare)(result.summary?details:right).append(comparison(compare));
   for(const pair of result.adjacent??[])details.append(comparison(pair));
   if(result.snapshot)right.append(el('small','',ui('已留快照 · ','Snapshot kept · ')+new Date(result.snapshot.date).toLocaleString(document.documentElement.lang)));
@@ -135,7 +202,7 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
   const summary=el('small','',ui('影响图层 ','Affected layers ')+affected.length+' · '+ui('范围外 ','Out of scope ')+outside.length+' · '+ui('冲突 ','Conflicts ')+conflicts.length);
   const rows=read().bound.graph.nodes;
   summary.title=affected.map(id=>rows.get(id)?.name).filter(Boolean).join(' / ');
-  (result.summary?details:right).append(summary);
+  if(!review||outside.length||conflicts.length)(result.summary?details:right).append(summary);
   for(const text of [...conflicts.map(aiMessage),...outside.map(id=>scopeMessage(id,studio.sequences()))])
     (result.summary?details:right).append(el('p','warning',text));
   for(const {label,before,after,frame} of changes) {

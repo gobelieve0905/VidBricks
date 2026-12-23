@@ -1,7 +1,7 @@
 import {ui} from '../../../src/language.mjs';
 
 export function editScope(row,count,selected){
-  if(selected>1)return ui('多选变换会影响所选图层','Transforms affect the selection');
+  if(selected>1)return ui('多选变换按可改对象生效 · 当前层 ','Batch transforms affect editable targets · Current layer ')+row.name;
   if(row.component==='Video')return ui('成片可整体调整，画内对象没有独立图层','Whole clip only. Objects inside have no separate layers.');
   if(row.group)return ui('调整整组，进入后可单选已有子层','Edit the group or enter to select a child');
   if(row.effects?.some(f=>['burst','steam','stars'].includes(f.type)))return ui('粒子按效果聚合，默认保持合层','Particles stay grouped by default');
