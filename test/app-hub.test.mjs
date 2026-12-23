@@ -34,7 +34,9 @@ test('draft edits address one window, reject old revision and leave disk and sec
  const edit={revision:q.revision,operations:[{id:'scene:title',op:'move',value:[10,0]}]};
  const preview=await a.request({...edit,method:'preview',summary:true,limit:1});
  assert.equal(preview.rows.length,q.rows.length);assert.equal(preview.summary,undefined);assert.equal(a.get().positions['scene:title'][0],31);
- await a.request({...edit,method:'apply'});assert.equal(a.get().positions['scene:title'][0],41);
+ const applied=await a.request({...edit,method:'apply'});assert.equal(a.get().positions['scene:title'][0],41);
+ assert.equal(applied.checkpoint.status,'complete');
+ assert.ok(applied.changes.length);
  await assert.rejects(()=>a.request({...edit,method:'apply'}),/变化/);
  await assert.rejects(()=>b.request({...edit,method:'apply'}),/变化/);
  assert.equal(b.get().positions['scene:title'][0],31);assert.deepEqual(readRefinement(root),base);

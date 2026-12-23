@@ -56,6 +56,7 @@ import {inspectAssets} from './asset-analysis.mjs';
 import {resourceQuery,resourceFields} from './resource-query.mjs';
 import {validateProject} from '../runtime/src/contract.mjs';
 import {schema} from '../runtime/src/schema.mjs';
+import {captureApplyCheckpoint} from './apply-checkpoint.mjs';
 
 const page={query:z.string().optional(),kind:z.string().optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().max(80).optional()};
 export const liveTools={
@@ -66,8 +67,8 @@ export const liveTools={
   video_resources:['Search registered component schemas, resource IDs and batch motion/audio suggestions.',resourceFields],
   video_verify:['Check the complete proposal. For long renders use background:true and poll with ticket.',auditFields],
   video_check:['Render the proposed composition or preview one shot. render:false only checks structure.',{...shotFields,...auditFields}],
-  video_proposal:['Review all pending changes before confirmation. Returns the exact proposal revision.',{page:z.number().int().positive().optional(),changesOnly:z.boolean().optional()}],
-  video_apply:['Apply only a reviewed, user-confirmed proposal to the window as one undoable edit. Never saves.',{revision:z.string()}],
+  video_proposal:['Review all pending changes and return the exact proposal revision before applying.',{page:z.number().int().positive().optional(),changesOnly:z.boolean().optional()}],
+  video_apply:['Apply the current proposal to the window as one undoable edit. Project-local MCP calls save a recoverable version first. The revision is optional when the current proposal is unambiguous.',{revision:z.string().optional()}],
   video_discard:['Discard a proposal. Use keepWork:true to retain the brief, work files and observations for another experiment.',{revision:z.string().optional(),keepWork:z.boolean().optional()}]
 };
 // A revision-bound precision preview can be examined through the same
@@ -113,7 +114,7 @@ export async function watchPrecision(root,w,snap,preview,signal){
 // Per-window transactions accept only virtual scene and drawing paths.
 // Only the current master composition may be changed. Disk writes are left to Save.
 export async function liveProduction(root,w,snap,req,apply,stop,precision){
-  const {method,project,windowId,...input}=req;
+  const {method,project,windowId,mcpTrusted=false,...input}=req;
   const active=precision??(w.pinned?w.proposal:undefined);
   const id=snap.composition,values=active?.next.values??w.stage?.values??snap.values;
   const original=snap.manifest??readProjectManifest(root);
@@ -199,16 +200,27 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
     return {content:[{type:'text',text:proposalPage(root,text,args.page,stage)}],details:{revision:stage.revision}};
   }
   if(method==='video_apply'||method==='video_discard'){
-    if(!stage||stage.revision!==args.revision)throw Error('请先读取当前提案');
+    if(!stage||args.revision&&stage.revision!==args.revision)throw Error('请先读取当前提案');
     if(method==='video_apply'){
-      if(!stage.reviewed)throw Error('请用 video_proposal 预览后再确认');
+      if(!stage.reviewed&&!mcpTrusted)throw Error('请用 video_proposal 预览后再确认');
+      if(mcpTrusted)stage.reviewed=stage.revision;
+      const checkpoint=await captureApplyCheckpoint(root,{paths:['vidbricks-project.json','vidbricks-refine.json',...(stage.drawing?.files?Object.keys(stage.drawing.files):[])],signal,name:'画布应用前自动保存',fast:true});
       const ack=await applyWindow(root,w,snap,signal,{manifest,values},sources,stage.drawing,apply);
       if(!ack.applied)throw Error('窗口未接受提案');
+      const before=original.compositions.find(item=>item.id===id),after=manifest.compositions.find(item=>item.id===id);
+      const previous=new Map((before?.objects??[]).map(item=>[item.id,JSON.stringify(item)]));
+      const changed=(after?.objects??[]).filter(item=>previous.get(item.id)!==JSON.stringify(item));
+      const present=new Set((after?.objects??[]).map(item=>item.id));
+      const removed=(before?.objects??[]).filter(item=>!present.has(item.id)).map(item=>item.id);
+      releaseDraft(w);
+      delete w.stage;delete w.proposal;
+      return result({applied:true,saved:false,revision:stage.revision,checkpoint:ack.checkpoint??checkpoint,
+        ...(ack.checkpoint?{backupCheckpoint:checkpoint}:{}),
+        affected:[...changed.map(item=>item.id),...removed],changes:{changed,removed}});
     }
-    if(method==='video_apply')releaseDraft(w);
-    else discardStage(w,state,args.keepWork);
+    discardStage(w,state,args.keepWork);
     delete w.stage;delete w.proposal;
-    return result({applied:method==='video_apply',saved:false});
+    return result({applied:false,saved:false});
   }
   return nativeTool(root,{sources,workspaceFile:w.workspaceFile,values,bound:!!w.pinned,
     context:{selection:snap.selection,frame:snap.frame,choice:snap.choice,scope:active?.scope??w.scope,mentions:w.mentions},

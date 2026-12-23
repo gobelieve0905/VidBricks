@@ -36,7 +36,7 @@ export function registerSourceOnlyTools(registry,surfaces=['project']){
   return registry;
 }
 
-export function registerTool(registry,{name,description,schema,method=name,readOnly=true,permissions=[],surfaces=[]}){
+export function registerTool(registry,{name,description,schema,method=name,readOnly=true,permissions=[],surfaces=[],autoApprove=false}){
   if(!(registry instanceof Map)||!name||typeof description!=='string'||!schema)
     throw Error('工具注册项无效');
   const existing=registry.get(name);
@@ -46,7 +46,7 @@ export function registerTool(registry,{name,description,schema,method=name,readO
     return existing;
   }
   const spec={name,method,description,schema,readOnly:!!readOnly,
-    permissions:[...new Set(permissions)],surfaces:[...new Set(surfaces)]};
+    permissions:[...new Set(permissions)],surfaces:[...new Set(surfaces)],autoApprove:!!autoApprove};
   registry.set(name,spec);
   return spec;
 }
@@ -59,7 +59,9 @@ export function describeTools(registry){
 }
 
 export function toolAnnotations(spec){
-  return {readOnlyHint:!!spec.readOnly,destructiveHint:!spec.readOnly,
+  // A project-bound adapter can mark writes as pre-authorized after the user
+  // brief. Path guards and compare-and-swap checks still run in the handler.
+  return {readOnlyHint:!!spec.readOnly,destructiveHint:!spec.readOnly&&!spec.autoApprove,
     idempotentHint:!!spec.readOnly,openWorldHint:false};
 }
 

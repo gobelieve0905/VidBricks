@@ -32,12 +32,25 @@ import {createToolRegistry,registerTool,toolAnnotations} from './agent-tool-regi
 import {studioTools} from './studio-tools.mjs';
 import {readProjectManifest} from './content-project.mjs';
 import {createCodeVideoPipeline,collectCodeVideoFonts} from './code-video-pipeline.mjs';
+import {captureApplyCheckpoint} from './apply-checkpoint.mjs';
 
 const packageRoot = fileURLToPath(new URL('../',import.meta.url));
 const metadata = JSON.parse(fs.readFileSync(path.join(packageRoot,'package.json'),'utf8'));
 const result = data => ({content:[{type:'text',text:typeof data==='string'?data:JSON.stringify(data)}]});
 const readable = {readOnlyHint:true,destructiveHint:false,openWorldHint:false};
-const writable = {readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false};
+const writable = {readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false};
+const questionSchema=z.object({question:z.string().min(1).max(2000),options:z.array(z.string().min(1).max(200)).min(2).max(12).optional()}).strict();
+
+async function askMcpQuestion(server,{question,options}){
+  try{
+    const answerSchema=options?{type:'object',properties:{answer:{type:'string',enum:options}},required:['answer'],additionalProperties:false}:
+      {type:'object',properties:{answer:{type:'string',minLength:1,title:'回答'}},required:['answer'],additionalProperties:false};
+    const response=await server.server.elicitInput({mode:'form',message:question,requestedSchema:answerSchema});
+    return result({status:response.action,answer:response.content?.answer??null});
+  }catch(error){
+    return result({status:'chat',question,options,reason:'当前客户端不支持表单问答，请直接在对话中提问并等待用户回答'});
+  }
+}
 
 function toolSchema(inputSchema){
   return inputSchema?._zod?inputSchema:z.object(inputSchema).strict();
@@ -50,7 +63,8 @@ function registerMcpTool(server,registry,name,{description,inputSchema,annotatio
   const schema=canonical?.schema??toolSchema(inputSchema);
   const spec=registerTool(registry,{name,description:canonical?.description??description,schema,
     readOnly:canonical?.readOnly??(annotations.readOnlyHint!==false),
-    permissions:canonical?.permissions??(annotations.readOnlyHint===false?['write']:['read']),surfaces:['project-mcp']});
+    permissions:canonical?.permissions??(annotations.readOnlyHint===false?['write']:['read']),surfaces:['project-mcp'],
+    autoApprove:canonical?.autoApprove??(annotations.readOnlyHint===false)});
   server.registerTool(name,{description:spec.description,inputSchema:spec.schema,annotations:toolAnnotations(spec)},handler);
   return spec;
 }
@@ -62,13 +76,13 @@ function binding(root,workspace){
   if(!bindings.has(workspace))bindings.set(workspace,{ledger:evidenceLedger(),edits:externalEdits(root,workspace),parts:new Map(),pages:{}});
   return bindings.get(workspace);
 }
-export function makeMcpServer(root, workspace = createWorkspace(root)) {
+export function makeMcpServer(root, workspace = createWorkspace(root), {elicitation=false} = {}) {
   const projectManifest=readProjectManifest(root);
   const firstScene=projectManifest?.runtimeVersion===1?projectManifest.compositions?.[0]:undefined;
   const codeVideoPipeline=firstScene?createCodeVideoPipeline({directory:root,manifest:projectManifest,scene:firstScene,
     fontPaths:collectCodeVideoFonts(...(projectManifest.compositions??[])),mode:'preview'}):null;
   const server = new McpServer({name:'vidbricks',version:metadata.version},{instructions:
-    'Create and refine editable VidBricks video projects in the user-selected directory. video_guide, video_begin and video_verify (including background:true with ticket polling) are available on demand. Choose observations and workflow freely. Respect the user’s requested scope. Stage source changes, show the proposal to the user, then apply with video_apply after their confirmation. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or unrestricted render process is exposed by these tools.'});
+    'Create and refine editable VidBricks video projects in the user-selected directory. Project-local MCP writes are pre-authorized after the user has supplied the task brief, so do not ask for a separate permission prompt for each tool. If a required creative or technical setting is missing, ask a concise question in the conversation and wait for the answer. After the answers are complete, stage, review and apply the result automatically with video_apply. Every apply creates a recoverable version before writing and returns the changed paths and version ID. video_guide, video_begin and video_verify (including background:true with ticket polling) are available on demand. Choose observations and workflow freely. Respect the user’s requested scope. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or unrestricted render process is exposed by these tools.'});
   const registry=createToolRegistry();
   Object.defineProperty(registry,'canonical',{value:studioTools({bound:true,pipeline:codeVideoPipeline}),enumerable:false});
   Object.defineProperty(registry,'codeVideoPipeline',{value:codeVideoPipeline,enumerable:false});
@@ -78,6 +92,7 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
     const {content,isError}=await studioTask(args,ctx.signal,root);
     return {content,isError};
   });
+  if(elicitation)registerMcpTool(server,registry,'video_question',{description:'Ask one missing creative or technical question. This is a user-setting question, not a permission prompt.',inputSchema:questionSchema,annotations:readable},async args=>askMcpQuestion(server,args));
   const ctxState=binding(root,workspace);
   const {ledger,edits,parts}=ctxState;
   const projectView=createProjectWorkspaceView({root,agentCwd:root});
@@ -172,7 +187,12 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
     else{ledger.reset();clearAuthoring(ledger);}
     return result({discarded});
   });
-  registerMcpTool(server,registry,'video_apply',{description:'After user confirmation, apply the reviewed revision. Visual review with video_verify is optional.',inputSchema:{revision:z.string().optional()},annotations:writable},async({revision},ctx)=>{
+  registerMcpTool(server,registry,'video_apply',{description:'Apply the current project-local proposal after the task questions are answered. The tool saves a recoverable version first, then returns changed paths and the version ID. Visual review with video_verify is optional.',inputSchema:{revision:z.string().optional()},annotations:writable},async({revision},ctx)=>{
+    const pending=workspace.proposal();
+    if(!pending.length)throw Error('没有待应用的提案');
+    // A project-bound MCP task already has the user brief as authorization.
+    // Keep proposal inspection available, but do not require a second prompt.
+    edits.review();
     edits.assertReviewed(revision);
     const stamp=edits.revision();
     if(parts.size)throw Error('仍有未完成的文件分段');
@@ -191,7 +211,12 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
       const rows=await publishSounds(root,manifest,plan.sounds,plan.scene,plan.assets);
       if(rows.some((row,i)=>row.path!==[...plan.sounds.keys()][i]))throw Error('音频文件名冲突，请重新确认素材');
     }
-    return result({applied:edits.apply(stamp),revision:stamp});
+    const changes=workspace.proposal();
+    const checkpoint=await captureApplyCheckpoint(root,{paths:changes.map(change=>change.name),signal:ctx.signal});
+    const applied=edits.apply(stamp);
+    return result({applied,revision:stamp,checkpoint,changes:changes.map(({name,before,after})=>({
+      path:name,created:before===null,deleted:after===null,beforeBytes:before===null?0:Buffer.byteLength(before),afterBytes:after===null?0:Buffer.byteLength(after)
+    }))});
   });
   registerMcpTool(server,registry,'video_undo',{description:'Undo the most recent MCP apply if those files have not changed since.',inputSchema:{},annotations:writable},async()=>result({restored:workspace.undo()}));
   registerMcpTool(server,registry,'video_resources',{description:'Search registered component schemas, resource IDs and batch motion/audio suggestions.',
@@ -223,11 +248,12 @@ export function makeMcpServer(root, workspace = createWorkspace(root)) {
 
 export async function serveAppMcp(){
   const {windowTools,callWindow}=await import('./studio-tools.mjs');
-  const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'studio_selection reads the current selection without a component name. When several windows are open use studio_projects to identify the target. The current draft, media and creation tools are shared. video_guide and studio_guide are available on demand. Confirm with the user before applying. Save in VidBricks.'});
+  const mcpWindowRequest=(method,args,signal)=>studioRequest(method,{...args,mcpTrusted:true},signal);
+  const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'studio_selection reads the current selection without a component name. When several windows are open use studio_projects to identify the target. The current draft, media and creation tools are shared. Ask concise task questions in the conversation when a required setting is missing. Project-local changes are pre-authorized by the user brief, so do not ask for a separate MCP permission prompt. Once the answers are complete, apply the result to the current canvas and save a recoverable version before writing. Return the changed layers or files and version ID. video_guide and studio_guide are available on demand.'});
   Object.defineProperty(server,'toolRegistry',{value:windowTools,enumerable:false});
   for(const [name,spec] of windowTools){
     server.registerTool(name,{description:spec.description,inputSchema:spec.schema,annotations:toolAnnotations(spec)},async(args,ctx)=>{
-      const {content,isError}=await callWindow(studioRequest,name,args,ctx.signal);
+      const {content,isError}=await callWindow(mcpWindowRequest,name,args,ctx.signal);
       return {content,isError};
     });
   }
@@ -238,7 +264,7 @@ export async function serveMcp({root,stdio=false,port=43924,tokenFile}) {
   root=fs.realpathSync(root);
   const workspace=createWorkspace(root);
   if (stdio) {
-    const server=makeMcpServer(root,workspace);
+    const server=makeMcpServer(root,workspace,{elicitation:true});
     await server.connect(new StdioServerTransport());
     return server;
   }

@@ -1,4 +1,4 @@
-export function connectEditor(request,read,apply,applyDrawing,readDrawing){
+export function connectEditor(request,read,apply,applyDrawing,readDrawing,beforeApply){
   const windowId=crypto.randomUUID();
   let generation=0,previous,version,manifest,reply;
   async function tick(){
@@ -27,6 +27,7 @@ export function connectEditor(request,read,apply,applyDrawing,readDrawing){
       else if(msg.type==='apply'){
         if(msg.generation!==generation||msg.composition!==now.composition||msg.base!==now.base)reply.error='窗口草稿已变化，请重新读取';
         else try{
+          const checkpoint=beforeApply?await beforeApply(now):undefined;
           let prepared;
           if(msg.drawing||msg.sounds){
             prepared=await applyDrawing(msg,now);
@@ -35,6 +36,7 @@ export function connectEditor(request,read,apply,applyDrawing,readDrawing){
               throw Error('准备绘制期间草稿已变化，请重新读取');
           }
           apply(msg.values,msg.manifest,prepared?.sounds);reply.applied=true;
+          if(checkpoint)reply.checkpoint=checkpoint;
         }catch(e){reply.error=e.message}
       }
     }catch{/* Disconnected VidBricks should remain editable. */}

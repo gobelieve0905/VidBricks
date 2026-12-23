@@ -5,6 +5,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {hash} from './files.mjs';
 import {layerGraph} from './layers.mjs';
 import {createProjectWorkspaceView,projectViewDefinitions} from './agent-workspace-view.mjs';
+import {captureApplyCheckpoint} from './apply-checkpoint.mjs';
 
 function selectedContext({scene,doc},ids=[]){
   const {width,height,fps}=scene;
@@ -70,7 +71,8 @@ export function createHub(studios){
     if(w.pending)throw Error('窗口正在处理另一项请求，请重新读取');
     return new Promise((resolve,reject)=>{
       const done=fn=>v=>{clearTimeout(timer);delete w.pending;fn(v)};
-      const timer=setTimeout(()=>done(reject)(Error('窗口未确认，请重新读取状态后再操作')),message.drawing||message.sounds?90000:6500);
+      const timer=setTimeout(()=>done(reject)(Error('窗口未确认，请重新读取状态后再操作')),
+        message.type==='apply'||message.drawing||message.sounds?90000:6500);
       w.pending={id:randomUUID(),message,resolve:done(resolve),reject:done(reject)};
     });
   }
@@ -168,6 +170,10 @@ export async function draftRequest(root,w,snap,req,signal,apply,project={id:w.wi
       throw Error('应用精修候选仅需 revision 和 candidate，请勿附带修改');
   }else if(w.proposal?.signature!==editSignature(query))throw Error('提议已变化，请重新预览相同的操作');
   const {next,drawing}=w.proposal;
+  const affected=w.proposal.affected??[];
+  const changes=w.proposal.changes??[];
+  const drawingPaths=Array.isArray(drawing)?drawing.flatMap(item=>Object.keys(item.files??{})):Object.keys(drawing?.files??{});
+  const checkpoint=await captureApplyCheckpoint(root,{paths:['vidbricks-project.json','vidbricks-refine.json',...drawingPaths],signal,name:'画布应用前自动保存',fast:true});
   let ack;
   if(w.stage){
     const {applyWindow}=await import('./live-production.mjs');
@@ -183,5 +189,7 @@ export async function draftRequest(root,w,snap,req,signal,apply,project={id:w.wi
     releaseDraft(w);delete w.stage;
   }
   delete w.proposal;
-  return {applied:true,project:project.id,windowId:w.windowId,saved:false};
+  return {applied:true,project:project.id,windowId:w.windowId,saved:false,checkpoint:ack.checkpoint??checkpoint,
+    ...(ack.checkpoint?{backupCheckpoint:checkpoint}:{}),affected,
+    changes:changes.map(change=>({...change,path:Array.isArray(change.path)?change.path:change.path??change.name}))};
 }

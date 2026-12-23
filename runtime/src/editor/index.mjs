@@ -633,5 +633,11 @@ if (token&&job.endpoint) connectEditor(async (route,data)=>{
   (message,now)=>request('/drawing',{version:now.version,revision:now.base,id:now.composition,manifest:now.manifest,values:now.values,
     stageDrawing:message.drawing,stageSounds:message.sounds,expectedArt:message.manifest.art}),
   now=>request('/drawing',{version:now.version,revision:now.base,id:now.composition,
-    manifest:now.manifest,values:now.values,readDrawing:true}));
+    manifest:now.manifest,values:now.values,readDrawing:true}),
+  async now=>{
+    const response=await request('/ai',{action:'checkpoint',protect:true,version:now.version,revision:now.base,
+      id:now.composition,doc:{manifest:now.manifest,values:now.values}});
+    const point=response.point;
+    return point?{kind:'version',id:point.id,name:point.name,status:point.status}:response;
+  });
 setInterval(watch,700);

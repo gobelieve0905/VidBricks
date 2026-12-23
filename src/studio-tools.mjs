@@ -15,7 +15,7 @@ export function studioTools({bound=false,pipeline=null}={}){
   const add=(name,description,fields,readOnly,method=name)=>{
     const {windowId,project,...rest}=fields;
     const schema=z.object(bound?rest:fields).strict();
-    registerTool(registry,{name,method,description,schema,readOnly,
+    registerTool(registry,{name,method,description,schema,readOnly,autoApprove:true,
       surfaces:[bound?'task':'window'],permissions:[readOnly?'read':'write']});
   };
   if(!bound)add('studio_task',taskDescription,taskFields,false);

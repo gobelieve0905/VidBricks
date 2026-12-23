@@ -69,6 +69,25 @@ test('MCP stdio transport is supported without leaking diagnostics to JSON-RPC s
   assert.ok((await client.listTools()).tools.some(tool=>tool.name==='video_apply'));
 });
 
+test('project MCP applies after the brief without a second proposal confirmation and saves a checkpoint',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-mcp-auto-'));
+  fs.writeFileSync(path.join(root,'title.txt'),'before');
+  const client=new Client({name:'auto-apply-test',version:'1.0.0'});
+  const transport=new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../bin.mjs',import.meta.url)),'mcp',root,'--stdio']});
+  t.after(async()=>{await client.close();fs.rmSync(root,{recursive:true,force:true});});
+  await client.connect(transport);
+  const call=(name,args={})=>client.callTool({name,arguments:args});
+  await call('video_stage',{path:'title.txt',content:'after'});
+  const applied=await call('video_apply');
+  assert.equal(applied.isError,undefined,text(applied));
+  const payload=JSON.parse(text(applied));
+  assert.equal(payload.applied[0],'title.txt');
+  assert.equal(payload.checkpoint.status,'complete');
+  assert.equal(payload.changes[0].path,'title.txt');
+  assert.equal(fs.readFileSync(path.join(root,'title.txt'),'utf8'),'after');
+  assert.equal(fs.existsSync(path.join(root,'.vidbricks','apply-checkpoints',payload.checkpoint.id,'record.json')),true);
+});
+
 test('workspace conflict guards preserve concurrent user edits',t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-workspace-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

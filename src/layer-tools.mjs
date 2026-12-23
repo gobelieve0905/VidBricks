@@ -26,7 +26,7 @@ export const windowLayerTools={
   layers:[{...selector,...layerOptions,selectedOnly:z.boolean().optional()},
     'Read the live unsaved draft, revision and selection. Query by ID/name or selectedOnly:true to get selection scope. Include candidate from studio_preview to inspect that version.'],
   preview:[{...change,...layerFile},'Preview without applying. '+layerHelp+' Returns candidate for video_frames, video_pick and video_audio. Pass the same base revision and latest candidate to refine it, omit candidate to restart. changesOnly:true returns changed rows.'],
-  apply:[change,'After user confirmation apply revision and candidate from studio_preview as one undoable, unsaved change. Alternatively repeat exactly one original preview request.']
+  apply:[change,'Apply revision and candidate from studio_preview as one undoable change after the task questions are answered. The project-local MCP path saves a recoverable checkpoint first. Alternatively repeat exactly one original preview request.']
 };
 
 // Keep image blocks out of the JSON receipt for all clients.
