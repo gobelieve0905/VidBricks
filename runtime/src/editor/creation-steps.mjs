@@ -32,7 +32,8 @@ export function creationSteps({scene,values,report,studio,safe,show,details,prom
         const nodes=layerFrame(layerGraph(scene,actual),actual,f).rows.filter(n=>n.visible&&!n.group&&!n.audio);
         ctx.fillStyle='#162346';ctx.fillRect(0,0,canvas.width,canvas.height);
         for(const n of nodes){
-          const [x,y]=n.tr.pivot,[w,h]=(n.size??[20,20]).map(v=>Math.max(3,v*n.tr.scale*scale));
+          const [x,y]=n.tr.pivot,[baseW,baseH]=n.size??[20,20],matrix=n.tr.matrix;
+          const [w,h]=matrix?[Math.abs(matrix[0])*baseW+Math.abs(matrix[2])*baseH,Math.abs(matrix[1])*baseW+Math.abs(matrix[3])*baseH].map(v=>Math.max(3,v*scale)):[baseW*(n.tr.scaleX??n.tr.scale)*scale,baseH*(n.tr.scaleY??n.tr.scale)*scale].map(v=>Math.max(3,v));
           ctx.strokeStyle=n.logic?'#5aeec7':'#a5bffe';
           ctx.save();
           ctx.translate(x*scale,y*scale);

@@ -2,10 +2,14 @@ import {retime} from './keyframes.mjs';
 import {sourceToFrame} from '../../../src/animation.mjs';
 import {eventFrame} from '../../../src/timing.mjs';
 import {nearest} from './snapping.mjs';
+import {componentRoot} from '../../../src/layers.mjs';
 
 // A selected child or linked sound inherits a moving owner's offset. Apply the
 // delta once, even if the owner and dependent are both in the selection.
 export function trackEdit({graph,scene,values,ids,row,edge,key,frame,range,picked}){
+  row=componentRoot(graph,row);
+  ids=ids.map(id=>componentRoot(graph,graph.nodes.get(id))?.id??id);
+  if(key&&!row.keys?.some(item=>item.f===key.f))key=undefined;
   const [from,to]=range;
   const selected=key&&(picked?.has(key.f)?picked:new Set([key.f]));
   const moving=key||edge||!ids.includes(row.id)?[row.id]:ids;

@@ -32,7 +32,7 @@ export function protectLayers(original,values,candidate,refined){
     for(const key of protectedIds){
       const item=a.nodes.get(key),other=b.nodes.get(key);
       if(!item||!isDeepStrictEqual(item,other))reject();
-      const deps=(c,v)=>[c.objects.find(n=>n.id===key),v.positions?.[key],v.scales?.[key],v.content?.[key],
+      const deps=(c,v)=>[c.objects.find(n=>n.id===key),v.positions?.[key],v.scales?.[key],v.scalesX?.[key],v.scalesY?.[key],v.content?.[key],
         c.timing?.events?.filter(e=>e.id===item.eventId||e.sources?.includes(key)||e.targets?.includes(key))];
       if(!isDeepStrictEqual(deps(scene,values),deps(next,refined)))reject();
     }

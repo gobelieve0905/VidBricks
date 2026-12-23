@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {layerGraph,layerFrame,editLayers,layerData,duplicateLayers,groupLayers,changePose,sampleLayer,scaleWholeTrack,scaleComponentFamily,validateLayers,interpolateCurve} from '../src/layers.mjs';
+import {layerGraph,layerFrame,editLayers,layerData,duplicateLayers,groupLayers,changePose,sampleLayer,componentRoot,componentTransformRoots,scaleWholeTrack,scaleWholeTrackAxis,scaleComponentFamily,validateLayers,interpolateCurve} from '../src/layers.mjs';
 import {applyRefineOperations} from '../src/refine-operations.mjs';
 import {readRefinement,saveRefinement,validateRefinement} from '../src/refine-store.mjs';
 import {checkPositionProject} from '../src/position-check.mjs';
@@ -16,6 +16,19 @@ const scene={id:'Demo',layerVersion:1,width:640,height:360,duration:180,objects:
  obj('fx','Splash',{link:'hit',related:true,anchor:'ball',from:20,to:35}),obj('audio','Audio',{link:'hit',related:true,anchor:'ball',from:20,to:35,audio:true}),
 ]};
 const get=(v,f=0,solo=[])=>layerFrame(layerGraph(scene,v),v,f,solo).nodes;
+
+test('independent component width and height scales propagate through parent transforms and keys',()=>{
+ const custom={id:'Axis',layerVersion:1,width:640,height:360,duration:60,objects:[
+   obj('root','Group',{family:'vb-part-axis',group:true,pivot:[100,100]}),
+   obj('slot','Disc',{family:'vb-slot-axis',parentId:'root',pivot:[110,120]})]};
+ let values={...empty(),scalesX:{root:150},scalesY:{root:80}};
+ let root=layerFrame(layerGraph(custom,values),values,0).nodes.get('root'),slot=layerFrame(layerGraph(custom,values),values,0).nodes.get('slot');
+ assert.equal(root.tr.scaleX,1.5);assert.equal(root.tr.scaleY,.8);assert.deepEqual(slot.tr.pivot,[115,116]);
+ values=changePose(values,custom,layerGraph(custom,values).nodes.get('root'),0,{scaleX:180});
+ assert.equal(sampleLayer(layerGraph(custom,values).nodes.get('root'),values,0).scaleX,180);
+ values=scaleWholeTrackAxis(values,custom,layerGraph(custom,values).nodes.get('root'),0,'y',120);
+ assert.equal(sampleLayer(layerGraph(custom,values).nodes.get('root'),values,0).scaleY,120);
+});
 
 test('hierarchy evaluates nested position, scale, visibility, lock, time and ancestor opacity',()=>{
  let v={...empty(),positions:{group:[20,30],ball:[3,4]},scales:{group:200}};
@@ -50,6 +63,18 @@ test('整体组件缩放覆盖完整轨道，并按同一倍率同步组件族',
  scaled=layerGraph(scene,v).nodes.get('ball');
  assert.equal(sampleLayer(scaled,v,20).scale,180);
  assert.equal(sampleLayer(layerGraph(scene,v).nodes.get('other'),v,20).scale,120);
+});
+test('组件内部目标统一归一到最近组件根，普通分组保持独立',()=>{
+ const custom={...scene,id:'Custom',objects:[
+   obj('part','Group',{group:true,family:'vb-part-demo'}),
+   obj('slot','Disc',{parentId:'part',family:'vb-slot-demo'}),
+   obj('plain','Group',{group:true}),
+   obj('plainChild','Disc',{parentId:'plain'})
+ ]};
+ const graph=layerGraph(custom,empty());
+ assert.equal(componentRoot(graph,graph.nodes.get('slot')).id,'part');
+ assert.deepEqual(componentTransformRoots(graph,['slot']).map(n=>n.id),['part']);
+ assert.equal(componentRoot(graph,graph.nodes.get('plainChild')).id,'plainChild');
 });
 test('visual instances duplicate independently with shared defaults, detached family, and no sound triggers',()=>{
  let v=editLayers(scene,empty(),{ball:{props:{text:'C'}}},{Disc:{color:'#ff0000'}});

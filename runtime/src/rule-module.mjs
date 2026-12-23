@@ -33,7 +33,7 @@ export function extractModule(scene,level,{version='1.0.0',descriptions={},value
     const edit=edits[key]??{};
     if(current){
       const unsupported=Object.keys(edit).filter(k=>!['size','props','effects','crop','typography','name','animation','order'].includes(k));
-      for(const k of ['positions','scales'])if(values[k]?.[key]!==undefined)unsupported.push(k);
+      for(const k of ['positions','scales','scalesX','scalesY'])if(values[k]?.[key]!==undefined)unsupported.push(k);
       if(scene.regions?.some(r=>r.changes.some(c=>c.path.includes(key))))unsupported.push('区间覆盖');
       if(scene.inputEdits?.[key]?.source==='display')unsupported.push('显示偏移');
       requireData(!unsupported.length,key+' 不能携带 '+unsupported.join('、')+'，请处理精修或明确选择原始定义');

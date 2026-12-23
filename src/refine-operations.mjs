@@ -1,7 +1,7 @@
 import {expandKeyEdits} from './key-edits.mjs';
 import {contentValue, record, setContentValue, validateContentOverrides} from './content.mjs';
 import {positionOffset} from './position.mjs';
-import {changePose,duplicateLayers,editLayers,groupLayers,arrangeLayers,layerData,layerGraph,layerFrame,sampleLayer,scaleComponentFamily,validateLayers} from './layers.mjs';
+import {changePose,componentRoot,duplicateLayers,editLayers,groupLayers,arrangeLayers,layerData,layerGraph,layerFrame,sampleLayer,scaleComponentFamily,scaleComponentFamilyAxis,validateLayers} from './layers.mjs';
 import {eventFrame} from './timing.mjs';
 import {parentDelta, resolveTransforms, scaleMin, scaleMax, scalePercent} from './transform.mjs';
 
@@ -60,7 +60,7 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
       if(!record(value)||Object.keys(value).length===0)throw Error('组件属性补丁无效');
       const graph=layerGraph(scene,values),members=graph.all.filter(n=>n.family===id&&!n.disabled&&!n.removed);
       if(!members.length)throw Error(`找不到可编辑的共享组件 ${id}`);
-      const {scale,...props}=value;
+      const {scale,scaleX,scaleY,opacity,...props}=value;
       if(Object.hasOwn(value,'scale')){
         const reference=members.find(n=>n.scalable);
         const previous=reference?sampleLayer(reference,values,frame).scale:undefined;
@@ -68,6 +68,19 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         if(previous!==scale){
           changes.push({label:`${id} · 整体缩放 (%)`,before:previous,after:scale});
         }
+      }
+      for(const [axis,target] of [['x',scaleX],['y',scaleY]]) if(Object.hasOwn(value,axis==='x'?'scaleX':'scaleY')) {
+        const reference=members.find(n=>n.scalable),key=axis==='x'?'scaleX':'scaleY';
+        const previous=reference?sampleLayer(reference,values,frame)[key]:undefined;
+        values=scaleComponentFamilyAxis(values,scene,id,frame,axis,target,reference?.id);
+        if(previous!==target)changes.push({label:`${id} · ${axis==='x'?'宽度':'高度'}缩放 (%)`,before:previous,after:target});
+      }
+      if(Object.hasOwn(value,'opacity')){
+        if(!inRange(opacity,0,100))throw Error('组件透明度应在 0–100 之间');
+        const roots=members.filter(member=>!graph.ancestors(member).some(parent=>parent.family===id));
+        const previous=roots[0]?sampleLayer(roots[0],values,frame).opacity:undefined;
+        for(const member of roots)values=changePose(values,scene,member,frame,{opacity});
+        if(previous!==opacity)changes.push({label:`${id} · 整体透明度 (%)`,before:previous,after:opacity});
       }
       if(Object.keys(props).length){
         const data=layerData(scene,values),components={...data.components,[id]:mergeProps(data.components[id],props,allowPropReset)};
@@ -90,11 +103,30 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         const result=duplicateLayers(scene,values,[id],{full:value==='full',detached:value==='detached',subtree:value==='full'||value==='detached'&&object.family.startsWith('vb-part-')});
         label=`${object.name} · 复制`;before=id;after=result.ids[0];values=result.values;
       } else if(scene&&op==='layer'){
-        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','props','typography','keys','keyEdits','effects','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
+        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','scaleX','scaleY','props','typography','keys','keyEdits','effects','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
         const old=layerData(scene,values).edits[id]??{};
         const patch={...expandKeyEdits(object,value)};
+        const transformTarget=componentRoot(layerGraph(scene,values),object);
+        let appliedKeys;
+        if(transformTarget.id!==object.id&&value.keyEdits&&transformTarget.keys?.length){
+          const rootPatch=expandKeyEdits(transformTarget,value);
+          values=editLayers(scene,values,{[transformTarget.id]:{keys:rootPatch.keys}});
+          appliedKeys=rootPatch.keys;
+          delete patch.keys;delete patch.keyEdits;
+        }
+        const posePatch={};
+        for(const key of ['scaleX','scaleY'])if(Object.hasOwn(value,key)){
+          if(!inRange(value[key],scaleMin,scaleMax))throw Error(`${key} 应在 10–400% 之间`);
+          posePatch[key]=value[key];delete patch[key];
+        }
+        if(Object.keys(posePatch).length)values=changePose(values,scene,transformTarget,frame,posePatch);
         if(value.props)patch.props=mergeProps(old.props,value.props,allowPropReset);
-        if(object.keys?.length&&Object.hasOwn(value,'opacity')){
+        if(Object.hasOwn(value,'opacity')&&transformTarget.id!==object.id){
+          if(!inRange(value.opacity,0,100))throw Error('透明度或音量应在 0–100');
+          values=changePose(values,scene,transformTarget,frame,{opacity:value.opacity});
+          delete patch.opacity;
+        }
+        if(object.keys?.length&&Object.hasOwn(value,'opacity')&&transformTarget.id===object.id){
           if(patch.keys!==undefined)throw Error('请只在关键帧中设置透明度或音量');
           if(!Number.isFinite(value.opacity)||value.opacity<0||value.opacity>100)throw Error('透明度或音量应在 0–100');
           delete patch.opacity;
@@ -108,33 +140,35 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         if(value.keyEdits&&Object.keys(value).length===1){
           const frames=new Set(value.keyEdits.map(k=>k.f));
           const selected=keys=>JSON.stringify(keys.filter(k=>frames.has(k.f)));
-          before=selected(object.keys);after=selected(patch.keys);
+          before=selected(transformTarget.id!==object.id?transformTarget.keys:object.keys);after=selected(appliedKeys??patch.keys??[]);
         }else{
           before=JSON.stringify(old);after=JSON.stringify(layerData(scene,values).edits[id]??{});
         }
       } else if (op === 'move' || op === 'position') {
         if (!Array.isArray(value) || value.length !== 2 || !value.every(n => inRange(n, -4096, 4096))) throw Error(`位置参数无效：${id}`);
-        const sample=scene&&sampleLayer(object,values,frame);
-        before = sample?[sample.x,sample.y]:positionOffset(values.positions, id);
+        const target=scene?componentRoot(layerGraph(scene,values),object):object;
+        const sample=scene&&sampleLayer(target,values,frame);
+        before = sample?[sample.x,sample.y]:positionOffset(values.positions, target.id);
         const delta=op==='move'&&positionVersion===2?parentDelta(scene?
-          layerFrame(layerGraph(scene,values),values,frame).nodes.get(id).tr:resolveTransforms(objects,values).get(id),...value):value;
+          layerFrame(layerGraph(scene,values),values,frame).nodes.get(target.id).tr:resolveTransforms(objects,values).get(target.id),...value):value;
         // Parent scale and rotation can turn a one-pixel move into a fractional local offset.
         after = op === 'move' ? before.map((n,i)=>n+delta[i]) : value;
         if (!after.every(n => Number.isFinite(n)&&Math.abs(n)<=4096)) throw Error(`位置偏移超出范围：${id}`);
         label = `${object.name} · 位置`;
         const positions = {...values.positions};
-        if (after.some(Boolean)) positions[id] = after;
-        else delete positions[id];
-        values = object.keys?.length&&scene?changePose(values,scene,layerGraph(scene,values).nodes.get(id),frame,{x:after[0],y:after[1]}):{...values, positions};
+        if (after.some(Boolean)) positions[target.id] = after;
+        else delete positions[target.id];
+        values = target.keys?.length&&scene?changePose(values,scene,layerGraph(scene,values).nodes.get(target.id),frame,{x:after[0],y:after[1]}):{...values, positions};
       } else if (op === 'scale') {
-        if (positionVersion !== 2 || object.scalable !== true || !inRange(value, scaleMin, scaleMax)) throw Error(`对象不支持该缩放：${id}`);
-        before = scene?sampleLayer(object,values,frame).scale:scalePercent(values, id);
+        const target=scene?componentRoot(layerGraph(scene,values),object):object;
+        if (positionVersion !== 2 || target.scalable !== true || !inRange(value, scaleMin, scaleMax)) throw Error(`对象不支持该缩放：${id}`);
+        before = scene?sampleLayer(target,values,frame).scale:scalePercent(values, target.id);
         after = value;
         label = `${object.name} · 缩放 (%)`;
         const scales = {...values.scales};
-        if (after === 100) delete scales[id];
-        else scales[id] = after;
-        values = object.keys?.length&&scene?changePose(values,scene,layerGraph(scene,values).nodes.get(id),frame,{scale:after}):{...values, scales};
+        if (after === 100) delete scales[target.id];
+        else scales[target.id] = after;
+        values = target.keys?.length&&scene?changePose(values,scene,layerGraph(scene,values).nodes.get(target.id),frame,{scale:after}):{...values, scales,scalesX:{...values.scalesX,[target.id]:after},scalesY:{...values.scalesY,[target.id]:after}};
       } else if (['text','color','asset'].includes(op) && Object.hasOwn(object.content ?? {}, op)) {
         if (value !== null) validateContentOverrides({[id]: {[op]: value}}, byId);
         before = contentValue(values, object, op);

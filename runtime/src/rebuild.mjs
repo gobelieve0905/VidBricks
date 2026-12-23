@@ -29,7 +29,7 @@ function warnManual(graph,scene,values,ops,replaced) {
     for(const row of rows) {
       if(!row)continue;
       const id=row.id,edits=data.edits[id]??{};
-      const manual={...edits,...values.content?.[id],position:values.positions[id],scale:values.scales?.[id]};
+      const manual={...edits,...values.content?.[id],position:values.positions[id],scale:values.scales?.[id],scaleX:values.scalesX?.[id],scaleY:values.scalesY?.[id]};
       const keys=replaced.has(id)?Object.keys(manual):affectedKeys(op);
       for(const key of keys)if(manual[key]!==undefined&&key!=='protect')losses.add(row.name+' · '+key);
       if(replaced.has(id)) {

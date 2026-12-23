@@ -11,7 +11,7 @@ import type {Cue} from './component';
 import {planes,paintLayers,type CanvasPrepare} from './canvas-layers';
 
 type Layer = {
-  row:{blendMode?:CSSProperties['mixBlendMode'],mediaOverride?:boolean,fx?:{transform:string,filter:string,opacity:number,overlays:CSSProperties[]},id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,fitSize?:number,font?:string,tr:{pivot:number[],scale:number}},
+  row:{blendMode?:CSSProperties['mixBlendMode'],mediaOverride?:boolean,fx?:{transform:string,filter:string,opacity:number,overlays:CSSProperties[]},id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,fitSize?:number,font?:string,tr:{pivot:number[],scale:number,scaleX?:number,scaleY?:number,matrix?:number[]}},
   input:{width:number,height:number,asset?:string,text?:string,color?:string,mediaFrame?:number,crop?:{zoom:number}},
 } & ({canvas:true,render:CanvasPrepare}|{canvas?:false,render:ComponentType<Record<string,unknown>>});
 type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
@@ -74,7 +74,7 @@ export function createStage(container:HTMLElement,config:Config) {
       const layers = groups.map(([{row,render:Part,input,canvas}])=>{
         const mixBlendMode=row.blendMode;
         if(canvas&&row.fx){
-          const [x,y]=row.tr.pivot,w=input.width*row.tr.scale,h=input.height*row.tr.scale;
+          const [x,y]=row.tr.pivot,sx=row.tr.scaleX??row.tr.scale,sy=row.tr.scaleY??row.tr.scale,w=input.width*sx,h=input.height*sy;
           return <div key={'fx/'+row.id} data-layer={row.id} style={{position:'absolute',inset:0,
             mixBlendMode,transformOrigin:x+'px '+y+'px',transform:row.fx.transform,filter:row.fx.filter,opacity:row.fx.opacity}}>
             <canvas data-frame-surface="" width={width} height={height} style={{display:'block'}}/>
@@ -93,7 +93,10 @@ export function createStage(container:HTMLElement,config:Config) {
           waitUntil:layer(row.id)};
         // A promoted scaling layer can reuse a raster at a previous scale.
         // Keep the stable opacity surface only for pure fades at native size.
-        const fadeOnly=row.animation && row.tr.scale===1 && row.animation.enter?.type!=='scaleIn' && row.animation.exit?.type!=='scaleOut';
+        const sx=row.tr.scaleX??row.tr.scale,sy=row.tr.scaleY??row.tr.scale;
+        const affine=Array.isArray(row.tr.matrix)&&Math.abs(sx-sy)>1e-8;
+        const matrix=affine?`matrix(${row.tr.matrix!.join(',')},0,0)`:undefined;
+        const fadeOnly=row.animation && sx===1 && sy===1 && row.animation.enter?.type!=='scaleIn' && row.animation.exit?.type!=='scaleOut';
         const rich=row.typography&&input.text!==undefined?textParts(row.typography,input.text,input.color,props.fontFamily):null;
         let buffered;
         if(video?.row===row&&mode!=='check'&&input.mediaFrame!==undefined){
@@ -146,7 +149,7 @@ export function createStage(container:HTMLElement,config:Config) {
             </div>);
         }
         return <div key={row.id} data-layer={row.id} style={{position:'absolute',width:w,height:h,
-          left:x-w/2,top:y-h/2,mixBlendMode,transform:'scale('+row.tr.scale+') '+(row.fx?.transform??''),filter:row.fx?.filter,opacity:row.alpha*(row.fx?.opacity??1),
+          left:x-w/2,top:y-h/2,mixBlendMode,transform:(matrix??('scale('+sx+','+sy+')'))+' '+(row.fx?.transform??''),filter:row.fx?.filter,opacity:row.alpha*(row.fx?.opacity??1),
           overflow:input.crop?'hidden':undefined,willChange:fadeOnly?'opacity':undefined}}>
           {rich?<div data-demo-title data-rich data-review={rich.review||undefined} style={textBoxCSS(rich.base,!!row.fitSize) as CSSProperties}>
             {rich.parts.map((part,i)=><span key={i} style={textSpanCSS(part.style,!!row.fitSize) as CSSProperties}>{part.text}</span>)}

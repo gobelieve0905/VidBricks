@@ -95,7 +95,7 @@ export function checkEdits(scene,values){
     if(test.original&&row.source!==before.source&&!row.group)fail('复制丢失来源');
     const f=Math.floor((row.cutIn+row.cutOut-1)/2);
     const sample=layerFrame(graph,test.values,f).nodes.get(row.id);
-    if(!Number.isFinite(sample.tr.scale)||!Number.isFinite(sample.alpha))fail(`第 ${f} 帧变换无效`);
+    if(!Number.isFinite(sample.tr.scale)||!Number.isFinite(sample.tr.scaleX??sample.tr.scale)||!Number.isFinite(sample.tr.scaleY??sample.tr.scale)||!Number.isFinite(sample.alpha))fail(`第 ${f} 帧变换无效`);
     for(const child of graph.all){
       if(child.removed)continue;
       if(child.parentId===row.id&&child.cutIn<child.cutOut&&(child.cutIn<row.cutIn||child.cutOut>row.cutOut))fail('子层超出父组');

@@ -1,7 +1,7 @@
 import {parentDelta} from './transform.mjs';
 import {ui} from './language.mjs';
 import {timeModes,syncModes,effects,sourceTime,sourceToFrame} from './animation.mjs';
-import {limits,arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,scaleWholeTrack,scaleComponentFamily,duplicateLayers,groupLayers} from './layers.mjs';
+import {limits,arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,componentTransformRoots,scaleWholeTrack,scaleWholeTrackAxis,scaleComponentFamily,scaleComponentFamilyAxis,duplicateLayers,groupLayers} from './layers.mjs';
 
 const englishOptions = {
   adaptive:'Adaptive hold', stretch:'Stretch', loop:'Loop', hold:'Hold last frame', source:'Trim source', custom:'Custom',
@@ -89,14 +89,23 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   function group(){const result=groupLayers(scene,values,ids);expanded.add(result.ids[0]);revealCreated(result)}
   function remove(){if(ids.length){patch(graph.roots(ids),{deleted:true});ids=[];studio.clear();draw()}}
   function poseChange(next,n,patch){return changePose(next,scene,n,frame,patch)}
-  function bulk(patch){let next=values;for(const n of graph.roots(ids)){if(!n.disabled)next=poseChange(next,n,patch)}apply(next)}
+  function bulk(patch){let next=values;for(const n of componentTransformRoots(graph,ids)){if(!n.disabled)next=poseChange(next,n,patch)}apply(next)}
   function move(base,key,dx,dy,ratio=1){
     const rows=layerFrame(graph,base,frame).nodes;
     let next=base;
-    for(const n of graph.roots(ids.includes(key)?ids:[key])){
+    for(const n of componentTransformRoots(graph,ids.includes(key)?ids:[key])){
       if(n.disabled||n.audio)continue;
       const old=sampleLayer(n,base,frame),[x,y]=parentDelta(rows.get(n.id).tr,dx,dy);
-      next=poseChange(next,n,{x:old.x+x,y:old.y+y,scale:old.scale*ratio});
+      next=poseChange(next,n,{x:old.x+x,y:old.y+y,...(ratio===1?{}:{scale:old.scale*ratio})});
+    }
+    return next;
+  }
+  function resize(base,key,axis,ratio){
+    const rows=layerFrame(graph,base,frame).nodes;let next=base;
+    for(const n of componentTransformRoots(graph,ids.includes(key)?ids:[key])){
+      if(n.disabled||n.audio)continue;
+      const old=sampleLayer(n,base,frame);
+      next=poseChange(next,n,axis==='x'?{scaleX:old.scaleX*ratio}:{scaleY:old.scaleY*ratio});
     }
     return next;
   }
@@ -383,7 +392,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         line.append(dot);
       }
       view.controls.decorateRow(n,label,line.querySelector('.bar'),opened,solo.includes(n.id));
-      if(ids.length===1&&ids[0]===n.id&&n.keys?.length&&!n.disabled&&view.curves.editKey){
+      if(ids.length===1&&ids[0]===n.id&&transformKeys?.length&&!n.disabled&&view.curves.editKey){
         const expand=button(expandedKeys.has(n.id)?'−':'+',()=>{
           if(expandedKeys.has(n.id))expandedKeys.delete(n.id);else expandedKeys.add(n.id);
           renderTree();
@@ -392,7 +401,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         label.append(expand);
         if(expandedKeys.has(n.id)){
           const properties=n.audio?[['opacity',ui('音量 %','Volume %')]]:
-            [['x','X'],['y','Y'],['scale',ui('缩放 %','Scale %')],['opacity',ui('透明度 %','Opacity %')]];
+            [['x','X'],['y','Y'],['scale',ui('缩放 %','Scale %')],['scaleX',ui('宽度 %','Width %')],['scaleY',ui('高度 %','Height %')],['opacity',ui('透明度 %','Opacity %')]];
           item.classList.add('keyLanes');
           item.style.setProperty('--lanes',properties.length);
           for(const [j,[prop,name]] of properties.entries()){
@@ -401,17 +410,18 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
             const lane=el('div',null,'keyLane');lane.style.top=y;line.append(lane);
             let last=-Infinity;
             for(const dot of line.querySelectorAll('.tick')){
-              const k=n.keys[+dot.dataset.index],f=+dot.dataset.frame;
-              const edit=button(String(k[prop]),e=>{
+              const k=transformKeys[+dot.dataset.index],f=+dot.dataset.frame;
+              const current=k[prop]??((prop==='scaleX'||prop==='scaleY')?k.scale:undefined);
+              const edit=button(String(current),e=>{
                 e.stopPropagation();
                 studio.pause();
                 const input=el('input',null,'editKeyValue');
-                input.type='number';input.step='any';input.value=k[prop];input.ariaLabel=edit.title;
+                input.type='number';input.step='any';input.value=current;input.ariaLabel=edit.title;
                 input.style.left='clamp(36px, '+edit.style.left+', calc(100% - 36px))';
                 input.onclick=event=>event.stopPropagation();
                 input.onkeydown=event=>{
                   if(event.isComposing)return;
-                  if(event.key==='Escape'){input.value=k[prop];input.blur();}
+                  if(event.key==='Escape'){input.value=current;input.blur();}
                   if(event.key==='Enter')input.blur();
                 };
                 input.onblur=()=>{
@@ -423,10 +433,10 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
                     view.error(Error(ui(`关键帧数值应在 ${lo} 到 ${hi} 之间。已保留原值。`,`Use a value from ${lo} to ${hi}. The keyframe was not changed.`)));
                     return;
                   }
-                  if(value!==k[prop])safe(()=>view.curves.editKey(n,k,prop,value));
+                  if(value!==current)safe(()=>view.curves.editKey(transformNode,k,prop,value));
                 };
                 edit.replaceWith(input);input.focus();input.select();
-              },'keyValue',name+' · '+f+'f · '+k[prop]);
+              },'keyValue',name+' · '+f+'f · '+current);
               edit.style.left=dot.style.left;
               if((f-last)*Math.max(1,tree.clientWidth-label.offsetWidth)/(end-start)<52)edit.classList.add('dense');
               else last=f;
@@ -478,7 +488,9 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     const add=(...items)=>{const d=el('div');d.append(...items);section.append(d)};
     add(el('strong',ids.length>1?ui(`已选 ${ids.length} 层`, `${ids.length} selected`):n.component),button(ui('定位', 'Locate'),()=>seek(n.cutIn)),...(n.group?[button(ui('进入', 'Enter'),()=>enter(n))]:[]));
     if(n.disabled){add(el('small',ui('已锁定，请先解锁父组或当前层', 'Unlock the layer or its parent first')));return}
-    const patchOne=v=>patch([n],v),p=sampleLayer(n,values,frame),edit=layerData(scene,values);
+    const transformNode=componentTransformRoots(graph,[n.id])[0]??n;
+    const transformKeys=transformNode.keys;
+    const patchOne=v=>patch([n],v),p=sampleLayer(transformNode,values,frame),edit=layerData(scene,values);
     view.fields(n,info,apply,safe);
     const heading=(cn,en,pane)=>{section=view.section(info,ui(cn,en),pane)};
     const layerFields=()=>{
@@ -519,25 +531,31 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     };
     heading(n.audio?'音量':'变换',n.audio?'Volume':'Transform','both');
     if(!n.audio)view.alignments(section);
-    const labels=n.audio?{opacity:ui('音量 %', 'Volume %')}:{x:'X',y:'Y',scale:ui('缩放 %', 'Scale %'),opacity:ui('透明 %', 'Opacity %')};
+    const labels=n.audio?{opacity:ui('音量 %', 'Volume %')}:{x:'X',y:'Y',scale:ui('缩放 %', 'Scale %'),scaleX:ui('宽度 %','Width %'),scaleY:ui('高度 %','Height %'),opacity:ui('透明 %', 'Opacity %')};
     add(...Object.entries(labels).map(([k,label])=>field(label,p[k],v=>bulk({[k]:v}),'number',undefined,limits[k])));
-    if(!n.audio&&n.scalable){
-      if(n.keys?.length)add(button(ui('应用到整个轨道','Apply to whole track'),()=>apply(scaleWholeTrack(values,scene,n,frame,p.scale))));
-      const familyRoots=graph.all.filter(row=>row.family===n.family&&!row.removed&&
-        !graph.ancestors(row).some(parent=>parent.family===n.family));
+    if(!n.audio&&transformNode.scalable){
+      if(transformNode.keys?.length)add(button(ui('应用到整个轨道','Apply to whole track'),()=>apply(scaleWholeTrack(values,scene,transformNode,frame,p.scale))));
+      add(button(ui('应用宽度到整个轨道','Apply width to whole track'),()=>apply(scaleWholeTrackAxis(values,scene,transformNode,frame,'x',p.scaleX))),
+        button(ui('应用高度到整个轨道','Apply height to whole track'),()=>apply(scaleWholeTrackAxis(values,scene,transformNode,frame,'y',p.scaleY))));
+      const familyRoots=graph.all.filter(row=>row.family===transformNode.family&&!row.removed&&
+        !graph.ancestors(row).some(parent=>parent.family===transformNode.family));
       if(familyRoots.length>1)add(button(ui('同步同组件尺寸','Sync component family size'),()=>
-        apply(scaleComponentFamily(values,scene,n.family,frame,p.scale,n.id))));
+        apply(scaleComponentFamily(values,scene,transformNode.family,frame,p.scale,transformNode.id))));
+      if(familyRoots.length>1)add(button(ui('同步同组件宽度','Sync component family width'),()=>
+        apply(scaleComponentFamilyAxis(values,scene,transformNode.family,frame,'x',p.scaleX,transformNode.id))),
+        button(ui('同步同组件高度','Sync component family height'),()=>
+        apply(scaleComponentFamilyAxis(values,scene,transformNode.family,frame,'y',p.scaleY,transformNode.id))));
     }
-    const local=sourceTime(n,frame),k=n.keys?.find(x=>x.f===local);
-    const key= ease=>apply(poseChange(values,n,{ease}));
-    const keyButton=button(k?ui('◆ 删除关键帧', '◆ Remove key'):ui('◇ 添加关键帧', '◇ Add key'),()=>k?patchOne({keys:n.keys.filter(i=>i!==k)}):key('linear'));
-    const previous=n.keys?.filter(i=>i.f<local).at(-1),next=n.keys?.find(i=>i.f>local);
-    const prevButton=button('‹',()=>seek(sourceToFrame(n,previous?.f??local)),'',ui('上一关键帧','Previous keyframe'));
-    const nextButton=button('›',()=>seek(sourceToFrame(n,next?.f??local)),'',ui('下一关键帧','Next keyframe'));
+    const keyNode=transformNode,local=sourceTime(keyNode,frame),k=keyNode.keys?.find(x=>x.f===local);
+    const key= ease=>apply(poseChange(values,keyNode,{ease}));
+    const keyButton=button(k?ui('◆ 删除关键帧', '◆ Remove key'):ui('◇ 添加关键帧', '◇ Add key'),()=>k?patch([keyNode],{keys:keyNode.keys.filter(i=>i!==k)}):key('linear'));
+    const previous=keyNode.keys?.filter(i=>i.f<local).at(-1),next=keyNode.keys?.find(i=>i.f>local);
+    const prevButton=button('‹',()=>seek(sourceToFrame(keyNode,previous?.f??local)),'',ui('上一关键帧','Previous keyframe'));
+    const nextButton=button('›',()=>seek(sourceToFrame(keyNode,next?.f??local)),'',ui('下一关键帧','Next keyframe'));
     view.actionIcon(prevButton,'left');view.actionIcon(nextButton,'right');
     prevButton.disabled=!previous;nextButton.disabled=!next;
     for(const control of [keyButton,prevButton,nextButton])control.addEventListener('click',view.curves.clear,true);
-    keyButton.disabled=frame<n.cutIn||frame>=n.cutOut;
+    keyButton.disabled=frame<keyNode.cutIn||frame>=keyNode.cutOut;
     keyButton.dataset.keyAction='toggle';keyButton.setAttribute('aria-pressed',!!k);
     prevButton.dataset.keyAction='previous';nextButton.dataset.keyAction='next';
     keyButton.title+='   K';prevButton.title+='   [';nextButton.title+='   ]';
@@ -591,7 +609,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       solo:()=>{solo=[];isolate();draw()},
       audio:()=>{mode=mode==='audio'?'layers':'audio';scope=undefined;draw()}
     }});
-    renderTree();inspect();paintStatus();view.selection([...ids]);view.curves.update(primary(),frame,true);view.controls.tick(frame);
+    renderTree();inspect();paintStatus();view.selection([...ids]);view.curves.update(componentTransformRoots(graph,[primary()?.id])[0]??primary(),frame,true);view.controls.tick(frame);
   }
   view.controls.resize(grip,height=>{host.style.height=height+'px'});
   function refresh(force=false){
@@ -636,7 +654,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         }
       }
       if(!dragging)paintStatus();
-      view.curves.update(primary(),frame);view.controls.tick(frame);
+      view.curves.update(componentTransformRoots(graph,[primary()?.id])[0]??primary(),frame);view.controls.tick(frame);
     }
     if(changed)positionPlayheads();
   }
@@ -659,8 +677,8 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     }
     if(e.composedPath()[0]?.matches?.('.tick')&&['Delete','Backspace'].includes(e.key)){
       e.preventDefault();e.stopImmediatePropagation();
-      const dot=e.composedPath()[0],n=graph.nodes.get(dot.closest('.row').dataset.id);
-      safe(()=>patch([n],{keys:n.keys.filter((_,i)=>i!==Number(dot.dataset.index))}));
+      const dot=e.composedPath()[0],n=graph.nodes.get(dot.closest('.row').dataset.id),target=componentTransformRoots(graph,[n.id])[0]??n;
+      safe(()=>{if(!target.keys?.length)throw Error(ui('组件根没有关键帧，请先在根层添加','The component root has no keyframes. Add one on the root first.'));patch([target],{keys:target.keys.filter((_,i)=>i!==Number(dot.dataset.index))});});
       return;
     }
     if(e.key==='Escape'&&view.curves.selection.selected(primary()).size&&!e.composedPath()[0]?.matches?.('input,textarea,select')){
@@ -682,5 +700,14 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       for(const id of ids)for(const parent of graph.ancestors(graph.nodes.get(id)))expanded.add(parent.id);
       draw();
     },
-    pick(e,id,scale){if(!scene||!graph?.nodes.has(id))return false;view.curves.selection.clear();refresh();if(graph.nodes.get(id).disabled)return false;if(!scale&&(e.shiftKey||!ids.includes(id)))select(id,e.shiftKey,true);else{focusRow=id;mode='layers';draw()}return true},move,refresh};
+    pick(e,id,scale){
+      if(!scene||!graph?.nodes.has(id))return false;
+      const target=componentTransformRoots(graph,[id])[0];
+      if(!target)return false;
+      view.curves.selection.clear();refresh();
+      if(target.disabled)return false;
+      if(!scale&&(e.shiftKey||!ids.includes(target.id)))select(target.id,e.shiftKey,true);
+      else{focusRow=target.id;mode='layers';draw()}
+      return target.id;
+    },componentTarget(id){return componentTransformRoots(graph,[id])[0]?.id??id},move,resize,refresh};
 }

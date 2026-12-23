@@ -93,6 +93,8 @@ export function checkPositionProject(root,{requireLayers=false,edits=false,accep
   for(const id of Object.keys(state.values.layers??{}))if(!spec.compositions.some(s=>s.id===id&&s.layerVersion===1))throw Error(`未登记图层合成 ${id}`);
   for (const key of Object.keys(state.values.positions)) if (!ids.has(key)) throw Error(`存在未声明的位置 ID：${key}`);
   for (const key of Object.keys(state.values.scales ?? {})) if (!scalable.has(key)) throw Error(`未声明可缩放：${key}`);
+  for (const key of Object.keys(state.values.scalesX ?? {})) if (!scalable.has(key)) throw Error(`未声明宽度缩放：${key}`);
+  for (const key of Object.keys(state.values.scalesY ?? {})) if (!scalable.has(key)) throw Error(`未声明高度缩放：${key}`);
   for (const key of Object.keys(state.values.timing ?? {})) if (!eventIds.has(key)) throw Error(`存在未声明的时间事件：${key}`);
   if (state.values.content !== undefined) validateContentOverrides(state.values.content, content);
   const checks=acceptance?(checkEditability(root,spec,state.values)??[]):[];

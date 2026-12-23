@@ -113,7 +113,7 @@ export function importPart(doc,scene,frame,{part,files,name},makeId=family){
     return file;
   };
   const root=ids.get(part.root);
-  const objects=part.layers.map(({layer,position,scale,effects})=>{
+  const objects=part.layers.map(({layer,position,scale,scaleX,scaleY,effects})=>{
     if(manifest.components?.some(c=>c.name===layer.component)&&!(part.drawing&&/^Portable[a-f0-9]{16}_\d+$/.test(layer.component)))throw Error('目标工程使用同名自绘组件 · '+layer.component);
     const n=structuredClone(layer);
     n.id=ids.get(layer.id);
@@ -148,6 +148,8 @@ export function importPart(doc,scene,frame,{part,files,name},makeId=family){
     n.pivot=[n.pivot[0]+(scene.width-part.width)/2,n.pivot[1]+(scene.height-part.height)/2];
     if(position)(values.positions??={})[n.id]=position;
     if(scale)(values.scales??={})[n.id]=scale;
+    if(scaleX)(values.scalesX??={})[n.id]=scaleX;
+    if(scaleY)(values.scalesY??={})[n.id]=scaleY;
     return n;
   });
   const inserted=part.logic?attachModule(scene,part,ids,objects):{...scene,objects:[...scene.objects,...objects]};

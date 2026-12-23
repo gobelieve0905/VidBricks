@@ -173,7 +173,7 @@ function describeLayers(scene,values,frame,request,selection){
     const {id,name,component,protect,typography,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,visible,tr,props,keys,alpha,content}=nodes.get(n.id);
     if(!include({id,name,component})){visit(id);continue;}
     if(summary){
-      rows.push({id,name,component,group,parentId,disabled,hidden,visible,protect,pivot:tr.pivot,scale:tr.scale,alpha,keyCount:keys?.length??0});
+      rows.push({id,name,component,group,parentId,disabled,hidden,visible,protect,pivot:tr.pivot,scale:tr.scale,scaleX:tr.scaleX??tr.scale,scaleY:tr.scaleY??tr.scale,alpha,keyCount:keys?.length??0});
       visit(id);
       continue;
     }
@@ -184,10 +184,10 @@ function describeLayers(scene,values,frame,request,selection){
     // The world transform and alpha are multipliers. Edits use percentage
     // channels sampled before ancestors, entrance effects and gain.
     const pose=sampleLayer(n,values,frame,nodes.get(id).time);
-    const local={position:[pose.x,pose.y],scale:n.scalable?pose.scale:undefined,opacity:pose.opacity};
+    const local={position:[pose.x,pose.y],scale:n.scalable?pose.scale:undefined,scaleX:n.scalable?pose.scaleX:undefined,scaleY:n.scalable?pose.scaleY:undefined,opacity:pose.opacity};
     rows.push({id,name,component,family:n.family,order:n.order,size:n.size,local,
       protect,typography,...timing,group,parentId,source,audio,anchorId,disabled,hidden,cutIn,cutOut,
-      visible,pivot:tr.pivot,scale:tr.scale,alpha,content:content&&{...content,...values.content?.[id]},props,keys});
+      visible,pivot:tr.pivot,scale:tr.scale,scaleX:tr.scaleX??tr.scale,scaleY:tr.scaleY??tr.scale,alpha,content:content&&{...content,...values.content?.[id]},props,keys});
     visit(id);
   }}
   visit(undefined);

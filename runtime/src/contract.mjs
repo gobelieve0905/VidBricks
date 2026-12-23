@@ -243,7 +243,12 @@ export function bindScene(registry,scene,values) {
         check(Number.isFinite(value.scale)&&value.scale>=scaleMin&&value.scale<=scaleMax,where,'组件缩放应在 10–400% 之间');
         check(members.every(member=>graph.nodes.get(member.id).scalable===true),where,'共享组件含不可缩放实例');
       }
-      const props=Object.fromEntries(Object.entries(value??{}).filter(([key])=>key!=='scale'));
+      for (const key of ['scaleX','scaleY']) if (has(value,key)) {
+        check(Number.isFinite(value[key])&&value[key]>=scaleMin&&value[key]<=scaleMax,where,`${key==='scaleX'?'宽度':'高度'}缩放应在 10–400% 之间`);
+        check(members.every(member=>graph.nodes.get(member.id).scalable===true),where,'共享组件含不可缩放实例');
+      }
+      if (has(value,'opacity')) check(Number.isFinite(value.opacity)&&value.opacity>=0&&value.opacity<=100,where,'组件透明度应在 0–100% 之间');
+      const props=Object.fromEntries(Object.entries(value??{}).filter(([key])=>!['scale','scaleX','scaleY','opacity'].includes(key)));
       for (const member of members) {
         const row = graph.nodes.get(member.id);
         checkPatch(definitions.get(row.source)??new Map(),props,scene.id+' / '+row.id,true);
@@ -275,7 +280,7 @@ export function bindScene(registry,scene,values) {
     for(const item of scene.regions) {
       const {from,to,changes}=item;
       check(Number.isSafeInteger(from)&&Number.isSafeInteger(to)&&from>=0&&from<to&&to<=graph.duration&&
-        Array.isArray(changes)&&changes.every(c=>['positions','scales','layers','timing','content','landings'].includes(c.path?.[0])&&
+        Array.isArray(changes)&&changes.every(c=>['positions','scales','scalesX','scalesY','layers','timing','content','landings'].includes(c.path?.[0])&&
           (c.path[0]!=='layers'||c.path[1]===scene.id)),scene.id,'区间修改无效');
       edges.add(from);edges.add(to);
     }
@@ -359,9 +364,10 @@ export function bindScene(registry,scene,values) {
       } else {
         const fx=[row,...graph.ancestors(row)].flatMap(n=>(n.effects??[]).filter(f=>!n.group||!f.orbit)
           .map(f=>({...f,origin:n.cutIn/scene.fps,delay:f.delay+n.cutIn/scene.fps})));
+        const affine=Array.isArray(row.tr.matrix)&&Math.abs((row.tr.scaleX??row.tr.scale)-(row.tr.scaleY??row.tr.scale))>1e-8;
         if(fx.length||row.tr.angle){
           row.fx=sampleEffects(fx,at/scene.fps,width,height);
-          if(row.tr.angle)row.fx.transform='rotate('+row.tr.angle+'deg) '+row.fx.transform;
+          if(row.tr.angle&&!affine)row.fx.transform='rotate('+row.tr.angle+'deg) '+row.fx.transform;
         }
         visuals.push({row,render:entry.render,input,...(entry.renderer==='canvas'?{canvas:true}:{})});
       }

@@ -3,9 +3,9 @@ import {ui} from '../../src/language.mjs';
 import {contentValue} from '../../src/content.mjs';
 import {eventFrame} from '../../src/timing.mjs';
 
-export const axes=['x','y','scale','opacity'];
-const error=(a,b)=>Math.max(Math.hypot(a.x-b.x,a.y-b.y),Math.abs(a.scale-b.scale),Math.abs(a.opacity-b.opacity));
-const pose=(f,p,ease='linear')=>({f,x:p.x,y:p.y,scale:p.scale,opacity:p.opacity,ease});
+export const axes=['x','y','scale','scaleX','scaleY','opacity'];
+const error=(a,b)=>Math.max(Math.hypot(a.x-b.x,a.y-b.y),Math.abs(a.scale-b.scale),Math.abs((a.scaleX??a.scale)-(b.scaleX??b.scale)),Math.abs((a.scaleY??a.scale)-(b.scaleY??b.scale)),Math.abs(a.opacity-b.opacity));
+const pose=(f,p,ease='linear')=>({f,x:p.x,y:p.y,scale:p.scale,scaleX:p.scaleX??p.scale,scaleY:p.scaleY??p.scale,opacity:p.opacity,ease});
 const at=(n,values,t)=>sampleLayer(n,values,t,t);
 
 // Iterative subdivision, bounded even for adversarial zig-zags. After the

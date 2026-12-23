@@ -48,6 +48,8 @@
 
 在 `animationVersion:1` 合成中，`layer` 还接受 `timeMode`、`animation` 和绑定音效的 `sync`。时间模式包括 adaptive、stretch、loop、hold、source、custom。同步点包括 action、start、exit、end。动画整体替换，修改一端时保留另一端，传空对象关闭效果。核对 `motion`、`sourceFrame` 和 `anchorId`，避免给跟随音效重复加偏移。
 
+画布命中自定义组件的内部子层时，移动、缩放、对齐和吸附统一定位到最近的组件根层，组件内部子层随根层一起变换。普通 `Group` 仍按图层树的当前选择处理。
+
 用 `keyEdits` 只改已有源帧，保留其余键和通道。重复帧、缺失帧或同时传 `keys` 会被拒绝。要新增、删除或重定时时先读取原始 `keys`。写入完整轨道时 `f` 必须严格递增，缓动可用 linear、smooth、in、out、hold 或四个 0–1 的 cubic Bezier 数值。
 
 以下是可分别使用的操作示例。

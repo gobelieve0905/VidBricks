@@ -15,7 +15,7 @@ const cleanName=value=>{
   if(typeof value!=='string'||!value.trim()||value.trim().length>100)throw Error('请输入 1–100 字的名称');
   return value.trim();
 };
-const leafTypes=['positions','scales','timing','landings','content','layers','objects','regions'];
+const leafTypes=['positions','scales','scalesX','scalesY','timing','landings','content','layers','objects','regions'];
 export const editionKey=choice=>axes.map(k=>choice?.[k]??'').join('|');
 export const isMaster=choice=>!axes.some(k=>choice?.[k]);
 export const targetOf=choice=>{
@@ -86,7 +86,7 @@ export function updateEdition(doc,id,choice,update) {
 function parts(doc,id) {
   const scene=selectScene(doc.manifest,id),values=doc.values;
   return {objects:Object.fromEntries(scene.objects.map(n=>[n.id,n])),regions:scene.regions??[],
-    positions:values.positions,scales:values.scales??{},timing:values.timing??{},landings:values.landings,
+    positions:values.positions,scales:values.scales??{},scalesX:values.scalesX??{},scalesY:values.scalesY??{},timing:values.timing??{},landings:values.landings,
     content:values.content??{},layers:layerData(scene,values)};
 }
 function unpack(doc,id,state) {

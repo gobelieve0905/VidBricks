@@ -1,5 +1,5 @@
 import {linkedOperations} from './editions.mjs';
-import {layerFrame,layerGraph,editLayers,sampleLayer} from '../../src/layers.mjs';
+import {layerFrame,layerGraph,editLayers,sampleLayer,componentRoot} from '../../src/layers.mjs';
 import {contentValue} from '../../src/content.mjs';
 import {differences,patch,same} from '../../src/changes.mjs';
 import {selectScene} from './scene.mjs';
@@ -8,14 +8,14 @@ import {editProject} from './edit.mjs';
 import {validateProject} from './contract.mjs';
 
 export const properties={
-  position:'位置',scale:'大小',style:'样式',text:'文字',asset:'素材',timing:'时序',animation:'动画',structure:'结构'
+  position:'位置',scale:'大小',scaleX:'宽度',scaleY:'高度',style:'样式',text:'文字',asset:'素材',timing:'时序',animation:'动画',structure:'结构'
 };
 const all=Object.keys(properties);
 const classes={
   move:['position'],position:['position'],scale:['scale'],color:['style'],text:['text'],asset:['asset'],
-  component:['style','scale'],frame:['timing'],duplicate:['structure'],arrange:['structure','position','timing'],
+  component:['style','scale','scaleX','scaleY'],frame:['timing'],duplicate:['structure'],arrange:['structure','position','timing'],
   hidden:['style','structure'],locked:['structure'],opacity:['style'],effects:['animation'],effect:['animation'],animation:['animation'],
-  keys:['animation','position','scale','style'],props:['style'],typography:['style'],
+  keys:['animation','position','scale','scaleX','scaleY','style'],props:['style'],typography:['style'],
   shift:['timing'],in:['timing'],out:['timing'],timeMode:['timing','animation'],sync:['timing'],order:['structure'],name:['structure']
 };
 export function protection(scene,values,ids,fields,enabled) {
@@ -42,6 +42,10 @@ export function scopeFor(scene,values,options={},frame=0) {
   if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from||to>duration)throw Error('区间须在合成内，出点应晚于入点');
   const restrict=kind==='selection'||options.targets!==undefined;
   const selected=new Set(kind==='selection'?options.ids:options.targets);
+  if(restrict&&selected.size)for(const id of [...selected]){
+    const row=graph.nodes.get(id),root=componentRoot(graph,row);
+    if(root?.id)selected.add(root.id);
+  }
   if(restrict&&(!selected.size||[...selected].some(id=>!graph.nodes.has(id)||graph.nodes.get(id).removed)))
     throw Error('请选择当前合成中的有效图层');
   const ids=graph.all.filter(n=>!n.removed&&
@@ -68,13 +72,14 @@ export function inspectChanges(scene,values,scope,operations) {
       if(k!=='keyEdits'||!Array.isArray(value.keyEdits))return classes[k]??all;
       return ['animation',...value.keyEdits.flatMap(p=>Object.keys(p??{}).flatMap(key=>
         key==='f'?[]:key==='opacity'?['style']:key==='scale'?['scale']:
-        key==='x'||key==='y'?['position']:classes.keys))];
+        key==='x'||key==='y'?['position']:key==='scaleX'?['scaleX']:key==='scaleY'?['scaleY']:classes.keys))];
     };
     const keys=op==='layer'?[...new Set(Object.keys(value??{}).flatMap(fields))]:[...(classes[op]??all)];
-    const writesPose=['move','position','scale'].includes(op)||op==='component'&&value?.scale!==undefined||op==='layer'&&value?.opacity!==undefined;
+    const writesPose=['move','position','scale'].includes(op)||op==='component'&&(['scale','scaleX','scaleY','opacity'].some(key=>value?.[key]!==undefined))||op==='layer'&&(['opacity','scaleX','scaleY'].some(key=>value?.[key]!==undefined));
     const poseTargets=op==='component'?graph.all.filter(row=>row.family===id):[graph.nodes.get(id)];
     if(writesPose&&poseTargets.some(row=>row?.keys?.length)&&!keys.includes('animation'))keys.push('animation');
     let targets=[graph.nodes.get(id)];
+    if(op==='layer'&&['opacity','scaleX','scaleY'].some(key=>Object.hasOwn(value??{},key)))targets=[componentRoot(graph,graph.nodes.get(id))];
     if(op==='component')targets=graph.all.filter(n=>n.family===id);
     if(op==='arrange')targets=(value?.ids??[id]).map(id=>graph.nodes.get(id));
     if(op==='frame') {

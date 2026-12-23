@@ -1,7 +1,7 @@
 import {visualSlot,contentValue} from './content.mjs';
 import {validTypography} from './typography.mjs';
 import {isPositionId,positionOffset} from './position.mjs';
-import {resolveTransforms,scalePercent,parentDelta,rotateVector} from './transform.mjs';
+import {resolveTransforms,scalePercent,scaleAxisPercent,parentDelta,rotateVector} from './transform.mjs';
 import {timeModes,syncModes,isMode,hasClock,validAnimation,setClock,sourceTime,animationState,cueOffset,cueAt} from './animation.mjs';
 export {sourceTime,sourceToFrame,animationState} from './animation.mjs';
 import {eventFrame} from './timing.mjs';
@@ -51,11 +51,12 @@ export function validateLayerScene(scene){
   }
   return scene;
 }
-export const limits={x:[-4096,4096],y:[-4096,4096],scale:[10,400],opacity:[0,100]};
+export const limits={x:[-4096,4096],y:[-4096,4096],scale:[10,400],scaleX:[10,400],scaleY:[10,400],opacity:[0,100]};
 function validKeys(keys){
   return Array.isArray(keys)&&keys.every((k,i)=>record(k)&&frame(k.f)&&(!i||k.f>keys[i-1].f)&&
     Object.keys(k).every(key=>['f','ease'].includes(key)||Object.hasOwn(limits,key))&&
-    Object.entries(limits).every(([key,range])=>number(k[key],...range))&&
+    number(k.x,...limits.x)&&number(k.y,...limits.y)&&number(k.scale,...limits.scale)&&number(k.opacity,...limits.opacity)&&
+    (k.scaleX===undefined||number(k.scaleX,...limits.scaleX))&&(k.scaleY===undefined||number(k.scaleY,...limits.scaleY))&&
     (['hold','linear','smooth','in','out'].includes(k.ease)||Array.isArray(k.ease)&&k.ease.length===4&&k.ease.every(n=>number(n,0,1))));
 }
 export function validateLayers(layers){
@@ -252,7 +253,7 @@ export function interpolateCurve(t,ease){
 }
 export function sampleLayer(n,values,f,time=undefined){
   const [x,y]=positionOffset(values.positions,n.id);
-  if(!n.keys?.length)return {x,y,scale:scalePercent(values,n.id),opacity:n.opacity??100};
+  if(!n.keys?.length)return {x,y,scale:scalePercent(values,n.id),scaleX:scaleAxisPercent(values,n.id,'x'),scaleY:scaleAxisPercent(values,n.id,'y'),opacity:n.opacity??100};
   time??=sourceTime(n,f);
   // Validated keys are strictly increasing. Random seeks need no cursor.
   let i=0,end=n.keys.length;
@@ -261,9 +262,14 @@ export function sampleLayer(n,values,f,time=undefined){
     if(n.keys[mid].f>time)end=mid;
     else i=mid+1;
   }
-  if(i===0||i===n.keys.length)return n.keys[i===0?0:i-1];
+  if(i===0||i===n.keys.length){
+    const k=n.keys[i===0?0:i-1];
+    return {...k,scaleX:k.scaleX??k.scale,scaleY:k.scaleY??k.scale};
+  }
   const a=n.keys[i-1],b=n.keys[i],u=interpolateCurve((time-a.f)/(b.f-a.f),a.ease);
   return {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,scale:a.scale+(b.scale-a.scale)*u,
+    scaleX:(a.scaleX??a.scale)+((b.scaleX??b.scale)-(a.scaleX??a.scale))*u,
+    scaleY:(a.scaleY??a.scale)+((b.scaleY??b.scale)-(a.scaleY??a.scale))*u,
     opacity:a.opacity+(b.opacity-a.opacity)*u};
 }
 // The full graph is validated first. Restrict per-frame calculations only,
@@ -289,13 +295,14 @@ export function effectSegment(keys,p){
 }
 // Optional dynamic pivots are evaluated at each instance's source frame.
 export function layerFrame(graph,values,f,solo=[],pivot){
-  const positions={},scales={},active=new Set(solo.filter(id=>graph.nodes.has(id)));
+  const positions={},scales={},scalesX={},scalesY={},active=new Set(solo.filter(id=>graph.nodes.has(id)));
   let rotations;
   const rows=graph.all.map(original=>{
     const n=graph.animationVersion===1&&original.repeatOut!==undefined?cueAt(original,f):original;
     const time=sourceTime(n,f),s=sampleLayer(n,values,f,time);
     const motion=hasClock(n)?animationState(n,f,time):null;
     positions[n.id]=[s.x,s.y]; scales[n.id]=s.scale*(motion?.scale??1);
+    scalesX[n.id]=s.scaleX*(motion?.scale??1);scalesY[n.id]=s.scaleY*(motion?.scale??1);
     const row={...n,time,alpha:s.opacity/100*(motion?.opacity??1)};
     if(n.group&&n.effects)for(const effect of n.effects){
       if(!effect.orbit||effect.disabled)continue;
@@ -309,7 +316,7 @@ export function layerFrame(graph,values,f,solo=[],pivot){
     row.pivot=pivot?.(motion?row:n,time)??n.pivot;
     return row;
   });
-  const transforms=resolveTransforms(rows,{positions,scales,rotations});
+  const transforms=resolveTransforms(rows,{positions,scales,scalesX,scalesY,rotations});
   const nodes=new Map(),gain=new Map();
   for(const n of rows){
     const parent=nodes.get(n.parentId);
@@ -359,7 +366,11 @@ function insertPose(keys,index,pose){
     const f=Math.floor((start.f+end.f)/2);
     const t=parameter(f),progress=bez(curve[1],curve[3],t);
     const mid={f};
-    for(const key of Object.keys(limits))mid[key]=a[key]+(b[key]-a[key])*progress;
+    for(const key of Object.keys(limits)){
+      if((key==='scaleX'||key==='scaleY')&&a[key]===undefined&&b[key]===undefined)continue;
+      const av=a[key]??a.scale,bv=b[key]??b.scale;
+      mid[key]=av+(bv-av)*progress;
+    }
     segment(start,mid);segment(mid,end);
   }
   segment(a,pose);segment(pose,b);
@@ -368,6 +379,14 @@ function insertPose(keys,index,pose){
 
 export function changePose(values,scene,n,frame,patch){
   const pose={...sampleLayer(n,values,frame),...patch};
+  if(Object.hasOwn(patch,'scale')&&patch.scaleX===undefined&&patch.scaleY===undefined)
+    pose.scaleX=pose.scaleY=pose.scale;
+  if(patch.scaleX!==undefined)pose.scaleX=patch.scaleX;
+  if(patch.scaleY!==undefined)pose.scaleY=patch.scaleY;
+  if(!Object.hasOwn(patch,'scaleX')&&!Object.hasOwn(patch,'scaleY')&&
+     !n.keys?.some(key=>key.scaleX!==undefined||key.scaleY!==undefined)){
+    delete pose.scaleX;delete pose.scaleY;
+  }
   // Imported tracks may contain fractional values. Editing one channel
   // must not quantize any of the others.
   for(const [k,[min,max]] of Object.entries(limits)){
@@ -383,27 +402,58 @@ export function changePose(values,scene,n,frame,patch){
       [...track.filter(k=>k.f!==f),{...pose,f,ease:patch.ease??existing?.ease??'linear'}];
     return editLayers(scene,values,{[n.id]:{keys:keys.sort((a,b)=>a.f-b.f)}});
   }
-  const next={...values,positions:{...values.positions,[n.id]:[pose.x,pose.y]},scales:{...values.scales,[n.id]:pose.scale}};
+  const scales={...values.scales},scalesX={...values.scalesX},scalesY={...values.scalesY};
+  if(pose.scale===100)delete scales[n.id];else scales[n.id]=pose.scale;
+  if(pose.scaleX!==undefined){if(pose.scaleX===100)delete scalesX[n.id];else scalesX[n.id]=pose.scaleX;}
+  if(pose.scaleY!==undefined){if(pose.scaleY===100)delete scalesY[n.id];else scalesY[n.id]=pose.scaleY;}
+  const next={...values,positions:{...values.positions,[n.id]:[pose.x,pose.y]},scales};
+  if(Object.keys(scalesX).length||values.scalesX!==undefined)next.scalesX=scalesX;
+  if(Object.keys(scalesY).length||values.scalesY!==undefined)next.scalesY=scalesY;
   return patch.opacity===undefined?next:editLayers(scene,next,{[n.id]:{opacity:pose.opacity}});
 }
 
-function scaleTrackByRatio(values,scene,n,ratio){
-  if(!Number.isFinite(ratio)||ratio<=0)throw Error('缩放比例无效');
+// A custom component is stored as a Group root with vb-part-* family and
+// separate vb-slot-* child families. Transform actions target that root so a
+// canvas drag never moves only one internal slot.
+export function componentRoot(graph,n){
+  if(!n)return n;
+  return [n,...graph.ancestors(n)].find(row=>row.component==='Group'&&/^(vb-part|vb-free)-/.test(row.family??''))??n;
+}
+
+export function componentTransformRoots(graph,ids){
+  const roots=new Map();
+  for(const id of ids??[]){
+    const row=graph.nodes.get(id),root=componentRoot(graph,row);
+    if(root&&!root.removed)roots.set(root.id,root);
+  }
+  return [...roots.values()];
+}
+
+function scaleTrackByRatio(values,scene,n,ratioX,ratioY=ratioX){
+  if(!Number.isFinite(ratioX)||!Number.isFinite(ratioY)||ratioX<=0||ratioY<=0)throw Error('缩放比例无效');
   if(n.keys?.length){
     const keys=n.keys.map(key=>{
-      const scale=key.scale*ratio;
+      const scale=key.scale*(ratioX===ratioY?ratioX:1);
+      const scaleX=(key.scaleX??key.scale)*ratioX,scaleY=(key.scaleY??key.scale)*ratioY;
       if(!Number.isFinite(scale)||scale<limits.scale[0]||scale>limits.scale[1])
         throw Error(`缩放会超出 ${n.name} 的 10–400% 范围`);
-      return {...key,scale};
+      if(!Number.isFinite(scaleX)||scaleX<limits.scaleX[0]||scaleX>limits.scaleX[1]||!Number.isFinite(scaleY)||scaleY<limits.scaleY[0]||scaleY>limits.scaleY[1])
+        throw Error(`宽高缩放会超出 ${n.name} 的 10–400% 范围`);
+      return {...key,scale,scaleX,scaleY};
     });
     return editLayers(scene,values,{[n.id]:{keys}});
   }
-  const scale=scalePercent(values,n.id)*ratio;
+  const scale=scalePercent(values,n.id)*(ratioX===ratioY?ratioX:1);
+  const scaleX=scaleAxisPercent(values,n.id,'x')*ratioX,scaleY=scaleAxisPercent(values,n.id,'y')*ratioY;
   if(!Number.isFinite(scale)||scale<limits.scale[0]||scale>limits.scale[1])
     throw Error(`缩放会超出 ${n.name} 的 10–400% 范围`);
-  const scales={...values.scales};
+  if(!Number.isFinite(scaleX)||scaleX<limits.scaleX[0]||scaleX>limits.scaleX[1]||!Number.isFinite(scaleY)||scaleY<limits.scaleY[0]||scaleY>limits.scaleY[1])
+    throw Error(`宽高缩放会超出 ${n.name} 的 10–400% 范围`);
+  const scales={...values.scales},scalesX={...values.scalesX},scalesY={...values.scalesY};
   if(scale===100)delete scales[n.id];else scales[n.id]=scale;
-  return {...values,scales};
+  if(scaleX===100)delete scalesX[n.id];else scalesX[n.id]=scaleX;
+  if(scaleY===100)delete scalesY[n.id];else scalesY[n.id]=scaleY;
+  return {...values,scales,scalesX,scalesY};
 }
 
 // Apply the requested visible scale to an instance for its complete track.
@@ -416,6 +466,15 @@ export function scaleWholeTrack(values,scene,n,frame,target){
   const current=sampleLayer(n,values,frame).scale;
   if(!Number.isFinite(current)||current<=0)throw Error('当前缩放无效');
   return scaleTrackByRatio(values,scene,n,target/current);
+}
+
+export function scaleWholeTrackAxis(values,scene,n,frame,axis,target){
+  if(!n?.scalable)throw Error(`对象不支持该缩放：${n?.id??''}`);
+  const key=axis==='x'?'scaleX':axis==='y'?'scaleY':undefined;
+  if(!key||!Number.isFinite(target)||target<limits[key][0]||target>limits[key][1])throw Error('宽高缩放应在 10–400% 之间');
+  const current=sampleLayer(n,values,frame)[key];
+  if(!Number.isFinite(current)||current<=0)throw Error('当前宽高缩放无效');
+  return scaleTrackByRatio(values,scene,n,axis==='x'?target/current:1,axis==='y'?target/current:1);
 }
 
 // Scale every root instance in one component family. Descendant slots inherit
@@ -438,6 +497,23 @@ export function scaleComponentFamily(values,scene,family,frame,target,referenceI
     if(!member.scalable)throw Error(`共享组件成员不支持缩放：${member.id}`);
     next=scaleTrackByRatio(next,scene,member,ratio);
   }
+  return next;
+}
+
+export function scaleComponentFamilyAxis(values,scene,family,frame,axis,target,referenceId){
+  const graph=layerGraph(scene,values),members=graph.all.filter(n=>n.family===family&&!n.removed);
+  if(!members.length)throw Error(`找不到可编辑的共享组件 ${family}`);
+  if(members.some(n=>n.disabled))throw Error('共享组件含锁定实例');
+  const key=axis==='x'?'scaleX':axis==='y'?'scaleY':undefined;
+  if(!key||!Number.isFinite(target)||target<limits[key][0]||target>limits[key][1])throw Error('组件宽高缩放应在 10–400% 之间');
+  const roots=members.filter(n=>!graph.ancestors(n).some(parent=>parent.family===family));
+  const reference=roots.find(n=>n.id===referenceId)??roots[0];
+  if(!reference?.scalable)throw Error(`共享组件不支持缩放：${family}`);
+  if(roots.some(n=>!n.scalable))throw Error(`共享组件成员不支持缩放：${family}`);
+  const current=sampleLayer(reference,values,frame)[key];
+  if(!Number.isFinite(current)||current<=0)throw Error('当前组件宽高缩放无效');
+  const ratio=target/current;let next=values;
+  for(const member of roots)next=scaleTrackByRatio(next,scene,member,axis==='x'?ratio:1,axis==='y'?ratio:1);
   return next;
 }
 const uid=()=>`i-${crypto.randomUUID()}`;
@@ -464,7 +540,7 @@ export function duplicateLayers(scene,values,ids,{full=false,detached=false,sour
       (!n.audio||!n.anchor||owners.has(n.anchorId)))selected.add(n.id);
   }
   const mapping=new Map(),families=new Map(),batches=new Map(),changes={};
-  const next={...values,positions:{...values.positions},scales:{...values.scales},content:{...values.content}};
+  const next={...values,positions:{...values.positions},scales:{...values.scales},scalesX:{...values.scalesX},scalesY:{...values.scalesY},content:{...values.content}};
   const data=layerData(scene,source),components={...layerData(scene,values).components};
   for(const n of graph.all){
     if(n.removed||(!selected.has(n.id)&&!mapping.has(n.parentId)))continue;
@@ -492,6 +568,8 @@ export function duplicateLayers(scene,values,ids,{full=false,detached=false,sour
       else changes[id].copyOffset=Math.min(4096,(e.copyOffset??0)+offset);
     }
     if(source.scales?.[n.id])next.scales[id]=source.scales[n.id];
+    if(source.scalesX?.[n.id])next.scalesX[id]=source.scalesX[n.id];
+    if(source.scalesY?.[n.id])next.scalesY[id]=source.scalesY[n.id];
     if(source.content?.[n.id])next.content[id]=source.content[n.id];
   }
   if(!Object.keys(next.content).length)delete next.content;

@@ -104,6 +104,8 @@ option{color:var(--ink);background:var(--well)}
 .outline button{position:absolute;pointer-events:auto;padding:0;background:var(--accent);height:auto;min-width:0;touch-action:none}
 .outline button:hover:not(:disabled){background:#ffc398;color:#2a1509}
 .outline .scale{width:calc(12 * var(--px));height:calc(12 * var(--px));right:calc(-6 * var(--px));bottom:calc(-6 * var(--px));border-radius:2px;cursor:nwse-resize;border:var(--px) solid #44230d}
+.outline .scaleX{width:calc(12 * var(--px));height:calc(8 * var(--px));right:calc(-6 * var(--px));top:calc(50% - 4 * var(--px));border-radius:2px;cursor:ew-resize;border:var(--px) solid #44230d}
+.outline .scaleY{width:calc(8 * var(--px));height:calc(12 * var(--px));right:calc(50% - 4 * var(--px));bottom:calc(-6 * var(--px));border-radius:2px;cursor:ns-resize;border:var(--px) solid #44230d}
 .outline .move{font-size:calc(11 * var(--px));padding:0 calc(5 * var(--px));bottom:100%;left:calc(-2 * var(--px));white-space:nowrap;cursor:move;color:#2a1509;border-radius:3px 3px 0 0}
 #transport{height:44px;flex:none;justify-content:space-between;padding:0 14px;position:relative;gap:6px;background:#19191d;border-top:1px solid #29292e}
 .cluster{gap:3px}

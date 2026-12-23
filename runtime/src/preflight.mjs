@@ -20,7 +20,9 @@ function points(scene,graph,full) {
 }
 function bounds({row,input}) {
   const [x,y]=row.tr.pivot;
-  const w=input.width*row.tr.scale,h=input.height*row.tr.scale;
+  const matrix=row.tr.matrix;
+  const w=matrix?Math.abs(matrix[0])*input.width+Math.abs(matrix[2])*input.height:input.width*(row.tr.scaleX??row.tr.scale);
+  const h=matrix?Math.abs(matrix[1])*input.width+Math.abs(matrix[3])*input.height:input.height*(row.tr.scaleY??row.tr.scale);
   return {row,left:x-w/2,right:x+w/2,top:y-h/2,bottom:y+h/2,area:w*h};
 }
 function coverage(a,b) {

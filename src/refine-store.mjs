@@ -12,18 +12,24 @@ const object = value => value && typeof value === 'object' && !Array.isArray(val
 const integer = (value, limit) => Number.isSafeInteger(value) && Math.abs(value) <= limit;
 
 export function validateRefinement(value) {
-  if (!object(value) || Object.keys(value).some(key => !['positions', 'landings', 'scales', 'timing', 'content', 'layers'].includes(key)) || (value.scales !== undefined && !object(value.scales)) || (value.timing !== undefined && !object(value.timing)) || !object(value.positions) || !object(value.landings)) throw Error('精修数据格式无效');
+  if (!object(value) || Object.keys(value).some(key => !['positions', 'landings', 'scales', 'scalesX', 'scalesY', 'timing', 'content', 'layers'].includes(key)) || (value.scales !== undefined && !object(value.scales)) || (value.scalesX !== undefined && !object(value.scalesX)) || (value.scalesY !== undefined && !object(value.scalesY)) || (value.timing !== undefined && !object(value.timing)) || !object(value.positions) || !object(value.landings)) throw Error('精修数据格式无效');
   const positions = Object.entries(value.positions);
   const landings = Object.entries(value.landings);
   const timing = Object.entries(value.timing ?? {});
   const scales = Object.entries(value.scales ?? {});
+  const scalesX = Object.entries(value.scalesX ?? {});
+  const scalesY = Object.entries(value.scalesY ?? {});
   if (timing.some(([key,n]) => !isPositionId(key) || !integer(n,maxTimingOffset)) ||
       scales.some(([key, n]) => !isPositionId(key) || !Number.isFinite(n) || n < scaleMin || n > scaleMax) ||
+      scalesX.some(([key, n]) => !isPositionId(key) || !Number.isFinite(n) || n < scaleMin || n > scaleMax) ||
+      scalesY.some(([key, n]) => !isPositionId(key) || !Number.isFinite(n) || n < scaleMin || n > scaleMax) ||
       positions.some(([key, offset]) => !isPositionId(key) || !Array.isArray(offset) || offset.length !== 2 || !offset.every(v => Number.isFinite(v) && Math.abs(v) <= 4096)) ||
       landings.some(([key, offset]) => !isPositionId(key) || !integer(offset, maxTimingOffset))) throw Error('精修参数超出范围');
   return {positions: Object.fromEntries(positions.filter(([, [x, y]]) => x || y)), landings: Object.fromEntries(landings.filter(([, n]) => n)),
     ...(value.timing === undefined ? {} : {timing:Object.fromEntries(timing.filter(([,n])=>n))}),
     ...(value.scales === undefined ? {} : {scales:Object.fromEntries(scales.filter(([, n]) => n !== 100))}),
+    ...(value.scalesX === undefined ? {} : {scalesX:Object.fromEntries(scalesX.filter(([, n]) => n !== 100))}),
+    ...(value.scalesY === undefined ? {} : {scalesY:Object.fromEntries(scalesY.filter(([, n]) => n !== 100))}),
     ...(value.layers === undefined ? {} : {layers:validateLayers(value.layers)}),
     ...(value.content === undefined ? {} : {content: validateContentOverrides(value.content)})};
 }
@@ -57,6 +63,8 @@ export function saveRefinement(root, {revision, values},projectChange) {
     }
     for(const id of Object.keys(valid.positions))if(!ids.has(id))throw Error(`未声明位置 ${id}`);
     for(const id of Object.keys(valid.scales??{}))if(!scalable.has(id))throw Error(`未声明缩放 ${id}`);
+    for(const id of Object.keys(valid.scalesX??{}))if(!scalable.has(id))throw Error(`未声明宽度缩放 ${id}`);
+    for(const id of Object.keys(valid.scalesY??{}))if(!scalable.has(id))throw Error(`未声明高度缩放 ${id}`);
     for(const id of Object.keys(valid.timing??{}))if(!events.has(id))throw Error(`未声明事件 ${id}`);
     validateContentOverrides(valid.content??{},defs);
   }else if(valid.layers||Object.keys(valid.content??{}).length)throw Error('精修需要工程清单');

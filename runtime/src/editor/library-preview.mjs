@@ -70,7 +70,7 @@ export function previews(scene,options){
     }else{
       const host=el('div'),mount=el('div');
       const rects=(group?visuals:[v]).map(part=>{
-        const {tr}=part.row,[x,y]=tr.pivot,w=part.input.width*tr.scale,h=part.input.height*tr.scale;
+        const {tr}=part.row,[x,y]=tr.pivot,w=part.input.width*(tr.scaleX??tr.scale),h=part.input.height*(tr.scaleY??tr.scale);
         return {part,left:x-w/2,top:y-h/2,right:x+w/2,bottom:y+h/2};
       });
       const x=Math.min(...rects.map(r=>r.left)),y=Math.min(...rects.map(r=>r.top));
@@ -88,7 +88,7 @@ export function previews(scene,options){
       box.replaceChildren(host);
       root.render(rects.map(({part:{input,row,render},left,top})=>createElement('div',{key:row.id,style:{
         position:'absolute',left:left-x,top:top-y,width:input.width,height:input.height,transformOrigin:'top left',
-        transform:'scale('+row.tr.scale+')',opacity:row.alpha}},
+        transform:'scale('+(row.tr.scaleX??row.tr.scale)+','+(row.tr.scaleY??row.tr.scale)+')',opacity:row.alpha}},
         createElement(render,{...input,assetUrl:input.asset?assetUrl(input.asset):undefined,
           frame,fps:scene.fps,mode:'preview',waitUntil:(_,task)=>Promise.resolve(task).catch(()=>{})}))));
     }

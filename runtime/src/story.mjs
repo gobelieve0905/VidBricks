@@ -205,7 +205,7 @@ export function replaceScene(doc,id,scene){
   const values=structuredClone(doc.values);
   if(values.layers)delete values.layers[id];
   for(const row of layerGraph(source,doc.values).all)
-    for(const key of ['positions','scales','content'])if(values[key])delete values[key][row.id];
+    for(const key of ['positions','scales','scalesX','scalesY','content'])if(values[key])delete values[key][row.id];
   const keep=new Set(manifest.compositions.flatMap(c=>(c.timing?.events??[]).flatMap(e=>[e.id,e.legacyKey])));
   for(const event of source.timing?.events??[]) {
     if(values.timing&&!keep.has(event.id))delete values.timing[event.id];

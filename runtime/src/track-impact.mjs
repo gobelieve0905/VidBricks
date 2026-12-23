@@ -26,7 +26,7 @@ function changes(a,b){
   if(!a.visible&&!b.visible)return fields;
   if(!same(a.tr.pivot,b.tr.pivot))fields.push('position');
   if((a.tr.angle??0)!==(b.tr.angle??0))fields.push('animation');
-  if(a.tr.scale!==b.tr.scale||!same(a.size,b.size))fields.push('scale');
+  if(a.tr.scale!==b.tr.scale||a.tr.scaleX!==b.tr.scaleX||a.tr.scaleY!==b.tr.scaleY||!same(a.size,b.size))fields.push('scale');
   if(a.alpha!==b.alpha)fields.push('style');
   if(a.time!==b.time&&(a.audio||a.effects?.length||a.animation||a.content?.video))fields.push('timing');
   return fields;

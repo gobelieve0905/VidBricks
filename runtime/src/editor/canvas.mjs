@@ -35,11 +35,17 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
     if(row.hitBox)return row.hitBox;
     const [w,h]=row.size??[scene.width,scene.height];
     const [x,y]=row.tr.pivot;
-    const width=w*row.tr.scale,height=h*row.tr.scale;
+    const sx=row.tr.scaleX??row.tr.scale,sy=row.tr.scaleY??row.tr.scale;
+    if(Array.isArray(row.tr.matrix)&&Math.abs(sx-sy)>1e-8){
+      const width=Math.abs(row.tr.matrix[0])*w+Math.abs(row.tr.matrix[2])*h;
+      const height=Math.abs(row.tr.matrix[1])*w+Math.abs(row.tr.matrix[3])*h;
+      return {left:x-width/2,top:y-height/2,width,height};
+    }
+    const width=w*sx,height=h*sy;
     return {left:x-width/2,top:y-height/2,width,height};
   }
   function box(row){
-    const rect=localBox(row),turn=angle(row);
+    const rect=localBox(row),turn=Array.isArray(row.tr.matrix)&&Math.abs((row.tr.scaleX??row.tr.scale)-(row.tr.scaleY??row.tr.scale))>1e-8?0:angle(row);
     if(!turn)return rect;
     const [x,y]=row.tr.pivot;
     const [dx,dy]=rotateVector(rect.left+rect.width/2-x,rect.top+rect.height/2-y,turn);
@@ -131,7 +137,7 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
       layer.dataset.hit=id;
       if(!outline&&related.has(id))layer.classList.add('related');
       for (const [key,v] of Object.entries(rect)) layer.style[key]=v+'px';
-      if(row&&angle(row)){
+      if(row&&angle(row)&&!(Array.isArray(row.tr.matrix)&&Math.abs((row.tr.scaleX??row.tr.scale)-(row.tr.scaleY??row.tr.scale))>1e-8)){
         const [x,y]=row.tr.pivot;
         layer.style.transformOrigin=(x-rect.left)+'px '+(y-rect.top)+'px';
         layer.style.transform='rotate('+angle(row)+'deg)';
@@ -139,10 +145,10 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
       if (outline) {
         layer.className='outline';
         const node=graph.nodes.get(id);
-        for (const action of node.scalable?['move','scale']:['move']) {
+        for (const action of node.scalable?['move','scale','scaleX','scaleY']:['move']) {
           const handle=document.createElement('button');
           handle.className=action;
-          handle.title=action==='move'?ui('移动','Move'):ui('等比缩放','Scale');
+          handle.title=action==='move'?ui('移动','Move'):action==='scaleX'?ui('调整宽度','Resize width'):action==='scaleY'?ui('调整高度','Resize height'):ui('等比缩放','Scale');
           handle.setAttribute('aria-label',handle.title);
           if (action==='move') handle.textContent=node.name;
           layer.append(handle);
@@ -177,7 +183,8 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
     const handle=e.target.closest('.outline');
     const target=handle||pickAt(e);
     const x=e.clientX,y=e.clientY;
-    const stack=e.altKey&&!handle?candidates(x,y).map(el=>el.dataset.hit).filter(id=>!graph.nodes.get(id).disabled):[];
+    const stack=e.altKey&&!handle?[...new Set(candidates(x,y).map(el=>panel().componentTarget(el.dataset.hit)))]
+      .filter(id=>!graph.nodes.get(id)?.disabled):[];
     if(stack.length){
       const same=cycle&&cycle.frame===read().frame&&Math.hypot(x-cycle.x,y-cycle.y)<4;
       const next=stack[(stack.indexOf(same?cycle.id:selected.at(-1))+1)%stack.length];
@@ -191,7 +198,7 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
   function begin(e,target,handle,stack){
     const x=e.clientX,y=e.clientY;
     if (!target) { panel().restore([],panel().context().solo);return; }
-    const id=target.dataset.hit,scale=!!handle&&e.target.classList.contains('scale');
+    const id=target.dataset.hit,axis=handle&&(e.target.classList.contains('scaleX')?'x':e.target.classList.contains('scaleY')?'y':e.target.classList.contains('scale')?'both':null),scale=axis==='both';
     if(!handle&&!stack.length&&!e.shiftKey){
       const chain=graph.ancestors(graph.nodes.get(id)).reverse();
       const scope=panel().scope();
@@ -201,38 +208,43 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
       }else lastClick={id,x,y,at:performance.now()};
     }
     const rect=target.getBoundingClientRect();
-    const extend=e.shiftKey&&selected.includes(id)&&!scale;
+    const extend=e.shiftKey&&selected.includes(id)&&!axis;
     if(!handle&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!stack.length)panel().reveal([id]);
-    if (!panel().pick(extend?{shiftKey:false}:e,id,scale) || !selected.includes(id)) return;
+    const targetId=panel().pick(extend?{shiftKey:false}:e,id,scale);
+    if (!targetId || !selected.includes(targetId)) return;
     e.preventDefault();
     const zoom=surface.getBoundingClientRect().width/scene.width;
-    drag={id,scale,zoom,extend,geometry:geometry(),x:e.clientX,y:e.clientY,base:read().draft,pointer:e.pointerId,
-      cx:rect.left+rect.width/2,cy:rect.top+rect.height/2};
+    drag={id:targetId,axis,scale,zoom,extend,geometry:geometry(),x:e.clientX,y:e.clientY,base:read().draft,pointer:e.pointerId,
+      cx:rect.left+rect.width/2,cy:rect.top+rect.height/2,width:rect.width,height:rect.height};
     surface.setPointerCapture(e.pointerId);
   };
   function sample(e) {
-    const {id,scale,zoom,x,y,base,cx,cy}=drag;
+    const {id,axis,scale,zoom,x,y,base,cx,cy,width,height}=drag;
     guides.hidden=true;
     if(Math.hypot(e.clientX-x,e.clientY-y)<3)return base;
     drag.moved=true;point=lastClick=null;
     const ratio=Math.hypot(e.clientX-cx,e.clientY-cy)/Math.max(1,Math.hypot(x-cx,y-cy));
+    const ratioX=Math.max(.01,1+(e.clientX-x)/Math.max(1,width/2)),ratioY=Math.max(.01,1+(e.clientY-y)/Math.max(1,height/2));
     let dx=(e.clientX-x)/zoom,dy=(e.clientY-y)/zoom;
     const lock=e.shiftKey?(Math.abs(dx)>=Math.abs(dy)?'y':'x'):null;
     if(lock==='x')dx=0;
     if(lock==='y')dy=0;
-    const snap=!scale&&snapping()&&!e.altKey&&drag.geometry;
+    const snap=!axis&&snapping()&&!e.altKey&&drag.geometry;
     const sx=snap&&lock!=='x'&&snap.axis('x',dx,5/zoom);
     const sy=snap&&lock!=='y'&&snap.axis('y',dy,5/zoom);
     vertical.hidden=!sx;horizontal.hidden=!sy;
     if(sx){dx=sx.delta;vertical.style.left=sx.target+'px';}
     if(sy){dy=sy.delta;horizontal.style.top=sy.target+'px';}
-    feedback.textContent=scale?'× '+ratio.toFixed(2):'ΔX '+Math.round(dx)+'   ΔY '+Math.round(dy);
+    feedback.textContent=scale?'× '+ratio.toFixed(2):axis==='x'?'宽 × '+ratioX.toFixed(2):axis==='y'?'高 × '+ratioY.toFixed(2):'ΔX '+Math.round(dx)+'   ΔY '+Math.round(dy);
     const outer=surface.getBoundingClientRect();
     feedback.style.left=Math.max(0,Math.min(scene.width-136/zoom,(e.clientX-outer.left+14)/zoom))+'px';
     feedback.style.top=Math.max(0,Math.min(scene.height-28/zoom,(e.clientY-outer.top+16)/zoom))+'px';
     guides.hidden=false;
-    if(!scale&&!dx&&!dy)return base;
-    return scale?panel().move(base,id,0,0,ratio):panel().move(base,id,dx,dy);
+    if(!axis&&!dx&&!dy)return base;
+    if(scale||axis==='x'&&e.shiftKey||axis==='y'&&e.shiftKey)return panel().move(base,id,0,0,scale?ratio:axis==='x'?ratioX:ratioY);
+    if(axis==='x')return panel().resize(base,id,'x',ratioX);
+    if(axis==='y')return panel().resize(base,id,'y',ratioY);
+    return panel().move(base,id,dx,dy);
   }
   // While dragging one unkeyed built-in video, only its transform changes.
   // Keep the decoded frame attached. Restore React's committed styles before
@@ -248,7 +260,8 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
     if(!layer?.isConnected||!layer.querySelector('video'))return false;
     const tr=layerFrame(graph,next,state.frame).nodes.get(id).tr;
     const [w,h]=n.size??[scene.width,scene.height];
-    const style={left:tr.pivot[0]-w/2+'px',top:tr.pivot[1]-h/2+'px',transform:'scale('+tr.scale+')'};
+    const sx=tr.scaleX??tr.scale,sy=tr.scaleY??tr.scale,affine=Array.isArray(tr.matrix)&&Math.abs(sx-sy)>1e-8;
+    const style={left:tr.pivot[0]-w/2+'px',top:tr.pivot[1]-h/2+'px',transform:affine?'matrix('+tr.matrix.join(',')+',0,0)':'scale('+sx+','+sy+')'};
     if(!drag.restore){
       const old={left:layer.style.left,top:layer.style.top,transform:layer.style.transform};
       drag.restore=()=>Object.assign(layer.style,old);

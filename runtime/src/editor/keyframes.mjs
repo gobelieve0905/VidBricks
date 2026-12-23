@@ -30,9 +30,9 @@ export function retime(row,selected,delta,distribute=false){
 }
 
 export function offsetKeys(keys,selected,prop,delta){
-  const limits={x:[-4096,4096],y:[-4096,4096],scale:[10,400],opacity:[0,100]};
+  const limits={x:[-4096,4096],y:[-4096,4096],scale:[10,400],scaleX:[10,400],scaleY:[10,400],opacity:[0,100]};
   const [min,max]=limits[prop];
-  const result=keys.map(key=>selected.has(key.f)?{...key,[prop]:key[prop]+delta}:key);
+  const result=keys.map(key=>selected.has(key.f)?{...key,[prop]:(key[prop]??((prop==='scaleX'||prop==='scaleY')?key.scale:0))+delta}:key);
   return result.every(k=>k[prop]>=min&&k[prop]<=max)?result:undefined;
 }
 

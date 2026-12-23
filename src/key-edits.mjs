@@ -1,5 +1,5 @@
 // The patch tool and compiler allow the same per-instance overrides.
-export const instanceFields=new Set(['keys','motion','from','to','pivot','size','x','y','scale','opacity','rotate','rotation','link','anchor','related','sync']);
+export const instanceFields=new Set(['keys','motion','from','to','pivot','size','x','y','scale','scaleX','scaleY','opacity','rotate','rotation','link','anchor','related','sync']);
 
 // Sparse updates never synthesize missing keys or replace a partial track.
 export function expandKeyEdits(row,changes){
@@ -12,7 +12,7 @@ export function expandKeyEdits(row,changes){
   for(const patch of keyEdits){
     const f=patch?.f;
     if(!Number.isSafeInteger(f)||!index.has(f)||Object.keys(patch).length<2||
-      Object.keys(patch).some(k=>!['f','x','y','scale','opacity','rotate','rotation','ease'].includes(k)))
+      Object.keys(patch).some(k=>!['f','x','y','scale','scaleX','scaleY','opacity','rotate','rotation','ease'].includes(k)))
       throw Error('keyEdits 未找到唯一帧或字段无效 '+f);
     const i=index.get(f);
     keys[i]={...keys[i],...patch};

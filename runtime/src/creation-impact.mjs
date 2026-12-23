@@ -518,5 +518,5 @@ export function changedLayers(base,next,id){
   const left=sceneOf(base,id),right=sceneOf(next,id);
   const a=layerGraph(left,base.values).nodes,b=layerGraph(right,next.values).nodes;
   return [...new Set([...a.keys(),...b.keys()])].filter(key=>!same(a.get(key),b.get(key))||
-    ['content','positions','scales'].some(field=>!same(base.values[field]?.[key],next.values[field]?.[key])));
+    ['content','positions','scales','scalesX','scalesY'].some(field=>!same(base.values[field]?.[key],next.values[field]?.[key])));
 }

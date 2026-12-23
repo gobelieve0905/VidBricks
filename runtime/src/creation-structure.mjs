@@ -23,7 +23,7 @@ export function structureScope(text,targets,words,scene){
 
 function owner(path,id){
   if(path[0]==='layers'&&path[1]===id&&path[2]==='edits')return 3;
-  return ['content','positions','scales'].includes(path[0])?1:-1;
+  return ['content','positions','scales','scalesX','scalesY'].includes(path[0])?1:-1;
 }
 // Only explicit source IDs from the brief can confer ownership of edits.
 function inherit(scene,values,scope,old,additions){
@@ -33,7 +33,7 @@ function inherit(scene,values,scope,old,additions){
     fail('请指定复制、拆分或合并的全部来源和新 ID');
   const data=layerData(scene,values),state=scene.trackState;
   const overrides=ids.map(key=>({
-    edit:data.edits[key],positions:values.positions?.[key],scales:values.scales?.[key],content:values.content?.[key],
+    edit:data.edits[key],positions:values.positions?.[key],scales:values.scales?.[key],scalesX:values.scalesX?.[key],scalesY:values.scalesY?.[key],content:values.content?.[key],
     detached:state?.detached?.includes(key),mask:state?.masks?.[key],
     regions:(scene.regions??[]).map(r=>r.changes.filter(c=>c.path[owner(c.path,scene.id)]===key)
       .map(c=>({...c,path:c.path.with(owner(c.path,scene.id),null)})))
@@ -54,7 +54,7 @@ function inherit(scene,values,scope,old,additions){
       if(first.mask)state.masks[key]=structuredClone(first.mask);
     }
     if(first.edit)data.edits[key]=structuredClone(first.edit);
-    for(const field of ['positions','scales','content'])if(first[field]!==undefined)values[field][key]=structuredClone(first[field]);
+    for(const field of ['positions','scales','scalesX','scalesY','content'])if(first[field]!==undefined)values[field][key]=structuredClone(first[field]);
     first.regions.forEach((changes,i)=>{
       for(const c of changes)scene.regions[i].changes.push({...c,path:c.path.with(owner(c.path,scene.id),key)});
     });
@@ -113,7 +113,7 @@ export function editStructure(doc,id,proposal,scope){
   }
   if(adding)for(const row of additions){
     if(graph.nodes.has(row.id)||otherIds.has(row.id)||Object.hasOwn(Object.prototype,row.id)||
-      ['positions','content','scales'].some(field=>Object.hasOwn(next.values[field]??{},row.id)))fail(row.id+' 与已有实例冲突');
+      ['positions','content','scales','scalesX','scalesY'].some(field=>Object.hasOwn(next.values[field]??{},row.id)))fail(row.id+' 与已有实例冲突');
     if(row.parentId&&!additions.some(n=>n.id===row.parentId))unlocked(row.parentId);
     delete scene.lineage?.[row.id];
     scene.objects.push(structuredClone(row));
@@ -131,7 +131,7 @@ export function editStructure(doc,id,proposal,scope){
       delete state?.masks?.[key];
       delete layerData(scene,next.values).edits[key];
       if(!otherIds.has(key))
-        for(const field of ['positions','content','scales'])delete next.values[field]?.[key];
+        for(const field of ['positions','content','scales','scalesX','scalesY'])delete next.values[field]?.[key];
     }
     if(scene.regions)scene.regions=scene.regions.map(r=>({...r,changes:r.changes.filter(c=>!removed.has(c.path[owner(c.path,id)]))})).filter(r=>r.changes.length);
   }

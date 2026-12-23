@@ -14,7 +14,7 @@ function snapshot(scene,values,frame){
   for(const n of layerGraph(scene,active).all){
     if(n.removed)continue;
     const [x,y]=active.positions?.[n.id]??[0,0];
-    const fields={x,y,scale:active.scales?.[n.id]??100,opacity:n.opacity??100,
+    const fields={x,y,scale:active.scales?.[n.id]??100,scaleX:active.scalesX?.[n.id]??active.scales?.[n.id]??100,scaleY:active.scalesY?.[n.id]??active.scales?.[n.id]??100,opacity:n.opacity??100,
       size:n.size,pivot:n.pivot,crop:n.crop,effects:n.effects,role:n.role,family:n.family,
       shift:n.shift??0,in:n.in,out:n.out,from:n.from,to:n.to,order:n.order,parent:n.parentId,
       hidden:!!n.hidden,name:n.name,props:n.props,animation:n.animation,typography:n.typography,
@@ -89,12 +89,12 @@ export function replacementConflicts(before,after,id,marks){
       if(!node)continue;
       const {edits,components}=layerData(scene,values);
       const edit=edits[layer]??{},shared=components[node.family]??{},content=values.content?.[layer]??{};
-      const moved=Object.hasOwn(values.positions??{},layer),scaled=Object.hasOwn(values.scales??{},layer);
+      const moved=Object.hasOwn(values.positions??{},layer),scaled=Object.hasOwn(values.scales??{},layer),scaledX=Object.hasOwn(values.scalesX??{},layer),scaledY=Object.hasOwn(values.scalesY??{},layer);
       const affected=field==='exists'
-        ? moved||scaled||Object.keys(edit).length||Object.keys(shared).length||Object.keys(content).length
+        ? moved||scaled||scaledX||scaledY||Object.keys(edit).length||Object.keys(shared).length||Object.keys(content).length
         : field==='props'?Object.hasOwn(shared,key)||Object.hasOwn(edit.props??{},key)
         : field==='x'||field==='y'?moved
-        : field==='scale'?scaled
+        : field==='scale'?scaled||scaledX||scaledY
         : Object.hasOwn(content,field)||Object.hasOwn(edit,({parent:'parentId',mode:'timeMode'})[field]??field);
       if(!affected)continue;
     }

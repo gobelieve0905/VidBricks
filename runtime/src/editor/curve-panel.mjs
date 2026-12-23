@@ -59,7 +59,7 @@ export function curvePanel({root,scene,read,commit,preview,seek,pause,play,occup
         <select aria-label="${ui('调整属性','Property')}" id="property">
           <option value="time">${ui('时间 · 帧','Time · f')}</option>
           <option value="x">X · px</option><option value="y">Y · px</option>
-          <option value="scale">${ui('缩放 · %','Scale · %')}</option>
+          <option value="scale">${ui('缩放 · %','Scale · %')}</option><option value="scaleX">${ui('宽度 · %','Width · %')}</option><option value="scaleY">${ui('高度 · %','Height · %')}</option>
           <option value="opacity">${ui('透明度 · %','Opacity · %')}</option>
         </select>
         <input id="amount" type="number" step="1" required value="1" aria-label="${ui('增减量','Delta')}">
