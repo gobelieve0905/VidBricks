@@ -13,10 +13,18 @@ VidBricks Agent 的执行边界固定为原生 Agent、默认 VidBricks Skill、
 - 所有客户端使用相同的 `vb.mjs` 请求协议和同一份 `catalog.json`。原生桌面客户端的通道目录位于绑定工程的 `.vidbricks/agent-turns/`，避免桌面沙箱无法访问系统临时目录。
 - Codex app-server 新会话把工具注册为 `vidbricks` 动态工具命名空间，并把 Skill 放入原生 `developerInstructions`。已有会话沿用相同的开发者上下文和项目内文件通道，保持会话连续性。
 - 宿主只在回合开始读取一次当前工程上下文，并把用户选区、播放头、标注、引用和设置写入 `context.json`。Agent 是否调用 `video_begin`、何时绑定规格或素材、如何观察和修订，都由 Agent 根据原话和 Skill 自主决定。工具在执行时仍校验工程版本、范围、锁定和参数，不能把旧画布、旧版本或旧选区拼接进当前修改。
-- 透明代理禁止宿主预先调用 `video_begin`，禁止预读并强制复用素材，禁止注入改写后的创作提示，禁止规定 `list`、观察、写入、验收或保存的固定顺序。用户明确选择的素材、锁定、选区和标注仍作为上下文与工具权限边界传入。
+- 透明代理禁止宿主预先调用 `video_begin`，禁止预读并强制复用素材，禁止注入改写后的创作提示。设计确认和交付验收之外，宿主不规定工具调用顺序。用户明确选择的素材、锁定、选区和标注仍作为上下文与工具权限边界传入。
 - 宿主可以提供权限、暂存、预览和撤销能力。原生 Agent 仍负责分析、创作、观察和决定修订路径。任何通用能力修复都要跨题材、跨工程和跨入口验证。
 
 这份契约适用于 Codex、Claude、ACP、Pi 以及外部交接。客户端的登录和传输协议可以不同，创作能力由 Runtime Profile 统一约束，用户要求、Skill、上下文语义和工具请求语义保持一致。
+
+## 在对话中确认设计稿
+
+只读咨询和分析可直接回答。要新建视频或修改结果，Agent 先在临时工作区试作，在当前对话里直接展示多张不同的 PNG 或 JPEG 设计图。编辑器将「退回修改」和「确认设计稿」放在图片下方，退回时可以附上修改意见。全部图片加载成功后才能确认。只有当前一组可以操作，退回、取消和未回复都不会启动改稿。
+
+用户确认方向后，Agent 自主决定风格、分镜、制作方法和工具，不要求选择创作模式。交付前按已确认的目标核对本版画面、变化及相关混音。改变设计方向要重新出图并确认，调整实现要复验新版本。详见[创作与验收](ai-creation-v1.md#实际输出验收)。
+
+手动交接或外部 MCP 收到 `awaiting_user` 后，由客户端在原对话显示全部图片并等待明确同意，再用 `video_workspace` 的 `acknowledge` 和本次 `designRevision` 转达。宿主可以核对版本，无法独立验证外部对话里的同意。独立交互终端通过临时文件提供图片，用户查看后在终端答复。
 
 ## 选择连接方式
 
@@ -51,14 +59,15 @@ VidBricks Agent 的执行边界固定为原生 Agent、默认 VidBricks Skill、
 
 例如，选中画布上的一个价格标签并输入“能否让它弹出来，落下时轻一点？”。选「Agent APP / Terminal」发送，再按原会话的能力选用以下任一方式。
 
-- 已连接 VidBricks MCP 时，点「复制 MCP 短指令」并粘贴到目标会话。它包含本轮临时凭据。原客户端通过 `studio_task` 的 `request` 读取要求、点选和附图。无需在对话里查找或输入组件名。应用 MCP 和绑定到同一工程的工程 MCP 均可使用。
+- 已连接 VidBricks MCP 时，点「复制 MCP 短指令」并粘贴到目标会话。它包含本轮临时凭据。原客户端通过 `studio_task` 的 `request` 读取要求、点选和附图，通过 `skill` 读取本轮制作规范。无需在对话里查找或输入组件名。应用 MCP 和绑定到同一工程的工程 MCP 均可使用。
 - 能执行本机命令时，复制完整交接内容。它包含临时命令和本机路径。有附图时可以一并下载发送。需要依赖当前终端的别名、环境变量、插件或正在运行的上下文时，直接在原窗口处理。
-- 用户可在原客户端继续讨论、观察和试改。缺少规格时 Agent 先提问，回答完成后将项目内结果直接应用到画布，并返回变更摘要和应用前版本 ID。取回后再次修改可把新指令粘贴到同一会话。短指令和完整命令都只用于当前任务，不要公开分享。
+- 用户可在原客户端继续讨论、观察和试改。缺少关键规格时 Agent 先提问，展示设计稿并取得确认后制作候选。通过 `studio_task` 交接的客户端只提交候选，由发起任务的编辑器取回并应用。取回后再次修改可把新指令粘贴到同一会话。短指令和完整命令都只用于当前任务，不要公开分享。
 
 例如，收到短指令的客户端可以按需调用以下工具。把 `ticket` 替换为本轮给出的值。
 
 ```json
 {"ticket":"<ticket>","tool":"request"}
+{"ticket":"<ticket>","tool":"skill"}
 {"ticket":"<ticket>","tool":"list"}
 {"ticket":"<ticket>","tool":"help","args":{"name":"studio_preview"}}
 {"ticket":"<ticket>","tool":"video_pick","args":{"source":"draft","frames":[25]}}
@@ -66,7 +75,7 @@ VidBricks Agent 的执行边界固定为原生 Agent、默认 VidBricks Skill、
 
 交接窗口会显示通过本轮工具取回的最近画面、写入次数和错误情况。你可以继续在原会话里讨论、取帧和试改。计数只反映工具实际返回的结果，无法判断模型是否注意到了画面中的问题。
 
-以上是独立示例。选帧和工具顺序由客户端自行决定。同一凭据访问同一份工作稿，包括尚未保存的手调。项目内 MCP 的写入授权来自本轮 brief，工程外路径和发布动作仍不能由任务凭据代替用户确认。取消交接或取回工作稿后，旧凭据失效。
+以上是独立示例。选帧和工具顺序由 Agent 自行决定。同一凭据访问同一份工作稿，包括尚未保存的手调。项目内 MCP 的工具权限来自本轮 brief，设计稿仍需用户明确确认。工程外路径和发布动作需要单独授权。取消交接或取回工作稿后，旧凭据失效。
 
 ## 点选、整片与追改
 
@@ -75,7 +84,7 @@ VidBricks Agent 的执行边界固定为原生 Agent、默认 VidBricks Skill、
 - Agent 可以查询 `video_task`、`studio_layers`，用 `video_pick`、`video_frames`、`video_audio` 或工作区回看原稿和当前候选，也可以自己写脚本。工具清单和帮助按需查询。参见[工作区示例](../skills/vidbricks/references/workspace.md)。
 - `video_run` 读取当次的 `project/task.json`、`project/manifest.json`、`project/values.json` 和 `project/drawings/`。可将选区操作写入 `work/` 的 JSON 文件，并通过 `studio_preview` 的 `workFile` 提交。独立窗口调用可向脚本、源码、观察和校验工具传入同一个 `candidate`。任务内默认使用最新版本。生成的声音随未保存的候选试听，在保存工程时写入。
 - 从原生终端使用 `vidbricks app tools` 列出所有窗口工具。用 `vidbricks app help video_pick` 查看参数，或用 `vidbricks app video_pick -` 从标准输入传入 JSON。Node 插件的 `studio.tools()` 和 `studio.tool(name, args)` 提供相同的接口。先通过 `vidbricks app selection` 取得工程 ID 和窗口 ID。
-- 通过任务工具写入的候选可以继续修改。回答完任务问题后，项目内 MCP 会先保存可恢复版本，再把结果应用到画布并返回变更摘要。放弃整片候选再试时，可以给 `video_discard` 加上 `keepWork: true`，保留要求、工作文件和观察记录。窗口中的应用可撤销，保存才更新工程文档。工程 MCP 提交到绑定目录。CLI 的 `generate` 输出新工程。不要把对不同工作对象取得的版本号混用。
+- 通过任务工具写入的候选可以继续修改。验收后应用项目内 MCP 候选时先保存可恢复版本。放弃整片候选再试时，可以给 `video_discard` 加上 `keepWork: true`，保留要求、工作文件和观察记录。窗口中的应用可撤销，保存才更新工程文档。工程 MCP 提交到绑定目录。CLI 的 `generate` 输出新工程。不要把对不同工作对象取得的版本号混用。
 - 追改时保留原连接与原生会话指针。更换安装、切换客户端或遇到无法续接的会话时，请选回原环境或新建对话。删除 VidBricks 的对话记录不会删除原客户端的会话。迁移到另一台电脑后，只有展示记录的旧对话需要重新关联原生会话，或交给原窗口继续。没有可用的原会话时可以新建对话。VidBricks 不会自动改用新电脑上的首选项。
 
 效果提取、翻译等单项操作也可以自行选择客户端。需要返回指定结构时，使用原窗口交接请把原会话返回的结果粘贴到回复框中，再点「完成并取回」。
@@ -121,7 +130,8 @@ vidbricks generate ./output --agent <id> --prompt "制作一段原创短片"
 ## 已有本地服务的接入方式
 
 - `/agents` 读取本机连接。启动时传入 `agent` 和对应的 `agentIdentity` 可防止不同安装被误用。通过 `/submit` 传 `interactive: true` 时，发起窗口从 `/state` 的 `questions` 取得 `job` 和 `question`。通过 `/answer` 回传 `job`、`request`（即 `question.id`）和 `value`。确认用布尔值，输入用字符串，取消用 `null`。只接受原发起窗口的答复。
-- `/refine/suggest` 的属性精修仍返回 `values`。涉及清单或绘制源码的修改返回 `kind: "project"`、`jobId` 和 `next`。用 `/proposal` 查看变更。项目内 MCP 或当前画布通道会在问答完成后保存版本并应用结果。仍处于相同版本时可以传 `reverse: true` 撤销。
+- `question.design === true` 时，在当前对话中展示 `question.images` 的全部图片和 `question.detail`。确认传 `true`，退回传 `false`，附带意见可传 `{approved:false,feedback:"修改意见"}`。只有布尔值 `true` 能确认。
+- `/refine/suggest` 的属性精修仍返回 `values`。涉及清单或绘制源码的修改返回 `kind: "project"`、`jobId` 和 `next`。用 `/proposal` 查看变更。应用与撤销均需核对当前版本。仍处于相同版本时可以传 `reverse: true` 撤销。
 
 ## 排查没有进展的任务
 

@@ -41,7 +41,31 @@ try{
           const body=window.sentNote=JSON.parse(options.body);
           if(!body.privateNotes||body.action!=='refine'||body.attachment||body.prompt.includes('框选'))throw Error('批注发送内容不符');
           const next=body.doc;next.values.content={'scene:title':{text:'新标题'}};
-          return Promise.resolve(Response.json({next}));
+          const job='note-'+window.noteCalls;
+          window.noteJob={job,next,viewer:body.viewer,answers:[]};
+          return Promise.resolve(Response.json({job}));
+        }
+        if(u.pathname==='/ai-job'){
+          const body=JSON.parse(options.body),pending=window.noteJob;
+          if(body.job!==pending.job||body.viewer!==pending.viewer)throw Error('批注设计稿不属于当前请求');
+          const id=pending.job+'-'+pending.answers.length;
+          if(body.command==='stop')pending.cancelled=true;
+          if(body.command==='answer'){
+            if(pending.cancelled||body.request!==id)throw Error('收到了过期批注操作');
+            pending.answers.push(body.value);
+          }
+          const poll={events:[],cursor:0};
+          if(pending.answers.at(-1)===true)poll.terminal={result:{next:pending.next}};
+          else if(!body.command){
+            const images=['#215372','#e3965a'].map(color=>{
+              const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+              canvas.width=640;canvas.height=360;ctx.fillStyle=color;ctx.fillRect(0,0,640,360);
+              ctx.fillStyle='white';ctx.font='60px sans-serif';ctx.fillText('新标题',80+pending.answers.length*50,200);
+              return {type:'image',mimeType:'image/png',data:canvas.toDataURL().split(',')[1]};
+            });
+            poll.question=body.seenQuestion===id?{id}:{id,kind:'confirm',design:true,images,detail:'预览标题'};
+          }
+          return Promise.resolve(Response.json(poll));
         }
         if(u.origin!==location.origin)throw Error('禁止外部或模型访问');
         if(u.pathname==="/save")return send(url,options).then(r=>{window.savedOk=r.ok;return r;});
@@ -146,8 +170,29 @@ try{
       assert.equal(await page.$$eval('.noteCard',nodes=>nodes.length),2);
       assert.doesNotMatch(copied,/框选|点选|时段/);
       await click('发送并预览');
+      const approve='.notePanel .designApprove:enabled';
+      const stale=await page.waitForSelector(approve,{visible:true});
+      assert.equal(await page.$('#agentQuestion'),null);
+      await click('取消');
+      await page.waitForFunction(()=>window.noteJob.cancelled&&document.querySelector('.noteBulk button:last-child:enabled'));
+      assert(await stale.evaluate(button=>!button.isConnected&&button.disabled));
+      assert.deepEqual(await page.evaluate(()=>window.noteJob.answers),[]);
+      assert.equal(await page.$('.notePanel .designReview'),null);
+      await click('核对所选');
+      await page.waitForSelector('.notePanel .noteCard');
+      await click('发送并预览');
+      await page.waitForSelector(approve,{visible:true});
+      assert.equal(await page.$$eval('.notePanel .designGallery img',rows=>rows.filter(img=>img.naturalWidth&&img.clientHeight).length),2);
+      assert.ok(await page.$eval('.notePanel',node=>node.scrollWidth<=node.clientWidth));
+      await page.click('.notePanel .designDecline');
+      await page.waitForSelector(approve,{visible:true});
+      assert.equal((await page.$$('.notePanel .designReview')).length,2);
+      assert.equal((await page.$$('.notePanel .designActions')).length,1);
+      await page.click(approve);
       const status=label=>page.waitForFunction(label=>document.querySelector('.noteList article:last-child')?.innerText.includes(label),{},label);
       await status('待确认');
+      assert.deepEqual(await page.evaluate(()=>window.noteJob.answers),[false,true]);
+      assert.equal(await page.$('.notePanel .designActions'),null);
       const sent=await page.evaluate(()=>window.sentNote);
       assert.equal(sent.agent,'fixture');
       assert.equal(sent.agentIdentity,'notes-test');

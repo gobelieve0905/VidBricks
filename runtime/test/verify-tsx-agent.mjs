@@ -17,15 +17,16 @@ const {prepare,still}=await import('../host.mjs');
 const {hotfixStore}=await import('../hotfix.mjs');
 const {withPage}=await import('../../scripts/render/browser.mjs');
 const {videoGuide}=await import('../../src/video-guide.mjs');
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
 const read=file=>fs.readFileSync(path.join(directory,file),'utf8');
 const original=read('src/art.tsx'),manifest=()=>JSON.parse(read('vidbricks-project.json'));
 const program={name:'Orbit',components:[{name:'Sky',renderer:'canvas'},{name:'Orbit',props:{speed:{type:'number',editable:true,label:'速度',default:2}}}],
   objects:[{id:'sky',name:'天空',component:'Sky',size:[640,360]},{id:'orb',component:'Orbit',name:'轨道',size:[600,300],props:{speed:2}}]};
 const source="import type {Input} from './input';import {color} from './style/color';export default {Sky:()=>({draw(canvas:HTMLCanvasElement){canvas.getContext('2d')!.fillRect(0,0,80,80)},bounds:{sky:{left:0,top:0,width:80,height:80}}}),Orbit:({time,props}:Input)=><svg width={600} height={300}><circle id='orbit' cx={120+time*props.speed} cy={150} r={80} fill={color}/></svg>};";
-fs.writeFileSync(executable+'.json',JSON.stringify({source,program,skill:videoGuide('skill')}));
+fs.writeFileSync(executable+'.json',JSON.stringify({source,program,skill:videoGuide('skill'),png:import.meta.resolve('pngjs')}));
 installAuthor(executable,async({call,prompt})=>{
-  const {source,program,skill}=JSON.parse(fs.readFileSync(import.meta.filename+'.json','utf8'));
+  const {source,program,skill,png}=JSON.parse(fs.readFileSync(import.meta.filename+'.json','utf8'));
+  const {PNG}=await import(png);
   const run=async(name,args)=>{
     const reply=await call(name,args);
     assert(!reply.isError,name+' '+reply.content[0].text?.slice(0,500));
@@ -49,15 +50,27 @@ installAuthor(executable,async({call,prompt})=>{
     assert(!JSON.stringify(await task('history')).includes('仅蓝色版本'),'obsolete context in history');
   }
   const colorFile='drawings/style/color.ts';
+  const color=follow&&!branch?'#66bbee':'#ff2244';
+  const colorSource="export const color:string='"+color+"';";
+  const input='export type Input={time:number,props:{speed:number}};';
+  const frames=[0,60];
+  const sketch=(path,content)=>run('video_workspace',{action:'write',path:'work/'+path,content});
+  await sketch('drawings/input.ts',input);
+  await sketch('drawings/art.tsx',source);
+  await sketch(colorFile,colorSource);
+  await sketch('design.json',JSON.stringify(program));
+  const design=await run('video_workspace',{action:'present',path:'work/design.json',frames,
+    outcomes:[{kind:'change',goal:'圆形向右移动，颜色为 '+color}]});
+  assert.equal(design.details.status,'approved');
   if(follow){
     assert((await task('drawings')).files.includes(colorFile));
     assert.equal(await read('drawings/art.tsx'),source);
     if(branch||reopen)assert.match(await read(colorFile),/#ff2244/);
-    await write(colorFile,"export const color:string='"+(branch?'#ff2244':'#66bbee')+"';");
+    await write(colorFile,colorSource);
   }else{
     assert(instruction.includes('用 TSX 创建轨道动画'));
     assert(prompt.includes(skill),'VidBricks 默认 Skill 应随原生请求加载');
-    await write('drawings/input.ts','export type Input={time:number,props:{speed:number}};');
+    await write('drawings/input.ts',input);
     await write('drawings/art.tsx',source);
     await write(colorFile,'export const color:string=123;');
     await write('scene.json',JSON.stringify(program));
@@ -67,10 +80,26 @@ installAuthor(executable,async({call,prompt})=>{
     assert.match(invalid.content[0].text,/color\.ts/);
     await write(colorFile,(await read(colorFile)).replace('123',"'#ff2244'"));
     assert.match(await read(colorFile),/#ff2244/);
-    const checked=await run('video_verify');
-    assert.equal(checked.details.validation.structure,'passed');
-    assert(checked.content.some(block=>block.type==='image'));
   }
+  // Inspect the composited PNGs from the actual candidate after each edit.
+  const observed=await run('video_frames',{frames});
+  const rgb=parseInt(color.slice(1),16);
+  const positions=observed.content.filter(b=>b.type==='image').map(b=>{
+    const {width,data}=PNG.sync.read(Buffer.from(b.data,'base64'));
+    let sum=0,count=0;
+    for(let i=0;i<data.length;i+=4)if(data.readUInt32BE(i)>>>8===rgb){
+      sum+=i/4%width;count++;
+    }
+    assert(count>0,'missing '+color);
+    return Math.round(sum/count);
+  });
+  assert.equal(positions.length,frames.length);
+  assert(positions[1]>positions[0],'expected rightward motion '+positions);
+  const checked=await run('video_verify',{review:{revision:observed.details.revision,pass:true,
+    outcomes:[{frames,finding:color+' 圆心横坐标 '+positions.join(' → '),pass:true}]}});
+  assert.equal(checked.details.delivery.status,'passed',JSON.stringify(checked.details.delivery));
+  assert.equal(checked.details.validation.structure,'passed');
+  assert(checked.content.some(block=>block.type==='image'));
   fs.appendFileSync(import.meta.filename+'.turns',action+'\n');
   return '已完成轨道动画。';
 });
@@ -91,14 +120,24 @@ try{
       assert.equal(await frame.$eval('#orbit',n=>n.getAttribute('fill')),color);
       assert(await frame.evaluate(()=>{try{void parent.document;return false;}catch{return true;}}));
     }
+    async function approveAndWait(){
+      await page.click('#aiRequest');
+      await page.waitForFunction(()=>document.querySelector('#aiMode').disabled);
+      const approve='#aiSheet .designApprove:enabled';
+      await page.waitForFunction(selector=>document.querySelector(selector)||!document.querySelector('#aiMode').disabled,
+        {timeout:65000},approve);
+      if(!await page.$(approve))throw Error(await page.$eval('#aiSheet',n=>n.innerText.slice(-750)));
+      assert.equal(await page.$$eval('#aiSheet .designReview:has(.designActions) img',
+        rows=>rows.filter(img=>img.naturalWidth&&img.clientHeight).length),2);
+      await page.click(approve);
+      await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:65000});
+    }
     async function run(prompt,color){
       await page.click('#assistant');
       await page.waitForFunction(()=>document.querySelector('#agentPicker')?.value==='pi');
       assert.equal(await page.$eval('#aiModel',n=>n.value),'');
       await page.$eval('#aiPrompt',(n,text)=>{n.value=text;n.dispatchEvent(new Event('input'));},prompt);
-      await page.click('#aiRequest');
-      await page.waitForFunction(()=>document.querySelector('#aiMode').disabled);
-      await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:65000});
+      await approveAndWait();
       if(!await page.$('.aiSourceNotice'))throw Error(await page.$eval('#aiSheet',n=>n.innerText.slice(-750)));
       const sourceText=await page.$$eval('.aiSource',nodes=>{
         const source=nodes.find(n=>n.querySelector('summary')?.textContent==='drawings/art.tsx');
@@ -115,9 +154,7 @@ try{
       if(color==='#ff2244'){
         const follow=async text=>{
           await page.type('#aiPrompt',text);
-          await page.click('#aiRequest');
-          await page.waitForFunction(()=>document.querySelector('#aiMode').disabled);
-          await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled,{timeout:65000});
+          await approveAndWait();
           assert.equal(await page.$eval('#aiSheet footer output',n=>n.textContent),'');
         };
         await follow('第二次，改为仅蓝色版本');

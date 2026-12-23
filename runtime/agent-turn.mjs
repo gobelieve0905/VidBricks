@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import {agentOptions} from '../src/agents.mjs';
 import {createWithAgent} from '../src/agent-task.mjs';
+import {checkDraftOutput} from '../src/design-review.mjs';
 import {bindingPath} from '../src/agent-sessions.mjs';
 import {hash,readJson,saveJson} from '../src/files.mjs';
 import {checkDocument,sampleDocument,captureBaseline} from './trial.mjs';
@@ -41,12 +42,12 @@ export function observationLoop(turns){
   }};
 }
 function checkpoint(directory,file,base,body,snapshot){
-  if(!snapshot.next){fs.rmSync(file,{force:true});return;}
+  if(!snapshot.next||snapshot.issue){fs.rmSync(file,{force:true});return;}
   // A user-private checkpoint, outside the shared project. Do not serialize
   // the Agent workspace, media samples, native transcript or command stream.
-  const {next,scope,changes,affected,sources,metrics,plan,checked}=snapshot;
+  const {next,scope,changes,affected,sources,metrics,plan,checked,output}=snapshot;
   const sounds=[...draftSounds(directory,next,plan?.sounds)].map(([p,b])=>[p,b.toString('base64')]);
-  saveJson(file,{base,frame:body.frame??0,action:body.action,requested:body.scope,next,scope,changes,affected,checked,
+  saveJson(file,{base,frame:body.frame??0,action:body.action,requested:body.scope,next,scope,changes,affected,checked,output,
     warnings:plan?.deferred,metrics,sources:sources&&[...sources],sounds},0);
 }
 export async function recoverAgentDraft(ctx,body){
@@ -56,7 +57,9 @@ export async function recoverAgentDraft(ctx,body){
   if(data.base!==digest(body.doc))throw Error('当前草稿已变化，请先回到原版本');
   const sources=data.sources&&new Map(data.sources);
   const sounds=data.sounds&&new Map(data.sounds.map(([p,b])=>[p,Buffer.from(b,'base64')]));
-  const result=await present(ctx,{...body,frame:data.frame,action:data.action,scope:data.requested},{...data,sources,plan:{sounds,deferred:data.warnings,assets:[]}});
+  const draft={...data,sources,plan:{sounds,deferred:data.warnings,assets:[]}};
+  await checkDraftOutput(directory,body.id,draft);
+  const result=await present(ctx,{...body,frame:data.frame,action:data.action,scope:data.requested},draft);
   return {...result,previewBase:data.base};
 }
 async function present(ctx,body,draft){
@@ -123,7 +126,7 @@ export async function agentTurn(ctx,body){
   const projectId=body.projectId??ctx.projectId??ctx.project?.id;
   const attachments=[...(Array.isArray(body.attachments)?body.attachments:[])];
   const loop=observationLoop(body.turns);
-  const options={...agentOptions(ctx,body),composition:id,projectId,chat:body.privateNotes?undefined:session,nativeSession:body.nativeSession,
+  const options={...agentOptions(ctx,body),confirmDesign:ctx.confirm,composition:id,projectId,chat:body.privateNotes?undefined:session,nativeSession:body.nativeSession,
     ...(loop?{turnLoop:loop}:{}),prompt,
     onBound:ctx.onBound};
   if(body.attachment){

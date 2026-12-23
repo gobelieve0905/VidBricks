@@ -28,8 +28,22 @@ try{
     const scene={name:'测试',seconds:4,fps:30,soundtrack:'auto',objects:[
       {id:'sky',kind:'rectangle',size:['w','h']},
       {id:'heading',kind:'text',text:'Hello',motion:{y:'60*t'}}]};
+    const read=async(name,args)=>{
+      const reply=await call(name,args);
+      assert(!reply.isError,reply.content[0].text);
+      return JSON.parse(reply.content[0].text);
+    };
+    const path='work/title.json',frames=[0,100];
+    await read('video_workspace',{action:'write',path,content:JSON.stringify(scene)});
+    const design=await read('video_workspace',{action:'present',path,frames,
+      outcomes:[{kind:'change',goal:'标题缓慢下移'}]});
+    assert.equal(design.status,'approved');
     const reply=await call('video_write',{path:'scene.json',content:JSON.stringify(scene)});
     assert(!reply.isError,reply.content[0].text);
+    const {revision}=await read('video_pick',{source:'draft',frames});
+    const report=await read('video_verify',{review:{revision,pass:true,
+      outcomes:[{frames,ids:['heading'],finding:'第 100 帧的标题低于开场位置',pass:true}]}});
+    assert.equal(report.delivery.status,'passed',JSON.stringify(report.delivery));
     return '完成';
   });
   server=await startEditor({directory,executable,hotfixes:{current:()=>undefined}});
@@ -59,6 +73,10 @@ try{
     try{
       await open();
       await send('制作视频，尺寸640x360，总时长4秒，30fps，只需内置图形和文字，第100帧标题缓慢移动');
+      await page.waitForSelector('#aiSheet .designApprove:enabled',{visible:true});
+      assert.equal(await page.$$eval('.designReview img',imgs=>imgs.filter(img=>img.naturalWidth).length),2);
+      assert.equal(await original(),'scene:backdrop');
+      await page.click('#aiSheet .designApprove:enabled');
       await page.waitForSelector('#aiAccept:enabled',{visible:true});
       assert.match(await page.$eval('.aiConflict',n=>n.innerText),/窗景底色/);
       const panel=()=>page.evaluate(()=>{

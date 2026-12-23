@@ -15,14 +15,17 @@ import {casualAd} from '../runtime/src/game-creative.mjs';
 
 const sessions=new WeakMap();
 export function clearAuthoring(ledger){sessions.delete(ledger);}
+export function activeTasks(ledger){return sessions.get(ledger)?.values()??[];}
 // Keep the work/ filesystem, watch subscriptions and the original brief when
 // the author abandons a composition to try another approach in the same task.
 export function abandonProposals(ledger){
   ledger.plans.clear();
-  for(const task of sessions.get(ledger)?.values()??[]){
+  for(const task of activeTasks(ledger)){
     task.drawings={};
     task.settings=task.initialSettings;
     delete task.pendingDrawing;
+    delete task.delivery;
+    delete task.review;
   }
 }
 export function authoring(ledger,id){
@@ -50,10 +53,12 @@ export function beginTask(task,args,settings,files){
   const paths=new Set(files.map(f=>f.path));
   for(const name of [...references,...required])if(!paths.has(name))throw Error('素材不在工程清单 '+name);
   const next={prompt,history,references,required,settings:args.settings};
+  const confirmDesign=task.confirmDesign;
   if(autoSound!==undefined)next.autoSound=autoSound;
   next.settings=briefFor(next,settings);
   for(const key of Object.keys(task))delete task[key];
   Object.assign(task,next,{drawings:{},initialSettings:next.settings});
+  if(confirmDesign)task.confirmDesign=confirmDesign;
   return next;
 }
 export function stageDrawing(task,name,content){
@@ -126,8 +131,8 @@ export function compileProposal(root,manifest,id,input,task,base,preserve,priorS
 }
 // Unbound references (e.g. a gameplay example) are intentionally absent
 // from the timeline. Include them in the private proof copy, never in export.
-export function referencePaths(plan){
-  return (plan?.config.files??[]).filter(f=>f.reference).map(f=>f.path);
+export function referencePaths(plan,task){
+  return plan?plan.config.files.filter(f=>f.reference).map(f=>f.path):task?.references??[];
 }
 export function checkList(previous,id,checks){
   if(!Array.isArray(checks))throw Error('checks 需要数组');

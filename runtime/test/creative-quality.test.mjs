@@ -12,6 +12,54 @@ import {creationIssue} from '../creation-context.mjs';
 import {supplementFrames,trackEvidence} from '../creation-evidence.mjs';
 import {patchTool} from '../../src/scene-patch.mjs';
 import {compileScene} from '../agent-scene.mjs';
+import {arrange} from '../agent-sound.mjs';
+import {auditMix} from '../creative-quality.mjs';
+import {prepare} from '../host.mjs';
+import {wave} from '../../scripts/render/pcm.mjs';
+import {levels} from './rule-case.mjs';
+
+test('验收按事件联动与实际起音识别剪辑和规则音效，保留显式配乐及对白角色',async t=>{
+  const {registry}=await prepare();
+  const sound=wave(Float32Array.from({length:4800},(_,i)=>4000*Math.sin(i*.03)));
+  const options={id:'mix',settings:{width:640,height:360,fps:30,seconds:3},files:[{path:'hit.wav',name:'hit',kind:'audio'}],
+    brief:'只要音效',autoSound:false};
+  const mix=async(scene,data=sound,config=options)=>{
+    const job={scene:{...scene,duration:scene.timing.duration},manifest:{compositions:[scene]},values:{positions:{},landings:{}}};
+    const files=data instanceof Map?data:new Map([['hit.wav',data]]);
+    const assets=new Map([...files].map(([path,bytes])=>['/assets/'+path,['audio/wav',bytes]]));
+    return auditMix({registry,job,assets},scene,config,t.signal);
+  };
+  const action=compileScene(levels(),options).scene;
+  assert.equal((await mix(action)).cues,3);
+  const title=compileScene({objects:[
+    {id:'heading',kind:'text',text:'Welcome',from:10},
+    {id:'bell',kind:'audio',path:'hit.wav',from:10}],
+    events:[{id:'arrival',name:'入场',base:10,min:10,max:10,targets:['bell']}]},options).scene;
+  const report=await mix(title);
+  assert.equal(report.status,'passed');
+  assert.equal(report.cues,1);
+  assert.equal((await mix(title,wave(new Float32Array(4800)))).status,'unverified');
+  const audio=title.objects.find(row=>row.audio);
+  for(const role of ['music','配乐','voice','dialogue']){
+    audio.role=role;
+    const checked=await mix(title);
+    assert.equal(checked.cues,0);
+    assert.equal(checked.music,['music','配乐'].includes(role)?1:0);
+    assert.equal(checked.status,'unverified');
+  }
+  delete audio.role;
+  delete title.timing.events;
+  assert.equal((await mix(title)).cues,0);
+  const score={id:'score',kind:'audio',from:10,sound:{kind:'music',bpm:120,beats:1,
+    tracks:[60,64].map(note=>({wave:'sine',notes:[[0,1,note,.1]]}))}};
+  const {program,config,sounds,split}=arrange({
+    objects:[{id:'heading',kind:'text',text:'Welcome',from:10},score],
+    events:[{id:'theme',name:'主题',base:10,min:10,max:10,targets:['score']}]},options);
+  const authored=await mix(compileScene(program,config).scene,sounds,{...config,brief:'只要配乐',split,musicRows:[score]});
+  assert.equal(authored.status,'passed');
+  assert.equal(authored.cues,0);
+  assert.equal(authored.music,2);
+});
 
 test('V7 分组、主题和固定摘要独立，历史样本不进入创意集',()=>{
   const all=[...creative,...previous,historical];

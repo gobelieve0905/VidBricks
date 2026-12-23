@@ -4,10 +4,50 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fixture,example,prompt} from './creation-case.mjs';
+import {levels} from './rule-case.mjs';
 import {studioAgent} from '../../test/legacy/runtime/studio-agent.mjs';
 import {compileScene} from '../agent-scene.mjs';
 import {creationIntent} from '../creation-intent.mjs';
 import {expectations,verifyEvents} from '../creation-verification.mjs';
+
+test('后续关卡按归属规则核对，同时保留较早关卡的用户要求',()=>{
+  const program=levels();
+  for(const segment of program.playback.segments.slice(1))segment.rules[0].count=4;
+  const options={id:'cascade',settings:{width:640,height:360,seconds:3,fps:30},brief:'',files:[{path:'hit.wav',kind:'audio'}]};
+  const scene=compileScene(program,options).scene;
+  const check=prompt=>verifyEvents(scene,{},expectations(creationIntent({prompt})));
+  const later=check('从第二关起都四个同色球融合');
+  assert.equal(later.gameplay,'passed');
+  assert.deepEqual(later.evidence.map(e=>e.sources.length),[4,4]);
+  assert(later.evidence.every(e=>e.assertions.length===2));
+  assert.deepEqual(check('五球融合，从第二关起都四球融合').evidence.map(e=>e.sources.length),[5,4,4]);
+  assert.throws(()=>check('三球融合，从第二关起都四球融合'),/实际 5 个/);
+  assert.throws(()=>check('从第三关起都五球融合'),/实际 4 个/);
+  assert.equal(check('从第四关起都四球融合').gameplay,'unverified');
+});
+
+test('并行组装片段按规则归属取证，关卡顺序、重叠时刻和缺失起点不能混用',()=>{
+  const objects=[],segments=[];
+  for(const [level,name,count] of [[6,'pack',3],[2,'label',2]]){
+    const ids=Array.from({length:count},(_,i)=>name+i);
+    const bodies=ids.map((id,i)=>({id,position:[80+24*i,40*level]}));
+    bodies.push({id:name,position:[140,40*level],dormant:true});
+    for(const {id} of bodies)objects.push({id,kind:'rectangle',size:[18,12]});
+    segments.push({level,from:0,to:30,seed:level,bodies,rules:[
+      {id:name+'-start',op:'merge',when:['gt','elapsed',10],ids,count,outputs:[name]}]});
+  }
+  const scene=compileScene({objects,playback:{version:1,segments}},
+    {id:'assembly',settings:{width:480,height:320,seconds:1,fps:30},brief:'',files:[]}).scene;
+  const check=prompt=>verifyEvents(scene,{},expectations(creationIntent({prompt})));
+  const report=check('从第6关开始，让3个参与');
+  assert.equal(report.gameplay,'passed');
+  assert.deepEqual(report.evidence.map(e=>e.result),['pack']);
+  assert.throws(()=>check('从第6关开始，让2个参与'),/实际 3 个/);
+  assert.equal(check('从第5关开始，让3个参与').gameplay,'unverified');
+  assert.throws(()=>check('从第0关开始，让3个参与'),/起始关卡无效/);
+  assert.doesNotThrow(()=>creationIntent({prompt:'从第0关开始展示标题'}));
+  assert.throws(()=>check('让3个参与'),/实际 2 个/);
+});
 
 for(const old of [false,true])test('P2-B 无参考同色断言不可改写，阵营与外观分开 · '+(old?'旧玩法':'空库'),async t=>{
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-evidence-'));

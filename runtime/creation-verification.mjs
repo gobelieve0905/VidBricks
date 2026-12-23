@@ -27,6 +27,13 @@ export function verifyEvents(scene,values,expected){
   const events=(scene.timing?.events??[]).filter(e=>e.sources&&e.result).sort((a,b)=>a.base-b.base);
   const evidence=[],missing=new Set(),visual=[];
   const rules=expected?.rules??[];
+  // Parallel segments may overlap in time. Only a rule in the segment can
+  // associate an event with a level, even after retiming the composition.
+  const levels=new Map(),starts=new Set();
+  if(rules.some(r=>r.fromLevel!=null))for(const segment of scene.playback?.segments??[]){
+    starts.add(segment.level);
+    for(const rule of segment.rules)levels.set(rule.id,segment.level);
+  }
   const covered=new Set();
   const rows=new Map(scene.objects.map(n=>[n.id,n]));
   const linked=(scene.timing?.events??[]).filter(e=>e.sources!==undefined||e.result!==undefined);
@@ -40,7 +47,7 @@ export function verifyEvents(scene,values,expected){
   for(const e of events){
     if(expected?.event&&e.id!==expected.event||expected?.eventIds&&!expected.eventIds.includes(e.id))continue;
     const frame=e.base,prior=Math.max(0,frame-1);
-    const where={frame,last:e===events.at(-1),shot:1+(scene.shots?.findIndex(s=>frame>=s.from&&frame<s.to)??0)};
+    const where={frame,level:levels.get(e.id),last:e===events.at(-1),shot:1+(scene.shots?.findIndex(s=>frame>=s.from&&frame<s.to)??0)};
     const participants=new Set([e.id,e.result,...e.sources]);
     const applicable=rules.filter(r=>!r.object||participants.has(r.object)).map(r=>r.object?{...r,object:undefined}:r);
     const amount=requirementAt(applicable,'sources',where);
@@ -89,7 +96,7 @@ export function verifyEvents(scene,values,expected){
     const seen=new Set();
     function inspect(event,frame,actor,target,explicit){
       const shot=1+(scene.shots?.findIndex(s=>frame>=s.from&&frame<s.to)??0);
-      const rule=requirementAt(attraction,'attractTeam',{frame,shot},actor);
+      const rule=requirementAt(attraction,'attractTeam',{frame,shot,level:levels.get(event)},actor);
       if(!rule)return;
       const key=JSON.stringify([event,rule.id,actor,target]);
       if(seen.has(key))return;
@@ -119,8 +126,12 @@ export function verifyEvents(scene,values,expected){
     evidence.sort((a,b)=>a.frame-b.frame);
   }
   if(rules.some(r=>r.field!=='attractTeam')&&!evidence.some(e=>e.result))missing.add('没有满足范围的已发生融合事件');
-  for(const rule of rules)if((rule.last||rule.range||rule.shot||rule.afterShot)&&!covered.has(rule.id)&&
-    !rules.some(r=>covered.has(r.id)&&r.replaces?.includes(rule.id)))missing.add('缺少指定范围证据 · '+rule.raw);
+  for(const rule of rules){
+    const absent=rule.fromLevel!=null&&!starts.has(rule.fromLevel);
+    if((rule.last||rule.range||rule.shot||rule.afterShot||rule.fromLevel)&&(!covered.has(rule.id)||absent)&&
+      !rules.some(r=>covered.has(r.id)&&r.replaces?.includes(rule.id)&&
+        (r.fromLevel==null||r.fromLevel<=rule.fromLevel)))missing.add('缺少指定范围证据 · '+rule.raw);
+  }
   return {structure:'passed',gameplay:missing.size||!evidence.length?'unverified':'passed',visual:'review',
     evidence,missing:[...missing],warnings:visual};
 }

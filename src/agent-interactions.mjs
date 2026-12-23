@@ -4,14 +4,17 @@ import {randomUUID} from 'node:crypto';
 // A disconnected or cancelled turn cannot grant a pending permission.
 export function interactions(signal){
   const pending=new Map();
-  function confirm(request){
+  function confirm(request,stop){
     return new Promise((resolve,reject)=>{
+      // A cancelled tool must release its own pending question even when the
+      // enclosing editor job stays alive for the next tool.
+      const active=stop?AbortSignal.any([signal,stop]):signal;
       const id=randomUUID();
-      signal.throwIfAborted();
-      const cancel=()=>{pending.delete(id);reject(signal.reason);};
-      signal.addEventListener('abort',cancel,{once:true});
+      active.throwIfAborted();
+      const cancel=()=>{pending.delete(id);reject(active.reason);};
+      active.addEventListener('abort',cancel,{once:true});
       pending.set(id,{question:{...request,id},answer(value){
-        signal.removeEventListener('abort',cancel);
+        active.removeEventListener('abort',cancel);
         pending.delete(id);resolve(value);
       }});
     });
@@ -19,7 +22,8 @@ export function interactions(signal){
   function answer(id,value){
     const item=pending.get(id);
     if(!item)return false;
-    if(value!==null&&typeof value!==(item.question.kind==='confirm'?'boolean':'string'))throw Error('无效的确认内容');
+    const feedback=item.question.design===true&&value?.approved===false&&typeof value.feedback==='string';
+    if(!feedback&&value!==null&&typeof value!==(item.question.kind==='confirm'?'boolean':'string'))throw Error('无效的确认内容');
     item.answer(value);
     return true;
   }

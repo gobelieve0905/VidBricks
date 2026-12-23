@@ -10,6 +10,10 @@ import {fileURLToPath} from 'node:url';
 import {serveMcp} from '../src/mcp.mjs';
 import {createWorkspace} from '../src/project-workspace.mjs';
 
+// A local editor cache may contain a complete runtime. Copying it while
+// serving HTTP blocks both sides of the test until keep-alive expires.
+const copyStarter=root=>fs.cpSync(new URL('../starter/',import.meta.url),root,
+  {recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
 const text = result => result.content?.filter(c=>c.type==='text').map(c=>c.text).join('\n');
 test('MCP HTTP initializes, lists tools, stages nested source, applies, undoes and blocks unsafe paths',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-mcp-test-'));
@@ -52,7 +56,7 @@ test('MCP HTTP initializes, lists tools, stages nested source, applies, undoes a
   assert.match(fs.readFileSync(path.join(root,'scenes/three-dimensional.jsx'),'utf8'),/durationInFrames/);
   await call('video_undo');
   assert.equal(fs.existsSync(path.join(root,'scenes/three-dimensional.jsx')),false);
-  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+  copyStarter(root);
   assert.equal((await call('video_check')).isError,undefined);
   fs.appendFileSync(path.join(root,'src/art.tsx'),"\nexport const load=()=>import('./components/Ribbon');\n");
   const blocked=await call('video_check');
@@ -103,7 +107,7 @@ test('R5.2 工程 MCP 和 CLI 读取全工程，保护图层、范围和过期�
   const {spawnSync}=await import('node:child_process');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-external-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+  copyStarter(root);
   const file=path.join(root,'vidbricks-refine.json');
   const values=JSON.parse(fs.readFileSync(file));
   values.layers={LayeredScene:{components:{},edits:{'scene:title':{protect:['text']}}}};
@@ -154,7 +158,7 @@ test('提案只返回变更片段时能从同一基线完整重建',t=>{
 test('工程 MCP 与 CLI 以同一选区、同一时段反复精修和对照取图，工作区应用后可整次撤销',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-scoped-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+  copyStarter(root);
   const cli=fileURLToPath(new URL('../bin.mjs',import.meta.url)),client=new Client({name:'range-test',version:'1.0.0'});
   await client.connect(new StdioClientTransport({command:process.execPath,args:[cli,'mcp',root,'--stdio']}));
   t.after(()=>client.close());

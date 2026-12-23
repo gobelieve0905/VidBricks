@@ -4,8 +4,8 @@ import {allAudioDisabled,soundtrack,soundPlan,selectedCues} from './video-sound.
 
 export const reviewContract='另在顶层给出 evidence，包含 gameplay（玩法、选择和反馈是否符合参考和需求）、art（小屏层级与遮挡）、motion（动画是否连贯、操作前后是否可读）、creative（开场吸引点、结尾及广告承诺）。每项为 {"frames":[抽检绝对帧号],"finding":"可见事实","pass":true}。玩法与运动至少两个不同时刻。证据不足用 pass:null，禁止推测未抽样内容或投放效果。';
 
-const speech=/^(voice|voiceover|narration|dialogue|人声|旁白|对白|配音)$/i;
-const effect=n=>n.component==='AgentSfx'||n.anchor||n.sync==='action'||/^(effect|sfx)$/i.test(n.role)||/音效|\bsfx\b/i.test(n.name);
+const speech=/^(voice|voiceover|voice-over|speech|narration|dialogue|人声|旁白|对白|配音)$/i;
+const musicRole=/^(music|bgm|score|soundtrack|background music|配乐|背景音乐|音乐)$/i;
 
 // Measure the export mix after track timing, trim, mute, gain and looping.
 // Count stems by audible onset, never by the presence of a file or an ID.
@@ -15,6 +15,16 @@ export async function auditMix(snapshot,scene,config,signal){
   const authored=config.autoSound===false||config.soundtrack==='authored'||config.soundtrack===false||typeof config.soundtrack==='object';
   const strict=plan.sync;
   const rows=scene.objects.filter(n=>n.audio&&!speech.test(n.role));
+  // Imported audio shares the Music component. A trigger is meaningful for
+  // an unlabelled stem, while explicit music and speech keep their roles.
+  const timeline=scene.timing.events??[];
+  const targets=new Set(timeline.flatMap(e=>e.targets??[]));
+  const member=new Map();
+  for(const [id,ids] of config.split??[])for(const stem of ids)member.set(stem,id);
+  const scoreIds=new Set((config.musicRows??[]).map(row=>row.id));
+  const effect=n=>!musicRole.test(n.role)&&!scoreIds.has(member.get(n.id)??n.id)&&
+    (targets.has(n.id)||n.component==='AgentSfx'||n.anchor||
+    n.sync==='action'||/^(effect|sfx|音效)$/i.test(n.role)||/音效|\bsfx\b/i.test(n.name));
   const cues=rows.filter(effect),beds=rows.filter(n=>!effect(n));
   const first=new Map(),envelope=new Float32Array(scene.timing.duration);
   const bedIds=new Set(beds.map(r=>r.id));
@@ -32,9 +42,7 @@ export async function auditMix(snapshot,scene,config,signal){
       if(level>peak)peak=level;
     }
   }
-  const events=[...new Set(scene.timing.events.map(e=>e.base))];
-  const member=new Map();
-  for(const [id,ids] of config.split??[])for(const stem of ids)member.set(stem,id);
+  const events=[...new Set(timeline.map(e=>e.base))];
   const onset=new Map();
   for(const row of cues){
     const key=member.get(row.id)??row.id;
@@ -60,7 +68,7 @@ export async function auditMix(snapshot,scene,config,signal){
     (!onset.has(n.id)||Math.abs(onset.get(n.id)-n.from)>1||!near(actions,onset.get(n.id))))
     faults.push(n.id+' 第 '+n.from+' 帧起音或动作未对齐');
   const hitSet=new Set(hits);
-  const wanted=selectedCues(scene.timing.events.map(e=>({from:e.base,tag:e.name??e.id})).sort((a,b)=>a.from-b.from),plan);
+  const wanted=selectedCues(timeline.map(e=>({from:e.base,tag:e.name??e.id})).sort((a,b)=>a.from-b.from),plan);
   const wantedFrames=new Set(wanted.map(r=>r.from));
   if(plan.last&&hits.some(f=>!near(wantedFrames,f)))faults.push('仅在最后一次指定动作添加音效');
   if(effects&&(strict||plan.last))for(const {from:f} of wanted)if(!near(hitSet,f))faults.push('第 '+f+' 帧未检测到动作音效');

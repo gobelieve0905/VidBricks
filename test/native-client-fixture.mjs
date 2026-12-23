@@ -20,7 +20,7 @@ function perform(prompt){
   const row=prompt.split('\n').findLast(s=>s.includes("vb.mjs' list"));
   const file=row?.slice(0,row.indexOf("' list")).split(" '").at(-1).replaceAll("'\\''","'").replaceAll("''","'");
   if(!file||!path.isAbsolute(file)||!path.basename(path.dirname(file)).startsWith('vidbricks-turn-'))throw Error('Missing tool link');
-  const run=(name,args)=>execFileSync(process.execPath,[file,name,'-'],{input:JSON.stringify(args??{}),encoding:'utf8',timeout:30000,stdio:['pipe','pipe','pipe']}).trim();
+  const run=(name,args)=>execFileSync(process.execPath,[file,name,'-'],{input:JSON.stringify(args??{}),encoding:'utf8',timeout:30000,maxBuffer:24*1024*1024,stdio:['pipe','pipe','pipe']}).trim();
   if(prompt.startsWith('observe'))return run('studio_selection');
   const context=JSON.parse(run('studio_selection'));
   const revise=value=>run('studio_preview',{revision:context.revision,
@@ -28,7 +28,29 @@ function perform(prompt){
   const brief=prompt.split('\n',1)[0];
   if(['把选中的标题改成第一版','接着改成第二版'].includes(brief)){
     if(context.selection.join(',')!=='scene:title')throw Error('The clicked component is missing');
-    run('studio_preview',{revision:context.revision,operations:[{id:'scene:title',op:'text',value:brief==='接着改成第二版'?'第二版':'第一版'}]});
+    const title=brief==='接着改成第二版'?'第二版':'第一版';
+    const path='work/design.json';
+    // Show the proposed title in context and in close-up.
+    const projected={width:640,height:360,fps:30,seconds:2,soundtrack:false,objects:[
+      {id:'card',kind:'rectangle',size:[640,360],pivot:[320,180],color:'#182946'},
+      {id:'shelf',kind:'rectangle',pivot:[320,245],size:[510,26],color:'#47688a',to:30},
+      ...[[160,'#713e46','#fc876e','#ffc45e'],[470,'#26486c','#78b9f2','#7fead8']].flatMap(([x,bg,left,right],i)=>[
+        {id:'panel'+i,kind:'rectangle',pivot:[x,160],size:[162,100],color:bg,to:30},
+        {id:'disc'+i,kind:'ellipse',pivot:[x-34,160],size:[48,48],color:left,to:30},
+        {id:'tile'+i,kind:'rectangle',pivot:[x+34,160],size:[52,46],color:right,to:30}
+      ]),
+      {id:'art',kind:'image',path:'artwork/sunrise.svg',size:[110,84],pivot:[320,139],to:30},
+      {id:'headline',kind:'text',text:title,pivot:[320,50],size:[470,50],fontSize:32,
+        keys:[{f:0},{f:55,scale:260,y:130}]}
+    ]};
+    run('video_workspace',{action:'write',path,content:JSON.stringify(projected)});
+    const ask=run('video_workspace',{action:'present',path,frames:[0,55],maxEdge:640,outcomes:[{goal:'标题改为「'+title+'」，保留原有布局'}]});
+    if(JSON.parse(ask.split('\n')[0]).status!=='approved')return '等待设计稿确认';
+    run('studio_preview',{revision:context.revision,operations:[{id:'scene:title',op:'text',value:title}]});
+    const view=run('video_frames',{frames:[26],maxEdge:240});
+    const {revision}=JSON.parse(view.split('\n')[0]);
+    const receipt=run('video_verify',{review:{revision,pass:true,outcomes:[{frames:[26],finding:'已显示'+title,pass:true}]}});
+    if(JSON.parse(receipt.split('\n')[0]).delivery.status!=='passed')throw Error('Missing delivery evidence');
   }else if(prompt.startsWith('selection')){
     const data=JSON.parse(run('studio_layers',{selectedOnly:true}));
     if(data.rows.length!==1||data.rows[0].id!=='cards:a:tile')throw Error('Wrong scope');

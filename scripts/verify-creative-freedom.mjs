@@ -20,6 +20,7 @@ else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作�
   Object.assign(process.env,{VIDBRICKS_HOME:home,VIDBRICKS_PI:offline,VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'});
   if(!process.argv.includes('--integration')){
     const files=[
+      'test/agent-design-interactions.test.mjs','test/agent-frame-efficiency.test.mjs',
       'test/native-agents.test.mjs','test/author-js.test.mjs','test/author-parity.test.mjs','test/author-experiments.test.mjs','test/author-media-context.test.mjs',
       'runtime/test/requirement-evidence.test.mjs','runtime/test/selection-author.test.mjs','runtime/test/chat-intent.test.mjs',
       'test/scene-compute.test.mjs',
@@ -56,7 +57,7 @@ else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作�
     if(!summary?.success||!summary.counts.tests||summary.counts.skipped||summary.counts.todo)
       throw Error('创作回归存在未执行或未通过的测试');
   }
-  for(const check of ['verify-native-agents','verify-object-tracks','verify-creation-protection','verify-creation-overwrite','verify-tsx-agent','benchmark-creation']){
+  for(const check of ['verify-design-review','verify-native-agents','verify-notes','verify-object-tracks','verify-creation-protection','verify-creation-overwrite','verify-tsx-agent','benchmark-creation']){
     console.log('▶ '+check);
     execFileSync(process.execPath,['runtime/test/'+check+'.mjs'],{stdio:'inherit'});
   }

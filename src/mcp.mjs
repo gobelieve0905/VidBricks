@@ -1,5 +1,6 @@
+import {requireDesign,assertDelivery,noteDelivery,checkOutput} from './design-review.mjs';
 import {projectBytes} from './project-size.mjs';
-import {authoring,referencePaths,checkList,clearAuthoring,abandonProposals,replacementValues} from './authoring-session.mjs';
+import {authoring,activeTasks,referencePaths,checkList,clearAuthoring,abandonProposals,replacementValues} from './authoring-session.mjs';
 import {chunkField,receivePart,proposalPage,auditFields,shotFields,runAudit,validateCandidate} from './production-transport.mjs';
 
 import {evidenceLedger} from './agent-feedback.mjs';
@@ -82,7 +83,7 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
   const codeVideoPipeline=firstScene?createCodeVideoPipeline({directory:root,manifest:projectManifest,scene:firstScene,
     fontPaths:collectCodeVideoFonts(...(projectManifest.compositions??[])),mode:'preview'}):null;
   const server = new McpServer({name:'vidbricks',version:metadata.version},{instructions:
-    'Create and refine editable VidBricks video projects in the user-selected directory. Project-local MCP writes are pre-authorized after the user has supplied the task brief, so do not ask for a separate permission prompt for each tool. If a required creative or technical setting is missing, ask a concise question in the conversation and wait for the answer. After the answers are complete, stage, review and apply the result automatically with video_apply. Every apply creates a recoverable version before writing and returns the changed paths and version ID. video_guide, video_begin and video_verify (including background:true with ticket polling) are available on demand. Choose observations and workflow freely. Respect the user’s requested scope. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or unrestricted render process is exposed by these tools.'});
+    'Create and refine editable VidBricks video projects in the user-selected directory. Project-local MCP writes are pre-authorized after the user has supplied the task brief, so do not ask for a separate permission prompt for each tool. If a required creative or technical setting is missing, ask a concise question in the conversation and wait for the answer. Before editing, read video_guide skill. Present multiple design images with video_workspace present and wait for explicit user confirmation. Choose the implementation freely. Verify approved outcomes on the actual draft before video_apply. Every apply creates a recoverable version before writing and returns the changed paths and version ID. video_guide, video_begin and video_verify (including background:true with ticket polling) are available on demand. Choose observations and workflow freely. Respect the user’s requested scope. Do not place passwords, tokens, personal data or executable shell commands in files. No shell, network fetch, model account credentials, dependency installation or unrestricted render process is exposed by these tools.'});
   const registry=createToolRegistry();
   Object.defineProperty(registry,'canonical',{value:studioTools({bound:true,pipeline:codeVideoPipeline}),enumerable:false});
   Object.defineProperty(registry,'codeVideoPipeline',{value:codeVideoPipeline,enumerable:false});
@@ -118,9 +119,12 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
     const {verifyNative}=await import('../runtime/agent-review.mjs');
     const {withCandidate}=await import('../runtime/observations.mjs');
     const revision=edits.revision();
-    const refs=composition?referencePaths(ledger.plan(composition)):[...ledger.plans.values()].flatMap(referencePaths);
+    const id=composition??JSON.parse(workspace.read('vidbricks-project.json')??'{}').compositions?.[0]?.id;
+    const task=authoring(ledger,id),design=task.design;
+    const refs=referencePaths(ledger.plan(id),task);
     const report=await withCandidate(root,workspace,dir=>verifyNative(dir,composition,signal,ledger,shot,review,progress),sounds(),refs);
-    if(revision!==edits.revision())throw Error('检查期间提案已变化，请重新检查');
+    if(revision!==edits.revision()||design!==task.design||task!==authoring(ledger,id))throw Error('检查期间提案已变化，请重新检查');
+    if(!shot)noteDelivery(task,revision,report);
     return report;
   };
   const manualLiveTools=new Set(['video_read','video_write','video_assets','video_resources','video_proposal','video_discard','video_apply','video_check','video_verify']);
@@ -148,6 +152,7 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
     inputSchema:z.object({...layerLocation,...layerChange,...layerFile}).strict(),annotations:{...writable,destructiveHint:false}},
     async(args,ctx)=>{
       const id=args.composition??JSON.parse(workspace.read('vidbricks-project.json')).compositions[0].id;
+      requireDesign(authoring(ledger,id));
       const receipt=edits.layers(await workspaceEdit(authoring(ledger,id),args,ctx.signal)),{composition}=receipt;
       const reply=await afterWrite(authoring(ledger,composition),{...result(receipt),details:{written:receipt.affected}},
         query=>ledger.capture('video_frames',()=>observe(root,'video_frames',{...query,composition},ctx.signal,
@@ -163,6 +168,7 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
   for(const name of ['video_stage','video_write'])registerMcpTool(server,registry,name,{description:'Stage UTF-8 content or replace one unique literal excerpt using the current video_read revision. Does not alter the live project.',
     inputSchema:{path:z.string(),composition:z.string().optional(),chunk:chunkField,content:z.string().optional(),replace:z.object({revision:z.string(),before:z.string().min(1),after:z.string()}).optional()},
     annotations:{...writable,destructiveHint:false}},async({path:name,content,replace,chunk,composition},ctx)=>{
+      for(const task of activeTasks(ledger))requireDesign(task);
       if((content===undefined)===(replace===undefined))throw Error('请提供 content 或 replace 中的一项');
       if(!replace){
         const data=receivePart(parts,{path:name,content,chunk,composition});
@@ -187,22 +193,27 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
     else{ledger.reset();clearAuthoring(ledger);}
     return result({discarded});
   });
-  registerMcpTool(server,registry,'video_apply',{description:'Apply the current project-local proposal after the task questions are answered. The tool saves a recoverable version first, then returns changed paths and the version ID. Visual review with video_verify is optional.',inputSchema:{revision:z.string().optional()},annotations:writable},async({revision},ctx)=>{
+  registerMcpTool(server,registry,'video_apply',{description:'Apply the current project-local proposal after confirming the design and verifying approved outcomes. The tool saves a recoverable version first, then returns changed paths and the version ID.',inputSchema:{revision:z.string().optional()},annotations:writable},async({revision},ctx)=>{
     const pending=workspace.proposal();
     if(!pending.length)throw Error('没有待应用的提案');
-    // A project-bound MCP task already has the user brief as authorization.
-    // Keep proposal inspection available, but do not require a second prompt.
-    edits.review();
+    // The Agent reads the completed scene proposal. No second user prompt
+    // is needed for that inspection or for standalone file edits.
+    for(const task of activeTasks(ledger))requireDesign(task);
+    if(!ledger.plans.size)edits.review();
     edits.assertReviewed(revision);
     const stamp=edits.revision();
     if(parts.size)throw Error('仍有未完成的文件分段');
     if(workspace.read('vidbricks-project.json')&&workspace.proposal().some(c=>c.name.startsWith('src/')||['vidbricks-project.json','vidbricks-refine.json','vidbricks-checks.json'].includes(c.name))){
       const manifest=JSON.parse(workspace.read('vidbricks-project.json'));
       for(const {id} of manifest.compositions){
+        assertDelivery(authoring(ledger,id),ledger.plan(id),stamp);
         if(authoring(ledger,id).pendingDrawing)throw Error('请先提交完整场景');
       }
       const {withCandidate}=await import('../runtime/observations.mjs');
-      await withCandidate(root,workspace,dir=>validateCandidate(dir,ctx.signal),sounds());
+      await withCandidate(root,workspace,async dir=>{
+        await validateCandidate(dir,ctx.signal);
+        for(const {id} of manifest.compositions)await checkOutput(dir,id,authoring(ledger,id).delivery?.output);
+      },sounds());
     }
     edits.assertReviewed(stamp);
     for(const plan of ledger.plans.values())if(plan.sounds?.size){
@@ -214,6 +225,8 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
     const changes=workspace.proposal();
     const checkpoint=await captureApplyCheckpoint(root,{paths:changes.map(change=>change.name),signal:ctx.signal});
     const applied=edits.apply(stamp);
+    ctxState.job?.stop.abort();delete ctxState.job;
+    ledger.reset();clearAuthoring(ledger);
     return result({applied,revision:stamp,checkpoint,changes:changes.map(({name,before,after})=>({
       path:name,created:before===null,deleted:after===null,beforeBytes:before===null?0:Buffer.byteLength(before),afterBytes:after===null?0:Buffer.byteLength(after)
     }))});
@@ -249,7 +262,7 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
 export async function serveAppMcp(){
   const {windowTools,callWindow}=await import('./studio-tools.mjs');
   const mcpWindowRequest=(method,args,signal)=>studioRequest(method,{...args,mcpTrusted:true},signal);
-  const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'studio_selection reads the current selection without a component name. When several windows are open use studio_projects to identify the target. The current draft, media and creation tools are shared. Ask concise task questions in the conversation when a required setting is missing. Project-local changes are pre-authorized by the user brief, so do not ask for a separate MCP permission prompt. Once the answers are complete, apply the result to the current canvas and save a recoverable version before writing. Return the changed layers or files and version ID. video_guide and studio_guide are available on demand.'});
+  const server=new McpServer({name:'studio-app',version:metadata.version},{instructions:'studio_selection reads the current selection without a component name. When several windows are open use studio_projects to identify the target. The current draft, media and creation tools are shared. Ask concise task questions in the conversation when a required setting is missing. Project-local changes are pre-authorized by the user brief, so do not ask for a separate MCP permission prompt. Before editing, read video_guide skill. Present multiple design images with video_workspace present and wait for explicit user confirmation. Verify approved outcomes on the current draft before applying. Return the changed layers or files and version ID. video_guide and studio_guide are available on demand.'});
   Object.defineProperty(server,'toolRegistry',{value:windowTools,enumerable:false});
   for(const [name,spec] of windowTools){
     server.registerTool(name,{description:spec.description,inputSchema:spec.schema,annotations:toolAnnotations(spec)},async(args,ctx)=>{

@@ -1,0 +1,88 @@
+import {randomUUID} from 'node:crypto';
+import {hash} from './files.mjs';
+import {gameplayRequest} from '../runtime/src/creation-requirements.mjs';
+
+// Kept outside the manifest, prompt and work files. A drawing is a reference
+// for human judgement, never a required pixel match or a prescribed layout.
+export function designInfo(task){
+  const d=task.design;
+  if(d)return {status:d.status,designRevision:d.revision,outcomes:d.outcomes,paths:d.paths,path:d.path,frames:d.frames};
+  if(task.confirmDesign)return {status:'required'};
+}
+const reply=(details,images=[])=>({details,content:[{type:'text',text:JSON.stringify(details)},...images]});
+export async function presentDesign(task,args,images,signal){
+  if(!args.outcomes?.length)throw Error('请用 outcomes 指出用户需要看到或听到的结果');
+  if(images.length<2||images.some(b=>!['image/png','image/jpeg'].includes(b.mimeType))||
+     new Set(images.map(b=>hash(b.data))).size!==images.length)
+    throw Error('请提供多张不同的 PNG 或 JPEG 设计稿');
+  const {paths,path,frames,outcomes}=args;
+  const d=task.design={paths,path,frames,outcomes,status:'awaiting_user',revision:hash(JSON.stringify([
+    randomUUID(),paths,outcomes,images.map(b=>hash(b.data))
+  ]))};
+  delete task.delivery;
+  delete task.review;
+  if(!task.confirmDesign)return reply({...designInfo(task),next:
+    '请在当前对话展示所有图片，等待用户明确确认。确认后用 video_workspace 的 acknowledge 和本次 designRevision 转达。'},images);
+  const approved=await task.confirmDesign({kind:'confirm',design:true,title:'确认图片设计稿',
+    detail:outcomes.map(o=>o.goal).join('\n'),images},signal);
+  signal?.throwIfAborted();
+  if(task.design!==d)throw Error('设计稿已更新，请查看最新一组图片');
+  d.status=approved===true?'approved':'declined';
+  return reply({...designInfo(task),...approved===true?{}:{
+    feedback:approved?.approved===false?approved.feedback:undefined,
+    next:'尚未确认。按反馈调整后重新展示，缺少必要信息时向用户询问。'
+  }},images);
+}
+
+// Only external conversations can relay a decision. A desktop decision can
+// never be acknowledged by a tool call, a timeout or an Agent message.
+export function acknowledgeDesign(task,args){
+  const d=task.design;
+  if(task.confirmDesign||d?.status!=='awaiting_user'||!args.designRevision||d.revision!==args.designRevision)
+    throw Error('请核对最新设计稿。编辑器内只能由用户在对话中的图片消息确认。');
+  d.status='relayed';
+  return reply(designInfo(task));
+}
+export function requireDesign(task){
+  if((task.confirmDesign||task.design)&&!['approved','relayed'].includes(task.design?.status))
+    throw Error('请先用 video_workspace 的 present 展示 paths 中的多张临时图片和 outcomes，等用户明确确认。可继续在 work/ 试作。');
+}
+
+// Delivery is keyed by proposal identity. Render evidence uses a separate
+// digest (including media bytes), checked again before the project is changed.
+export function deliveryIssue(task,plan,revision){
+  if((task.confirmDesign||task.design)&&!['approved','relayed'].includes(task.design?.status))return '最新设计稿尚未确认。';
+  if(plan?.deferred)return '工作稿尚未完成，'+plan.deferred;
+  const check=task.delivery;
+  if(check?.revision===revision&&check?.design===task.design?.revision)
+    return check.issue;
+  if(task.design||gameplayRequest(task.prompt)||check?.issue)
+    return '请对当前候选调用 video_verify，核对用户要求的结果。';
+}
+export function assertDelivery(task,plan,revision){
+  requireDesign(task);
+  const issue=deliveryIssue(task,plan,revision);
+  if(issue)throw Error(issue);
+}
+export function noteDelivery(task,revision,report){
+  const details=report.details;
+  const issue=report.isError?'上次检查未通过，请重新核对当前候选。':
+    details.delivery?.status==='unverified'||task.design&&details.delivery?.status!=='passed'?
+      details.delivery?.issues?.find(s=>s?.trim())||'本次复核尚未通过。':undefined;
+  task.delivery={revision,design:task.design?.revision,issue,output:details.revision};
+  return !issue;
+}
+
+export async function checkOutput(directory,id,output){
+  if(!output)return;
+  const {prepare}=await import('../runtime/host.mjs');
+  const {outputRevision}=await import('../runtime/control-audit.mjs');
+  if(outputRevision(await prepare({directory,id}))!==output)
+    throw Error('当前画面、素材或声音已变，请用 video_verify 重新检查。');
+}
+
+export async function checkDraftOutput(root,id,{next,output,sources,plan}){
+  if(!next||!output)return;
+  const {inCopy}=await import('../runtime/trial.mjs');
+  await inCopy(root,next,dir=>checkOutput(dir,id,output),[],sources,plan?.sounds);
+}

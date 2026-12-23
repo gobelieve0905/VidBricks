@@ -392,7 +392,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         line.append(dot);
       }
       view.controls.decorateRow(n,label,line.querySelector('.bar'),opened,solo.includes(n.id));
-      if(ids.length===1&&ids[0]===n.id&&transformKeys?.length&&!n.disabled&&view.curves.editKey){
+      if(!proposal&&ids.length===1&&ids[0]===n.id&&n.keys?.length&&!n.disabled&&view.curves.editKey){
         const expand=button(expandedKeys.has(n.id)?'−':'+',()=>{
           if(expandedKeys.has(n.id))expandedKeys.delete(n.id);else expandedKeys.add(n.id);
           renderTree();
@@ -410,7 +410,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
             const lane=el('div',null,'keyLane');lane.style.top=y;line.append(lane);
             let last=-Infinity;
             for(const dot of line.querySelectorAll('.tick')){
-              const k=transformKeys[+dot.dataset.index],f=+dot.dataset.frame;
+              const k=n.keys[+dot.dataset.index],f=+dot.dataset.frame;
               const current=k[prop]??((prop==='scaleX'||prop==='scaleY')?k.scale:undefined);
               const edit=button(String(current),e=>{
                 e.stopPropagation();
@@ -433,7 +433,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
                     view.error(Error(ui(`关键帧数值应在 ${lo} 到 ${hi} 之间。已保留原值。`,`Use a value from ${lo} to ${hi}. The keyframe was not changed.`)));
                     return;
                   }
-                  if(value!==current)safe(()=>view.curves.editKey(transformNode,k,prop,value));
+                  if(value!==current)safe(()=>view.curves.editKey(n,k,prop,value));
                 };
                 edit.replaceWith(input);input.focus();input.select();
               },'keyValue',name+' · '+f+'f · '+current);
@@ -489,7 +489,6 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     add(el('strong',ids.length>1?ui(`已选 ${ids.length} 层`, `${ids.length} selected`):n.component),button(ui('定位', 'Locate'),()=>seek(n.cutIn)),...(n.group?[button(ui('进入', 'Enter'),()=>enter(n))]:[]));
     if(n.disabled){add(el('small',ui('已锁定，请先解锁父组或当前层', 'Unlock the layer or its parent first')));return}
     const transformNode=componentTransformRoots(graph,[n.id])[0]??n;
-    const transformKeys=transformNode.keys;
     const patchOne=v=>patch([n],v),p=sampleLayer(transformNode,values,frame),edit=layerData(scene,values);
     view.fields(n,info,apply,safe);
     const heading=(cn,en,pane)=>{section=view.section(info,ui(cn,en),pane)};

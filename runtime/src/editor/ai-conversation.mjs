@@ -4,6 +4,7 @@ import {chatTitle} from './intent.mjs';
 import {chatSidebar} from './chat-sidebar.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,dropdown,el,field} from './forms.mjs';
+import {designMessage} from './agent-controls.mjs';
 
 const levels=[['off','关闭'],['minimal','最低'],['low','低'],['medium','中'],['high','高'],['xhigh','超高'],['max','最高']];
 const strength=value=>ui(levels.find(([v])=>v===value)?.[1]??'默认',value||'Default');
@@ -156,6 +157,17 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   manage.title=ui('管理会话','Manage chat');manage.setAttribute('aria-label',manage.title);
   bar.append(manage);
   const current=el('div','aiPending');current.hidden=true;
+  const designs=el('div','aiDesigns'),pendingDesigns=[];
+  const designHistory=store.designHistory??=new Map();
+  function reviewDesign({images,detail},signal){
+    if(!active||signal.aborted||lifetime.aborted)return null;
+    const record={images,detail,shown:Date.now()};
+    pendingDesigns.push(record);
+    const {node,answer}=designMessage(record,AbortSignal.any([signal,lifetime]));
+    designs.append(node);
+    node.scrollIntoView({block:'start'});
+    return answer;
+  }
   const history=el('section','aiLog'),rows=el('div');
   history.append(rows);box.append(bar,tools,history);
   const thinking=dropdown([['',ui('默认','Default')],...levels.map(([v])=>[v,strength(v)])]);
@@ -239,6 +251,17 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     if(grip)grip.textContent=picker.title;
     sidebar.update();
     const messages=list();
+    // Keep pictures local to this chat, never in the brief, project or
+    // shared history. One job can include several successive revisions.
+    if(!active&&pendingDesigns.length){
+      for(const record of pendingDesigns.splice(0)){
+        const turn=messages.find(t=>!t.running&&t.at>=record.shown);
+        if(!turn)continue;
+        if(!designHistory.has(turn.at))designHistory.set(turn.at,[]);
+        designHistory.get(turn.at).push(record);
+      }
+      designs.replaceChildren();
+    }
     history.hidden=!messages.length;manage.disabled=active;
     manage.title=manage.ariaLabel=messages.length?ui('管理会话','Manage chat'):ui('查找和管理历史会话','Find and manage chats');
     history.ariaLabel=ui('会话消息','Messages');
@@ -250,6 +273,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
         !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
       row.append(el('small','',details.filter(Boolean).join(' · ')),use,
+        ...(designHistory.get(t.at)??[]).map(item=>designMessage(item).node),
         response(t));
       if(!active&&t.at)row.append(button(ui('从这里分支','Branch here'),()=>sidebar.fork(t),'chatFork'));
       rows.append(row);
@@ -361,7 +385,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
         next=await api({action:'refine',model:model.value,id,session:store.id,thinking:thinking.value||undefined,
           doc:result.next,frame:Math.min(params.frame??0,(result.next.manifest.compositions.find(s=>s.id===id)?.timing?.duration??Infinity)-1),
           scope:result.nextScope??params.scope??{kind:'all'},previewBase:result.previewBase,choice:params.choice,
-          conversation:history.slice(-8),prompt:message},signal,report);
+          conversation:history.slice(-8),prompt:message},signal,report,undefined,reviewDesign);
         if(!next.next)throw Error(next.conflicts?.join(' / ')||next.outside?.join(' / ')||'');
       }catch(error){
         signal.throwIfAborted();
@@ -436,7 +460,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     }
   }
   lifetime.addEventListener('abort',()=>clearInterval(timer));
-  return {box,history,current,trace,level,report,loaded,begin,end,follow,steer,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
+  return {box,history,current,trace,designs,reviewDesign,level,report,loaded,begin,end,follow,steer,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
     recorded:()=>!!list().length,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
     session:()=>store.id,params:()=>({session:store.id,attachment:store.attachment,thinking:thinking.value||undefined}),

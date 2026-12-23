@@ -36,8 +36,8 @@ export function proposalPage(root,text,page,state){
   return value;
 }
 const finding=z.object({frames:z.array(z.number().int().nonnegative()),ids:z.array(z.string()).optional(),finding:z.string(),pass:z.boolean().nullable()}).strict();
-export const reviewField=z.object({revision:z.string(),pass:z.boolean(),issues:z.array(z.string()).optional(),
-  evidence:z.object({gameplay:finding,art:finding,motion:finding,creative:finding}).partial().strict()}).strict();
+export const reviewField=z.object({revision:z.string(),pass:z.boolean(),outcomes:z.array(finding).optional(),issues:z.array(z.string()).optional(),
+  evidence:z.object({gameplay:finding,art:finding,motion:finding,creative:finding}).partial().strict().optional()}).strict();
 export const auditFields={background:z.boolean().optional(),ticket:z.string().optional(),waitMs:z.number().int().min(0).max(45000).optional(),review:reviewField.optional()};
 export const shotFields={render:z.boolean().optional(),shot:z.number().int().positive().optional(),refresh:z.boolean().optional()};
 export const waiting=job=>({content:[{type:'text',text:JSON.stringify({ticket:job.ticket,status:'running',progress:job.progress,next:'Poll the same tool with ticket only. Optional waitMs (up to 45000) waits locally for completion.'})}]});

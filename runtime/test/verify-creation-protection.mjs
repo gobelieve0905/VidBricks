@@ -46,9 +46,11 @@ try{
   four.objects.find(n=>n.id==='gel-24').pivot=[260,80];
   const changed=levels();
   for(const segment of changed.playback.segments.slice(1))segment.rules[0].count=4;
-  fs.writeFileSync(executable+'.json',JSON.stringify({countFile,four:{...four,duration:four.timing.duration},changed}));
+  const enlarged=revisionCase(),merge=revisionCase('four');
+  enlarged.objects.find(o=>o.id==='gel-23').size=[52,52];
+  fs.writeFileSync(executable+'.json',JSON.stringify({countFile,four:{...four,duration:four.timing.duration},changed,enlarged,merge}));
   installAuthor(executable,async({prompt,call})=>{
-    const {countFile,four,changed}=JSON.parse(fs.readFileSync(import.meta.filename+'.json','utf8'));
+    const {countFile,four,changed,enlarged,merge}=JSON.parse(fs.readFileSync(import.meta.filename+'.json','utf8'));
     fs.appendFileSync(countFile,'1');
     const run=async (name,args)=>{
       const r=await call(name,args);
@@ -59,16 +61,41 @@ try{
       await run('video_pick',{source:'draft',frames:[38]});
       return '四球建议，未提交修改';
     }
-    if(prompt.startsWith('只放大')){
+    const zoom=prompt.startsWith('只放大'),rules=prompt.startsWith('从第二关');
+    const sketch=zoom?enlarged:rules?changed:merge;
+    const frames=zoom?[0,38]:rules?[35,41]:[20,64];
+    const goal=zoom?'只放大第 23 个球':rules?'从第二关开始四球融合':'四个球飞入中心';
+    const path='work/preview.json';
+    await run('video_workspace',{action:'write',path,content:JSON.stringify(sketch)});
+    const shown=await run('video_workspace',{action:'present',path,frames,outcomes:[{goal,kind:zoom?'visual':'change'}]});
+    assert.equal(JSON.parse(shown.content[0].text).status,'approved');
+    if(zoom){
       const blocked=await call('video_patch',{patches:[{id:'sky',changes:{color:'#ff0000'}}]});
       assert(blocked.isError&&/锁定/.test(blocked.content[0].text));
       await run('video_patch',{patches:[{id:'gel-23',changes:{size:[52,52]}}]});
     }else{
-      const program=prompt.startsWith('从第二关')?changed:four;
+      const program=rules?changed:four;
       await run('video_write',{path:'scene.json',content:JSON.stringify(program)});
     }
+    const inspect=rules?[...frames,65,71]:frames;
+    const read=await run('video_pick',{source:'draft',frames:inspect});
+    const {revision}=JSON.parse(read.content[0].text);
+    const ids=zoom?['gel-23']:rules?['l2-node0','l2-product','l3-node0','l3-product']:four.timing.events[0].sources;
+    const finding=zoom?'第 23 个球的直径大于周围的球':rules?'第二、三关分别有四球消失，中心显示融合结果':'四球向中央移动，融合后出现新球';
+    const outcome={frames:inspect,ids,pass:true,finding};
+    const report=await run('video_verify',{review:{revision,pass:true,outcomes:[outcome],
+      ...zoom?{}:{evidence:{gameplay:outcome}}}});
+    const {delivery}=JSON.parse(report.content[0].text);
+    assert.equal(delivery.status,'passed',JSON.stringify(delivery));
     return '完成图层修改';
   });
+  const approve=async page=>{
+    const selector='#aiSheet .designApprove:enabled';
+    await page.waitForSelector(selector,{visible:true});
+    assert.equal(await page.$eval(selector,button=>
+      [...button.closest('.designReview').querySelectorAll('img')].filter(img=>img.naturalWidth).length),2);
+    await page.click(selector);
+  };
   server=await startEditor({directory,executable,hotfixes:hotfixStore({home})});
   await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1480,height:980}}},async({page})=>{
     page.setDefaultTimeout(25000);
@@ -84,7 +111,7 @@ try{
         assert(await page.$eval('#aiAccept',n=>n.hidden||n.disabled));
         return;
       }
-      try{await page.waitForSelector('#aiAccept:enabled',{visible:true});}
+      try{await approve(page);await page.waitForSelector('#aiAccept:enabled',{visible:true});}
       catch(err){if(fs.existsSync(executable+'.log'))console.error(fs.readFileSync(executable+'.log','utf8'));console.error(errors,await page.$eval('#aiSheet',n=>n.innerText.slice(-500)));throw err;}
     };
     const ready=()=>page.waitForFunction(()=>window.vidbricks?.sequences().some(n=>n.id==='sky'&&n.locked));
@@ -216,6 +243,7 @@ try{
     await page.$eval('#aiPrompt',n=>{n.value='从第二关起都四球融合';n.dispatchEvent(new Event('input'));});
     await page.click('#aiRequest');
     try{
+      await approve(page);
       await page.waitForSelector('#aiAccept:enabled',{visible:true});
       await page.click('#aiAccept');
       await page.waitForFunction(()=>window.vidbricks.composition().timing.events[1].sources.length===4);

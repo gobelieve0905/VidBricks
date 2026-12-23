@@ -1,3 +1,4 @@
+import {requireDesign,designInfo} from './design-review.mjs';
 import {sceneProgram} from '../runtime/creation-native.mjs';
 import {afterWrite,watch,watching} from './author-watch.mjs';
 import {authorTools} from './author-tools.mjs';
@@ -54,6 +55,8 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
   if(index==null||index<0)throw Error('请指定已有合成');
   const original=manifest.compositions[index],duration=original.timing?.duration??original.duration;
   const {width,height,fps,id}=original,task=authoring(ledger,id);
+  if(['video_write','video_stage_file','video_append','video_patch'].includes(name)||name==='video_compute'&&args.mode!=='inspect')
+    requireDesign(task);
   const settings=task.settings??{width,height,fps,seconds:duration/fps};
   const scene={...original,duration,events:original.timing?.events??[]};
   const codeVideoPipeline=manifest.runtimeVersion===1?createCodeVideoPipeline({directory:root,manifest,scene:original,
@@ -93,7 +96,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
   if(name==='video_task'&&args.section==='evidence')return result({...ledger?.summary(),watch:watching(task),providerInput:ledger?.providerInput?.()});
   if(name==='video_task')return result(args.section==='assets'?taskMedia(root,manifest,task):
     args.section==='layers'?scene.objects.map(({id,component,from,to,parentId})=>({id,component,from,to,parentId})):
-    {revision,id,settings,brief:task.prompt,references:task.references,required:task.required,duration,events:scene.events,objects:scene.objects.length,capabilities:authoringCapabilities(surface),codeVideoPipeline});
+    {revision,id,settings,design:designInfo(task),brief:task.prompt,references:task.references,required:task.required,duration,events:scene.events,objects:scene.objects.length,capabilities:authoringCapabilities(surface),codeVideoPipeline});
   if(name==='video_context')return result({...queryContext(root,args,scene),codeVideoPipeline});
   const prior=ledger?.plan(id);
   const authored=prior?.original;
@@ -114,6 +117,19 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
         drawings:{...drawing().files,...task.drawings},sceneRevision:hash(native)};
     };
     return workspaceTool({owner:task,workspaceFile:workspace.workspaceFile,root,id,manifest,settings,task:{prompt,references,required,composition:id,...workspace.context},assets:taskMedia(root,manifest,task),getCurrent,
+      // Compile a private sketch. No stage, plan, final receipts or watch.
+      renderDesign:async(input,files,query)=>{
+        const sketch={...task,drawings:{},autoSound:false};
+        for(const [key,content] of files)stageDrawing(sketch,key,content);
+        const program=sceneProgram(input,id);
+        if(!Array.isArray(program?.objects)||program.id!==undefined)
+          throw Error('临时设计稿请使用顶层含 objects 的场景文件');
+        const {plan,text}=compileProposal(root,manifest,id,program,sketch,settings,undefined,workspace.sources);
+        const doc={manifest:JSON.parse(text),values:{positions:{},landings:{}}};
+        const {observe}=await import('./agent-observe.mjs');
+        return observe(root,'video_frames',{composition:id,...query},signal,
+          {doc,previewOnly:true,sources:plan.sources,sounds:plan.sounds});
+      },
       stage:(target,content,expected)=>executeNative(root,workspace,stage,'video_write',{composition:id,path:target,content,revision:expected},signal,surface,ledger),
       capture:async(source,frame,options)=>{
         const query={...options,composition:id,frames:[frame],...(source==='draft'?{}:{asset:source})};

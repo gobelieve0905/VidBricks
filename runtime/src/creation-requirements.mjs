@@ -71,7 +71,7 @@ export function requirements(body,revisions){
   if(messages.some(m=>typeof m!=='string'))throw Error('创作要求格式不正确');
   let previousTerm,previousCount;
   messages.forEach((message,turn)=>{
-    let shot,afterShot,window;
+    let shot,afterShot,window,fromLevel;
     const clauses=clausesOf(cleanBrief(message).replace(/(?=第\s*[一二三四五六七八九十\d]+\s*个?镜|\bshot\s*#?\d+)/gi,'，'));
     for(const raw of clauses){
       let text=raw.trim().replace(terms,'');
@@ -79,12 +79,19 @@ export function requirements(body,revisions){
       if(!text||gameplay===undefined&&/^(?:参考|例如|比如|示例|example|reference)/i.test(text))continue;
       const which=text.match(/^(?:第\s*([一二三四五六七八九十]|\d+)\s*个?镜头?|首镜|开场|shot\s*#?(\d+)|first shot)\s*/i);
       if(which){
-        shot=num(which[1]??which[2]??'1');afterShot=window=undefined;
+        shot=num(which[1]??which[2]??'1');afterShot=window=fromLevel=undefined;
         if(!Number.isInteger(shot)||shot<1||shot>2000)throw Error('镜头编号超出范围');
         text=text.slice(which[0].length);
       }
       const later=text.match(/^(后面|之后|后续|接下来|later|afterwards|subsequent shots)\s*/i);
-      if(later){afterShot=shot??1;shot=window=undefined;text=text.slice(later[0].length);}
+      if(later){afterShot=shot??1;shot=window=fromLevel=undefined;text=text.slice(later[0].length);}
+      // A level is a property of a playback segment, not a shot index or
+      // frame boundary. Keep it until the event's owning rule is known.
+      const level=text.match(/^(?:把|让|改为|改成|这次|\s)*(?:(?:从)?第\s*([一二两三四五六七八九十]|\d+)\s*关(?:卡)?(?:起|开始|以后)|from\s+level\s+(\d+)\b)/i);
+      if(level){
+        fromLevel=num(level[1]??level[2]);
+        shot=afterShot=window=undefined;
+      }
       // An event binding is not a layer name or a new time scope.
       const binding=text.match(/^保留\s*([\w:-]+)\s*第\s*\d+\s*帧的原结果/);
       if(binding&&scene?.timing?.events?.some(e=>e.id===binding[1])){
@@ -92,7 +99,7 @@ export function requirements(body,revisions){
         continue;
       }
       const event=text.match(/^事件\s*([\w:-]+)\s*时/);
-      if(event){text=text.slice(event[0].length).trim();shot=afterShot=window=undefined;}
+      if(event){text=text.slice(event[0].length).trim();shot=afterShot=window=fromLevel=undefined;}
       const span=text.match(/(?:第|frames?\s*)?\s*(\d+)\s*帧?\s*(?:到|至|[-–~]|to)\s*第?\s*(\d+)\s*帧?/i)??text.match(/第\s*(\d+)\s*帧/);
       if(span){
         window={from:Number(span[1]),to:Number(span[2]??span[1])+1};
@@ -110,7 +117,9 @@ export function requirements(body,revisions){
         if(records.length>=512)throw Error('要求超过 512 项，请分段调整');
         const replaces=records.filter(r=>field!=='brief'&&r.field===field&&r.object===object&&(!shot||!r.shot||r.shot===shot)&&
           (!range||!r.range||r.range.to>range.from&&range.to>r.range.from)).map(r=>r.id);
-        records.push({id:records.length,source:'user',turn,raw:raw.trim(),shot,afterShot,range,
+        const scoped=fromLevel!=null&&['sources','sameTeam','attractTeam'].includes(field);
+        if(scoped&&(!Number.isSafeInteger(fromLevel)||fromLevel<1))throw Error('起始关卡无效');
+        records.push({id:records.length,source:'user',turn,raw:raw.trim(),shot,afterShot,range,...(scoped?{fromLevel}:{}),
           ...(event?{event:event[1]}:{}),object,field,value,last,replaces});
       }
       if(gameplay!==undefined){
@@ -170,7 +179,8 @@ export function requirements(body,revisions){
   return records;
 }
 
-export function applies(record,{frame,shot,last}={}){
+export function applies(record,{frame,shot,last,level}={}){
+  if(record.fromLevel!=null&&!(level>=record.fromLevel))return false;
   if(record.last&&!last)return false;
   if(record.range&&frame!=null&&(frame<record.range.from||frame>=record.range.to))return false;
   if(record.range&&frame!=null&&shot==null)return true;

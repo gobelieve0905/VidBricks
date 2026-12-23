@@ -41,14 +41,22 @@ function select(q,{fps,duration,events=[],asset,starts}){
     frames=[...new Set([0,Math.floor(count/2),count-1])];
   const total=q.seconds?.length??frames?.length??Math.ceil((to-from)/step);
   if(offset>=total)throw Error('没有更多帧');
-  const picks=[];
+  const picks=[],invalid=[],valid=[];
   for(let i=offset;i<Math.min(total,offset+12);i++){
     const frame=q.seconds?(starts?atTime(starts,q.seconds[i]):Math.floor(q.seconds[i]*fps+1e-8)):frames?.[i]??from+i*step;
     const seconds=q.seconds?.[i]??starts?.[frame]??frame/fps;
-    if(frame<0||frame>=count||seconds>=duration)throw Error('超出时长 '+duration+' 秒，帧号从 0 开始，有效范围 [0,'+count+')');
+    const value=q.seconds?seconds:frame;
+    if(frame<0||frame>=count||seconds>=duration){invalid.push(value);continue;}
+    valid.push(value);
     picks.push({frame,seconds:asset?seconds:frame/fps});
   }
-  return {total,offset,picks};
+  if(invalid.length){
+    const field=q.seconds?'seconds':'frames';
+    throw Error('超出时长 '+duration+' 秒，帧号从 0 开始，有效范围 [0,'+count+')，末帧 '+(count-1)+
+      '。本页 '+field+' 越界 '+JSON.stringify(invalid)+'，未取图。'+
+      (valid.length?'本页有效 '+field+'='+JSON.stringify(valid)+'。':'')+'请修正后重试。');
+  }
+  return {total,offset,picks,count};
 }
 function crop(q,width,height){
   const box=q.crop??{x:0,y:0,width,height};
@@ -58,21 +66,30 @@ function crop(q,width,height){
   if(w*h>16_777_216)throw Error('单帧过大，请指定 crop 或 maxEdge');
   return {box,w,h};
 }
-async function pictures(q,meta,signal,capture){
-  const {total,offset,picks}=select(q,meta),size=crop(q,meta.width,meta.height);
-  const blocks=[];let bytes=0;
+function picturePlan(q,meta){
+  const {total,offset,picks,count}=select(q,meta),size=crop(q,meta.width,meta.height);
+  const {events,starts,...info}=meta;
+  return {info:{...info,...size,count,lastFrame:count-1,total,offset},picks,size};
+}
+async function pictures({info,picks,size},signal,clock,capture){
+  const {total,offset}=info;
+  // Reuse only an identical seek in this page. A new request always observes
+  // the current source. Keep duplicates in the receipt, byte budget and sheet.
+  const seen=new Map(),order=[],blocks=[];let bytes=0;
   for(const pick of picks){
     signal?.throwIfAborted();
-    const data=await capture(pick,size);
+    const instant=clock(pick);
+    if(!seen.has(instant))seen.set(instant,{index:seen.size,data:await capture(instant,size)});
+    const {index,data}=seen.get(instant);
     if(bytes+data.length>16_000_000){
       if(!blocks.length)throw Error('图片超出单次传输预算，请指定 crop 或 maxEdge');
       break;
     }
     bytes+=data.length;
+    order.push(index);
     blocks.push({type:'image',mimeType:data.startsWith('/9j/')?'image/jpeg':'image/png',data});
   }
   const next=offset+blocks.length;
-  const {events,starts,...info}=meta;
   // Report only the frames actually returned at this resolution. Pauses and
   // repeated poses are valid, and the author chooses what to inspect next.
   const grouped=new Map();
@@ -81,13 +98,14 @@ async function pictures(q,meta,signal,capture){
     grouped.get(block.data).add(picks[i].frame);
   }
   const identical=[...grouped.values()].filter(set=>set.size>1).map(set=>[...set]);
-  return reply({...info,...size,total,offset,next:next<total?next:undefined,frames:picks.slice(0,blocks.length),
-    ...(identical.length?{identicalPictures:identical}:{})},blocks);
+  return {order,result:reply({...info,next:next<total?next:undefined,frames:picks.slice(0,blocks.length),
+    ...(identical.length?{identicalPictures:identical}:{})},blocks)};
 }
 async function mediaFrames(data,type,q,meta,signal){
   let result;
   const video=type.startsWith('video/');
   if(!video&&!type.startsWith('image/'))throw Error('声音请用 video_audio');
+  if(!video)select(q,{...meta,duration:1,fps:1});
   const job={isolated:true,scene:{width:16,height:16}};
   await withPage({job,assets:new Map([['/media',[type,data]]]),script:'window.seekFrame=()=>{}'},async({page})=>{
     const props=await page.evaluate(async video=>{
@@ -114,7 +132,8 @@ async function mediaFrames(data,type,q,meta,signal){
     };
     const timing=starts?{starts,clock:'presentation',count:starts.length,fps:starts.length/props.duration}:
       {clock:video?'fps':'still',fps:video?meta.fps:1};
-    result=await pictures(q,{...meta,...props,...timing},signal,({seconds},size)=>
+    const plan=picturePlan(q,{...meta,...props,...timing});
+    const batch=await pictures(plan,signal,pick=>seek(pick.seconds),(seconds,size)=>
       page.evaluate(async({seconds,box,w,h,preview})=>{
         const node=window.source;
         if(node.tagName==='VIDEO'&&node.currentTime!==seconds){
@@ -135,18 +154,19 @@ async function mediaFrames(data,type,q,meta,signal){
           (window.tiles??=[]).push(tile);
         }
         return canvas.toDataURL(preview?'image/jpeg':'image/png',.94).split(',')[1];
-      },{seconds:seek(seconds),...size,preview:video&&q.maxEdge===720&&q.preview===true}));
+      },{seconds,...size,preview:video&&q.maxEdge===720&&q.preview===true}));
+    result=batch.result;
     // Keep the contact sheet out of tool content. It only drives the editor's
     // progress preview. Include only frames that fit in the returned page.
     const count=result.details.frames.length;
     if(video&&q.preview&&q.maxEdge===720&&count>1){
-      result.details.previewSheet=await page.evaluate(({cols,count})=>{
+      result.details.previewSheet=await page.evaluate(({cols,order})=>{
         const canvas=document.createElement('canvas'),{width,height}=window.tiles[0];
-        canvas.width=width*cols;canvas.height=height*Math.ceil(count/cols);
+        canvas.width=width*cols;canvas.height=height*Math.ceil(order.length/cols);
         const context=canvas.getContext('2d');
-        for(let i=0;i<count;i++)context.drawImage(window.tiles[i],i%cols*width,Math.floor(i/cols)*height);
+        for(const [i,index] of order.entries())context.drawImage(window.tiles[index],i%cols*width,Math.floor(i/cols)*height);
         return canvas.toDataURL('image/jpeg',.9).split(',')[1];
-      },{cols:reviewColumns(count),count}).catch(()=>undefined);
+      },{cols:reviewColumns(count),order:batch.order}).catch(()=>undefined);
     }
   });
   return result;
@@ -189,8 +209,9 @@ export async function observeSnapshot(snapshot,name,q,signal,options={}){
   },options.allowAudio);
   let result;
   const events=scene.timing?.events.map(e=>({...e,base:eventFrame(job.values,e,job.values.timing?.[e.legacyKey])}));
+  const plan=picturePlan(q,{...meta,events});
   await withPage({...snapshot,job:{...job,isolated:true,mode:q.layer?'check':'export',only:q.layer}},async({page})=>{
-    result=await pictures(q,{...meta,events},signal,async({frame},{box,w,h})=>{
+    const batch=await pictures(plan,signal,pick=>pick.frame,async(frame,{box,w,h})=>{
       await page.evaluate(seekAndCapture,{f:frame,width,height});
       // Fractional CDP clip scales can re-rasterize text differently on
       // consecutive calls. Reduce the actual composition pixels instead.
@@ -203,6 +224,7 @@ export async function observeSnapshot(snapshot,name,q,signal,options={}){
       }
       return Buffer.from(png).toString('base64');
     });
+    result=batch.result;
   });
   return result;
 }

@@ -1,3 +1,4 @@
+import {deliveryIssue,designInfo} from './design-review.mjs';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {hash} from './files.mjs';
@@ -90,7 +91,7 @@ function observations(report,counts){
 }
 export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},selection,choice={},signal,workspaceFile,
   readOnly=false,prompt,settings,autoSound,mentions=[],references=[],required=[],attachments=[],projectId,
-  permissionProfile,report,onDraft,sources=stagedArt(root,doc.manifest)}){
+  permissionProfile,report,onDraft,confirmDesign,sources=stagedArt(root,doc.manifest)}){
   const scene=doc.manifest.compositions.find(c=>c.id===id);
   if(!scene)throw Error('合成不存在');
   const projectView=createProjectWorkspaceView({root,taskScratchpad:workspaceFile?path.dirname(workspaceFile):null,agentCwd:root});
@@ -116,10 +117,12 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     const {plan,metrics,partial}=draftState(w,id);
     const precision=w.proposal;
     const next=precision?.next??(w.stage?{manifest:w.stage.manifest,values:w.stage.values??snap.values}:undefined);
-    return {next,metrics,partial,plan,revision:precision?.candidate??w.stage?.revision,
+    const revision=precision?.candidate??w.stage?.revision;
+    const issue=next&&deliveryIssue(task,plan,revision);
+    return {next,metrics,partial,plan,revision,issue,design:designInfo(task),output:task.delivery?.output,
       scope:precision?.scope??pinned,changes:precision?.changes,affected:precision?.affected,
       sources:precision?.sources??plan?.sources??w.stage?.sources??sources,drawing:precision?.drawing,
-      checked:!!(precision||w.stage)&&(precision??w.stage).verified===(precision?.candidate??w.stage?.revision)};
+      checked:!issue&&!!(precision||w.stage)&&(precision??w.stage).verified===(precision?.candidate??w.stage?.revision)};
   }
   const resolvedSettings=settings??{
     width:current.canvas.width,height:current.canvas.height,fps:current.canvas.fps,
@@ -139,6 +142,7 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   // Keeping the brief and authorized media available to workspace scripts
   // prevents an optional bridge tool from silently losing user intent.
   const task=authoring(draftLedger(w),id);
+  if(!readOnly&&confirmDesign)task.confirmDesign=confirmDesign;
   Object.assign(task,{prompt:String(prompt??''),references:[...references],required:[...required],settings:resolvedSettings,
     initialSettings:resolvedSettings,...autoSound===undefined?{}:{autoSound}});
   async function execute(name,input,stop=signal){
@@ -180,7 +184,7 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
       return text(context);
     }
     const previous=w.proposal?.candidate??w.stage?.revision;
-    const checked=(w.proposal??w.stage)?.verified;
+    const checked=(w.proposal??w.stage)?.verified,priorDelivery=task.delivery;
     let reply;
     if(name==='studio_preview'||name==='studio_layers'){
       const preview=name==='studio_preview';
@@ -196,7 +200,7 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     }
     const revision=w.proposal?.candidate??w.stage?.revision;
     if(previous!==revision)report?.({phase:revision?'draftChanged':'draftDiscarded',tool:name,counts:counts()});
-    if(previous!==revision||checked!==(w.proposal??w.stage)?.verified)await onDraft?.(snapshot());
+    if(previous!==revision||priorDelivery!==task.delivery||checked!==(w.proposal??w.stage)?.verified)await onDraft?.(snapshot());
     observe(name,reply);
     return reply;
   }

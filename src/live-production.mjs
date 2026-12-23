@@ -1,3 +1,4 @@
+import {requireDesign,assertDelivery,noteDelivery,checkOutput} from './design-review.mjs';
 import {protectLayers} from './external-edits.mjs';
 import {evidenceLedger} from './agent-feedback.mjs';
 import {afterWrite,watching} from './author-watch.mjs';
@@ -18,7 +19,7 @@ export const draftLedger=w=>windowEvidence.get(w)?.ledger;
 // Initialize accounting for a context-only Agent turn. This does not bind a
 // brief or choose a production route.
 export function ensureDraft(w,snap,manifest){
-  return stateFor(w,snapshotStamp(snap,manifest??snap.manifest));
+  return stateFor(w,snapshotStamp(snap,snap.manifest??manifest));
 }
 export function recordPreview(root,w,snap,run){
   const stamp=snapshotStamp(snap,snap.manifest??readProjectManifest(root));
@@ -65,7 +66,7 @@ export const liveTools={
   video_write:['Stage UTF-8 content or replace one unique literal excerpt using the current video_read revision. Does not alter the live project.',{path:z.string(),content:z.string().optional(),chunk:chunkField,replace:z.object({revision:z.string(),before:z.string().min(1),after:z.string()}).optional()}],
   video_assets:['Inspect saved media paths and available metadata without transmitting file contents.',page],
   video_resources:['Search registered component schemas, resource IDs and batch motion/audio suggestions.',resourceFields],
-  video_verify:['Check the complete proposal. For long renders use background:true and poll with ticket.',auditFields],
+  video_verify:['Check the complete proposal. After design approval supply review {revision,pass,outcomes:[{frames,finding,pass}]} in approved order using actual video_pick draft or video_audio mix evidence. Check delivery.status. For long renders use background:true and poll with ticket.',auditFields],
   video_check:['Render the proposed composition or preview one shot. render:false only checks structure.',{...shotFields,...auditFields}],
   video_proposal:['Review all pending changes and return the exact proposal revision before applying.',{page:z.number().int().positive().optional(),changesOnly:z.boolean().optional()}],
   video_apply:['Apply the current proposal to the window as one undoable edit. Project-local MCP calls save a recoverable version first. The revision is optional when the current proposal is unambiguous.',{revision:z.string().optional()}],
@@ -88,7 +89,11 @@ export async function applyWindow(root,w,snap,signal,doc,sources,drawing,apply){
   const plan=state.ledger.plan(id);
   if(state.parts.size||authoring(state.ledger,id).pendingDrawing)throw Error('请先提交完整绘制模块和场景');
   const {inCopy}=await import('../runtime/trial.mjs');
-  await inCopy(root,doc,dir=>validateCandidate(dir,signal),[],sources,plan?.sounds);
+  const task=authoring(state.ledger,id);
+  await inCopy(root,doc,async dir=>{
+    await validateCandidate(dir,signal);
+    await checkOutput(dir,id,task.delivery?.output);
+  },[],sources,plan?.sounds);
   if(w.stage!==stage)throw Error('检查期间提案已变化');
   const {transferSounds}=await import('../runtime/staged-sound.mjs');
   const packet=transferSounds(root,doc,plan?.sounds);
@@ -126,7 +131,7 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
   }
   const stage=w.stage,manifest=active?.next.manifest??stage?.manifest??original;
   const state=stateFor(w,stamp),{ledger,parts}=state;
-  const plan=ledger.plan(id);
+  const plan=ledger.plan(id),task=authoring(ledger,id);
   // The open editor may own unsaved TSX that does not exist on disk yet.
   // These bytes are confined to this snapshot and cannot name a write target.
   const draftSources=snap.sources?.length?new Map(snap.sources):undefined;
@@ -160,12 +165,15 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
   const verify=async(stop,shot,review,progress)=>{
     const {inCopy}=await import('../runtime/trial.mjs');
     const {verifyNative}=await import('../runtime/agent-review.mjs');
+    const design=task.design;
     const report=await inCopy(root,{manifest,values},dir=>{
       if(plan?.original.checks)saveJson(path.join(dir,'vidbricks-checks.json'),JSON.parse(checkList(null,id,plan.original.checks)));
       return verifyNative(dir,id,stop,ledger,shot,review,progress);
-    },referencePaths(plan),sources,plan?.sounds);
+    },referencePaths(plan,task),sources,plan?.sounds);
+    if(task.design!==design)throw Error('设计稿已更新，请重新检查');
     if((active?w.proposal:w.stage)!==target)throw Error('检查期间提案已变化');
-    if(target&&!shot)target.verified=report.isError?undefined:revision;
+    if(target&&!shot)target.verified=noteDelivery(task,revision,report)&&
+      report.details.validation?.requirements?.status==='passed'&&report.details.quality?.passed!==false?revision:undefined;
     return report;
   };
   if(method==='video_check'||method==='video_verify'){
@@ -173,8 +181,9 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
     if(method==='video_check'&&args.render===false&&!args.shot&&!args.ticket&&!args.review)return result({composition:id,valid:true,revision});
     return runAudit(state,revision??stamp,args,signal,(s,progress)=>ledger.capture(method,()=>verify(s,args.shot,args.review,progress)));
   }
-  if(method==='video_begin'&&(stage||parts.size))throw Error('请先应用或丢弃待审提案');
+  if(method==='video_begin'&&(stage||w.proposal||parts.size))throw Error('请先应用或丢弃待审提案');
   if(method==='video_write'){
+    requireDesign(task);
     const data=receivePart(parts,{...args,composition:id});
     if(data.receipt)return result(data.receipt);
     args.content=data.content;
@@ -202,6 +211,7 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
   if(method==='video_apply'||method==='video_discard'){
     if(!stage||args.revision&&stage.revision!==args.revision)throw Error('请先读取当前提案');
     if(method==='video_apply'){
+      assertDelivery(task,plan,stage.revision);
       if(!stage.reviewed&&!mcpTrusted)throw Error('请用 video_proposal 预览后再确认');
       if(mcpTrusted)stage.reviewed=stage.revision;
       const checkpoint=await captureApplyCheckpoint(root,{paths:['vidbricks-project.json','vidbricks-refine.json',...(stage.drawing?.files?Object.keys(stage.drawing.files):[])],signal,name:'画布应用前自动保存',fast:true});

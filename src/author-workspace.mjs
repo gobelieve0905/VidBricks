@@ -1,3 +1,4 @@
+import {presentDesign,acknowledgeDesign} from './design-review.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -417,7 +418,25 @@ export async function workspaceTool(context,name,args,signal){
         commit({origins:new Map(origins).set(args.path,{...prior,capture})});
         return result(meta(args.path,data));
       }
+      case 'acknowledge':return acknowledgeDesign(owner,args);
+      case 'present':
       case 'view':{
+        if(args.path&&args.frames){
+          if(args.paths||!ctx.renderDesign)throw Error('请提供临时场景 path 和 frames，或图片 paths');
+          const drawings=new Map();
+          for(const [key,data] of files)if(key.startsWith('work/drawings/'))
+            drawings.set(key.slice('work/'.length),decode(data));
+          const rendered=await ctx.renderDesign(JSON.parse(decode(check())),drawings,
+            {frames:args.frames,maxEdge:args.maxEdge??720,crop:args.crop});
+          current();
+          if(args.action==='view')return rendered;
+          const images=rendered.content.filter(b=>b.type==='image');
+          if(images.length!==args.frames.length)throw Error('请缩小 maxEdge 或精简本组设计稿时刻后重试');
+          const shown=await presentDesign(owner,args,images,signal);
+          current();
+          return shown;
+        }
+        if(args.action==='present'&&!args.paths?.length)throw Error('请通过 paths 提供多张设计稿');
         if(args.paths){
           if(args.path||args.fileRevision||!args.paths.length)throw Error('请指定 path 或 paths，fileRevision 只适用于单个文件');
           const reply={content:[],details:{files:[]}};
@@ -428,6 +447,11 @@ export async function workspaceTool(context,name,args,signal){
             const info=meta(key,data);
             reply.details.files.push(info);
             reply.content.push({type:'text',text:JSON.stringify(info)},image(data));
+          }
+          if(args.action==='present'){
+            const shown=await presentDesign(owner,args,reply.content.filter(b=>b.type==='image'),signal);
+            current();
+            return shown;
           }
           return reply;
         }

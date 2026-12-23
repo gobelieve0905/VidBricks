@@ -8,12 +8,13 @@ import {createAgentProfile} from './agent-profile.mjs';
 import {hash} from './files.mjs';
 import {normalizeTurnLoop,nextTurn} from './agent-turn-loop.mjs';
 import {createAgentHost} from './agent-host.mjs';
+import {checkDraftOutput} from './design-review.mjs';
 
 // One user request uses one native turn by default. An explicit turnLoop can
 // reuse this channel and native session for bounded observation and revision.
-export async function withAgentTools(options,tools){
-  const entry=resolveAgent(options);
-  const externalHandoff=entry.protocol==='external'&&(!entry.launcherProtocol||entry.launcherProtocol==='terminal');
+const handsOff=entry=>entry.protocol==='external'&&(!entry.launcherProtocol||entry.launcherProtocol==='terminal');
+export async function withAgentTools(options,tools,entry=resolveAgent(options)){
+  const externalHandoff=handsOff(entry);
   const controller=new AbortController();
   const signal=AbortSignal.any([options.signal??new AbortController().signal,controller.signal]);
   const context=createTurnContext(tools.context);
@@ -101,10 +102,17 @@ export async function withAgentTools(options,tools){
   }
 }
 export async function createWithAgent(options,request){
-  const draft=await createAgentDraft({...request,root:options.cwd,prompt:options.prompt,
+  const entry=resolveAgent(options);
+  // During manual handoff the host is already awaiting a reply. That
+  // conversation presents the pictures and relays the user's decision.
+  const confirmDesign=handsOff(entry)?undefined:options.confirmDesign??request.confirmDesign;
+  const draft=await createAgentDraft({...request,root:options.cwd,prompt:options.prompt,confirmDesign,
     report:options.report,signal:options.signal??new AbortController().signal});
   try{
-    const result=await withAgentTools(options,{...draft});
-    return {...result,draft:draft.snapshot()};
+    const result=await withAgentTools(options,draft,entry);
+    const snapshot=draft.snapshot();
+    if(snapshot.issue)throw Error('本次候选未通过验收。'+snapshot.issue);
+    await checkDraftOutput(options.cwd,request.id,snapshot);
+    return {...result,draft:snapshot};
   }finally{draft.close();}
 }

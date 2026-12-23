@@ -75,7 +75,12 @@ export function authoringCapabilities(surface){
 
 // Keep the inline brief and the packaged Skill in lockstep.
 export function agentContract(){
-  return videoGuide('skill').split('## 自主制作')[1].split('## ')[0].trim();
+  const text=videoGuide('skill');
+  // Keep the whole approval, authoring and evidence sequence together.
+  // A customized Skill without these headings still works in full.
+  const start=text.search(/^## (?:先在对话中展示设计稿|自主制作)$/m);
+  const end=text.search(/^## 按需读取$/m);
+  return start>=0&&end>start?text.slice(start,end).trim():text.trim();
 }
 
 // Tool-less consultation can use one matching chapter. Edits and retries

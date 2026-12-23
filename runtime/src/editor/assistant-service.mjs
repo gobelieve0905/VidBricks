@@ -10,11 +10,11 @@ async function draftKey(state){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.');
 }
 export function aiService(read,viewer=crypto.randomUUID()) {
-  async function watch(job,signal,onEvent,resuming=false){
+  async function watch(job,signal,onEvent,resuming,reviewDesign){
     let after=0,disconnectedAt,question;
     const poll=(command,extra)=>fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({job,after,command,viewer,seenQuestion:question?.id,...extra}),signal:AbortSignal.timeout(10000)});
-    const stop=()=>{void poll('stop').catch(()=>{});};
+    const stop=()=>{question?.controller.abort();void poll('stop').catch(()=>{});};
     signal?.addEventListener('abort',stop,{once:true});
     try{
       if(signal?.aborted)stop();
@@ -42,11 +42,17 @@ export function aiService(read,viewer=crypto.randomUUID()) {
         after=result.cursor;
         // Keep polling and refreshing the lease while the user reads a native
         // approval or works in an external application. Never assume consent.
+        if(!result.question&&question){question.controller.abort();question=null;}
         if(result.question&&question?.id!==result.question.id){
           question?.controller.abort();
           const controller=new AbortController(),item={id:result.question.id,controller};
           question=item;
-          void interaction(result.question,controller.signal,item).then(value=>{
+          // Route only to the conversation that submitted this job. No
+          // fallback approval modal if a non-chat caller lacks a message UI.
+          const q=result.question;
+          const answer=q.kind==='confirm'&&q.design===true?
+            reviewDesign?.(q,controller.signal):interaction(q,controller.signal,item);
+          void Promise.resolve(answer??null).then(value=>{
             if(!controller.signal.aborted)item.reply={request:item.id,value};
           });
         }
@@ -70,10 +76,10 @@ export function aiService(read,viewer=crypto.randomUUID()) {
       }
     }finally{question?.controller.abort();signal?.removeEventListener('abort',stop);}
   }
-  const api=async (payload,signal,onEvent,reconnect)=>{
+  const api=async (payload,signal,onEvent,reconnect,reviewDesign)=>{
     const state=read(),{version,revision}=state;
     if(reconnect){
-      const result=await watch(reconnect.job,signal,onEvent,true);
+      const result=await watch(reconnect.job,signal,onEvent,true,reviewDesign);
       if(version!==reconnect.version||revision!==reconnect.revision||await draftKey(state)!==reconnect.draftKey)
         throw Error(ui('工程已变化，未加载旧任务的结果。','Project changed. Previous result not loaded.'));
       return result;
@@ -89,7 +95,7 @@ export function aiService(read,viewer=crypto.randomUUID()) {
     if(!res.ok)throw Error(await res.text());
     if(!res.headers.get('content-type')?.includes('application/x-ndjson')){
       const data=await res.json();
-      return onEvent&&data.job?watch(data.job,signal,onEvent):data;
+      return onEvent&&data.job?watch(data.job,signal,onEvent,false,reviewDesign):data;
     }
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
     let partial='';

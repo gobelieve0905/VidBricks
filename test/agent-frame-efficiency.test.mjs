@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {PNG} from 'pngjs';
+import {observeSnapshot} from '../runtime/observations.mjs';
+import {observe} from '../src/agent-observe.mjs';
+import {liveProduction} from '../src/live-production.mjs';
+
+const root=fileURLToPath(new URL('../starter/',import.meta.url));
+const read=file=>JSON.parse(readFileSync(new URL('../starter/'+file,import.meta.url)));
+const asset='artwork/night.svg';
+
+// The red channel exposes the actual number of seeks. Green encodes the frame.
+function counter(){
+  const scene={id:'counter',width:32,height:24,fps:10,duration:25};
+  const script=`
+    let seeks=0;
+    window.seekFrame=f=>{
+      document.body.style.background='rgb('+(++seeks)+','+f+',0)';
+      document.body.dataset.frame=f;
+    };`;
+  return {script,job:{scene,manifest:{compositions:[scene]},values:{}},assets:new Map()};
+}
+const samples=result=>result.content.slice(1).map(block=>
+  [...PNG.sync.read(Buffer.from(block.data,'base64')).data.subarray(0,2)]);
+
+test('按当前页实际时刻取图，逆序、重复、同帧秒数和翻页结果均与请求一一对应',async t=>{
+  const get=q=>observeSnapshot(counter(),'video_frames',q,t.signal);
+  const times=[2.41,.31,2.48,.31,0];
+  const page=await get({seconds:times});
+  assert.deepEqual(samples(page),[[1,24],[2,3],[1,24],[2,3],[3,0]]);
+  assert.deepEqual(page.details.frames.map(p=>p.frame),[24,3,24,3,0]);
+  assert.equal(page.details.count,25);
+  assert.equal(page.details.lastFrame,24);
+  const frames=[...Array(12).fill(24),3,24,3];
+  const first=await get({frames});
+  assert.equal(first.details.next,12);
+  assert.deepEqual(samples(first),Array(12).fill([1,24]));
+  const second=await get({frames,offset:first.details.next});
+  assert.equal(second.details.next,undefined);
+  assert.equal(second.details.total,frames.length);
+  assert.deepEqual(samples(second),[[1,3],[2,24],[1,3]]);
+});
+
+test('工程 CLI 与窗口工具均保留静图重复项，换图重新读取',async t=>{
+  const bin=fileURLToPath(new URL('../bin.mjs',import.meta.url));
+  const frames=[0,0,0];
+  const cli=JSON.parse(execFileSync(process.execPath,[bin,'pick',JSON.stringify({source:asset,frames})],{cwd:root}));
+  const manifest=read('vidbricks-project.json');
+  const snap={manifest,values:read('vidbricks-refine.json'),composition:manifest.compositions[0].id,generation:1,production:true};
+  const window={};
+  const get=asset=>liveProduction(root,window,snap,{method:'video_frames',asset,frames},assert.fail,t.signal);
+  const view=await get(asset);
+  assert.deepEqual(view.content,cli.content);
+  assert.equal(view.details.lastFrame,0);
+  assert.equal(view.content.length,4);
+  assert.equal(view.content[1].data,view.content[3].data);
+  const changed=await get('artwork/sunrise.svg');
+  assert.notEqual(changed.details.revision,view.details.revision);
+  assert.notEqual(changed.content[1].data,view.content[1].data);
+});
+
+test('启动渲染器前拒绝越界、冲突或无权读取的请求，不裁掉越界项或伪造回执',async t=>{
+  const previous=process.env.VIDBRICKS_SHELL;
+  process.env.VIDBRICKS_SHELL='missing-renderer';
+  t.after(()=>{
+    if(previous===undefined)delete process.env.VIDBRICKS_SHELL;
+    else process.env.VIDBRICKS_SHELL=previous;
+  });
+  const get=q=>observeSnapshot(counter(),'video_frames',q,t.signal);
+  await assert.rejects(get({frames:[24,25,4,70,4]}),/末帧 24.*frames 越界 \[25,70\].*frames=\[24,4,4\]/);
+  await assert.rejects(get({seconds:[.2,2.5,2.7]}),/seconds 越界 \[2\.5,2\.7\].*seconds=\[0\.2\]/);
+  await assert.rejects(get({from:2,to:26}),/帧区间越界/);
+  await assert.rejects(get({crop:{x:31,y:0,width:2,height:1}}),/裁剪区域超出/);
+  await assert.rejects(observe(root,'video_pick',{source:asset,frames:[0,7]},t.signal),/末帧 0.*越界 \[7\]/);
+  await assert.rejects(observe(root,'video_pick',{source:'unlisted.jpg',frames:[9]},t.signal),/授权/);
+  await assert.rejects(observe(root,'video_frames',{asset,seconds:[0],frames:[0]},t.signal),/FRAME_SELECTOR_CONFLICT/);
+});

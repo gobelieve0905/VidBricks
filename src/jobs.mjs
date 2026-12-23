@@ -52,7 +52,8 @@ export function makeJobs() {
       update(project.id, session, turn.id, {status: 'running'});
       const {answer,session:nativeSession}=await projectTask({executable,cwd:project.root,projectId:project.id,chat:session,signal:controller.signal,
         agent:turn.agent,agentIdentity:turn.agentIdentity,model:turn.modelId,thinking:turn.thinking,
-        confirm:prompts?.confirm,handoff:prompts?.handoff,nativeSession:turn.nativeSession,prompt:turn.instruction,report:updateProgress},candidate,turn.context);
+        confirm:prompts?.confirm,confirmDesign:prompts?.confirm,handoff:prompts?.handoff,
+        nativeSession:turn.nativeSession,prompt:turn.instruction,report:updateProgress},candidate,turn.context);
       const {changes,sounds}=readProposal(candidate);
       update(project.id, session, turn.id, {...progress, answer, nativeSession, media:sounds?.map(s=>s.name), activity: '', status: changes.length ? 'review' : 'done', files: changes.map(change => change.name)});
     } catch (error) {

@@ -1,3 +1,5 @@
+import {assessDelivery} from './design-evidence.mjs';
+import {authoring,taskMedia} from '../src/authoring-session.mjs';
 import {assetFile} from '../src/content-project.mjs';
 import {visualProgram,draftFrames} from './draft-preview.mjs';
 import {auditControls,auditDrawingChange,outputRevision,trialImages} from './control-audit.mjs';
@@ -574,6 +576,7 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
   if(review&&review.revision!==outputRevision(snapshot))throw Error('复核画面版本已变化，请重新取帧');
   if(!shot&&snapshot.job.manifest.art)await checkDrawings(root);
   const plan=ledger?.plan?.(scene.id);
+  const task=authoring(ledger,scene.id);
   try{
     if(shot!==undefined){
       const timeline=plan?.original.shots??scene.shots??[{from:0,to:snapshot.job.scene.duration}];
@@ -588,14 +591,17 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
     if(plan?.deferred)throw Error('草稿尚未完成，'+plan.deferred);
     const program=plan?.original??{};
     const owner=plan??ledger;
+    const design=task.design;
+    const previous=task.review?.design===design?.revision?task.review?.verdict:undefined;
+    const verdictFor=revision=>review??(previous?.revision===revision?previous:undefined);
     if(owner&&!controlMemos.has(owner))controlMemos.set(owner,{});
-    const config={...(plan?authorAudio(plan.config,program):{id:scene.id,files:[]}),
+    const config={...(plan?authorAudio(plan.config,program):{id:scene.id,brief:task.prompt,files:task.references?.length?taskMedia(root,snapshot.job.manifest,task):[]}),
       controlProgress,controlMemo:owner?controlMemos.get(owner):undefined};
-    if(plan){
+    if(plan||task.prompt||task.design){
       config.sequences=new Set();
       checkReferenceAnalysis(program,config.files,await observedReferences(root,snapshot.job.manifest,config.files,
         ledger?.summary().sources,signal,config.sequences));
-      config.reviewSelection=revision=>({verdict:review??plan.verdict,observed:authorFrames(ledger,scene.id,revision)});
+      config.reviewSelection=revision=>({verdict:verdictFor(revision),observed:authorFrames(ledger,scene.id,revision)});
     }
     const files=plan?.drawings??drawingSources(root,snapshot);
     const custom=plan?checkDrawingBindings(scene,snapshot.job.manifest.components??[],files,config.files):[];
@@ -606,10 +612,14 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
       program,config,signal,pending:report.pending,custom,files,subjects,needsMotion:plan?.needsMotion,
       musicRows:program.objects?.filter(n=>n.sound?.kind==='music'),split:plan?.split});
     const details={composition:scene.id,frames,controls,changed,flat,validation,revision:outputRevision(snapshot)};
-    if(review&&plan)plan.verdict=review;
-    const verdict=plan?.verdict?.revision===details.revision?plan.verdict:undefined;
+    if(design!==task.design)throw Error('设计稿已更新，请重新检查');
+    if(review)task.review={design:design?.revision,verdict:review};
+    const verdict=verdictFor(details.revision);
     const requirements=assessRequirements(details,verdict);
-    if(requirements.issues.length)details.next=requirements.issues.join(' · ');
+    details.delivery=assessDelivery({task,details,review:verdict,ledger,scene,values:snapshot.job.values,
+      components:snapshot.job.manifest.components,observed:authorFrames(ledger,scene.id,details.revision)});
+    const pending=[...new Set([...details.delivery.issues,...requirements.issues])];
+    if(pending.length)details.next=pending.join(' · ');
     if(plan){
       const {productionEvidence}=await import('./production-evidence.mjs');
       details.observations=productionEvidence(config.files,program,{assets:plan.assets},ledger);

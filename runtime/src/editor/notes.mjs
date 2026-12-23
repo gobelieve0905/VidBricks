@@ -5,6 +5,7 @@ import {ui} from '../../../src/language.mjs';
 import {pointAt,noteFrame,noteDigest} from '../notes.mjs';
 import {eventAt,groupNotes,notePrompt,reviewGroups,statusOf,associations} from '../note-review.mjs';
 import {aiService,modelPicker} from './assistant-service.mjs';
+import {designMessage} from './agent-controls.mjs';
 import {editionKey} from '../editions.mjs';
 
 export function noteTargets(graph,boxes,selection,n){
@@ -515,12 +516,21 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
       const {signal}=controller;
       const session=crypto.randomUUID();
       const stop=button(ui('取消','Cancel'),discard);
-      extras.replaceChildren(stop);render();
+      const designs=el('div','aiDesigns');
+      const reviewDesign=({images,detail},question)=>{
+        if(signal.aborted||question.aborted||panel.hidden)return null;
+        const {node,answer}=designMessage({images,detail},AbortSignal.any([signal,question]));
+        designs.append(node);
+        node.scrollIntoView({block:'nearest'});
+        return answer;
+      };
+      extras.replaceChildren(stop,designs);render();
       try{
         const options=await connection?.optionsForAgent();
         signal.throwIfAborted();
         const model=connection?.value;
-        const result=await reviewGroups(groups,state,attach.checked,body=>api({...body,model,session,...options},signal));
+        const result=await reviewGroups(groups,state,attach.checked,body=>
+          api({...body,model,session,...options},signal,undefined,undefined,reviewDesign));
         signal.throwIfAborted();
         if(sequence!==data.revision||state.generation!==read().generation||read().conflict)throw Error(ui('草稿已变化','Draft changed'));
         const current=candidate={state,...result};
@@ -540,7 +550,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
           discard();change(result.next,'ai');selected.clear();render();
         }));
         apply.disabled=result.results.some(({diff})=>diff.some(d=>!d.complete||!d.changes.length));
-        extras.replaceChildren(button(ui('放弃预览','Discard preview'),()=>{discard();render();}),apply);
+        extras.replaceChildren(designs,button(ui('放弃预览','Discard preview'),()=>{discard();render();}),apply);
         for(const {group,diff,compare} of result.results){
           const block=el('div','versionPair');
           for(const image of compare??[]){const img=el('img');img.src=image.src;img.alt=image.frame+'f';block.append(img);}

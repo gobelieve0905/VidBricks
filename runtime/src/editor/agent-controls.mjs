@@ -34,7 +34,98 @@ function handoffProgress(target,relay){
   };
   return box;
 }
+// The conversation owns this message. Replaying it from history only restores
+// the images and status. Only the live request has a response channel.
+export function designMessage(record,signal){
+  const node=el('section','designReview'),gallery=el('div','designGallery');
+  const images=record.images;
+  const status=el('output','designStatus');
+  status.setAttribute('aria-live','polite');
+  node.append(el('strong','',ui('设计稿','Designs')));
+  if(record.detail)node.append(el('div','designDetail',record.detail));
+  node.append(gallery,status);
+  let approve,answer,feedback;
+  let remaining=Array.isArray(images)&&images.length>=2?images.length:Infinity;
+  const showStatus=()=>{
+    status.textContent=record.approved===true?ui('已确认','Approved'):record.approved===false?
+      ui('已退回修改','Changes requested'):ui('未确认','Not approved');
+    if(record.feedback)status.textContent+=' · '+record.feedback;
+  };
+  if(signal){
+    answer=new Promise(resolve=>{
+      const actions=el('div','designActions');
+      feedback=el('input','designFeedback');
+      feedback.placeholder=ui('退回时可写修改意见','Optional feedback for changes');
+      feedback.setAttribute('aria-label',feedback.placeholder);
+      feedback.addEventListener('keydown',event=>{
+        event.stopPropagation();
+        if(event.key==='Enter'&&!event.isComposing&&feedback.value.trim()){
+          event.preventDefault();finish(false);
+        }
+      });
+      feedback.oninput=()=>{if(approve)approve.disabled=remaining!==0||!!feedback.value.trim();};
+      const cancel=()=>finish(null);
+      const finish=value=>{
+        if(!approve)return;
+        signal.removeEventListener('abort',cancel);
+        approve.disabled=decline.disabled=true;
+        approve=null;
+        actions.remove();
+        record.approved=value;
+        if(value===false)record.feedback=feedback.value.trim();
+        showStatus();
+        resolve(record.feedback?{approved:false,feedback:record.feedback}:value);
+      };
+      approve=button(ui('确认设计稿','Approve designs'),()=>finish(true),'primary designApprove');
+      approve.disabled=true;
+      const decline=button(ui('退回修改','Request changes'),()=>finish(false),'designDecline');
+      actions.append(feedback,decline,approve);
+      node.append(actions);
+      status.textContent=ui('正在加载设计稿…','Loading designs…');
+      signal.addEventListener('abort',cancel,{once:true});
+      if(signal.aborted)cancel();
+    });
+  }else showStatus();
+  const failed=()=>{
+    if(approve&&approve.disabled&&!signal.aborted)
+      status.textContent=ui('设计稿未能完整显示，请退回重做。','Some images could not be displayed. Request changes.');
+  };
+  if(!Array.isArray(images)||images.length<2){
+    failed();
+    return {node,answer};
+  }
+  for(const [i,file] of images.entries()){
+    if(file?.type!=='image'||!['image/png','image/jpeg'].includes(file.mimeType)||!file.data){
+      failed();continue;
+    }
+    const item=el('figure'),img=el('img');
+    const label=ui(`设计稿 ${i+1}`,`Design ${i+1}`);
+    const zoom=button('',()=>{
+      const large=item.classList.toggle('expanded');
+      zoom.setAttribute('aria-pressed',String(large));
+      zoom.scrollIntoView({block:'nearest'});
+    });
+    img.alt=label;
+    zoom.title=ui('切换大图','Toggle larger view');
+    zoom.setAttribute('aria-pressed','false');
+    zoom.append(img);
+    item.append(zoom,el('figcaption','',label));
+    gallery.append(item);
+    if(!signal)img.loading='lazy';
+    img.onerror=failed;
+    img.onload=()=>{
+      if(!img.naturalWidth||!img.naturalHeight)return failed();
+      if(--remaining===0&&approve&&!signal.aborted){
+        status.textContent='';
+        approve.disabled=!!feedback.value.trim();
+      }
+    };
+    img.src='data:'+file.mimeType+';base64,'+file.data;
+  }
+  return {node,answer};
+}
 export function interaction(q,signal,relay={}){
+  if(signal?.aborted||q.design===true)return Promise.resolve(null);
   const handoff=q.kind==='handoff',confirm=q.kind==='confirm';
   const autoStarted=q.target?.transport?.autoStarted===true;
   const box=modal('agentQuestion',handoff?(autoStarted?ui('外部 Agent 已启动','External Agent started'):ui('交给原生会话','Hand off to your session')):q.title||'Agent');

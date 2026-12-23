@@ -9,7 +9,7 @@ import {exchange} from './agent-tool.mjs';
 
 // A native client can access one task by invitation. There is deliberately
 // no discovery of other pending turns, conversation IDs or prompt history.
-export const taskDescription='Use only with a current VidBricks invitation. Ask concise questions in the conversation when the brief is missing a required setting, then continue with the user’s answers. Call a tool on that exact draft. tool: request (user brief and attachments), list, help with args.name, studio_selection, or a listed tool with its args. Project-local changes are pre-authorized by the user brief. After the answers are complete, apply the result to the canvas and report the changed layers or files and the saved version ID.';
+export const taskDescription='Use only with a current VidBricks invitation. Ask concise questions in the conversation when the brief is missing a required setting, then continue with the user’s answers. Call a tool on that exact draft. tool: request (user brief and attachments), list, help with args.name, studio_selection, or a listed tool with its args. Read tool=skill. Before edits present multiple design images and wait for explicit user confirmation. Verify the approved outcomes. Return the candidate to the inviting editor for application.';
 export const taskFields={ticket:z.string().uuid(),tool:z.string(),args:z.record(z.string(),z.unknown()).optional()};
 function project(root){
   const name=fs.realpathSync(root);

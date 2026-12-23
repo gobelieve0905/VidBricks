@@ -55,7 +55,7 @@ function changedState(a,b,clocks){
 
 // Correlate scene state with real sampled output. A cut to a score badge,
 // audio/event timestamps or a global pixel difference alone supply no actor.
-export function activity({scene,values,frames,differences,components,ids}){
+export function activity({scene,values,frames,differences,components,ids,allowTransitions=false}){
   const clocks=new Set(components?.map(c=>c.name));
   const graph=layerGraph(scene,values),selected=ids?.length?new Set(ids):undefined;
   const unknown=ids?.filter(id=>!graph.nodes.has(id)||graph.nodes.get(id).audio);
@@ -76,12 +76,12 @@ export function activity({scene,values,frames,differences,components,ids}){
         if(!state)continue;
         // Lighting the whole composition is not evidence of a changing
         // participant. This never prohibits a flash as an artistic choice.
-        if(state==='opacity'&&b.size&&b.size[0]*b.tr.scale>=scene.width&&b.size[1]*b.tr.scale>=scene.height)continue;
+        if(!allowTransitions&&state==='opacity'&&b.size&&b.size[0]*b.tr.scale>=scene.width&&b.size[1]*b.tr.scale>=scene.height)continue;
         kinds.add(state);
         actors.add(target.id);
         ids.push(target.id);
       }
-      if(ids.length&&(kinds.size>1||!kinds.has('lifetime')||ids.some(id=>prior.get(id).visible)&&ids.some(id=>current.get(id).visible)))
+      if(ids.length&&(allowTransitions||kinds.size>1||!kinds.has('lifetime')||ids.some(id=>prior.get(id).visible)&&ids.some(id=>current.get(id).visible)))
         changes.push({from:frames[i-1],to:f,actors:ids.length,ids:ids.slice(0,8),changes:[...kinds]});
     }
     prior=current;

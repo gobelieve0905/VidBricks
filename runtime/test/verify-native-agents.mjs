@@ -18,7 +18,7 @@ const log=path.join(temp,'native.jsonl');
 const fixture=fileURLToPath(new URL('../../test/native-client-fixture.mjs',import.meta.url));
 linkAgent({id:'offline',name:'Offline client',protocol:'codex',command:process.execPath,args:[fixture,'codex',log]});
 const directory=path.join(temp,'样例 视频');
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
 const editor=await startEditor({directory});
 const snap=async(page,name)=>{
   if(process.env.VB_SCREENSHOTS)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,name+'.png')});
@@ -75,10 +75,20 @@ try{
       assert.equal(await page.$eval('#aiModel',el=>el.value),'local');
       assert.equal(await page.$eval('#aiThinking',el=>el.disabled),false);
       const title=text=>page.waitForFunction(text=>document.querySelector('[data-demo-title]')?.textContent===text,{},text);
-      await send('把选中的标题改成第一版');await accepted();await title('第一版');await snap(page,'first');
+      const acceptDesign=async()=>{
+        await page.waitForSelector('#aiSheet .designApprove:enabled');
+        assert.equal(await page.$('#agentQuestion[open]'),null);
+        assert.ok(await page.$$eval('#aiSheet .designReview img',rows=>rows.filter(img=>img.naturalWidth>0).length>=2));
+        await snap(page,'design-inline');
+        if(process.env.VB_DESIGN_CAPTURE)await page.screenshot({path:process.env.VB_DESIGN_CAPTURE});
+        await page.click('#aiSheet .designApprove:enabled');
+        await accepted();
+        await page.waitForSelector('#aiSheet .aiLog .designReview img');
+      };
+      await send('把选中的标题改成第一版');await acceptDesign();await title('第一版');await snap(page,'first');
       assert.equal(turns().length,1);
       await page.waitForFunction(()=>document.querySelector('#agentPicker').disabled);
-      await send('接着改成第二版');await accepted();await title('第二版');await snap(page,'second');
+      await send('接着改成第二版');await acceptDesign();await title('第二版');await snap(page,'second');
       assert(!fs.readFileSync(path.join(directory,'vidbricks-refine.json'),'utf8').includes('第一版'));
       assert.equal(turns().length,2);
       assert.equal(turns()[0].active,turns()[1].active);

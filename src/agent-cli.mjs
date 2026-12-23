@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {createInterface} from 'node:readline/promises';
 import {agentCatalog,linkAgent,unlinkAgent,preferAgent,setProjectExternalLauncher,clearProjectExternalLauncher} from './agent-catalog.mjs';
 import {runAgent} from './agents.mjs';
@@ -41,16 +42,25 @@ export async function agentCommand(args,take){
   else if(sub!=='list'||args.length)throw Error(usage);
   return agentCatalog({cwd:process.cwd()});
 }
-async function terminalQuestion({kind,title,detail,choices},signal){
+async function terminalQuestion({kind,title,detail,choices,design,images},signal){
   if(!process.stdin.isTTY||!process.stdout.isTTY)return null;
   const input=createInterface({input:process.stdin,output:process.stdout});
   // Never print control sequences supplied by an Agent.
   const printable=s=>String(s??'').replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g,'');
+  let gallery;
   try{
+    if(design){
+      gallery=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-design-'));
+      for(const [i,image] of images.entries()){
+        const file=path.join(gallery,(i+1)+(image.mimeType==='image/png'?'.png':'.jpg'));
+        fs.writeFileSync(file,Buffer.from(image.data,'base64'),{flag:'wx',mode:0o600});
+        console.log(printable(file));
+      }
+    }
     console.log([title,detail,...choices??[]].map(printable).join('\n'));
-    const value=await input.question(kind==='confirm'?'仅允许本次? [y/N] ':'> ',{signal});
+    const value=await input.question(design?'查看以上临时图片后，确认设计稿？ [y/N] ':kind==='confirm'?'仅允许本次? [y/N] ':'> ',{signal});
     return kind==='confirm'?/^(y|yes)$/i.test(value.trim()):value;
-  }finally{input.close();}
+  }finally{input.close();if(gallery)fs.rmSync(gallery,{recursive:true,force:true});}
 }
 export async function generateWithAgent(options,assets){
   const {cwd:root,signal}=options;
@@ -60,8 +70,9 @@ export async function generateWithAgent(options,assets){
   // A terminal has one input stream. Keep simultaneous native permission
   // requests separate so one keystroke cannot approve two commands.
   let pending=Promise.resolve();
-  function confirm(q){
-    const reply=pending.then(()=>{signal.throwIfAborted();return terminalQuestion(q,signal);});
+  function confirm(q,stop){
+    const active=stop?AbortSignal.any([signal,stop]):signal;
+    const reply=pending.then(()=>{active.throwIfAborted();return terminalQuestion(q,active);});
     pending=reply.catch(()=>{});
     return reply;
   }
@@ -79,7 +90,8 @@ export async function generateWithAgent(options,assets){
     if(answer==null)throw Error('外部交接需要交互终端');
     return {answer};
   };
-  const {answer,draft,session}=await createWithAgent({...options,confirm,handoff},{id,doc:{manifest,values},references:assets});
+  const confirmDesign=process.stdin.isTTY&&process.stdout.isTTY?confirm:options.confirmDesign;
+  const {answer,draft,session}=await createWithAgent({...options,confirm,confirmDesign,handoff},{id,doc:{manifest,values},references:assets});
   signal.throwIfAborted();
   const {next,plan,sources}=draft;
   if(!next)throw Error(answer||'没有收到可编辑的工作稿');

@@ -29,6 +29,22 @@ function frameFailure(tool,args,reason,stage){
 export function evidenceLedger(){
   const pictures=new Set(),sources=new Map(),drafts=new Map(),audio=new Map(),failed=new Set();
   const recent=new Map();
+  // Compare only the same composite viewport and representation. A zoom,
+  // an isolated layer or two encodings of the same frame cannot prove motion.
+  function differentFrames(composition,revision,frames,accept=()=>true){
+    const groups=new Map(),wanted=new Set(frames);
+    for(const row of recent.values()){
+      if(!row.full||row.composition!==composition||row.revision!==revision||!wanted.has(row.frame))continue;
+      if(!groups.has(row.format))groups.set(row.format,new Map());
+      groups.get(row.format).set(row.frame,row.digest);
+    }
+    for(const group of groups.values()){
+      const ordered=[...group.keys()].sort((a,b)=>a-b);
+      const differences=ordered.map((f,i)=>i>0&&group.get(f)!==group.get(ordered[i-1]));
+      if(differences.some(Boolean)&&accept(ordered,differences))return true;
+    }
+    return false;
+  }
   const requests=new Map(),frameFailures=[];
   function record(tool,args,reason,stage){
     const item=frameFailure(tool,args,reason,stage);
@@ -95,7 +111,8 @@ export function evidenceLedger(){
       const key=JSON.stringify([d.composition,d.fps,frame,d.layer,d.box,d.w,d.h,images[i].mimeType]);
       const prior=recent.get(key),digest=hash(images[i].data);
       recent.delete(key);
-      recent.set(key,{digest,revision:d.revision});
+      const full=!d.layer&&(!d.box||!d.box.x&&!d.box.y&&d.box.width===d.width&&d.box.height===d.height);
+      recent.set(key,{digest,revision:d.revision,frame,composition:d.composition,full,format:[d.w,d.h,images[i].mimeType].join('/')});
       if(recent.size>512)recent.delete(recent.keys().next().value);
       if(prior&&prior.revision!==d.revision)
         matches.push({frame,previousRevision:prior.revision,identical:prior.digest===digest});
@@ -129,7 +146,7 @@ export function evidenceLedger(){
     for(const key of Object.keys(counts))counts[key]=0;
   }
   const diagnostics=()=>frameFailures.length?{frameFailures:frameFailures.slice()}:{};
-  return {observe,counts,capture,recordPlan,subjects,reset,plan:id=>plans.get(id),plans,diagnostics,
+  return {observe,counts,capture,differentFrames,recordPlan,subjects,reset,plan:id=>plans.get(id),plans,diagnostics,
     summary:()=>({counts:{...counts},sources:records(sources),drafts:records(drafts),audio:[...audio.values()],...diagnostics()})};
 }
 export function failureCause(name,r){
