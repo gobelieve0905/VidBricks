@@ -104,7 +104,7 @@ export function connection(entry,args,ctx){
 }
 
 export function activity(ctx,tool){
-  ctx.report?.({phase:'tool',tool:publicText(tool).slice(0,150)});
+  ctx.report?.({phase:'tool',source:'native',tool:publicText(tool).slice(0,150)});
 }
 export function announce(ctx,model,thinking,entry){
   ctx.report?.({phase:'request',agent:entry.id,model:model||entry.name,thinking});

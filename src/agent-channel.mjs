@@ -29,7 +29,7 @@ function envelope(folder,result){
   }).filter(Boolean);
   return {content,details:result?.details,isError:!!result?.isError};
 }
-export async function taskChannel({catalog,execute,signal,entry,root,context={},skill=''}){
+export async function taskChannel({catalog,execute,signal,entry,root,report,context={},skill=''}){
   signal.throwIfAborted();
   const {ticket,folder,forget}=root?createInvitation(root,{storage:entry.protocol==='external'?'temp':'project'}):
     createInvitation(process.cwd(),{storage:'temp'});
@@ -54,7 +54,8 @@ export async function taskChannel({catalog,execute,signal,entry,root,context={},
       try{
         const stat=fs.lstatSync(file);
         if(!stat.isFile()||stat.nlink!==1||stat.size>projectBytes*3)throw Error('无效的工具请求文件');
-        const {name,args}=JSON.parse(fs.readFileSync(file,'utf8'));
+        const received=Date.now();
+        const {name,args,sent}=JSON.parse(fs.readFileSync(file,'utf8'));
         if(!Object.hasOwn(catalog,name)||!args||typeof args!=='object'||Array.isArray(args))throw Error('工具参数无效');
         const cancelled=new AbortController();
         const watch=setInterval(()=>{if(!fs.existsSync(file))cancelled.abort();},125);
@@ -62,8 +63,18 @@ export async function taskChannel({catalog,execute,signal,entry,root,context={},
         try{result=await execute(name,args,AbortSignal.any([stop,cancelled.signal]));}
         finally{clearInterval(watch);}
         if(stop.aborted||!own())return;
+        const packaging=performance.now();
         reply=envelope(folder,result);
-      }catch(e){reply={error:publicText(e.message)};}
+        report?.({phase:'taskTransport',tool:name,queueMs:Number.isSafeInteger(sent)&&sent>=0&&sent<=received?received-sent:null,
+          packageMs:Math.round(performance.now()-packaging),files:reply.content.filter(b=>b.file).length});
+      }catch(e){
+        const error=publicText(e.message);
+        if(e.issue?.allowed&&e.issue.field){
+          const {code,object,field,actual,allowed,unit}=e.issue;
+          const details={code,object:publicText(String(object)),field,actual,allowed,unit,error};
+          reply={isError:true,details,content:[{type:'text',text:JSON.stringify(details)}]};
+        }else reply={error};
+      }
       if(stop.aborted||!own())return;
       if(!fs.existsSync(file))continue;
       fs.rmSync(file,{force:true});

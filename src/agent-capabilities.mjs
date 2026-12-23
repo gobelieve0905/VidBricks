@@ -36,6 +36,7 @@ export function capabilityProfile({entry,ctx,details={}}={}){
     toolCatalogHash:text(details.toolCatalogHash),
     runSpecFingerprint:text(details.runSpecFingerprint),
     nativePermissions:details.nativePermissions??null,
+    ...(details.taskChannel?{taskChannel:{...details.taskChannel}}:{}),
     agentHost:host?{
       scope:'host',
       schema:text(host.schema),

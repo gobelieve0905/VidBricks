@@ -1,3 +1,4 @@
+import {adDirection} from './video-guide.mjs';
 import {deliveryIssue,designInfo} from './design-review.mjs';
 import {differences} from './changes.mjs';
 import {isDeepStrictEqual} from 'node:util';
@@ -45,6 +46,7 @@ export function referencePrompt(packet){
     packet.profile&&`【VidBricks 能力档案】\n${JSON.stringify(packet.profile)}`,
     packet.profile?.workspace?.projectCli?.status==='different'&&'工程附带的 CLI 与当前宿主实现不同。当前任务的工具以邀请通道 list 和 help 为准，旧 CLI 可用于复现原版工程。',
     packet.skill&&`【VidBricks 默认 Skill】\n${packet.skill}`,
+    packet.bridgeTools.includes('studio_selection')&&'当前草稿和素材可直接用本轮 VidBricks MCP（如 video_pick、video_verify），工具可延迟发现。只读终端优先用可用的 MCP，无需提权写文件。任务 CLI 可用 probe 实测队列，工具名前加 --files 返回单份 JSON 和按请求顺序的媒体路径、帧号、版本，--collect 自动续取。按返回索引查看，勿按目录时间推测。原生工具的参考观察可直接在 video_verify.references 补交。',
     `【VidBricks 工程资源视图】\nVidBricks · ${packet.channel?.command??''} list。可用工具名：${packet.bridgeTools.join(', ')}。原生工具、已授权工程目录和任务工具均可自主使用。project_* 查看磁盘资源，video_* 和 studio_selection 读取编辑器当前草稿。资源不可见时必须返回诊断，不能凭空重建或静默替代。`,
     packet.bridgeTools.includes('studio_selection')&&'编辑器任务直接返回候选，由用户在编辑器应用。续改以当前草稿为准。仅确认应用时保留原候选，找不到时说明情况，勿重新创作。'
   ].filter(Boolean).join('\n\n');
@@ -100,7 +102,7 @@ function designRequested(prompt=''){
     /(?:先|等待|等我).{0,12}(?:审图|试听|看.{0,5}(?:稿|样)|设计稿|确认.{0,6}(?:再|后))|(?:approve|review) (?:the )?(?:design|preview) first/i.test(request);
 }
 export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},selection,choice={},signal,workspaceFile,
-  readOnly=false,prompt,settings,autoSound,mentions=[],references=[],required=[],attachments=[],projectId,
+  readOnly=false,prompt,settings,autoSound,reviewProfile,mentions=[],references=[],required=[],attachments=[],projectId,
   permissionProfile,report,onDraft,previewRevision,confirmDesign,requireDesignApproval=false,sources=stagedArt(root,doc.manifest)}){
   const scene=doc.manifest.compositions.find(c=>c.id===id);
   if(!scene)throw Error('合成不存在');
@@ -128,11 +130,14 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     const precision=w.proposal;
     const next=precision?.next??(w.stage?{manifest:w.stage.manifest,values:w.stage.values??snap.values}:undefined);
     const revision=precision?.candidate??w.stage?.revision;
-    const issue=next&&deliveryIssue(task,plan,revision);
-    return {next,metrics,partial,plan,revision,issue,design:designInfo(task),output:task.delivery?.output,
+    const issue=next&&deliveryIssue(task,plan,revision,{manual:true});
+    const notice=!issue&&next&&deliveryIssue(task,plan,revision);
+    const delivery=task.delivery?.revision===revision?task.delivery:undefined;
+    return {next,metrics,partial,plan,revision,issue,
+      coverage:delivery?.coverage,scopeNote:[notice,delivery?.scopeNote].filter(Boolean).join(' '),design:designInfo(task),output:delivery?.output,
       scope:precision?.scope??pinned,changes:precision?.changes,affected:precision?.affected,
       sources:precision?.sources??plan?.sources??w.stage?.sources??sources,drawing:precision?.drawing,
-      checked:!issue&&!!(precision||w.stage)&&(precision??w.stage).verified===(precision?.candidate??w.stage?.revision)};
+      checked:!issue&&!notice&&!!(precision||w.stage)&&(precision??w.stage).verified===(precision?.candidate??w.stage?.revision)};
   }
   const resolvedSettings=settings??{
     width:current.canvas.width,height:current.canvas.height,fps:current.canvas.fps,
@@ -144,6 +149,7 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   let context=createTurnContext({projectId,composition:id,frame:current.frame??frame,selection:snap.selection,
     selectedLayers:current.selectedLayers,canvas,scope:pinned,revision:current.revision,mentions,
     references,required,attachments,settings:resolvedSettings,
+    ...reviewProfile==='game-ad'?{reviewProfile,specialist:adDirection(prompt,{active:true})}:{},
     codeVideoPipelineFingerprint:projectView.codeVideoPipeline?.fingerprint,
     mode:readOnly?'consult':w.scoped?'selection':'composition',
     permissionProfile:permissionProfile??(readOnly?'consult':'controlled-authoring'),windowId:w.windowId});
@@ -155,7 +161,7 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   if(!readOnly&&confirmDesign)task.confirmDesign=confirmDesign;
   if(!readOnly&&(requireDesignApproval||designRequested(prompt)))task.requireDesignApproval=true;
   Object.assign(task,{prompt:String(prompt??''),references:[...references],required:[...required],settings:resolvedSettings,
-    initialSettings:resolvedSettings,...autoSound===undefined?{}:{autoSound}});
+    casualAd:reviewProfile==='game-ad',initialSettings:resolvedSettings,...autoSound===undefined?{}:{autoSound}});
   async function execute(name,input,stop=signal){
     const ledger=draftLedger(w);
     const previousErrors=ledger.counts.toolErrors;

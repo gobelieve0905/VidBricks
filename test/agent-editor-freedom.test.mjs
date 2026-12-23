@@ -27,10 +27,11 @@ for(const [title,human,agent] of [['Weekend market','Dec 24','Doors open'],['Cam
   task=await make(root,id,{manifest,values},title);
   const program={soundtrack:false,objects:[
     {id:'background',kind:'rectangle',size:[640,360],color:'#273947'},
-    {id:'title',kind:'text',text:title,pivot:[320,80],size:[540,80],keys:[{f:0,x:-70},{f:60,x:12}]},
-    {id:'label',kind:'text',text:'Info',pivot:[320,240],size:[400,80]}]};
+    {id:'title',kind:'text',text:title,editGroup:'caption',pivot:[320,80],size:[540,80],keys:[{f:0,x:-70},{f:60,x:12}]},
+    {id:'label',kind:'text',text:'Info',editGroup:'caption',pivot:[320,240],size:[400,80]}]};
   await task.execute('video_write',{path:'scene.json',content:JSON.stringify(program)});
   const {next,issue}=task.snapshot(); assert(next);assert.equal(issue,undefined);task.close();task=null;
+  assert.equal(next.manifest.compositions[0].objects.find(n=>n.id==='title').editGroup,'caption');
   const hand=proposal(schema(next.manifest),next,id,15,{kind:'selection',ids:['title']},[{id:'title',op:'text',value:human}]).next;
   task=await make(root,id,hand,'仅修改标签',{scope:{kind:'selection',ids:['label']}});
   const {revision}=JSON.parse((await task.execute('studio_selection')).content[0].text);

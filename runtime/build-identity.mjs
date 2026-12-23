@@ -2,7 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 
-export const validTestTag=value=>typeof value==='string'&&/^test\.[a-z0-9]+(?:\.[a-z0-9]+){1,3}$/.test(value)&&value.length<=64;
+// Old packaged projects still carry test.<timestamp>.<nonce> or test.ci.<run>.<attempt>.
+export function validTestTag(value){
+  if(typeof value!=='string'||value.length>64)return false;
+  if(/^test\.[a-z0-9]+(?:\.[a-z0-9]+){1,3}$/.test(value))return true;
+  const match=/^test-p[1-9]\d*\.(\d{4})(\d{2})(\d{2})\.[a-f0-9]{7,40}$/.exec(value);
+  if(!match)return false;
+  const day=match.slice(1).join('-');
+  const date=new Date(day+'T00:00:00Z');
+  return Number.isFinite(date.valueOf())&&date.toISOString().startsWith(day);
+}
 export const displayVersion=({version,testTag})=>testTag?version+'-'+testTag:version;
 
 // Only package-owned bytes. The editor bundle may contain private project art.

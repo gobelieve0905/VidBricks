@@ -88,6 +88,14 @@ test('ACP 只在能力声明后应用 VidBricks 选择的模型和推理强度',
   assert.deepEqual(catalog.models[0].efforts,['low','high']);
 });
 
+test('Codex 原生通道按轮次统计累计值，去掉重复报告并保留最后一次调用',async()=>{
+  const events=[];
+  const result=await runAgent(options('codex',{prompt:'offline-usage',chat:randomUUID(),report:e=>events.push(e)}));
+  assert.equal(result.usage.totalTokens,55);
+  assert.equal(result.usage.last.totalTokens,20);
+  assert.equal(result.usage.updates,2);
+  assert.equal(events.find(e=>e.phase==='nativeUsage').usage.cachedInputTokens,10);
+});
 test('Codex 新会话注入当前工程的 VidBricks MCP，并在能力握手中报告已配置',async()=>{
   const result=await runAgent(options('codex',{prompt:'mcp 注入',chat:randomUUID()}));
   assert.equal(result.capability.mcp,true);

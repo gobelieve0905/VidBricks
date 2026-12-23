@@ -142,7 +142,7 @@ export function localTransforms(payload){
   for(const [id,op] of ops){
     const row=objects.find(o=>o.id===id);
     if(!row||row.anchor||row.locked||row.protect?.length||op.op==='scale'&&row.scale==null)return;
-    if(op.op==='scale'&&(op.value<10||op.value>400)||op.op==='layer'&&op.value.opacity>100||
+    if(op.op==='scale'&&(op.value<0||op.value>400)||op.op==='layer'&&op.value.opacity>100||
         op.op==='move'&&op.value.some(n=>Math.abs(n)>4096))return;
     result.push({id,...op});
   }

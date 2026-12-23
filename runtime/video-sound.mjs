@@ -208,7 +208,7 @@ export function completeSound(program,config,recovered){
       ...(bed?{path:bed.path}:{sound:recipe})});
   }
   const existing=audio.filter(n=>effect(n)&&(!ad||!speech(n)));
-  if(ad?effects||music&&!bed:effects&&!existing.length){
+  if(ad||plan.sync||plan.last?effects||music&&!bed:effects&&!existing.length){
     const resolved=resolveEvents(events,duration);
     const candidates=resolved.map((e,i)=>({from:e?.f,id:e?.result,tag:e.name??e.id,event:events[i]}))
       .filter(e=>Number.isInteger(e.from));
@@ -250,10 +250,8 @@ export function completeSound(program,config,recovered){
       covered.add(from);
       accents.add(from);
       if(!effects){last=from;count++;continue;}
-      // Ad timelines may intentionally contain a dense action sequence. Keep
-      // every declared ad event for beat-sync requests. Generic videos still
-      // receive a modest throttle when a visual cue has no event record.
-      if(!ad&&!event&&from-last<fps*.35)continue;
+      // Never thin out declared event timings or explicit sync requests.
+      if(!ad&&!plan.sync&&!event&&from-last<fps*.35)continue;
       const dense=Math.min(from-last,(ordered[pos+1]?.from??Infinity)-from)<fps*.09;
       const index=objects.findIndex(n=>n?.id===id&&id&&!n.repeat);
       const owner=objects[index];

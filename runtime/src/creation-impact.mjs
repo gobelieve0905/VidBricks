@@ -130,13 +130,15 @@ function singleScope(scene,{prompt='',newVideo,frame,selection=[],range:window}=
       return {kind:'operation',event:last[0].id,count:requested.value};
     }
   }
-  const count=positive.match(/(?:改(?:为|成)?|换成|让|只用|只要|仅用|只留|变成|只|用)\s*([0-9]+|[一二两三四五六七八九十])\s*(?:个|颗|只|件|条|枚|块|(?=[\p{L}]{1,12}(?:融合|合并|参与|$)))/u);
+  // Dimensions, time, rates and gain are never participant counts.
+  const measured=positive.replace(/(?:\d+(?:\.\d+)?|[一二两三四五六七八九十]+)\s*(?:像素|毫秒|秒|分钟|帧|度|分贝|px|fps|ms|dB|[%％])/gi,' ');
+  const count=measured.match(/(?:改(?:为|成)?|换成|让|只用|只要|仅用|只留|变成|只|用)\s*([0-9]+|[一二两三四五六七八九十])\s*(?:个|颗|只|件|条|枚|块|(?=[\p{L}]{1,12}(?:融合|合并|参与|$)))/u);
   if(hypothetical(text)&&events.length===1&&/what if/i.test(text)){
     const words='zero one two three four five six seven eight nine ten eleven twelve'.split(' ');
     const n=text.toLowerCase().split(/\W+/).find(token=>/^\d+$/.test(token)||words.includes(token));
     if(n)return {kind:'operation',event:events[0].id,count:words.includes(n)?words.indexOf(n):Number(n)};
   }
-  if(events.length&&count&&!/(?:宽度|高度|大小|尺寸|像素|透明度|位置|时长|帧率)[^，。]{0,12}(?:改|调整)/.test(positive)&&!/改(?:为|成)?[^，。]{0,16}(?:色|大小|位置|尺寸|透明度|宽度|高度)/.test(positive)&&/这次|这一次|这回|本次|飞进|参与|融合|合并|改成|改为|改[一二两三四五六七八九十\d]/.test(positive)&&!positive.includes('第'+count[1]+'个')){
+  if(events.length&&count&&!/(?:宽度|高度|宽高|大小|尺寸|像素|透明度|位置|时长|帧率)[^，。]{0,12}(?:改|调整)/.test(positive)&&!/改(?:为|成)?[^，。]{0,16}(?:色|大小|位置|尺寸|透明度|宽度|高度)/.test(positive)&&/这次|这一次|这回|本次|飞进|参与|融合|合并|改成|改为|改[一二两三四五六七八九十\d]/.test(positive)&&!positive.includes('第'+count[1]+'个')){
     const named=events.filter(e=>positive.split(/[^\w:-]+/).includes(e.id)||e.name&&positive.includes(e.name));
     const choices=named.length?named:events.length===1?events:events.filter(e=>e.base===frame);
     if(choices.length!==1)fail('无法定位唯一事件，请指定事件 ID 或将播放头移到事件帧');

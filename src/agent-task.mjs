@@ -7,6 +7,7 @@ import {createAgentDraft,referencePacket,referencePrompt} from './agent-draft.mj
 import {videoGuide} from './video-guide.mjs';
 import {createTurnContext} from './turn-context.mjs';
 import {createProjectWorkspaceView,projectViewDefinitions,describeProjectViewTools} from './agent-workspace-view.mjs';
+import {combineUsage} from './native-usage.mjs';
 import {createAgentProfile} from './agent-profile.mjs';
 import {hash} from './files.mjs';
 import {normalizeTurnLoop,nextTurn} from './agent-turn-loop.mjs';
@@ -48,26 +49,35 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
   const projectViewEnabled=!legacyProject&&Object.hasOwn(catalog,'project_context');
   let projectView;
   let profile;
+  const transports=new Set();
   const execute=async(name,args,stop)=>{
     if(name==='context')return {content:[{type:'text',text:JSON.stringify(tools.currentContext?.()??context)}]};
     if(name==='skill')return {content:[{type:'text',text:skill}]};
-    if(name==='profile')return {content:[{type:'text',text:JSON.stringify(profile)}]};
+    if(name==='profile'){
+      if(['stdio','cli'].includes(args?.probe)){
+        transports.add(args.probe);
+        options.report?.({phase:'taskReady',transport:args.probe});
+      }
+      return {content:[{type:'text',text:JSON.stringify(profile)}]};
+    }
     const start=performance.now();
-    let status='error';
+    let status='error',images=0,timings;
     try{
       const response=projectViewEnabled&&projectView&&Object.hasOwn(projectViewDefinitions,name)
         ?{content:[{type:'text',text:JSON.stringify(projectView.execute(name,args))}]}
         :await (invitation?.execute??tools.execute)(name,args,stop);
+      images=response.content?.filter(b=>b.type==='image').length??0;
+      timings=response.details?.performance;
       status=response.isError?'error':'returned';
       return response;
     }finally{
-      options.report?.({phase:'toolFinished',tool:name,status:stop?.aborted?'cancelled':status,
+      options.report?.({phase:'toolFinished',tool:name,images,timings,status:stop?.aborted?'cancelled':status,
         elapsedMs:Math.round(performance.now()-start)});
     }
   };
   let link;
   try{
-    link=await taskChannel({...tools,entry,signal,root:options.cwd,context,skill,catalog,execute});
+    link=await taskChannel({...tools,entry,signal,root:options.cwd,context,skill,catalog,execute,report:options.report});
     projectView=createProjectWorkspaceView({root:options.cwd,composition:context?.composition,taskScratchpad:link.folder,agentCwd:options.cwd});
     // The Host already hashed this exact fresh mount. Do not read every
     // original a second time just to identify the initial workspace.
@@ -95,7 +105,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
         link.writeContext({...packet,request:currentRequest,context:tools.currentContext?.()??context});
         return receipt;
       }))),ticket:link.ticket,draftTicket:invitation?link.ticket:undefined,taskFolder:link.folder,taskCommand:link.command,target,agentHost,
-      developerInstructions:skill,agentProfile:profile,
+      developerInstructions:skill,agentProfile:profile,taskTransports:transports,
       capabilityDetails:{...options.capabilityDetails,tools:Object.keys(catalog),codeVideoRuntime:'vidbricks-task-v1',
         codeVideoPipelineFingerprint:projectView.codeVideoPipeline?.fingerprint,
         skillHash:profile.skill.hash,skillBundleHash:profile.skill.bundleHash,
@@ -116,7 +126,9 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
         :decision.prompt;
       const nextOptions={...runOptions,prompt:nextPrompt,promptWithoutSkill:undefined,
         ...(result?.session?{nativeSession:result.session}: {})};
+      const prior=result.usage;
       result=await Promise.race([runAgent(nextOptions,entry),link.failure]);
+      if(prior?.updates&&result.usage?.updates)result={...result,usage:combineUsage(prior,result.usage)};
       turns++;
     }
     if(options.bindingRoot&&result.projectVersion){

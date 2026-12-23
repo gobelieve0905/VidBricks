@@ -103,7 +103,7 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         const result=duplicateLayers(scene,values,[id],{full:value==='full',detached:value==='detached',subtree:value==='full'||value==='detached'&&object.family.startsWith('vb-part-')});
         label=`${object.name} · 复制`;before=id;after=result.ids[0];values=result.values;
       } else if(scene&&op==='layer'){
-        if(!record(value)||Object.keys(value).some(k=>!['name','locked','hidden','shift','in','out','opacity','scaleX','scaleY','props','typography','keys','keyEdits','keyInsert','keyRemove','effects','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
+        if(!record(value)||Object.keys(value).some(k=>!['name','editGroup','locked','hidden','shift','in','out','opacity','scaleX','scaleY','props','typography','keys','keyEdits','keyInsert','keyRemove','effects','order','timeMode','animation','sync'].includes(k)))throw Error('图层属性无效');
         const old=layerData(scene,values).edits[id]??{};
         const patch={...expandKeyEdits(object,value)};
         const transformTarget=directTarget?object:componentRoot(layerGraph(scene,values),object);
@@ -117,7 +117,7 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
         }
         const posePatch={};
         for(const key of ['scaleX','scaleY'])if(Object.hasOwn(value,key)){
-          if(!inRange(value[key],scaleMin,scaleMax))throw Error(`${key} 应在 10–400% 之间`);
+          if(!inRange(value[key],scaleMin,scaleMax))throw Error(`${key} 应在 0–400% 之间`);
           posePatch[key]=value[key];delete patch[key];
         }
         if(Object.keys(posePatch).length)values=changePose(values,scene,transformTarget,frame,posePatch);

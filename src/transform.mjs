@@ -1,6 +1,6 @@
 import {isPositionId, positionOffset, positionTarget} from './position.mjs';
 
-export const scaleMin = 10;
+export const scaleMin = 0;
 export const scaleMax = 400;
 export const scalePercent = (values, id) => values?.scales && Object.hasOwn(values.scales, id) ? values.scales[id] : 100;
 export const scaleAxisPercent = (values, id, axis) => {

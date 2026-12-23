@@ -50,12 +50,15 @@ export function requireDesign(task){
 
 // Delivery is keyed by proposal identity. Render evidence uses a separate
 // digest (including media bytes), checked again before the project is changed.
-export function deliveryIssue(task,plan,revision){
+export function deliveryIssue(task,plan,revision,{manual=false}={}){
   if((task.requireDesignApproval||task.design)&&!['approved','relayed'].includes(task.design?.status))return '最新设计稿尚未确认。';
   if(plan?.config&&(plan.config.requirementRevision??0)!==(task.requirementRevision??0))
     return '制作要求已更新，请以最新要求重新编译当前工作稿。';
   if(plan?.deferred)return '工作稿尚未完成，'+plan.deferred;
   const check=task.delivery;
+  // Only the editor user may choose to apply a structurally complete,
+  // unreviewed proposal. Preserve approval and automatic delivery gates.
+  if(manual&&!task.design&&!task.requireDesignApproval&&!check?.failed)return;
   if(check?.revision===revision&&check?.design===task.design?.revision)
     return check.issue;
   if(task.design||gameplayRequest(task.prompt)||check?.issue)
@@ -71,7 +74,7 @@ export function noteDelivery(task,revision,report){
   const issue=report.isError?'上次检查未通过，请重新核对当前候选。':
     details.delivery?.status==='unverified'||task.design&&details.delivery?.status!=='passed'?
       details.delivery?.issues?.find(s=>s?.trim())||'本次复核尚未通过。':undefined;
-  task.delivery={revision,design:task.design?.revision,issue,output:details.revision};
+  task.delivery={revision,failed:!!report.isError,design:task.design?.revision,issue,coverage:details.coverage,scopeNote:details.scopeNote,output:details.revision};
   return !issue;
 }
 

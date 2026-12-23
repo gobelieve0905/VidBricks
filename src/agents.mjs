@@ -198,8 +198,10 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
       }
       if(state?.restart)input.prompt+='\n本轮为新会话。请依据当前工程和候选继续，原生历史未恢复。';
       const instructions=developer?ctx.developerInstructions:'';
-      ctx.report?.({phase:'promptSent',layer,bytes:Buffer.byteLength(input.prompt)+Buffer.byteLength(instructions),
-        hash:capabilityFingerprint([instructions,input.prompt])});
+      const reportPrompt=prompt=>ctx.report?.({phase:'promptSent',layer,bytes:Buffer.byteLength(prompt)+Buffer.byteLength(instructions),
+        hash:capabilityFingerprint([instructions,prompt])});
+      if(executionEntry.protocol==='codex')input.reportPrompt=reportPrompt;
+      else reportPrompt(input.prompt);
     }
     const result=await client(executionEntry,input);
     state?.delivered?.();

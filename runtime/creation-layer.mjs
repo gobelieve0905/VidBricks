@@ -2,7 +2,7 @@ import {extractRotation,rotationEffect,sampleSteps,onlyRotation,motionSamples} f
 import {expandSeries} from './creation-series.mjs';
 import {frameIssue} from './creation-diagnostics.mjs';
 import {formula} from './creation-formula.mjs';
-import {validateLayers} from '../src/layers.mjs';
+import {limits,validateLayers} from '../src/layers.mjs';
 import {layerFor} from './src/insert.mjs';
 
 const defaults={x:0,y:0,scale:100,opacity:100,ease:'smooth'};
@@ -14,7 +14,10 @@ export function expand(row,scene,files,i,rows){
   if(!id||!name)throw Error('每层需独立 id 和名称');
   const from=num(row.from??0,'from'),to=num(row.to??duration,'to');
   if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to>duration||from>=to)
-    throw Error(id+' 图层起止帧越界，结束帧应 ≤ '+duration);
+    throw Object.assign(Error(id+' 图层起止帧越界，from='+from+'，to='+to+'，要求 0 ≤ from < to ≤ '+duration+'（不含结束帧）'),{
+      issue:{code:'TRACK_TIMING',object:id,field:'from/to',actual:[from,to],allowed:[0,duration],unit:'frame',
+        reason:'图层区间越界',fix:'起止帧使用绝对整数帧，左闭右开'}
+    });
   env.f=from;
   const pivot=(row.pivot??[w/2,h/2]).map((v,k)=>num(v,'pivot.'+k));
   const component=kind==='group'?'Group':row.component;
@@ -55,7 +58,7 @@ export function expand(row,scene,files,i,rows){
       if(size.length!==2||!size.every(v=>Number.isFinite(v)&&v>0))throw Error('图层 size 无效 '+id);
     }else layer.size=size;
   }
-  for(const k of ['parentId','family','link','anchor','sync','role'])if(row[k]!=null)layer[k]=token(row[k]);
+  for(const k of ['parentId','editGroup','family','link','anchor','sync','role'])if(row[k]!=null)layer[k]=token(row[k]);
   for(const k of ['props','content','animation','related','typography','timeMode','ranges','options','font','batch'])
     if(row[k]!=null){
       const value=structuredClone(row[k]);
@@ -84,18 +87,28 @@ export function expand(row,scene,files,i,rows){
   }
   const opacity=layer.audio?row.volume??row.opacity:row.opacity;
   if(opacity!==undefined){
-    if(!Number.isFinite(opacity)||opacity<0||opacity>100)throw Error(id+' 不透明度或音量需在 0–100');
+    if(!Number.isFinite(opacity)||opacity<0||opacity>100){
+      const field=layer.audio&&row.volume!==undefined?'volume':'opacity';
+      throw Object.assign(Error(id+' '+field+' = '+opacity+'，不透明度或音量需在 0–100%'),{
+        issue:{code:'TRACK_RANGE',object:id,field,actual:opacity,allowed:[0,100],unit:'%',reason:'超出百分比范围',fix:'请按百分比填写'}
+      });
+    }
     if(row.motion?.opacity!==undefined)throw Error(id+' 请只定义一个透明度或音量通道');
     layer.opacity=opacity;
   }
   // A per-key value overrides the layer default. In particular an initial
   // zero is a valid starting opacity, not a mask on the entire animation.
   const initial={...defaults,opacity:opacity??100};
-  const pose=['x','y','scale'].filter(k=>row[k]!==undefined);
+  const pose=['x','y','scale','scaleX','scaleY'].filter(k=>row[k]!==undefined);
   for(const k of pose){
     if(layer.audio)throw Error(id+' 音频不支持画面参数 '+k);
     if(row.motion?.[k]!==undefined)throw Error(id+' 重复定义 '+k);
     initial[k]=num(row[k],k);
+    const [min,max]=limits[k],unit=k==='x'||k==='y'?'px':'%';
+    if(initial[k]<min||initial[k]>max)
+      throw Object.assign(Error(id+' '+k+' = '+initial[k]+'，允许 '+min+' 至 '+max+unit),{
+        issue:{code:'TRACK_RANGE',object:id,field:k,actual:initial[k],allowed:[min,max],unit,reason:'超出图层参数范围',fix:'按指定单位填写'}
+      });
   }
   if(keys!==undefined&&!Array.isArray(keys))throw Error(id+' keys 需要关键帧数组');
   if(!keys?.length&&pose.length)layer.keys=[{...initial,f:from}];
@@ -103,14 +116,14 @@ export function expand(row,scene,files,i,rows){
   if(row.motion!==undefined){
     const m=row.motion;
     if(!m||typeof m!=='object'||Array.isArray(m))throw Error(id+' motion 需要运动通道对象');
-    const invalid=Object.keys(m).filter(k=>!['x','y','scale','opacity','rotate','rotation','steps'].includes(k));
-    if(invalid.length)throw Error(id+' 未接入的运动通道 '+invalid.join('、')+'，请用 x/y/scale/opacity/rotate 或自绘组件参数');
+    const invalid=Object.keys(m).filter(k=>!['x','y','scale','scaleX','scaleY','opacity','rotate','rotation','steps'].includes(k));
+    if(invalid.length)throw Error(id+' 未接入的运动通道 '+invalid.join('、')+'，请用 x/y/scale/scaleX/scaleY/opacity/rotate 或自绘组件参数');
     if(m.rotation!==undefined){
       if(m.rotate!==undefined)throw Error(id+' 重复定义旋转');
       const {rotation,...rest}=m;
       row={...row,motion:{...rest,rotate:rotation}};
     }
-    if(layer.audio&&['x','y','scale'].some(k=>m[k]!==undefined))throw Error(id+' 音轨 motion 只支持 opacity 音量');
+    if(layer.audio&&['x','y','scale','scaleX','scaleY'].some(k=>m[k]!==undefined))throw Error(id+' 音轨 motion 只支持 opacity 音量');
   }
   const angle=row.rotation??row.rotate;
   if(angle!==undefined){
@@ -124,7 +137,7 @@ export function expand(row,scene,files,i,rows){
     const single=to-from===1;
     const steps=single?1:sampleSteps(motion,to-from);
     if(!steps)throw Error(id+' 运动采样需正整数步，至少 2 帧');
-    const fields=['x','y','scale','opacity'];
+    const fields=['x','y','scale','opacity',...['scaleX','scaleY'].filter(k=>initial[k]!==undefined||motion[k]!==undefined)];
     const samples=motionSamples(motion,env,from,to,steps,id);
     if(motion.rotate!==undefined){
       if(layer.audio)throw Error(id+' 旋转只适用于画面层或组');

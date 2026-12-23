@@ -1,7 +1,7 @@
 import {parentDelta} from './transform.mjs';
 import {ui} from './language.mjs';
 import {timeModes,syncModes,effects,sourceTime,sourceToFrame} from './animation.mjs';
-import {limits,arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,componentTransformRoots,scaleWholeTrack,scaleWholeTrackAxis,scaleComponentFamily,scaleComponentFamilyAxis,duplicateLayers,groupLayers} from './layers.mjs';
+import {limits,arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,componentTransformRoots,scaleWholeTrack,scaleWholeTrackAxis,scaleComponentFamily,scaleComponentFamilyAxis,duplicateLayers,groupLayers,editMembers,setEditGroup,translateSelection,shiftSelection} from './layers.mjs';
 
 const englishOptions = {
   adaptive:'Adaptive hold', stretch:'Stretch', loop:'Loop', hold:'Hold last frame', source:'Trim source', custom:'Custom',
@@ -63,7 +63,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   function select(id,extend=false,canvas=false,keySelection=false){
     if(!keySelection)view.curves.selection.clear();
     const n=graph.nodes.get(id);if(!n||n.removed)return;
-    ids=extend?(ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]):[id];
+    ids=extend?(ids.includes(id)?ids.filter(x=>x!==id):[...ids,id]):canvas?editMembers(graph,id):[id];
     const chain=graph.ancestors(n);for(const p of chain)expanded.add(p.id);
     if(scope&&!chain.some(p=>p.id===scope))scope=undefined;
     if(canvas){mode='layers';filter='';focusRow=id;active=true}
@@ -91,6 +91,8 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   function poseChange(next,n,patch){return changePose(next,scene,n,frame,patch)}
   function bulk(patch){let next=values;for(const n of componentTransformRoots(graph,ids)){if(!n.disabled)next=poseChange(next,n,patch)}apply(next)}
   function move(base,key,dx,dy,ratio=1){
+    if(ratio===1&&ids.includes(key)&&ids.length>1&&graph.nodes.get(key)?.editGroup)
+      return translateSelection(scene,base,graph,ids,frame,dx,dy);
     const rows=layerFrame(graph,base,frame).nodes;
     let next=base;
     for(const n of componentTransformRoots(graph,ids.includes(key)?ids:[key])){
@@ -123,6 +125,11 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   function context(e,n){
     e.preventDefault();e.stopPropagation();if(!ids.includes(n.id))select(n.id);
     const entries=[...orderActions.map(([name,action])=>[name,()=>arrange(action)]),[ui('编组', 'Group'),group],[ui('复制', 'Copy'),copy],[ui('粘贴', 'Paste'),fromClip],[ui('删除', 'Delete'),remove]];
+    if(ids.length>1)entries.unshift([ui('关联所选图层','Link selection'),()=>apply(setEditGroup(scene,values,ids,true))]);
+    if(n.editGroup)entries.unshift(
+      [ui('选择整个对象','Select linked object'),()=>select(n.id,false,true)],
+      [ui('仅选择此层','Select only this layer'),()=>select(n.id)],
+      [ui('解除所选关联','Unlink selection'),()=>apply(setEditGroup(scene,values,ids,false))]);
     if(view.hitMode)entries.unshift(view.hitMode(n.id));
     if(view.createPart)entries.unshift([ui('创建组件','Create component'),()=>view.createPart([...ids])]);
     if(view.canReplace?.(n))entries.unshift([ui('替换轨道素材…','Replace track media…'),()=>view.replaceTrack(n.id)]);
@@ -487,6 +494,8 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     let section=info;
     const add=(...items)=>{const d=el('div');d.append(...items);section.append(d)};
     add(el('strong',ids.length>1?ui(`已选 ${ids.length} 层`, `${ids.length} selected`):n.component),button(ui('定位', 'Locate'),()=>seek(n.cutIn)),...(n.group?[button(ui('进入', 'Enter'),()=>enter(n))]:[]));
+    if(n.editGroup)add(el('small',ui('关联对象 ','Linked object ')+n.editGroup),
+      button(ui('选整体','Select linked'),()=>select(n.id,false,true)),button(ui('只选此层','Select layer'),()=>select(n.id)));
     if(n.disabled){add(el('small',ui('已锁定，请先解锁父组或当前层', 'Unlock the layer or its parent first')));return}
     const transformNode=componentTransformRoots(graph,[n.id])[0]??n;
     const patchOne=v=>patch([n],v),p=sampleLayer(transformNode,values,frame),edit=layerData(scene,values);
@@ -501,6 +510,9 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       }));
       add(button(inheritTime?ui('跨组：继承父组时间', 'Inherit group timing'):ui('跨组：保持源帧', 'Keep source frame'),()=>{inheritTime=!inheritTime;inspect()}));
       add(field(ui('名称', 'Name'),n.name,v=>patchOne({name:v}),'text'));
+      if(ids.length>1)add(field(ui('所选整体移时（帧）','Shift selection (frames)'),0,v=>apply(shiftSelection(scene,values,ids,v))));
+      if(n.anchorId&&n.audio)add(el('small',ui('跟随 ','Follows ')+n.anchorId),
+        button(ui('解除声音跟随','Detach sound'),()=>patchOne({link:null,shift:n.offset-(graph.nodes.get(n.parentId)?.offset??0)})));
       heading('时间与动画','Timing and motion','motion');
       add(field(ui('入', 'In'),n.start,v=>patchOne({in:v-n.offset})),field(ui('出', 'Out'),n.end,v=>patchOne({out:v-n.offset})),field(ui('移时', 'Offset'),n.shift??0,v=>patchOne({shift:v})));
       if(scene.animationVersion===1){
@@ -705,7 +717,8 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       if(!target)return false;
       view.curves.selection.clear();refresh();
       if(target.disabled)return false;
-      if(!scale&&(e.shiftKey||!ids.includes(target.id)))select(target.id,e.shiftKey,true);
+      if(!scale&&e.altKey)select(target.id);
+      else if(!scale&&(e.shiftKey||!ids.includes(target.id)))select(target.id,e.shiftKey,true);
       else{focusRow=target.id;mode='layers';draw()}
       return target.id;
     },componentTarget(id){return componentTransformRoots(graph,[id])[0]?.id??id},move,resize,refresh};

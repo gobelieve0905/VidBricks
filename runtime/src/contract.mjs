@@ -241,11 +241,11 @@ export function bindScene(registry,scene,values) {
       const members = shared(id);
       check(members.length && !members.some(m=>m.locked),where,'共享组件不存在或含锁定实例');
       if (has(value,'scale')) {
-        check(Number.isFinite(value.scale)&&value.scale>=scaleMin&&value.scale<=scaleMax,where,'组件缩放应在 10–400% 之间');
+        check(Number.isFinite(value.scale)&&value.scale>=scaleMin&&value.scale<=scaleMax,where,'组件缩放应在 0–400% 之间');
         check(members.every(member=>graph.nodes.get(member.id).scalable===true),where,'共享组件含不可缩放实例');
       }
       for (const key of ['scaleX','scaleY']) if (has(value,key)) {
-        check(Number.isFinite(value[key])&&value[key]>=scaleMin&&value[key]<=scaleMax,where,`${key==='scaleX'?'宽度':'高度'}缩放应在 10–400% 之间`);
+        check(Number.isFinite(value[key])&&value[key]>=scaleMin&&value[key]<=scaleMax,where,`${key==='scaleX'?'宽度':'高度'}缩放应在 0–400% 之间`);
         check(members.every(member=>graph.nodes.get(member.id).scalable===true),where,'共享组件含不可缩放实例');
       }
       if (has(value,'opacity')) check(Number.isFinite(value.opacity)&&value.opacity>=0&&value.opacity<=100,where,'组件透明度应在 0–100% 之间');

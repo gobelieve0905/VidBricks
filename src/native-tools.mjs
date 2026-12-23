@@ -1,3 +1,4 @@
+import {unitWarnings} from '../runtime/requirement-evidence.mjs';
 import {requireDesign,designInfo} from './design-review.mjs';
 import {sceneProgram} from '../runtime/creation-native.mjs';
 import {afterWrite,watch,watching} from './author-watch.mjs';
@@ -5,7 +6,7 @@ import {authorTools} from './author-tools.mjs';
 import {workspaceTool,resetWorkspace} from './author-workspace.mjs';
 import {authoring,beginFields,beginTask,compileProposal,stageDrawing,programSettings,taskMedia} from './authoring-session.mjs';
 import {extractRotation} from '../runtime/creation-motion.mjs';
-import {authoringCapabilities} from './video-guide.mjs';
+import {adDirection,authoringCapabilities} from './video-guide.mjs';
 import {expand} from '../runtime/creation-layer.mjs';
 import {creationDefaults} from '../runtime/creation-defaults.mjs';
 // Native compositions and Studio drafts share the same computation, append,
@@ -94,6 +95,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     const retained=workspace.bound&&{drawings:task.drawings,pendingDrawing:task.pendingDrawing,delivery:task.delivery};
     const info=beginTask(task,brief,settings,listMedia(root,manifest,{fonts:true}));
     if(retained)Object.assign(task,retained);
+    if(info.casualAd)info.specialist=adDirection(brief.prompt,{active:true});
     if(workspace.bound&&brief.prompt!==args.prompt){
       task.authorBrief=args.prompt;
       return result({...info,prompt:task.authorBrief,userPrompt:task.prompt});
@@ -119,8 +121,9 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
   if(name==='video_task'&&args.section==='evidence')return result({...ledger?.summary(),watch:watching(task),providerInput:ledger?.providerInput?.()});
   const capabilities=authoringCapabilities(surface);
   if(workspace.bound)capabilities.target='Current editor preview. Return the candidate to the user for application in the editor.';
+  if(name==='video_task'&&task.casualAd)capabilities.specialist=adDirection(task.prompt,{active:true});
   if(name==='video_task')return result(args.section==='assets'?taskMedia(root,manifest,task):
-    args.section==='layers'?scene.objects.map(({id,component,from,to,parentId})=>({id,component,from,to,parentId})):
+    args.section==='layers'?scene.objects.map(({id,component,from,to,parentId,editGroup,anchor,link})=>({id,component,from,to,parentId,editGroup,anchor,link})):
     {revision,sceneRevision:revision,proposalRevision:workspace.proposalRevision?.(),previewRevision:workspace.previewRevision,id,settings,design:designInfo(task),brief:task.prompt,references:task.references,required:task.required,duration,events:scene.events,objects:scene.objects.length,capabilities,codeVideoPipeline});
   if(name==='video_context')return result({...queryContext(root,args,scene),codeVideoPipeline});
   const prior=ledger?.plan(id);
@@ -184,10 +187,15 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     // A Studio program has no native composition identity. Compile it
     // before staging, without treating its expression fields as native keys.
     if(next.id===undefined&&Array.isArray(next.objects)){
+      const start=performance.now();
       const {plan,text:proposal}=compileProposal(root,manifest,id,next,task,settings,preserve,workspace.sources);
+      const compileMs=Math.round(performance.now()-start);
       signal?.throwIfAborted();
       if(workspace.read(file)!==raw)throw Error('工程已变化，请重读并重试');
       const receipt=await staged(proposal,plan);
+      receipt.performance={compileMs};
+      const warnings=unitWarnings(plan.scene,{});
+      if(warnings.length)receipt.unitWarnings=warnings;
       if(plan.deferred)Object.assign(receipt,{final:false,pending:plan.deferred});
       ledger?.recordPlan(plan.scene,plan.subjects,plan);
       task.settings=plan.config.settings;

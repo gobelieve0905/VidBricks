@@ -1,15 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {newTestTag,stampArchive,labelPackages} from './desktop/test-package.mjs';
+import {selectTestTag,stampArchive,labelPackages} from './desktop/test-package.mjs';
 import {displayVersion} from '../runtime/build-identity.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const {name,version}=JSON.parse(fs.readFileSync(path.join(root,'package.json')));
-const toolsOnly=process.argv[2]==='--tools-only';
-if(process.argv.length!==(toolsOnly?3:2))throw Error('用法：npm run package:test [-- --tools-only]');
+const args=process.argv.slice(2);
+const toolsOnly=args.includes('--tools-only');
+if(toolsOnly)args.splice(args.indexOf('--tools-only'),1);
+if(args.length&&!(args.length===2&&args[0]==='--tag'))throw Error('用法：npm run package:test -- [--tools-only] [--tag test/<版本>-test-p<序号>.<日期>.<提交>]');
 if(!toolsOnly&&!['darwin','win32'].includes(process.platform))throw Error('当前平台请用 --tools-only');
-const testTag=newTestTag();
+const testTag=selectTestTag(args[1]);
 const id=displayVersion({version,testTag});
 const base=path.join(root,'qa/test-packages');
 const destination=path.join(base,id);

@@ -66,7 +66,7 @@ export const liveTools={
   video_write:['Stage UTF-8 content or replace one unique literal excerpt using the current video_read revision. Does not alter the live project.',{path:z.string(),content:z.string().optional(),chunk:chunkField,replace:z.object({revision:z.string(),before:z.string().min(1),after:z.string()}).optional()}],
   video_assets:['Inspect saved media paths and available metadata without transmitting file contents.',page],
   video_resources:['Search registered component schemas, resource IDs and batch motion/audio suggestions.',resourceFields],
-  video_verify:['Check the complete proposal. After design approval supply review {revision,pass,outcomes:[{frames,finding,pass}]} in approved order using actual video_pick draft or video_audio mix evidence. Check delivery.status. For long renders use background:true and poll with ticket.',auditFields],
+  video_verify:['Check the current revision. section:summary for compact results. references accepts external inspection receipts. Sample checks are not full acceptance. After design approval supply review {revision,pass,outcomes:[{frames,finding,pass}]} in approved order using actual video_pick draft or video_audio mix evidence. Check delivery.status. For long renders use background:true and poll with ticket.',auditFields],
   video_check:['Render the proposed composition or preview one shot. render:false only checks structure.',{...shotFields,...auditFields}],
   video_proposal:['Read change summary. Set page:1 or changesOnly:false for full proposal. A write receipt also includes proposalRevision.',{page:z.number().int().positive().optional(),changesOnly:z.boolean().optional()}],
   video_apply:['Apply the current proposal to the window as one undoable edit. Project-local MCP calls save a recoverable version first. The revision is optional when the current proposal is unambiguous.',{revision:z.string().optional()}],
@@ -162,13 +162,13 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
   if(method==='video_resources')return result(await resourceQuery(root,manifest,args,{signal,brief:authoring(ledger,id).prompt}));
   const target=active??stage;
   const revision=target?.candidate??target?.revision;
-  const verify=async(stop,shot,review,progress)=>{
+  const verify=async(stop,shot,review,progress,references)=>{
     const {inCopy}=await import('../runtime/trial.mjs');
     const {verifyNative}=await import('../runtime/agent-review.mjs');
     const design=task.design;
     const report=await inCopy(root,{manifest,values},dir=>{
       if(plan?.original.checks)saveJson(path.join(dir,'vidbricks-checks.json'),JSON.parse(checkList(null,id,plan.original.checks)));
-      return verifyNative(dir,id,stop,ledger,shot,review,progress);
+      return verifyNative(dir,id,stop,ledger,shot,review,progress,references);
     },referencePaths(plan,task),sources,plan?.sounds);
     if(task.design!==design)throw Error('设计稿已更新，请重新检查');
     if((active?w.proposal:w.stage)!==target)throw Error('检查期间提案已变化');
@@ -178,8 +178,8 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
   };
   if(method==='video_check'||method==='video_verify'){
     validateProject(schema(manifest),manifest,values);
-    if(method==='video_check'&&args.render===false&&!args.shot&&!args.ticket&&!args.review)return result({composition:id,valid:true,revision});
-    return runAudit(state,revision??stamp,args,signal,(s,progress)=>ledger.capture(method,()=>verify(s,args.shot,args.review,progress)));
+    if(method==='video_check'&&args.render===false&&!args.shot&&!args.ticket&&!args.review&&!args.section&&!args.references)return result({composition:id,valid:true,revision});
+    return ledger.capture(method,()=>runAudit(state,revision??stamp,args,signal,(s,progress)=>verify(s,args.shot,args.review,progress,args.references)));
   }
   if(method==='video_begin'&&(stage||w.proposal||parts.size))throw Error('请先应用或丢弃待审提案');
   if(method==='video_write'){

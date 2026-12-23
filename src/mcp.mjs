@@ -68,7 +68,13 @@ function registerMcpTool(server,registry,name,{description,inputSchema,annotatio
     readOnly:canonical?.readOnly??(annotations.readOnlyHint!==false),
     permissions:canonical?.permissions??(annotations.readOnlyHint===false?['write']:['read']),surfaces:['project-mcp'],
     autoApprove:canonical?.autoApprove??(annotations.readOnlyHint===false)});
-  server.registerTool(name,{description:spec.description,inputSchema:spec.schema,annotations:toolAnnotations(spec)},handler);
+  server.registerTool(name,{description:spec.description,inputSchema:spec.schema,annotations:toolAnnotations(spec)},async(...args)=>{
+    try{return await handler(...args);}
+    catch(error){
+      if(!error.issue?.allowed||!error.issue.field)throw error;
+      return {...result({...error.issue,error:error.message}),isError:true};
+    }
+  });
   return spec;
 }
 
@@ -120,14 +126,14 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
     return {...receipt,revision:edits.revision()};
   }
   const native=(name,args,signal)=>nativeTool(root,workspace,stage,name,args,signal,'project',ledger);
-  const verify=async(composition,signal,shot,review,progress)=>{
+  const verify=async(composition,signal,shot,review,progress,references)=>{
     const {verifyNative}=await import('../runtime/agent-review.mjs');
     const {withCandidate}=await import('../runtime/observations.mjs');
     const revision=edits.revision();
     const id=composition??JSON.parse(workspace.read('vidbricks-project.json')??'{}').compositions?.[0]?.id;
     const task=authoring(ledger,id),design=task.design;
     const refs=referencePaths(ledger.plan(id),task);
-    const report=await withCandidate(root,workspace,dir=>verifyNative(dir,composition,signal,ledger,shot,review,progress),sounds(),refs);
+    const report=await withCandidate(root,workspace,dir=>verifyNative(dir,composition,signal,ledger,shot,review,progress,references),sounds(),refs);
     if(revision!==edits.revision()||design!==task.design||task!==authoring(ledger,id))throw Error('检查期间提案已变化，请重新检查');
     if(!shot)noteDelivery(task,revision,report);
     return report;
@@ -262,17 +268,17 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
     inputSchema:{query:z.string().optional(),kind:z.string().optional(),offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(100).optional()},annotations:readable},
     async args=>result(inspectAssets(root,args)));
   for(const name of ['video_check','video_verify'])registerMcpTool(server,registry,name,{
-    description:name==='video_verify'?'Full validation of the staged project with rendered frames.':
+    description:name==='video_verify'?'Verify the current revision. section:summary for compact results. references accepts external inspection receipts. Samples are not full acceptance.':
       'Check staged structure. render:true also verifies actual controls and returns images. Use video_pick for fast inspection.',
     inputSchema:z.object({...(name==='video_check'?shotFields:{}),...auditFields,composition:z.string().optional()}).strict(),
     annotations:readable},async(args,ctx)=>{
     const {withCandidate}=await import('../runtime/observations.mjs');
-    if(name==='video_check'&&args.render===false&&!args.shot&&!args.ticket&&!args.review)
+    if(name==='video_check'&&args.render===false&&!args.shot&&!args.ticket&&!args.review&&!args.references&&!args.section)
       return withCandidate(root,workspace,dir=>result(checkDesktopProject(dir,{acceptance:true})),sounds());
-    if(name==='video_check'&&!args.render&&!args.shot&&!args.ticket&&!args.background&&!args.review&&!workspace.proposal().length&&!ledger.plans.size)
+    if(name==='video_check'&&!args.render&&!args.shot&&!args.ticket&&!args.background&&!args.review&&!args.references&&!args.section&&!workspace.proposal().length&&!ledger.plans.size)
       return result(checkDesktopProject(root,{acceptance:true}));
-    const {content,isError}=await runAudit(ctxState,edits.revision(),args,ctx.signal,(stop,progress)=>
-      ledger.capture(name,()=>verify(args.composition,stop,args.shot,args.review,progress)));
+    const {content,isError}=await ledger.capture(name,()=>runAudit(ctxState,edits.revision(),args,ctx.signal,
+      (stop,progress)=>verify(args.composition,stop,args.shot,args.review,progress,args.references)));
     return {content,isError};
   });
   return server;
@@ -317,7 +323,13 @@ export function makeTaskMcpServer(root,ticket){
 export async function serveMcp({root,stdio=false,port=43924,tokenFile}) {
   root=fs.realpathSync(root);
   if(stdio&&process.env.VIDBRICKS_TASK_TICKET!==undefined){
-    const server=makeTaskMcpServer(root,process.env.VIDBRICKS_TASK_TICKET);
+    const ticket=process.env.VIDBRICKS_TASK_TICKET;
+    const server=makeTaskMcpServer(root,ticket);
+    // Test the actual stdio server's access, not the sandbox of a terminal
+    // launched by the model. Never bind a dead invitation to the disk editor.
+    const list=await studioTask({ticket,tool:'list'},undefined,root);
+    if(list.content.some(row=>/^profile  /m.test(row.text??'')))
+      await studioTask({ticket,tool:'profile',args:{probe:'stdio'}},AbortSignal.timeout(10000),root);
     await server.connect(new StdioServerTransport());
     return server;
   }

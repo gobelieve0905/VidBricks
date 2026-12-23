@@ -2,11 +2,27 @@ name: 独立编辑验收与发布
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    tags: ['v*', 'test/*']
 permissions:
   contents: read
 jobs:
+  identity:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.preview.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - name: 确定两端共用的测试包标识
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/')
+        id: preview
+        run: node scripts/desktop/test-package.mjs ci
   desktop:
+    needs: identity
     strategy:
       fail-fast: false
       matrix:
@@ -15,8 +31,8 @@ jobs:
     timeout-minutes: 35
     env:
       VIDBRICKS_REQUIRE_HISTORY: '1'
-      VIDBRICKS_TEST_TAG: ${{ github.event_name == 'workflow_dispatch' && format('test.ci.{0}.{1}', github.run_id, github.run_attempt) || '' }}
-      VIDBRICKS_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+      VIDBRICKS_TEST_TAG: ${{ needs.identity.outputs.tag }}
+      VIDBRICKS_PREVIEW: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/')) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,7 +107,7 @@ jobs:
             "$RUNNER_TEMP/mac-first-launch-smoke" "$installed" "$RUNNER_TEMP/mac-library-en.png" en
           fi
       - name: Save macOS first-launch screens
-        if: runner.os == 'macOS' && github.event_name != 'workflow_dispatch' && always()
+        if: runner.os == 'macOS' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && always()
         uses: actions/upload-artifact@v4
         with:
           name: macos-first-launch-screens
@@ -175,7 +191,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: 保存 Windows 工程库界面供对照
-        if: runner.os == 'Windows' && github.event_name != 'workflow_dispatch' && always()
+        if: runner.os == 'Windows' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && always()
         uses: actions/upload-artifact@v4
         with:
           name: windows-first-launch-screens
@@ -251,7 +267,7 @@ jobs:
           Get-FileHash -Algorithm SHA256 $setup | Format-List
       - name: 保存中英文界面截图
         id: screens
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: always() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/'))
         uses: actions/upload-artifact@v4
         with:
           name: preview-${{ runner.os }}-screens-${{ env.VIDBRICKS_TEST_TAG }}
@@ -262,11 +278,11 @@ jobs:
             ${{ runner.temp }}/windows-library*.png
             ${{ runner.temp }}/studio-preview-*.png
       - name: 核对并标记测试包
-        if: github.event_name == 'workflow_dispatch'
+        if: (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/'))
         run: node scripts/desktop/test-package.mjs label releases
       - name: 保存通过验收的测试包
         id: packages
-        if: github.event_name == 'workflow_dispatch'
+        if: (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/'))
         uses: actions/upload-artifact@v4
         with:
           name: preview-${{ runner.os }}-packages-${{ env.VIDBRICKS_TEST_TAG }}
@@ -283,7 +299,7 @@ jobs:
             releases/VidBricks-*-win-x64-Setup.exe
             releases/VidBricks-*-win-x64-Portable.zip
       - name: 在运行摘要中添加下载入口
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: always() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/'))
         shell: bash
         env:
           SCREENS: ${{ steps.screens.outputs.artifact-url }}
@@ -300,7 +316,7 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         with:
           name: desktop-${{ runner.os }}
           compression-level: 0
@@ -311,7 +327,7 @@ jobs:
             releases/*.exe
             releases/*.md
   publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: desktop
     permissions:
       contents: write

@@ -49,14 +49,37 @@ export function proposalPage(root,text,page,state){
 const finding=z.object({frames:z.array(z.number().int().nonnegative()),ids:z.array(z.string()).optional(),finding:z.string(),pass:z.boolean().nullable()}).strict();
 export const reviewField=z.object({revision:z.string(),pass:z.boolean(),outcomes:z.array(finding).optional(),issues:z.array(z.string()).optional(),
   evidence:z.object({gameplay:finding,art:finding,motion:finding,creative:finding}).partial().strict().optional()}).strict();
-export const auditFields={background:z.boolean().optional(),ticket:z.string().optional(),waitMs:z.number().int().min(0).max(45000).optional(),review:reviewField.optional()};
+const digest=z.string().regex(/^[a-f0-9]{64}$/);
+const receipt=z.object({
+  path:z.string().min(1),revision:digest,
+  frames:z.array(z.number().int().nonnegative()).min(1).optional(),
+  composition:z.string().min(1).optional(),motion:z.string().min(1).optional(),rhythm:z.string().min(1).optional(),
+  nativeFrames:z.array(z.object({frame:z.number().int().nonnegative(),rgbaSha256:digest,
+    crop:z.object({x:z.number().int().nonnegative(),y:z.number().int().nonnegative(),width:z.number().int().positive(),height:z.number().int().positive()}).strict().optional(),
+    fps:z.number().positive().optional()}).strict()).min(1).optional()
+}).strict();
+export const auditFields={references:z.array(receipt).describe('External reference observations. Provide asset path, revision (SHA256 of source bytes), frames and composition/motion/rhythm notes, or nativeFrames with raw RGBA hashes for pixel verification.').optional(),
+  section:z.enum(['summary','coverage','validation','delivery','quality','referenceEvidence']).optional(),
+  background:z.boolean().optional(),ticket:z.string().optional(),waitMs:z.number().int().min(0).max(45000).optional(),review:reviewField.optional()};
 export const shotFields={render:z.boolean().optional(),shot:z.number().int().positive().optional(),refresh:z.boolean().optional()};
 export const waiting=job=>({content:[{type:'text',text:JSON.stringify({ticket:job.ticket,status:'running',progress:job.progress,next:'Poll the same tool with ticket only. Optional waitMs (up to 45000) waits locally for completion.'})}]});
 export function runAudit(store,revision,query,signal,run){
+  const reply=executeAudit(store,revision,query,signal,run);
+  if(!query.section)return reply;
+  return Promise.resolve(reply).then(value=>{
+    const d=value?.details;
+    if(!d||value.isError)return value;
+    const details=query.section==='summary'?{revision:d.revision,coverage:d.coverage,quality:d.quality?.gates,
+      delivery:d.delivery?.status,issues:d.delivery?.issues,warnings:d.validation?.warnings,next:d.next,performance:d.performance}:
+      {revision:d.revision,performance:d.performance,[query.section]:d[query.section]??null};
+    return {details,content:[{type:'text',text:JSON.stringify(details)}]};
+  });
+}
+function executeAudit(store,revision,query,signal,run){
   if(query.waitMs!=null&&!query.ticket)throw Error('waitMs 只适用于检查记录轮询');
   if(query.ticket){
     const job=store.job;
-    if(query.background||query.review||query.shot!==undefined||query.frames||query.render===false||query.composition&&query.composition!==job?.composition)
+    if(query.background||query.review||query.references||query.shot!==undefined||query.frames||query.render===false||query.composition&&query.composition!==job?.composition)
       throw Error('轮询时请仅传入同一次检查的 ticket');
     if(!job||job.ticket!==query.ticket||job.revision!==revision)throw Error('检查记录已过期，请重新检查');
     if(query.waitMs&&!job.done){
@@ -82,7 +105,7 @@ export function runAudit(store,revision,query,signal,run){
     return job.result??waiting(job);
   }
   if(query.shot&&query.review)throw Error('视觉复核需对完整场景进行');
-  const key=hash(JSON.stringify([query.composition,query.shot,query.review,query.frames,query.render===false]));
+  const key=hash(JSON.stringify([query.composition,query.shot,query.review,query.references,query.frames,query.render===false]));
   // A foreground retry during an identical background verification should
   // get its ticket back. Other previews can still run independently.
   if(!query.background){

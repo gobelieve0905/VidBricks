@@ -33,14 +33,17 @@ export function priorMedia(files,observations){
 }
 export function productionEvidence(files,program,report,ledger,previous){
   const observed=ledger.summary();
+  const proofs=new Map(report?.referenceEvidence?.map(row=>[row.asset,row]));
+  const current=r=>!proofs.get(r.asset)?.revision||r.revision===proofs.get(r.asset).revision;
+  const sources=observed.sources.filter(current),audio=observed.audio.filter(current);
   const referenced=files.filter(f=>f.required||f.reference).map(file=>{
     const {path,role,required,reference}=file;
-    const reads=observed.sources.filter(s=>s.asset===path);
+    const reads=sources.filter(s=>s.asset===path);
     const analysis=program?.references?.find?.(r=>r.path===path);
     return {path,role,required,reference,used:report?.assets?.includes(path),
-      preview:file.image,measured:observed.audio.some(a=>a.asset===path),
-      evidence:reads.length?'pixels':file.image?'thumbnail':'unseen',
+      preview:file.image,measured:audio.some(a=>a.asset===path),
+      evidence:reads.length||proofs.get(path)?.source==='verifiedPixels'?'pixels':file.image?'thumbnail':'unseen',
       analysis:analysisStatus(analysis)};
   });
-  return {...observed,referenced,...(previous?{previous}:{})};
+  return {...observed,sources,audio,referenced,...(previous?{previous}:{})};
 }

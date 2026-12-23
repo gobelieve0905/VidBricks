@@ -18,7 +18,7 @@ test('原生任务通道在工程内提供同一份 Skill、上下文和工具�
   const link = await taskChannel({
     root,
     entry: {protocol: 'codex', command: process.execPath},
-    catalog: {video_task: {description: 'Read task', inputSchema: {type: 'object'}}},
+    catalog: {profile:{description:'Read profile'},video_task: {description: 'Read task', inputSchema: {type: 'object'}}},
     context: {composition: 'demo',canvas: {width: 1080,height: 1920},revision: 'r1'},
     skill: videoGuide('skill'),
     execute: async () => ({content: [{type: 'text', text: 'ok'}]}),
@@ -28,6 +28,12 @@ test('原生任务通道在工程内提供同一份 Skill、上下文和工具�
     assert.match(link.folder, /[\\/]\.vidbricks[\\/]agent-turns[\\/]vidbricks-turn-/);
     const run = name => promisify(execFile)(process.execPath, [link.location, name], {encoding: 'utf8'});
     assert.match((await run('list')).stdout, /video_task/);
+    assert.deepEqual(JSON.parse((await run('probe')).stdout),{ready:true,transport:'cli'});
+    if(process.allowedNodeEnvironmentFlags.has('--permission')){
+      await assert.rejects(promisify(execFile)(process.execPath,['--permission','--allow-fs-read=*',link.location,'video_task']),
+        /TASK_CHANNEL_READONLY.*MCP/);
+      assert.equal(fs.readdirSync(link.folder).some(name=>name.endsWith('.req')||name.endsWith('.tmp')),false);
+    }
     assert.match((await run('context')).stdout, /"width": 1080/);
     assert.match((await run('skill')).stdout, /VidBricks/);
   } finally {

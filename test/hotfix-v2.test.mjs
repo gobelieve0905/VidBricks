@@ -41,7 +41,7 @@ test('Node patches are opt-in, restricted by module, imports and interface',asyn
 test('live Node and AI endpoints switch revisions, pin running calls and restore built-ins',{timeout:15000},async t=>{
   const {home,store,patch,other}=setup(t);
   const directory=path.join(home,'project');
-  fs.cpSync(new URL('../starter',import.meta.url),directory,{recursive:true});
+  fs.cpSync(new URL('../starter',import.meta.url),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
   const runtime=other();
   const server=await startEditor({directory,hotfixes:runtime});
   t.after(()=>server.close());
@@ -182,7 +182,7 @@ test('diagnostics distinguish damaged receipts, disabled versions and network fa
 test('a live batch keeps its controls until completion, then picks up the new queue',async t=>{
   const {home,store,patch}=setup(t);
   const directory=path.join(home,'project');
-  fs.cpSync(new URL('../starter',import.meta.url),directory,{recursive:true});
+  fs.cpSync(new URL('../starter',import.meta.url),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
   const server=await startEditor({directory,hotfixes:store});
   t.after(()=>server.close());
   const {version,revision}=await (await fetch(server.url+'/job')).json();

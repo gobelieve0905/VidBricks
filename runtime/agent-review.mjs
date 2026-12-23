@@ -1,3 +1,4 @@
+import {reviewCoverage,coverageNote} from './review-scope.mjs';
 import {assessDelivery} from './design-evidence.mjs';
 import {authoring,taskMedia} from '../src/authoring-session.mjs';
 import {assetFile} from '../src/content-project.mjs';
@@ -75,6 +76,18 @@ function visualEvidence(validation,scene,frames,flat,differences){
   for(const row of observations.filter(r=>!r.cue&&r.readability!=='review').slice(0,8))
     validation.warnings.push(row.id+' 第 '+row.frame+' 帧'+(row.readability==='indistinct'?'操作前后无明显变化，请加强交接反馈':'缺少完整前后帧，操作可读性未验证'));
 }
+// Cache pixels, never a verdict. A built-in sound layer's static gain cannot
+// affect the visual output. Keep all other data, including source bytes and
+// custom code, in the key. Re-evaluate rules, audio and the full revision.
+const visualMemos=new WeakMap(),auditMemos=new WeakMap();
+export function visualKey(snapshot){
+  const {job}=snapshot;
+  if(job.manifest.art||job.manifest.components?.length)return outputRevision(snapshot);
+  const strip=scene=>!scene.objects?scene:{...scene,objects:scene.objects.map(n=>
+    n.audio&&!n.group?{...n,opacity:undefined}:n)};
+  return outputRevision({...snapshot,job:{...job,scene:strip(job.scene),
+    manifest:{...job.manifest,compositions:job.manifest.compositions.map(strip)}}});
+}
 async function inspect(snapshot,scene,signal,custom,focus,check){
   const {width,height}=scene,anchors=samples(scene,focus);
   if(check?.additional?.length){
@@ -85,6 +98,22 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
     anchors.sort((a,b)=>a-b);
   }
   const frames=check?.retry?motionProbes(scene,snapshot.job.values,anchors):anchors;
+  const memo=check?.memo;
+  const key=memo&&hash(JSON.stringify([visualKey(snapshot),frames,check.ids,!!check.validation,!!check.needsMotion,
+    !!check.retry,snapshot.job.mode,snapshot.job.reviewIds,custom.map(n=>n.id)]));
+  const cached=memo&&visualMemos.get(memo);
+  const applyNotes=notes=>{
+    if(!check?.validation)return;
+    const {warnings,...rest}=structuredClone(notes);
+    Object.assign(check.validation,rest);
+    check.validation.warnings.push(...warnings);
+  };
+  if(cached&&cached.key===key){
+    signal?.throwIfAborted();
+    applyNotes(cached.notes);
+    check.timing.visualCacheHit=true;
+    return cached.result;
+  }
   const occlusion=check?.validation&&occlusionAudit(scene,snapshot.job.values,check.ids,frames);
   const audit=custom.length?mediaAudit(scene,custom,snapshot.job.manifest.components,snapshot.job.values):null;
   // Also inspect short-lived objects between the normal contact sheet frames.
@@ -148,10 +177,14 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
   if(!check?.retry&&check&&check.needsMotion&&!changed){
     return inspect(snapshot,scene,signal,custom,focus,{...check,retry:true});
   }
-  occlusion?.report(check.validation);
+  const notes={warnings:[]};
+  occlusion?.report(notes);
+  applyNotes(notes);
   const drawingDetails=audit?.finish();
   const image=PNG.sync.write(sheet).toString('base64');
-  return {frames,changed,drawingDetails,image,flat,differences,sheet,w,h,columns};
+  const result={frames,changed,drawingDetails,image,flat,differences,sheet,w,h,columns};
+  if(memo&&!signal?.aborted)visualMemos.set(memo,{key,result,notes});
+  return result;
 }
 
 // Compare the author's chosen interval in the composition and in the actual
@@ -227,18 +260,25 @@ async function failureSite(snapshot,scene,signal,issue){
 
 // Only current source pixels can stand in for written reference notes.
 // Never treat a thumbnail, a draft or an old revision of the file as a read.
-export async function observedReferences(root,manifest,files,sources=[],signal,sequences,references=[]){
+export async function observedReferences(root,manifest,files,sources=[],signal,sequences,references=[],digests,remembered){
   const result=new Set();
   for(const file of files){
     if(!file.reference||file.kind!=='video')continue;
     const reads=sources.filter(s=>s?.asset===file.path&&s.revision&&Array.isArray(s.frames)&&
       s.frames.some(f=>Number.isSafeInteger(f)&&f>=0));
-    const external=Array.isArray(references)&&references.find(r=>r?.path===file.path)?.nativeFrames;
-    if(!reads.length&&!external)continue;
+    const receipt=Array.isArray(references)&&references.find(r=>r?.path===file.path);
+    let external=receipt?.nativeFrames;
+    if(!reads.length&&!external&&!receipt?.revision&&!digests)continue;
     const digest=createHash('sha256');
     const full=assetFile(root,(manifest.publicDir??'public')+'/'+file.path);
     for await(const chunk of createReadStream(full,{signal}))digest.update(chunk);
     const revision=digest.digest('hex');
+    digests?.set(file.path,revision);
+    if(receipt?.revision&&receipt.revision!==revision){
+      if(!remembered?.has(file.path))throw Error('原生观察素材版本已变化 '+file.path);
+      external=undefined;
+      remembered.delete(file.path);
+    }
     const current=reads.filter(s=>s.revision===revision);
     if(external){
       if(!Array.isArray(external)||!external.length)throw Error('nativeFrames 需要帧记录 '+file.path);
@@ -407,8 +447,11 @@ async function auditScene({snapshot,preview,next,host,program,config,signal,pend
     const selected=request&&config.reviewSelection?.(revision);
     const sample=selected?.verdict?.revision===revision?selected?.verdict?.evidence?.gameplay:undefined;
     const additional=sample?.frames?.filter(f=>selected.observed.includes(f)).slice(0,maxShotProbes);
+    const startVisual=performance.now();
+    const timing=config.performance??={};
     const inspected=await inspect(snapshot,preview,signal,custom,undefined,
-      {needsMotion,ids:verifiedIds,additional,validation:config.local||config.reviewIds?undefined:validation});
+      {needsMotion,ids:verifiedIds,additional,memo:config.visualMemo,timing,validation:config.local||config.reviewIds?undefined:validation});
+    timing.visualMs=Math.round(performance.now()-startVisual);
     const {frames,changed,drawingDetails,image,flat,differences}=inspected;
     if(host?.drawing){
       await inCopy(host.directory,host.doc,async directory=>{
@@ -541,6 +584,10 @@ export async function checkWorkspace(folder,signal,shot,includeSite=false,onUpda
       report.quality=creativeQuality(report,verdict,config.brief);
       if(!report.quality.passed)report.review=reviewContract;
     }
+    report.coverage=reviewCoverage({scene,frames:report.frames,observed:authorFrames(ledger,config.id,report.revision),
+      verdict,validation:report.validation,quality:report.quality});
+    report.scopeNote=coverageNote(report.coverage);
+    if(report.quality)Object.assign(report.quality,{scope:report.coverage.scope,fullAcceptance:report.coverage.fullAcceptance});
     if(verdict)report.authorVerdict=verdict;
   }else if(verdict)throw Error('该会话由独立复核处理');
   if(original!==program){
@@ -595,10 +642,13 @@ export function drawingSources(root,snapshot){
 }
 // Only reuse control probes within the same task and exact output digest.
 const controlMemos=new WeakMap();
-export async function verifyNative(root,id,signal,ledger,shot,review,controlProgress){
+export async function verifyNative(root,id,signal,ledger,shot,review,controlProgress,references){
+  const start=performance.now();
   const {checkDesktopProject}=await import('../src/migration.mjs');
   const report=checkDesktopProject(root,{edits:shot===undefined,editSession:ledger});
+  const prepared=performance.now();
   const snapshot=await prepare({directory:root,id});
+  const ready=performance.now();
   snapshot.job.isolated=true;
   const scene=snapshot.job.manifest.compositions.find(s=>s.id===snapshot.job.scene.id);
   if(review&&review.revision!==outputRevision(snapshot))throw Error('复核画面版本已变化，请重新取帧');
@@ -627,12 +677,35 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
     const verdictFor=revision=>review??(previous?.revision===revision?previous:undefined);
     if(owner&&!controlMemos.has(owner))controlMemos.set(owner,{});
     const config={...(plan?authorAudio(plan.config,program):{id:scene.id,brief:task.prompt,files:task.references?.length?taskMedia(root,snapshot.job.manifest,task):[]}),
-      controlProgress,controlMemo:owner?controlMemos.get(owner):undefined};
-    if(plan||task.prompt||task.design){
+      visualMemo:ledger,performance:{visualCacheHit:false},controlProgress,controlMemo:owner?controlMemos.get(owner):undefined};
+    const receiptsByPath=new Map((program.references??[]).map(r=>[r.path,r]));
+    const imported=new Map(task.externalObservations);
+    const allowed=new Set(config.files.filter(f=>f.reference&&f.kind==='video').map(f=>f.path));
+    for(const row of references??[]){
+      if(!allowed.has(row.path))throw Error('不在当前视频参考清单 '+row.path);
+      if(!row.nativeFrames&&!(row.frames?.length&&[row.composition,row.motion,row.rhythm].every(s=>s?.trim())))
+        throw Error('外部观察请提供 frames、composition、motion、rhythm，或 nativeFrames 像素依据');
+      imported.set(row.path,{...row,nativeFrames:row.nativeFrames?.map(frame=>({...frame,revision:row.revision}))});
+    }
+    for(const [asset,row] of imported)if(allowed.has(asset))receiptsByPath.set(asset,row);
+    let notes=[...receiptsByPath.values()];
+    const digests=new Map();
+    if(plan||task.prompt||task.design||references?.length){
       config.sequences=new Set();
+      const fresh=new Set(references?.map(r=>r.path));
+      const remembered=new Set([...imported.keys()].filter(asset=>!fresh.has(asset)));
       const receipts=await observedReferences(root,snapshot.job.manifest,config.files,
-        ledger?.summary().sources,signal,config.sequences,program.references);
-      config.referenceEvidence=checkReferenceAnalysis(program,config.files,receipts);
+        ledger?.summary().sources,signal,config.sequences,notes,digests,remembered);
+      for(const asset of imported.keys())if(!fresh.has(asset)&&!remembered.has(asset)){
+        imported.delete(asset);
+        receiptsByPath.delete(asset);
+      }
+      notes=[...receiptsByPath.values()];
+      config.referenceEvidence=checkReferenceAnalysis({...program,references:notes},config.files,receipts,{allowMissing:true}).map(item=>{
+        const row=receiptsByPath.get(item.asset);
+        if(!row?.revision)return {...item,revision:digests.get(item.asset)};
+        return {...item,revision:digests.get(item.asset),reportedFrames:row.frames??row.nativeFrames?.map(f=>f.frame),source:row.nativeFrames?'verifiedPixels':item.source};
+      });
       config.reviewSelection=revision=>({verdict:verdictFor(revision),observed:authorFrames(ledger,scene.id,revision)});
     }
     const files=plan?.drawings??drawingSources(root,snapshot);
@@ -640,13 +713,36 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
     const subjects=[...new Set([...(scene.trackIds??[]),...ledger?.subjects(scene)??[]])];
     if(subjects.some(id=>!scene.objects.some(n=>n.id===id)))throw Error('已声明的独立主体缺失，请重新提交分层绑定');
     if(config.intent)reviewChoices(program,scene,config.intent,{portable:snapshot.job.manifest.resources?.portable??[],explicit:new Set()},plan.assets);
-    const {frames,image,controls,changed,flat,validation}=await auditScene({snapshot,preview:scene,next:snapshot.job,
+    if(scene.objects.some(n=>n.audio||n.component==='Video')){
+      if(!config.finalAudio)config.autoSound=false;
+      config.finalAudio=true;
+      config.settings??={fps:scene.fps,width:scene.width,height:scene.height,seconds:scene.timing.duration/scene.fps};
+      config.brief??='';
+    }
+    const revision=outputRevision(snapshot);
+    const usage=ledger?.summary();
+    // Reuse only the expensive checks. Assess user requirements, approvals
+    // and the creative verdict separately against live evidence on every call.
+    const key=ledger&&hash(JSON.stringify([revision,program,files,report.pending,subjects,plan?.needsMotion,plan?.split,
+      config.settings,config.intent,config.assertions,config.files,config.brief,config.finalAudio,config.autoSound,config.casualAd,requirementRevision,
+      config.referenceEvidence,[...config.sequences??[]],usage?.sources,usage?.audio,
+      verdictFor(revision)?.evidence?.gameplay,authorFrames(ledger,scene.id,revision)]));
+    const cached=ledger&&auditMemos.get(ledger);
+    signal?.throwIfAborted();
+    const hit=!!cached&&key===cached.key;
+    const audit=hit?structuredClone(cached.value):await auditScene({snapshot,preview:scene,next:snapshot.job,
       program,config,signal,pending:report.pending,custom,files,subjects,needsMotion:plan?.needsMotion,
       musicRows:program.objects?.filter(n=>n.sound?.kind==='music'),split:plan?.split});
+    signal?.throwIfAborted();
+    if(ledger&&!hit)auditMemos.set(ledger,{key,value:structuredClone(audit)});
+    config.performance.auditCacheHit=hit;
+    if(hit)Object.assign(config.performance,{visualCacheHit:true,visualMs:0});
+    const {frames,image,controls,changed,flat,validation}=audit;
     const details={composition:scene.id,frames,controls,changed,flat,validation,
-      ...config.referenceEvidence?.length?{referenceEvidence:config.referenceEvidence}:{},revision:outputRevision(snapshot)};
+      ...config.referenceEvidence?.length?{referenceEvidence:config.referenceEvidence}:{},revision};
     if(requirementRevision!==(task.requirementRevision??0))throw Error('核对期间需求更新，请重新检查');
     if(design!==task.design)throw Error('设计稿已更新，请重新检查');
+    if(references||task.externalObservations)task.externalObservations=imported;
     if(review)task.review={design:design?.revision,verdict:review};
     const verdict=verdictFor(details.revision);
     const requirements=assessRequirements(details,verdict);
@@ -655,18 +751,28 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
     if(!requirements.items.length)requirements.status='not_requested';
     details.delivery=assessDelivery({task,details,review:verdict,ledger,scene,values:snapshot.job.values,
       components:snapshot.job.manifest.components,observed:authorFrames(ledger,scene.id,details.revision)});
+    for(const item of config.referenceEvidence??[])if(item.source==='unverified'){
+      details.delivery.status='unverified';
+      details.delivery.issues.push('参考视频 '+item.asset+' 暂无观察记录，可用 video_pick 或 video_verify.references 补交。');
+    }
     const pending=[...new Set([...details.delivery.issues,...requirements.issues])];
     if(pending.length)details.next=pending.join(' · ');
+    const sheets=ledger?.sheetFrames?.(details.revision)??[];
     if(plan){
       const {productionEvidence}=await import('./production-evidence.mjs');
-      details.observations=productionEvidence(config.files,program,{assets:plan.assets},ledger);
+      details.observations=productionEvidence(config.files,{...program,references:notes},{assets:plan.assets,referenceEvidence:config.referenceEvidence},ledger);
       if(config.casualAd){
         const {creativeQuality}=await import('./creative-quality.mjs');
         const observedFrames=authorFrames(ledger,scene.id,details.revision);
-        details.quality=creativeQuality({validation,frames,changed,observedFrames},verdict,config.brief);
+        details.quality=creativeQuality({validation,frames:sheets,changed,observedFrames},verdict,config.brief);
         if(!verdict)details.review=(await import('./creative-quality.mjs')).reviewContract;
       }
     }
+    details.coverage=reviewCoverage({scene,frames,sheets,goals:design?.outcomes,observed:authorFrames(ledger,scene.id,details.revision),verdict,validation,quality:details.quality});
+    details.scopeNote=coverageNote(details.coverage);
+    if(details.quality)Object.assign(details.quality,{scope:details.coverage.scope,fullAcceptance:details.coverage.fullAcceptance});
+    details.performance={structureMs:Math.round(prepared-start),prepareMs:Math.round(ready-prepared),
+      verificationMs:Math.round(performance.now()-ready),...config.performance};
     return {details,content:[{type:'text',text:JSON.stringify(details)},{type:'image',mimeType:'image/png',data:image}]};
   }catch(error){
     if(!Number.isSafeInteger(error.issue?.frame))throw error;

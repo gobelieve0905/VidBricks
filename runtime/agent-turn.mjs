@@ -49,7 +49,7 @@ function checkpoint(directory,file,base,body,snapshot){
   // the Agent workspace, media samples, native transcript or command stream.
   const {next,scope,changes,affected,sources,metrics,plan,checked,output}=snapshot;
   const sounds=[...draftSounds(directory,next,plan?.sounds)].map(([p,b])=>[p,b.toString('base64')]);
-  saveJson(target,{base,issue:snapshot.issue,frame:body.frame??0,action:body.action,requested:body.scope,next,scope,changes,affected,checked,output,
+  saveJson(target,{base,issue:snapshot.issue,coverage:snapshot.coverage,scopeNote:snapshot.scopeNote,frame:body.frame??0,action:body.action,requested:body.scope,next,scope,changes,affected,checked,output,
     warnings:plan?.deferred,metrics,sources:sources&&[...sources],sounds},0);
   if(!snapshot.issue)fs.rmSync(file+'.pending',{force:true});
 }
@@ -88,7 +88,7 @@ async function present(ctx,body,draft){
   const drawings=sources?.size&&next.manifest.art!==doc.manifest.art?drawingBundle(directory,next.manifest,sources).files:undefined;
   return {native:true,revalidated:!!draft.revalidated,next,compare,drawings,proof:identity(directory,id,next),scope:range,nextScope:scope,changes:changes??[],affected,sounds,
     replacesScene:!affected,agentEvidence:metrics,checked:!!draft.checked,
-    warnings:plan?.deferred?[plan.deferred]:[],summary:plan?.deferred??''};
+    coverage:draft.coverage,warnings:[plan?.deferred,draft.scopeNote].filter(Boolean),summary:plan?.deferred};
 }
 // Rebase only independent layer edits over a saved change in another window.
 // Never resolve a timing, component, hierarchy or lock conflict by overwriting it.
@@ -264,7 +264,7 @@ export async function agentTurn(ctx,body){
   const base=typeof body.previewBase==='string'&&/^[a-f0-9]{64}$/.test(body.previewBase)?body.previewBase:digest(doc);
   let stale=false;
   const result=await createWithAgent(options,{id,projectId,doc,frame,registry:state.registry,isolate:true,merge:mergeIndependent,privateNotes:body.privateNotes,previewRevision:body.previewBase===base?digest(doc):undefined,readOnly:action==='consult',scope:body.scope,
-    settings:body.settings,autoSound:body.autoSound,choice:body.choice,selection:body.selection,references,required,
+    settings:body.settings,autoSound:body.autoSound,reviewProfile:body.reviewProfile,choice:body.choice,selection:body.selection,references,required,
     mentions:mentionPacket(body.references),attachments,permissionProfile:body.permissionProfile,
     workspaceFile:body.privateNotes?undefined:bindingPath(directory,id,session)+'.work',
     onDraft:snapshot=>{
@@ -288,9 +288,9 @@ export async function agentTurn(ctx,body){
   }
   if(draft.nativeIssue)response.warnings=[...response.warnings??[],draft.nativeIssue];
   if(draft.next)response.summary=[answer,draft.nativeIssue,response.summary].filter(Boolean).join('\n');
-  const text=answer||response.answer||'已收到工作稿';
+  const text=[answer||response.answer||'已收到工作稿',draft.scopeNote].filter(Boolean).join('\n');
   ctx.record(directory,{action,composition:id,prompt:ctx.brief(),native:true,agent:result.agent??'external',
-    nativeSession:result.session,nativePermissions:result.capability?.nativePermissions,scope:body.scope?.kind,answer:text,result:text,agentEvidence:draft.metrics,
+    nativeSession:result.session,nativePermissions:result.capability?.nativePermissions,taskChannel:result.capability?.taskChannel,scope:body.scope?.kind,answer:text,result:text,coverage:draft.coverage,agentEvidence:draft.metrics,
     ...(turns?{turns}:{ }),...(turnLoop?{turnLoop}:{ }),
     ...(result.usage?{nativeUsage:result.usage}:{}),hasProposal:!!draft.next||body.previewBase===base});
   return {...response,projectVersion:result.projectVersion?.id,previewBase:base,agent:result.agent??'external',nativeSession:result.session,

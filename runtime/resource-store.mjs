@@ -183,7 +183,7 @@ function validateBundle({items,media}){
           parent=parents.get(parent);
         }
         if(layer.effects||!Array.isArray(effects)||position&&(!Array.isArray(position)||position.length!==2||!position.every(Number.isFinite))||
-          scale!==undefined&&(!Number.isFinite(scale)||scale<10||scale>400))throw Error('组件变换无效');
+          scale!==undefined&&(!Number.isFinite(scale)||scale<0||scale>400))throw Error('组件变换无效');
         if(layer.keys)validateLayers({Package:{components:{},edits:{node:{keys:layer.keys}}}});
         if(!builtins.has(layer.component)&&!part.drawing?.components?.some(c=>c.name===layer.component)||layer.parentId&&!ids.has(layer.parentId)||layer.anchor&&!ids.has(layer.anchor)||
           layer.font&&(!part.assets.includes(layer.font)||!mediaType(layer.font)?.startsWith('font/'))||

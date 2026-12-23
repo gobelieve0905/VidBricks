@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {execFile,spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
 import {test} from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,6 +36,72 @@ async function connect(root,ticket){
   };
   return {client,request,call};
 }
+test('外部观察可直接补交、查询和失效，不改写镜头；专项参考只随启用的配置返回',async t=>{
+  for(const [topic,color,reviewProfile] of [['产品拆解','blue','general'],['动作演示','green','game-ad']]){
+    const base=project(t),{root}=base;
+    const source='sample.webm',file=path.join(root,'public',source);
+    const render=fill=>{
+      const made=spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','color=c='+fill+':size=64x64:rate=10:duration=1','-c:v','libvpx-vp9',file]);
+      if(made.error?.code==='ENOENT')return false;
+      assert.equal(made.status,0,String(made.stderr));return true;
+    };
+    if(!render(color))return t.skip('需要 ffmpeg 生成临时参考');
+    const draft=await createAgentDraft({...base,prompt:topic+'，全程静音',settings:{...canvas,seconds:3},reviewProfile,autoSound:false,references:[source]});
+    try{
+      const call=async(name,args={})=>{
+        const r=await draft.execute(name,args);
+        if(r.isError)throw Error(r.content[0].text);
+        return JSON.parse(r.content[0].text);
+      };
+      const info=await call('video_begin',{prompt:topic});
+      assert.equal(!!info.specialist,reviewProfile==='game-ad');
+      const objects=[{id:'badge',kind:'ellipse',pivot:[128,128],size:[80,80],editGroup:'subject',keys:[{f:0,scale:0},{f:15,scale:1},{f:65,scale:100}]},
+        {id:'detail',kind:'rectangle',size:[40,40],pivot:[200,150],opacity:.3,editGroup:'subject'}];
+      const receipt=await call('video_write',{path:'scene.json',content:JSON.stringify({objects})});
+      assert.ok(receipt.unitWarnings?.length);
+      const before=draft.snapshot().revision;
+      const initial=await call('video_verify',{section:'referenceEvidence'});
+      assert.equal(initial.referenceEvidence[0].source,'unverified');
+      const revision=hash(fs.readFileSync(file));
+      const references=[{path:source,revision,frames:[0,5],composition:'居中',rhythm:'匀速',motion:'静止'}];
+      const proof=await call('video_verify',{references,section:'referenceEvidence'});
+      assert.equal(proof.referenceEvidence[0].source,'selfReport');
+      assert.equal(proof.performance.visualCacheHit,true);
+      assert.equal(proof.revision,initial.revision);
+      assert.equal(draft.snapshot().revision,before);
+      const summary=await call('video_verify',{section:'summary'});
+      assert.equal(summary.performance.auditCacheHit,true);
+      render('red');
+      await assert.rejects(call('video_verify',{references}),/版本|变化/);
+    }finally{draft.close();}
+  }
+});
+test('纯音量调整复用已渲染的画面，重新测量导出混音；改画面必须重绘',async t=>{
+  for(const [topic,kind] of [['讲解字幕','text'],['标志展示','ellipse']]){
+    const base=project(t);
+    const draft=await createAgentDraft({...base,prompt:topic,settings:{...canvas,seconds:3},autoSound:false});
+    try{
+      const call=async(name,args={})=>{
+        const r=await draft.execute(name,args);
+        assert(!r.isError,r.content[0].text);
+        return JSON.parse(r.content[0].text);
+      };
+      const objects=[{id:'subject',kind,pivot:[218,120],size:[180,100],...kind==='text'?{text:'Intro'}:{}},
+        {id:'voice',kind:'audio',path:'hit.wav',volume:30}];
+      await call('video_write',{path:'scene.json',content:JSON.stringify({objects})});
+      const check=()=>call('video_verify',{section:'validation'});
+      const first=await check();
+      await call('video_patch',{patches:[{id:'voice',changes:{volume:60}}]});
+      const second=await check();
+      assert.notEqual(first.revision,second.revision);
+      assert.equal(second.performance.visualCacheHit,true);
+      assert.equal(second.performance.auditCacheHit,false);
+      assert(second.validation.audio.peak>first.validation.audio.peak);
+      await call('video_patch',{patches:[{id:'subject',changes:{pivot:[320,145]}}]});
+      assert.equal((await check()).performance.visualCacheHit,false);
+    }finally{draft.close();}
+  }
+});
 test('自然语言中的日期、型号、文件名和秒数不产生帧范围，保留显式帧校验',()=>{
   for(const prompt of ['介绍型号 800-400','对照 20230101-093000.mov 拍摄','展示区间 3-1 秒','参照 32-88 展示玩法'])
     assert.doesNotThrow(()=>requirements({prompt},[]));
@@ -54,16 +122,27 @@ test('原生 MCP 与编辑器共享未保存候选、素材观察、分页、声
   let next;
   try{
     const {client,call,request,draft,link}=first;
+    const cli=async(...args)=>JSON.parse((await promisify(execFile)(process.execPath,[link.location,...args])).stdout);
     const tools=(await client.listTools()).tools.map(s=>s.name);
     assert(tools.includes('video_compute')&&tools.includes('video_pick')&&!tools.includes('video_apply'));
     assert((await call('project_assets')).some(row=>row.source==='gel-0.svg'));
     const image=await request('video_pick',{source:'public/gel-0.svg',frames:[0]});
     assert.equal(image.content[1]?.type,'image',image.content[0].text);
+    const original=await cli('--files','video_pick',JSON.stringify({source:'public/gel-0.svg',frames:[0]}));
+    const media=original.content.find(b=>b.file);
+    assert.equal(media.frame,0);
+    assert.equal(media.revision,original.details.revision);
+    assert.equal(fs.readFileSync(media.file,'base64'),image.content[1].data);
     const info=await call('video_begin',{prompt:'简写',references:['gel-0.svg']});
     assert.match(info.userPrompt,/骑行短片/);
     assert.equal(info.prompt,'简写');
+    const failed=await request('video_write',{path:'scene.json',content:JSON.stringify({
+      objects:[{id:'oversize',kind:'ellipse',size:[30,30],keys:[{f:1,scale:401}]}]})});
+    assert(failed.isError);
+    const issue=JSON.parse(failed.content[0].text);
+    assert.deepEqual([issue.object,issue.field,issue.actual,issue.allowed,issue.unit],['oversize','keys[0].scale',401,[0,400],'%']);
     const receipt=await call('video_append',{objects:[{id:'wheel',kind:'ellipse',size:[80,80],pivot:[80,80]}]});
-    const patch=await call('video_patch',{revision:receipt.revision,patches:[{id:'wheel',changes:{pivot:[112,140]}}]});
+    const patch=await call('video_patch',{revision:receipt.revision,patches:[{id:'wheel',changes:{pivot:[112,140],editGroup:'rotor'}}]});
     assert.equal(patch.sceneRevision,(await call('video_task')).sceneRevision);
     assert.notEqual(patch.sceneRevision,receipt.sceneRevision);
     await assert.rejects(call('video_patch',{revision:receipt.revision,patches:[{id:'wheel',changes:{pivot:[20,20]}}]}),/已变化/);
@@ -84,12 +163,20 @@ test('原生 MCP 与编辑器共享未保存候选、素材观察、分页、声
     assert.equal(full.complete,true);assert.equal(full.to,240);
     assert.equal(full.summary.clippedSamples,0);
     const verification=await call('video_verify');
+    const summary=await call('video_verify',{section:'summary'});
+    assert.equal(summary.performance.auditCacheHit,true);
+    assert.equal(summary.revision,verification.revision);
+    assert.equal(summary.coverage.fullAcceptance,'unverified');
+    const pages=await cli('--collect','video_pick',JSON.stringify({source:'draft',frames:[4,0,8],limit:2}));
+    assert.deepEqual(pages.content.map(b=>b.frame),[4,0,8]);
+    assert(pages.content.every(b=>b.revision===summary.revision&&fs.existsSync(b.file)));
+    assert.equal((await call('video_task',{section:'layers'}))[0].editGroup,'rotor');
     if(!verification.validation.requirements.items.length)
       assert.equal(verification.validation.requirements.status,'not_requested');
     assert.equal(verification.delivery.status,'not_requested');
     const snapshot=draft.snapshot();
     assert.equal(snapshot.metrics.writes,2);
-    assert.equal(snapshot.metrics.frameImages,14);
+    assert.equal(snapshot.metrics.frameImages,18);
     assert.equal(snapshot.metrics.measurements,2);
     next=snapshot.next;
     assert.deepEqual(next.manifest.compositions[0].objects[0].pivot,[112,140]);

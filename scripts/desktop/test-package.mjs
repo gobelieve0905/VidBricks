@@ -1,14 +1,43 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {randomBytes} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {validTestTag,displayVersion} from '../../runtime/build-identity.mjs';
 
 const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
 const {version,name}=read(path.resolve(import.meta.dirname,'../../package.json'));
 const tar=process.platform==='win32'?path.join(process.env.SystemRoot,'System32/tar.exe'):'/usr/bin/tar';
-export function newTestTag(now=new Date()){
-  return 'test.'+now.toISOString().replace(/\D/g,'').slice(0,14)+'.'+randomBytes(6).toString('hex');
+const root=path.resolve(import.meta.dirname,'../..');
+const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',windowsHide:true}).trim();
+export function nextTag({commit,day,existing=[],step=1}){
+  if(!/^[a-f0-9]{40}$/.test(commit)||!Number.isSafeInteger(step)||step<1)throw Error('无效的构建参数');
+  let maximum=0n;
+  for(const entry of existing){
+    const id=entry.replace(/^test\//,'');
+    if(!id.startsWith(version+'-'))continue;
+    const suffix=id.slice(version.length+1);
+    const match=/^test-p(\d+)\./.exec(suffix);
+    if(match&&validTestTag(suffix)&&BigInt(match[1])>maximum)maximum=BigInt(match[1]);
+  }
+  const tag='test-p'+(maximum+BigInt(step))+'.'+day+'.'+commit.slice(0,7);
+  if(!validTestTag(tag))throw Error('测试包标识无效');
+  return tag;
+}
+export function selectTestTag(ref,{step=1}={}){
+  const commit=git('rev-parse','HEAD');
+  if(ref!==undefined){
+    const prefix='test/'+version+'-';
+    const tag=ref.slice(prefix.length);
+    if(!ref.startsWith(prefix)||!tag.startsWith('test-p')||!validTestTag(tag)||
+      !commit.startsWith(tag.split('.').at(-1))||git('rev-parse','--verify','refs/tags/'+ref+'^{commit}')!==commit)
+      throw Error('测试标签必须匹配当前版本、提交及本地 Git 标签');
+    return tag;
+  }
+  const existing=git('tag','--list','test/'+version+'-test-p*').split('\n');
+  const output=path.join(root,'qa/test-packages');
+  if(fs.existsSync(output))existing.push(...fs.readdirSync(output));
+  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'})
+    .format(new Date()).replaceAll('-','');
+  return nextTag({commit,day,existing,step});
 }
 export function testTag(env=process.env){
   const tag=env.VIDBRICKS_TEST_TAG||undefined;
@@ -61,7 +90,21 @@ export function labelPackages(dir,tag=testTag()){
 }
 if(import.meta.main){
   const [action,file]=process.argv.slice(2);
-  if(action==='stamp')stampArchive(file);
+  if(action==='ci'){
+    const ref=process.env.GITHUB_REF_NAME;
+    const tagged=process.env.GITHUB_REF_TYPE==='tag'&&ref?.startsWith('test/');
+    // A named Git tag is stable across rebuilds. Untagged runs have no shared
+    // local output directory. Pair run and attempt without reserving a fixed retry limit.
+    let tag;
+    if(tagged)tag=selectTestTag(ref);
+    else{
+      const run=Number(process.env.GITHUB_RUN_NUMBER),attempt=Number(process.env.GITHUB_RUN_ATTEMPT);
+      if(![run,attempt].every(n=>Number.isSafeInteger(n)&&n>0))throw Error('工作流运行编号或重试次数无效');
+      const diagonal=run+attempt-2;
+      tag=selectTestTag(undefined,{step:diagonal*(diagonal+1)/2+attempt});
+    }
+    fs.appendFileSync(process.env.GITHUB_OUTPUT,'tag='+tag+'\n');
+  }else if(action==='stamp')stampArchive(file);
   else if(action==='label')labelPackages(file);
   else if(action==='check'){
     const tag=read(file).vidbricksTestTag;

@@ -23,7 +23,7 @@ const dependencies={
     './src/editions.mjs','./src/matrix.mjs','./trial.mjs','./src/export-rate.mjs','./version-export.mjs'],
   'translation.mjs':['./src/editions.mjs','./src/localization.mjs'],
   'framing.mjs':['./src/reframe.mjs','./src/editions.mjs','./src/scene.mjs','../src/layers.mjs','./src/guard.mjs','./trial.mjs'],
-  'variants.mjs':['./src/editions.mjs','./src/scene.mjs','./trial.mjs','./src/rebuild.mjs','./src/contract.mjs','./src/insert.mjs'],
+  'variants.mjs':['./src/manual-edits.mjs','./src/editions.mjs','./src/scene.mjs','./trial.mjs','./src/rebuild.mjs','./src/contract.mjs','./src/insert.mjs'],
 };
 
 // Do not run a patch on the signing machine. Limit initialization to the

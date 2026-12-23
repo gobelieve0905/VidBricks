@@ -9,8 +9,17 @@ export function frameIssue(id,keys,i,from,to){
   const reason=!Number.isSafeInteger(f)?'关键帧 f 需要整数':
     f<from||f>=to?'关键帧应在图层时间范围内，第 '+f+' 帧越界，允许的绝对帧为 '+from+' 至 '+(to-1)+'，结束帧不含在内':
     i>0&&f<=prev?'关键帧 '+f+(f===prev?' 与上一帧重复':' 排在 '+prev+' 之后'):'';
-  if(!reason)return;
-  return {code:f<from||f>=to?'TRACK_TIMING':'TRACK_KEYS',object:id,field:'keys['+i+'].f',...(Number.isSafeInteger(f)?{frame:f}:{}),
+  if(!reason){
+    for(const [field,[min,max]] of Object.entries(limits)){
+      if(!Object.hasOwn(keys[i],field))continue;
+      const actual=keys[i][field],unit=field==='x'||field==='y'?'px':'%';
+      if(!Number.isFinite(actual)||actual<min||actual>max)
+        return {code:'TRACK_RANGE',object:id,field:'keys['+i+'].'+field,frame:f,actual,allowed:[min,max],unit,
+          reason:'实际值 '+JSON.stringify(actual)+'，允许 '+min+' 至 '+max+unit,fix:'修改该通道的数值'};
+    }
+    return;
+  }
+  return {code:f<from||f>=to?'TRACK_TIMING':'TRACK_KEYS',object:id,field:'keys['+i+'].f',actual:f??null,allowed:[Math.max(from,(prev??from-1)+1),to-1],unit:'frame',...(Number.isSafeInteger(f)?{frame:f}:{}),
     reason,fix:'按动作意图用 video_patch 的 changes.keys 替换轨道，绝对帧严格递增、不可重复，范围 '+from+' 至 '+(to-1)};
 }
 
@@ -58,7 +67,7 @@ export function relatedIssues(program,settings){
       if(problem)put(id,problem.field,problem.reason+'。'+problem.fix);
       if(!k||typeof k!=='object')continue;
       for(const [field,[lo,hi]] of Object.entries(limits)){
-        if(Object.hasOwn(k,field)&&(!Number.isFinite(k[field])||k[field]<lo||k[field]>hi))put(id,key+'.'+field,'允许 '+lo+' 至 '+hi);
+        if(problem?.field!==key+'.'+field&&Object.hasOwn(k,field)&&(!Number.isFinite(k[field])||k[field]<lo||k[field]>hi))put(id,key+'.'+field,'允许 '+lo+' 至 '+hi);
       }
       const extra=Object.keys(k).find(n=>!['f','ease','rotate','rotation'].includes(n)&&!Object.hasOwn(limits,n));
       if(extra)put(id,key,'不支持 '+extra.slice(0,80)+'，关键帧仅含 f、x、y、scale、opacity、rotate、ease');

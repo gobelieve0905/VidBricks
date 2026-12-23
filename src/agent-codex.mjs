@@ -1,3 +1,4 @@
+import {turnUsage} from './native-usage.mjs';
 import {publicProgress,activity,announce,askUser,publicText,say,useConnection} from './agent-connection.mjs';
 import {sameDirectory} from './agent-sessions.mjs';
 import {workspacePermissionAllowed,filesystemPermissionRequest} from './agent-permissions.mjs';
@@ -65,12 +66,21 @@ function normalizeModel(m){
 export function codexClient(entry,ctx){
   return useConnection(entry,['app-server'],ctx,async io=>{
     const items=new Map(),messages=new Map(),progress=publicProgress(ctx);
-    let thread,turn,answer='',usage;
+    let thread,turn,answer='',usage,started,permissionMs=0,waiting=0,waitStart;
+    const count=turnUsage(!!ctx.session);
     io.on(async e=>{
       const p=e.params??{};
       if('id' in e&&e.method){
         if(p.threadId&&thread&&thread!==p.threadId)return io.unsupported(e.id);
-        return question(io,ctx,e,items);
+        const approval=e.method.endsWith('/requestApproval');
+        if(approval){
+          if(!waiting)waitStart=performance.now();
+          waiting++;
+        }
+        try{return await question(io,ctx,e,items);}
+        finally{
+          if(approval&&--waiting===0)permissionMs+=performance.now()-waitStart;
+        }
       }
       if(!thread||p.threadId!==thread||turn&&p.turnId&&p.turnId!==turn)return;
       if(e.method==='turn/started')turn=p.turn.id;
@@ -94,9 +104,16 @@ export function codexClient(entry,ctx){
           if(item.phase==='commentary')say(ctx,text);
         }
       }
-      if(e.method==='thread/tokenUsage/updated')usage=p.tokenUsage?.last;
+      if(e.method==='thread/tokenUsage/updated')usage=count(p.tokenUsage);
       if(e.method==='turn/completed'&&(!turn||turn===p.turn.id)){
         if(p.turn.status!=='completed')return io.fail(Error(publicText(p.turn.error?.message??'Codex · '+p.turn.status)));
+        if(ctx.capabilityDetails.taskChannel){
+          const state=ctx.capabilityDetails.taskChannel;
+          if(ctx.taskTransports?.has('stdio'))state.stdioReady=true;
+          if(ctx.taskTransports?.has('cli'))state.cliWritable=true;
+        }
+        ctx.report?.({phase:'nativeUsage',usage,permissionMs:Math.round(permissionMs),
+          nativeTurnMs:Math.round(performance.now()-started),initialImages:ctx.images?.length??0});
         io.finish({answer,session:thread,usage});
       }
       if(e.method==='error'&&p.willRetry===false)io.fail(Error(publicText(p.error?.message??'Codex 会话中断')));
@@ -132,6 +149,13 @@ export function codexClient(entry,ctx){
     const policy=native.sandbox??native.sandboxPolicy;
     const type=typeof policy==='string'?policy:policy?.type;
     const mode=typeof type==='string'?type.replace(/[-_]/g,'').toLowerCase():null;
+    if(ctx.draftTicket){
+      const readOnly=ctx.protectProject||mode==='readonly';
+      ctx.capabilityDetails.taskChannel={
+        preferred:readOnly&&mcp?.status==='configured'?'stdio':'auto',
+        cliWritable:readOnly?false:null,stdioReady:ctx.taskTransports?.has('stdio')||null
+      };
+    }
     const full=mode==='dangerfullaccess';
     ctx.capabilityDetails.nativePermissions={
       sandbox:type??null,approvalPolicy:typeof native.approvalPolicy==='string'?native.approvalPolicy:null,
@@ -143,8 +167,15 @@ export function codexClient(entry,ctx){
     if(native.thread.status?.type==='active')throw Error('此 Codex 会话仍在执行任务，请稍后连接');
     ctx.bound(thread);
     announce(ctx,ctx.model||native.model,ctx.thinking||native.reasoningEffort,entry);
-    const input=[{type:'text',text:ctx.prompt,text_elements:[]},...(ctx.images??[]).map(b=>({type:'image',url:'data:'+b.mimeType+';base64,'+b.data}))];
+    const channel=ctx.capabilityDetails.taskChannel;
+    const routing=channel?.preferred==='stdio'
+      ?'本轮终端为只读。VidBricks MCP '+(channel.stdioReady?'已与草稿通道连通':'已配置，可先发现并调用工具确认连接')+
+        '，直接用其读取媒体和暂存候选。任务 CLI 要写入队列，不必为此提权。原生读取工具照常使用。':'';
+    const prompt=routing?[ctx.prompt,routing].join('\n\n'):ctx.prompt;
+    ctx.reportPrompt?.(prompt);
+    const input=[{type:'text',text:prompt,text_elements:[]},...(ctx.images??[]).map(b=>({type:'image',url:'data:'+b.mimeType+';base64,'+b.data}))];
     io.interrupt(()=>{if(turn)io.notify('turn/interrupt',{threadId:thread,turnId:turn});});
+    started=performance.now();
     const created=await io.request('turn/start',{threadId:thread,input,...ctx.protectProject?{sandboxPolicy:{type:'readOnly'}}:{},...ctx.model?{model:ctx.model}:{},...ctx.thinking?{effort:ctx.thinking}:{}});
     turn=created.turn.id;
     io.interrupt(()=>{void io.request('turn/interrupt',{threadId:thread,turnId:turn}).catch(()=>{});});

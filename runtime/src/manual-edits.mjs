@@ -18,7 +18,7 @@ function snapshot(scene,values,frame){
       size:n.size,pivot:n.pivot,crop:n.crop,effects:n.effects,role:n.role,family:n.family,
       shift:n.shift??0,in:n.in,out:n.out,from:n.from,to:n.to,order:n.order,parent:n.parentId,
       hidden:!!n.hidden,name:n.name,props:n.props,animation:n.animation,typography:n.typography,
-      mode:n.timeMode,sync:n.sync,component:n.component,
+      mode:n.timeMode,sync:n.sync,editGroup:n.editGroup,link:n.link,anchor:n.anchorId,component:n.component,
       keys:Object.fromEntries((n.keys??[]).map(({f,...key})=>[f,key]))};
     for(const key of Object.keys(n.content??{}))fields[key]=contentValue(active,n,key);
     rows.set(n.id,fields);

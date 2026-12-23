@@ -1,7 +1,7 @@
 import {visualSlot,contentValue} from './content.mjs';
 import {validTypography} from './typography.mjs';
 import {isPositionId,positionOffset} from './position.mjs';
-import {resolveTransforms,scalePercent,scaleAxisPercent,parentDelta,rotateVector} from './transform.mjs';
+import {resolveTransforms,scaleMin,scaleMax,scalePercent,scaleAxisPercent,parentDelta,rotateVector} from './transform.mjs';
 import {timeModes,syncModes,isMode,hasClock,validAnimation,setClock,sourceTime,animationState,cueOffset,cueAt} from './animation.mjs';
 export {sourceTime,sourceToFrame,animationState} from './animation.mjs';
 import {eventFrame} from './timing.mjs';
@@ -15,7 +15,7 @@ const number = (v,min,max) => Number.isFinite(v) && v>=min && v<=max;
 const frame = n => Number.isSafeInteger(n) && Math.abs(n)<1e8;
 const text = v => typeof v==='string' && v.length<=500;
 const fields = {
-  source:validId,parentId:v=>v===null||validId(v),family:validId,name:v=>text(v)&&v.trim(),
+  source:validId,editGroup:v=>v===null||validId(v),parentId:v=>v===null||validId(v),family:validId,name:v=>text(v)&&v.trim(),
   size:v=>Array.isArray(v)&&v.length===2&&v.every(x=>Number.isFinite(x)&&x>0),
   group:v=>v===true,pivot:p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite),
   copyOffset:v=>number(v,0,4096),order:Number.isFinite,shift:frame,in:frame,out:frame,opacity:n=>number(n,0,100),
@@ -51,7 +51,7 @@ export function validateLayerScene(scene){
   }
   return scene;
 }
-export const limits={x:[-4096,4096],y:[-4096,4096],scale:[10,400],scaleX:[10,400],scaleY:[10,400],opacity:[0,100]};
+export const limits={x:[-4096,4096],y:[-4096,4096],scale:[scaleMin,scaleMax],scaleX:[scaleMin,scaleMax],scaleY:[scaleMin,scaleMax],opacity:[0,100]};
 function validKeys(keys){
   return Array.isArray(keys)&&keys.every((k,i)=>record(k)&&frame(k.f)&&(!i||k.f>keys[i-1].f)&&
     Object.keys(k).every(key=>['f','ease'].includes(key)||Object.hasOwn(limits,key))&&
@@ -110,6 +110,7 @@ export function layerGraph(scene,values){
       check(typeof v===typeof def&&(!src.options?.[k]||src.options[k].includes(v))&&(!['color','tint'].includes(k)||typeof def!=='string'||/^#[\da-f]{6}$/i.test(v)),`图层属性无效 ${id} / ${k}`);
     }
     const n={...src,...e,id,source:src.id,family,props,order:e.order??src.order??order,parentId:e.parentId===null?undefined:e.parentId??src.parentId};
+    if(n.editGroup!=null)check(validId(n.editGroup),`无效编辑关联 ${id}`);
     if(e.copyOffset&&e.keys===undefined&&src.keys?.length&&id!==src.id)
       n.keys=shiftedKeys(src.keys,e.copyOffset);
     if(e.crop)check(visualSlot(src),'此图层不支持裁剪');
@@ -430,15 +431,15 @@ export function componentTransformRoots(graph,ids){
 }
 
 function scaleTrackByRatio(values,scene,n,ratioX,ratioY=ratioX){
-  if(!Number.isFinite(ratioX)||!Number.isFinite(ratioY)||ratioX<=0||ratioY<=0)throw Error('缩放比例无效');
+  if(!Number.isFinite(ratioX)||!Number.isFinite(ratioY)||ratioX<0||ratioY<0)throw Error('缩放比例无效');
   if(n.keys?.length){
     const keys=n.keys.map(key=>{
       const scale=key.scale*(ratioX===ratioY?ratioX:1);
       const scaleX=(key.scaleX??key.scale)*ratioX,scaleY=(key.scaleY??key.scale)*ratioY;
       if(!Number.isFinite(scale)||scale<limits.scale[0]||scale>limits.scale[1])
-        throw Error(`缩放会超出 ${n.name} 的 10–400% 范围`);
+        throw Error(`缩放会超出 ${n.name} 的 0–400% 范围`);
       if(!Number.isFinite(scaleX)||scaleX<limits.scaleX[0]||scaleX>limits.scaleX[1]||!Number.isFinite(scaleY)||scaleY<limits.scaleY[0]||scaleY>limits.scaleY[1])
-        throw Error(`宽高缩放会超出 ${n.name} 的 10–400% 范围`);
+        throw Error(`宽高缩放会超出 ${n.name} 的 0–400% 范围`);
       return {...key,scale,scaleX,scaleY};
     });
     return editLayers(scene,values,{[n.id]:{keys}});
@@ -446,9 +447,9 @@ function scaleTrackByRatio(values,scene,n,ratioX,ratioY=ratioX){
   const scale=scalePercent(values,n.id)*(ratioX===ratioY?ratioX:1);
   const scaleX=scaleAxisPercent(values,n.id,'x')*ratioX,scaleY=scaleAxisPercent(values,n.id,'y')*ratioY;
   if(!Number.isFinite(scale)||scale<limits.scale[0]||scale>limits.scale[1])
-    throw Error(`缩放会超出 ${n.name} 的 10–400% 范围`);
+    throw Error(`缩放会超出 ${n.name} 的 0–400% 范围`);
   if(!Number.isFinite(scaleX)||scaleX<limits.scaleX[0]||scaleX>limits.scaleX[1]||!Number.isFinite(scaleY)||scaleY<limits.scaleY[0]||scaleY>limits.scaleY[1])
-    throw Error(`宽高缩放会超出 ${n.name} 的 10–400% 范围`);
+    throw Error(`宽高缩放会超出 ${n.name} 的 0–400% 范围`);
   const scales={...values.scales},scalesX={...values.scalesX},scalesY={...values.scalesY};
   if(scale===100)delete scales[n.id];else scales[n.id]=scale;
   if(scaleX===scale)delete scalesX[n.id];else scalesX[n.id]=scaleX;
@@ -462,18 +463,20 @@ function scaleTrackByRatio(values,scene,n,ratioX,ratioY=ratioX){
 export function scaleWholeTrack(values,scene,n,frame,target){
   if(!n?.scalable)throw Error(`对象不支持该缩放：${n?.id??''}`);
   if(!Number.isFinite(target)||target<limits.scale[0]||target>limits.scale[1])
-    throw Error('缩放应在 10–400% 之间');
+    throw Error('缩放应在 0–400% 之间');
   const current=sampleLayer(n,values,frame).scale;
-  if(!Number.isFinite(current)||current<=0)throw Error('当前缩放无效');
+  if(current===0)return changePose(values,scene,n,frame,{scale:target});
+  if(!Number.isFinite(current)||current<0)throw Error('当前缩放无效');
   return scaleTrackByRatio(values,scene,n,target/current);
 }
 
 export function scaleWholeTrackAxis(values,scene,n,frame,axis,target){
   if(!n?.scalable)throw Error(`对象不支持该缩放：${n?.id??''}`);
   const key=axis==='x'?'scaleX':axis==='y'?'scaleY':undefined;
-  if(!key||!Number.isFinite(target)||target<limits[key][0]||target>limits[key][1])throw Error('宽高缩放应在 10–400% 之间');
+  if(!key||!Number.isFinite(target)||target<limits[key][0]||target>limits[key][1])throw Error('宽高缩放应在 0–400% 之间');
   const current=sampleLayer(n,values,frame)[key];
-  if(!Number.isFinite(current)||current<=0)throw Error('当前宽高缩放无效');
+  if(current===0)return changePose(values,scene,n,frame,{[key]:target});
+  if(!Number.isFinite(current)||current<0)throw Error('当前宽高缩放无效');
   return scaleTrackByRatio(values,scene,n,axis==='x'?target/current:1,axis==='y'?target/current:1);
 }
 
@@ -488,9 +491,10 @@ export function scaleComponentFamily(values,scene,family,frame,target,referenceI
   const reference=roots.find(n=>n.id===referenceId)??roots[0];
   if(!reference?.scalable)throw Error(`共享组件不支持缩放：${family}`);
   if(!Number.isFinite(target)||target<limits.scale[0]||target>limits.scale[1])
-    throw Error('组件缩放应在 10–400% 之间');
+    throw Error('组件缩放应在 0–400% 之间');
   const current=sampleLayer(reference,values,frame).scale;
-  if(!Number.isFinite(current)||current<=0)throw Error('当前组件缩放无效');
+  if(current===0)return roots.reduce((next,n)=>scaleWholeTrack(next,scene,n,frame,target),values);
+  if(!Number.isFinite(current)||current<0)throw Error('当前组件缩放无效');
   const ratio=target/current;
   let next=values;
   for(const member of roots){
@@ -505,18 +509,63 @@ export function scaleComponentFamilyAxis(values,scene,family,frame,axis,target,r
   if(!members.length)throw Error(`找不到可编辑的共享组件 ${family}`);
   if(members.some(n=>n.disabled))throw Error('共享组件含锁定实例');
   const key=axis==='x'?'scaleX':axis==='y'?'scaleY':undefined;
-  if(!key||!Number.isFinite(target)||target<limits[key][0]||target>limits[key][1])throw Error('组件宽高缩放应在 10–400% 之间');
+  if(!key||!Number.isFinite(target)||target<limits[key][0]||target>limits[key][1])throw Error('组件宽高缩放应在 0–400% 之间');
   const roots=members.filter(n=>!graph.ancestors(n).some(parent=>parent.family===family));
   const reference=roots.find(n=>n.id===referenceId)??roots[0];
   if(!reference?.scalable)throw Error(`共享组件不支持缩放：${family}`);
   if(roots.some(n=>!n.scalable))throw Error(`共享组件成员不支持缩放：${family}`);
   const current=sampleLayer(reference,values,frame)[key];
-  if(!Number.isFinite(current)||current<=0)throw Error('当前组件宽高缩放无效');
+  if(current===0)return roots.reduce((next,n)=>scaleWholeTrackAxis(next,scene,n,frame,axis,target),values);
+  if(!Number.isFinite(current)||current<0)throw Error('当前组件宽高缩放无效');
   const ratio=target/current;let next=values;
   for(const member of roots)next=scaleTrackByRatio(next,scene,member,axis==='x'?ratio:1,axis==='y'?ratio:1);
   return next;
 }
 const uid=()=>`i-${crypto.randomUUID()}`;
+// Logical membership is independent of the render tree, layer order and media.
+export function editMembers(graph,id){
+  const row=graph.nodes.get(id);
+  return row?.editGroup?[...graph.all.filter(n=>!n.removed&&n.id!==id&&n.editGroup===row.editGroup).map(n=>n.id),id]:[id];
+}
+export function setEditGroup(scene,values,ids,join){
+  const graph=layerGraph(scene,values),members=[...new Set(ids)];
+  check(members.length>=(join?2:1)&&members.every(id=>{
+    const n=graph.nodes.get(id);return n&&!n.removed&&!n.disabled;
+  }),'请选择可编辑图层，关联至少需要两层');
+  const editGroup=join?uid():null;
+  return editLayers(scene,values,Object.fromEntries(members.map(id=>[id,{editGroup}])));
+}
+export function shiftSelection(scene,values,ids,delta){
+  check(frame(delta),'移时需要整数帧');
+  const graph=layerGraph(scene,values),roots=graph.roots(ids),selected=new Set(roots.map(n=>n.id));
+  const changes={};
+  for(const n of roots){
+    check(!n.disabled&&!n.removed,'请先解锁图层');
+    const anchor=graph.nodes.get(n.anchorId);
+    if(anchor&&[anchor,...graph.ancestors(anchor)].some(a=>selected.has(a.id)))continue;
+    changes[n.id]={shift:(n.shift??0)+delta};
+  }
+  return editLayers(scene,values,changes);
+}
+export function translateSelection(scene,values,graph,ids,frame,dx,dy){
+  const rows=layerFrame(graph,values,frame).nodes,keys={},positions={...values.positions};
+  const roots=graph.roots(componentTransformRoots(graph,ids).map(n=>n.id));
+  for(const n of roots){
+    if(n.audio)continue;
+    check(!n.disabled,'请先解锁关联图层');
+    const [x,y]=parentDelta(rows.get(n.id).tr,dx,dy);
+    const move=pose=>{
+      const point={...pose,x:pose.x+x,y:pose.y+y};
+      check(number(point.x,...limits.x)&&number(point.y,...limits.y),'整体移动将超出位置范围 '+n.id);
+      return point;
+    };
+    if(n.keys?.length)keys[n.id]={keys:n.keys.map(move)};
+    else{
+      const p=move(sampleLayer(n,values,frame));positions[n.id]=[p.x,p.y];
+    }
+  }
+  return editLayers(scene,{...values,positions},keys);
+}
 export function groupLayers(scene,values,ids){
   const graph=layerGraph(scene,values),rows=graph.roots(ids);
   check(rows.length&&rows.every(n=>!n.disabled&&n.parentId===rows[0].parentId),'请选择同级未锁定的图层');
@@ -528,6 +577,7 @@ export function groupLayers(scene,values,ids){
 export function duplicateLayers(scene,values,ids,{full=false,detached=false,source=values,subtree}={}){
   const graph=layerGraph(scene,source),root=graph.roots(ids);
   check(root.length&&root.every(n=>!n.removed&&!n.disabled),'请选择未锁定的图层');
+  const editGroups=new Map();
   const selected=new Set(root.map(n=>n.id));
   // A component owns its nested cues. A visual-only request can opt out,
   // and only a full animation copy reaches outside for linked siblings.
@@ -556,6 +606,10 @@ export function duplicateLayers(scene,values,ids,{full=false,detached=false,sour
     changes[id]={...e,...(n.component==='Group'&&e.group&&!e.source?{group:true,pivot:n.pivot}:{source:n.source}),family,
       name:parent?n.name:`${n.name} 副本`,parentId:parent??n.parentId??null,order:n.order+(parent?0:0.001),batch,
       visual:linked?!!n.visual:!!(n.visual||n.link),link:linked?n.link??null:null,locked:parent?!!n.locked:false};
+    if(n.editGroup){
+      if(!editGroups.has(n.editGroup))editGroups.set(n.editGroup,uid());
+      changes[id].editGroup=editGroups.get(n.editGroup);
+    }
     // Copying a cue on its own keeps its current playhead without a missing owner.
     if(n.anchorId&&(!linked||!owners.has(n.anchorId))){
       changes[id].link=null;

@@ -6,7 +6,7 @@
 {"objects":[{"id":"card","kind":"rectangle","size":[120,165],"pivot":[400,650],"props":{"tint":"#386CCE","radius":16},"keys":[{"f":0,"y":0},{"f":18,"y":-60}]},{"id":"letter","kind":"text","text":"A","color":"#FFFFFF","fontSize":52,"pivot":[400,650],"size":[90,100],"keys":[{"f":0,"y":0},{"f":18,"y":-60}]}]}
 ```
 
-时间按帧计，[from,to) 左闭右开。关键帧 f 是合成帧号，x 和 y 为相对 pivot 的位移，opacity 和 scale 以 100 表示正常值。矩形和椭圆的 props.tint 设填色，props.stroke 设 #RRGGBB 描边颜色（默认白色），props.strokeWidth 设向内描边宽度（0–4096 像素，默认 0），不改变 size 和 pivot。文字可直接填 fontSize、fontWeight、textAlign。参考原件和成片素材由创作需求决定。自绘组件写入 drawings/，在场景的 components 中声明。完整规格由任务提供。用 video_verify 检查实际合成。
+时间按帧计，[from,to) 左闭右开。关键帧 f 是合成帧号，x 和 y 为相对 pivot 的位移，scale 为 0–400%，opacity 与音量 volume 为 0–100%，1 代表 1%。x/y 允许 ±4096 像素。矩形和椭圆的 props.tint 设填色，props.stroke 设 #RRGGBB 描边颜色（默认白色），props.strokeWidth 设向内描边宽度（0–4096 像素，默认 0），不改变 size 和 pivot。文字可直接填 fontSize、fontWeight、textAlign。参考原件和成片素材由创作需求决定。自绘组件写入 drawings/，在场景的 components 中声明。完整规格由任务提供。用 video_verify 检查实际合成。
 
 ## 直接维护原生工程文件时的格式
 
@@ -35,6 +35,10 @@
 ## 增量工具
 
 场景 keys 可同时给出位移、缩放、透明度和 rotate 角度。角度编译为独立旋转效果，按绝对帧和 ease 插值，首尾延续最近角度。同一层只用一种角度来源。原生合成之后修改对应的 effects 轨道。
+
+同一主体的多个可编辑层可设置相同的 editGroup 标识，保持原有遮挡顺序。多个独立实例请用不同标识。需要继承变换时使用 parentId 指向组。音效跟随保留 link 与 anchor。画布选整体，时间轴可单选或解除关联。
+
+任务 CLI 在工具名前加 --files 得到按请求顺序排列的媒体文件、帧和版本，--collect 自动续页。外部取帧后可向 video_verify.references 提交数组，每项填写 path、revision（源文件 SHA256），以及 frames、composition、motion、rhythm。文字观察为自述。需要核实像素时提供 nativeFrames 数组，每项填写 frame、rgbaSha256（解码后原始 RGBA 字节的 SHA256），可选 fps、crop。无需重写场景。用 section 选择 summary、coverage、referenceEvidence、validation、delivery 或 quality。抽样引用仅说明所列帧，未覆盖区间和人工判断需另行核对。
 
 如需记录广告创意的视觉复核，可使用 video_verify 的 revision 和当前版本的真实画面。选帧和复查次数由创作者决定。可选的 review 报告包含 revision、pass、issues 和 evidence。evidence 的 gameplay、art、motion、creative 分别给出 frames、finding、pass。玩法与运动至少对照两个不同时间，证据不足填 null。自主补看 video_pick 或 video_frames 的整帧。缺少验收证据的项目须明确标为待核对。
 

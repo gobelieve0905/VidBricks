@@ -82,13 +82,15 @@ export function motionSources(scene,components=[]){
 }
 // The host supplies verified pixel receipts separately from scene.json.
 // Reusable notes are optional when the host has the matching receipt.
-export function checkReferenceAnalysis(program,files,observed){
+export function checkReferenceAnalysis(program,files,observed,{allowMissing=false}={}){
   const analyses=new Map(program.references?.map(r=>[r.path,r])),evidence=[];
   for(const f of files.filter(f=>f.reference&&f.kind==='video')){
     const analysis=analyses.get(f.path);
     evidence.push({asset:f.path,source:observed?.has(f.path)?'currentPixels':'selfReport',observed:null});
-    if(!observed?.has(f.path)&&!['composition','motion','rhythm'].every(k=>typeof analysis?.[k]==='string'&&analysis[k].trim()))
+    if(!observed?.has(f.path)&&!['composition','motion','rhythm'].every(k=>typeof analysis?.[k]==='string'&&analysis[k].trim())){
+      if(allowMissing){evidence.at(-1).source='unverified';continue;}
       throw Error('需分析引用视频 '+f.path+'。用 video_pick 自选原片帧，或在 references 记录 path、composition、motion、rhythm。');
+    }
   }
   return evidence;
 }

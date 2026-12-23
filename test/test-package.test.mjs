@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {execFileSync} from 'node:child_process';
-import {newTestTag,testTag,stampArchive,labelPackages} from '../scripts/desktop/test-package.mjs';
+import {nextTag,selectTestTag,testTag,stampArchive,labelPackages} from '../scripts/desktop/test-package.mjs';
 import {buildIdentity,describeBuild,displayVersion} from '../runtime/build-identity.mjs';
 import {runtimeDiagnostic} from '../src/runtime-diagnostic.mjs';
 const {name,version}=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url)));
@@ -15,20 +15,35 @@ function folder(t){
   return root;
 }
 
-test('同一秒重打有独立标识，正式版与测试版互不混用',()=>{
-  const now=new Date();
-  assert.notEqual(newTestTag(now),newTestTag(now));
+const input={commit:'abcdef0'.padEnd(40,'1'),day:'20261230'};
+const first=nextTag(input);
+const repeated=nextTag({...input,existing:['test/'+version+'-'+first]});
+test('测试包按本版本的 Git 标签及已有输出排序，不复用序号',()=>{
+  assert.equal(first,'test-p1.20261230.abcdef0');
+  assert.equal(repeated,'test-p2.20261230.abcdef0');
+  const existing=['test/'+version+'-test-p9.20261228.a123456',version+'-test-p11.20261228.a123456',
+    'test/99.100.123-test-p30.20261228.a123456','test/'+version+'-test-p25.20261301.a123456'];
+  assert.equal(nextTag({...input,existing,step:2}),'test-p13.20261230.abcdef0');
+  assert.equal(nextTag({...input,existing}),'test-p12.20261230.abcdef0');
+  assert.throws(()=>selectTestTag('test/'+version+'-test-p9.20261228.not-a-sha'),/标签/);
+  assert.throws(()=>selectTestTag('test/other-'+first),/标签/);
+});
+test('正式版、历史测试包和新测试标识的兼容与校验',()=>{
+  for(const tag of [first,repeated,'test.ci.121.3','test.20261220010101.abc123'])
+    assert.equal(testTag({VIDBRICKS_PREVIEW:'1',VIDBRICKS_TEST_TAG:tag}),tag);
+  for(const tag of ['test-p0.20261001.123abcd','test-p2.20260229.123abcd','test-p1.20260609.xyz9876','test/'+version+'-'+first])
+    assert.throws(()=>testTag({VIDBRICKS_TEST_TAG:tag}),/无效/);
   assert.equal(testTag({VIDBRICKS_PREVIEW:'0'}),undefined);
   assert.equal(displayVersion({version}),version);
   assert.throws(()=>testTag({VIDBRICKS_PREVIEW:'1'}),/缺少/);
-  assert.throws(()=>testTag({VIDBRICKS_PREVIEW:'0',VIDBRICKS_TEST_TAG:newTestTag()}),/正式/);
+  assert.throws(()=>testTag({VIDBRICKS_PREVIEW:'0',VIDBRICKS_TEST_TAG:first}),/正式/);
   for(const tag of ['test../abc','test.foo','test.1.a\n','test.a.'+'b'.repeat(64)])
     assert.throws(()=>testTag({VIDBRICKS_TEST_TAG:tag}),/无效/);
 });
 
 for(const [platform,tag,files] of [
-  ['macOS',newTestTag(),['mac-arm64.zip','mac-arm64.dmg']],
-  ['Windows',testTag({VIDBRICKS_PREVIEW:'1',VIDBRICKS_TEST_TAG:'test.ci.121.3'}),['win-x64-Portable.zip','win-x64-Setup.exe']]
+  ['macOS',first,['mac-arm64.zip','mac-arm64.dmg']],
+  ['Windows',repeated,['win-x64-Portable.zip','win-x64-Setup.exe']]
 ])test(platform+' 测试包名称、插件和内置版本一致，拒绝错标或覆盖',t=>{
   const dir=folder(t);
   const cli=name+'-'+version+'.tgz';
@@ -41,8 +56,8 @@ for(const [platform,tag,files] of [
   const read=file=>JSON.parse(execFileSync(tar,['-xzOf',cli,file],{cwd:dir}));
   assert.equal(read('package/package.json').vidbricksTestTag,tag);
   assert.equal(read(plugin).version,version+'-'+tag);
-  assert.throws(()=>stampArchive(archive,newTestTag()),/新构建/);
-  assert.throws(()=>labelPackages(dir,newTestTag()),/不一致/);
+  assert.throws(()=>stampArchive(archive,first),/新构建/);
+  assert.throws(()=>labelPackages(dir,tag===first?repeated:first),/不一致/);
   const outputs=['VidBricks-Codex.zip','VidBricks-Skill-v'+version+'.zip',...files.map(end=>'VidBricks-'+version+'-'+end)];
   for(const name of outputs)fs.writeFileSync(path.join(dir,name),'');
   const collision=path.join(dir,'VidBricks-Codex-'+version+'-'+tag+'.zip');
@@ -65,7 +80,7 @@ test('同版本同内容不同测试标识，工程诊断能独立识别',t=>{
   const set=vidbricksTestTag=>fs.writeFileSync(path.join(cli,'package.json'),JSON.stringify({name,version,vidbricksTestTag}));
   set();
   assert.equal(runtimeDiagnostic(root).projectCli.status,'probes-match');
-  const tag=newTestTag();
+  const tag=first;
   set(tag);
   const identity=buildIdentity(path.join(cli,'runtime'));
   assert(describeBuild(identity,0).includes(version+'-'+tag));

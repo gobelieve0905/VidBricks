@@ -18,7 +18,7 @@ export function motionSamples(motion,env,from,to,steps,id){
   if(!span)return [sample(from),sample(from)];
   const points=Array.from({length:steps+1},(_,i)=>from+Math.round(i*span/steps));
   if(motion.steps!==undefined)return points.map(sample);
-  const channels=['x','y','scale','opacity','rotate'].filter(k=>typeof motion[k]==='string'&&
+  const channels=['x','y','scale','scaleX','scaleY','opacity','rotate'].filter(k=>typeof motion[k]==='string'&&
     /\b(?:f|t|time)\b/.test(motion[k])).map(k=>formula(motion[k],id,'motion.'+k,from));
   const ends=[sample(from),sample(to-1)];
   if(!channels.length)return ends;

@@ -19,8 +19,11 @@ export async function exchange(dir,name,args={},signal,inline=true){
   const catalog=JSON.parse(fs.readFileSync(path.join(dir,'catalog.json'),'utf8'));
   if(name==='list'){
     const rows=Object.entries(catalog).map(([key,v])=>key+'  '+v.description);
-    if(catalog.video_frames||catalog.video_pick||catalog.video_audio)
+    if(catalog.video_frames||catalog.video_pick||catalog.video_audio){
+      rows.push('--files  One JSON object with ordered file paths, frames, times and revisions. --json includes inline data. Put flags before the tool name.');
       rows.push('--collect  Automatically follow media pages, returning ordered local files and receipts. Use before the tool name.');
+    }
+    if(catalog.profile)rows.push('probe  Check live task queue access without changing the project.');
     if(!Object.hasOwn(catalog,'context'))rows.unshift('context  Read the canonical VidBricks context for this turn.');
     if(!Object.hasOwn(catalog,'skill'))rows.splice(Object.hasOwn(catalog,'context')?1:1,0,'skill  Read the default VidBricks Skill loaded for this turn.');
     return text(rows.join('\n'));
@@ -41,8 +44,15 @@ export async function exchange(dir,name,args={},signal,inline=true){
   if(!Object.hasOwn(catalog,name))throw Error('Unknown tool. Run list.');
   if(!args||Array.isArray(args)||typeof args!=='object')throw Error('Expected a JSON object');
   const file=path.join(dir,randomUUID());
-  fs.writeFileSync(file+'.tmp',JSON.stringify({name,args}),{mode:0o600,flag:'wx'});
-  fs.renameSync(file+'.tmp',file+'.req');
+  const sent=Date.now();
+  try{
+    fs.writeFileSync(file+'.tmp',JSON.stringify({name,args,sent}),{mode:0o600,flag:'wx'});
+    fs.renameSync(file+'.tmp',file+'.req');
+  }catch(error){
+    if(['EPERM','EACCES','EROFS','ERR_ACCESS_DENIED'].includes(error.code))
+      throw Error('TASK_CHANNEL_READONLY '+error.code+' · 当前终端不能写入任务队列。使用本轮已授权的 VidBricks MCP '+name+'（或 studio_task）。无需修改工程权限。');
+    throw error;
+  }
   let watcher,wake;
   const notify=()=>wake?.();
   try{
@@ -120,24 +130,53 @@ export async function collectMedia(dir,name,args,signal){
     }
   }
 }
-async function main(dir,[name='list',...input],structured,collect){
+function indexFiles(response){
+  const pages=Array.isArray(response.details?.pages)?response.details.pages:[response.details];
+  const files=response.content.filter(b=>b.file);
+  for(const page of pages){
+    if(!page?.revision)continue;
+    for(let i=0;i<(page.fileCount??files.length);i++){
+      const block=files[(page.fileOffset??0)+i];
+      if(!block)continue;
+      const list=page.frames??[];
+      const f=list[i];
+      Object.assign(block,{revision:page.revision,asset:page.asset,composition:page.composition},
+        block.type==='audio'?{from:page.from,to:page.to}:list.length>(page.fileCount??files.length)?{frames:list}:{frame:f?.frame??f,seconds:f?.seconds});
+    }
+  }
+  return response;
+}
+async function main(dir,[name='list',...input],structured,collect,files){
   const raw=input[0]==='-'?readInput(0):
     input.length===1&&input[0].startsWith('@')?readInput(input[0].slice(1)):input.join(' ');
   const builtIn=['list','help','context','skill'].includes(name);
   const help=['list','help'].includes(name);
-  const response=collect?await collectMedia(dir,name,JSON.parse(raw||'{}')):await exchange(dir,help?(input.length?'help':'list'):name,help?{name:input[0]}:builtIn?{}:JSON.parse(raw||'{}'),undefined,structured);
+  if(name==='probe'&&!Object.hasOwn(JSON.parse(fs.readFileSync(path.join(dir,'catalog.json'),'utf8')),name)){
+    const probe=await exchange(dir,'profile',{probe:'cli'},AbortSignal.timeout(10000),false);
+    if(probe.isError)throw Error(probe.content[0]?.text??'Task probe failed');
+    return JSON.stringify({ready:true,transport:'cli'});
+  }
+  const response=collect?await collectMedia(dir,name,JSON.parse(raw||'{}')):await exchange(dir,help?(input.length?'help':'list'):name,help?{name:input[0]}:builtIn?{}:JSON.parse(raw||'{}'),undefined,structured&&!files);
   if(response.isError)process.exitCode=1;
-  response.content=response.content.map(b=>b.file?{...b,file:path.join(dir,b.file)}:b);
-  if(collect||structured&&!help)return JSON.stringify(response);
+  response.content=response.content.map(b=>{
+    if(!b.file)return b;
+    if(!/^[0-9a-f]{64}\.(png|jpg|mp3|wav|webp|bin)$/.test(b.file))throw expired();
+    const file=path.join(dir,b.file);
+    if(!fs.lstatSync(file).isFile())throw expired();
+    if(files&&!collect&&!b.file.startsWith(createHash('sha256').update(fs.readFileSync(file)).digest('hex')+'.'))throw expired();
+    return {...b,file};
+  });
+  indexFiles(response);
+  if(collect||structured&&!help||files)return JSON.stringify(response);
   return response.content.map(b=>b.file?JSON.stringify(b):b.text).join('\n');
 }
 const self=fileURLToPath(import.meta.url);
 if(path.basename(self)==='vb.mjs'){
-  const flags=process.argv.slice(2),structured=flags[0]==='--json';
+  const flags=process.argv.slice(2),files=flags[0]==='--files',structured=files||flags[0]==='--json';
   if(structured)flags.shift();
   const collect=flags[0]==='--collect';
   if(collect)flags.shift();
-  try{console.log(await main(path.dirname(self),flags,structured,collect));}
+  try{console.log(await main(path.dirname(self),flags,structured,collect,files));}
   catch(error){
     if(structured)console.log(JSON.stringify({isError:true,content:[{type:'text',text:error.message}]}));
     else console.error(error.message);

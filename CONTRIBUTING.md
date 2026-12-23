@@ -31,9 +31,11 @@ npm test
 
 ### 打测试包
 
-本地运行 `npm run package:test`，只需要 CLI、Skill 和 Codex 插件时运行 `npm run package:test -- --tools-only`。每次构建在 `qa/test-packages/` 下新建目录，测试包标识为 `test.<UTC 时间>.<随机码>`。同批产物共用一个标识，重复打包会生成新标识。下方的正式构建命令不用于分发测试包。
+测试包的 Git 标签采用 `test/<版本>-test-p<序号>.<YYYYMMDD>.<提交短哈希>`。日期按北京时间，序号按产品版本递增，提交取 HEAD 的前 7 位。文件名和界面保留 `test/` 后的完整版本。
 
-手动运行 GitHub Actions 时，同一轮 macOS 和 Windows 共用 `test.ci.<运行编号>.<尝试次数>`。重新运行会更新标识。测试包不创建 Git 标签，也不修改正式版本号。桌面端「版本诊断」、编辑器「帮助」和 CLI 的 `--version` 均显示完整版本。用 `vidbricks runtime-info <工程目录>` 比对当前运行时与工程自带的 CLI。
+已有标签时运行 `npm run package:test -- --tag <完整标签>`。脚本核对标签、版本和 HEAD，拒绝覆盖已有输出。直接运行 `npm run package:test` 时，按本地同版本 Git 标签与 `qa/test-packages/` 已有目录中的最大序号加一。只需工具时加 `--tools-only`。打包命令不创建、修改或推送 Git 标签。
+
+推送 `test/*` 标签只构建测试包，正式发布仅接受 `v*` 标签。手动运行 GitHub Actions 时选中测试标签即可沿用该编号，分支预览使用工作流运行编号辅助分配序号。macOS 与 Windows 共用同一标识。桌面端「版本诊断」、编辑器「帮助」和 CLI 的 `--version` 可查看完整版本。`vidbricks runtime-info <工程目录>` 可比对当前运行时与工程自带的 CLI。
 
 ### 构建 macOS 应用
 
@@ -79,8 +81,8 @@ bash macos/build.sh
 
 在运行摘要中按平台下载文件，保留期为 7 天。
 
-- `preview-*-screens-test.*` 包含工程库和 VidBricks 的简体中文、英文截图。若任务失败，可能只保留部分截图。
-- `preview-*-packages-test.*` 包含该平台验收通过的安装包和便携版。解压后可自行切换语言，检查布局与偏好保存。
+- `preview-*-screens-test-p*` 包含工程库和 VidBricks 的简体中文、英文截图。若任务失败，可能只保留部分截图。
+- `preview-*-packages-test-p*` 包含该平台验收通过的安装包和便携版。解压后可自行切换语言，检查布局与偏好保存。
 
 ## 版本发布
 

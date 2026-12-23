@@ -27,6 +27,7 @@ function frameFailure(tool,args,reason,stage){
   return {tool,code,source,selection,...(stage==='audit'?{stage}:{}),cause:hash(reason).slice(0,12)};
 }
 export function evidenceLedger(){
+  const sheets=new Map();
   const pictures=new Set(),sources=new Map(),drafts=new Map(),audio=new Map(),failed=new Set();
   const recent=new Map();
   // Compare only the same composite viewport and representation. A zoom,
@@ -75,7 +76,14 @@ export function evidenceLedger(){
       failed.add(key);return;
     }
     if(writeTool(name)&&info.written?.length||name==='studio_preview'&&r.candidate){counts.writes++;failed.clear();}
-    if(checkTool(name)&&images.length)counts.sheets++;
+    if(checkTool(name)&&images.length){
+      counts.sheets++;
+      if(info.revision&&Array.isArray(info.frames)){
+        const frames=sheets.get(info.revision)??new Set();
+        for(const f of info.frames)if(Number.isSafeInteger(f))frames.add(f);
+        sheets.set(info.revision,frames);
+      }
+    }
     if(e.toolName==='video_image'||name==='video_task')counts.thumbnails+=images.length;
     if(name==='video_compute'&&info.inspect||name==='video_run'&&info.code===0)counts.calculations++;
     if(name==='video_audio'&&(info.levels?.length||info.summary)){
@@ -143,11 +151,11 @@ export function evidenceLedger(){
   function reset(){
     frameFailures.length=0;
     recent.clear();
-    for(const collection of [pictures,sources,drafts,audio,failed,plans,requests])collection.clear();
+    for(const collection of [pictures,sources,drafts,sheets,audio,failed,plans,requests])collection.clear();
     for(const key of Object.keys(counts))counts[key]=0;
   }
   const diagnostics=()=>frameFailures.length?{frameFailures:frameFailures.slice()}:{};
-  return {observe,counts,capture,differentFrames,recordPlan,subjects,reset,plan:id=>plans.get(id),plans,diagnostics,
+  return {observe,counts,capture,sheetFrames:revision=>[...sheets.get(revision)??[]],differentFrames,recordPlan,subjects,reset,plan:id=>plans.get(id),plans,diagnostics,
     summary:()=>({counts:{...counts},sources:records(sources),drafts:records(drafts),audio:[...audio.values()],...diagnostics()})};
 }
 export function failureCause(name,r){
