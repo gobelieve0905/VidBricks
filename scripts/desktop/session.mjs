@@ -39,6 +39,7 @@ export async function desktop(standard,exercise) {
     const child=spawn(node,['workspace.mjs','open',directory],{cwd:resources,env,stdio:['pipe','pipe','inherit']});
     const closed=once(child,'exit');
     const timer=setTimeout(()=>child.stdin.end(),180000);
+    let finished=false;
     try {
       for await(const line of createInterface({input:child.stdout})){
         const data=JSON.parse(line);
@@ -75,16 +76,14 @@ export async function desktop(standard,exercise) {
           try {await fn({page,show,ready,panel,tree,shot,drag});assert.deepEqual(errors,[]);}
           catch(error){await shot('failure').catch(()=>{});throw error;}
         });
+        finished=true;
         return;
       }
       throw Error('Editor not ready');
-    }catch(error){
-      failed=true;
-      throw error;
     }finally{
       child.stdin.end();clearTimeout(timer);
       const [code]=await closed;
-      if(!failed)assert.equal(code,0);
+      if(finished)assert.equal(code,0);
     }
   }
   try {
