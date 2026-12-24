@@ -6,9 +6,9 @@
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
-<p align="center"><strong>Create a layered video with AI, then fine-tune it in VidBricks.</strong></p>
+<p align="center"><strong>VidBricks is an open-source AI video editor for macOS and Windows.</strong></p>
 
-<p align="center">The Skill turns your brief and media into an editable project. The desktop app lets you adjust timing, swap assets, and export multiple formats and languages.</p>
+<p align="center">With the video production Skill, an AI agent can turn your brief and media into a layered project. Edit text, swap assets, and adjust keyframes, then hand the same project back to the agent. You can edit manually and export locally without an AI account.</p>
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/gobelieve0905/VidBricks?display_name=tag&label=release"></a>
@@ -23,7 +23,8 @@
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><strong>Download VidBricks</strong></a> ·
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><strong>Download the standalone Skill</strong></a> ·
   <a href="STUDIO-EDITING-V1.md">Editing protocol</a> ·
-  <a href="CHATGPT.md">AI integration</a>
+  <a href="CHATGPT.md">AI integration</a> ·
+  <a href="docs/product-principles.md#inspiration">Design inspiration and project format</a>
 </p>
 
 ## What can you make?

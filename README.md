@@ -6,9 +6,9 @@
 
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
-<p align="center"><strong>用 AI 制作分层视频，在 VidBricks 里逐层改到满意。</strong></p>
+<p align="center"><strong>VidBricks 是一款支持 macOS 和 Windows 的开源 AI 视频编辑器。</strong></p>
 
-<p align="center">制作 Skill 把需求和素材做成可编辑工程。桌面 App 让你改文案、换素材、调动画，再从一个母版批量导出多种画幅和语言。</p>
+<p align="center">用制作 Skill 让 AI Agent 把需求和素材做成分层工程。你可以在同一份工程里改文案、换素材、调关键帧，再交给 Agent 继续修改。手动编辑和本地导出无需 AI 账号。</p>
 
 <p align="center">
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/gobelieve0905/VidBricks?display_name=tag&label=release"></a>
@@ -23,7 +23,8 @@
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><strong>下载 VidBricks</strong></a> ·
   <a href="https://github.com/gobelieve0905/VidBricks/releases/latest"><strong>单独下载视频制作 Skill</strong></a> ·
   <a href="STUDIO-EDITING-V1.md">精细编辑协议</a> ·
-  <a href="CHATGPT.md">AI 接入</a>
+  <a href="CHATGPT.md">AI 接入</a> ·
+  <a href="docs/product-principles.md#inspiration">设计灵感与工程格式</a>
 </p>
 
 ## 你可以用它做什么？

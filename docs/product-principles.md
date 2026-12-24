@@ -12,6 +12,14 @@ VidBricks 是一款让人和 Agent 可以反复接手同一份工程的视频创
 
 [通用能力与专项 Skill](#通用能力与专项-skill) · [创作者工作方式](#同一位创作者也会切换工作方式) · [游戏广告投放设计师](#游戏广告投放设计师) · [不同工作的关键决定](#不同工作的关键决定) · [工具与创作空间](#agent-的工具与创作空间) · [手动编辑粒度](#用户究竟能改到哪一层) · [反复交接](#双方如何在同一份工程上继续) · [优化验收](#优化前后用同一组任务作决定)
 
+<a id="inspiration"></a>
+
+## 设计灵感与工程格式 · Design inspiration and project format
+
+VidBricks 的设计灵感来自 Remotion 的代码创作方式、Adobe After Effects（AE）的图层与关键帧，以及剪映的时间线剪辑体验。VidBricks 使用自己的工程格式，创作和导出都无需安装这些工具。
+
+VidBricks draws inspiration from Remotion’s approach to creating videos with code, animating layers with keyframes in Adobe After Effects, and editing on the timeline in Jianying (剪映). VidBricks uses its own project format. You can create and export videos without installing any of these tools.
+
 ## 通用能力与专项 Skill
 
 接到失败案例时，先去掉客户名、素材名、玩法名、对象 ID 和具体帧号，用一句话描述用户做了什么、什么应当随之改变、什么必须保持不变。根据原因选择改动位置。
