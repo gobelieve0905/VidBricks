@@ -117,6 +117,37 @@ test('switch capture on overlay and transparency without changing the final pixe
     assert.deepEqual(hashes(retry),hashes(control));
   });
 
+test('stacked opaque frame surfaces composite in DOM order while unsafe DOM, layout and transparency fall back',
+  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+    const base=fs.mkdtempSync(path.join(os.tmpdir(),'render-canvas-stack-'));
+    t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+    const scene={width:320,height:180,fps:30,duration:7};
+    const options={job:{scene},count:scene.duration,makeAudio:()=>new Int16Array(scene.duration*1600*2),
+      script:`const stage=document.querySelector('#stage');stage.style.cssText='width:320px;height:180px';
+        const make=(color,alpha=1)=>{const c=document.createElement('canvas');c.width=320;c.height=180;
+          c.dataset.frameSurface='';c.style.cssText='position:absolute;inset:0;display:block';const x=c.getContext('2d');
+          x.globalAlpha=alpha;x.fillStyle=color;x.fillRect(0,0,320,180);return c;};
+        window.seekFrame=async f=>{
+          stage.replaceChildren();
+          if(f===2){const p=document.createElement('div');p.append(make('red'));stage.append(p,make('blue'));}
+          else {
+            stage.append(make(f===4?'green':'red'));
+            if(f!==3)stage.append(make(f===5?'yellow':'blue',f===5?1:.5));
+          }
+          if(f===1){const overlay=document.createElement('span');overlay.style.cssText='position:absolute;inset:2px;background:white';stage.append(overlay);}
+          if(f===3)stage.firstElementChild.getContext('2d').clearRect(0,0,1,1);
+          if(f===6)stage.lastElementChild.style.transform='scale(.9)';
+          document.body.dataset.frame=String(f);
+        };`};
+    const control=path.join(base,'screen');
+    await renderStream({...options,raw:control});
+    const fast=path.join(base,'optimized');
+    const record=await renderStream({...options,job:{...options.job,mode:'export'},raw:fast});
+    assert.deepEqual(record.routesByFrame,['canvas','screen','screen','screen','canvas','canvas','screen']);
+    const hashes=folder=>JSON.parse(fs.readFileSync(path.join(folder,'rgba-hashes.json')));
+    assert.deepEqual(hashes(fast),hashes(control));
+  });
+
 test('HD export overlaps lossless decode without reusing a stale screen across canvas or buffered frames',
   {skip:!['darwin','win32'].includes(process.platform)},async t=>{
     const base=fs.mkdtempSync(path.join(os.tmpdir(),'render-overlap-'));

@@ -146,6 +146,15 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/catalog.mjs --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Render baseline on native runner
+        run: node scripts/render/benchmark.mjs "${{ runner.temp }}/render-baseline.json"
+      - name: Upload render baseline
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-baseline-${{ runner.os }}
+          path: ${{ runner.temp }}/render-baseline.json
+          if-no-files-found: warn
       - name: 构建 Windows 安装包与便携包并验收解压版
         if: runner.os == 'Windows'
         shell: pwsh
