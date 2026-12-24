@@ -262,8 +262,10 @@ test('revocations remain effective during a full upgrade and do not stage code',
 });
 
 test('live editor stops serving stylesheets and scripts after a withdrawal',async t=>{
-  const {store,patch,serve}=setup(t);
-  const server=await startEditor({hotfixes:store});
+  const {home,store,patch,serve}=setup(t);
+  const directory=path.join(home,'project');
+  fs.cpSync(new URL('../starter',import.meta.url),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
+  const server=await startEditor({directory,hotfixes:store});
   t.after(()=>server.close());
   await store.install(patch(1,{'editor.css':'body{color:green}'}));
   const page=await (await fetch(server.url)).text();

@@ -46,6 +46,37 @@ jobs:
         if: steps.baseline.outcome == 'skipped'
         id: preview
         run: node scripts/desktop/test-package.mjs ci
+  windows-checks:
+    needs: identity
+    if: needs.identity.outputs.candidate != '' && (github.event_name == 'push' || inputs.platform != 'macos')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [unit, integration]
+    env:
+      VIDBRICKS_REQUIRE_HISTORY: '1'
+      VIDBRICKS_PREVIEW: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+      - name: 准备独立测试环境
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix runtime ci --ignore-scripts --no-audit --no-fund
+          npm --prefix scripts/render ci --ignore-scripts --no-audit --no-fund
+          node bin.mjs prepare
+      - name: Windows 分组检查
+        shell: pwsh
+        run: ./scripts/desktop/windows-checks.ps1 -Phase ${{ matrix.phase }}
   desktop:
     needs: identity
     strategy:
@@ -171,35 +202,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/render/benchmark.mjs "$env:RUNNER_TEMP/render-baseline.json"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Windows 单元测试与集成测试
-        if: runner.os == 'Windows'
+      - name: Windows 测试包单元与集成检查
+        if: runner.os == 'Windows' && env.VIDBRICKS_PREVIEW == '1'
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # 限制并行浏览器数量。渲染器单测已在基准测试前执行。
-          node --test --test-concurrency=2 'test/*.test.mjs'
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm.cmd --prefix runtime run typecheck
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Push-Location runtime
-          try {
-            node --test --test-concurrency=2 'test/*.test.mjs'
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          } finally { Pop-Location }
-          node scripts/verify-creative-freedom.mjs --integration
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node runtime/test/verify-workflow.mjs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node runtime/test/verify-hotfix.mjs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node runtime/test/verify-fit.mjs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node runtime/test/verify-recovery.mjs $env:RUNNER_TEMP
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node scripts/template-lock.mjs --check
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node scripts/catalog.mjs --check
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        run: ./scripts/desktop/windows-checks.ps1
       - name: Upload render baseline
         if: always()
         uses: actions/upload-artifact@v4
@@ -401,7 +407,7 @@ jobs:
             releases/*.md
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [identity, desktop]
+    needs: [identity, windows-checks, desktop]
     concurrency: vidbricks-stable-publication
     permissions:
       contents: write
