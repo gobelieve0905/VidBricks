@@ -91,10 +91,13 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   function upcoming(i,f){
     const frames=[];
     const stride=videoPlan?workers:1;
+    // Each video page preloads just its next distinct position. The two
+    // pages together need at most four decoders instead of six.
+    const limit=stride===2?1:6;
     for(let j=i+stride;j<count&&j<=i+12*stride;j+=stride){
       const next=timing.frame(j);
       if(next!==(frames.at(-1)??f))frames.push(next);
-      if(frames.length===6)break;
+      if(frames.length===limit)break;
     }
     return frames;
   }
@@ -378,7 +381,8 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   try{
     const offlineFrames=mode==='screen'&&job.mode==='export'&&process.env.VIDBRICKS_RENDER_PACING!=='display';
     const input=profile||lookahead?{...job,profile,lookahead}:job;
-    await withPage({job:input,assets,script,receive,offlineFrames,session,secondPage:!!plan&&workers===2},async({page,info,peer})=>{
+    const secondPage=plan&&workers===2?(videoPlan?'video':'independent'):false;
+    await withPage({job:input,assets,script,receive,offlineFrames,session,secondPage},async({page,info,peer})=>{
       signal?.throwIfAborted();
       const newPage=()=>openPage(page.browserContext(),page.url(),job.scene);
       const pages=[page];
@@ -397,6 +401,10 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       }else pages.push(...await Promise.all(Array.from({length:workers-1},newPage)));
       if(deltaCanvas)transport=await page.evaluateHandle(()=>({}));
       record.retried=[];
+      // A paired page returns one fully validated frame and never advances
+      // before the ordered consumer asks. Bound the warm-up to those two
+      // frames while the host finishes mixing and starts the encoder.
+      const first=videoPlan&&workers===2?pages.map((page,i)=>schedule(page,i)):undefined;
       await audioReady;
       signal?.throwIfAborted();
       child=spawn(encoder.command,encoder.args,{windowsHide:true,stdio:['pipe','ignore','pipe']});
@@ -410,7 +418,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       const t=performance.now();
       timings.startupMs=t-launch;
       // One outstanding slot per page plus the frame being written. No unbounded reordering queue.
-      const slots=pages.map((page,i)=>schedule(page,i));
+      const slots=first??pages.map((page,i)=>schedule(page,i));
       for(let i=0;i<count;i++){
         const k=i%workers;
         const current=slots[k];

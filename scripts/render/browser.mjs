@@ -110,7 +110,7 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
     const key=JSON.stringify([shell,shellInfo.sha256,offlineFrames]);
     // Each process owns its compositor. Sharing the GPU service can queue
     // screenshots even for pages in separate browser contexts.
-    if(secondPage&&!isolated&&offlineFrames){
+    if(secondPage&&secondPage!=='video'&&!isolated&&offlineFrames){
       partner=(async()=>{
         const peer=await puppeteer.launch(rendererLaunchOptions({shell,width,height,offlineFrames}));
         try{return {browser:peer,page:await openPage(peer,server.url),version:await peer.version()};}
@@ -130,14 +130,19 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
     browser??=await puppeteer.launch(rendererLaunchOptions({shell,width,height,offlineFrames,
       protocolTimeout:isolated?30000:undefined,isolatedProxy:isolated?server.url:undefined}));
     if(pool&&!context)context=await browser.createBrowserContext();
-    const page=await openPage(context??browser,server.url,pool?job.scene:undefined);
+    // A built-in video export can overlap two independent source clocks
+    // without starting another browser or GPU service. Both pages belong
+    // to the per-job context, which is discarded even for a warm session.
+    const open=()=>openPage(context??browser,server.url,pool?job.scene:undefined);
+    const [page,videoPeer]=await Promise.all([open(),
+      secondPage==='video'&&!isolated&&offlineFrames?open().catch(()=>undefined):undefined]);
     const browserVersion=await browser.version();
     const browserVersionNumber=browserVersion.match(/\b\d+\.\d+\.\d+\.\d+\b/)?.[0]??null;
     if(shellInfo.version&&browserVersionNumber&&shellInfo.version!==browserVersionNumber)
       throw Error('浏览器版本已变化 '+shellInfo.version+' / '+browserVersionNumber);
     const info={browser:browserVersion,reused:!!entry,renderer:{shell:{...shellInfo,browserVersion}},readyMs:Math.round(performance.now()-start)};
     const other=await partner;
-    await run({page,info,peer:other?.version===browserVersion?other.page:undefined});
+    await run({page,info,peer:videoPeer??(other?.version===browserVersion?other.page:undefined)});
     await context?.close();
     completed=true;
     entry={browser,key,jobs:(entry?.jobs??0)+1};

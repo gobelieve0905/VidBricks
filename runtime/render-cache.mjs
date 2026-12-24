@@ -90,7 +90,7 @@ export function renderPlan(snapshot,resources,count,parallelVideo=true){
   if(video&&!clips.length&&!dynamicArt)return;
   const moving=[...scene.objects,...Object.values(job.values.layers?.[id]?.edits??{})]
     .some(n=>n.animation||n.keys?.length||n.effects?.length);
-  // Each additional browser owns its own video decoders. Only split a
+  // Each additional page owns its own video decoders. Only split a
   // cold single-clip export. Keep warm exports on the ordered cache path.
   const pixels=width*height;
   const split=parallelVideo&&clips.length===1&&!dynamicArt&&pixels<=1920*1080&&

@@ -596,7 +596,7 @@ test('cold video pages preserve order, trim, stretch, overlays and audio, then r
   const run=async(name,options)=>{
     const raw=path.join(home,name);
     const result=await renderSnapshot(snapshot,{raw,...options});
-    return {workers:result.workers,hits:result.cachedFrames,
+    return {workers:result.workers,hits:result.cachedFrames,primed:result.primedFrames,
       content:[JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json'))),result.audioSha256]};
   };
   const serial=await run('serial',{parallelVideo:false,resources:renderResources()});
@@ -604,6 +604,7 @@ test('cold video pages preserve order, trim, stretch, overlays and audio, then r
   const resources=renderResources();
   const cold=await run('cold',{resources});
   assert.equal(cold.workers,2);
+  assert.equal(cold.primed,4);
   assert.equal(cold.hits,0);
   assert.deepEqual(cold.content,serial.content);
   const replay=await run('replay',{resources});
@@ -612,6 +613,7 @@ test('cold video pages preserve order, trim, stretch, overlays and audio, then r
   assert.deepEqual(replay.content,serial.content);
   const uncached=await run('uncached',{});
   assert.equal(uncached.workers,2);
+  assert.equal(uncached.primed,4);
   assert.deepEqual(uncached.content,serial.content);
   assert.equal(renderPlan(snapshot,renderResources(),scene.duration,false).workers,1);
   assert.equal(renderPlan({...snapshot,script:'other'},resources,scene.duration),undefined);
