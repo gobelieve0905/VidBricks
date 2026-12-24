@@ -95,12 +95,24 @@ internal sealed partial class Library
         }
     }
 
+    void CheckHeaderLayout()
+    {
+        var controls=header.Controls.Cast<Control>().ToArray();
+        for(int i=0;i<controls.Length;i++) {
+            var item=controls[i];
+            Require(item.Visible && header.ClientRectangle.Contains(item.Bounds),"Header control clipped: "+item.Text);
+            foreach(var other in controls.Skip(i+1))
+                Require(!item.Bounds.IntersectsWith(other.Bounds),"Header controls overlap: "+item.Text+" / "+other.Text);
+        }
+    }
+
     internal static void TestLibrary(string output)
     {
         if(Environment.GetEnvironmentVariable("VIDBRICKS_PREVIEW")=="1") {
             using(var english=new Library(new Preferences {language="en",recent=new List<string>(),entries=new Dictionary<string,string>()})) {
                 english.Show();
                 Application.DoEvents();
+                english.CheckHeaderLayout();
                 Require(english.Text=="Project library" && english.header.Controls.OfType<ComboBox>().Single().Text=="English","English preference missing");
                 Require(english.header.Controls.OfType<Button>().Select(b=>b.Text).SequenceEqual(new[]{"Tools","New","Open"}),"English actions missing");
                 using(var image=new Bitmap(english.Width,english.Height)) {
@@ -137,8 +149,7 @@ internal sealed partial class Library
                     "Project and update messages overlap");
                 Require(window.updateText.PreferredSize.Width<=window.updateText.Width &&
                     window.status.GetLineFromCharIndex(window.status.TextLength)==0,"Footer message clipped");
-                Require(actions.All(b=>b.Visible && window.header.ClientRectangle.Contains(b.Bounds)),"Header button clipped");
-                Require(actions[0].Right<actions[1].Left && actions[1].Right<actions[2].Left,"Header buttons overlap");
+                window.CheckHeaderLayout();
                 Require(window.list.Bottom<=window.footer.Top+1 && window.status.Right<window.automatic.Left,"Footer overlaps");
                 var row=window.list.Controls[0];
                 Require(row.Controls[0].Text=="打开" && row.ContextMenuStrip.Items[1].Text=="从列表移除","Recent menu missing");
