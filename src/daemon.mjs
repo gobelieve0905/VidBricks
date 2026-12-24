@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
 import {legacyPackage} from './legacy-identity.mjs';
 import {createHub} from './app-hub.mjs';
 import http from 'node:http';
@@ -213,7 +214,16 @@ try {
 const bound=server.address().port;
 if (conflict) console.error('VidBricks fallback port',bound);
 recover();
-saveJson(daemonFile,{pid:process.pid,token:adminToken,protocol,port:bound,preferredPort:port,conflict});
+// A reader may briefly hold the previous marker open during replacement.
+for(let attempt=0;;attempt++){
+  try{
+    saveJson(daemonFile,{pid:process.pid,token:adminToken,protocol,port:bound,preferredPort:port,conflict});
+    break;
+  }catch(error){
+    if(error.syscall!=='rename'||!['EBUSY','EACCES','EPERM'].includes(error.code)||attempt>=5)throw error;
+    await delay(25*(attempt+1));
+  }
+}
 server.on('close', () => {
   try { if (readJson(daemonFile).pid === process.pid) fs.rmSync(daemonFile, {force: true}); }
   catch { /* Startup may not have reached registration. */ }

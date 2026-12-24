@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -60,19 +61,39 @@ async function connect() {
   if (existing) return existing;
   fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
   const lock=path.join(stateDir,'daemon.start');
+  // Publish a nonempty directory atomically. A concurrent stale-lock
+  // cleaner can only remove the marker it observed, never a new owner.
+  const owner='owner-'+randomUUID();
+  const pending=fs.mkdtempSync(lock+'-');
   const deadline=Date.now()+15000;
-  for (;;) {
-    try { fs.mkdirSync(lock,{mode:0o700}); break; }
-    catch (error) {
-      if (error.code!=='EEXIST') throw error;
-      const stat=fs.statSync(lock,{throwIfNoEntry:false});
-      if (stat?.isDirectory() && Date.now()-stat.mtimeMs>30000) {
-        try { fs.rmdirSync(lock); } catch (e) { if (e.code!=='ENOENT') throw e; }
-        continue;
+  try {
+    fs.writeFileSync(path.join(pending,owner),'',{flag:'wx'});
+    for (;;) {
+      const stat=fs.lstatSync(lock,{throwIfNoEntry:false});
+      if(!stat){
+        try { fs.renameSync(pending,lock); break; }
+        catch(error){
+          if(!['EEXIST','ENOTEMPTY','EPERM','EACCES'].includes(error.code))throw error;
+        }
+      }else if(stat.isDirectory()&&Date.now()-stat.mtimeMs>30000){
+        try{
+          const names=fs.readdirSync(lock);
+          if(names.length===1&&/^owner-[a-f0-9-]{36}$/.test(names[0])){
+            const marker=path.join(lock,names[0]);
+            if(Date.now()-fs.lstatSync(marker).mtimeMs>30000)fs.unlinkSync(marker);
+          }
+          fs.rmdirSync(lock);
+          continue;
+        }catch(error){
+          if(!['ENOENT','ENOTEMPTY','EEXIST'].includes(error.code))throw error;
+        }
       }
-      if (Date.now()>deadline) throw failure('后台正在启动，请稍后重试。','The local service is starting. Retry shortly.');
+      if(Date.now()>deadline)throw failure('后台正在启动，请稍后重试。','The local service is starting. Retry shortly.');
       await delay(100);
     }
+  }catch(error){
+    fs.rmSync(pending,{recursive:true,force:true});
+    throw error;
   }
   try {
     const running=await probe();
@@ -95,7 +116,10 @@ async function connect() {
       '无法绑定本机端口，自动切换端口也失败。请检查本机网络权限。\n'+logFile,
       'Could not bind the preferred or fallback port. Check local network permissions.\n'+logFile);
     throw failure('本机后台启动失败，请查看日志。\n'+logFile,'Local service failed to start. Check the log.\n'+logFile);
-  } finally { fs.rmdirSync(lock); }
+  } finally {
+    fs.unlinkSync(path.join(lock,owner));
+    fs.rmdirSync(lock);
+  }
 }
 
 export async function daemon() {

@@ -45,8 +45,21 @@ for(const legacy of [true,false]) test('automatic port fallback: '+(legacy?'olde
   fs.writeFileSync(file,JSON.stringify({pid:2147483647,token:'b'.repeat(64),protocol}));
   const lock=path.join(state,'daemon.start');
   fs.mkdirSync(lock);
+  if(!legacy){
+    const marker=path.join(lock,'owner-'+crypto.randomUUID());
+    fs.writeFileSync(marker,'');
+    fs.utimesSync(marker,0,0);
+  }
   fs.utimesSync(lock,0,0);
-  const runs=await Promise.all([run('--input-type=module','-e',start),run('--input-type=module','-e',start)]);
+  const attempts=await Promise.allSettled(Array.from({length:3},()=>run('--input-type=module','-e',start)));
+  const failed=attempts.find(r=>r.status==='rejected');
+  if(failed){
+    const log=path.join(state,'daemon.log');
+    if(fs.existsSync(log))t.diagnostic(fs.readFileSync(log,'utf8').slice(-1800));
+    throw failed.reason;
+  }
+  const runs=attempts.map(r=>r.value);
+  assert(!fs.existsSync(lock));
   const info=read();
   assert.notEqual(info.port,port);
   assert.equal(info.conflict,legacy?'legacy':'occupied');
