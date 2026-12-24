@@ -12,14 +12,16 @@ import {agentContract} from '../../src/video-guide.mjs';
 
 const json=r=>JSON.parse(r.content[0].text);
 for(const [subject,kind] of [['风向标','change'],['音乐会标题','visual']]){
-  test('内置 Agent 只在用户对话确认后允许写入，临时渲染不产生候选 · '+subject,async t=>{
+  test('内置 Agent 只在用户对话确认后允许写入，临时渲染不产生候选 · '+subject,{timeout:120000},async t=>{
     const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-design-turn-'));
     const {id,doc}=fixture(root,false),seen=[];
     let approval={approved:false,feedback:'请把主体调亮'};
-    const task=await createAgentDraft({root,id,doc,signal:AbortSignal.timeout(45000),prompt:'请制作'+subject+'，静音',
+    const task=await createAgentDraft({root,id,doc,signal:t.signal,prompt:'请制作'+subject+'，静音',
       requireDesignApproval:true,confirmDesign:async request=>{seen.push(request);return approval;}});
     t.after(()=>{task.close();fs.rmSync(root,{recursive:true,force:true});});
-    const work=(action,args)=>task.execute('video_workspace',{action,...args});
+    // Each render gets its own deadline. Earlier review rounds must not consume it.
+    const execute=(name,args)=>task.execute(name,args,AbortSignal.any([t.signal,AbortSignal.timeout(45000)]));
+    const work=(action,args)=>execute('video_workspace',{action,...args});
     const input={width:640,height:360,fps:30,seconds:2,soundtrack:false,objects:[
       {id:'base',kind:'rectangle',pivot:[320,180],size:[640,360],color:'#222244'},
       {id:'stamp',kind:'image',path:'gel-0.svg',pivot:[90,90],size:[48,48]},
@@ -30,10 +32,10 @@ for(const [subject,kind] of [['风向标','change'],['音乐会标题','visual']
     const content=JSON.stringify(input);
     const name='work/study.json';
     const spec={path:name,maxEdge:320,frames:[0,55],outcomes:[{goal:subject,kind},{goal:'全程静音',kind:'audio'}]};
-    const stage=()=>task.execute('video_write',{path:'scene.json',content});
+    const stage=()=>execute('video_write',{path:'scene.json',content});
     await assert.rejects(stage(),/确认/);
-    const initial=json(await task.execute('studio_selection'));
-    await assert.rejects(task.execute('studio_preview',{revision:initial.revision,operations:[]}),/确认/);
+    const initial=json(await execute('studio_selection'));
+    await assert.rejects(execute('studio_preview',{revision:initial.revision,operations:[]}),/确认/);
     await work('write',{path:name,content});
     const privateView=await work('view',spec);
     assert.equal(privateView.content.filter(b=>b.type==='image').length,2);
@@ -54,13 +56,13 @@ for(const [subject,kind] of [['风向标','change'],['音乐会标题','visual']
     await stage();
     assert.match(task.snapshot().issue,/video_verify/);
     const frames=kind==='change'?[0,55]:[20];
-    const {revision}=json(await task.execute('video_pick',{source:'draft',frames}));
-    const mix=json(await task.execute('video_audio',{from:0,to:60}));
+    const {revision}=json(await execute('video_pick',{source:'draft',frames}));
+    const mix=json(await execute('video_audio',{from:0,to:60}));
     assert.equal(mix.revision,revision);
     assert.equal(mix.levels.length,60);
     assert.ok(mix.levels.every(([,peak])=>peak===0));
     const outcomes=[{frames,finding:subject,pass:true},{frames:[0,59],finding:'整段混音峰值为零',pass:true}];
-    const report=json(await task.execute('video_verify',{review:{revision,pass:true,outcomes}}));
+    const report=json(await execute('video_verify',{review:{revision,pass:true,outcomes}}));
     assert.equal(report.delivery.status,'passed',JSON.stringify(report.delivery));
     assert.equal(task.snapshot().issue,undefined);
     assert.equal(task.snapshot().checked,true);
@@ -72,7 +74,7 @@ for(const [subject,kind] of [['风向标','change'],['音乐会标题','visual']
     fs.writeFileSync(asset,original);
     const next=json(await work('present',spec));
     assert.notEqual(ok.designRevision,next.designRevision);
-    const stale=json(await task.execute('video_verify',{}));
+    const stale=json(await execute('video_verify',{}));
     assert.equal(stale.delivery.status,'unverified');
     assert.ok(task.snapshot().issue);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'vidbricks-project.json'))),doc.manifest);

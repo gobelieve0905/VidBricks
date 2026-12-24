@@ -72,10 +72,11 @@ try{
     await page.click('#redo');assert.equal(await effect(),'vb-bounce');
     const menu=async()=>page.$eval(hit,n=>n.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true})));
     const open=async mode=>{
+      await page.waitForSelector('#trackPlan',{hidden:true});
       await menu();await click('.resourceMenu','轨道关联与烘焙…');
       await page.select('#trackPlan [data-field=mode]',mode);
     };
-    const apply=()=>page.click('#trackPlan footer .primary');
+    const apply=()=>page.locator('#trackPlan[open] footer .primary').click();
     const at=()=>page.evaluate(()=>window.vidbricks.sequences().find(n=>n.id==='sound').cutIn);
     const speed=async()=>{await open('speed');await page.$eval('#trackPlan [data-field=speed]',input=>{
       input.value=1.25;input.dispatchEvent(new Event('input'));
