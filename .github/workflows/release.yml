@@ -7,6 +7,10 @@ on:
         type: choice
         default: windows
         options: [windows, macos, both]
+      rehearse:
+        description: 按正式版本号演练安装和升级（不发布，不生成测试包）
+        type: boolean
+        default: false
   push:
     tags: ['v*', 'test/*']
 permissions:
@@ -16,15 +20,30 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.preview.outputs.tag }}
+      previous: ${{ steps.baseline.outputs.previous }}
+      candidate: ${{ steps.baseline.outputs.candidate }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
+      - name: 锁定上一正式版并检查版本递增
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.rehearse
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          candidate="v$(node -p 'require("./package.json").version')"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then test "$GITHUB_REF_NAME" = "$candidate"; fi
+          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          node --input-type=module -e 'import {checkVersions} from "./scripts/desktop/update-fixture.mjs"; checkVersions(process.argv[1],process.argv[2])' "$previous" "$candidate"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
       - name: 确定两端共用的测试包标识
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/')
+        if: steps.baseline.outcome == 'skipped'
         id: preview
         run: node scripts/desktop/test-package.mjs ci
   desktop:
@@ -41,15 +60,16 @@ jobs:
             || '["macos-15","windows-latest"]'
           ) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       VIDBRICKS_REQUIRE_HISTORY: '1'
       VIDBRICKS_TEST_TAG: ${{ needs.identity.outputs.tag }}
-      VIDBRICKS_PREVIEW: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/')) && '1' || '0' }}
+      VIDBRICKS_PREVIEW: ${{ needs.identity.outputs.tag != '' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
@@ -82,6 +102,7 @@ jobs:
         run: |
           ./macos/package-release.sh
           hdiutil verify releases/*.dmg
+          # 同版副本只用于回滚故障注入。跨版本更新另由上一正式版客户端执行。
           bash scripts/desktop/upgrade-mac.sh releases/*-mac-arm64.zip releases/*-mac-arm64.dmg
           target="$RUNNER_TEMP/解压 测试"
           ditto -x -k releases/*mac-arm64.zip "$target"
@@ -124,7 +145,7 @@ jobs:
             "$RUNNER_TEMP/mac-first-launch-smoke" "$installed" "$RUNNER_TEMP/mac-library-en.png" en
           fi
       - name: Save macOS first-launch screens
-        if: runner.os == 'macOS' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && always()
+        if: runner.os == 'macOS' && env.VIDBRICKS_PREVIEW == '0' && always()
         uses: actions/upload-artifact@v4
         with:
           name: macos-first-launch-screens
@@ -226,7 +247,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: 保存 Windows 工程库界面供对照
-        if: runner.os == 'Windows' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && always()
+        if: runner.os == 'Windows' && env.VIDBRICKS_PREVIEW == '0' && always()
         uses: actions/upload-artifact@v4
         with:
           name: windows-first-launch-screens
@@ -300,9 +321,19 @@ jobs:
             if (!$studio.CloseMainWindow() -or !$studio.WaitForExit(10000) -or $studio.ExitCode -ne 0) { throw 'VidBricks did not close cleanly' }
           }
           Get-FileHash -Algorithm SHA256 $setup | Format-List
+      - name: 正式发布前验证旧版自动更新、重启和工程保留
+        id: upgrade
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.rehearse
+        timeout-minutes: 18
+        env:
+          HOSTED_ENVIRONMENT: ${{ runner.environment }}
+          CANDIDATE_TAG: ${{ needs.identity.outputs.candidate }}
+          PREVIOUS_TAG: ${{ needs.identity.outputs.previous }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/desktop/update-rehearsal.mjs
       - name: 保存中英文界面截图
         id: screens
-        if: always() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/'))
+        if: always() && env.VIDBRICKS_PREVIEW == '1'
         uses: actions/upload-artifact@v4
         with:
           name: preview-${{ runner.os }}-screens-${{ env.VIDBRICKS_TEST_TAG }}
@@ -313,11 +344,11 @@ jobs:
             ${{ runner.temp }}/windows-library*.png
             ${{ runner.temp }}/studio-preview-*.png
       - name: 核对并标记测试包
-        if: (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/'))
+        if: env.VIDBRICKS_PREVIEW == '1'
         run: node scripts/desktop/test-package.mjs label releases
       - name: 保存通过验收的测试包
         id: packages
-        if: (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/'))
+        if: env.VIDBRICKS_PREVIEW == '1'
         uses: actions/upload-artifact@v4
         with:
           name: preview-${{ runner.os }}-packages-${{ env.VIDBRICKS_TEST_TAG }}
@@ -334,7 +365,7 @@ jobs:
             releases/VidBricks-*-win-x64-Setup.exe
             releases/VidBricks-*-win-x64-Portable.zip
       - name: 在运行摘要中添加下载入口
-        if: always() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/test/'))
+        if: always() && env.VIDBRICKS_PREVIEW == '1'
         shell: bash
         env:
           SCREENS: ${{ steps.screens.outputs.artifact-url }}
@@ -350,10 +381,12 @@ jobs:
               echo "- 验收未完成，请查看任务日志。已有截图可能不完整。"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      - name: 仅归档完成升级验收的正式包
+        uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.upgrade.outcome == 'success'
         with:
           name: desktop-${{ runner.os }}
+          if-no-files-found: error
           compression-level: 0
           path: |
             releases/*.dmg
@@ -363,7 +396,8 @@ jobs:
             releases/*.md
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: desktop
+    needs: [identity, desktop]
+    concurrency: vidbricks-stable-publication
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -381,6 +415,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          PREVIOUS_TAG: ${{ needs.identity.outputs.previous }}
         run: |
           test "$TAG" = "v$(node -p 'require("./package.json").version')"
           notes="docs/releases/$TAG.md"
@@ -395,4 +430,8 @@ jobs:
           (cd release-assets && sha256sum * > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
           gh release create "$TAG" --verify-tag --draft --title "$title" --notes-file notes.md
           gh release upload "$TAG" release-assets/*
+          draft_id=$(gh release view "$TAG" --json databaseId --jq .databaseId)
+          gh api "repos/$GITHUB_REPOSITORY/releases/$draft_id" > draft.json
+          node --input-type=module -e 'import {verifyDraft} from "./scripts/desktop/update-fixture.mjs"; import fs from "node:fs"; verifyDraft(JSON.parse(fs.readFileSync("draft.json")),process.env.TAG,"release-assets")'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$PREVIOUS_TAG"
           gh release edit "$TAG" --draft=false --latest=true
