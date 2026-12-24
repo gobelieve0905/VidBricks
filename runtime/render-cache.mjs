@@ -16,10 +16,12 @@ export function registerBuiltin(snapshot){
   return snapshot;
 }
 
-export function pageCount({pixels,frames,moving},cpu=os.availableParallelism(),
+export function pageCount({pixels,frames,moving,video=false},cpu=os.availableParallelism(),
     memory=process.availableMemory(),load=os.loadavg()[0]){
-  if(!moving||frames<48||pixels<320*180||cpu<4||load>cpu*1.5||
-      memory<768*1024*1024+pixels*64)return 1;
+  // Video pages spend part of each frame waiting for the decoder, but
+  // each one needs space for its own set of source surfaces.
+  if(!moving||frames<48||pixels<320*180||cpu<(video?3:4)||load>cpu*1.5||
+      memory<(video?1280:768)*1024*1024+pixels*64)return 1;
   return 2;
 }
 
@@ -54,6 +56,10 @@ export function renderResources(budget=96*1024*1024){
   }
   const owner=Object.freeze({decoder:sessionDecoder(),get bytes(){return bytes;},get size(){return entries.size;}});
   stores.set(owner,Object.freeze({budget,
+    hasPrefix(prefix){
+      for(const key of entries.keys())if(key.startsWith(prefix))return true;
+      return false;
+    },
     read(key){
       const hit=entries.get(key);
       if(hit)put(key,hit);
@@ -67,7 +73,7 @@ export function independentPlan(plan,job,assets,script){
   return !!entry&&entry.job===job&&entry.assets===assets&&entry.script===script;
 }
 
-export function renderPlan(snapshot,resources,count){
+export function renderPlan(snapshot,resources,count,parallelVideo=true){
   const {job,registry,script,assets}=snapshot;
   const {width,height,fps,id}=job.scene;
   if(!builtins.has(registry)||builtins.get(registry)!==script||!job.pipeline?.renderer?.identity?.shell||
@@ -77,15 +83,31 @@ export function renderPlan(snapshot,resources,count){
      process.env.VIDBRICKS_RENDER_PACING==='display')return;
   const scene=job.manifest.compositions.find(s=>s.id===id);
   if(!scene||scene.objects.some(n=>!supported.has(n.component)))return;
-  const video=scene.objects.some(n=>n.component==='Video')||
-    [...assets.values()].some(([type])=>type.startsWith('video/'));
-  if(video&&(!resources||!scene.objects.some(n=>n.component==='Video'||
-    n.component==='Artwork'&&n.content?.asset?.options?.some(option=>option.kind==='video'))))return;
+  const clips=scene.objects.filter(n=>n.component==='Video');
+  const video=clips.length>0||[...assets.values()].some(([type])=>type.startsWith('video/'));
+  const dynamicArt=scene.objects.some(n=>
+    n.component==='Artwork'&&n.content?.asset?.options?.some(option=>option.kind==='video'));
+  if(video&&!clips.length&&!dynamicArt)return;
   const moving=[...scene.objects,...Object.values(job.values.layers?.[id]?.edits??{})]
     .some(n=>n.animation||n.keys?.length||n.effects?.length);
-  const workers=video?1:pageCount({pixels:width*height,frames:count,moving});
+  // Each additional browser owns its own video decoders. Only split a
+  // cold single-clip export. Keep warm exports on the ordered cache path.
+  const pixels=width*height;
+  const split=parallelVideo&&clips.length===1&&!dynamicArt&&pixels<=1920*1080&&
+    (clips[0].to??scene.duration)-(clips[0].from??0)>=48;
+  const workers=pageCount({pixels,frames:count,moving:video?split:moving,video});
   if(!resources&&workers===1)return;
   const before=workers>1&&process.platform==='win32'?processorTime():undefined;
+  function budget(){
+    if(!before)return workers;
+    const after=processorTime(),total=after.total-before.total;
+    return total>=50*os.availableParallelism()&&after.idle-before.idle<total*.15?1:workers;
+  }
+  if(video&&!resources){
+    const plan=Object.freeze({video:true,get workers(){return budget();}});
+    plans.set(plan,{job,assets,script});
+    return plan;
+  }
   const images=new Map(),media=[];
   for(const [url,[type,data]] of assets){
     if(type.startsWith('image/'))images.set(url,[type,hash(data)]);
@@ -100,7 +122,7 @@ export function renderPlan(snapshot,resources,count){
     // Include every resolved visible row and every visual asset. The host
     // still mixes all audio cues for the current revision on every export.
     const bound=validateProject(registry,job.manifest,job.values).get(id);
-    const revision=hash(JSON.stringify([scope,job.manifest.background,[...images]]));
+    const revision=hash(JSON.stringify([scope,job.manifest.background,[...images]]))+':';
     // The built-in Video is always muted on the page. Its source volume is
     // used only by the host mixer, never by its pixels or source clock.
     const withoutVolume=value=>({...value,props:{...value.props,volume:undefined}});
@@ -120,20 +142,16 @@ export function renderPlan(snapshot,resources,count){
         if(remaining>=0&&slots>0){cache.put(key,png);slots--;}
       }
     };
-    const plan={cache:prefix,workers:1,videoKey(frame,renderer){
+    const plan={video:true,cache:prefix,get workers(){return cache.hasPrefix(revision)?1:budget();},videoKey(frame,renderer){
       if(remaining<=0||slots<=0)return;
       const {visuals}=bound.frame(frame);
       if(visuals.some(v=>v.canvas||v.row.mediaOverride||!supported.has(v.row.component)))return;
-      return hash(JSON.stringify([revision,renderer,frame,visuals.map(visualKey)]));
+      return revision+hash(JSON.stringify([renderer,frame,visuals.map(visualKey)]));
     }};
     plans.set(Object.freeze(plan),{job,assets,script});
     return plan;
   }
-  const plan={cache,get workers(){
-    if(!before)return workers;
-    const after=processorTime(),total=after.total-before.total;
-    return total>=50*os.availableParallelism()&&after.idle-before.idle<total*.15?1:workers;
-  },key({markup,images:urls,families},renderer){
+  const plan={cache,get workers(){return budget();},key({markup,images:urls,families},renderer){
     if(!markup||urls.some(url=>!images.has(url)))return;
     return hash(JSON.stringify([scope,renderer,markup,families,urls.map(url=>images.get(url))]));
   }};

@@ -4,6 +4,18 @@ import {generated} from '../runtime/src/generated.mjs';
 import {createRequire} from 'node:module';
 import {prepare} from '../runtime/host.mjs';
 
+// TypeScript uses forward slashes for its default library on Windows too.
+// Compare resolved paths on both sides, keeping the directory boundary.
+export function declarationAccess(directory,sources,libraries,paths=path){
+  const allowed=new Set([...sources].map(f=>paths.resolve(directory,f)));
+  const prefixes=libraries.map(dir=>paths.resolve(dir)+paths.sep);
+  return name=>{
+    const file=paths.resolve(name);
+    return allowed.has(file)||prefixes.some(prefix=>file.startsWith(prefix))&&
+      (file.endsWith('.d.ts')||paths.basename(file)==='package.json');
+  };
+}
+
 // Compile browser modules without evaluating any of them in the CLI. Run the
 // type checker with host-owned declarations even for an uninstalled project.
 export async function checkDrawings(directory) {
@@ -22,13 +34,9 @@ export async function checkDrawings(directory) {
       const art=projectArt(directory,snapshot.job.manifest);
       for(const file of files)art.sources.set(file,ts.sys.readFile(path.resolve(directory,file)));
       await art.includeTypes();
-      const allowed=new Set([...art.sources.keys()].map(f=>path.resolve(directory,f)));
       const libraries=[types,path.dirname(ts.getDefaultLibFilePath(opts)),
         path.dirname(createRequire(import.meta.url).resolve('csstype/package.json'))];
-      const readable=name=>{
-        const file=path.resolve(name);
-        return allowed.has(file)||libraries.some(dir=>file.startsWith(dir+path.sep)&&/\.d\.ts$|package\.json$/.test(file));
-      };
+      const readable=declarationAccess(directory,art.sources.keys(),libraries);
       for(const method of ['fileExists','readFile','getSourceFile']){
         const original=host[method];
         host[method]=(name,...rest)=>readable(name)?original(name,...rest):method==='fileExists'?false:undefined;

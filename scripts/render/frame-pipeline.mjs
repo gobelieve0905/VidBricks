@@ -90,7 +90,8 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   const lookahead=accelerate&&hasVideo&&!!timing&&!job.componentExport;
   function upcoming(i,f){
     const frames=[];
-    for(let j=i+1;j<count&&j<=i+12;j++){
+    const stride=videoPlan?workers:1;
+    for(let j=i+stride;j<count&&j<=i+12*stride;j+=stride){
       const next=timing.frame(j);
       if(next!==(frames.at(-1)??f))frames.push(next);
       if(frames.length===6)break;
@@ -144,7 +145,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   if(profile)timings.frames=[];
   record.shots??={};
   record.actualSamples=(record.actualSamples??[]).filter(f=>f<count);
-  if(plan)workers=plan.workers;
+  if(plan)workers=resample&&plan.video?1:plan.workers;
   Object.assign(record,{workers,width,height,fps,mode,excerptFrames:count,channels,
     checkedFrames:expected?count:0,prepareMs:mixedAt-start,timings});
   const waiting=new Map(),hashes=[];
@@ -211,25 +212,27 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       return {bytes:Buffer.from(pixels.buffer,pixels.byteOffset,pixels.byteLength),checksum};
     }finally{pendingDecode=undefined;}
   }
-  let transport,renderer,resume=false,lastPNG;
+  let transport,renderer,lastPNG;
+  const resume=new WeakSet(),history=new WeakMap();
   // Arbitrary scripts must run on every source frame. Only an exact PNG
   // match after the validated screenshot can authorize reuse of its decode.
   const comparePNG=accelerate&&!compare&&pipelined&&!plan&&bytes<=4096*2160*4;
   let lastScreen;
-  const videoPlan=plan?.videoKey?plan:undefined;
+  const videoPlan=plan?.video?plan:undefined;
   if(videoPlan)record.cachedFrames=record.capturedFrames=0;
   async function render(page,i,captured,prior){
     const t=performance.now(),slot={captured};
     waiting.set(i,slot);
     try{
+      const paired=videoPlan&&workers===2;
       const f=(timing?timing.frame(i):i)+(job.componentExport?.offset??0);
-      const key=videoPlan?.videoKey(f,renderer);
+      const key=videoPlan?.videoKey?.(f,renderer);
       const cached=key&&videoPlan.cache.read(key);
       const measured=cached?undefined:await page.evaluate(seekAndCapture,{f,index:i,width,height,
-        mode:forceScreen?'screen':mode,reuseScreen:compare,autoCanvas,profile,resume,hasVideo,upcoming:lookahead?upcoming(i,f):undefined},transport);
+        mode:forceScreen?'screen':mode,reuseScreen:compare&&!paired,autoCanvas,profile,resume:resume.has(page),hasVideo,upcoming:lookahead?upcoming(i,f):undefined},transport);
       // A skipped seek leaves the browser on a different source frame.
       // Its previous markup must never authorize a repeat on the next miss.
-      resume=!!cached;
+      if(cached)resume.add(page);else resume.delete(page);
       const route=cached?'screen':typeof measured==='string'?measured:measured.route;
       if(profile)timings.frames[i]={...measured?.metrics,evaluateMs:performance.now()-t};
       if(route==='blocks'||route==='same-canvas'){
@@ -300,34 +303,43 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
         }else slot.bytes=screenshotPixels(encoded,width,height,spare);
         if(profile)timings.frames[i].decodeAndWorkerHashMs=performance.now()-decoding;
         if(compare||checkVideo){
-          let sample=probe(slot.bytes);
-          if(buffered&&probes.includes(sample)){
-            // A promoted decoder may still show its previous texture.
+          // Each parallel page can retain its own old texture. Its last
+          // screenshot may not have reached the ordered encoder yet.
+          const recent=paired?history.get(page)??[]:hashes;
+          let sample=paired?undefined:probe(slot.bytes);
+          if(paired)slot.checksum=hash(slot.bytes);
+          if(buffered&&(paired||probes.includes(sample))){
             slot.checksum??=hash(slot.bytes);
-            if((hasVideo||slot.checksum!==hashes[i-1])&&hashes.includes(slot.checksum,Math.max(0,i-8))){
+            if((hasVideo||slot.checksum!==hashes[i-1])&&recent.includes(slot.checksum,Math.max(0,recent.length-8))){
               await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-              const fresh=encoded=await capture();
-              timings.pngBytes+=fresh.byteLength;
-              slot.bytes=screenshotPixels(fresh,width,height);
+              encoded=await capture();
+              timings.pngBytes+=encoded.byteLength;
+              slot.bytes=screenshotPixels(encoded,width,height);
               assert.equal(await page.evaluate(()=>document.body.dataset.frame),String(f));
               slot.checksum=hash(slot.bytes);
-              sample=probe(slot.bytes);
+              if(!paired)sample=probe(slot.bytes);
               record.recheckedFrames=(record.recheckedFrames??0)+1;
             }
           }
-          probes[i%8]=sample;
+          if(paired){
+            recent.push(slot.checksum);
+            if(recent.length>8)recent.shift();
+            history.set(page,recent);
+            if(key&&!cached)slot.png=encoded;
+          }else probes[i%8]=sample;
         }
         if(comparePNG)lastScreen={i,bytes:slot.bytes,png:Buffer.from(encoded.buffer,encoded.byteOffset,encoded.byteLength)};
-        if(compare){
+        if(compare&&!paired){
           if(videoPlan)lastPNG=encoded;
           spare=previous;
           previous=slot.bytes;
         }
       }
-      if(key&&!cached&&lastPNG)videoPlan.cache.put(key,lastPNG);
+      if(!paired&&key&&!cached&&lastPNG)videoPlan.cache.put(key,lastPNG);
       if(routes[i]===undefined)routes[i]=route==='repeat'?'screen':route;
       assert(slot.bytes);
-      return {i,checksum:slot.checksum,repeat:route==='repeat',bytes:slot.bytes,ms:performance.now()-t};
+      return {i,checksum:slot.checksum,repeat:route==='repeat',bytes:slot.bytes,ms:performance.now()-t,
+        ...(slot.png?{key,png:slot.png}:{})};
     }catch(error){captured?.({error});return {error}}
     finally{waiting.delete(i);captured?.();}
   }
@@ -347,7 +359,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       });
       return {captured:done,done};
     }
-    if(!pipelined){
+    if(!pipelined||videoPlan&&workers===2){
       const done=render(page,i);
       return {captured:done,done};
     }
@@ -371,10 +383,10 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       const newPage=()=>openPage(page.browserContext(),page.url(),job.scene);
       const pages=[page];
       renderer=info.renderer.shell;
-      if(plan&&!videoPlan){
+      if(plan){
         if(peer)pages.push(peer);
         record.workers=workers=pages.length;
-        independent=plannedFrames({plan,info,width,height,timing,record,profile,signal,
+        if(!videoPlan)independent=plannedFrames({plan,info,width,height,timing,record,profile,signal,
           async decode(encoded,recycle){
             if(width*height<1280*720||count<8)return {bytes:screenshotPixels(encoded,width,height,recycle)};
             spare=recycle;
@@ -415,6 +427,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
           signal?.throwIfAborted();
         }
         assert.equal(frame.i,i);
+        if(frame.png)videoPlan.cache.put(frame.key,frame.png);
         timings.duration.push(frame.ms);
         const target=expected?.[i];
         const hashing=performance.now();

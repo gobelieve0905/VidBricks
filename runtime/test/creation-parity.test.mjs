@@ -25,18 +25,22 @@ import {agentContract} from '../../src/video-guide.mjs';
 
 const picture=(output,i=1)=>PNG.sync.read(Buffer.from(output.content[i].data,'base64'));
 const ball={kind:'ellipse',id:'orb',pivot:[120,150],size:[80,80],color:'#ed4600'};
-function setup(t){
+function setup(t,enter=false){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-parity-'));
-  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const previous=process.cwd();
+  t.after(()=>{
+    // Windows holds the current directory open until we leave it.
+    if(enter)process.chdir(previous);
+    fs.rmSync(root,{recursive:true,force:true,maxRetries:3});
+  });
   const body=fixture(root);
   body.doc.manifest.compositions[0].timing.events=[];
   saveJson(path.join(root,'vidbricks-project.json'),body.doc.manifest);
+  if(enter)process.chdir(root);
   return {root,...body,signal:AbortSignal.timeout(240000)};
 }
 test('真实倒序与重复帧在写入回执和编译时定位，保留原始轨道供模型修复',async t=>{
-  const {root,id,settings,signal}=setup(t),previous=process.cwd();
-  process.chdir(root);
-  t.after(()=>process.chdir(previous));
+  const {root,id,settings,signal}=setup(t,true);
   const tools=new Map(),config={id,settings:{...settings,seconds:59},files:[]};
   register({registerTool:tool=>tools.set(tool.name,tool)});
   const call=(name,args)=>tools.get(name).execute('test',args,signal);
@@ -65,10 +69,7 @@ test('真实倒序与重复帧在写入回执和编译时定位，保留原始�
 });
 
 test('App 工具按任意时刻、区间、裁剪与事件查看最新工作稿，读取不等于验收',async t=>{
-  const {root,id,media,settings,signal}=setup(t);
-  const previous=process.cwd();
-  process.chdir(root);
-  t.after(()=>process.chdir(previous));
+  const {root,id,media,settings,signal}=setup(t,true);
   const tools=new Map();
   register({registerTool:tool=>tools.set(tool.name,tool)});
   const call=(name,args)=>tools.get(name).execute('test',args,signal);

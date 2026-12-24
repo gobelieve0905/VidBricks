@@ -38,7 +38,7 @@ function staticImage([type,data]){
   return /^\s*<svg\s/.test(svg)&&!/<(?!(?:\/)?(?:svg|g|path|rect|circle|ellipse|line|polyline|polygon)(?:\s|\/?>))|style|url\(|&|\x00/i.test(svg);
 }
 
-export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,decoder,channels=2,fps,session,forceScreen=false,profile=false,resources=session?.resources,accelerate=true}) {
+export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,decoder,channels=2,fps,session,forceScreen=false,profile=false,resources=session?.resources,accelerate=true,parallelVideo=true}) {
   audit('scripts/render');
   const {job,assets}=snapshot;
   if (job.mode!=='export' || job.only) throw Error('需要已保存的导出快照');
@@ -49,7 +49,7 @@ export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,d
   const reuseScreen=!canvas&&!job.manifest.art&&[...assets.values()].every(asset=>
     !asset[0].startsWith('image/')||staticImage(asset));
   const timing=exportTiming(job.scene,fps);
-  const plan=accelerate&&!forceScreen&&reuseScreen?renderPlan(snapshot,resources,timing.count):undefined;
+  const plan=accelerate&&!forceScreen&&reuseScreen?renderPlan(snapshot,resources,timing.count,parallelVideo&&timing.fps<=job.scene.fps):undefined;
   return renderStream({...snapshot,plan,session,accelerate,forceScreen,profile,reuseScreen,raw,signal,onProgress,channels,timing,count:timing.count,mode:canvas?'opaque-canvas':'screen',
     makeAudio:()=>makeAudio?makeAudio(job,assets):mixChunks(snapshot,{signal,decoder:decoder??resources?.decoder})});
 }

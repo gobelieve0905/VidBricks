@@ -77,13 +77,18 @@ async function measure(kind){
   const snapshot=await fixture(kind),runs={};
   let expected;
   for(let round=0;round<4;round++){
-    const resources=renderResources(),control=renderResources();
-    const fast=kind==='video'?['cold','replay']:['cold'];
-    for(const name of round%2?[...fast,'control']:['control',...fast]){
+    const resources=renderResources();
+    // Keep all previous accelerations in the serial baseline. Only replay
+    // shares decoded audio or rendered frames with another measurement.
+    const order=kind==='video'?['control','serial','cold']:['control','cold'];
+    if(round%2)order.reverse();
+    if(kind==='video')order.push('replay');
+    for(const name of order){
       const raw=path.join(home,kind+'-'+name+round);
+      const session=name==='cold'||name==='replay'?resources:renderResources();
       const start=performance.now();
-      const result=await renderSnapshot(snapshot,{raw,resources:name==='control'?control:resources,
-        profile:true,accelerate:name!=='control'});
+      const result=await renderSnapshot(snapshot,{raw,resources:session,
+        profile:true,accelerate:name!=='control',parallelVideo:name!=='serial'});
       const wallMs=Math.round(performance.now()-start);
       const hashes=JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json')));
       expected??={hashes,audio:result.audioSha256};
@@ -91,7 +96,7 @@ async function measure(kind){
       assert.equal(new Set(hashes).size,scene.duration,kind+' repeated a moving frame');
       assert.deepEqual({hashes,audio:result.audioSha256},expected,kind+' '+name+' frame or audio mismatch');
       if(name==='replay')assert(result.cachedFrames>0,'video replay never used cached frames');
-      if(round)(runs[name]??=[]).push({wallMs,cachedFrames:result.cachedFrames,blocks:result.blockFrames,
+      if(round)(runs[name]??=[]).push({wallMs,workers:result.workers,cachedFrames:result.cachedFrames,blocks:result.blockFrames,
         uploadBytes:result.timings.canvasUploadBytes,mediaInputMs:Math.round(result.timings.frames.reduce((sum,f)=>sum+(f.mediaInputMs??0),0))});
     }
   }

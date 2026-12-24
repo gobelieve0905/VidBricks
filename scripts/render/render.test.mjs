@@ -358,6 +358,9 @@ test('independent page budget respects CPU, memory, load and workload',async()=>
   const {pageCount}=await import('../../runtime/render-cache.mjs');
   const work={moving:true,frames:60,pixels:1280*720};
   assert.equal(pageCount(work,8,2**31,2),2);
+  assert.equal(pageCount({...work,video:true},3,2**31,2),2);
+  assert.equal(pageCount({...work,video:true},3,2**30,2),1);
+  assert.equal(pageCount({...work,video:true},2,2**31,2),1);
   for(const args of [[work,2,2**31,1],[work,8,2**29,1],[work,8,2**31,14],
     [{...work,moving:false},8,2**31,0],[{...work,frames:5},8,2**31,0]]){
     assert.equal(pageCount(...args),1);
@@ -561,4 +564,55 @@ test('video cache skips unchanged source frames, resumes after hits and invalida
     assert.deepEqual(quieter.hashes,c.hashes);
     assert.notEqual(quieter.record.audioSha256,c.record.audioSha256);
   });
+});
+
+test('cold video pages preserve order, trim, stretch, overlays and audio, then replay on one page',
+  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+  const {project}=await import('../../runtime/test/media-demo.mjs');
+  const {prepare}=await import('../../runtime/host.mjs');
+  const {renderSnapshot}=await import('../../runtime/delivery.mjs');
+  const {renderResources,renderPlan}=await import('../../runtime/render-cache.mjs');
+  const {editLayers}=await import('../../src/layers.mjs');
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'vb-video-pages-'));
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:3}));
+  const scene={id:'Report',width:640,height:360,fps:30,duration:72,layerVersion:1,animationVersion:1,objects:[
+    {id:'film',name:'Film',component:'Video',pivot:[320,180],from:0,to:54,timeMode:'stretch',
+      props:{volume:60,trimBefore:3},content:{asset:{kind:'video',default:'clip.mp4',options:[{name:'Film',path:'clip.mp4'}]}}},
+    {id:'meter',name:'Meter',component:'Disc',pivot:[160,120],size:[60,60],from:13,to:42,props:{tint:'#ff6622'}}]};
+  const directory=path.join(home,'project');
+  project(directory,scene,editLayers(scene,{positions:{},scales:{},timing:{},landings:{}},{film:{out:72}}));
+  const raw=path.join(home,'source');
+  await renderStream({raw,job:{scene},count:60,makeAudio:()=>Int16Array.from({length:60*3200},(_,i)=>Math.sin(i*.04)*3000),
+    script:`window.seekFrame=async f=>{
+      document.body.style.background='linear-gradient(135deg, #364272, rgb('+(40+3*f)+',180,90))';
+      document.body.dataset.frame=String(f);
+    }`});
+  fs.copyFileSync(path.join(raw,'output.mp4'),path.join(directory,'public/clip.mp4'));
+  const snapshot=await prepare({directory,mode:'export'});
+  t.mock.method(os,'availableParallelism',()=>8);
+  t.mock.method(os,'loadavg',()=>[0,0,0]);
+  t.mock.method(process,'availableMemory',()=>2**32);
+  t.mock.method(os,'cpus',()=>[{times:{idle:500,user:0,sys:0,nice:0,irq:0}}]);
+  const run=async(name,options)=>{
+    const raw=path.join(home,name);
+    const result=await renderSnapshot(snapshot,{raw,...options});
+    return {workers:result.workers,hits:result.cachedFrames,
+      content:[JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json'))),result.audioSha256]};
+  };
+  const serial=await run('serial',{parallelVideo:false,resources:renderResources()});
+  assert.equal(serial.workers,1);
+  const resources=renderResources();
+  const cold=await run('cold',{resources});
+  assert.equal(cold.workers,2);
+  assert.equal(cold.hits,0);
+  assert.deepEqual(cold.content,serial.content);
+  const replay=await run('replay',{resources});
+  assert.equal(replay.workers,1);
+  assert.equal(replay.hits,scene.duration);
+  assert.deepEqual(replay.content,serial.content);
+  const uncached=await run('uncached',{});
+  assert.equal(uncached.workers,2);
+  assert.deepEqual(uncached.content,serial.content);
+  assert.equal(renderPlan(snapshot,renderResources(),scene.duration,false).workers,1);
+  assert.equal(renderPlan({...snapshot,script:'other'},resources,scene.duration),undefined);
 });
