@@ -1,6 +1,6 @@
 // Serialized by Puppeteer. Keep caches page-local; never cache the safety
 // decision or the pixels of a previous frame.
-export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false,profile=false}){
+export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false,profile=false,dependencies=false}){
   const start=performance.now();
   const result=await window.seekFrame(f);
   const sought=performance.now();
@@ -12,6 +12,15 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
   if(profile)for(const key of ['sampleMs','mediaInputMs','layerPlanMs','commitMs','readyMs']){
     const value=result?.timings?.[key];
     if(Number.isFinite(value))metrics[key]=value;
+  }
+  if(dependencies){
+    const stage=document.getElementById('stage');
+    if(stage.querySelector('canvas,video,iframe,object')||document.getAnimations().length)
+      throw Error('非独立画面不能使用并行采集');
+    const markup=stage.outerHTML;
+    return {markup:markup.length<=256*1024?markup:undefined,
+      images:[...stage.querySelectorAll('img')].map(n=>n.getAttribute('src')),
+      families:result.families,metrics};
   }
   const done=route=>profile?{route,metrics}:route;
   async function screen(){

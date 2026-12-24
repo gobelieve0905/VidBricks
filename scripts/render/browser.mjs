@@ -94,11 +94,11 @@ export function renderSession({idleMs=15000,maxJobs=24}={}){
   };
 }
 
-export async function withPage({script,job,assets=new Map(),receive,offlineFrames=false,session},run){
+export async function withPage({script,job,assets=new Map(),receive,offlineFrames=false,session,secondPage=false},run){
   const shell=resolveRendererShell();
   const {width,height}=job.scene;
   const server=await serve(script,job,assets,receive);
-  let browser,context,entry,completed=false;
+  let browser,context,entry,partner,completed=false;
   const isolated=job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-');
   // Restricted jobs pin their own ephemeral proxy origin on the command line.
   const pool=job.mode==='export'&&!isolated?session:undefined;
@@ -108,6 +108,15 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
     assertRendererIdentity(job.pipeline?.renderer?.identity?.shell,shellInfo,'浏览器渲染器');
     // Avoid duplicating large pixel uploads in DevTools network events.
     const key=JSON.stringify([shell,shellInfo.sha256,offlineFrames]);
+    // Each process owns its compositor. Sharing the GPU service can queue
+    // screenshots even for pages in separate browser contexts.
+    if(secondPage&&!isolated&&offlineFrames){
+      partner=(async()=>{
+        const peer=await puppeteer.launch(rendererLaunchOptions({shell,width,height,offlineFrames}));
+        try{return {browser:peer,page:await openPage(peer,server.url),version:await peer.version()};}
+        catch{await peer.close();}
+      })().catch(()=>undefined);
+    }
     entry=await pool?.take(key);
     if(entry){
       browser=entry.browser;
@@ -127,12 +136,14 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
     if(shellInfo.version&&browserVersionNumber&&shellInfo.version!==browserVersionNumber)
       throw Error('浏览器版本已变化 '+shellInfo.version+' / '+browserVersionNumber);
     const info={browser:browserVersion,reused:!!entry,renderer:{shell:{...shellInfo,browserVersion}},readyMs:Math.round(performance.now()-start)};
-    await run({page,info});
+    const other=await partner;
+    await run({page,info,peer:other?.version===browserVersion?other.page:undefined});
     await context?.close();
     completed=true;
     entry={browser,key,jobs:(entry?.jobs??0)+1};
   }finally{
     server.stop();
+    await (await partner)?.browser.close().catch(()=>{});
     if(completed&&pool)await pool.release(entry);
     else if(browser)await browser.close();
   }

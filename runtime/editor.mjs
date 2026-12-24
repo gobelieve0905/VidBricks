@@ -22,7 +22,8 @@ import {buildEditor,hasEditor,hotfixStore} from './hotfix.mjs';
 import {nodeModules} from './node-hotfix.mjs';
 import {projectArt} from './project-art.mjs';
 import {prepare,editionSnapshot} from './host.mjs';
-import {mixChunks,sessionDecoder} from './audio.mjs';
+import {renderResources} from './render-cache.mjs';
+import {mixChunks} from './audio.mjs';
 import {exportRate} from './src/export-rate.mjs';
 import {componentRange} from './src/component-export.mjs';
 import {layerGraph} from '../src/layers.mjs';
@@ -110,7 +111,7 @@ async function compile(directory) {
 export async function startEditor({directory=root,port=0,executable,agent,language,endpoint,hotfixes=hotfixStore()}={}) {
   const session=editorSession();
   const online=onlineLibrary(undefined,undefined,{store:libraryCache()});
-  const decoder=sessionDecoder();
+  const resources=renderResources(),{decoder}=resources;
   let current=await compile(directory),pending,active,batch,operations=0;
   // Optional local provenance follows the exact saved document across ports.
   const marksFile=()=>path.join(localFolder(directory,'conversation'),'manual.json');
@@ -349,7 +350,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         // Keep an active worker (and its pause/cancel controls) pinned.
         if(!batch?.busy){
           const {BatchQueue}=(await business())['batch.mjs']??await import('./batch.mjs');
-          if(!batch?.busy&&!(batch instanceof BatchQueue))batch=new BatchQueue(directory);
+          if(!batch?.busy&&!(batch instanceof BatchQueue))batch=new BatchQueue(directory,undefined,resources);
         }
         if(body.action==='status')return json(batch.status());
         if(['pause','resume','cancel'].includes(body.action))return json(batch.command(body.action,token));
@@ -527,7 +528,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
             job.componentExport={ids,offset:frame===undefined?from:0,transparent:frame!==undefined};
             if(frame===undefined)job.scene.duration=to-from;
           }
-          await deliver({...snapshot,job:{...snapshot.job,mode:'export'}},destination,{frame,fps,signal,decoder,
+          await deliver({...snapshot,job:{...snapshot.job,mode:'export'}},destination,{frame,fps,signal,decoder,resources,
             onProgress:(stage,n,total)=>send({stage,n,total})});
           send({stage:'done',destination});
         } catch (err) {

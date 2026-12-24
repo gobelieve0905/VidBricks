@@ -5,6 +5,8 @@ import path from 'node:path';
 import {prepare} from '../../runtime/host.mjs';
 import {createHash} from 'node:crypto';
 import {renderSession} from './browser.mjs';
+import {accelerationBenchmark} from './acceleration-benchmark.mjs';
+import {incrementalBenchmark} from './incremental-benchmark.mjs';
 import {measureEditor} from './editor-benchmark.mjs';
 import {renderSnapshot} from '../../runtime/delivery.mjs';
 
@@ -108,6 +110,10 @@ try{
   const result={schema:2,editor,date:new Date().toISOString(),platform:{os:process.platform,arch:process.arch,
     node:process.version,cpu:os.cpus()[0]?.model??null,logicalCpus:os.availableParallelism(),
     totalMemoryMiB:Math.round(os.totalmem()/1024/1024)},cases:reports};
+  if(!process.argv.includes('--editor-only')){
+    if(process.env.VIDBRICKS_RENDER_PACING!=='display')result.incremental=await incrementalBenchmark(home);
+    result.acceleration=await accelerationBenchmark(home);
+  }
   fs.mkdirSync(path.dirname(output),{recursive:true});
   fs.writeFileSync(output,JSON.stringify(result,null,2)+'\n');
   console.log(JSON.stringify(result,null,2));

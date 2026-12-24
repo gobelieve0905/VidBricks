@@ -353,3 +353,110 @@ test('rechecking a buffered A-B-A sequence preserves intentional repeated frames
     assert.equal(hashes[0],hashes[2]);
     assert.equal(hashes[2],hashes[3]);
   });
+
+test('independent page budget respects CPU, memory, load and workload',async()=>{
+  const {pageCount}=await import('../../runtime/render-cache.mjs');
+  const work={moving:true,frames:60,pixels:1280*720};
+  assert.equal(pageCount(work,8,2**31,2),2);
+  for(const args of [[work,2,2**31,1],[work,8,2**29,1],[work,8,2**31,14],
+    [{...work,moving:false},8,2**31,0],[{...work,frames:5},8,2**31,0]]){
+    assert.equal(pageCount(...args),1);
+  }
+});
+
+test('same-path image replacements invalidate only visible frames, audio remixes from new bytes',
+  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+  const {PNG}=await import('pngjs');
+  const {project}=await import('../../runtime/test/media-demo.mjs');
+  const {prepare}=await import('../../runtime/host.mjs');
+  const {renderSnapshot,withDeliverySession}=await import('../../runtime/delivery.mjs');
+  const {renderResources,renderPlan,independentPlan}=await import('../../runtime/render-cache.mjs');
+  const base=fs.mkdtempSync(path.join(os.tmpdir(),'vb-reuse-'));
+  t.after(()=>fs.rmSync(base,{recursive:true,force:true,maxRetries:3}));
+  const directory=path.join(base,'catalog');
+  const source=(kind,file)=>({asset:{kind,default:file,options:[{name:file,path:file}]}});
+  project(directory,{id:'Catalog',width:320,height:180,fps:30,duration:8,layerVersion:1,animationVersion:1,objects:[
+    {id:'photo',name:'图片',component:'Artwork',pivot:[160,90],size:[90,90],from:4,to:8,content:source('image','photo.png')},
+    {id:'bed',name:'音乐',component:'Music',audio:true,pivot:[0,0],from:0,to:8,
+      content:source('audio','music.wav'),props:{loop:true,trimBefore:0}}]});
+  function photo(color){
+    const png=new PNG({width:10,height:10});
+    for(let i=0;i<png.data.length;i+=4)png.data.writeUInt32BE(color,i);
+    fs.writeFileSync(path.join(directory,'public/photo.png'),PNG.sync.write(png));
+  }
+  const sound=n=>fs.writeFileSync(path.join(directory,'public/music.wav'),wave(new Float32Array(12800).fill(n)));
+  const load=()=>prepare({directory,mode:'export'});
+  const resources=renderResources();
+  photo(0xff0000ff);sound(1200);
+  const initial=await load();
+  const plan=renderPlan(initial,resources,8);
+  assert(independentPlan(plan,initial.job,initial.assets,initial.script));
+  assert(!independentPlan(plan,initial.job,initial.assets,'changed'));
+  assert(!renderPlan({...initial,script:'window.seekFrame=()=>{}'},resources,8));
+  assert(!renderPlan({...initial,assets:new Map([['/assets/movie',['video/mp4',Buffer.alloc(1)]]])},resources,8));
+  const run=async(snapshot,id,options={})=>{
+    const raw=path.join(base,id);
+    const r=await renderSnapshot(snapshot,{raw,resources,...options});
+    return {r,hashes:JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json')))};
+  };
+  const first=await run(initial,'first');
+  assert.equal(first.r.capturedFrames,2);
+  await withDeliverySession(async session=>{
+    photo(0x00ff00ff);
+    const saved=await load();
+    const changed=await run(saved,'changed',{session});
+    assert.equal(changed.r.capturedFrames,1);
+    assert.deepEqual(first.hashes.slice(0,4),changed.hashes.slice(0,4));
+    assert.notEqual(first.hashes[4],changed.hashes[4]);
+    assert.deepEqual(changed.hashes,(await run(saved,'control',{accelerate:false})).hashes);
+    sound(-900);
+    const audio=await load();
+    const remixed=await run(audio,'audio',{session,fps:60});
+    assert.equal(remixed.r.capturedFrames,0);
+    assert.deepEqual(remixed.hashes,changed.hashes.flatMap(hash=>[hash,hash]));
+    assert.notEqual(remixed.r.audioSha256,changed.r.audioSha256);
+    const tiny=renderResources(1);
+    await run(saved,'tiny',{resources:tiny,session});
+    assert.equal(tiny.bytes,0);
+    const abort=new AbortController();
+    await assert.rejects(run(saved,'cancel',{session,signal:abort.signal,onProgress(stage,n){
+      if(stage==='frames'&&n===2)abort.abort(Error('cancel capture'));
+    }}),/cancel capture/);
+    assert(!fs.existsSync(path.join(base,'cancel','output.mp4')));
+  },resources);
+});
+
+test('interactive stage retains only resolved pure layers and resets on document switch',
+  {skip:!['darwin','win32'].includes(process.platform)},async()=>{
+  const {bundle,root}=await import('../../runtime/build.mjs');
+  const {withPage}=await import('./browser.mjs');
+  const {script}=await bundle('interactive-test',{plugins:[{name:'stage-test',setup(build){
+    build.onResolve({filter:/^interactive-test$/},()=>({path:'interactive-test',namespace:'fixture'}));
+    build.onLoad({filter:/.*/,namespace:'fixture'},()=>({resolveDir:root,loader:'tsx',contents:`
+      import {createStage} from './src/Stage';
+      import builtins from './src/art';
+      const stage=createStage(document.querySelector('#stage'),{width:320,height:180,fps:30,mode:'preview',timeoutMs:5000,live:()=>true});
+      const custom=({frame})=><span>{frame}</span>;
+      window.seekFrame=async at=>{
+        if(at===4)stage.resetMedia();
+        const visuals=['Backdrop','Tile','Title'].map((component,i)=>({
+          row:{id:'item'+i,component,tr:{pivot:[160,90],scale:1},alpha:at>=3&&i===0?.5:1,time:at},
+          input:{width:320,height:180,props:{tint:'#FF0000'},event:i===1?{frame:2}:undefined,time:at},
+          render:i===2?custom:builtins.get(component).render
+        }));
+        const result=await stage(at,()=>({visuals,cues:[]}));
+        return [result.reusedLayers??0,document.querySelector('span').textContent,
+          document.querySelector('[data-layer=item1] div').style.background];
+      };`}));
+  }}]});
+  await withPage({script,job:{scene:{width:320,height:180}}},async({page})=>{
+    const samples=await page.evaluate(async()=>{
+      const entries=[];
+      for(let i=0;i<5;i++)entries.push(await window.seekFrame(i));
+      return entries;
+    });
+    assert.deepEqual(samples.map(s=>s[0]),[0,2,1,1,0]);
+    assert.deepEqual(samples.map(s=>s[1]),['0','1','2','3','4']);
+    assert.notEqual(samples[1][2],samples[2][2]);
+  });
+});

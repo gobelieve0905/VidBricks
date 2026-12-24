@@ -7,13 +7,15 @@ import type {ComponentType} from 'react';
 import {frameReady,inspect,soundReady,textReady} from './ready';
 import {previewSlots} from './preview-buffer';
 import {frameDecoder,paintInputs} from './media-frames';
-import {assetUrl,frameUrl} from './scene.mjs';
+import builtins from './art';
+import {videoProxies} from './video-proxy';
+import {assetUrl,frameUrl,mediaStyle} from './scene.mjs';
 import type {Cue} from './component';
 import {planes,paintLayers,type CanvasPrepare} from './canvas-layers';
 
 type Layer = {
-  row:{blendMode?:CSSProperties['mixBlendMode'],mediaOverride?:boolean,fx?:{transform:string,filter:string,opacity:number,overlays:CSSProperties[]},id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,fitSize?:number,font?:string,tr:{pivot:number[],scale:number,scaleX?:number,scaleY?:number,matrix?:number[]}},
-  input:{width:number,height:number,asset?:string,text?:string,color?:string,mediaFrame?:number,crop?:{zoom:number}},
+  row:{component?:string,blendMode?:CSSProperties['mixBlendMode'],mediaOverride?:boolean,fx?:{transform:string,filter:string,opacity:number,overlays:CSSProperties[]},id:string,time:number,alpha:number,animation?:{enter?:{type:string},exit?:{type:string}},typography?:object,fitSize?:number,font?:string,tr:{pivot:number[],scale:number,scaleX?:number,scaleY?:number,matrix?:number[]}},
+  input:{props?:object,time?:number,event?:{frame:number},width:number,height:number,asset?:string,text?:string,color?:string,mediaFrame?:number,crop?:{zoom:number}},
 } & ({canvas:true,render:CanvasPrepare}|{canvas?:false,render:ComponentType<Record<string,unknown>>});
 type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
 type Config = {width:number,height:number,fps:number,mode:'preview'|'export'|'check',
@@ -22,6 +24,10 @@ type Config = {width:number,height:number,fps:number,mode:'preview'|'export'|'ch
 
 export function createStage(container:HTMLElement,config:Config) {
   const decoder=frameDecoder(config.mode==='preview'&&!!config.live);
+  const proxies=videoProxies();
+  let epoch={};
+  type StaticLayers=Map<string,{key:string,node:React.ReactElement}>;
+  let retained:StaticLayers=new Map();
   let renderError:unknown;
   const root = createRoot(container,{onUncaughtError:error=>{renderError=error;}});
   const families = new Map<string,string>();
@@ -79,6 +85,9 @@ export function createStage(container:HTMLElement,config:Config) {
       const video=groups.find(([l])=>l.input.mediaFrame!==undefined)?.[0];
       const last=previous;
       previous=undefined;
+      const nextLayers:StaticLayers=new Map();
+      let reusedLayers=0;
+      let warm:undefined|(()=>void);
       const layers = groups.map(([{row,render:Part,input,canvas}])=>{
         const mixBlendMode=row.blendMode;
         if(canvas&&row.fx){
@@ -96,6 +105,22 @@ export function createStage(container:HTMLElement,config:Config) {
         const [x,y] = row.tr.pivot;
         const {width:w,height:h} = input;
         if (row.font && !families.has(row.font)) families.set(row.font,'VidBricksFont'+families.size);
+        // Compare only the values read by these specific pure renderers.
+        // Custom implementations can read the clock, anchors or arbitrary state.
+        const builtin=mode==='preview'&&config.live&&row.component&&
+          builtins.get(row.component)?.render===Part;
+        let signature:string|undefined;
+        if(builtin&&!row.mediaOverride&&input.mediaFrame===undefined&&
+          ['Backdrop','Platform','Disc','Group','Shape','Tile','Title','Artwork'].includes(row.component!)){
+          signature=JSON.stringify([row.component,row.tr,row.alpha,row.fx,mixBlendMode,row.animation,
+            row.typography,row.fitSize,row.font,w,h,input.text,input.color,input.asset,input.crop,input.props,
+            input.event&&input.time!>=input.event.frame]);
+          const old=retained.get(row.id);
+          if(old?.key===signature){
+            nextLayers.set(row.id,old);reusedLayers++;
+            return old.node;
+          }
+        }
         const props = {...input,frame,fps,mode,layerId:row.id,fontFamily:row.font?families.get(row.font):undefined,
           assetUrl:input.asset?assetUrl(input.asset):undefined,
           waitUntil:layer(row.id)};
@@ -148,10 +173,24 @@ export function createStage(container:HTMLElement,config:Config) {
           }
           const state:BufferState={id:row.id,asset:input.asset,frame,time,slot,slots,elements:new Map()};
           previous=state;
-          buffered=slots.map((key,offset)=>{
+          // Proxies are exclusive to interactive reduced preview. A pause,
+          // full-quality seek, audit or export still samples the source itself.
+          const proxyable=builtin&&row.component==='Video'&&props.assetUrl&&
+            (scrubbing||live)&&scale<1;
+          const seconds=(time+.25)/fps;
+          const cached=proxyable?proxies.read(props.assetUrl!,seconds):undefined;
+          const native=same?last.elements.get(slot):undefined;
+          const ready=native&&!native.seeking&&!native.error&&native.readyState>=2&&
+            Math.abs(native.currentTime-seconds)<=1e-6;
+          const proxy=ready?undefined:cached;
+          if(proxyable&&!cached)warm=()=>{
+            const clip=state.elements.get(slot);
+            if(clip)proxies.warm(clip,seconds);
+          };
+          const clips=slots.map((key,offset)=>{
             const preload=editor?(offset===slots.length-1?ahead:undefined):forward&&offset||undefined;
-            return <div key={key} style={{display:offset?'none':'contents'}} data-vb-ahead={preload}
-              data-vb-held={!preload&&offset||undefined}
+            return <div key={key} style={{display:offset||proxy?'none':'contents'}} data-vb-ahead={preload}
+              data-vb-held={!preload&&(offset||!!proxy)||undefined}
               ref={node=>{
                 const v=node?.querySelector('video');
                 if(v)state.elements.set(key,v);
@@ -160,8 +199,10 @@ export function createStage(container:HTMLElement,config:Config) {
               <Part {...props}/>
             </div>;
           });
+          buffered=<>{clips}{proxy&&<canvas data-vb-proxy="" width={proxy.width} height={proxy.height}
+            style={mediaStyle(input.crop)} ref={node=>{node?.getContext('2d')?.drawImage(proxy,0,0);}}/>}</>;
         }
-        return <div key={row.id} data-layer={row.id} style={{position:'absolute',width:w,height:h,
+        const node=<div key={row.id} data-layer={row.id} style={{position:'absolute',width:w,height:h,
           left:x-w/2,top:y-h/2,mixBlendMode,transform:(matrix??('scale('+sx+','+sy+')'))+' '+(row.fx?.transform??''),filter:row.fx?.filter,opacity:row.alpha*(row.fx?.opacity??1),
           overflow:input.crop?'hidden':undefined,willChange:fadeOnly?'opacity':undefined}}>
           {rich?<div data-demo-title data-rich data-review={rich.review||undefined} style={textBoxCSS(rich.base,!!row.fitSize) as CSSProperties}>
@@ -169,6 +210,8 @@ export function createStage(container:HTMLElement,config:Config) {
           </div>:buffered??<Part {...props}/>}
           {row.fx?.overlays.map((style,i)=><i key={i} style={{position:'absolute',pointerEvents:'none',...style}}/>)}
         </div>;
+        if(signature)nextLayers.set(row.id,{key:signature,node});
+        return node;
       });
       renderError=undefined;
       const committing=performance.now();
@@ -184,7 +227,7 @@ export function createStage(container:HTMLElement,config:Config) {
         if(canvas){
           const surface=row.fx?element.firstElementChild:element;
           if(!(surface instanceof HTMLCanvasElement))throw Error('缺少 Canvas 绘制面');
-          layer(row.id)('Canvas',paintLayers(surface,render,group,frame,fps,signal,mode==='export',urls,{width,height,scale}));
+          layer(row.id)('Canvas',paintLayers(surface,render,group,frame,fps,signal,mode==='export',urls,{width,height,scale,interactiveEpoch:live||scrubbing?epoch:undefined}));
           return;
         }
         const frameSource=urls.get(row.id)?.url;
@@ -221,9 +264,11 @@ export function createStage(container:HTMLElement,config:Config) {
         if(row.fitSize&&box instanceof HTMLElement&&box.hasAttribute('data-rich'))
           fitText(box,row.fitSize,JSON.stringify([input.width,input.height,input.text,row.font,row.typography]));
       });
+      retained=nextLayers;
+      warm?.();
       container.style.visibility='visible';
       document.body.dataset.frame=String(frame);
-      return {frame,cues,layers:visuals.map(v=>v.row.id),...(mode==='export'&&config.profile?{timings:{
+      return {frame,cues,...(reusedLayers?{reusedLayers}:{}),layers:visuals.map(v=>v.row.id),...(mode==='export'&&families.size?{families:[...families]}:{}),...(mode==='export'&&config.profile?{timings:{
         sampleMs:sampled-started,mediaInputMs:prepared-sampled,layerPlanMs:committing-prepared,
         commitMs:committed-committing,readyMs:performance.now()-committed}}:{})};
     } catch (error) {
@@ -233,5 +278,5 @@ export function createStage(container:HTMLElement,config:Config) {
       throw error;
     }finally{for(const entry of urls.values())entry.release();}
   };
-  return Object.assign(render,{preseek,resetMedia(){previous=undefined;decoder.close();}});
+  return Object.assign(render,{preseek,resetMedia(){epoch={};retained.clear();proxies.reset();previous=undefined;decoder.close();}});
 }

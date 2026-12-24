@@ -95,3 +95,88 @@ test('reverse and remapped neighbours use source samples, never an unfinished li
   assert.equal(jump.slots.length,3);assert.equal(jump.ahead,undefined);
   assert.equal(previewSlots(undefined,4,8,30,false,()=>undefined).slot,0);
 });
+
+test('video proxy keeps original sampled pixels, evicts by byte size, drops stale idle work',async t=>{
+  const {videoProxies}=await import('../src/video-proxy.ts');
+  const globals=['requestIdleCallback','createImageBitmap'];
+  for(const key of globals){
+    const old=globalThis[key];
+    t.after(()=>{if(old===undefined)delete globalThis[key];else globalThis[key]=old;});
+  }
+  const idle=[],closed=[];
+  globalThis.requestIdleCallback=run=>idle.push(run);
+  globalThis.createImageBitmap=async v=>{
+    const time=v.currentTime;
+    return {width:v.videoWidth,height:v.videoHeight,close:()=>closed.push(time)};
+  };
+  const proxy=videoProxies(1920*1080*4);
+  const video={videoWidth:1920,videoHeight:1080,duration:10,currentTime:1,readyState:4,getAttribute:()=>'/a'};
+  assert(!proxy.read('/a',1));
+  proxy.warm(video,1);
+  assert(!proxy.read('/a',1));
+  await idle.shift()();
+  assert.equal(proxy.read('/a',1).width,1920);
+  assert(!proxy.read('/a',1.01));
+  video.currentTime=2;
+  proxy.warm(video,2);
+  await idle.shift()();
+  assert.deepEqual(closed,[1]);
+  assert(!proxy.read('/b',2));
+  assert.deepEqual(closed,[1,2]);
+  proxy.read('/a',2);
+  proxy.warm(video,2);
+  proxy.reset();
+  await idle.shift()();
+  assert(!proxy.read('/a',2));
+  video.videoWidth=320;video.videoHeight=180;
+  proxy.warm(video,2);
+  assert.equal(idle.length,0);
+});
+
+test('interactive base reuse keeps live hit areas and discards textures on document change',async()=>{
+  let full=0,background=0,restores=0;
+  const ctx={reset(){},getImageData(){return {data:[1,2,3,255]};},putImageData(){restores++;}};
+  const canvas={width:1,height:1,dataset:{},getContext:()=>ctx};
+  const row={id:'tile'};
+  const prepare=({frame})=>({draw(){full++;},hitAreas:{tile:[{left:frame,top:0,width:1,height:1}]},
+    staticBase:{key:'solid',draw(){background++;},overlay(canvas,restore){restore(canvas.getContext('2d'));}}});
+  const epoch={};
+  for(const [frame,interactiveEpoch] of [epoch,epoch,epoch,{},undefined].entries()){
+    await paintLayers(canvas,prepare,[{row,input:{}}],frame,30,new AbortController().signal,false,new Map(),
+      {width:1,height:1,scale:1,interactiveEpoch});
+    assert.equal(row.hitAreas[0].left,frame);
+  }
+  assert.deepEqual([full,background,restores],[3,1,2]);
+});
+
+test('unclipped preview copies only verified opaque textures and falls back on loss or pixel mismatch',async t=>{
+  const {paintLayers}=await import('../src/canvas-layers.ts?texture');
+  let lost,blits=0,writes=0,mismatch=false;
+  for(const key of ['document','OffscreenCanvas']){
+    const old=globalThis[key];
+    t.after(()=>{if(old===undefined)delete globalThis[key];else globalThis[key]=old;});
+  }
+  globalThis.document={createElement:()=>({getContext:()=>({
+    getExtension:name=>name==='WEBGL_debug_renderer_info'?{}:null,getParameter:()=>'Hardware'
+  })})};
+  globalThis.OffscreenCanvas=class{
+    getContext(){return {putImageData(){},isContextLost:()=>false};}
+    addEventListener(event,fn){if(event==='contextlost')lost=fn;}
+  };
+  let copying=false;
+  const ctx={reset(){copying=false;},drawImage(){copying=true;blits++;},
+    getImageData(){return {data:[mismatch&&copying?0:1,2,3,255]};},putImageData(){writes++;},
+    save(){},resetTransform(){},restore(){}};
+  const canvas={width:1,height:1,dataset:{},getContext:()=>ctx};
+  const prepare=()=>({draw(){},staticBase:{key:'opaque',unclipped:true,draw(){},overlay(canvas,restore){restore(ctx);}}});
+  const pass=interactiveEpoch=>paintLayers(canvas,prepare,[],0,30,new AbortController().signal,false,new Map(),
+    {width:1,height:1,scale:1,interactiveEpoch});
+  const a={},b={};
+  await pass(a);await pass(a);
+  assert.deepEqual([blits,writes],[2,0]);
+  lost();await pass(a);
+  assert.deepEqual([blits,writes],[2,1]);
+  mismatch=true;
+  await pass(b);await pass(b);
+  assert.deepEqual([blits,writes],[3,2]);
+});

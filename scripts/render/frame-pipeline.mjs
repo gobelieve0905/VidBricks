@@ -8,6 +8,8 @@ import {screenshotPixels} from './screenshot.mjs';
 import {openPage,withPage,sampleTree} from './browser.mjs';
 import {waveBlocks,rate} from './pcm.mjs';
 import {streamEncoder} from './encoder.mjs';
+import {independentPlan} from '../../runtime/render-cache.mjs';
+import {plannedFrames} from './planned-frames.mjs';
 import {seekAndCapture} from './surface.mjs';
 import {defaultCodeVideoPipeline,codeVideoAudio} from '../../src/code-video-pipeline.mjs';
 
@@ -33,7 +35,7 @@ export function expandRuns(data,bytes){
 // The caller owns an isolated job directory and provides only finalized scene inputs.
 // No previous output, fixture path or project-specific layers are consulted here.
 export async function renderStream({raw,job,assets,script,inputs,count,timing,makeAudio,mode='screen',reuseScreen=false,
-  session,forceScreen=false,profile=false,signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
+  session,plan,forceScreen=false,profile=false,signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
   signal?.throwIfAborted();
   const pipeline=job.pipeline??defaultCodeVideoPipeline({mode:job.mode??'export'});
   assert.equal(pipeline.audio.sampleRate,codeVideoAudio.sampleRate);
@@ -50,6 +52,9 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   assert(['screen','opaque-canvas'].includes(mode));
   assert(Number.isInteger(workers)&&workers>=1&&workers<=Math.min(count,5));
   if(workers>1)assert(expected,'Parallel capture requires verified RGBA hashes');
+  if(plan){
+    assert(independentPlan(plan,job,assets,script)&&workers===1&&!expected&&mode==='screen'&&reuseScreen&&timing);
+  }
   if(expected)assert(Array.isArray(expected)&&expected.length>=count&&expected.slice(0,count).every(v=>/^[0-9a-f]{64}$/.test(v)));
   // raw is a new per-job workspace, never the user's delivery directory.
   fs.mkdirSync(raw,{recursive:true});
@@ -61,7 +66,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   const resample=workers===1&&job.mode==='export'&&fps>job.scene.fps;
   const pipelined=workers===1&&process.env.VIDBRICKS_RENDER_PACING!=='display'&&
     (mode==='opaque-canvas'||job.mode==='export');
-  const tagged=(compare||resample)&&process.platform==='darwin';
+  const tagged=(compare||resample||!!plan)&&process.platform==='darwin';
   const freshTag=Buffer.of(0),repeatTag=Buffer.of(1);
   const encoder=streamEncoder({raw,temp,width,height,count,fps,channels,tagged,
     expectedIdentity:pipeline.renderer?.identity?.encoder});
@@ -98,6 +103,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   if(profile)timings.frames=[];
   record.shots??={};
   record.actualSamples=(record.actualSamples??[]).filter(f=>f<count);
+  if(plan)workers=plan.workers;
   Object.assign(record,{workers,width,height,fps,mode,excerptFrames:count,channels,
     checkedFrames:expected?count:0,audioSha256:digest.digest('hex'),mixMs:launch-mixedAt,prepareMs:mixedAt-start,timings});
   const waiting=new Map(),hashes=[];
@@ -144,7 +150,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   // The browser stays sequential. Offload large PNGs only after capture and
   // frame validation; the next seek can then overlap decoding and hashing.
   let decoder,pendingDecode;
-  async function decode(encoded){
+  async function decode(encoded,retain=false){
     if(!decoder){
       decoder=new Worker(new URL('./screenshot-worker.mjs',import.meta.url),{workerData:{width,height},execArgv:[]});
       decoder.on('error',error=>pendingDecode?.reject(error));
@@ -157,7 +163,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     assert(!pendingDecode);
     pendingDecode=Promise.withResolvers();
     try{
-      const transfers=[encoded,spare].filter(b=>b&&b.byteLength===b.buffer.byteLength&&!isMarkedAsUntransferable(b.buffer));
+      const transfers=[retain?null:encoded,spare].filter(b=>b&&b.byteLength===b.buffer.byteLength&&!isMarkedAsUntransferable(b.buffer));
       decoder.postMessage({encoded,spare},transfers.map(b=>b.buffer));
       spare=undefined;
       const {pixels,checksum}=await pendingDecode.promise;
@@ -233,8 +239,10 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     }catch(error){captured?.({error});return {error}}
     finally{waiting.delete(i);captured?.();}
   }
+  let independent;
   function schedule(page,i,prior){
     if(i>=count)return null;
+    if(independent)return independent.schedule(page,i);
     // A higher output rate can map consecutive samples to the very same
     // project frame. Keep the presentation timestamps, not another seek.
     if(resample&&i>0&&timing.frame(i)===timing.frame(i-1)){
@@ -265,10 +273,22 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   signal?.addEventListener('abort',stop,{once:true});
   try{
     const offlineFrames=mode==='screen'&&job.mode==='export'&&process.env.VIDBRICKS_RENDER_PACING!=='display';
-    await withPage({job:profile?{...job,profile:true}:job,assets,script,receive,offlineFrames,session},async({page,info})=>{
+    await withPage({job:profile?{...job,profile:true}:job,assets,script,receive,offlineFrames,session,secondPage:!!plan&&workers===2},async({page,info,peer})=>{
       signal?.throwIfAborted();
       const newPage=()=>openPage(page.browserContext(),page.url(),job.scene);
-      const pages=[page,...await Promise.all(Array.from({length:workers-1},newPage))];
+      const pages=[page];
+      if(plan){
+        if(peer)pages.push(peer);
+        record.workers=workers=pages.length;
+        independent=plannedFrames({plan,info,width,height,timing,record,profile,signal,
+          async decode(encoded,recycle){
+            if(width*height<1280*720||count<8)return {bytes:screenshotPixels(encoded,width,height,recycle)};
+            spare=recycle;
+            const frame=await decode(encoded,true);
+            record.offloadedFrames=(record.offloadedFrames??0)+1;
+            return frame;
+          }});
+      }else pages.push(...await Promise.all(Array.from({length:workers-1},newPage)));
       record.retried=[];
       child=spawn(encoder.command,encoder.args,{windowsHide:true,stdio:['pipe','ignore','pipe']});
       arm();
@@ -292,6 +312,11 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
         let frame=await current.done;
         signal?.throwIfAborted();
         if(frame.error)throw frame.error;
+        if(independent){
+          independent.consume(frame);
+          routes[i]='screen';
+          signal?.throwIfAborted();
+        }
         assert.equal(frame.i,i);
         timings.duration.push(frame.ms);
         const target=expected?.[i];
@@ -372,6 +397,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     clearTimeout(deadline);
     signal?.removeEventListener('abort',stop);
     child?.stdin.destroy();
+    independent?.close();
     await decoder?.terminate();
     if(closed)await closed;
     fs.rmSync(temp,{force:true});

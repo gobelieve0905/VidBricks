@@ -47,7 +47,8 @@ export function progress(record) {
 // A queue belongs to the project service, not to a tab or a request. Stopping
 // a progress poll or changing the editable project never mutates active inputs.
 export class BatchQueue {
-  constructor(directory,render=deliver) {
+  constructor(directory,render=deliver,resources) {
+    this.resources=resources;
     this.directory=directory;this.render=render;
     this.index=path.join(localFolder(directory,'production'),'recent.json');
     try {
@@ -154,7 +155,7 @@ export class BatchQueue {
     const {release}=held;
     try{this.persist();}catch(error){release();throw error;}
     const run=session=>this.run(captured,session);
-    this.worker=(this.render===deliver&&queued.length>1?withDeliverySession(run):run()).catch(error=>{
+    this.worker=(this.render===deliver&&queued.length>1?withDeliverySession(run,this.resources):run()).catch(error=>{
       this.record.status='interrupted';
       for(const job of jobs)if(pending.includes(job.status))Object.assign(job,{status:'failed',error:error.message});
       this.record.error=error.message;
@@ -186,7 +187,7 @@ export class BatchQueue {
         }
         const {width,height,fps}=snapshot.job.scene;
         Object.assign(job.params,{width,height,fps:r.fps??fps});
-        await this.render(snapshot,job.destination,{signal,onProgress:progress,fps:r.fps,session});
+        await this.render(snapshot,job.destination,{signal,onProgress:progress,fps:r.fps,session,resources:this.resources??session?.resources});
         job.status='done';job.percent=100;job.bytes=fs.statSync(job.destination).size;
       } catch(error) {
         job.status=signal.aborted?'cancelled':'failed';

@@ -1,3 +1,4 @@
+import {registerBuiltin} from './render-cache.mjs';
 import {activeAssetUses} from './src/preflight.mjs';
 import {projectView,isMaster} from './src/editions.mjs';
 import fs from 'node:fs';
@@ -75,7 +76,7 @@ export async function prepare({directory=root,id,mode='preview',draft,only,timeo
       digest:combineCodeVideoInputDigests(art.inputDigest,inputDigest),inputs});
     const job = {project,revision,manifest,values,mode,only,timeoutMs,scene:{id:scene.id,
       width:scene.width,height:scene.height,fps:scene.fps,duration:selected.graph.duration},pipeline};
-    return {directory,script,inputs,assets,job,registry};
+    return registerBuiltin({directory,script,inputs,assets,job,registry});
   } catch (error) { throw Error(project+' / '+(id??'默认合成')+' / '+error.message,{cause:error}); }
 }
 
