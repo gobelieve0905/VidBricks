@@ -388,6 +388,15 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
   }
   viewport.classList.add('dots','snapping');
   switches(get('viewMenu'));
+  const quality=document.createElement('label'),selector=document.createElement('select');
+  selector.id='previewQuality';
+  selector.add(new Option(ui('自动','Auto'),'auto'));
+  selector.add(new Option(ui('原始','Full'),'1'));
+  for(const n of [75,50,25])selector.add(new Option(n+'%',String(n/100)));
+  quality.append(ui('预览画质','Preview quality'),selector);
+  quality.title=ui('仅影响播放和拖动时支持缩放的画面，暂停与导出使用原始画质。',
+    'Scalable content during playback and dragging only. Paused frames and exports use full quality.');
+  get('viewMenu').append(quality);
   function empty(info,values,seek,resizeCanvas) {
     const duration=scene.duration??scene.timing.duration;
     const settings=document.createElement('section');

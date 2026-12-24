@@ -7,7 +7,9 @@ type Draw=(canvas:HTMLCanvasElement)=>void;
 // Its key must include every changing input of that pass. Never infer
 // stability from layer IDs: arbitrary painters can use time or other layers.
 type Base={key:string,draw:Draw,overlay:(canvas:HTMLCanvasElement,restore:(ctx:CanvasRenderingContext2D)=>void)=>void};
-type Plan={draw:Draw,hitAreas?:Record<string,Bounds[]>,bounds?:Record<string,Bounds|null>,staticBase?:Base};
+// Opt in only if draw uses the logical prepare dimensions and honours the
+// incoming 2D transform (no physical pixel indexing or transform reset).
+type Plan={draw:Draw,scalable?:boolean,hitAreas?:Record<string,Bounds[]>,bounds?:Record<string,Bounds|null>,staticBase?:Base};
 const bases=new WeakMap<HTMLCanvasElement,{prepare:CanvasPrepare,key:string,width:number,height:number,pixels?:ImageData|null}>();
 
 function drawPlan(canvas:HTMLCanvasElement,context:CanvasRenderingContext2D,prepare:CanvasPrepare,plan:Plan,cache:boolean){
@@ -57,10 +59,11 @@ export function planes<T extends {canvas?:boolean,render:unknown,row?:{fx?:unkno
 }
 
 export async function paintLayers(canvas:HTMLCanvasElement,prepare:CanvasPrepare,group:Input[],
-    frame:number,fps:number,signal:AbortSignal,cache=false,frames=new Map<string,{url:string}>()) {
+    frame:number,fps:number,signal:AbortSignal,cache=false,frames=new Map<string,{url:string}>(),
+    viewport?:{width:number,height:number,scale:number}) {
   // Load resources before taking ownership of the canvas. An old asynchronous
   // seek must not be able to draw on the newly selected frame.
-  const {width,height}=canvas;
+  const {width,height}=viewport??canvas;
   const pending=new Set(group.map(l=>frames.get(l.row.id)?.url).filter(Boolean));
   if(pending.size)cache=false;
   const resolve=(file:string)=>{pending.delete(file);return assetUrl(file);};
@@ -93,9 +96,22 @@ export async function paintLayers(canvas:HTMLCanvasElement,prepare:CanvasPrepare
     if(![left,top,w,h].every(Number.isFinite)||w<=0||h<=0)throw Error('无效 Canvas 选区 '+row.id);
     row.hitBox={left,top,width:w,height:h};
   }
+  const scale=!cache&&plan.scalable===true&&viewport&&[.25,.5,.75].includes(viewport.scale)?viewport.scale:1;
+  if(viewport){
+    const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+    if(canvas.width!==w)canvas.width=w;
+    if(canvas.height!==h)canvas.height=h;
+    if(scale!==1||canvas.dataset.scaledPreview){
+      canvas.style.width=scale===1?'':width+'px';
+      canvas.style.height=scale===1?'':height+'px';
+      if(scale===1)delete canvas.dataset.scaledPreview;
+      else canvas.dataset.scaledPreview=String(scale);
+    }
+  }
   const context=canvas.getContext('2d');
   if(!context)throw Error('无法创建 Canvas 2D 绘制面');
   context.reset();
+  if(scale!==1)context.scale(canvas.width/width,canvas.height/height);
   if(!cache&&canvas.dataset)canvas.dataset.singlePlane=String(group.length===1);
   const result:unknown=drawPlan(canvas,context,prepare,plan,cache);
   if(result instanceof Promise){

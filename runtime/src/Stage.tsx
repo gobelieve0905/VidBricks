@@ -5,6 +5,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import type {ComponentType} from 'react';
 import {frameReady,inspect,soundReady,textReady} from './ready';
+import {previewSlots} from './preview-buffer';
 import {frameDecoder,paintInputs} from './media-frames';
 import {assetUrl,frameUrl} from './scene.mjs';
 import type {Cue} from './component';
@@ -16,13 +17,15 @@ type Layer = {
 } & ({canvas:true,render:CanvasPrepare}|{canvas?:false,render:ComponentType<Record<string,unknown>>});
 type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
 type Config = {width:number,height:number,fps:number,mode:'preview'|'export'|'check',
-  frames?:[string,Blob][],background?:string,timeoutMs:number,live?:()=>boolean};
+  frames?:[string,Blob][],background?:string,timeoutMs:number,live?:()=>boolean,scrubbing?:boolean,previewScale?:number,profile?:boolean,
+  videoSample?:(id:string,at:number)=>{mediaFrame:number,asset?:string}|undefined};
 
 export function createStage(container:HTMLElement,config:Config) {
-  const decoder=frameDecoder();
+  const decoder=frameDecoder(config.mode==='preview'&&!!config.live);
   let renderError:unknown;
   const root = createRoot(container,{onUncaughtError:error=>{renderError=error;}});
   const families = new Map<string,string>();
+  const probes=config.mode==='export'?new Map<string,HTMLImageElement>():undefined;
   let current:AbortController|undefined;
 
   // Keep decoder reuse bounded to the first built-in video layer.
@@ -49,6 +52,8 @@ export function createStage(container:HTMLElement,config:Config) {
   }
   const render=async (frame:number,evaluate:()=>Frame)=>{
     const {width,height,fps,mode,background,timeoutMs} = config;
+    const started=performance.now();
+    const scale=mode==='preview'&&config.live?config.previewScale??1:1;
     current?.abort(Error('定位已被替代'));
     const request = current = new AbortController();
     const {signal} = request;
@@ -56,17 +61,20 @@ export function createStage(container:HTMLElement,config:Config) {
     // Keep the last decoded video visible between live playback seeks.
     // Still captures must never expose a partially ready frame.
     const live=mode==='preview' && config.live?.();
-    if (!live) container.style.visibility='hidden';
+    const scrubbing=mode==='preview'&&!!config.live&&config.scrubbing;
+    if (!live&&!scrubbing) container.style.visibility='hidden';
     const {wait,finish,layer,publish} = frameReady(signal,timeoutMs);
     const urls=new Map<string,ReturnType<typeof frameUrl>>();
     try {
       const {visuals:raw,cues} = evaluate();
+      const sampled=performance.now();
       let visuals=raw;
       if(raw.some(v=>v.row.mediaOverride&&v.input.mediaFrame!==undefined)){
-        const frames=config.frames??await decoder.sample(raw,fps,signal,timeoutMs);
+        const frames=config.frames??await decoder.sample(raw,fps,signal,timeoutMs,scale);
         signal.throwIfAborted();
         visuals=paintInputs(raw,frames,urls);
       }else decoder.close();
+      const prepared=performance.now();
       const groups=planes(visuals);
       const video=groups.find(([l])=>l.input.mediaFrame!==undefined)?.[0];
       const last=previous;
@@ -103,18 +111,22 @@ export function createStage(container:HTMLElement,config:Config) {
           const time=input.mediaFrame;
           const same=last?.id===row.id&&last.asset===input.asset;
           const step=same?time-last.time:0;
-          const forward=same&&frame===last.frame+1&&(step===0||step===1);
+          const editor=mode==='preview'&&!!config.live;
+          const forward=!editor&&same&&frame===last.frame+1&&(step===0||step===1);
           const count=mode==='export'?3:2;
           let slot=same?last.slot:0;
-          const next=last?.next;
-          // Never replace a visible live frame with a decoder still loading.
-          const ready=next&&!next.seeking&&next.readyState>=2&&Math.abs(next.currentTime-(time+0.25)/fps)<1e-6;
-          if(forward&&step===1&&next&&!next.error&&(!live||ready))slot=last.slots[1];
+          if(forward&&step===1&&last.next&&!last.next.error)slot=last.slots[1];
           // Paused preview keeps up to three recent source positions on
           // the first video. A hit still passes the normal readiness barrier.
           const revisit=mode==='preview'&&!live&&same&&!forward;
           let slots=forward?[slot,...Array.from({length:count-1},(_,i)=>(slot+i+1)%count)]:[slot];
-          if(revisit){
+          let ahead:number|undefined;
+          if(editor){
+            ({slot,slots,ahead}=previewSlots(same?last:undefined,frame,time,fps,!!live,at=>{
+              const sample=config.videoSample?.(row.id,at);
+              return sample?.asset===input.asset?sample?.mediaFrame:undefined;
+            }));
+          }else if(revisit){
             const hit=last.slots.find(key=>{
               const v=last.elements.get(key);
               return v&&!v.error&&(v.seeking||v.readyState>=2)&&Math.abs(v.currentTime-(time+0.25)/fps)<1e-6;
@@ -134,19 +146,20 @@ export function createStage(container:HTMLElement,config:Config) {
               decoder.currentTime=target;
             }
           }
-          if(mode==='preview'&&!live&&config.live&&slots.length===1)slots.push(slot===0?1:0);
           const state:BufferState={id:row.id,asset:input.asset,frame,time,slot,slots,elements:new Map()};
           previous=state;
-          buffered=slots.map((key,offset)=>
-            <div key={key} style={{display:offset?'none':'contents'}} data-vb-ahead={forward&&offset||undefined}
-              data-vb-held={!forward&&offset||undefined}
+          buffered=slots.map((key,offset)=>{
+            const preload=editor?(offset===slots.length-1?ahead:undefined):forward&&offset||undefined;
+            return <div key={key} style={{display:offset?'none':'contents'}} data-vb-ahead={preload}
+              data-vb-held={!preload&&offset||undefined}
               ref={node=>{
                 const v=node?.querySelector('video');
                 if(v)state.elements.set(key,v);
                 if(forward&&offset===1)state.next=v??undefined;
               }}>
               <Part {...props}/>
-            </div>);
+            </div>;
+          });
         }
         return <div key={row.id} data-layer={row.id} style={{position:'absolute',width:w,height:h,
           left:x-w/2,top:y-h/2,mixBlendMode,transform:(matrix??('scale('+sx+','+sy+')'))+' '+(row.fx?.transform??''),filter:row.fx?.filter,opacity:row.alpha*(row.fx?.opacity??1),
@@ -158,8 +171,10 @@ export function createStage(container:HTMLElement,config:Config) {
         </div>;
       });
       renderError=undefined;
+      const committing=performance.now();
       flushSync(()=>root.render(<div style={{position:'relative',width,height,overflow:'hidden',
         background:mode==='check'?'transparent':background}}>{layers}</div>));
+      const committed=performance.now();
       if (renderError) throw renderError;
       const elements = container.querySelectorAll<HTMLElement>(':scope > div > [data-layer]');
       if (elements.length!==groups.length) throw Error('画面提交失败');
@@ -169,7 +184,7 @@ export function createStage(container:HTMLElement,config:Config) {
         if(canvas){
           const surface=row.fx?element.firstElementChild:element;
           if(!(surface instanceof HTMLCanvasElement))throw Error('缺少 Canvas 绘制面');
-          layer(row.id)('Canvas',paintLayers(surface,render,group,frame,fps,signal,mode==='export',urls));
+          layer(row.id)('Canvas',paintLayers(surface,render,group,frame,fps,signal,mode==='export',urls,{width,height,scale}));
           return;
         }
         const frameSource=urls.get(row.id)?.url;
@@ -186,7 +201,7 @@ export function createStage(container:HTMLElement,config:Config) {
             layer(row.id)('CSS image',image.decode());
           }
         }
-        inspect(element,input.mediaFrame??row.time,fps,signal,layer(row.id));
+        inspect(element,input.mediaFrame??row.time,fps,signal,layer(row.id),probes);
         if (input.text!==undefined || row.font) {
           wait(row.id,row.font??'系统字体',textReady((element.firstElementChild??element) as HTMLElement,
             row.font,row.font?families.get(row.font):undefined));
@@ -195,7 +210,7 @@ export function createStage(container:HTMLElement,config:Config) {
       // Export mixes audio in the host and only consumes these frames visually.
       // Do not seek an HTMLAudioElement for every frame when its samples are
       // already supplied by the independent lossless PCM mix.
-      if (!live && mode!=='export') for (const cue of cues) {
+      if (!live && !scrubbing && mode!=='export') for (const cue of cues) {
         const seconds = (frame-cue.start+cue.trimBefore)/fps;
         wait(cue.id,cue.asset,soundReady(cue.id,assetUrl(cue.asset),seconds,signal,cue.loop));
       }
@@ -208,7 +223,9 @@ export function createStage(container:HTMLElement,config:Config) {
       });
       container.style.visibility='visible';
       document.body.dataset.frame=String(frame);
-      return {frame,cues,layers:visuals.map(v=>v.row.id)};
+      return {frame,cues,layers:visuals.map(v=>v.row.id),...(mode==='export'&&config.profile?{timings:{
+        sampleMs:sampled-started,mediaInputMs:prepared-sampled,layerPlanMs:committing-prepared,
+        commitMs:committed-committing,readyMs:performance.now()-committed}}:{})};
     } catch (error) {
       if (current===request) container.style.visibility='hidden';
       request.abort(error);
@@ -216,5 +233,5 @@ export function createStage(container:HTMLElement,config:Config) {
       throw error;
     }finally{for(const entry of urls.values())entry.release();}
   };
-  return Object.assign(render,{preseek});
+  return Object.assign(render,{preseek,resetMedia(){previous=undefined;decoder.close();}});
 }

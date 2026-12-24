@@ -475,9 +475,11 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
           const job={...snapshot.job,manifest:currentManifest,values:validateRefinement(values),
             scene:{id,width:scene.width,height:scene.height,fps:scene.fps,duration:scene.duration??scene.timing.duration}};
           const assets=new Map(snapshot.assets);
-          for (const n of job.manifest.compositions.find(s=>s.id===id).objects) {
-            if(!n.audio&&n.component!=='Video')continue;
+          // A draft can replace an image with video before saving. Include
+          // its source audio without loading unrelated still image options.
+          for (const n of scene.objects) {
             for(const item of n.content?.asset?.options??[]) {
+              if(!n.audio&&n.component!=='Video'&&item.kind!=='video')continue;
               const url='/assets/'+item.path.split('/').map(encodeURIComponent).join('/');
               if(!assets.has(url))assets.set(url,readMedia(directory,state.job.manifest,url));
             }

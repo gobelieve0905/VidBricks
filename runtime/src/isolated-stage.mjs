@@ -18,6 +18,8 @@ window.addEventListener('message',event=>{
       if(doc){
         const registry=extendCatalog(builtins,doc.manifest,drawings);
         bound=validateProject(registry,doc.manifest,doc.values).get(id);
+        stage.resetMedia();
+        config.videoSample=bound.videoSample;
       }
       Object.assign(config,settings);
       live=playing;

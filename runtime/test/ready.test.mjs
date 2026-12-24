@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {getEventListeners} from 'node:events';
-import {barriers,inspect,soundReady} from '../src/ready.ts';
+import {barriers,frameReady,inspect,soundReady} from '../src/ready.ts';
 
 class Clip extends EventTarget {
   duration=120;
@@ -26,6 +26,28 @@ function fixture(t) {
   return {clip,seek:(seconds,signal=new AbortController().signal,loop=false)=>
     soundReady(t.name,'music.mp3',seconds,signal,loop)};
 }
+
+test('SVG probes are local to the supplied immutable snapshot, bounded and still decoded every time',async t=>{
+  const previous=globalThis.Image;
+  t.after(()=>{if(previous)globalThis.Image=previous;else delete globalThis.Image;});
+  let created=0,decoded=0;
+  globalThis.Image=class {constructor(){created++;}async decode(){decoded++;}};
+  const cache=new Map();
+  async function frame(href,entries){
+    const ready=frameReady(new AbortController().signal,200);
+    inspect({querySelectorAll:q=>q==='svg image'?[{href:{baseVal:href}}]:[]},0,30,new AbortController().signal,
+      ready.layer('image'),entries);
+    await ready.publish();
+  }
+  const fonts=globalThis.document;
+  globalThis.document={fonts:{ready:Promise.resolve()}};
+  t.after(()=>{if(fonts)globalThis.document=fonts;else delete globalThis.document;});
+  for(const entries of [cache,cache,new Map(),undefined])await frame('/assets/photo.png',entries);
+  assert.deepEqual([created,decoded],[3,4]);
+  for(let i=0;i<20;i++)await frame('/assets/'+i+'.png',cache);
+  assert.equal(cache.size,16);assert(!cache.has('/assets/photo.png'));
+  await frame('blob:ephemeral',cache);assert(!cache.has('blob:ephemeral'));
+});
 
 test('旧 seeked 不能提前完成第 10 秒的定位',async t=>{
   const {clip,seek}=fixture(t);
@@ -150,7 +172,6 @@ test('暂停回看保留的视频不跟随当前帧定位，重新显示时检�
 });
 
 test('SVG 缺图和已取消的组件准备不能发布画面',async t=>{
-  const {frameReady}=await import('../src/ready.ts');
   const old=globalThis.Image;
   t.after(()=>{if(old)globalThis.Image=old;else delete globalThis.Image;});
   globalThis.Image=class {decode(){return Promise.reject(Error('缺图'));}};

@@ -136,15 +136,24 @@ export function frameReady(signal:AbortSignal,ms:number){
 }
 
 export function inspect(element:HTMLElement,time:number,fps:number,signal:AbortSignal,
-    wait:(name:string,task:Promise<unknown>)=>void) {
+    wait:(name:string,task:Promise<unknown>)=>void,probes?:Map<string,HTMLImageElement>) {
   for (const img of element.querySelectorAll('img')) wait(img.getAttribute('src')??'图片',img.decode());
   const images=element.querySelectorAll<SVGImageElement>('svg image');
   const filters=element.querySelectorAll<SVGFEImageElement>('svg feImage');
   for(const image of [...images,...filters]){
     const href=image.href.baseVal;
     if(!href||href.startsWith('#'))continue;
-    const probe=new Image();
-    probe.src=href;
+    // The export server serves immutable bytes. Retain a bounded set of
+    // local SVG references, but still await decoding on every frame.
+    const cache=href.startsWith('/assets/')&&!href.includes('?')?probes:undefined;
+    let probe=cache?.get(href);
+    if(!probe){
+      probe=new Image();probe.src=href;
+      if(cache){
+        if(cache.size>=16)cache.delete(cache.keys().next().value!);
+        cache.set(href,probe);
+      }
+    }
     wait(href.slice(0,160),probe.decode());
   }
   for (const clip of element.querySelectorAll<HTMLMediaElement>('video,audio')) {

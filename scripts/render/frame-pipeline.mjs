@@ -14,10 +14,26 @@ import {defaultCodeVideoPipeline,codeVideoAudio} from '../../src/code-video-pipe
 const save=(file,value)=>fs.writeFileSync(file,JSON.stringify(value,null,2)+'\n');
 const hash=buf=>createHash('sha256').update(buf).digest('hex');
 
+// Validate the complete coverage before any pixels are sent to the encoder.
+export function expandRuns(data,bytes){
+  assert(data.length>0&&data.length%8===0&&data.length<=Math.min(524288,bytes/16),'Invalid RGBA run size');
+  const pixels=Buffer.allocUnsafe(bytes);
+  const words=new Uint32Array(pixels.buffer,pixels.byteOffset,bytes/4);
+  let start=0;
+  for(let i=0;i<data.length;i+=8){
+    const end=data.readUInt32LE(i);
+    assert(end>start&&end<=words.length,'Invalid RGBA run end');
+    words.fill(data.readUInt32LE(i+4),start,end);
+    start=end;
+  }
+  assert.equal(start,words.length,'Incomplete RGBA frame');
+  return pixels;
+}
+
 // The caller owns an isolated job directory and provides only finalized scene inputs.
 // No previous output, fixture path or project-specific layers are consulted here.
 export async function renderStream({raw,job,assets,script,inputs,count,timing,makeAudio,mode='screen',reuseScreen=false,
-  signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
+  session,forceScreen=false,profile=false,signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
   signal?.throwIfAborted();
   const pipeline=job.pipeline??defaultCodeVideoPipeline({mode:job.mode??'export'});
   assert.equal(pipeline.audio.sampleRate,codeVideoAudio.sampleRate);
@@ -41,7 +57,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   const bytes=width*height*4,routes=[];
   const temp=path.join(raw,'partial.mp4'),out=path.join(raw,'output.mp4');
   const compare=reuseScreen&&mode==='screen'&&workers===1;
-  const autoCanvas=job.mode==='export'&&!job.componentExport;
+  const autoCanvas=!forceScreen&&job.mode==='export'&&!job.componentExport;
   const resample=workers===1&&job.mode==='export'&&fps>job.scene.fps;
   const pipelined=workers===1&&process.env.VIDBRICKS_RENDER_PACING!=='display'&&
     (mode==='opaque-canvas'||job.mode==='export');
@@ -78,6 +94,8 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   }
   const launch=performance.now();
   const timings={duration:[],rss:[],writeMs:0,rawBytes:bytes*count,pngBytes:0};
+  // Overlapping spans are not additive. Only collect detailed samples on request.
+  if(profile)timings.frames=[];
   record.shots??={};
   record.actualSamples=(record.actualSamples??[]).filter(f=>f<count);
   Object.assign(record,{workers,width,height,fps,mode,excerptFrames:count,channels,
@@ -89,18 +107,23 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     const pending=waiting.get(i);
     assert(pending&&!pending.receiving);
     pending.receiving=true;
-    assert.equal(Number(req.headers['content-length']),bytes);
+    const packed=req.headers['x-vb-runs']==='1';
+    const length=Number(req.headers['content-length']);
+    if(packed)assert(length>0&&length%8===0&&length<=Math.min(524288,bytes/16));
+    else assert.equal(length,bytes);
     // The browser has already copied this frame with getImageData. Its
     // upload no longer reads the canvas, so the next seek can safely start.
     pending.captured?.();
-    const buf=Buffer.allocUnsafe(bytes);
+    const buf=Buffer.allocUnsafe(length);
     let offset=0;
     for await(const chunk of req){
-      assert(offset+chunk.length<=bytes);
+      assert(offset+chunk.length<=length);
       offset+=chunk.copy(buf,offset);
     }
-    assert.equal(offset,bytes);
-    pending.bytes=buf;
+    assert.equal(offset,length);
+    pending.bytes=packed?expandRuns(buf,bytes):buf;
+    timings.canvasUploadBytes=(timings.canvasUploadBytes??0)+length;
+    if(packed)record.packedFrames=(record.packedFrames??0)+1;
     res.writeHead(204);res.end();
   }
   let previous;
@@ -146,7 +169,9 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     waiting.set(i,slot);
     try{
       const f=(timing?timing.frame(i):i)+(job.componentExport?.offset??0);
-      const route=await page.evaluate(seekAndCapture,{f,index:i,width,height,mode,reuseScreen:compare,autoCanvas});
+      const measured=await page.evaluate(seekAndCapture,{f,index:i,width,height,mode:forceScreen?'screen':mode,reuseScreen:compare,autoCanvas,profile});
+      const route=profile?measured.route:measured;
+      if(profile)timings.frames[i]={...measured.metrics,evaluateMs:performance.now()-t};
       if(route==='repeat'){
         if(prior)await prior;
         assert(compare&&previous);
@@ -154,7 +179,12 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
         probes[i%8]=probes[(i-1)%8];
         record.reusedFrames=(record.reusedFrames??0)+1;
       }else if(route==='screen'){
-        const capture=()=>page.screenshot({type:'png',optimizeForSpeed:true});
+        const capture=async()=>{
+          const start=performance.now();
+          const bytes=await page.screenshot({type:'png',optimizeForSpeed:true});
+          if(profile){const m=timings.frames[i];m.screenshotMs=(m.screenshotMs??0)+performance.now()-start;}
+          return bytes;
+        };
         const encoded=await capture();
         timings.pngBytes+=encoded.byteLength;
         const state=await page.evaluate(()=>({at:document.body.dataset.frame,
@@ -167,11 +197,13 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
           if(last.error)throw last.error;
         }
         signal?.throwIfAborted();
+        const decoding=performance.now();
         if(captured&&width*height>=1280*720&&!(compare&&state.buffered)&&count>1){
           captured();
           Object.assign(slot,await decode(encoded));
           record.offloadedFrames=(record.offloadedFrames??0)+1;
         }else slot.bytes=screenshotPixels(encoded,width,height,spare);
+        if(profile)timings.frames[i].decodeAndWorkerHashMs=performance.now()-decoding;
         if(compare){
           let sample=probe(slot.bytes);
           if(state.buffered&&probes.includes(sample)){
@@ -233,9 +265,9 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   signal?.addEventListener('abort',stop,{once:true});
   try{
     const offlineFrames=mode==='screen'&&job.mode==='export'&&process.env.VIDBRICKS_RENDER_PACING!=='display';
-    await withPage({job,assets,script,receive,offlineFrames},async({page,info})=>{
+    await withPage({job:profile?{...job,profile:true}:job,assets,script,receive,offlineFrames,session},async({page,info})=>{
       signal?.throwIfAborted();
-      const newPage=()=>openPage(page.browser(),page.url());
+      const newPage=()=>openPage(page.browserContext(),page.url(),job.scene);
       const pages=[page,...await Promise.all(Array.from({length:workers-1},newPage))];
       record.retried=[];
       child=spawn(encoder.command,encoder.args,{windowsHide:true,stdio:['pipe','ignore','pipe']});
@@ -263,7 +295,9 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
         assert.equal(frame.i,i);
         timings.duration.push(frame.ms);
         const target=expected?.[i];
+        const hashing=performance.now();
         let checksum=frame.repeat?hashes[i-1]:frame.checksum??hash(frame.bytes);
+        if(profile)(timings.frames[i]??={}).mainHashMs=performance.now()-hashing;
         if(workers===1&&target)assert.equal(checksum,target,'Sequential render mismatch at '+i);
         if(target&&checksum!==target){
           // Confirm a history-sensitive render on an independent page. Never substitute old pixels.
@@ -294,7 +328,9 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
         if(tagged&&!frame.repeat)child.stdin.write(freshTag);
         const payload=tagged&&frame.repeat?repeatTag:frame.bytes;
         await new Promise((ok,bad)=>child.stdin.write(payload,e=>e?bad(e):ok()));
-        timings.writeMs+=performance.now()-writing;
+        const writeMs=performance.now()-writing;
+        timings.writeMs+=writeMs;
+        if(profile)timings.frames[i].writeMs=writeMs;
         clearTimeout(deadline);
         await onProgress('frames',i+1,count);
         arm();
@@ -315,7 +351,9 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       record.renderMs=end-mixedAt;
       record.elapsedMs=end-start;
     });
+    const verifying=performance.now();
     const streams=await encoder.verify(signal);
+    timings.verifyMs=performance.now()-verifying;
     await verifySource?.();
     signal?.throwIfAborted();
     record.routes={canvas:routes.filter(x=>x==='canvas').length,screen:routes.filter(x=>x==='screen').length};

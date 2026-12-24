@@ -5,6 +5,15 @@ import path from 'node:path';
 import {audit} from './rights.mjs';
 import {mixChunks} from './audio.mjs';
 
+// A queue owns its session. Single exports and injected renderers need no
+// resident browser, and all exits (including cancel/error) release the pool.
+export async function withDeliverySession(run){
+  audit('scripts/render');
+  const {renderSession}=await import('../scripts/render/browser.mjs');
+  const session=renderSession();
+  try{return await run(session);}finally{await session.close();}
+}
+
 export async function still(snapshot,frame) {
   audit('scripts/render');
   const {withPage}=await import('../scripts/render/browser.mjs');
@@ -27,7 +36,7 @@ function staticImage([type,data]){
   return /^\s*<svg\s/.test(svg)&&!/<(?!(?:\/)?(?:svg|g|path|rect|circle|ellipse|line|polyline|polygon)(?:\s|\/?>))|style|url\(|&|\x00/i.test(svg);
 }
 
-export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,decoder,channels=2,fps}) {
+export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,decoder,channels=2,fps,session,forceScreen=false,profile=false}) {
   audit('scripts/render');
   const {job,assets}=snapshot;
   if (job.mode!=='export' || job.only) throw Error('需要已保存的导出快照');
@@ -38,7 +47,7 @@ export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,d
   const reuseScreen=!canvas&&!job.manifest.art&&[...assets.values()].every(asset=>
     !asset[0].startsWith('image/')||staticImage(asset));
   const timing=exportTiming(job.scene,fps);
-  return renderStream({...snapshot,reuseScreen,raw,signal,onProgress,channels,timing,count:timing.count,mode:canvas?'opaque-canvas':'screen',
+  return renderStream({...snapshot,session,forceScreen,profile,reuseScreen,raw,signal,onProgress,channels,timing,count:timing.count,mode:canvas?'opaque-canvas':'screen',
     makeAudio:()=>makeAudio?makeAudio(job,assets):mixChunks(snapshot,{signal,decoder})});
 }
 
@@ -68,7 +77,7 @@ export function recoverJobs(parent) {
   }
 }
 
-export async function deliver(snapshot,destination,{frame,signal,onProgress,decoder,fps}={}) {
+export async function deliver(snapshot,destination,{frame,signal,onProgress,decoder,fps,session}={}) {
   const {job}=snapshot;
   if (job.mode!=='export' || job.only) throw Error('只能导出已保存版本');
   checkDeliveryJob(job);
@@ -91,7 +100,7 @@ export async function deliver(snapshot,destination,{frame,signal,onProgress,deco
       fs.mkdirSync(raw);
       onProgress?.('frames',0,1);
       fs.writeFileSync(file,await still(snapshot,frame));
-    } else record=await renderSnapshot(snapshot,{raw,signal,onProgress,decoder,fps});
+    } else record=await renderSnapshot(snapshot,{raw,signal,onProgress,decoder,fps,session});
     signal?.throwIfAborted();
     // Atomic creation on the same volume. Even a competing writer wins safely.
     fs.linkSync(file,destination);

@@ -1,11 +1,22 @@
-// Runs in the isolated renderer page. A safe, full-frame opaque surface can bypass browser screenshots.
-export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false}){
-  await window.seekFrame(f);
+// Serialized by Puppeteer. Keep caches page-local; never cache the safety
+// decision or the pixels of a previous frame.
+export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false,profile=false}){
+  const start=performance.now();
+  const result=await window.seekFrame(f);
+  const sought=performance.now();
   await document.fonts.ready;
   await Promise.all([...document.images].map(image=>image.decode()));
   if(document.body.dataset.frame!==String(f))throw Error('wrong frame '+f);
+  const ready=performance.now();
+  const metrics={seekMs:sought-start,resourcesMs:ready-sought};
+  if(profile)for(const key of ['sampleMs','mediaInputMs','layerPlanMs','commitMs','readyMs']){
+    const value=result?.timings?.[key];
+    if(Number.isFinite(value))metrics[key]=value;
+  }
+  const done=route=>profile?{route,metrics}:route;
   async function screen(){
-    if(!reuseScreen)return 'screen';
+    metrics.routeMs=performance.now()-ready;
+    if(!reuseScreen)return done('screen');
     const stage=document.getElementById('stage');
     // Stretch and hold can map adjacent output frames to the same media
     // sample. Markup alone cannot distinguish changing video pixels.
@@ -16,67 +27,116 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
       ?JSON.stringify([stage.outerHTML,videos.map(v=>[v.currentSrc,v.currentTime])]):null;
     const repeat=key!==null&&key===window.seekFrame.lastMarkup;
     window.seekFrame.lastMarkup=key;
-    // A seeked event can precede the compositor picking up a promoted
-    // video texture. Allow a rendering opportunity even under moving overlays,
-    // where comparing entire screenshots cannot detect a stale video layer.
     const active=videos[0];
     if(!repeat&&active&&active!==window.seekFrame.lastVideo&&stage.querySelector('[data-vb-ahead]')){
       await new Promise(resolve=>requestAnimationFrame(resolve));
     }
     window.seekFrame.lastVideo=active;
-    return repeat?'repeat':'screen';
+    return done(repeat?'repeat':'screen');
   }
-  // Review and observation pages have no pixel upload endpoint.
   if(mode!=='opaque-canvas'&&!autoCanvas)return screen();
   const stage=document.getElementById('stage');
   const canvases=[...stage.querySelectorAll('canvas[data-frame-surface]')];
   if(devicePixelRatio!==1||!canvases.length||canvases.length!==stage.querySelectorAll('canvas').length||
       new Set(canvases.map(canvas=>canvas.parentElement)).size!==1)return screen();
-  if(canvases.some(canvas=>canvas.width!==width||canvas.height!==height))return screen();
-  const allowed=new Set(canvases);
+  const allowed=new Set(canvases),rects=[];
+  // Sibling planes may cover integer-aligned subregions, but only at native
+  // size, in the same stacking order, with no scaling or partial clipping.
   for(const canvas of canvases){
-    const rect=canvas.getBoundingClientRect();
-    if(rect.x!==0||rect.y!==0||rect.width!==width||rect.height!==height)return screen();
-    // Recheck each layer and ancestor. Compositing is valid only when browser
-    // layout cannot transform, clip, filter, blend or decorate the canvases.
-    for(let node=canvas;node;node=node.parentElement){
-      const s=getComputedStyle(node);
-      const bounds=node.getBoundingClientRect();
-      if(bounds.x!==0||bounds.y!==0||bounds.width!==width||bounds.height!==height)return screen();
-      if(s.display==='none'||s.visibility!=='visible'||s.opacity!=='1'||s.transform!=='none'||
-         s.translate!=='none'||s.rotate!=='none'||s.scale!=='none'||s.filter!=='none'||
-         s.mixBlendMode!=='normal'||s.zIndex!=='auto'||s.isolation!=='auto'||s.perspective!=='none'||
-         s.backdropFilter!=='none'||s.clipPath!=='none'||s.maskImage!=='none'||s.clip!=='auto'||
-         s.boxShadow!=='none'||s.borderRadius!=='0px'||s.outlineStyle!=='none'||node.shadowRoot||
-         s.padding!=='0px'||s.borderWidth!=='0px'||s.contentVisibility!=='visible'||
-         node===canvas&&(s.backgroundImage!=='none'||s.backgroundColor!=='rgba(0, 0, 0, 0)')||
-         ['::before','::after'].some(p=>getComputedStyle(node,p).content!=='none'))return screen();
-      if(node===document.documentElement)break;
-      for(const other of node.parentElement.childNodes){
-        if(other===node||allowed.has(other)||['SCRIPT','STYLE','HEAD'].includes(other.nodeName)||other.nodeType===8)continue;
-        if(other.nodeType===3&&!other.textContent.trim())continue;
-        return screen();
-      }
-    }
+    const r=canvas.getBoundingClientRect();
+    if(!Number.isInteger(r.x)||!Number.isInteger(r.y)||r.x<0||r.y<0||r.right>width||r.bottom>height||
+       !r.width||!r.height||r.width!==canvas.width||r.height!==canvas.height)return screen();
+    const source=canvas.getContext('2d');
+    if(!source||source.getContextAttributes?.().colorSpace!=='srgb'||source.isContextLost?.())return screen();
+    rects.push(r);
   }
+  if(canvases.length===1&&(rects[0].width!==width||rects[0].height!==height))return screen();
+  const ancestors=[];
+  for(let node=canvases[0].parentElement;node;node=node.parentElement){
+    const bounds=node.getBoundingClientRect();
+    if(bounds.x!==0||bounds.y!==0||bounds.width!==width||bounds.height!==height)return screen();
+    for(const child of node.childNodes){
+      if(child===ancestors.at(-1)||allowed.has(child)||['SCRIPT','STYLE','HEAD'].includes(child.nodeName)||child.nodeType===8)continue;
+      if(child.nodeType===3&&!child.textContent.trim())continue;
+      return screen();
+    }
+    ancestors.push(node);
+  }
+  let background;
+  for(const node of [...canvases,...ancestors]){
+    const s=getComputedStyle(node);
+    // Only the immediate, full-frame solid backing can fill binary cutouts.
+    // No blending approximation for partly transparent edge pixels.
+    if(node===ancestors[0]&&s.backgroundImage==='none'&&s.backgroundClip==='border-box'&&
+       s.backgroundBlendMode==='normal'&&s.display==='block'&&s.position==='relative'){
+      const color=/^rgb\((\d+), (\d+), (\d+)\)$/.exec(s.backgroundColor);
+      if(color)background=color.slice(1).map(Number);
+    }
+    if(s.display==='none'||s.visibility!=='visible'||s.opacity!=='1'||s.transform!=='none'||
+       s.translate!=='none'||s.rotate!=='none'||s.scale!=='none'||s.filter!=='none'||
+       s.mixBlendMode!=='normal'||s.zIndex!=='auto'||s.isolation!=='auto'||s.perspective!=='none'||
+       s.backdropFilter!=='none'||s.clipPath!=='none'||s.maskImage!=='none'||s.clip!=='auto'||
+       s.boxShadow!=='none'||s.borderRadius!=='0px'||s.outlineStyle!=='none'||node.shadowRoot||
+       s.padding!=='0px'||s.borderWidth!=='0px'||s.contentVisibility!=='visible'||s.willChange!=='auto'||
+       allowed.has(node)&&(s.backgroundImage!=='none'||s.backgroundColor!=='rgba(0, 0, 0, 0)'||
+         s.objectFit!=='fill'||canvases.length>1&&(s.position!=='absolute'||s.order!=='0'))||
+       ['::before','::after'].some(p=>getComputedStyle(node,p).content!=='none'))return screen();
+  }
+  const checked=performance.now();
+  metrics.routeMs=checked-ready;
   let surface=canvases[0];
   if(canvases.length>1){
-    surface=document.createElement('canvas');
-    surface.width=width;surface.height=height;
-    const context=surface.getContext('2d');
+    surface=window.seekFrame.composite;
+    if(!(surface instanceof HTMLCanvasElement)||surface.width!==width||surface.height!==height){
+      surface=document.createElement('canvas');
+      surface.width=width;surface.height=height;
+      window.seekFrame.composite=surface;
+    }
+    const context=surface.getContext('2d',{willReadFrequently:true});
     if(!context)return screen();
-    try{for(const canvas of canvases)context.drawImage(canvas,0,0)}
-    catch(error){if(error.name==='SecurityError')return screen();throw error}
+    context.reset();
+    for(const [i,canvas] of canvases.entries()){
+      try{context.drawImage(canvas,rects[i].x,rects[i].y);}
+      catch(e){if(e.name==='SecurityError'||e.name==='InvalidStateError')return screen();throw e;}
+    }
   }
   const ctx=surface.getContext('2d');
-  if(!ctx)return screen();
+  if(!ctx||ctx.getContextAttributes?.().colorSpace!=='srgb'||ctx.isContextLost?.())return screen();
   let pixels;
   try{pixels=ctx.getImageData(0,0,width,height).data}
-  catch(e){if(e.name==='SecurityError')return screen();throw e}
-  for(let j=3;j<pixels.length;j+=4)if(pixels[j]!==255)return screen();
-  // A later screen frame must not match markup from before this canvas.
+  catch(e){
+    if(e.name!=='SecurityError')throw e;
+    delete window.seekFrame.composite;
+    return screen();
+  }
+  // Both desktop targets are little-endian. Encode long flat spans as
+  // [exclusive end, RGBA] pairs while checking opacity. Bound the scratch
+  // space and fall back to raw pixels as soon as the budget is exhausted.
+  const words=new Uint32Array(pixels.buffer,pixels.byteOffset,pixels.length/4);
+  const backing=background&&(0xff000000|(background[2]<<16)|(background[1]<<8)|background[0])>>>0;
+  const limit=Math.min(65536,Math.floor(words.length/32))*2;
+  const runs=new Uint32Array(limit);
+  let used=0,i=0;
+  while(i<words.length&&used<limit){
+    const color=words[i];
+    if((color>>>24)!==255)break;
+    do{i++;}while(i<words.length&&words[i]===color);
+    runs[used++]=i;
+    runs[used++]=color;
+  }
+  const packed=i===words.length;
+  for(;i<words.length;i++){
+    if((words[i]>>>24)===255)continue;
+    if(backing===undefined||words[i]>>>24)return screen();
+    words[i]=backing;
+  }
+  const body=packed?runs.subarray(0,used):pixels;
   if(reuseScreen)window.seekFrame.lastMarkup=null;
-  const response=await fetch('/'+index,{method:'POST',body:pixels,signal:AbortSignal.timeout(20000)});
+  const upload=performance.now();
+  metrics.readbackMs=upload-checked;
+  const response=await fetch('/'+index,{method:'POST',body,signal:AbortSignal.timeout(20000),
+    headers:packed?{'X-VB-Runs':'1'}:{}});
   if(!response.ok)throw Error(await response.text());
-  return 'canvas';
+  metrics.uploadMs=performance.now()-upload;
+  return done('canvas');
 }

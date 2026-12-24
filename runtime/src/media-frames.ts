@@ -1,25 +1,39 @@
 import {assetUrl,frameUrl} from './scene.mjs';
 import {mediaReady} from './ready';
 
-type Visual={row:{id:string,mediaOverride?:boolean},input:{asset?:string,mediaFrame?:number,
+type Visual={render?:unknown,row:{id:string,mediaOverride?:boolean},input:{asset?:string,mediaFrame?:number,
   width:number,height:number,crop?:{fit?:string,x?:number,y?:number,zoom:number,zoomY?:number}}};
 
 // One decoder per active instance. Never seek a shared element to two different
 // source times, even when two cards use the same movie.
-export function frameDecoder(){
+export function frameDecoder(preview=false){
+  // Only transient editor blobs, never audit/export inputs. Bound the total
+  // across all layers, not per decoder. Keys name the exact source sample.
+  const recent=new Map<string,Blob>();
+  let bytes=0;
+  const budget=12*1024*1024;
+  function remember(key:string,blob:Blob){
+    if(!preview||blob.size>budget)return;
+    bytes-=recent.get(key)?.size??0;
+    recent.delete(key);recent.set(key,blob);bytes+=blob.size;
+    while(recent.size>8||bytes>budget){
+      const oldest=recent.keys().next().value!;
+      bytes-=recent.get(oldest)!.size;recent.delete(oldest);
+    }
+  }
   const pool=new Map<string,HTMLVideoElement>();
   function discard(id:string){
     const clip=pool.get(id);
-    if(clip){clip.removeAttribute('src');clip.load();pool.delete(id);}
+    if(clip){clip.removeAttribute('src');clip.load();pool.delete(id);recent.clear();bytes=0;}
   }
   function close(){for(const id of pool.keys())discard(id);}
-  async function sample(visuals:Visual[],fps:number,request:AbortSignal,timeoutMs:number){
+  async function sample(visuals:Visual[],fps:number,request:AbortSignal,timeoutMs:number,scale=1){
     const active=visuals.filter(v=>v.row.mediaOverride&&v.input.mediaFrame!==undefined);
     const ids=new Set(active.map(v=>v.row.id));
     for(const id of pool.keys())if(!ids.has(id))discard(id);
     if(!active.length)return [];
     const signal=AbortSignal.any([request,AbortSignal.timeout(timeoutMs)]);
-    return Promise.all(active.map(async({row,input})=>{
+    return Promise.all(active.map(async({row,input,render})=>{
       const src=assetUrl(input.asset!);
       let clip=pool.get(row.id);
       if(!clip||clip.getAttribute('src')!==src){
@@ -28,21 +42,31 @@ export function frameDecoder(){
         clip.muted=true;clip.preload='auto';clip.src=src;
         pool.set(row.id,clip);
       }
-      await mediaReady(clip,(input.mediaFrame!+.25)/fps,signal);
-      const canvas=document.createElement('canvas');
       const {crop}=input;
       const w=Math.max(1,Math.round(input.width));
       const h=Math.max(1,Math.round(input.height));
       if(w*h>33554432)throw Error('视频画框尺寸过大');
-      canvas.width=w;canvas.height=h;
+      // An arbitrary image component can rely on the asset's natural size.
+      // Only shrink inputs explicitly drawn into logical destination bounds.
+      const scalable=typeof render==='function'&&'scalableMedia' in render&&render.scalableMedia===true;
+      const ratio=preview&&scalable&&[.25,.5,.75].includes(scale)?scale:1;
+      const key=preview?JSON.stringify([src,fps,input.mediaFrame,w,h,crop,ratio]):'';
+      const hit=recent.get(key);
+      signal.throwIfAborted();
+      if(hit){remember(key,hit);return [row.id,hit] as const;}
+      await mediaReady(clip,(input.mediaFrame!+.25)/fps,signal);
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));
       const ctx=canvas.getContext('2d');
       if(!ctx)throw Error('无法创建视频画框');
-      const scale=(crop?.fit==='contain'?Math.min:Math.max)(w/clip.videoWidth,h/clip.videoHeight);
-      const dw=(crop?.fit==='fill'?w:scale*clip.videoWidth)*(crop?.zoom??100)/100;
-      const dh=(crop?.fit==='fill'?h:scale*clip.videoHeight)*(crop?.zoomY??crop?.zoom??100)/100;
+      if(ratio!==1)ctx.scale(canvas.width/w,canvas.height/h);
+      const fit=(crop?.fit==='contain'?Math.min:Math.max)(w/clip.videoWidth,h/clip.videoHeight);
+      const dw=(crop?.fit==='fill'?w:fit*clip.videoWidth)*(crop?.zoom??100)/100;
+      const dh=(crop?.fit==='fill'?h:fit*clip.videoHeight)*(crop?.zoomY??crop?.zoom??100)/100;
       ctx.drawImage(clip,(w-dw)*(crop?.x??50)/100,(h-dh)*(crop?.y??50)/100,dw,dh);
       const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('视频取帧失败'))));
       signal.throwIfAborted();
+      remember(key,blob);
       return [row.id,blob] as const;
     }));
   }

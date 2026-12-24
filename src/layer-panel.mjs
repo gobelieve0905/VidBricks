@@ -343,16 +343,19 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     // sample synchronously even if the pointer is released between paints.
     const frameAt=(line,x)=>Math.round(start+(x-line.getBoundingClientRect().left)/line.clientWidth*(end-start));
     const point=e=>void seek(frameAt(e.currentTarget,e.clientX));
-    let pending,request,pointer,last;
-    function flush(){
+    let pending,request,pointer,last,scrubbed;
+    function flush(final=false){
       cancelAnimationFrame(request);
       request=undefined;
-      if(pending===undefined)return;
-      const x=pending;
-      pending=undefined;
-      if(!track.isConnected)return;
-      const at=frameAt(track,x);
-      if(at!==last){last=at;void seek(at);}
+      const x=pending;pending=undefined;
+      if(!track.isConnected){if(final&&scrubbed)studio.pause();return;}
+      const at=x===undefined?last:frameAt(track,x);
+      if(at===undefined||at===last&&!(final&&scrubbed))return;
+      if(!final&&last!==undefined&&view.scrub){
+        scrubbed=true;
+        view.scrub(Math.max(0,Math.min(graph.duration-1,at)));
+      }else void seek(at);
+      last=at;
     }
     let rangeStart;
     const band=el('span',null,'assistantRange');
@@ -364,7 +367,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         band.style.left=pct(rangeStart);band.style.width='2px';track.append(band);return;
       }
       pointer=e.pointerId;track.setPointerCapture(pointer);
-      last=undefined;pending=e.clientX;flush();
+      last=undefined;scrubbed=false;pending=e.clientX;flush();
     };
     track.onpointermove=e=>{
       if(e.pointerId!==pointer)return;
@@ -374,7 +377,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         band.style.width=pct(Math.abs(to-rangeStart)+1,true);return;
       }
       pending=e.clientX;
-      request??=requestAnimationFrame(flush);
+      request??=requestAnimationFrame(()=>flush());
     };
     function finishScrub(e){
       if(e.pointerId!==pointer)return;
@@ -385,7 +388,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         return;
       }
       if(e.type==='pointerup')pending=e.clientX;
-      pointer=undefined;flush();
+      pointer=undefined;flush(true);
     }
     for(const event of ['pointerup','pointercancel','lostpointercapture'])track.addEventListener(event,finishScrub);
     track.title=base?ui('组的源帧（拖动定位）', 'Group source frame (drag to seek)'):ui('合成帧（拖动定位）', 'Composition frame (drag to seek)');
@@ -695,7 +698,8 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     renderTree();inspect();paintStatus();view.selection([...ids]);view.curves.update(componentTransformRoots(graph,[primary()?.id])[0]??primary(),frame,true);view.controls.tick(frame);
   }
   view.controls.resize(grip,height=>{host.style.height=height+'px'});
-  function refresh(force=false){
+  let deferred=false;
+  function refresh(force=false,transportOnly=false){
     const current=view.proposal?.();
     if(current){
       if(proposal?.view!==current){
@@ -707,7 +711,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
         tree.scrollLeft=tree.scrollTop=0;
         drawProposal();
       }else positionPlayheads();
-      view.controls.tick(current.frame);
+      view.controls.tick(current.frame,transportOnly);
       return;
     }
     if(proposal){proposal=undefined;force=true;}
@@ -715,7 +719,19 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     host.hidden=!next||!s.draft;
     if(next!==scene){scene=next;ids=[];scope=clip=undefined;expanded.clear();solo=[];isolate();force=true}
     if(host.hidden)return;
-    const f=Number(s.frame),changed=frame!==f;frame=f;
+    // A keyed inspector owns frame-specific callbacks (including delete-key).
+    // Never let an edit act on a different sample from the visible playhead.
+    const f=Number(s.frame),changed=frame!==f||deferred;
+    const selected=transportOnly&&ids.length===1?componentTransformRoots(graph,ids)[0]??primary():undefined;
+    const inside=at=>selected&&at>=selected.cutIn&&at<selected.cutOut;
+    const stable=!ids.length||selected&&!selected.keys?.length&&inside(frame)===inside(f);
+    frame=f;
+    if(transportOnly&&stable&&!force&&values===s.draft){
+      deferred=true;
+      positionPlayheads();view.controls.tick(frame,true);
+      return;
+    }
+    deferred=false;
     if(force||values!==s.draft){
       values=s.draft;
       graph=s.bound.graph;

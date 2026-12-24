@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {renderStream} from './frame-pipeline.mjs';
+import {expandRuns,renderStream} from './frame-pipeline.mjs';
 import {wave} from './pcm.mjs';
 
 test('interleaved 48 kHz PCM clamps at the signed 16-bit limits',()=>{
@@ -46,6 +46,40 @@ test('damaged offline renderer archives never get installed', {skip:!['darwin','
     signal:AbortSignal.abort()}),{name:'AbortError'});
   assert.deepEqual(fs.readdirSync(target),[]);
 });
+
+test('RGBA runs cover all pixels exactly once, including a one-pixel tail',()=>{
+  const pack=(...ends)=>Buffer.from(new Uint32Array(ends.flatMap((end,i)=>[end,0xff123456+i])).buffer);
+  const rgba=expandRuns(pack(63,64),256);
+  assert.equal(rgba.toString('hex'),'563412ff'.repeat(63)+'573412ff');
+  for(const data of [Buffer.alloc(0),Buffer.alloc(7),pack(0),pack(65),pack(63),pack(64,64),pack(55,32),pack(1,2,64)])
+    assert.throws(()=>expandRuns(data,256));
+});
+
+test('flat and detailed canvas frames switch transport without changing screenshot pixels',
+  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+    const base=fs.mkdtempSync(path.join(os.tmpdir(),'vb-transport-'));
+    t.after(()=>fs.rmSync(base,{recursive:true,force:true,maxRetries:3}));
+    const scene={width:320,height:180,fps:30,duration:4};
+    const options={job:{scene,mode:'export'},count:4,makeAudio:()=>new Int16Array(4*3200),
+      script:`const canvas=document.createElement('canvas');
+        canvas.width=320;canvas.height=180;canvas.dataset.frameSurface='';canvas.style.display='block';
+        document.querySelector('#stage').append(canvas);
+        const ctx=canvas.getContext('2d');
+        window.seekFrame=async f=>{
+          const image=ctx.createImageData(320,180),w=new Uint32Array(image.data.buffer);
+          for(let i=0;i<w.length;i++)w[i]=0xff000000|(f===1?i:0x123456+f);
+          if(f===2)w[w.length-1]=0xffc4bc23;
+          if(f===3)w[w.length-1]=0x80123456;
+          ctx.putImageData(image,0,0);document.body.dataset.frame=String(f);
+        };`};
+    const reference=path.join(base,'screen');
+    await renderStream({...options,raw:reference,forceScreen:true});
+    const expected=JSON.parse(fs.readFileSync(path.join(reference,'rgba-hashes.json')));
+    const result=await renderStream({...options,raw:path.join(base,'optimized'),expected});
+    assert.deepEqual(result.routesByFrame,['canvas','canvas','canvas','screen']);
+    assert.equal(result.packedFrames,2);
+    assert.equal(result.timings.canvasUploadBytes,320*180*4+24);
+  });
 
 // Uses the independently prepared renderer and the platform encoder.
 test('switch capture on overlay and transparency without changing the final pixels',
@@ -147,6 +181,65 @@ test('stacked opaque frame surfaces composite in DOM order while unsafe DOM, lay
     const hashes=folder=>JSON.parse(fs.readFileSync(path.join(folder,'rgba-hashes.json')));
     assert.deepEqual(hashes(fast),hashes(control));
   });
+
+test('native subregions and binary cutouts preserve screenshot pixels, without retaining previous layers',
+  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+    const base=fs.mkdtempSync(path.join(os.tmpdir(),'vb-planes-'));
+    t.after(()=>fs.rmSync(base,{recursive:true,force:true,maxRetries:3}));
+    const scene={width:320,height:180,fps:30,duration:9};
+    const options={job:{scene,mode:'export'},count:scene.duration,makeAudio:()=>new Int16Array(scene.duration*3200),
+      script:`const stage=document.querySelector('#stage');
+        const plane=document.createElement('div');stage.append(plane);
+        plane.style.cssText='position:relative;width:320px;height:180px';
+        function block(x,y,w,h,color){
+          const c=document.createElement('canvas');c.width=w;c.height=h;c.dataset.frameSurface='';
+          c.style.cssText='position:absolute;display:block;left:'+x+'px;top:'+y+'px';
+          const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,w,h);plane.append(c);return ctx;
+        }
+        window.seekFrame=async f=>{
+          plane.replaceChildren();plane.style.background=f===5?'linear-gradient(red,blue)':f===6?'transparent':'rgb(22, 111, 240)';
+          const ctx=block(0,0,320,180,'#cc4422');
+          if(f!==0)ctx.clearRect(18,34,90,54);
+          if(f===3){ctx.fillStyle='#ff008877';ctx.fillRect(23,40,13,6);}
+          if(f!==2&&f!==3)block(f===4?15.5:f===7?300:22+f*10,34,42,12,'#66ff55');
+          if(f===8)plane.lastChild.style.width='65px';
+          document.body.dataset.frame=String(f);
+        };`};
+    const dir=path.join(base,'reference');
+    await renderStream({...options,raw:dir,forceScreen:true});
+    const expected=JSON.parse(fs.readFileSync(path.join(dir,'rgba-hashes.json')));
+    const record=await renderStream({...options,raw:path.join(base,'auto'),expected,profile:true});
+    assert.deepEqual(record.routesByFrame,['canvas','canvas','canvas','screen','screen','screen','screen','screen','screen']);
+    assert.equal(record.checkedFrames,scene.duration);
+    assert(record.timings.frames[0].uploadMs>=0&&record.timings.frames[3].screenshotMs>=0);
+  });
+
+test('batch owns one warm process, not its pages, storage, viewport or isolation profile',async t=>{
+  const {renderSession,withPage}=await import('./browser.mjs');
+  const session=renderSession({maxJobs:2});
+  t.after(()=>session.close());
+  const run=(width,check,extra={})=>withPage({job:{mode:'export',scene:{width,height:180},...extra},session,
+    script:'window.seekFrame=()=>{}'},async({page,info})=>{
+    assert.equal(await page.evaluate(()=>innerWidth),width);
+    await check(page,info.reused);
+  });
+  let first,context;
+  await run(320,async(page,reused)=>{
+    assert.equal(reused,false);
+    first=page.browser();context=page.browserContext();
+    await page.evaluate(()=>{document.cookie='previous=yes';});
+  });
+  assert(!first.browserContexts().includes(context));
+  await run(480,(page,reused)=>{assert(!reused);assert.notEqual(page.browser(),first);},{isolated:true});
+  await run(640,async(page,reused)=>{
+    assert(reused);assert.equal(page.browser(),first);assert.notEqual(page.browserContext(),context);
+    assert.equal(await page.evaluate(()=>document.cookie),'');
+  });
+  assert(!first.connected);
+  await assert.rejects(run(640,(page,reused)=>{assert(!reused);throw Error('interrupted');}),/interrupted/);
+  await run(640,(page,reused)=>{assert(!reused);first=page.browser();});
+  await session.close();assert(!first.connected);
+});
 
 test('HD export overlaps lossless decode without reusing a stale screen across canvas or buffered frames',
   {skip:!['darwin','win32'].includes(process.platform)},async t=>{

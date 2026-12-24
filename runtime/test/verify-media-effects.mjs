@@ -17,7 +17,7 @@ try{
   execFileSync(encoder,['-v','error','-f','lavfi','-i','testsrc2=s=140x100:r=30:d=1','-c:v','libvpx','-deadline','realtime',clip]);
   for(const type of ['jsx','ignore','canvas','isolated']){
     const directory=path.join(temp,type);
-    fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+    fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
     const file=path.join(directory,'vidbricks-project.json');
     const m=JSON.parse(fs.readFileSync(file));
     const layer=m.compositions[0].objects.find(n=>n.id==='scene:artwork');
@@ -28,8 +28,9 @@ try{
     const paint=type==='canvas'?`async ({layers,assetUrl})=>{
       const image=new Image(); image.src=assetUrl(layers[0].asset);await image.decode();
       return {draw(c){const ctx=c.getContext('2d');ctx.filter='blur(2px)';ctx.drawImage(image,265,97,110,84);}};
-    }`:`({assetUrl})=><div style={{borderRadius:17,filter:'blur(2px)',overflow:'hidden'}}><img src={${type==='ignore'?"'/assets/artwork/night.svg'":'assetUrl'}}/></div>`;
-    const source=fs.readFileSync(path.join(directory,m.art),'utf8').replace('export default {Ribbon};','const Masked='+paint+';export default {Ribbon,Masked};');
+    }`:`({assetUrl,width,height})=><div style={{borderRadius:17,filter:'blur(2px)',overflow:'hidden'}}><img width={width} height={height} src={${type==='ignore'?"'/assets/artwork/night.svg'":'assetUrl'}}/></div>`;
+    const source=fs.readFileSync(path.join(directory,m.art),'utf8').replace('export default {Ribbon};',
+      'const Masked='+paint+';'+(type==='jsx'?'Masked.scalableMedia=true;':'')+'export default {Ribbon,Masked};');
     if(type==='isolated'){
       m.art='src/ai-'+'a'.repeat(32)+'/index.tsx';
       fs.mkdirSync(path.dirname(path.join(directory,m.art)));
@@ -73,6 +74,26 @@ try{
             return canvas.toDataURL();
           },img,at);
           const first=await pixels(3);
+          const size=await page.evaluate(async selector=>{
+            const menu=document.querySelector('#previewQuality');
+            menu.value='0.5';menu.dispatchEvent(new Event('change'));
+            const studio=window.vidbricks;
+            const sample=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+            const started=performance.now();
+            await studio.play();
+            while(!(Number(document.body.dataset.frame)>3)){
+              if(!studio.playback().playing||performance.now()-started>5000)throw Error('未看到播放帧 '+document.querySelector('#notice').textContent+' '+JSON.stringify(studio.playback()));
+              await sample();
+            }
+            const scaled=document.querySelector(selector).naturalWidth;
+            studio.pause();
+            do{
+              if(performance.now()-started>6000)throw Error('暂停后未恢复');
+              await sample();
+            }while(document.body.dataset.frame!==String(studio.playback().frame));
+            return [scaled,document.querySelector(selector).naturalWidth];
+          },img);
+          assert.deepEqual(size,[55,110]);
           assert.notEqual(first,await pixels(23));
           assert.equal(first,await pixels(3));
           assert.equal(await pixels(40),await pixels(62));

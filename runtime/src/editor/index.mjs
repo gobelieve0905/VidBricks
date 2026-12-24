@@ -25,6 +25,7 @@ import {library} from './library.mjs';
 import {curvePanel} from './curve-panel.mjs';
 import {soundtrack} from './playback.mjs';
 import {exportPanel} from './export-panel.mjs';
+import {previewQuality,latestPreview} from './preview.mjs';
 import {canvas} from './canvas.mjs';
 
 async function request(route,data,signal) {
@@ -72,12 +73,19 @@ function proposed(next){
 }
 const review=(next,replace=false)=>handoffReview(current,proposed(next),scene.id,marks(),replace);
 const collisions=(next,replace=false)=>review(next,replace).hits;
-let generation=0,frame=0,solo=[],layers,playing=false,tick,serial=0;
+let generation=0,frame=0,solo=[],layers,playing=false,scrubbing=false,tick,serial=0;
 const bind=values=>validateProject(registry,manifest,values).get(scene.id);
 let bound=bind(draft);
 let duration=bound.graph.duration;
 const stageConfig={...scene,mode:'preview',live:()=>playing,background:manifest.background??options.background,timeoutMs:job.timeoutMs};
 const stage=createStage(get('art'),stageConfig);
+const quality=previewQuality(),qualityMenu=get('previewQuality');
+qualityMenu.onchange=quality.reset;
+let panelAt=0;
+const scrub=latestPreview(at=>{
+  const fps=proposalView?.source.fps??scene.fps;
+  return seek(at*scene.fps/fps,at);
+});
 const isolated=drawingPreview(surface,async manifest=>(await request('/drawing',{manifest,version,revision})).script);
 const snapSwitch=get('viewMenu').querySelector('[data-guide="3"]');
 const snapping=()=>snapSwitch.checked;
@@ -153,26 +161,31 @@ function previewProposal(next,number){
     frame=Math.min(duration-1,Math.round(seconds*scene.fps));
     proposalView=null;
   }
+  stage.resetMedia();quality.reset();
   get('viewport').classList.toggle('proposal',!!proposalView);
   fit();layers.refresh(true);status();
   void paint();
 }
 let noteFrameView;
 async function paint(values=draft) {
-  const seq=++serial;
+  const seq=++serial,started=performance.now();
   try {
     const active=values===draft?proposalView:null;
     const sample=active?.sample??(values===draft?bound:bind(values));
     const {width,height,fps}=active?.source??scene;
     const at=active?.frame??frame;
-    Object.assign(stageConfig,{width,height,fps,background:(active?.manifest??manifest).background??options.background});
+    const interactive=playing||scrubbing||plane.dragging()&&values!==draft;
+    const displayScale=parseFloat(get('bounds').style.width)/width||1;
+    const previewScale=quality.scale(qualityMenu.value,displayScale,devicePixelRatio,interactive);
+    Object.assign(stageConfig,{width,height,fps,previewScale,scrubbing,videoSample:sample.videoSample,
+      background:(active?.manifest??manifest).background??options.background});
     const result=sample.frame(at,options,active?[]:solo);
     const source=active?.manifest??manifest;
     const separate=generated(source);
     get('art').hidden=separate;
     if(separate){
       const bounds=await isolated.paint({visuals:result.visuals,manifest:source,values:active?.values??values,id:scene.id,at,solo:active?[]:solo,playing,
-        settings:{width,height,fps,background:stageConfig.background,timeoutMs:stageConfig.timeoutMs}});
+        settings:{width,height,fps,previewScale,scrubbing,background:stageConfig.background,timeoutMs:stageConfig.timeoutMs}});
       if(bounds?.length){
         const boxes=new Map(bounds.filter(entry=>entry.length===2));
         const masks=new Map(bounds.map(([id,,mask])=>[id,mask]));
@@ -187,6 +200,7 @@ async function paint(values=draft) {
       const visuals=result.visuals.filter(({row})=>row.hitBox!==null);
       noteFrameView={seq,at,sample,visuals};
       if(!active)plane.update(visuals,sample.graph);
+      if(interactive&&qualityMenu.value==='auto')quality.sample(performance.now()-started,fps);
     }
   } catch (err) {
     if (seq===serial) { pause();plane.update([],bound.graph);error(err); }
@@ -202,16 +216,23 @@ function seek(at,previewFrame) {
   if(!playing&&!proposalView&&!manifest.art&&!solo.length)stage.preseek(id=>bound.videoSample(id,frame),frame);
   // Start the decoder before updating synchronous timeline controls.
   const painting=paint();
-  layers.refresh();
-  refreshAssistant?.();
+  const now=performance.now();
+  const transportOnly=(playing||scrubbing)&&now-panelAt<120;
+  layers.refresh(false,transportOnly);
+  if(!transportOnly){panelAt=now;refreshAssistant?.();}
   return painting;
 }
 function pause() {
-  if(playing&&generated(manifest)){
-    const before=serial;
-    queueMicrotask(()=>{if(!playing&&before===serial&&!plane.dragging())void paint();});
-  }
+  const restore=playing||scrubbing;
+  scrub.cancel();scrubbing=false;
   playing=false;playId++;audio.stop();
+  if(restore){
+    const before=serial;
+    layers.refresh();refreshAssistant?.();
+    // Synchronous edits and explicit seeks supersede this restore. Otherwise
+    // publish a precise paused frame, including audio readiness and hit masks.
+    queueMicrotask(()=>{if(!playing&&!scrubbing&&before===serial)void paint();});
+  }
   get('play').removeAttribute('aria-busy');
   cancelAnimationFrame(tick);
   get('play').innerHTML=icon('play',17);
@@ -220,6 +241,7 @@ function pause() {
 async function play(range) {
   if (occupied()||playing) return;
   if(range&&proposalView) return;
+  if(scrubbing)pause();
   const view=proposalView,source=view?.source??scene,end=view?.sample.graph.duration??duration;
   if(range)seek(range.from);
   else if ((view?.frame??frame)===end-1) seek(0);
@@ -242,19 +264,22 @@ async function play(range) {
     const start=performance.now();
     elapsedTime=()=>(performance.now()-start)/1000;
   }
-  let completed=0;
-  async function step() {
+  let completed=0,painting=false;
+  function step() {
     if (id!==playId) return;
+    // Keep the next clock tick armed while a decoder is busy. Do not queue
+    // stale frames or add a display interval after each completed seek.
+    tick=requestAnimationFrame(step);
+    if(painting)return;
     const elapsed=first+Math.floor(Math.max(0,elapsedTime())*source.fps);
     if(!range&&looping)completed=Math.floor(elapsed/end);
     const target=range?Math.min(range.to,elapsed):elapsed-completed*end;
-    if(target!==(view?.frame??frame)){
-      const sample=Math.min(target,end-1);
-      await seek(Math.round(sample*scene.fps/source.fps),sample);
+    const sample=Math.min(target,end-1);
+    if(sample!==(view?.frame??frame)){
+      painting=true;
+      Promise.resolve(seek(Math.round(sample*scene.fps/source.fps),sample)).finally(()=>{painting=false;});
     }
-    if(id!==playId)return;
     if (range?elapsed>range.to:!looping&&target>=end) pause();
-    else tick=requestAnimationFrame(step);
   }
   tick=requestAnimationFrame(step);
 }
@@ -292,6 +317,7 @@ function setDocument(next,history=true,requested=choice,origin) {
   frame=Math.min(frame,duration-1);
   get('guides').style.inset=(scene.safeArea??5)+'%';
   if(resized)fit();
+  stage.resetMedia();quality.reset();
   bound=checked;dirty=!equal(master,saved);
   if (!conflict) error(null);
   status();void paint();
@@ -393,6 +419,10 @@ get('viewport').addEventListener('pointerdown',e=>{
   if(e.target===get('viewport')&&!e.target.classList.contains('pan'))select([]);
 });
 layers=mountLayers({studio,read,commit:setDraft,save,undo,redo,locked:()=>!!proposalView||locked(),view:{error,proposal:()=>proposalView,
+  scrub(at){
+    if(occupied()||playing)return;
+    scrubbing=true;void scrub.move(at);
+  },
   assistantRange(from,to){
     if(occupied()||proposalView)return;
     const trigger=get('assistant');
@@ -579,7 +609,7 @@ const hotfix=Number(document.documentElement.dataset.hotfix);
 const pointers=new Set();
 window.addEventListener('pointerdown',e=>pointers.add(e.pointerId),true);
 for(const event of ['pointerup','pointercancel'])window.addEventListener(event,e=>pointers.delete(e.pointerId),true);
-window.addEventListener('blur',()=>pointers.clear());
+window.addEventListener('blur',()=>{pointers.clear();if(scrubbing)pause();});
 function patchBusy(){
   let focus=document.activeElement;
   while(focus?.shadowRoot?.activeElement)focus=focus.shadowRoot.activeElement;

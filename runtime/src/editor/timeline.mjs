@@ -96,13 +96,13 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
     const fraction=(frame.valueAsNumber-from)/(to-from);
     return {tree,width,visible:tree.clientWidth-labels,fraction};
   }
-  function tick(value){
+  function tick(value,transportOnly=false){
     const view=preview?.(),source=view?.source??scene;
     const frames=view?.sample.graph.duration??scene.duration??scene.timing.duration;
     if(frame.max!==String(frames-1))frame.max=frames-1;
     const formatted='/ '+time(frames,source.fps);
     if(length.textContent!==formatted)length.textContent=formatted;
-    syncKeys(view?.frame??value);
+    if(!transportOnly)syncKeys(view?.frame??value);
     frame.value=view?.frame??value;
     elapsed.textContent=time(view?.frame??value,source.fps);
     if(level===0)return;

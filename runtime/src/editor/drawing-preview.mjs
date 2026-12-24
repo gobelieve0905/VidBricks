@@ -3,7 +3,7 @@ import {frameDecoder} from '../media-frames.ts';
 // accepts completion/error notifications over a private port, never commands.
 export function drawingPreview(surface,load){
   let active,sequence=0,seek;
-  const decoder=frameDecoder();
+  const decoder=frameDecoder(true);
   function close(){
     seek?.abort();decoder.close();
     if(!active)return;
@@ -55,9 +55,10 @@ export function drawingPreview(surface,load){
     // sandbox, without granting its scripts access to project files or APIs.
     seek?.abort();
     const controller=seek=new AbortController();
+    if(view.manifest!==manifest||view.values!==values)decoder.close();
     let frames;
     try{
-      frames=await decoder.sample(visuals,settings.fps,controller.signal,settings.timeoutMs);
+      frames=await decoder.sample(visuals,settings.fps,controller.signal,settings.timeoutMs,settings.previewScale);
     }catch(err){if(controller.signal.aborted)return;throw err;}
     if(view!==active||serial!==sequence)return;
     const doc=view.manifest===manifest&&view.values===values?undefined:{manifest,values};

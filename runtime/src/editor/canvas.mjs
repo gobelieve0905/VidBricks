@@ -129,20 +129,32 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
       raf=requestAnimationFrame(()=>{if(!drag&&!playing())highlight(pickAt(e)?.dataset.hit);});
   });
   function draw() {
-    leave();targets.clear();
-    const fragment=document.createDocumentFragment();
+    leave();
+    // While playing, patch existing hit rectangles in composition order. Keep
+    // real targets for selection/drop, including on the very next pointerdown.
+    const reuse=playing();
+    let index=0;
+    targets.clear();
+    const fragment=reuse?null:document.createDocumentFragment();
     const rects=new Map();
     function add(id,rect,outline=false,row) {
-      const layer=document.createElement('div');
-      layer.dataset.hit=id;
-      if(!outline&&related.has(id))layer.classList.add('related');
-      for (const [key,v] of Object.entries(rect)) layer.style[key]=v+'px';
+      const old=reuse?hits.children[index++]:null;
+      const same=old?.dataset.hit===id&&old.classList.contains('outline')===outline;
+      const layer=same?old:document.createElement('div');
+      if(!same)layer.dataset.hit=id;
+      if(!outline)layer.classList.toggle('related',related.has(id));
+      for(const [key,v] of Object.entries(rect)){
+        const value=v+'px';
+        if(layer.style[key]!==value)layer.style[key]=value;
+      }
       if(row&&angle(row)&&!(Array.isArray(row.tr.matrix)&&Math.abs((row.tr.scaleX??row.tr.scale)-(row.tr.scaleY??row.tr.scale))>1e-8)){
         const [x,y]=row.tr.pivot;
         layer.style.transformOrigin=(x-rect.left)+'px '+(y-rect.top)+'px';
         layer.style.transform='rotate('+angle(row)+'deg)';
+      }else if(same&&layer.style.transform){
+        layer.style.transform=layer.style.transformOrigin='';
       }
-      if (outline) {
+      if (outline&&!same) {
         layer.className='outline';
         const node=graph.nodes.get(id);
         for (const action of node.scalable?['move','scale','scaleX','scaleY']:['move']) {
@@ -155,7 +167,8 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
         }
       }
       if(!outline)targets.set(id,layer);
-      fragment.append(layer);
+      if(fragment)fragment.append(layer);
+      else if(!same){if(old)old.replaceWith(layer);else hits.append(layer);}
     }
     for (const {row} of art) {
       const rect=box(row);
@@ -175,7 +188,8 @@ export function canvas({surface,scene,playing,pause,panel,read,preview,commit,er
       }
       if (rect) add(id,rect,true);
     }
-    hits.replaceChildren(fragment);
+    if(fragment)hits.replaceChildren(fragment);
+    else while(hits.children.length>index)hits.lastElementChild.remove();
   }
   surface.onpointerdown=e=>{
     if (e.button!==0 || drag || point || read().busy) return;

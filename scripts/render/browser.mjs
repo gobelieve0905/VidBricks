@@ -57,36 +57,84 @@ async function serve(script,job,assets,receive) {
 }
 
 // The entry module must implement async seekFrame(frame) and set body.dataset.frame.
-export async function openPage(browser,url){
+export async function openPage(browser,url,viewport){
   const page=await browser.newPage();
+  if(viewport&&(page.viewport()?.width!==viewport.width||page.viewport()?.height!==viewport.height))
+    await page.setViewport({width:viewport.width,height:viewport.height,deviceScaleFactor:1});
   await page.goto(url);
   await page.waitForFunction(()=>typeof window.seekFrame==='function',{timeout:15000});
   return page;
 }
 
-export async function withPage({script,job,assets=new Map(),receive,offlineFrames=false},run){
+// Serial batch, one warm process. Never retain a page, server, origin or
+// project between deliveries. Only take an idle process with the same profile.
+export function renderSession({idleMs=15000,maxJobs=24}={}){
+  let idle,timer,closed=false;
+  async function retire(){
+    clearTimeout(timer);
+    const old=idle;idle=undefined;
+    await old?.browser.close();
+  }
+  return {
+    async take(key){
+      if(!closed&&idle?.key===key&&idle.browser.connected){
+        clearTimeout(timer);
+        const entry=idle;idle=undefined;
+        return entry;
+      }
+      await retire();
+    },
+    async release(entry){
+      if(closed||idle||!entry.browser.connected||entry.jobs>=maxJobs)return entry.browser.close();
+      idle=entry;
+      timer=setTimeout(()=>void retire().catch(()=>{}),idleMs);
+      timer.unref();
+    },
+    async close(){closed=true;await retire();}
+  };
+}
+
+export async function withPage({script,job,assets=new Map(),receive,offlineFrames=false,session},run){
   const shell=resolveRendererShell();
   const {width,height}=job.scene;
   const server=await serve(script,job,assets,receive);
-  let browser;
+  let browser,context,entry,completed=false;
+  const isolated=job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-');
+  // Restricted jobs pin their own ephemeral proxy origin on the command line.
+  const pool=job.mode==='export'&&!isolated?session:undefined;
   const start=performance.now();
   try{
     const shellInfo=assertUsableRendererIdentity(shellIdentity(shell),'浏览器渲染器');
     assertRendererIdentity(job.pipeline?.renderer?.identity?.shell,shellInfo,'浏览器渲染器');
     // Avoid duplicating large pixel uploads in DevTools network events.
-    browser=await puppeteer.launch(rendererLaunchOptions({shell,width,height,offlineFrames,
-      protocolTimeout:(job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-'))?30000:undefined,
-      isolatedProxy:(job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-'))?server.url:undefined}));
-    const page=await openPage(browser,server.url);
+    const key=JSON.stringify([shell,shellInfo.sha256,offlineFrames]);
+    entry=await pool?.take(key);
+    if(entry){
+      browser=entry.browser;
+      try{context=await browser.createBrowserContext();}
+      catch{
+        // Retry only before any project code has run.
+        await browser.close().catch(()=>{});
+        entry=browser=undefined;
+      }
+    }
+    browser??=await puppeteer.launch(rendererLaunchOptions({shell,width,height,offlineFrames,
+      protocolTimeout:isolated?30000:undefined,isolatedProxy:isolated?server.url:undefined}));
+    if(pool&&!context)context=await browser.createBrowserContext();
+    const page=await openPage(context??browser,server.url,pool?job.scene:undefined);
     const browserVersion=await browser.version();
     const browserVersionNumber=browserVersion.match(/\b\d+\.\d+\.\d+\.\d+\b/)?.[0]??null;
     if(shellInfo.version&&browserVersionNumber&&shellInfo.version!==browserVersionNumber)
       throw Error('浏览器版本已变化 '+shellInfo.version+' / '+browserVersionNumber);
-    const info={browser:browserVersion,renderer:{shell:{...shellInfo,browserVersion}},readyMs:Math.round(performance.now()-start)};
+    const info={browser:browserVersion,reused:!!entry,renderer:{shell:{...shellInfo,browserVersion}},readyMs:Math.round(performance.now()-start)};
     await run({page,info});
+    await context?.close();
+    completed=true;
+    entry={browser,key,jobs:(entry?.jobs??0)+1};
   }finally{
-    try{if(browser)await browser.close()}
-    finally{server.stop()}
+    server.stop();
+    if(completed&&pool)await pool.release(entry);
+    else if(browser)await browser.close();
   }
 }
 

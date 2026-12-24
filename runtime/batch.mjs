@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {saveJson} from '../src/files.mjs';
-import {deliver} from './delivery.mjs';
+import {deliver,withDeliverySession} from './delivery.mjs';
 import {historyRows,historySnapshot,holdVersions} from './version-export.mjs';
 import {exportRate} from './src/export-rate.mjs';
 import {editionSnapshot} from './host.mjs';
@@ -153,7 +153,8 @@ export class BatchQueue {
     this.abort=new AbortController();
     const {release}=held;
     try{this.persist();}catch(error){release();throw error;}
-    this.worker=this.run(captured).catch(error=>{
+    const run=session=>this.run(captured,session);
+    this.worker=(this.render===deliver&&queued.length>1?withDeliverySession(run):run()).catch(error=>{
       this.record.status='interrupted';
       for(const job of jobs)if(pending.includes(job.status))Object.assign(job,{status:'failed',error:error.message});
       this.record.error=error.message;
@@ -164,7 +165,7 @@ export class BatchQueue {
     while(this.record.status==='paused')await new Promise(resolve=>this.wake=resolve);
     this.abort.signal.throwIfAborted();
   }
-  async run(captured) {
+  async run(captured,session) {
     const r=this.record,signal=this.abort.signal;
     for(const job of r.jobs) {
       if(job.status!=='queued')continue;
@@ -185,7 +186,7 @@ export class BatchQueue {
         }
         const {width,height,fps}=snapshot.job.scene;
         Object.assign(job.params,{width,height,fps:r.fps??fps});
-        await this.render(snapshot,job.destination,{signal,onProgress:progress,fps:r.fps});
+        await this.render(snapshot,job.destination,{signal,onProgress:progress,fps:r.fps,session});
         job.status='done';job.percent=100;job.bytes=fs.statSync(job.destination).size;
       } catch(error) {
         job.status=signal.aborted?'cancelled':'failed';

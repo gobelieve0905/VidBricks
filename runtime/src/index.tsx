@@ -14,13 +14,13 @@ declare global {
 async function initialize() {
   const response = await fetch('/input.json');
   if (!response.ok) throw Error('工程快照加载失败 '+response.status);
-  const {project,manifest,values,scene:{id},mode,only,reviewIds,componentExport,timeoutMs,canvasAudit,controlAudit} = await response.json();
+  const {project,manifest,values,scene:{id},mode,only,reviewIds,componentExport,timeoutMs,canvasAudit,controlAudit,profile} = await response.json();
   const scene = selectScene(manifest,id);
   const registry=extendCatalog(builtins,manifest,drawings);
   const bound = validateProject(registry,manifest,values).get(id);
   if (only && (mode!=='check' || !bound.graph.nodes.has(only))) throw Error('无效的单层检查 '+only);
   const background=componentExport?.transparent?'transparent':manifest.background??options.background;
-  const config={...scene,mode,timeoutMs,background};
+  const config={...scene,mode,timeoutMs,background,profile};
   // A/B/B/A repeats the same edit across isolated, preview and export
   // passes. Only reuse the binding inside this immutable audit snapshot.
   // Every probe must still execute the painter and read fresh pixels.
