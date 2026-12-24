@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {Worker,isMarkedAsUntransferable} from 'node:worker_threads';
 import {screenshotPixels} from './screenshot.mjs';
 import {openPage,withPage,sampleTree} from './browser.mjs';
 import {waveBlocks,rate} from './pcm.mjs';
@@ -40,7 +41,11 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   const bytes=width*height*4,routes=[];
   const temp=path.join(raw,'partial.mp4'),out=path.join(raw,'output.mp4');
   const compare=reuseScreen&&mode==='screen'&&workers===1;
-  const tagged=compare&&process.platform==='darwin';
+  const autoCanvas=job.mode==='export'&&!job.componentExport;
+  const resample=workers===1&&job.mode==='export'&&fps>job.scene.fps;
+  const pipelined=workers===1&&process.env.VIDBRICKS_RENDER_PACING!=='display'&&
+    (mode==='opaque-canvas'||job.mode==='export');
+  const tagged=(compare||resample)&&process.platform==='darwin';
   const freshTag=Buffer.of(0),repeatTag=Buffer.of(1);
   const encoder=streamEncoder({raw,temp,width,height,count,fps,channels,tagged,
     expectedIdentity:pipeline.renderer?.identity?.encoder});
@@ -113,13 +118,37 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     }
     return value;
   }
-  async function render(page,i,captured){
+  // The browser stays sequential. Offload large PNGs only after capture and
+  // frame validation; the next seek can then overlap decoding and hashing.
+  let decoder,pendingDecode;
+  async function decode(encoded){
+    if(!decoder){
+      decoder=new Worker(new URL('./screenshot-worker.mjs',import.meta.url),{workerData:{width,height},execArgv:[]});
+      decoder.on('error',error=>pendingDecode?.reject(error));
+      decoder.on('exit',()=>{
+        pendingDecode?.reject(Error('截图解码线程已退出'));
+        decoder=undefined;
+      });
+      decoder.on('message',data=>pendingDecode.resolve(data));
+    }
+    assert(!pendingDecode);
+    pendingDecode=Promise.withResolvers();
+    try{
+      const transfers=[encoded,spare].filter(b=>b&&b.byteLength===b.buffer.byteLength&&!isMarkedAsUntransferable(b.buffer));
+      decoder.postMessage({encoded,spare},transfers.map(b=>b.buffer));
+      spare=undefined;
+      const {pixels,checksum}=await pendingDecode.promise;
+      return {bytes:Buffer.from(pixels.buffer,pixels.byteOffset,pixels.byteLength),checksum};
+    }finally{pendingDecode=undefined;}
+  }
+  async function render(page,i,captured,prior){
     const t=performance.now(),slot={captured};
     waiting.set(i,slot);
     try{
       const f=(timing?timing.frame(i):i)+(job.componentExport?.offset??0);
-      const route=await page.evaluate(seekAndCapture,{f,index:i,width,height,mode,reuseScreen:compare});
+      const route=await page.evaluate(seekAndCapture,{f,index:i,width,height,mode,reuseScreen:compare,autoCanvas});
       if(route==='repeat'){
+        if(prior)await prior;
         assert(compare&&previous);
         slot.bytes=previous;
         probes[i%8]=probes[(i-1)%8];
@@ -127,21 +156,32 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       }else if(route==='screen'){
         const capture=()=>page.screenshot({type:'png',optimizeForSpeed:true});
         const encoded=await capture();
-        const [state,pixels]=await Promise.all([
-          page.evaluate(()=>({at:document.body.dataset.frame,
-            buffered:!!document.querySelector('#stage [data-vb-ahead]')})),
-          Promise.resolve().then(()=>screenshotPixels(encoded,width,height,spare))
-        ]);
-        slot.bytes=pixels;
+        timings.pngBytes+=encoded.byteLength;
+        const state=await page.evaluate(()=>({at:document.body.dataset.frame,
+          buffered:!!document.querySelector('#stage [data-vb-ahead]')}));
         assert.equal(state.at,String(f));
+        // The preceding frame owns the decoder and repeat buffers until done.
+        // Buffered video may need a second screenshot before the page moves.
+        if(prior){
+          const last=await prior;
+          if(last.error)throw last.error;
+        }
+        signal?.throwIfAborted();
+        if(captured&&width*height>=1280*720&&!(compare&&state.buffered)&&count>1){
+          captured();
+          Object.assign(slot,await decode(encoded));
+          record.offloadedFrames=(record.offloadedFrames??0)+1;
+        }else slot.bytes=screenshotPixels(encoded,width,height,spare);
         if(compare){
-          let sample=probe(pixels);
+          let sample=probe(slot.bytes);
           if(state.buffered&&probes.includes(sample)){
             // A promoted decoder may still show its previous texture.
-            slot.checksum=hash(pixels);
+            slot.checksum=hash(slot.bytes);
             if(slot.checksum!==hashes[i-1]&&hashes.includes(slot.checksum,Math.max(0,i-8))){
               await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-              slot.bytes=screenshotPixels(await capture(),width,height);
+              const fresh=await capture();
+              timings.pngBytes+=fresh.byteLength;
+              slot.bytes=screenshotPixels(fresh,width,height);
               assert.equal(await page.evaluate(()=>document.body.dataset.frame),String(f));
               slot.checksum=hash(slot.bytes);
               sample=probe(slot.bytes);
@@ -161,14 +201,26 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     }catch(error){captured?.({error});return {error}}
     finally{waiting.delete(i);captured?.();}
   }
-  function schedule(page,i){
+  function schedule(page,i,prior){
     if(i>=count)return null;
-    if(mode!=='opaque-canvas'||workers!==1||process.env.VIDBRICKS_RENDER_PACING==='display'){
+    // A higher output rate can map consecutive samples to the very same
+    // project frame. Keep the presentation timestamps, not another seek.
+    if(resample&&i>0&&timing.frame(i)===timing.frame(i-1)){
+      const done=prior.then(frame=>{
+        if(frame.error)return frame;
+        routes[i]=routes[i-1];
+        probes[i%8]=probes[(i-1)%8];
+        record.reusedFrames=(record.reusedFrames??0)+1;
+        return {i,repeat:true,bytes:frame.bytes,ms:0};
+      });
+      return {captured:done,done};
+    }
+    if(!pipelined){
       const done=render(page,i);
       return {captured:done,done};
     }
     const {promise:captured,resolve}=Promise.withResolvers();
-    return {captured,done:render(page,i,resolve)};
+    return {captured,done:render(page,i,resolve,prior)};
   }
   let child,closed,deadline,stderr='';
   const stop=()=>{child?.stdin.destroy();child?.kill();};
@@ -197,14 +249,14 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       const t=performance.now();
       timings.startupMs=t-launch;
       // One outstanding slot per page plus the frame being written. No unbounded reordering queue.
-      const slots=pages.map(schedule);
+      const slots=pages.map((page,i)=>schedule(page,i));
       for(let i=0;i<count;i++){
         const k=i%workers;
         const current=slots[k];
         const ready=await current.captured;
         signal?.throwIfAborted();
         if(ready?.error)throw ready.error;
-        slots[k]=schedule(pages[k],i+workers);
+        slots[k]=schedule(pages[k],i+workers,current.done);
         let frame=await current.done;
         signal?.throwIfAborted();
         if(frame.error)throw frame.error;
@@ -282,6 +334,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     clearTimeout(deadline);
     signal?.removeEventListener('abort',stop);
     child?.stdin.destroy();
+    await decoder?.terminate();
     if(closed)await closed;
     fs.rmSync(temp,{force:true});
     if(stderr)console.error(stderr);

@@ -78,13 +78,14 @@ test('switch capture on overlay and transparency without changing the final pixe
         };`
     };
     const raw=path.join(base,'auto');
-    const auto=await renderStream({...options,job:{...options.job,mode:'export'},raw,mode:'opaque-canvas'});
+    const auto=await renderStream({...options,job:{...options.job,mode:'export'},raw});
     assert.deepEqual(auto.routesByFrame,['canvas','screen','canvas','screen','screen','canvas']);
     assert.equal(auto.checkedFrames,0);
     assert.equal(fs.existsSync(path.join(raw,'output.mp4')),true);
     assert.equal(fs.readdirSync(raw).some(n=>n.endsWith('.png')),false);
     const control=path.join(base,'control');
-    await renderStream({...options,raw:control});
+    const reference=await renderStream({...options,raw:control});
+    assert.equal(reference.routes.screen,options.count);
     const hashes=dir=>JSON.parse(fs.readFileSync(path.join(dir,'rgba-hashes.json')));
     assert.deepEqual(hashes(raw),hashes(control));
     assert.equal(new Set(hashes(raw)).size,options.count);
@@ -94,6 +95,8 @@ test('switch capture on overlay and transparency without changing the final pixe
     const doubled=await renderStream({...options,job:{scene,mode:'export'},timing,count:timing.count,raw:twice,mode:'opaque-canvas'});
     assert.deepEqual(hashes(twice),hashes(raw).flatMap(key=>[key,key]));
     assert.equal(doubled.fps,60);
+    assert.equal(doubled.reusedFrames,options.count);
+    assert.deepEqual(doubled.routesByFrame,auto.routesByFrame.flatMap(route=>[route,route]));
     assert.equal(doubled.audioSha256,auto.audioSha256);
     await assert.rejects(renderStream({...options,raw}),/empty render directory/);
     const failed=path.join(base,'failed');
@@ -112,6 +115,44 @@ test('switch capture on overlay and transparency without changing the final pixe
     assert.equal(done.channels,1);
     assert.equal(done.encoder,process.platform==='win32'?'FFmpeg 9.1':'AVFoundation');
     assert.deepEqual(hashes(retry),hashes(control));
+  });
+
+test('HD export overlaps lossless decode without reusing a stale screen across canvas or buffered frames',
+  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+    const base=fs.mkdtempSync(path.join(os.tmpdir(),'render-overlap-'));
+    t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+    const scene={width:1280,height:720,fps:30,duration:8};
+    const options={job:{scene},count:scene.duration,makeAudio:()=>new Int16Array(scene.duration*1600*2),
+      script:`const stage=document.querySelector('#stage');
+        window.seekFrame=async f=>{
+          stage.style.cssText='width:1280px;height:720px;background:'+(f===4||f>=6?'green':'red');
+          stage.innerHTML=f>=6?'<div hidden data-vb-ahead="1"></div>':'';
+          if(f===2){
+            const c=document.createElement('canvas');
+            c.width=1280;c.height=720;c.style.display='block';c.dataset.frameSurface='';
+            const ctx=c.getContext('2d');ctx.fillStyle='blue';ctx.fillRect(0,0,c.width,c.height);
+            stage.append(c);
+          }
+          document.body.dataset.frame=String(f);
+        };`};
+    const reference=path.join(base,'screen');
+    await renderStream({...options,raw:reference});
+    const expected=JSON.parse(fs.readFileSync(path.join(reference,'rgba-hashes.json')));
+    const job={scene,mode:'export'};
+    const record=await renderStream({...options,job,reuseScreen:true,expected,raw:path.join(base,'fast')});
+    assert.equal(record.checkedFrames,scene.duration);
+    assert.equal(record.reusedFrames,2);
+    assert.equal(record.recheckedFrames,1);
+    assert.equal(record.routes.canvas,1);
+    if(process.env.VIDBRICKS_RENDER_PACING!=='display')assert.equal(record.offloadedFrames,4);
+    const {withPage}=await import('./browser.mjs');
+    const {seekAndCapture}=await import('./surface.mjs');
+    await withPage(options,async({page})=>{
+      assert.equal(await page.evaluate(seekAndCapture,{f:2,width:scene.width,height:scene.height}),'screen');
+    });
+    const failed=path.join(base,'mismatch');
+    await assert.rejects(renderStream({...options,job,raw:failed,expected:expected.toReversed()}),/Sequential render mismatch/);
+    for(const file of ['output.mp4','partial.mp4'])assert(!fs.existsSync(path.join(failed,file)));
   });
 
 test('截图快速解码和通用解码逐字节一致，校验失败时拒绝损坏数据',async()=>{

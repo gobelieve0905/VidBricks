@@ -192,7 +192,10 @@ export function createStage(container:HTMLElement,config:Config) {
             row.font,row.font?families.get(row.font):undefined));
         }
       });
-      if (!live) for (const cue of cues) {
+      // Export mixes audio in the host and only consumes these frames visually.
+      // Do not seek an HTMLAudioElement for every frame when its samples are
+      // already supplied by the independent lossless PCM mix.
+      if (!live && mode!=='export') for (const cue of cues) {
         const seconds = (frame-cue.start+cue.trimBefore)/fps;
         wait(cue.id,cue.asset,soundReady(cue.id,assetUrl(cue.asset),seconds,signal,cue.loop));
       }

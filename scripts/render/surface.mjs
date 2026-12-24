@@ -1,10 +1,11 @@
-// Runs in the isolated renderer page. Only an explicitly opted-in plain surface can bypass composition.
-export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen}){
+// Runs in the isolated renderer page. A safe, full-frame opaque surface can bypass browser screenshots.
+export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false}){
   await window.seekFrame(f);
   await document.fonts.ready;
   await Promise.all([...document.images].map(image=>image.decode()));
   if(document.body.dataset.frame!==String(f))throw Error('wrong frame '+f);
-  if(reuseScreen){
+  async function screen(){
+    if(!reuseScreen)return 'screen';
     const stage=document.getElementById('stage');
     // Stretch and hold can map adjacent output frames to the same media
     // sample. Markup alone cannot distinguish changing video pixels.
@@ -25,35 +26,38 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen}){
     window.seekFrame.lastVideo=active;
     return repeat?'repeat':'screen';
   }
-  if(mode!=='opaque-canvas')return 'screen';
+  // Review and observation pages have no pixel upload endpoint.
+  if(mode!=='opaque-canvas'&&!autoCanvas)return screen();
   const canvas=document.querySelector('#stage > canvas[data-frame-surface],#stage > div > canvas[data-frame-surface]');
-  if(!canvas||canvas.width!==width||canvas.height!==height||devicePixelRatio!==1)return 'screen';
+  if(!canvas||canvas.width!==width||canvas.height!==height||devicePixelRatio!==1)return screen();
   const rect=canvas.getBoundingClientRect();
-  if(rect.x!==0||rect.y!==0||rect.width!==width||rect.height!==height)return 'screen';
+  if(rect.x!==0||rect.y!==0||rect.width!==width||rect.height!==height)return screen();
   // Recheck each frame. Late DOM overlays, CSS effects and clipping must not be dropped.
   for(let node=canvas;node;node=node.parentElement){
     const s=getComputedStyle(node);
     const bounds=node.getBoundingClientRect();
-    if(bounds.x!==0||bounds.y!==0||bounds.width!==width||bounds.height!==height)return 'screen';
+    if(bounds.x!==0||bounds.y!==0||bounds.width!==width||bounds.height!==height)return screen();
     if(s.display==='none'||s.visibility!=='visible'||s.opacity!=='1'||s.transform!=='none'||
        s.translate!=='none'||s.rotate!=='none'||s.scale!=='none'||s.filter!=='none'||
        s.mixBlendMode!=='normal'||s.clipPath!=='none'||s.maskImage!=='none'||s.clip!=='auto'||
        s.boxShadow!=='none'||s.borderRadius!=='0px'||s.outlineStyle!=='none'||node.shadowRoot||
        s.padding!=='0px'||s.borderWidth!=='0px'||s.contentVisibility!=='visible'||
-       ['::before','::after'].some(p=>getComputedStyle(node,p).content!=='none'))return 'screen';
+       ['::before','::after'].some(p=>getComputedStyle(node,p).content!=='none'))return screen();
     if(node===document.documentElement)break;
     for(const other of node.parentElement.childNodes){
       if(other===node||['SCRIPT','STYLE','HEAD'].includes(other.nodeName)||other.nodeType===8)continue;
       if(other.nodeType===3&&!other.textContent.trim())continue;
-      return 'screen';
+      return screen();
     }
   }
   const ctx=canvas.getContext('2d');
-  if(!ctx)return 'screen';
+  if(!ctx)return screen();
   let pixels;
   try{pixels=ctx.getImageData(0,0,width,height).data}
-  catch(e){if(e.name==='SecurityError')return 'screen';throw e}
-  for(let j=3;j<pixels.length;j+=4)if(pixels[j]!==255)return 'screen';
+  catch(e){if(e.name==='SecurityError')return screen();throw e}
+  for(let j=3;j<pixels.length;j+=4)if(pixels[j]!==255)return screen();
+  // A later screen frame must not match markup from before this canvas.
+  if(reuseScreen)window.seekFrame.lastMarkup=null;
   const response=await fetch('/'+index,{method:'POST',body:pixels,signal:AbortSignal.timeout(20000)});
   if(!response.ok)throw Error(await response.text());
   return 'canvas';
