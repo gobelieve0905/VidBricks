@@ -184,8 +184,12 @@ try{
       assert.equal(await page.evaluate(name),'历史窗景');
       await page.click('#assistant');
       await page.waitForSelector('#aiPrompt',{visible:true});
+      // Empty agent discovery expands the connection panel and moves the send button.
+      await page.waitForSelector('#aiSheet .aiLog[aria-label]');
+      await page.waitForSelector('#agentPicker option');
       await page.type('#aiPrompt','恢复快照');
-      await page.click('#aiRequest');
+      assert.equal(await page.$eval('#aiPrompt',el=>el.value),'恢复快照');
+      await page.locator('#aiRequest').click();
       await page.waitForSelector('#historyDialog .versionRows article',{visible:true});
       await page.keyboard.press('Escape');
       await page.waitForSelector('#historyDialog',{hidden:true});
@@ -195,7 +199,8 @@ try{
       console.error(errors,await page.evaluate(()=>({
         dialog:document.querySelector('#historyDialog')?.innerText.slice(-600),
         notice:document.querySelector('#notice')?.textContent,
-        actions:window.actionLog?.slice(-6)
+        actions:window.actionLog?.slice(-6),
+        panel:document.querySelector('#aiSheet')?.innerText.slice(-350)
       })).catch(()=>null));
       throw e;
     }
