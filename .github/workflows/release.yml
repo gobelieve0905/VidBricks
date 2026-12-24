@@ -43,16 +43,20 @@ jobs:
           cache: npm
       - name: Check shared first-launch content on both platforms
         run: node scripts/desktop-parity-smoke.mjs
-      - name: macOS unit, integration, and browser input checks
+      - name: Prepare and measure macOS renderer
         if: runner.os == 'macOS'
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node bin.mjs prepare
-          npm test
           npm --prefix runtime ci --ignore-scripts --no-audit --no-fund
           npm --prefix scripts/render ci --ignore-scripts --no-audit --no-fund
-          npm --prefix runtime test
           npm --prefix scripts/render test
+          node scripts/render/benchmark.mjs "$RUNNER_TEMP/render-baseline.json"
+      - name: macOS unit, integration, and browser input checks
+        if: runner.os == 'macOS'
+        run: |
+          npm test
+          npm --prefix runtime test
           node runtime/test/verify-hotfix.mjs
           node scripts/verify-creative-freedom.mjs --integration
           node runtime/test/verify-workflow.mjs
@@ -115,7 +119,7 @@ jobs:
             ${{ runner.temp }}/mac-library-first-launch.png
             ${{ runner.temp }}/mac-library-portable-first-launch.png
           if-no-files-found: warn
-      - name: Windows 单元测试与集成测试
+      - name: 准备并测量 Windows 渲染器
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -124,11 +128,22 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node bin.mjs prepare
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm.cmd test
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($scope in 'runtime','scripts/render') {
             npm.cmd --prefix $scope ci --ignore-scripts --no-audit --no-fund
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          npm.cmd --prefix scripts/render test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/render/benchmark.mjs "$env:RUNNER_TEMP/render-baseline.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Windows 单元测试与集成测试
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm.cmd test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($scope in 'runtime','scripts/render') {
             npm.cmd --prefix $scope test
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
@@ -146,8 +161,6 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/catalog.mjs --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Render baseline on native runner
-        run: node scripts/render/benchmark.mjs "${{ runner.temp }}/render-baseline.json"
       - name: Upload render baseline
         if: always()
         uses: actions/upload-artifact@v4
