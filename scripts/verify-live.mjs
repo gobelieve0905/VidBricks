@@ -30,7 +30,7 @@ async function launch(name) {
   const cwd=path.join(out,name);
   // The CLI archive carries the blank-project template. This cross-window
   // test needs the selectable layers of the checked-in demonstration scene.
-  fs.cpSync(path.join(here,'starter'),cwd,{recursive:true});
+  fs.cpSync(path.join(here,'starter'),cwd,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
   const child=fork(cli,['studio','--no-open'],{cwd,env,silent:true});
   const code=once(child,'exit');
   projects.push({child,code});
@@ -50,22 +50,39 @@ async function waitFor(fn) {
 try {
   const urls=[await launch('甲 工程'),await launch('乙 工程')];
   await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1360,height:840}}},async({page})=>{
-    for(const url of [...urls,urls[0]]) {
+    for(const url of urls) {
       const p=await page.browser().newPage();
       windows.push(p);
       p.on('pageerror',error=>errors.push(error.message));
+      await p.setViewport({width:1360,height:840});
       await p.goto(url);
-      await p.waitForFunction(()=>window.vidbricks&&document.body.dataset.frame==='0',{timeout:12000});
+      try{
+        await p.waitForFunction(()=>window.vidbricks&&document.body.dataset.frame==='0',{timeout:12000});
+      }catch(error){
+        console.error('Window',windows.length,errors,await p.evaluate(()=>({
+          frame:document.body.dataset.frame,playback:window.vidbricks?.playback(),
+          notice:document.querySelector('#notice')?.textContent
+        })).catch(()=>null));
+        throw error;
+      }
     }
+    // A duplicate tab cannot take over the original browser session.
+    const duplicate=await page.browser().newPage();
+    try{
+      await duplicate.goto(urls[0]);
+      await duplicate.waitForFunction(()=>document.body.innerText.includes('此工程已打开')||document.body.innerText.includes('already open'));
+      assert.equal(await duplicate.evaluate(()=>!!window.vidbricks),false);
+    }finally{await duplicate.close();}
     const list=await waitFor(async()=>{
       const result=await studio.projects();
-      if(result.flatMap(v=>v.windows).length===3)return result;
+      if(result.flatMap(v=>v.windows).length===2)return result;
     });
     const [a,b]=['甲 工程','乙 工程'].map(name=>list.find(v=>v.name===name));
-    assert.equal(a.windows.length,2);
-    await assert.rejects(studio.layers({project:a.id}),/windowId/);
+    assert.equal(a.windows.length,1);
+    assert.equal(b.windows.length,1);
+    await assert.rejects(studio.layers({project:a.id,windowId:b.windows[0].windowId}),/windowId/);
     const scope={project:a.id,windowId:a.windows[0].windowId};
-    const [main,other]=[windows[0],windows[2]];
+    const [main,other]=windows;
     const production=(name,args)=>studioRequest(name,{...scope,...args});
     const frame=async()=>(await production('video_frames',{frames:[18],maxEdge:320})).content[1].data;
     const original=await frame();
@@ -93,7 +110,7 @@ try {
     await assert.rejects(studio.apply(request),/预览/);
     await studio.preview(request);
     await assert.rejects(studio.apply({...request,operations:[{...request.operations[0],value:'另一份'}]}),/预览/);
-    await assert.rejects(studio.apply({...request,windowId:a.windows[1].windowId}),/变化/);
+    await assert.rejects(studio.apply({...request,windowId:b.windows[0].windowId}),/windowId/);
     await assert.rejects(studio.apply({...request,project:b.id,windowId:b.windows[0].windowId}),/变化/);
     assert.equal((await studio.apply(request)).saved,false);
     await main.waitForFunction(()=>document.querySelector('[data-demo-title]')?.textContent==='同窗精修');

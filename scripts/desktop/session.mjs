@@ -24,6 +24,11 @@ export async function desktop(standard,exercise) {
   delete env.VIDBRICKS_AGENT;
   await new Promise(resolve=>reserve.close(resolve));
   const loaded=name=>import(pathToFileURL(path.join(agent,name)).href);
+  // Preserve the prepared renderer when the child switches to an isolated HOME.
+  const {toolCache,shellPath}=await loaded('scripts/render/prepare.mjs');
+  env.VIDBRICKS_TOOL_CACHE=toolCache();
+  const shell=shellPath();
+  if(shell&&!shell.startsWith(env.VIDBRICKS_TOOL_CACHE+path.sep))env.VIDBRICKS_SHELL=shell;
   const {withPage}=await loaded('scripts/render/browser.mjs');
   const cli=path.join(agent,'bin.mjs');
   const errors=[];
@@ -73,9 +78,13 @@ export async function desktop(standard,exercise) {
         return;
       }
       throw Error('Editor not ready');
+    }catch(error){
+      failed=true;
+      throw error;
     }finally{
       child.stdin.end();clearTimeout(timer);
-      assert.equal((await closed)[0],0);
+      const [code]=await closed;
+      if(!failed)assert.equal(code,0);
     }
   }
   try {
