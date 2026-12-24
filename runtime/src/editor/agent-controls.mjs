@@ -476,7 +476,7 @@ export function modelPicker(api,warn,compact=false,chat={},owner=chat){
       state.textContent=data.status==='login'?ui('请先在原生客户端登录','Sign in using your client'):
         data.status==='ready'?ui('已连接','Connected'):ui('请在客户端确认状态','Check your client');
       if(!data.models.length&&data.status!=='login'&&['codex','pi','claude','acp'].includes(current.protocol)){
-        state.textContent=ui('客户端未列出模型。可输入模型 ID 或沿用原生设置。','No models listed. Enter a model ID or keep client defaults.');
+        state.textContent+=' · '+ui('客户端未列出模型。可输入模型 ID 或沿用原生设置。','No models listed. Enter a model ID or keep client defaults.');
         panel.open=true;
       }
     }catch(e){

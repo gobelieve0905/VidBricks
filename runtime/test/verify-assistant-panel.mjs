@@ -96,6 +96,8 @@ try {
           [...panel.querySelectorAll('button')].find(b=>b.textContent.includes('检查连接')).click();
         },state);
         await page.waitForFunction(label=>document.querySelector('#agentPicker').closest('details').innerText.includes(label),{},label);
+        const connection=await page.$eval('#agentPicker',n=>n.closest('details').innerText);
+        assert.equal(connection.includes('客户端未列出模型'),state!=='login');
         assert.equal(await value('#aiPrompt'),text);
         assert.match(await page.$eval('.aiChips',n=>n.textContent),/展示台标题.*附加帧/);
         assert.equal(await page.evaluate(()=>queries.length),0);
