@@ -18,7 +18,7 @@ try{
     if(fail&&to===path.join(directory,fail))throw Object.assign(Error('ENOSPC'),{code:'ENOSPC'});
     return rename(from,to);
   };
-  fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true});
+  fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
   const empty=await startEditor({directory,hotfixes:{current:()=>undefined}});
   try{
     await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1050,height:800}}},async({page})=>{
@@ -58,6 +58,11 @@ try{
       window.fetch=(url,options)=>{
         const u=new URL(url,location.href);
         if(u.origin!==location.origin)throw Error('禁止外部访问');
+        if(u.pathname==='/save'){
+          const response=send(url,options);
+          window.saveResult=response.then(r=>r.ok?r.clone().json():{failed:r.status});
+          return response;
+        }
         if(u.pathname==='/ai'){
           const {action}=JSON.parse(options.body);
           if(action==='agents')return Promise.resolve(Response.json({agents:[],apps:[]}));
@@ -162,6 +167,10 @@ try{
       assert.notEqual(readJson(path.join(directory,fail)).compositions[0].objects[0].name,'历史窗景');
       fail=process.argv.includes('--fail-index')?'.vidbricks/versions/index.json':'';
       await page.evaluate(()=>document.querySelector('#save').click());
+      const result=await page.evaluate(()=>window.saveResult);
+      assert.equal(result.failed,undefined);
+      if(fail)assert.match(result.historyError??'',/ENOSPC/);
+      else assert.equal(result.historyError,undefined);
       await page.waitForFunction(()=>document.querySelector('#save').disabled&&!document.querySelector('#undo').disabled);
       if(fail){
         await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('历史登记失败'));
@@ -182,6 +191,13 @@ try{
       await page.waitForSelector('#historyDialog',{hidden:true});
       assert.deepEqual(errors,[]);
       console.log('PASS history list, create, rename, pin, filter, compare, restore, undo, redo, save, reopen');
-    }catch(e){console.error(errors,await page.$eval('#historyDialog',n=>n.innerText.slice(-600)));throw e;}
+    }catch(e){
+      console.error(errors,await page.evaluate(()=>({
+        dialog:document.querySelector('#historyDialog')?.innerText.slice(-600),
+        notice:document.querySelector('#notice')?.textContent,
+        actions:window.actionLog?.slice(-6)
+      })).catch(()=>null));
+      throw e;
+    }
   });
 }finally{fs.renameSync=rename;try{await editor?.close();}finally{fs.rmSync(root,{recursive:true,force:true});}}

@@ -61,7 +61,7 @@ jobs:
           ) }}
     # 保持矩阵任务标识稳定。重跑失败任务时第二次改用另一套 ARM64 镜像。
     runs-on: ${{ matrix.os == 'macos-26' && github.run_attempt == '2' && 'macos-15' || matrix.os }}
-    timeout-minutes: 55
+    timeout-minutes: 75
     env:
       VIDBRICKS_REQUIRE_HISTORY: '1'
       VIDBRICKS_TEST_TAG: ${{ needs.identity.outputs.tag }}
@@ -176,12 +176,16 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          npm.cmd test
+          # 限制并行浏览器数量。渲染器单测已在基准测试前执行。
+          node --test --test-concurrency=2 'test/*.test.mjs'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($scope in 'runtime','scripts/render') {
-            npm.cmd --prefix $scope test
+          npm.cmd --prefix runtime run typecheck
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location runtime
+          try {
+            node --test --test-concurrency=2 'test/*.test.mjs'
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
+          } finally { Pop-Location }
           node scripts/verify-creative-freedom.mjs --integration
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node runtime/test/verify-workflow.mjs
