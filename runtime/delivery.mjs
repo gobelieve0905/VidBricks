@@ -50,7 +50,7 @@ export async function renderSnapshot(snapshot,{raw,signal,onProgress,makeAudio,d
     !asset[0].startsWith('image/')||staticImage(asset));
   const timing=exportTiming(job.scene,fps);
   const plan=accelerate&&!forceScreen&&reuseScreen?renderPlan(snapshot,resources,timing.count):undefined;
-  return renderStream({...snapshot,plan,session,forceScreen,profile,reuseScreen,raw,signal,onProgress,channels,timing,count:timing.count,mode:canvas?'opaque-canvas':'screen',
+  return renderStream({...snapshot,plan,session,accelerate,forceScreen,profile,reuseScreen,raw,signal,onProgress,channels,timing,count:timing.count,mode:canvas?'opaque-canvas':'screen',
     makeAudio:()=>makeAudio?makeAudio(job,assets):mixChunks(snapshot,{signal,decoder:decoder??resources?.decoder})});
 }
 

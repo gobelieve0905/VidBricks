@@ -1,11 +1,12 @@
 import {createHash} from 'node:crypto';
 import os from 'node:os';
+import {validateProject} from './src/contract.mjs';
 import {sessionDecoder} from './audio.mjs';
 
 const hash=data=>createHash('sha256').update(data).digest('hex');
 const builtins=new WeakMap();
 const plans=new WeakMap(),stores=new WeakMap();
-const supported=new Set(['Backdrop','Platform','Group','Disc','Shape','Tile','Title','Artwork','Music','AgentSfx']);
+const supported=new Set(['Backdrop','Platform','Group','Disc','Shape','Tile','Title','Artwork','Music','AgentSfx','Video']);
 
 // Only the host compiler can attest to a built-in entry. An arbitrary script
 // passed to renderStream must not gain first-export parallelism from job JSON.
@@ -52,7 +53,7 @@ export function renderResources(budget=96*1024*1024){
     }
   }
   const owner=Object.freeze({decoder:sessionDecoder(),get bytes(){return bytes;},get size(){return entries.size;}});
-  stores.set(owner,Object.freeze({
+  stores.set(owner,Object.freeze({budget,
     read(key){
       const hit=entries.get(key);
       if(hit)put(key,hit);
@@ -75,22 +76,59 @@ export function renderPlan(snapshot,resources,count){
      job.componentExport||job.isolated||job.controlAudit||job.only||job.mode!=='export'||
      process.env.VIDBRICKS_RENDER_PACING==='display')return;
   const scene=job.manifest.compositions.find(s=>s.id===id);
-  if(!scene||scene.objects.some(n=>!supported.has(n.component))||
-    [...assets.values()].some(([type])=>type.startsWith('video/')))return;
+  if(!scene||scene.objects.some(n=>!supported.has(n.component)))return;
+  const video=scene.objects.some(n=>n.component==='Video')||
+    [...assets.values()].some(([type])=>type.startsWith('video/'));
+  if(video&&(!resources||!scene.objects.some(n=>n.component==='Video'||
+    n.component==='Artwork'&&n.content?.asset?.options?.some(option=>option.kind==='video'))))return;
   const moving=[...scene.objects,...Object.values(job.values.layers?.[id]?.edits??{})]
     .some(n=>n.animation||n.keys?.length||n.effects?.length);
-  const workers=pageCount({pixels:width*height,frames:count,moving});
+  const workers=video?1:pageCount({pixels:width*height,frames:count,moving});
   if(!resources&&workers===1)return;
   const before=workers>1&&process.platform==='win32'?processorTime():undefined;
-  const images=new Map(),fonts=[];
+  const images=new Map(),media=[];
   for(const [url,[type,data]] of assets){
     if(type.startsWith('image/'))images.set(url,[type,hash(data)]);
-    else if(!type.startsWith('audio/'))fonts.push([url,type,hash(data)]);
+    else if(!type.startsWith('audio/'))media.push([url,type,hash(data)]);
   }
   const scope=JSON.stringify([width,height,fps,hash(script),job.pipeline.runtimeInputs?.digest,
-    job.pipeline.fingerprint,job.pipeline.renderer.identity.shell,fonts]);
+    job.pipeline.fingerprint,job.pipeline.renderer.identity.shell,media]);
   const cache=stores.get(resources??renderResources(16*1024*1024));
   if(!cache)return;
+  if(video){
+    // Only the pinned built-in registry can be evaluated on the host.
+    // Include every resolved visible row and every visual asset. The host
+    // still mixes all audio cues for the current revision on every export.
+    const bound=validateProject(registry,job.manifest,job.values).get(id);
+    const revision=hash(JSON.stringify([scope,job.manifest.background,[...images]]));
+    // The built-in Video is always muted on the page. Its source volume is
+    // used only by the host mixer, never by its pixels or source clock.
+    const withoutVolume=value=>({...value,props:{...value.props,volume:undefined}});
+    const visualKey=({row,input})=>row.component==='Video'
+      ?[withoutVolume(row),withoutVolume(input)]:[row,input];
+    // Keep the beginning of a long movie instead of cycling the entire LRU
+    // before reaching its cached tail on the next sequential export.
+    let remaining=cache.budget,slots=2048;
+    const prefix={
+      read(key){
+        const png=cache.read(key);
+        if(png){remaining-=png.byteLength;slots--;}
+        return png;
+      },
+      put(key,png){
+        remaining-=png.byteLength;
+        if(remaining>=0&&slots>0){cache.put(key,png);slots--;}
+      }
+    };
+    const plan={cache:prefix,workers:1,videoKey(frame,renderer){
+      if(remaining<=0||slots<=0)return;
+      const {visuals}=bound.frame(frame);
+      if(visuals.some(v=>v.canvas||v.row.mediaOverride||!supported.has(v.row.component)))return;
+      return hash(JSON.stringify([revision,renderer,frame,visuals.map(visualKey)]));
+    }};
+    plans.set(Object.freeze(plan),{job,assets,script});
+    return plan;
+  }
   const plan={cache,get workers(){
     if(!before)return workers;
     const after=processorTime(),total=after.total-before.total;

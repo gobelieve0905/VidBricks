@@ -32,10 +32,29 @@ export function expandRuns(data,bytes){
   return pixels;
 }
 
+// The adjacent Buffer can still be in the encoder pipe. Never patch it
+// in place. Reject truncated, overlapping, unaligned or out-of-frame blocks.
+export function restoreBlocks(data,previous){
+  const bytes=previous.length;
+  assert(bytes%4===0&&data.length&&data.length%4===0&&data.length<=Math.min(524288,bytes/16),'Invalid block size');
+  const frame=Buffer.from(previous);
+  let pos=0,next=0;
+  while(pos<data.length){
+    const start=data.readUInt32LE(pos)*4;
+    pos+=4;
+    const end=Math.min(start+256,bytes);
+    assert(start%256===0&&start>=next&&start<bytes&&pos+end-start<=data.length,'Invalid frame block');
+    data.copy(frame,start,pos,pos+end-start);
+    next=end;
+    pos+=end-start;
+  }
+  return frame;
+}
+
 // The caller owns an isolated job directory and provides only finalized scene inputs.
 // No previous output, fixture path or project-specific layers are consulted here.
 export async function renderStream({raw,job,assets,script,inputs,count,timing,makeAudio,mode='screen',reuseScreen=false,
-  session,plan,forceScreen=false,profile=false,signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
+  session,plan,accelerate=true,forceScreen=false,profile=false,signal,onProgress=()=>{},channels=2,workers=1,expected=null,record={},verifySource,start=performance.now()}){
   signal?.throwIfAborted();
   const pipeline=job.pipeline??defaultCodeVideoPipeline({mode:job.mode??'export'});
   assert.equal(pipeline.audio.sampleRate,codeVideoAudio.sampleRate);
@@ -66,7 +85,20 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   const resample=workers===1&&job.mode==='export'&&fps>job.scene.fps;
   const pipelined=workers===1&&process.env.VIDBRICKS_RENDER_PACING!=='display'&&
     (mode==='opaque-canvas'||job.mode==='export');
-  const tagged=(compare||resample||!!plan)&&process.platform==='darwin';
+  const hasVideo=job.mode==='export'&&assets instanceof Map&&
+    [...assets.values()].some(([type])=>type.startsWith('video/'));
+  const lookahead=accelerate&&hasVideo&&!!timing&&!job.componentExport;
+  function upcoming(i,f){
+    const frames=[];
+    for(let j=i+1;j<count&&j<=i+12;j++){
+      const next=timing.frame(j);
+      if(next!==(frames.at(-1)??f))frames.push(next);
+      if(frames.length===6)break;
+    }
+    return frames;
+  }
+  const deltaCanvas=accelerate&&!forceScreen&&!plan&&pipelined&&count>1&&bytes>=640*360*4&&bytes<=4096*2160*4;
+  const tagged=(compare||resample||!!plan||deltaCanvas)&&process.platform==='darwin';
   const freshTag=Buffer.of(0),repeatTag=Buffer.of(1);
   const encoder=streamEncoder({raw,temp,width,height,count,fps,channels,tagged,
     expectedIdentity:pipeline.renderer?.identity?.encoder});
@@ -78,25 +110,34 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     ...(pipeline.runtimeInputs?{runtimeInputs:pipeline.runtimeInputs}: {})};
   const mixedAt=performance.now();
   await onProgress('mix',0,count);
-  const samples=await makeAudio();
-  signal?.throwIfAborted();
-  const audio=path.join(raw,'audio.wav'),digest=createHash('sha256');
-  const blocks=samples[Symbol.asyncIterator]?samples:[samples];
   let audioBytes=0;
-  const length=Math.round(rate*count/fps)*channels;
-  async function* soundtrack(){
-    yield* blocks;
-    if(timing&&fps!==job.scene.fps){
-      const extra=length-Math.round(rate*job.scene.duration/job.scene.fps)*channels;
-      if(extra>0)yield new Float32Array(extra);
-    }
-  }
-  for await(const chunk of waveBlocks(soundtrack(),length,channels)){
+  async function prepareAudio(){
+    const samples=await makeAudio();
     signal?.throwIfAborted();
-    fs.appendFileSync(audio,chunk);
-    digest.update(chunk);
-    audioBytes+=chunk.length;
+    const audio=path.join(raw,'audio.wav'),digest=createHash('sha256');
+    const blocks=samples[Symbol.asyncIterator]?samples:[samples];
+    const length=Math.round(rate*count/fps)*channels;
+    async function* soundtrack(){
+      yield* blocks;
+      if(timing&&fps!==job.scene.fps){
+        const extra=length-Math.round(rate*job.scene.duration/job.scene.fps)*channels;
+        if(extra>0)yield new Float32Array(extra);
+      }
+    }
+    for await(const chunk of waveBlocks(soundtrack(),length,channels)){
+      signal?.throwIfAborted();
+      fs.appendFileSync(audio,chunk);
+      digest.update(chunk);
+      audioBytes+=chunk.length;
+    }
+    record.audioSha256=digest.digest('hex');
+    record.mixMs=performance.now()-mixedAt;
   }
+  // The audio decoder and isolated renderer read the same immutable bytes.
+  // Join both before spawning the encoder, also on cancellation or failure.
+  const audioReady=prepareAudio();
+  if(accelerate&&hasVideo)void audioReady.catch(()=>{});
+  else await audioReady;
   const launch=performance.now();
   const timings={duration:[],rss:[],writeMs:0,rawBytes:bytes*count,pngBytes:0};
   // Overlapping spans are not additive. Only collect detailed samples on request.
@@ -105,7 +146,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   record.actualSamples=(record.actualSamples??[]).filter(f=>f<count);
   if(plan)workers=plan.workers;
   Object.assign(record,{workers,width,height,fps,mode,excerptFrames:count,channels,
-    checkedFrames:expected?count:0,audioSha256:digest.digest('hex'),mixMs:launch-mixedAt,prepareMs:mixedAt-start,timings});
+    checkedFrames:expected?count:0,prepareMs:mixedAt-start,timings});
   const waiting=new Map(),hashes=[];
   async function receive(req,res){
     const i=Number(req.url.slice(1));
@@ -115,7 +156,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     pending.receiving=true;
     const packed=req.headers['x-vb-runs']==='1';
     const length=Number(req.headers['content-length']);
-    if(packed)assert(length>0&&length%8===0&&length<=Math.min(524288,bytes/16));
+    if(packed)assert(length>0&&length<=Math.min(524288,bytes/16));
     else assert.equal(length,bytes);
     // The browser has already copied this frame with getImageData. Its
     // upload no longer reads the canvas, so the next seek can safely start.
@@ -170,14 +211,42 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       return {bytes:Buffer.from(pixels.buffer,pixels.byteOffset,pixels.byteLength),checksum};
     }finally{pendingDecode=undefined;}
   }
+  let transport,renderer,resume=false,lastPNG;
+  // Arbitrary scripts must run on every source frame. Only an exact PNG
+  // match after the validated screenshot can authorize reuse of its decode.
+  const comparePNG=accelerate&&!compare&&pipelined&&!plan&&bytes<=4096*2160*4;
+  let lastScreen;
+  const videoPlan=plan?.videoKey?plan:undefined;
+  if(videoPlan)record.cachedFrames=record.capturedFrames=0;
   async function render(page,i,captured,prior){
     const t=performance.now(),slot={captured};
     waiting.set(i,slot);
     try{
       const f=(timing?timing.frame(i):i)+(job.componentExport?.offset??0);
-      const measured=await page.evaluate(seekAndCapture,{f,index:i,width,height,mode:forceScreen?'screen':mode,reuseScreen:compare,autoCanvas,profile});
-      const route=profile?measured.route:measured;
-      if(profile)timings.frames[i]={...measured.metrics,evaluateMs:performance.now()-t};
+      const key=videoPlan?.videoKey(f,renderer);
+      const cached=key&&videoPlan.cache.read(key);
+      const measured=cached?undefined:await page.evaluate(seekAndCapture,{f,index:i,width,height,
+        mode:forceScreen?'screen':mode,reuseScreen:compare,autoCanvas,profile,resume,hasVideo,upcoming:lookahead?upcoming(i,f):undefined},transport);
+      // A skipped seek leaves the browser on a different source frame.
+      // Its previous markup must never authorize a repeat on the next miss.
+      resume=!!cached;
+      const route=cached?'screen':typeof measured==='string'?measured:measured.route;
+      if(profile)timings.frames[i]={...measured?.metrics,evaluateMs:performance.now()-t};
+      if(route==='blocks'||route==='same-canvas'){
+        const last=await prior;
+        assert(transport&&last&&!last.error&&last.i===i-1&&routes[i-1]==='canvas');
+        routes[i]='canvas';
+        if(route==='same-canvas'){
+          record.reusedFrames=(record.reusedFrames??0)+1;
+          return {i,repeat:true,bytes:last.bytes,ms:performance.now()-t};
+        }
+        assert(typeof measured.payload==='string'&&measured.payload.length<=699052);
+        captured?.();
+        const patch=Buffer.from(measured.payload,'base64');
+        slot.bytes=restoreBlocks(patch,last.bytes);
+        record.blockFrames=(record.blockFrames??0)+1;
+        timings.canvasUploadBytes=(timings.canvasUploadBytes??0)+measured.payload.length;
+      }
       if(route==='repeat'){
         if(prior)await prior;
         assert(compare&&previous);
@@ -191,11 +260,24 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
           if(profile){const m=timings.frames[i];m.screenshotMs=(m.screenshotMs??0)+performance.now()-start;}
           return bytes;
         };
-        const encoded=await capture();
-        timings.pngBytes+=encoded.byteLength;
-        const state=await page.evaluate(()=>({at:document.body.dataset.frame,
-          buffered:!!document.querySelector('#stage [data-vb-ahead]')}));
-        assert.equal(state.at,String(f));
+        // The first readback flushes the compositor for each newly visible
+        // decoder. Never cache or encode that potentially empty surface.
+        if(measured?.prime){
+          timings.pngBytes+=(await capture()).byteLength;
+          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+          signal?.throwIfAborted();
+          record.primedFrames=(record.primedFrames??0)+1;
+        }
+        let encoded=cached||await capture();
+        if(cached)record.cachedFrames++;
+        else{
+          timings.pngBytes+=encoded.byteLength;
+          if(videoPlan)record.capturedFrames++;
+        }
+        const buffered=!cached&&await page.evaluate(frame=>{
+          if(document.body.dataset.frame!==String(frame))throw Error('wrong frame '+frame);
+          return !!document.querySelector('#stage [data-vb-ahead],#stage [data-vb-held]');
+        },f);
         // The preceding frame owns the decoder and repeat buffers until done.
         // Buffered video may need a second screenshot before the page moves.
         if(prior){
@@ -203,21 +285,28 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
           if(last.error)throw last.error;
         }
         signal?.throwIfAborted();
+        const checkVideo=buffered&&(compare||hasVideo);
+        if(comparePNG&&!checkVideo&&lastScreen?.i===i-1&&lastScreen.png.equals(encoded)){
+          routes[i]='screen';
+          record.identicalScreens=(record.identicalScreens??0)+1;
+          lastScreen.i=i;
+          return {i,repeat:true,bytes:lastScreen.bytes,ms:performance.now()-t};
+        }
         const decoding=performance.now();
-        if(captured&&width*height>=1280*720&&!(compare&&state.buffered)&&count>1){
+        if(captured&&width*height>=1280*720&&!checkVideo&&count>1){
           captured();
-          Object.assign(slot,await decode(encoded));
+          Object.assign(slot,await decode(encoded,!!videoPlan||comparePNG));
           record.offloadedFrames=(record.offloadedFrames??0)+1;
         }else slot.bytes=screenshotPixels(encoded,width,height,spare);
         if(profile)timings.frames[i].decodeAndWorkerHashMs=performance.now()-decoding;
-        if(compare){
+        if(compare||checkVideo){
           let sample=probe(slot.bytes);
-          if(state.buffered&&probes.includes(sample)){
+          if(buffered&&probes.includes(sample)){
             // A promoted decoder may still show its previous texture.
-            slot.checksum=hash(slot.bytes);
-            if(slot.checksum!==hashes[i-1]&&hashes.includes(slot.checksum,Math.max(0,i-8))){
+            slot.checksum??=hash(slot.bytes);
+            if((hasVideo||slot.checksum!==hashes[i-1])&&hashes.includes(slot.checksum,Math.max(0,i-8))){
               await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-              const fresh=await capture();
+              const fresh=encoded=await capture();
               timings.pngBytes+=fresh.byteLength;
               slot.bytes=screenshotPixels(fresh,width,height);
               assert.equal(await page.evaluate(()=>document.body.dataset.frame),String(f));
@@ -228,11 +317,14 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
           }
           probes[i%8]=sample;
         }
+        if(comparePNG)lastScreen={i,bytes:slot.bytes,png:Buffer.from(encoded.buffer,encoded.byteOffset,encoded.byteLength)};
         if(compare){
+          if(videoPlan)lastPNG=encoded;
           spare=previous;
           previous=slot.bytes;
         }
       }
+      if(key&&!cached&&lastPNG)videoPlan.cache.put(key,lastPNG);
       if(routes[i]===undefined)routes[i]=route==='repeat'?'screen':route;
       assert(slot.bytes);
       return {i,checksum:slot.checksum,repeat:route==='repeat',bytes:slot.bytes,ms:performance.now()-t};
@@ -273,11 +365,13 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
   signal?.addEventListener('abort',stop,{once:true});
   try{
     const offlineFrames=mode==='screen'&&job.mode==='export'&&process.env.VIDBRICKS_RENDER_PACING!=='display';
-    await withPage({job:profile?{...job,profile:true}:job,assets,script,receive,offlineFrames,session,secondPage:!!plan&&workers===2},async({page,info,peer})=>{
+    const input=profile||lookahead?{...job,profile,lookahead}:job;
+    await withPage({job:input,assets,script,receive,offlineFrames,session,secondPage:!!plan&&workers===2},async({page,info,peer})=>{
       signal?.throwIfAborted();
       const newPage=()=>openPage(page.browserContext(),page.url(),job.scene);
       const pages=[page];
-      if(plan){
+      renderer=info.renderer.shell;
+      if(plan&&!videoPlan){
         if(peer)pages.push(peer);
         record.workers=workers=pages.length;
         independent=plannedFrames({plan,info,width,height,timing,record,profile,signal,
@@ -289,7 +383,10 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
             return frame;
           }});
       }else pages.push(...await Promise.all(Array.from({length:workers-1},newPage)));
+      if(deltaCanvas)transport=await page.evaluateHandle(()=>({}));
       record.retried=[];
+      await audioReady;
+      signal?.throwIfAborted();
       child=spawn(encoder.command,encoder.args,{windowsHide:true,stdio:['pipe','ignore','pipe']});
       arm();
       child.stderr.on('data',b=>{stderr+=b});
@@ -398,6 +495,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     signal?.removeEventListener('abort',stop);
     child?.stdin.destroy();
     independent?.close();
+    await audioReady.catch(()=>{});
     await decoder?.terminate();
     if(closed)await closed;
     fs.rmSync(temp,{force:true});

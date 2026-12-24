@@ -180,3 +180,43 @@ test('unclipped preview copies only verified opaque textures and falls back on l
   await pass(b);await pass(b);
   assert.deepEqual([blits,writes],[3,2]);
 });
+
+test('export seeks reserve the exact sampled times through holds, trims, jumps and cuts',async()=>{
+  const {exportSlots}=await import('../src/preview-buffer.ts');
+  const samples=new Map([[2,17],[4,15],[6,15],[8,3],[10,8]]);
+  const first=exportSlots(undefined,17,30,[2,4,6,8],at=>samples.get(at));
+  assert.deepEqual(first,{slot:0,slots:[0,1,2],offsets:[0,-2,-14]});
+  const last={...first,elements:new Map([17,15,3].map((time,k)=>[k,{
+    readyState:3,seeking:k===1,currentTime:(time+.25)/30
+  }]))};
+  const next=exportSlots(last,15,30,[6,8,10],at=>samples.get(at));
+  assert.deepEqual(next,{slot:1,slots:[1,2,0],offsets:[0,-12,-7]});
+  assert.deepEqual(exportSlots(last,3,30,[12,10],at=>samples.get(at)).offsets,[0]);
+});
+
+test('export video replacements prefetch one exact source and invalidate on crop, cut or close',async t=>{
+  const {script}=await bundle('src/media-frames.ts');
+  const {frameDecoder}=await import('data:text/javascript;base64,'+Buffer.from(script).toString('base64'));
+  const previous=globalThis.document;
+  t.after(()=>{if(previous)globalThis.document=previous;else delete globalThis.document;});
+  let number=0,fail=false;
+  globalThis.document={createElement:name=>name==='video'?{
+    readyState:4,duration:90,videoWidth:640,videoHeight:360,pause(){},getAttribute(){return this.src;},removeAttribute(){},load(){}
+  }:{getContext:()=>({drawImage(){}}),toBlob(done){number++;done(fail?null:{number,width:this.width});fail=false;}}};
+  const decoder=frameDecoder(),signal=new AbortController().signal;
+  const get=async(at,next,zoom=100,asset='a.mp4')=>{
+    const visual={row:{id:'layer',mediaOverride:true},input:{asset,width:640,height:360,mediaFrame:at,crop:{zoom}}};
+    const [[,blob]]=await decoder.exportSample([visual],30,signal,4000,()=>next===undefined?undefined:{asset,mediaFrame:next});
+    await new Promise(resolve=>setImmediate(resolve));
+    return blob.number;
+  };
+  assert.equal(await get(0,2),1);assert.equal(number,2);
+  assert.equal(await get(2,2),2);assert.equal(number,2);
+  assert.equal(await get(2,4,110),3);assert.equal(number,4);
+  assert.equal(await get(4,6,110,'b.mp4'),5);
+  decoder.close();
+  assert.equal(await get(6,7,110,'b.mp4'),7);
+  fail=true;
+  assert.equal(await get(7,8,110,'b.mp4'),8);
+  assert.equal(await get(8,undefined,110,'b.mp4'),10);
+});

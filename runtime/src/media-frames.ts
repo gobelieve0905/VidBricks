@@ -26,7 +26,11 @@ export function frameDecoder(preview=false){
     const clip=pool.get(id);
     if(clip){clip.removeAttribute('src');clip.load();pool.delete(id);recent.clear();bytes=0;}
   }
-  function close(){for(const id of pool.keys())discard(id);}
+  let queued:{key:string,controller:AbortController,task:Promise<Awaited<ReturnType<typeof sample>>|undefined>}|undefined;
+  function close(){
+    queued?.controller.abort();queued=undefined;
+    for(const id of pool.keys())discard(id);
+  }
   async function sample(visuals:Visual[],fps:number,request:AbortSignal,timeoutMs:number,scale=1){
     const active=visuals.filter(v=>v.row.mediaOverride&&v.input.mediaFrame!==undefined);
     const ids=new Set(active.map(v=>v.row.id));
@@ -70,7 +74,42 @@ export function frameDecoder(preview=false){
       return [row.id,blob] as const;
     }));
   }
-  return {sample,close};
+  // Only the private source decoder runs ahead, never the project painter.
+  // Keep one exact PNG. On a cut, crop change or speculative failure, use
+  // the foreground seek and its normal error reporting.
+  async function exportSample(visuals:Visual[],fps:number,request:AbortSignal,timeoutMs:number,
+      next:(id:string)=>{asset?:string,mediaFrame:number}|undefined){
+    const active=visuals.filter(v=>v.row.mediaOverride&&v.input.mediaFrame!==undefined);
+    if(preview||active.length!==1||active[0].input.width*active[0].input.height>4096*2160){
+      if(queued)close();
+      return sample(visuals,fps,request,timeoutMs);
+    }
+    const {row,input}=active[0];
+    const key=(at:number)=>JSON.stringify([row.id,input.asset,fps,at,input.width,input.height,input.crop]);
+    const current=key(input.mediaFrame!);
+    if(queued&&queued.key!==current)close();
+    const waiting=queued;
+    queued=undefined;
+    const abort=()=>waiting?.controller.abort();
+    request.throwIfAborted();
+    request.addEventListener('abort',abort,{once:true});
+    let frames;
+    try{frames=await waiting?.task;}
+    finally{request.removeEventListener('abort',abort);}
+    request.throwIfAborted();
+    frames??=await sample(visuals,fps,request,timeoutMs);
+    request.throwIfAborted();
+    const target=next(row.id);
+    if(target&&target.asset===input.asset&&Number.isFinite(target.mediaFrame)){
+      const id=key(target.mediaFrame);
+      const controller=new AbortController();
+      const future={row,input:{...input,mediaFrame:target.mediaFrame}};
+      const task=current===id?Promise.resolve(frames):sample([future],fps,controller.signal,timeoutMs).catch(()=>undefined);
+      queued={key:id,controller,task};
+    }
+    return frames;
+  }
+  return {sample,exportSample,close};
 }
 
 // Only the painter gets transient URLs. Keep the original asset and clock for

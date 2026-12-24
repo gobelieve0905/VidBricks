@@ -31,6 +31,7 @@ jobs:
             runtime/package-lock.json
             scripts/render/package-lock.json
       - name: 安装锁定依赖与独立渲染工具
+        id: prepare
         shell: bash
         run: |
           set -e
@@ -40,3 +41,6 @@ jobs:
           node bin.mjs prepare
       - run: npm --prefix runtime run typecheck
       - run: npm run test:freedom
+      - name: 对照视频与自绘导出耗时及逐帧结果
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && steps.prepare.outcome == 'success' }}
+        run: node scripts/render/motion-benchmark.mjs

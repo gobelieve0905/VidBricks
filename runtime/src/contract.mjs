@@ -331,7 +331,7 @@ export function bindScene(registry,scene,values) {
     const interval=intervals.find(slice=>at>=slice.from&&at<slice.to);
     if(interval)return interval.bound.videoSample(id,at);
     const row=graph.nodes.get(id);
-    if(row?.component!=='Video'||row.repeatOut!==undefined||row.invisible||
+    if(!row||!(row.component==='Video'||row.mediaOverride&&row.mediaKind==='video')||row.repeatOut!==undefined||row.invisible||
       at<row.cutIn||at>=row.cutOut||registry.get(row.component)?.legacy)return;
     return {asset:contentValue(values,row,'asset'),mediaFrame:videoFrame(row,sourceTime(row,at),{...row.props})};
   }

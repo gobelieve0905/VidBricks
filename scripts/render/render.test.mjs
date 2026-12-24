@@ -460,3 +460,105 @@ test('interactive stage retains only resolved pure layers and resets on document
     assert.notEqual(samples[1][2],samples[2][2]);
   });
 });
+
+test('dense canvas patches preserve the last partial block and reject invalid boundaries',async()=>{
+  const {restoreBlocks}=await import('./frame-pipeline.mjs');
+  const prev=Buffer.alloc(8196,55);
+  const end=Buffer.alloc(8);end.writeUInt32LE(2048);end.writeUInt32LE(0xfff8f1fb,4);
+  const result=restoreBlocks(end,prev);
+  assert(result.subarray(0,-4).equals(prev.subarray(0,-4)));
+  assert.equal(result.readUInt32LE(8192),0xfff8f1fb);
+  assert(prev.equals(Buffer.alloc(8196,55)));
+  for(const input of [Buffer.alloc(0),Buffer.alloc(7),Buffer.alloc(8),Buffer.from([1,0,0,0,0,0,0,0]),
+    Buffer.concat([end,end]),Buffer.alloc(8,255),Buffer.concat([end,Buffer.alloc(260)])]){
+    assert.throws(()=>restoreBlocks(input,prev));
+  }
+});
+
+test('stateful painters keep executing across partial updates, repeats and transitions to screenshots',
+  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'vb-delta-'));
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:3}));
+  const scene={width:642,height:360,fps:30,duration:10};
+  const options={job:{scene,mode:'export'},count:10,makeAudio:()=>new Int16Array(32000),
+    script:`const stage=document.querySelector('#stage');
+      const c=document.createElement('canvas');c.width=642;c.height=360;c.style.display='block';c.dataset.frameSurface='';
+      const ctx=c.getContext('2d'),image=ctx.createImageData(642,360);
+      const w=new Uint32Array(image.data.buffer);
+      let sequence=0;
+      window.seekFrame=async f=>{
+        if(sequence++!==f)throw Error('lost state');
+        stage.replaceChildren(c);
+        if(f===0||f===8)for(let i=0;i<w.length;i++)w[i]=0xff000000|(i+f*19);
+        if(f===1||f===6||f===9){w[0]=0xffcc0066+f;w[w.length-1]=0xffe5ffcc+f;}
+        if(f===3||f===4)stage.innerHTML='<div style="background:#eef;height:360px">Overlay</div>';
+        if(f===7)w[58]=0x80220033;
+        ctx.putImageData(image,0,0);
+        document.body.dataset.frame=String(f);
+      };`};
+  const ref=path.join(home,'screen');
+  await renderStream({...options,raw:ref,forceScreen:true});
+  const expected=JSON.parse(fs.readFileSync(path.join(ref,'rgba-hashes.json')));
+  const r=await renderStream({...options,expected,raw:path.join(home,'delta')});
+  assert.equal(r.blockFrames,3);
+  assert.equal(r.identicalScreens,1);
+  assert.equal(r.reusedFrames,1);
+  assert.equal(r.routes.screen,3);
+  assert.notEqual(expected[5],expected[6]);
+});
+
+test('video cache skips unchanged source frames, resumes after hits and invalidates on same-name replacement',
+  {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+  const {project}=await import('../../runtime/test/media-demo.mjs');
+  const {prepare}=await import('../../runtime/host.mjs');
+  const {renderSnapshot,withDeliverySession}=await import('../../runtime/delivery.mjs');
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'vb-movie-'));
+  t.after(()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:3}));
+  const scene={id:'Product',width:320,height:180,fps:30,duration:12,layerVersion:1,animationVersion:1,objects:[
+    {id:'video',name:'Film',component:'Video',pivot:[160,90],props:{volume:80,trimBefore:0},
+      content:{asset:{kind:'video',default:'film.mp4',options:[{name:'Film',path:'film.mp4'}]}}},
+    {id:'badge',name:'Badge',component:'Shape',pivot:[155,80],size:[70,40],from:3,to:7,props:{tint:'#ffee44'}}]};
+  const directory=path.join(home,'product');
+  const load=async()=>{project(directory,scene);return prepare({directory,mode:'export'});};
+  async function source(version){
+    const raw=path.join(home,'input'+version);
+    await renderStream({raw,job:{scene},count:12,makeAudio:()=>Int16Array.from({length:38400},(_,i)=>Math.sin(i*.1)*1000),
+      script:`window.seekFrame=async f=>{
+        document.body.style.background='rgb('+(f*18)+',${version*100},90)';
+        document.body.dataset.frame=String(f);
+      }`});
+    fs.copyFileSync(path.join(raw,'output.mp4'),path.join(directory,'public/film.mp4'));
+  }
+  project(directory,scene);await source(1);
+  await withDeliverySession(async session=>{
+    const run=async(name,snapshot,accelerate=true)=>{
+      const raw=path.join(home,name);
+      const record=await renderSnapshot(snapshot,{session,raw,accelerate});
+      return {record,hashes:JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json')))};
+    };
+    const original=await load();
+    const a=await run('first',original);
+    assert.equal(new Set(a.hashes).size,12);
+    assert.equal(a.record.primedFrames,3);
+    const replay=await run('replay',original);
+    assert.equal(replay.record.cachedFrames,12);
+    assert.equal(replay.record.primedFrames,undefined);
+    assert.deepEqual(replay.hashes,a.hashes);
+    scene.objects[1].props.tint='#cc4400';
+    const edited=await load();
+    const b=await run('edited',edited);
+    assert.equal(b.record.cachedFrames,8);
+    assert.deepEqual(b.hashes,(await run('sequential',edited,false)).hashes);
+    assert.notEqual(a.hashes[3],b.hashes[3]);
+    assert.equal(a.record.audioSha256,b.record.audioSha256);
+    await source(2);
+    const c=await run('replaced',await load());
+    assert.equal(c.record.cachedFrames,0);
+    assert(c.hashes.every((hash,i)=>hash!==b.hashes[i]));
+    scene.objects[0].props.volume=25;
+    const quieter=await run('volume',await load());
+    assert.equal(quieter.record.cachedFrames,12);
+    assert.deepEqual(quieter.hashes,c.hashes);
+    assert.notEqual(quieter.record.audioSha256,c.record.audioSha256);
+  });
+});

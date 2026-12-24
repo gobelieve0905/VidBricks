@@ -5,7 +5,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import type {ComponentType} from 'react';
 import {frameReady,inspect,soundReady,textReady} from './ready';
-import {previewSlots} from './preview-buffer';
+import {previewSlots,exportSlots} from './preview-buffer';
 import {frameDecoder,paintInputs} from './media-frames';
 import builtins from './art';
 import {videoProxies} from './video-proxy';
@@ -20,7 +20,7 @@ type Layer = {
 type Frame = {visuals:Layer[],cues:(Cue & {id:string})[]};
 type Config = {width:number,height:number,fps:number,mode:'preview'|'export'|'check',
   frames?:[string,Blob][],background?:string,timeoutMs:number,live?:()=>boolean,scrubbing?:boolean,previewScale?:number,profile?:boolean,
-  videoSample?:(id:string,at:number)=>{mediaFrame:number,asset?:string}|undefined};
+  upcoming?:number[],videoSample?:(id:string,at:number)=>{mediaFrame:number,asset?:string}|undefined};
 
 export function createStage(container:HTMLElement,config:Config) {
   const decoder=frameDecoder(config.mode==='preview'&&!!config.live);
@@ -76,7 +76,10 @@ export function createStage(container:HTMLElement,config:Config) {
       const sampled=performance.now();
       let visuals=raw;
       if(raw.some(v=>v.row.mediaOverride&&v.input.mediaFrame!==undefined)){
-        const frames=config.frames??await decoder.sample(raw,fps,signal,timeoutMs,scale);
+        const next=config.upcoming?.[0];
+        const frames=config.frames??await (mode==='export'&&config.upcoming?
+          decoder.exportSample(raw,fps,signal,timeoutMs,id=>next===undefined?undefined:config.videoSample?.(id,next)):
+          decoder.sample(raw,fps,signal,timeoutMs,scale));
         signal.throwIfAborted();
         visuals=paintInputs(raw,frames,urls);
       }else decoder.close();
@@ -136,8 +139,10 @@ export function createStage(container:HTMLElement,config:Config) {
           const time=input.mediaFrame;
           const same=last?.id===row.id&&last.asset===input.asset;
           const step=same?time-last.time:0;
+          const upcoming=mode==='export'&&row.component==='Video'&&
+            builtins.get(row.component)?.render===Part&&config.videoSample?config.upcoming:undefined;
           const editor=mode==='preview'&&!!config.live;
-          const forward=!editor&&same&&frame===last.frame+1&&(step===0||step===1);
+          const forward=!editor&&!upcoming&&same&&frame===last.frame+1&&(step===0||step===1);
           const count=mode==='export'?3:2;
           let slot=same?last.slot:0;
           if(forward&&step===1&&last.next&&!last.next.error)slot=last.slots[1];
@@ -146,7 +151,13 @@ export function createStage(container:HTMLElement,config:Config) {
           const revisit=mode==='preview'&&!live&&same&&!forward;
           let slots=forward?[slot,...Array.from({length:count-1},(_,i)=>(slot+i+1)%count)]:[slot];
           let ahead:number|undefined;
-          if(editor){
+          let offsets:number[]|undefined;
+          if(upcoming){
+            ({slot,slots,offsets}=exportSlots(same?last:undefined,time,fps,upcoming,at=>{
+              const sample=config.videoSample?.(row.id,at);
+              return sample?.asset===input.asset?sample?.mediaFrame:undefined;
+            }));
+          }else if(editor){
             ({slot,slots,ahead}=previewSlots(same?last:undefined,frame,time,fps,!!live,at=>{
               const sample=config.videoSample?.(row.id,at);
               return sample?.asset===input.asset?sample?.mediaFrame:undefined;
@@ -188,7 +199,7 @@ export function createStage(container:HTMLElement,config:Config) {
             if(clip)proxies.warm(clip,seconds);
           };
           const clips=slots.map((key,offset)=>{
-            const preload=editor?(offset===slots.length-1?ahead:undefined):forward&&offset||undefined;
+            const preload=offsets?offsets[offset]||undefined:editor?(offset===slots.length-1?ahead:undefined):forward&&offset||undefined;
             return <div key={key} style={{display:offset||proxy?'none':'contents'}} data-vb-ahead={preload}
               data-vb-held={!preload&&(offset||!!proxy)||undefined}
               ref={node=>{

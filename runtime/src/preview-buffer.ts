@@ -29,3 +29,35 @@ export function previewSlots(last:PreviewBuffer|undefined,frame:number,time:numb
   if(slots.length===1)slots.push(slot===0?1:0);
   return {slot,slots,ahead};
 }
+
+// Upcoming project frames come directly from the output sampler. Resolve
+// trim, hold, stretch and loop before assigning any speculative decoder.
+// Keep a requested position even when that decoder is still seeking.
+export function exportSlots(last:PreviewBuffer|undefined,time:number,fps:number,
+    upcoming:number[],sample:(frame:number)=>number|undefined){
+  const targets=[time];
+  for(const frame of upcoming){
+    const next=sample(frame);
+    if(next===undefined||!Number.isFinite(next)||next<0)break;
+    if(!targets.includes(next))targets.push(next);
+    if(targets.length===3)break;
+  }
+  const free=new Set([0,1,2]);
+  const assigned=targets.map(target=>{
+    const key=last?.slots.find(key=>{
+      const video=last.elements.get(key);
+      return free.has(key)&&video&&!video.error&&(video.seeking||video.readyState>=2)&&
+        Math.abs(video.currentTime-(target+.25)/fps)<=1e-6;
+    });
+    if(key!==undefined)free.delete(key);
+    return key;
+  });
+  const slots=assigned.map(key=>{
+    if(key!==undefined)return key;
+    const spare=free.values().next().value!;
+    free.delete(spare);
+    return spare;
+  });
+  for(const key of last?.slots??[])if(free.has(key))slots.push(key);
+  return {slot:slots[0],slots,offsets:targets.map(t=>t-time)};
+}

@@ -1,8 +1,15 @@
-// Serialized by Puppeteer. Keep caches page-local; never cache the safety
-// decision or the pixels of a previous frame.
-export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false,profile=false,dependencies=false}){
+// Serialized by Puppeteer. Recheck the whole surface on every frame.
+// The private handle holds only the last successful dense canvas transport.
+export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false,profile=false,dependencies=false,resume=false,hasVideo=false,upcoming},transport){
+  if(resume){
+    window.seekFrame.lastMarkup=null;
+    window.seekFrame.lastVideo=null;
+    window.seekFrame.visibleSources=undefined;
+  }
+  const base=transport?.words;
+  if(transport)transport.words=undefined;
   const start=performance.now();
-  const result=await window.seekFrame(f);
+  const result=await (upcoming?window.seekFrame(f,undefined,undefined,undefined,undefined,upcoming):window.seekFrame(f));
   const sought=performance.now();
   await document.fonts.ready;
   await Promise.all([...document.images].map(image=>image.decode()));
@@ -25,22 +32,34 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
   const done=route=>profile?{route,metrics}:route;
   async function screen(){
     metrics.routeMs=performance.now()-ready;
-    if(!reuseScreen)return done('screen');
+    if(!reuseScreen&&!hasVideo)return done('screen');
     const stage=document.getElementById('stage');
     // Stretch and hold can map adjacent output frames to the same media
     // sample. Markup alone cannot distinguish changing video pixels.
-    const videos=[...stage.querySelectorAll('video')].filter(v=>!v.parentElement.hasAttribute('data-vb-ahead'));
+    const videos=[...stage.querySelectorAll('video')].filter(v=>!v.parentElement.matches('[data-vb-ahead],[data-vb-held]'));
     const stable=videos.every(v=>v.paused&&!v.seeking&&v.readyState>=2&&v.currentSrc&&
       Number.isFinite(v.currentTime)&&!v.srcObject&&!v.error);
-    const key=stable&&!stage.querySelector('canvas')&&!document.getAnimations().length
+    const key=reuseScreen&&stable&&!stage.querySelector('canvas')&&!document.getAnimations().length
       ?JSON.stringify([stage.outerHTML,videos.map(v=>[v.currentSrc,v.currentTime])]):null;
-    const repeat=key!==null&&key===window.seekFrame.lastMarkup;
+    // A preloaded element with the same URL has its own first texture.
+    // Track actual decoder nodes, including those behind custom overlays.
+    const seen=window.seekFrame.visibleSources??=new WeakMap();
+    const prime=hasVideo&&videos.some(v=>v.currentSrc&&seen.get(v)!==v.currentSrc);
+    for(const v of videos)seen.set(v,v.currentSrc);
+    const repeat=!prime&&key!==null&&key===window.seekFrame.lastMarkup;
     window.seekFrame.lastMarkup=key;
     const active=videos[0];
-    if(!repeat&&active&&active!==window.seekFrame.lastVideo&&stage.querySelector('[data-vb-ahead]')){
+    // A paused decoder can be ready before the compositor has submitted
+    // its first texture. The first visible frame after a cut or cache hit
+    // must cross a paint boundary, even without a spare decoder.
+    if(prime||active&&(!window.seekFrame.lastVideo||active.currentSrc!==window.seekFrame.lastSource)){
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    }else if(!repeat&&active&&active!==window.seekFrame.lastVideo&&stage.querySelector('[data-vb-ahead],[data-vb-held]')){
       await new Promise(resolve=>requestAnimationFrame(resolve));
     }
     window.seekFrame.lastVideo=active;
+    window.seekFrame.lastSource=active?.currentSrc;
+    if(prime)return {route:'screen',prime:true,...(profile?{metrics}:{})};
     return done(repeat?'repeat':'screen');
   }
   if(mode!=='opaque-canvas'&&!autoCanvas)return screen();
@@ -125,6 +144,43 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
   const backing=background&&(0xff000000|(background[2]<<16)|(background[1]<<8)|background[0])>>>0;
   const limit=Math.min(65536,Math.floor(words.length/32))*2;
   const runs=new Uint32Array(limit);
+  // On a previously dense surface only changed blocks need a new alpha
+  // check. Equal words are already opaque (including resolved cutouts).
+  // 64 words per block, with an implicit short tail at the frame boundary.
+  if(base?.length===words.length){
+    let size=0,start=0;
+    while(start<words.length){
+      const end=Math.min(start+64,words.length);
+      let j=start;
+      while(j<end&&words[j]===base[j])j++;
+      if(j!==end){
+        if(size+1+end-start>runs.length)break;
+        for(;j<end;j++){
+          if(words[j]>>>24===255)continue;
+          if(backing===undefined||words[j]>>>24)return screen();
+          words[j]=backing;
+        }
+        runs[size++]=start;
+        runs.set(words.subarray(start,end),size);
+        size+=end-start;
+      }
+      start=end;
+    }
+    if(start===words.length){
+      transport.words=words;
+      metrics.readbackMs=performance.now()-checked;
+      if(!size)return done('same-canvas');
+      // Return compact deltas on the existing capture request. Full frames
+      // still travel as binary payloads over loopback.
+      const bytes=new Uint8Array(runs.buffer,0,size*4);
+      if(typeof bytes.toBase64==='function'){
+        const payload=bytes.toBase64();
+        metrics.uploadMs=performance.now()-checked-metrics.readbackMs;
+        return {route:'blocks',payload,...(profile?{metrics}:{})};
+      }
+      transport.words=undefined;
+    }
+  }
   let used=0,i=0;
   while(i<words.length&&used<limit){
     const color=words[i];
@@ -140,6 +196,7 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
     words[i]=backing;
   }
   const body=packed?runs.subarray(0,used):pixels;
+  if(transport&&!packed)transport.words=words;
   if(reuseScreen)window.seekFrame.lastMarkup=null;
   const upload=performance.now();
   metrics.readbackMs=upload-checked;
