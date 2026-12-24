@@ -9,7 +9,7 @@ import {studioTools,describeTools,guide} from './studio-tools.mjs';
 import {draftRequest} from './app-hub.mjs';
 import {draftState,releaseDraft,draftLedger,ensureDraft} from './live-production.mjs';
 import {connectWorkspace} from './author-workspace.mjs';
-import {authoring} from './authoring-session.mjs';
+import {authoring,briefFor} from './authoring-session.mjs';
 import {windowLayerReply} from './layer-tools.mjs';
 import {scopeFor,proposal} from '../runtime/src/guard.mjs';
 import {stagedArt} from '../runtime/generated-art.mjs';
@@ -116,7 +116,7 @@ function designRequested(prompt=''){
     /(?:先|等待|等我).{0,12}(?:审图|试听|看.{0,5}(?:稿|样)|设计稿|确认.{0,6}(?:再|后))|(?:approve|review) (?:the )?(?:design|preview) first/i.test(request);
 }
 export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},selection,choice={},signal,workspaceFile,library,
-  readOnly=false,prompt,settings,autoSound,reviewProfile,mentions=[],references=[],required=[],attachments=[],projectId,
+  readOnly=false,creation=false,prompt,settings,autoSound,reviewProfile,mentions=[],references=[],required=[],attachments=[],projectId,
   permissionProfile,report,onDraft,previewRevision,confirmDesign,requireDesignApproval=false,sources=stagedArt(root,doc.manifest)}){
   const scene=doc.manifest.compositions.find(c=>c.id===id);
   if(!scene)throw Error('合成不存在');
@@ -153,10 +153,11 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
       sources:precision?.sources??plan?.sources??w.stage?.sources??sources,drawing:precision?.drawing,
       checked:!issue&&!notice&&!!(precision||w.stage)&&(precision??w.stage).verified===(precision?.candidate??w.stage?.revision)};
   }
-  const resolvedSettings=settings??{
+  const defaults={
     width:current.canvas.width,height:current.canvas.height,fps:current.canvas.fps,
     seconds:current.canvas.duration/current.canvas.fps
   };
+  const resolvedSettings=settings??(creation&&!w.scoped&&!readOnly?briefFor({prompt},defaults):defaults);
   const canvasFor=settings=>settings?{...current.canvas,width:settings.width,height:settings.height,
     fps:settings.fps,duration:Math.round(settings.seconds*settings.fps)}:current.canvas;
   const canvas=canvasFor(resolvedSettings);

@@ -56,10 +56,11 @@ jobs:
             (github.event_name == 'workflow_dispatch' && inputs.platform == 'windows')
             && '["windows-latest"]'
             || (github.event_name == 'workflow_dispatch' && inputs.platform == 'macos')
-            && '["macos-15"]'
-            || '["macos-15","windows-latest"]'
+            && '["macos-26"]'
+            || '["macos-26","windows-latest"]'
           ) }}
-    runs-on: ${{ matrix.os }}
+    # 保持矩阵任务标识稳定。重跑失败任务时第二次改用另一套 ARM64 镜像。
+    runs-on: ${{ matrix.os == 'macos-26' && github.run_attempt == '2' && 'macos-15' || matrix.os }}
     timeout-minutes: 55
     env:
       VIDBRICKS_REQUIRE_HISTORY: '1'

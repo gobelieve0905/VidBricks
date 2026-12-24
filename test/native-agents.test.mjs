@@ -670,3 +670,23 @@ test('复制工程只有旧历史时不静默借用其他用户的首选客户�
     assert.equal((await assistant(ctx,{action:'agents',id:composition,session:randomUUID()})).preferred,'local-acp');
   }finally{preferAgent(null);}
 });
+
+test('整片创作同步会话和工具的规格，精修与显式设置保留原值',async()=>{
+  const base={width:640,height:360,fps:30,seconds:3};
+  const manual={width:800,height:800,fps:25,seconds:10};
+  for(const [prompt,extra,expected] of [
+    ['制作烘焙教程，输出1280×720，时长18秒，24fps',{}, {width:1280,height:720,fps:24,seconds:18}],
+    ['设计巡演海报动画，画布900x1200，时长7秒',{}, {...base,width:900,height:1200,seconds:7}],
+    ['只改标题，参考图1280x720，片头持续2秒',{scope},base],
+    ['做一个 1920x1080 的短片，时长25秒',{settings:manual},manual],
+    ['素材是1920x1080，保留原片时长',{},base],
+    ['修改字幕，输出1920x1080，时长5秒',{creation:false},base]
+  ]){
+    const draft=await createAgentDraft({root,id:composition,doc,prompt,creation:true,...extra,signal:AbortSignal.timeout(10000)});
+    try{
+      assert.deepEqual(draft.context.settings,expected,prompt);
+      const info=JSON.parse((await draft.execute('video_task',{})).content[0].text);
+      assert.deepEqual(info.settings,expected,prompt);
+    }finally{draft.close();}
+  }
+});
