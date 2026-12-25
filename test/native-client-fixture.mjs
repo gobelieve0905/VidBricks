@@ -102,6 +102,11 @@ for await(const line of createInterface({input:process.stdin})){
         send({type:'auto_retry_end',success:true});
         send({type:'agent_start'});
       }
+      if(m.message==='activity-stream'){
+        send({type:'message_update',assistantMessageEvent:{type:'thinking_delta',delta:'PRIVATE'}});
+        send({type:'tool_execution_start',toolName:'read',toolCallId:'call'});
+        send({type:'tool_execution_end',toolName:'read',toolCallId:'call',result:'PRIVATE'});
+      }
       const text=perform(m.message);
       send({type:'message_end',message:{role:'assistant',content:[{type:'text',text}],stopReason:'stop'}});
       send({type:'agent_end'});if(!legacy)send({type:'agent_settled'});
@@ -109,6 +114,10 @@ for await(const line of createInterface({input:process.stdin})){
   }else if(protocol==='claude'){
     if(m.type!=='user')continue;
     send({type:'system',subtype:'init',session_id:session,model:'offline'});
+    if(m.message.content[0].text==='activity-stream'){
+      send({type:'assistant',message:{content:[{type:'thinking',thinking:'PRIVATE'},{type:'tool_use',id:'call',name:'read'}]}});
+      send({type:'user',message:{content:[{type:'tool_result',tool_use_id:'call',content:'PRIVATE'}]}});
+    }
     send({type:'result',subtype:'success',result:perform(m.message.content[0].text),session_id:session});
   }else if(protocol==='acp'){
     const configOptions=[
@@ -140,6 +149,12 @@ for await(const line of createInterface({input:process.stdin})){
         }
         continue;
       }
+      if(p.prompt[0].text==='activity-stream'){
+        for(const update of [{sessionUpdate:'agent_thought_chunk',content:{type:'text',text:'PRIVATE'}},
+          {sessionUpdate:'tool_call',toolCallId:'call',title:'read'},
+          {sessionUpdate:'tool_call_update',toolCallId:'call',status:'completed',rawOutput:'PRIVATE'}])
+          event('session/update',{sessionId:active,update});
+      }
       const text=perform(p.prompt[0].text);
       event('session/update',{sessionId:active,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}});
       reply({stopReason:'end_turn'});
@@ -160,6 +175,12 @@ for await(const line of createInterface({input:process.stdin})){
     if(m.method==='turn/start'){
       const turn={id:'t'},text=p.input[0].text;
       reply({turn});event('turn/started',{threadId:active,turn});
+      if(text==='activity-stream'){
+        const item={type:'mcpToolCall',id:'call',tool:'read'};
+        event('item/started',{threadId:active,turnId:turn.id,item:{type:'reasoning',summary:['PRIVATE']}});
+        event('item/started',{threadId:active,turnId:turn.id,item});
+        event('item/completed',{threadId:active,turnId:turn.id,item:{...item,status:'completed',result:'PRIVATE'}});
+      }
       if(text.startsWith('stop'))continue;
       if(text.startsWith('offline-usage')){
         for(const totalTokens of [35,35,55]){

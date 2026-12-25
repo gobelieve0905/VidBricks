@@ -1,5 +1,5 @@
 import {turnUsage} from './native-usage.mjs';
-import {publicProgress,activity,announce,askUser,publicText,say,useConnection} from './agent-connection.mjs';
+import {publicProgress,activity,finishActivity,think,announce,askUser,publicText,say,useConnection} from './agent-connection.mjs';
 import {sameDirectory} from './agent-sessions.mjs';
 import {workspacePermissionAllowed,filesystemPermissionRequest} from './agent-permissions.mjs';
 
@@ -110,7 +110,8 @@ export function codexClient(entry,ctx){
       if(e.method==='item/started'){
         const item=p.item;
         if(['commandExecution','fileChange'].includes(item.type))items.set(item.id,item);
-        if(!['userMessage','agentMessage','reasoning','plan'].includes(item.type))activity(ctx,item.tool||item.type);
+        if(!['userMessage','agentMessage','reasoning','plan'].includes(item.type))activity(ctx,item.tool||item.type,item.id);
+        if(item.type==='reasoning')think(ctx,0);
       }
       if(e.method==='item/agentMessage/delta'&&p.itemId&&typeof p.delta==='string'){
         const message=(messages.get(p.itemId)??'')+p.delta;
@@ -120,6 +121,8 @@ export function codexClient(entry,ctx){
       if(e.method==='item/completed'){
         const item=p.item;
         items.delete(item.id);
+        finishActivity(ctx,item.id,item.status==='failed'||item.exitCode>0||item.error?'error':
+          ['declined','cancelled','interrupted'].includes(item.status)?'cancelled':'returned');
         if(item.type==='agentMessage'){
           const text=item.text||messages.get(item.id);
           messages.delete(item.id);

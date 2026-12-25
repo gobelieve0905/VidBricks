@@ -10,7 +10,7 @@ async function draftKey(state){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.');
 }
 export function aiService(read,viewer=crypto.randomUUID()) {
-  async function watch(job,signal,onEvent,resuming,reviewDesign){
+  async function watch(job,signal,onEvent,resuming,questions){
     let after=0,disconnectedAt,question;
     const poll=(command,extra)=>fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({job,after,command,viewer,seenQuestion:question?.id,...extra}),signal:AbortSignal.timeout(10000)});
@@ -51,7 +51,8 @@ export function aiService(read,viewer=crypto.randomUUID()) {
           // fallback approval modal if a non-chat caller lacks a message UI.
           const q=result.question;
           const answer=q.kind==='confirm'&&q.design===true?
-            reviewDesign?.(q,controller.signal):interaction(q,controller.signal,item);
+            (questions?.reviewDesign??questions)?.(q,controller.signal):
+            (questions?.interaction??interaction)(q,controller.signal,item);
           void Promise.resolve(answer??null).then(value=>{
             if(!controller.signal.aborted)item.reply={request:item.id,value};
           });
@@ -76,10 +77,10 @@ export function aiService(read,viewer=crypto.randomUUID()) {
       }
     }finally{question?.controller.abort();signal?.removeEventListener('abort',stop);}
   }
-  const api=async (payload,signal,onEvent,reconnect,reviewDesign)=>{
+  const api=async (payload,signal,onEvent,reconnect,questions)=>{
     const state=read(),{version,revision}=state;
     if(reconnect){
-      const result=await watch(reconnect.job,signal,onEvent,true,reviewDesign);
+      const result=await watch(reconnect.job,signal,onEvent,true,questions);
       if(version!==reconnect.version||revision!==reconnect.revision||await draftKey(state)!==reconnect.draftKey)
         throw Error(ui('工程已变化，未加载旧任务的结果。','Project changed. Previous result not loaded.'));
       return result;
@@ -95,7 +96,7 @@ export function aiService(read,viewer=crypto.randomUUID()) {
     if(!res.ok)throw Error(await res.text());
     if(!res.headers.get('content-type')?.includes('application/x-ndjson')){
       const data=await res.json();
-      return onEvent&&data.job?watch(data.job,signal,onEvent,false,reviewDesign):data;
+      return onEvent&&data.job?watch(data.job,signal,onEvent,false,questions):data;
     }
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
     let partial='';

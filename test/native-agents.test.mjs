@@ -76,6 +76,17 @@ for(const protocol of ['acp','claude','codex','pi']){
     await assert.rejects(runAgent({...ctx,agent:'external',handoff:async()=>{}}),/另一套/);
   });
 }
+test('各原生协议只暴露思考状态和对应的工具生命周期',async()=>{
+  for(const protocol of ['acp','claude','codex','pi']){
+    const events=[];
+    await runAgent(options(protocol,{composition,chat:randomUUID(),prompt:'activity-stream',report:e=>events.push(e)}));
+    const timeline=events.filter(e=>['reasoning','tool','nativeToolEnd'].includes(e.phase));
+    assert.deepEqual(timeline.map(e=>e.phase),['reasoning','tool','nativeToolEnd'],protocol);
+    assert.equal(timeline[1].call,timeline[2].call);
+    assert.equal(timeline[2].status,'returned');
+    assert.doesNotMatch(JSON.stringify(events),/PRIVATE/);
+  }
+});
 test('ACP 只在能力声明后应用 VidBricks 选择的模型和推理强度',async()=>{
   const chat=randomUUID();
   const result=await runAgent(options('acp',{composition,chat,model:'local',thinking:'high'}));

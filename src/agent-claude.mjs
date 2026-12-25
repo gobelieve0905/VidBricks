@@ -1,4 +1,4 @@
-import {useConnection,activity,say,askUser,announce,publicText} from './agent-connection.mjs';
+import {useConnection,activity,finishActivity,think,say,askUser,announce,publicText} from './agent-connection.mjs';
 import {execFile} from 'node:child_process';
 import {agentEnvironment,agentArguments} from './agent-catalog.mjs';
 
@@ -42,9 +42,13 @@ export function claudeClient(entry,ctx){
         identify(e.session_id);
         announce(ctx,e.model,ctx.thinking,entry);
       }
+      if(e.type==='user'&&Array.isArray(e.message?.content)){
+        for(const b of e.message.content)if(b.type==='tool_result')finishActivity(ctx,b.tool_use_id,b.is_error?'error':'returned');
+      }
       if(e.type==='assistant'){
         for(const b of e.message?.content??[]){
-          if(b.type==='tool_use')activity(ctx,b.name);
+          if(b.type==='tool_use')activity(ctx,b.name,b.id);
+          if(b.type==='thinking'||b.type==='redacted_thinking')think(ctx,0);
           if(b.type==='text'&&e.message?.stop_reason!=='end_turn')say(ctx,b.text);
         }
       }

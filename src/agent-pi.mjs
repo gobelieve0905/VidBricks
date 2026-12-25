@@ -1,5 +1,5 @@
 import {setTimeout as delay} from 'node:timers/promises';
-import {useConnection,activity,say,think,receive,askUser,publicText} from './agent-connection.mjs';
+import {useConnection,activity,finishActivity,say,think,receive,askUser,publicText} from './agent-connection.mjs';
 
 // The client owns its environment, built-in tools, skills, extensions,
 // approvals, persistence and compaction. No transcript replay or model hooks.
@@ -47,7 +47,8 @@ export function piClient(entry,ctx){
     }
     io.on(e=>{
       if(e.type==='extension_ui_request')return dialog(ctx,io,e);
-      if(e.type==='tool_execution_start')activity(ctx,e.toolName);
+      if(e.type==='tool_execution_start')activity(ctx,e.toolName,e.toolCallId);
+      if(e.type==='tool_execution_end')finishActivity(ctx,e.toolCallId,e.isError?'error':'returned');
       if(e.type==='message_update'){
         const update=e.assistantMessageEvent;
         if(update?.type==='thinking_delta'){

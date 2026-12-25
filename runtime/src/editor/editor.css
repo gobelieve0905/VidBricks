@@ -1267,3 +1267,18 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
  .historyBar{padding:9px}
  .historyStage .versionPair{gap:6px}
 }
+:is(#aiSheet,.notePanel) .designReview .designReply{display:block;width:fit-content;max-width:92%;margin:12px 0 0 auto;padding:9px 13px;border-radius:16px 16px 4px 16px;background:#35353e;white-space:pre-wrap}
+:is(#aiSheet,.notePanel) .designReply>div{margin-top:3px;color:var(--ink);font-size:13px;line-height:1.6}
+#aiSheet .agentExchange{display:grid;gap:9px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.6}
+#aiSheet .agentExchange :is(select,textarea){width:100%;min-width:0;box-sizing:border-box}
+#aiSheet .agentExchange textarea{min-height:72px;resize:vertical}
+#aiSheet .agentReplyActions{display:flex;gap:8px;justify-content:flex-end}
+#aiSheet .agentReply{justify-self:end;background:#35353e;border-radius:16px 16px 4px 16px;max-width:92%;padding:9px 13px}
+#aiSheet .aiTrace .agentThinking{font-style:italic;color:var(--muted)}
+#aiSheet .aiTrace .agentTools{border-left:2px solid #494950;margin:8px 0;padding-left:10px}
+#aiSheet .agentTools .agentTool{padding:3px 0;overflow-wrap:anywhere}
+#aiSheet .agentTools .agentError{color:#ffa57d}
+#aiSheet .aiTrace .agentTools:not([open])>summary::after{transform:rotate(-45deg)}
+#aiSheet .aiTrace .agentTools[open]>summary::after{transform:rotate(45deg) translateY(-2px)}
+#aiSheet .aiTrace .agentTools summary::after{flex-shrink:0}
+#aiSheet .aiConversation{display:flex;flex-direction:column;gap:13px;min-width:0}

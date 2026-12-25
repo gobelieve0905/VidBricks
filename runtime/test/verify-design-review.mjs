@@ -39,7 +39,9 @@ try{
     const revoked=new AbortController();
     const answers=[prompts.confirm({...q,images:[images[0],{...images[1],data:'iVBORw0KGgo='}]}),
       prompts.confirm(q),prompts.confirm(q,revoked.signal).catch(error=>error.name),
-      prompts.confirm({...q,images:[...images].reverse()})];
+      prompts.confirm({...q,images:[...images].reverse()}),
+      prompts.confirm({kind:'text',title:'Choose a format',choices:['Wide','Square']}),
+      prompts.confirm({kind:'text',title:'Caption',detail:'What should appear?'})];
     await page.exposeFunction('fixture',request=>{
       assert.equal(request.viewer,'owner');
       if(request.command==='answer')assert(prompts.answer(request.request,request.value));
@@ -61,11 +63,11 @@ try{
       const chat=testUI.aiConversation({api,id:'clip',store,model:document.createElement('select'),
         prompt:document.querySelector('textarea'),footer:document.querySelector('footer'),
         lifetime:controller.signal,warn:e=>{throw e;},clearDraft(){},drafts:()=>[],onFinish(){}});
-      left.append(chat.history,chat.current,chat.trace);
-      left.after(chat.designs);
+      left.after(chat.history,chat.current,chat.trace,chat.designs);
       await chat.loaded;
+      window.reportProgress=chat.report;
       chat.begin('Loading',{text:title});
-      void api({session:store.id,action:'plan'},controller.signal,chat.report,undefined,chat.reviewDesign).then(result=>{
+      void api({session:store.id,action:'plan'},controller.signal,chat.report,undefined,chat.questions).then(result=>{
         turns.push({session:store.id,composition:'clip',prompt:title,at:Date.now(),native:true,...result});
         left.inert=false;
         chat.end(true,true);
@@ -87,14 +89,42 @@ try{
     await page.click('.designDecline');
     await page.waitForSelector(approve+':enabled');
     const stale=await page.$(approve);
+    assert(await page.evaluate(()=>{
+      const reply=document.querySelector('.designReview:has(.designReply>div)');
+      const trace=reply.nextElementSibling;
+      return trace.matches('details.aiTrace[open]')&&trace.nextElementSibling.matches('.designReview');
+    }));
     revoked.abort();
     await page.waitForFunction(()=>document.querySelectorAll('.designReview').length===4);
     assert(await stale.evaluate(button=>button.disabled&&!button.isConnected));
     await page.waitForSelector(approve+':enabled');
     assert.equal((await page.$$(approve)).length,1);
     await page.click(approve);
+    await page.waitForSelector('.agentExchange select');
+    assert.match(await page.$eval('.aiDesigns>.aiTrace[open]>summary',n=>n.textContent),/等待你的回复|Waiting for your reply/);
+    await page.select('.agentExchange select','Square');
+    await page.click('.agentReplyActions .primary');
+    await page.waitForSelector('.agentExchange textarea');
+    await page.type('.agentExchange textarea','Opening credits');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.agentExchange + .aiTrace[open]:last-child');
+    await page.evaluate(()=>{
+      const trace=document.querySelector('.aiDesigns>.aiTrace:last-child');
+      window.reportProgress({phase:'receiving',preview:'Public preview'});
+      if(trace.querySelector('.agentStreaming').textContent!=='Public preview')throw Error('Missing preview');
+      window.reportProgress({phase:'commentary',text:'Checking layout'});
+      if(trace.textContent.includes('Public preview'))throw Error('Duplicate preview');
+      window.reportProgress({phase:'reasoning',text:'PRIVATE'});
+      for(const call of [1,2])window.reportProgress({phase:'tool',tool:'read',source:'native',call});
+      for(const call of [2,1])window.reportProgress({phase:'nativeToolEnd',tool:'read',source:'native',call,status:call===2?'error':'returned',elapsedMs:call*5});
+    });
+    assert(await page.$eval('.aiDesigns>.aiTrace:last-child',trace=>
+      trace.querySelector('.aiComment')?.textContent==='Checking layout'&&trace.querySelectorAll('.agentTool').length===2&&
+      !trace.textContent.includes('PRIVATE')&&!!trace.querySelector('.agentTools[open] .agentError')));
     await page.waitForSelector('.aiLog .designReview img');
-    assert.deepEqual(await Promise.all(answers),[false,{approved:false,feedback:'More contrast'},'AbortError',true]);
+    assert(await page.$eval('.aiLog .agentExchange:last-of-type',node=>
+      node.nextElementSibling.querySelector('.aiComment')?.textContent==='Checking layout'));
+    assert.deepEqual(await Promise.all(answers),[false,{approved:false,feedback:'More contrast'},'AbortError',true,'Square','Opening credits']);
     assert.match(await page.$eval('.aiLog',n=>n.textContent),/More contrast/);
     assert.equal((await page.$$('.aiLog .designReview')).length,4);
     assert.equal(await page.$('.designActions'),null);

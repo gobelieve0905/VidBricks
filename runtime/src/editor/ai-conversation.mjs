@@ -4,7 +4,8 @@ import {chatTitle} from './intent.mjs';
 import {chatSidebar} from './chat-sidebar.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,dropdown,el,field} from './forms.mjs';
-import {designMessage} from './agent-controls.mjs';
+import {exchange,appendActivity,snapshotActivity,pastActivity} from './agent-timeline.mjs';
+import {designMessage,interaction} from './agent-controls.mjs';
 
 const levels=[['off','关闭'],['minimal','最低'],['low','低'],['medium','中'],['high','高'],['xhigh','超高'],['max','最高']];
 const strength=value=>ui(levels.find(([v])=>v===value)?.[1]??'默认',value||'Default');
@@ -26,10 +27,10 @@ function diagnostic(text){
 }
 function eventLabel(e){
     if(e.phase==='receiving'&&e.preview)return e.preview;
-    if(e.phase==='toolFinished')return (e.tool??'')+' · '+(e.status==='returned'?ui('完成','Done'):e.status==='cancelled'?ui('已取消','Cancelled'):ui('失败','Failed'))+' · '+e.elapsedMs+' ms';
+    if(e.phase==='toolFinished'||e.phase==='nativeToolEnd')return (e.tool??'')+' · '+(e.status==='returned'?ui('完成','Done'):e.status==='cancelled'?ui('已取消','Cancelled'):ui('失败','Failed'))+' · '+e.elapsedMs+' ms';
     if(e.phase==='mountUnavailable')return ui('工作副本未挂载 ','Skipped workspace file ')+e.path+' · '+e.issue;
     if(e.phase==='commentary')return e.text;
-    if(e.phase==='reasoning')return e.text||ui('Agent 正在思考','Agent is reasoning');
+    if(e.phase==='reasoning')return ui('思考','Thinking');
     if(e.phase==='brief'){
       const {width,height,seconds,fps}=e.settings;
       return ui(`我会按 ${width} × ${height}、${seconds} 秒、${fps} fps 制作这条视频。`,`I’ll use ${width} × ${height} at ${fps} fps for ${seconds} seconds.`)+
@@ -93,19 +94,22 @@ function eventLabel(e){
     return text[e.phase]||(e.phase==='tool'?ui('正在调用工具','Using a tool')+(e.tool?' · '+e.tool:''):e.phase);
 }
 function appendEvent(container,e){
-  if(['receiving','request','preparing'].includes(e.phase))return;
-  const label=eventLabel(e);
-  if(!label||container.lastElementChild?.textContent===label)return;
-  const prose=['commentary','brief','verified','retry'].includes(e.phase);
-  container.append(el('p',prose?'aiComment':'aiStep',label));
-  if(container.childElementCount>60)container.firstChild.remove();
+  appendActivity(container,e,eventLabel(e));
 }
-function response(t){
+function response(t,reviews=[]){
+
   const content=document.createDocumentFragment();
-  if(t.activity?.length){
+  for(const review of reviews){
+    if(review.before?.length)content.append(pastActivity(review.before));
+    content.append((review.kind?exchange:designMessage)(review).node);
+  }
+  const tail=reviews.at(-1)?.after;
+  if(tail?.length)content.append(pastActivity(tail));
+  if(!tail&&t.activity?.length){
     const trace=el('details','aiTrace'),events=el('div');
     for(const item of t.activity)appendEvent(events,item);
     trace.append(el('summary','',ui('用时 ','Worked for ')+elapsed(t.durationMs??0)),events);
+    trace.open=!!events.querySelector('.aiComment,.agentError')||!!t.running;
     content.append(trace);
   }
   const result=t.status==='failed'||t.action==='refine'?aiMessage(summary(t)):summary(t);
@@ -167,17 +171,60 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   manage.title=ui('管理会话','Manage chat');manage.setAttribute('aria-label',manage.title);
   bar.append(manage);
   const current=el('div','aiPending');current.hidden=true;
-  const designs=el('div','aiDesigns'),pendingDesigns=[];
-  const designHistory=store.designHistory??=new Map();
-  function reviewDesign({images,detail},signal){
+  const designs=el('div','aiDesigns'),pendingExchanges=[];
+  const exchangeHistory=store.exchangeHistory??=new Map();
+  function continueAfter(record,node){
+    record.before=snapshotActivity(events);
+    if(record.before.length)node.before(pastActivity(record.before));
+    events.replaceChildren();streaming.textContent='';
+    designs.append(trace);
+    trace.open=true;
+    reasoning=false;
+    phase=ui('等待 Agent 继续处理','Waiting for the agent to continue');
+    tick();
+    meta.scrollIntoView({block:'nearest'});
+  }
+  function userMessage(reply){
+    const record={kind:'message',reply,shown:Date.now()};
+    const {node}=exchange(record);
+    pendingExchanges.push(record);
+    designs.append(node);
+    continueAfter(record,node);
+  }
+  function presentQuestion(q,signal,relay){
     if(!active||signal.aborted||lifetime.aborted)return null;
-    const record={images,detail,shown:Date.now()};
-    pendingDesigns.push(record);
-    const {node,answer}=designMessage(record,AbortSignal.any([signal,lifetime]));
+    const stop=AbortSignal.any([signal,lifetime]);
+    const {images,title,detail,choices,kind}=q;
+    const record=q.design?{images,detail}:{kind,title,detail,choices};
+    record.shown=Date.now();
+    pendingExchanges.push(record);
+    let node,answer;
+    if(q.design||kind==='text'){
+      ({node,answer}=(q.design?designMessage:exchange)(record,stop));
+    }else{
+      // Keep the native permission boundary. Never mirror command arguments,
+      // handoff tickets or JSON results into the conversation.
+      record.title=kind==='handoff'?ui('外部会话交接','Session handoff'):ui('请求权限','Permission request');
+      delete record.detail;delete record.choices;
+      node=el('section','agentExchange',record.title);
+      answer=interaction(q,stop,relay).then(value=>{
+        record.reply=value==null?ui('已取消','Cancelled'):kind==='handoff'?ui('已取回','Collected'):
+          value?ui('允许本次','Allowed once'):ui('已拒绝','Declined');
+        node.replaceChildren(...exchange(record).node.childNodes);
+        return value;
+      });
+    }
+    waiting=node;
+    tick();
     designs.append(node);
     node.scrollIntoView({block:'start'});
-    return answer;
+    return answer.then(value=>{
+      if(waiting===node)waiting=null;
+      if(active&&!stop.aborted&&node.isConnected)continueAfter(record,node);
+      return value;
+    });
   }
+  const questions={reviewDesign:presentQuestion,interaction:presentQuestion};
   const history=el('section','aiLog'),rows=el('div');
   history.append(rows);box.append(bar,tools,history);
   const thinking=dropdown([['',ui('默认','Default')],...levels.map(([v])=>[v,strength(v)])]);
@@ -261,14 +308,14 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     if(grip)grip.textContent=picker.title;
     sidebar.update();
     const messages=list();
-    // Keep pictures local to this chat, never in the brief, project or
+    // Keep question cards local to this chat, never in the brief, project or
     // shared history. One job can include several successive revisions.
-    if(!active&&pendingDesigns.length){
-      for(const record of pendingDesigns.splice(0)){
+    if(!active&&pendingExchanges.length){
+      for(const record of pendingExchanges.splice(0)){
         const turn=messages.find(t=>!t.running&&t.at>=record.shown);
         if(!turn)continue;
-        if(!designHistory.has(turn.at))designHistory.set(turn.at,[]);
-        designHistory.get(turn.at).push(record);
+        if(!exchangeHistory.has(turn.at))exchangeHistory.set(turn.at,[]);
+        exchangeHistory.get(turn.at).push(record);
       }
       designs.replaceChildren();
     }
@@ -278,13 +325,15 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     rows.replaceChildren();
     for(const t of messages){
       const row=el('article'),stamp=new Date(t.at).toLocaleString();
-      const use=button(t.prompt,()=>{if(!active)reuse(t.prompt);});
+      const exchanges=exchangeHistory.get(t.at);
+      const suffix=t.updates?.length&&exchanges?.some(r=>r.kind==='message')?'\n'+t.updates.join('\n'):'';
+      const display=suffix&&t.prompt.endsWith(suffix)?t.prompt.slice(0,-suffix.length):t.prompt;
+      const use=button(display,()=>{if(!active)reuse(t.prompt);});
       use.title=ui('点击复用要求','Reuse brief');
       const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
         !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
       row.append(el('small','',details.filter(Boolean).join(' · ')),use,
-        ...(designHistory.get(t.at)??[]).map(item=>designMessage(item).node),
-        response(t));
+        response(t,exchanges));
       if(!active&&t.at)row.append(button(ui('从这里分支','Branch here'),()=>sidebar.fork(t),'chatFork'));
       rows.append(row);
     }
@@ -343,7 +392,8 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   const loaded=reload().then(()=>{store.baseline??=context();});
   const live=el('div','aiActivity'),status=el('summary'),meta=el('small');
   const trace=el('details','aiTrace'),events=el('div');
-  trace.append(status,events,meta);trace.hidden=true;
+  const streaming=el('div','aiComment agentStreaming');
+  trace.append(status,events,streaming,meta);trace.hidden=true;
   live.hidden=true;status.setAttribute('role','status');
   const sent=el('div','aiSent');
   live.append(sent);footer.prepend(live);
@@ -374,7 +424,8 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       if(response.settled){
         queued.unshift(message);sent.textContent=ui('等待预览 · ','Awaiting preview · ')+message;return;
       }
-      if(!queued.length)sent.textContent=ui('已发送 · ','Sent · ')+message;
+      if(active&&!lifetime.aborted)userMessage(message);
+      if(!queued.length)sent.textContent='';
     }).catch(error=>{
       if(lifetime.aborted)return;
       recover(message);sent.textContent=ui('消息未发送，请重试','Message not sent. Try again.');warn(error);
@@ -388,14 +439,15 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       if(sending)await sending;
       if(!queued.length)break;
       const message=queued.join('\n');queued=[];
-      sent.textContent=ui('正在调整预览 · ','Refining preview · ')+message;
+      userMessage(message);
+      sent.textContent='';
       const history=[...(params.conversation||[]),{prompt:result.updatedBrief||params.prompt,result:'preview',status:'preview'}];
       let next;
       try{
         next=await api({action:'refine',model:model.value,id,session:store.id,thinking:thinking.value||undefined,
           doc:result.next,frame:Math.min(params.frame??0,(result.next.manifest.compositions.find(s=>s.id===id)?.timing?.duration??Infinity)-1),
           scope:result.nextScope??params.scope??{kind:'all'},previewBase:result.previewBase,choice:params.choice,
-          conversation:history.slice(-8),prompt:message},signal,report,undefined,reviewDesign);
+          conversation:history.slice(-8),prompt:message},signal,report,undefined,questions);
         if(!next.next)throw Error(next.conflicts?.join(' / ')||next.outside?.join(' / ')||'');
       }catch(error){
         signal.throwIfAborted();
@@ -407,10 +459,13 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     }
     return result;
   }
-  let timer,start,actual,phase,attempt;
+  let timer,start,actual,phase,attempt,waiting,reasoning;
   const tick=()=>{
-    status.textContent=ui('进行中','Working')+' · '+elapsed(Date.now()-start);
-    meta.textContent=[actual,attempt,events.lastElementChild?.textContent===phase?'':phase].filter(Boolean).join(' · ');
+    const state=waiting?ui('等待你的回复','Waiting for your reply'):reasoning?ui('正在思考','Thinking'):ui('进行中','Working');
+    status.textContent=state+' · '+elapsed(Date.now()-start);
+    const last=events.lastElementChild;
+    const shown=last?.matches('.agentTools')?last.firstChild.textContent.includes(phase):last?.textContent===phase;
+    meta.textContent=[actual,attempt,shown?'':phase].filter(Boolean).join(' · ');
   };
   function report(e){
     if(lifetime.aborted)return;
@@ -418,19 +473,23 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     if(['validate','shot','render','redirecting','retry'].includes(e.phase))task=null;
     if(e.model)actual=e.model+' · '+strength(e.thinking);
     if(e.attempt>1)attempt=ui('第 '+e.attempt+' 次尝试','Attempt '+e.attempt);
+    if(e.phase==='nativeUsage')return;
+    reasoning=e.phase==='reasoning';
     const label=eventLabel(e);
-    if(label!==phase){
+    if(label!==phase||['tool','toolFinished','nativeToolEnd'].includes(e.phase)){
       const body=current.closest('.dialogBody');
       const follow=body&&body.scrollHeight-body.clientHeight-body.scrollTop<90;
+      streaming.textContent=e.phase==='receiving'?e.preview||'':'';
       appendEvent(events,e);
-      if(follow&&trace.open)events.lastElementChild?.scrollIntoView({block:'nearest'});
+      if(follow&&trace.open)(streaming.textContent?streaming:events.lastElementChild)?.scrollIntoView({block:'nearest'});
     }
-    phase=label;
+    phase=streaming.textContent?'':label;
     tick();
   }
   let submitted,placeholder;
   function begin(text,entry){
-    events.replaceChildren();phase='';trace.hidden=false;trace.open=true;
+    waiting=null;reasoning=false;
+    events.replaceChildren();streaming.textContent='';phase='';trace.hidden=false;trace.open=true;
     const run=footer.querySelector('#aiRequest');
     run.textContent='■';run.title=run.ariaLabel=ui('停止','Stop');
     // Keep an immutable submitted brief and reserve the normal composer for the next turn.
@@ -455,6 +514,10 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     const run=footer.querySelector('#aiRequest');
     run.textContent='↑';run.title=run.ariaLabel=ui('发送','Send');
     current.hidden=true;
+    if(trace.parentNode===designs){
+      pendingExchanges.at(-1).after=snapshotActivity(events);
+      current.after(trace);
+    }
     trace.open=false;trace.hidden=true;
     recover(queued.join('\n'));queued=[];task=null;
     clearInterval(timer);active=false;fresh.disabled=false;box.inert=false;level.inert=false;live.hidden=true;
@@ -470,7 +533,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     }
   }
   lifetime.addEventListener('abort',()=>clearInterval(timer));
-  return {box,history,current,trace,designs,reviewDesign,level,report,loaded,begin,end,follow,steer,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
+  return {box,history,current,trace,designs,questions,level,report,loaded,begin,end,follow,steer,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
     recorded:()=>!!list().length,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
     session:()=>store.id,params:()=>({session:store.id,attachment:store.attachment,thinking:thinking.value||undefined}),

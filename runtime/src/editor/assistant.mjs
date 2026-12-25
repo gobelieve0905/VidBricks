@@ -256,7 +256,7 @@ export function mountAssistant(ctx) {
     lifetime.addEventListener('abort',()=>{
       Object.assign(store,{steps,versions,versionNumber,accepted,text:prompt.value,lastApply,selection:selected,explicitScope,
         taskOpen:task.open,...creation.selection()});
-      if(store.id&&!store.deleted&&(draftRow(store,store.text)||steps.length||lastApply||accepted.length||store.designHistory?.size))cache.set(store.id,store);
+      if(store.id&&!store.deleted&&(draftRow(store,store.text)||steps.length||lastApply||accepted.length||store.exchangeHistory?.size))cache.set(store.id,store);
       controller?.abort();compareBar.remove();refresh=undefined;
       if(page.isConnected)previewProposal(null);
     });
@@ -463,7 +463,7 @@ export function mountAssistant(ctx) {
       run.textContent='■';run.ariaLabel=run.title=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading draft and rendering…'));
       try{
         if(!restore){warn('');chat.begin(ui('正在读取草稿','Reading draft'),entry);}
-        let result=await api(params,controller.signal,restore?undefined:creation.report,ticket,chat.reviewDesign);
+        let result=await api(params,controller.signal,restore?undefined:creation.report,ticket,chat.questions);
         if(!restore)result=await chat.follow(result,params,controller.signal);
         if(result.updatedBrief)params.prompt=result.updatedBrief;
         controller.signal.throwIfAborted();
@@ -687,13 +687,11 @@ export function mountAssistant(ctx) {
     main.after(options);
     mode.hidden=true;
     left.prepend(mode,snapshotField,thread);
-    // Keep the submitted user bubble before the live Agent trace. The old
-    // placement put the trace before the current message, which made the
-    // conversation read upside down while a task was running.
-    left.append(chat.history,chat.current,chat.trace);
-    // Keep the active message in the chat scroll area but outside the
-    // temporarily inert editing controls and collapsed progress details.
-    left.after(chat.designs);
+    // Editing controls become inert during a run. Keep the conversation
+    // interactive so tool details, questions and replies remain accessible.
+    const messageStream=el('div','aiConversation');
+    messageStream.append(chat.history,chat.current,chat.trace,chat.designs);
+    left.after(messageStream);
     footer.prepend(card,queue.list,composer);
     briefField.firstChild.remove();
     prompt.onkeydown=e=>{

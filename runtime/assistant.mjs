@@ -77,13 +77,13 @@ export async function assistant(ctx,body) {
   const activity=[],meter=modelUsage();
   const report=event=>{
     meter.observe(event);
-    if(tracked&&['brief','commentary','reasoning','receiving','tool','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render'].includes(event.phase)){
-      const {phase,tool,settings,references,samples,layers,animated,frames,assets,reasoning,characters}=event;
+    if(tracked&&['brief','commentary','reasoning','receiving','tool','nativeToolEnd','toolFinished','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render'].includes(event.phase)){
+      const {phase,tool,source,call,status,elapsedMs,settings,references,samples,layers,animated,frames,assets,reasoning,characters}=event;
       const text=phase==='commentary'?event.text:phase==='retry'?event.reason:undefined;
-      const item={phase,tool,settings,references,samples,layers,animated,frames,assets,reasoning,characters,
+      const item={phase,tool,source,call,status,elapsedMs,settings,references,samples,layers,animated,frames,assets,reasoning,characters,
         text:typeof text==='string'?text.replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,600):undefined};
       if(item.text)event={...event,text:item.text};
-      if(phase==='receiving'&&activity.at(-1)?.phase===phase)activity.pop();
+      if(['receiving','reasoning'].includes(phase)&&activity.at(-1)?.phase===phase)activity.pop();
       if(JSON.stringify(activity.at(-1))!==JSON.stringify(item))activity.push(item);
       while(activity.length>1&&(activity.length>60||Buffer.byteLength(JSON.stringify(activity))>12000))activity.splice(1,1);
     }

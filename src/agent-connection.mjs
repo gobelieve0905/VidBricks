@@ -103,8 +103,22 @@ export function connection(entry,args,ctx){
     finish:complete.resolve,result:complete.promise};
 }
 
-export function activity(ctx,tool){
-  ctx.report?.({phase:'tool',source:'native',tool:publicText(tool).slice(0,150)});
+// Keep protocol IDs, arguments and tool output local to the connection.
+const nativeCalls=new WeakMap();
+export function activity(ctx,tool,id){
+  const name=publicText(tool).slice(0,150);
+  let calls=nativeCalls.get(ctx);
+  if(!calls)nativeCalls.set(ctx,calls={next:0,active:new Map()});
+  const call=++calls.next;
+  if(id!=null)calls.active.set(id,{tool:name,call,start:performance.now()});
+  ctx.report?.({phase:'tool',source:'native',tool:name,call});
+}
+export function finishActivity(ctx,id,status){
+  const calls=nativeCalls.get(ctx)?.active,item=calls?.get(id);
+  if(!item)return;
+  calls.delete(id);
+  ctx.report?.({phase:'nativeToolEnd',source:'native',tool:item.tool,call:item.call,status,
+    elapsedMs:Math.round(performance.now()-item.start)});
 }
 export function announce(ctx,model,thinking,entry){
   ctx.report?.({phase:'request',agent:entry.id,model:model||entry.name,thinking});

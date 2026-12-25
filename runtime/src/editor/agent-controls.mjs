@@ -49,7 +49,10 @@ export function designMessage(record,signal){
   const showStatus=()=>{
     status.textContent=record.approved===true?ui('已确认','Approved'):record.approved===false?
       ui('已退回修改','Changes requested'):ui('未确认','Not approved');
-    if(record.feedback)status.textContent+=' · '+record.feedback;
+    if(typeof record.approved==='boolean'){
+      status.classList.add('designReply');
+      if(record.feedback)status.append(el('div','',record.feedback));
+    }
   };
   if(signal){
     answer=new Promise(resolve=>{

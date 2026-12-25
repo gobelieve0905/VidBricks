@@ -9,7 +9,7 @@ import {activeChats,creationLocks,creationFile} from './trial.mjs';
 import {stateDir,projects as registry,daemonEndpoint,liveDaemon,daemonFile} from '../src/state.mjs';
 import {readLocal} from './trial.mjs';
 
-const progressPhases=new Set(['brief','commentary','reasoning','receiving','tool','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render','reconnecting']);
+const progressPhases=new Set(['brief','commentary','reasoning','receiving','tool','nativeToolEnd','toolFinished','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render','reconnecting']);
 
 // Editors may run in separate processes and on different ports. Only live
 // editors register roots. Never resolve a path supplied by the browser.
@@ -46,7 +46,7 @@ export function openChats(directory,port){
       if(!event||typeof event.phase!=='string')return;
       if(!progressPhases.has(event.phase))return;
       const item={phase:event.phase};
-      for(const key of ['tool','settings','references','samples','layers','animated','frames','assets','reasoning','characters','text']){
+      for(const key of ['tool','source','call','status','elapsedMs','settings','references','samples','layers','animated','frames','assets','reasoning','characters','text']){
         const value=event[key];
         if(value===undefined)continue;
         if(key==='text')item.text=typeof value==='string'?value.slice(0,600):undefined;
@@ -54,6 +54,7 @@ export function openChats(directory,port){
         else if(Array.isArray(value))item[key]=value.slice(0,64);
       }
       if(event.phase==='retry'&&typeof event.reason==='string')item.text=event.reason.slice(0,600);
+      if(['receiving','reasoning'].includes(item.phase)&&task.activity.at(-1)?.phase===item.phase)task.activity.pop();
       if(JSON.stringify(task.activity.at(-1))===JSON.stringify(item))return;
       task.activity.push(item);
       while(task.activity.length>60||Buffer.byteLength(JSON.stringify(task.activity))>12000)task.activity.splice(1,1);

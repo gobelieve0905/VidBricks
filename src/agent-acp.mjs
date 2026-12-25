@@ -1,5 +1,5 @@
 import {sameDirectory} from './agent-sessions.mjs';
-import {publicProgress,useConnection,activity,say,askUser,announce,publicText} from './agent-connection.mjs';
+import {publicProgress,useConnection,activity,finishActivity,think,say,askUser,announce,publicText} from './agent-connection.mjs';
 import {workspacePermissionAllowed} from './agent-permissions.mjs';
 
 function optionValues(option){
@@ -56,7 +56,7 @@ function publicModels(options){
 export function acpClient(entry,ctx){
   return useConnection(entry,[],ctx,async io=>{
     const progress=publicProgress(ctx);
-    let session,streaming=false,answer='',usage;
+    let session,streaming=false,answer='',usage,thinking=false;
     io.on(async e=>{
       const p=e.params??{};
       if(e.method==='session/request_permission'&&e.id!=null){
@@ -86,7 +86,12 @@ export function acpClient(entry,ctx){
       if(u.sessionUpdate==='agent_message_chunk'&&u.content?.type==='text'){answer+=u.content.text;progress(answer);}
       if(u.sessionUpdate==='tool_call'){
         if(answer){say(ctx,answer);answer='';}
-        activity(ctx,u.title||u.kind);
+        activity(ctx,u.title||u.kind,u.toolCallId);
+      }
+      if(u.sessionUpdate==='agent_thought_chunk'&&!thinking)think(ctx,0);
+      thinking=u.sessionUpdate==='agent_thought_chunk';
+      if(['tool_call','tool_call_update'].includes(u.sessionUpdate)&&['completed','failed','cancelled'].includes(u.status)){
+        finishActivity(ctx,u.toolCallId,u.status==='completed'?'returned':u.status==='failed'?'error':'cancelled');
       }
       if(u.sessionUpdate==='usage_update')usage={used:u.used,size:u.size};
     });

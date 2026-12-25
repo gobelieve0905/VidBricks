@@ -12,7 +12,7 @@ const editors=[];
 try{
   for(const name of ['Ocean','Sunset']){
     const directory=path.join(root,name);
-    fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+    fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
     remember(directory,{composition:'LayeredScene',session:'legacy',prompt:name+' brief',result:[name+' result']});
     editors.push(await startEditor({directory}));
   }
@@ -45,11 +45,8 @@ try{
       const link=new URL(await page.$eval('.chatJump',n=>n.href));
       assert.equal(link.origin,editors[1-i].url);
       assert.equal(link.searchParams.get('chat'),'legacy');
-      const response=await fetch(editors[1-i].url+'/job');
-      const {version,revision}=await response.json();
-      const rename=await fetch(editors[1-i].url+'/ai',{method:'POST',headers:{Origin:editors[1-i].url,'Content-Type':'application/json'},
-        body:JSON.stringify({action:'renameSession',id:'LayeredScene',session:'legacy',title:other+' renamed',version,revision})});
-      assert(rename.ok);
+      page.once('dialog',dialog=>dialog.accept(other+' renamed'));
+      await page.click('.chatReader .chatActions button');
       await page.waitForFunction(()=>document.querySelector('.chatRow')?.textContent.includes('renamed'));
       await page.click('.chatReader button');
       assert.equal(await page.$eval('#aiPrompt',n=>n.value),'draft');
