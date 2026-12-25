@@ -90,10 +90,18 @@ for await(const line of createInterface({input:process.stdin})){
       draining=false;
     }
     if(m.type==='get_available_models')ok({models:[{id:'test',provider:'offline'}]});
+    if(m.type==='extension_ui_response'){
+      send({type:'message_end',message:{role:'assistant',content:[{type:'text',text:JSON.stringify(m)}],stopReason:'stop'}});
+      send({type:'agent_end'});send({type:'agent_settled'});
+    }
     if(m.type==='prompt'){
       draining=m.message==='old-rpc-draining';
       const legacy=draining||m.message==='old-rpc';
       ok(legacy?{}:{disposition:'started'});
+      if(m.message==='edit-caption'){
+        send({type:'extension_ui_request',method:'editor',id:'line',title:'字幕',prefill:'北海道\n第四天'});
+        continue;
+      }
       if(m.message==='native-retry'){
         send({type:'message_end',message:{role:'assistant',content:[],stopReason:'error',errorMessage:'transient'}});
         send({type:'agent_end'});
@@ -112,8 +120,18 @@ for await(const line of createInterface({input:process.stdin})){
       send({type:'agent_end'});if(!legacy)send({type:'agent_settled'});
     }
   }else if(protocol==='claude'){
+    if(m.type==='control_response'){
+      send({type:'result',subtype:'success',result:JSON.stringify(m.response.response),session_id:session});
+      continue;
+    }
     if(m.type!=='user')continue;
     send({type:'system',subtype:'init',session_id:session,model:'offline'});
+    if(m.message.content[0].text==='choose-shots'){
+      send({type:'control_request',request_id:'shots',request:{subtype:'can_use_tool',tool_name:'AskUserQuestion',input:{
+        questions:[{header:'片头',question:'先拍哪里？',options:[{label:'海边',description:'远景'},{label:'林间'}]},
+          {header:'收音',question:'保留哪些声音？',multiSelect:true,options:[{label:'海浪'},{label:'脚步'}]}]}}});
+      continue;
+    }
     if(m.message.content[0].text==='activity-stream'){
       send({type:'assistant',message:{content:[{type:'thinking',thinking:'PRIVATE'},{type:'tool_use',id:'call',name:'read'}]}});
       send({type:'user',message:{content:[{type:'tool_result',tool_use_id:'call',content:'PRIVATE'}]}});
@@ -136,7 +154,30 @@ for await(const line of createInterface({input:process.stdin})){
         acpReply({stopReason:'end_turn'});
       }
     }
+    if(m.id===400&&m.result){
+      event('session/update',{sessionId:active,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:JSON.stringify(m.result)}}});
+      acpReply({stopReason:'end_turn'});
+    }
     if(m.method==='session/prompt'){
+      if(p.prompt[0].text==='withdraw-form'){
+        acpReply=reply;
+        send({jsonrpc:'2.0',id:400,method:'elicitation/create',params:{sessionId:active,mode:'form',message:'撤回',
+          requestedSchema:{type:'object',properties:{title:{type:'string'}}}}});
+        event('$/cancel_request',{requestId:400});
+        continue;
+      }
+      if(p.prompt[0].text==='permission-options'){
+        acpReply=reply;
+        send({jsonrpc:'2.0',id:400,method:'session/request_permission',params:{sessionId:active,toolCall:{kind:'other',title:'查询'},
+          options:[{kind:'allow_always',optionId:'remember',name:'始终允许查询'},{kind:'reject_always',optionId:'never',name:'不再允许查询'}]}});
+        continue;
+      }
+      if(p.prompt[0].text==='product-form'){
+        acpReply=reply;
+        send({jsonrpc:'2.0',id:400,method:'elicitation/create',params:{sessionId:active,mode:'form',message:'商品展示',
+          requestedSchema:{type:'object',properties:{count:{type:'integer',minimum:1},style:{type:'string',enum:['day','night']}},required:['count']}}});
+        continue;
+      }
       if(p.prompt[0].text.startsWith('bridge-approvals')){
         acpReply=reply;
         const launcher=launcherFrom(p.prompt[0].text);
@@ -207,6 +248,11 @@ for await(const line of createInterface({input:process.stdin})){
         }
         continue;
       }
+      if(text==='choose-canvas'){
+        send({jsonrpc:'2.0',id:13,method:'item/tool/requestUserInput',params:{threadId:active,turnId:'t',
+          questions:[{id:'format',header:'尺寸',question:'选择画幅',isOther:true,options:[{label:'横版',description:'16:9'},{label:'竖版',description:'9:16'}]}]}});
+        continue;
+      }
       if(text.startsWith('approve-outside')){
         send({jsonrpc:'2.0',id:13,method:'item/commandExecution/requestApproval',params:{threadId:active,itemId:'1',command:'cat /tmp/vidbricks-approval-outside'}});
         continue;
@@ -230,6 +276,7 @@ for await(const line of createInterface({input:process.stdin})){
       }
     }
     if(m.id===13){
+      if(m.result?.answers)m.result.decision=JSON.stringify(m.result.answers);
       if(m.result?.action){write({elicitation:m.result});event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:m.result.action}});event('turn/completed',{threadId:active,turn:{id:'t',status:'completed'}});continue;
       }
       event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:m.result.decision}});

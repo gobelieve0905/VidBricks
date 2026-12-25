@@ -42,7 +42,8 @@ export async function agentCommand(args,take){
   else if(sub!=='list'||args.length)throw Error(usage);
   return agentCatalog({cwd:process.cwd()});
 }
-async function terminalQuestion({kind,title,detail,choices,design,images},signal){
+async function terminalQuestion(q,signal){
+  const {kind,title,detail,choices,design,images,decisions,descriptions,multiple,fields,scope}=q;
   if(!process.stdin.isTTY||!process.stdout.isTTY)return null;
   const input=createInterface({input:process.stdin,output:process.stdout});
   // Never print control sequences supplied by an Agent.
@@ -57,8 +58,26 @@ async function terminalQuestion({kind,title,detail,choices,design,images},signal
         console.log(printable(file));
       }
     }
-    console.log([title,detail,...choices??[]].map(printable).join('\n'));
-    const value=await input.question(design?'查看以上临时图片后，确认设计稿？ [y/N] ':kind==='confirm'?'仅允许本次? [y/N] ':'> ',{signal});
+    console.log([title,detail].filter(Boolean).map(printable).join('\n'));
+    if(decisions){
+      for(const [i,d] of decisions.entries())console.log(i+1,printable(d.kind),printable(d.label));
+      const line=await input.question('输入授权选项编号，回车取消。always 表示记住此决定 > ',{signal});
+      return decisions[Number(line)-1]?.id??null;
+    }
+    if(fields){
+      console.log(printable(JSON.stringify(fields,null,2)));
+      return input.question('按字段填写 JSON，回车拒绝 > ',{signal});
+    }
+    if(choices?.length){
+      choices.forEach((c,i)=>console.log(i+1,printable(c),printable(descriptions?.[i])));
+      const line=await input.question((multiple?'多选用逗号分开':'选择编号')+(q.allowOther?'，也可直接填写':'')+'，回车取消 > ',{signal});
+      if(!line.trim())return null;
+      const values=(multiple?line.split(','):[line]).map(s=>choices[Number(s)-1]??(q.allowOther?s.trim():null));
+      if(values.some(v=>!v))return null;
+      return multiple?values:values[0];
+    }
+    if(q.prefill||q.placeholder)console.log(printable(q.prefill||q.placeholder));
+    const value=await input.question(design?'查看以上临时图片后，确认设计稿？ [y/N] ':kind==='confirm'?(scope==='turn'?'允许本轮? [y/N] ':'仅允许本次? [y/N] '):'> ',{signal});
     return kind==='confirm'?/^(y|yes)$/i.test(value.trim()):value;
   }finally{input.close();if(gallery)fs.rmSync(gallery,{recursive:true,force:true});}
 }

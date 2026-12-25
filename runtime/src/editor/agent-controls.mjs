@@ -142,10 +142,9 @@ export function designMessage(record,signal){
   return {node,answer};
 }
 export function interaction(q,signal,relay={}){
-  if(signal?.aborted||q.design===true)return Promise.resolve(null);
-  const handoff=q.kind==='handoff',confirm=q.kind==='confirm';
+  if(signal?.aborted||q.kind!=='handoff')return Promise.resolve(null);
   const autoStarted=q.target?.transport?.autoStarted===true;
-  const box=modal('agentQuestion',handoff?(autoStarted?ui('外部 Agent 已启动','External Agent started'):ui('交给原生会话','Hand off to your session')):q.title||'Agent');
+  const box=modal('agentQuestion',autoStarted?ui('外部 Agent 已启动','External Agent started'):ui('交给原生会话','Hand off to your session'));
   return new Promise(resolve=>{
     let answer=null;
     const finish=value=>{answer=value;box.dialog.close();};
@@ -154,62 +153,58 @@ export function interaction(q,signal,relay={}){
       signal?.removeEventListener('abort',cancel);
       resolve(answer);
     },{once:true});
-    if(handoff){
-      const body=el('textarea'),details=el('details','handoffText');
-      body.value=q.detail;body.readOnly=true;body.rows=6;
-      const transport=q.target?.transport;
-      if(transport?.schema==='vidbricks.agent-transport.v1'){
-        const runtime=el('small','handoffRuntime');
-        runtime.textContent=ui(
-          `${transport.autoStarted?'已自动启动未知 Agent · ':'已准备 Agent Host Runtime · '}工作区 ${transport.workspaceRoot} · ${transport.launchable?'可启动':'等待外部会话读取'}`,
-          `${transport.autoStarted?'Unknown Agent started automatically · ':'Agent Host Runtime ready · '}workspace ${transport.workspaceRoot} · ${transport.launchable?'launchable':'waiting for external session'}`
-        );
-        box.main.append(runtime);
-      }
-      const copied=el('small');copied.setAttribute('role','status');
-      const copy=button(ui('复制要求和选区','Copy request and context'),box.safe(()=>write(q.detail,copy)));
-      async function write(value,control){
-        try{await navigator.clipboard.writeText(value);}
-        catch{details.open=true;body.value=value;body.select();box.warn(ui('内容已选中，请手动复制。','Selected. Copy manually.'));return;}
-        body.value=q.detail;
-        box.warn('');
-        copied.textContent=control===copy?ui('已复制要求和选区','Request and context copied'):ui('已复制 MCP 短指令','MCP invitation copied');
-      }
-      const actions=el('div','agentActions');
-      actions.append(copy);
-      if(q.ticket){
-        const short=ui('请用 VidBricks MCP 的 studio_task 读取并处理本轮请求。','Use VidBricks MCP studio_task for this request. ')+
-          JSON.stringify({ticket:q.ticket,tool:'request'})+ui(' 后续用同一 ticket 调用本轮工具，工作稿由我在 VidBricks 确认。',' Keep the ticket for subsequent calls. I will review in VidBricks.');
-        const invite=button(ui('复制 MCP 短指令','Copy MCP invitation'),box.safe(()=>write(short,invite)));
-        invite.id='copyAgentTask';actions.append(invite);
-      }
-      if(q.ticket)box.main.append(handoffProgress(q.target,relay));
-      details.append(el('summary','',ui('查看交接内容','View full request')),body);
-      box.main.append(el('p','',autoStarted?
-        ui('外部 Agent 已在工程工作区启动。可在已打开的终端或 APP 中继续操作，也可以使用 MCP 短指令读取本轮请求。完成后取回工作稿，本轮 Runtime 随即关闭。',
-          'The external Agent has started in the project workspace. Continue in the opened terminal or app, or use the MCP invitation to read this request. Collecting the result closes this Runtime.'):
-        ui('粘贴到你信任的终端或 Agent APP。已连接 VidBricks MCP 时可复制短指令。完成后取回工作稿，本轮连接随即失效。',
-          'Paste into your trusted terminal or app. Use the shorter invitation with VidBricks MCP. Collecting the result closes this connection.')),actions,copied,details);
-      for(const b of q.images??[]){
-        if(!['image/png','image/jpeg','image/webp'].includes(b.mimeType))continue;
-        const download=el('a','',ui('下载附图并一同发送','Download attachment to send with request'));
-        download.href='data:'+b.mimeType+';base64,'+b.data;download.download='VidBricks.'+b.mimeType.split('/')[1];
-        box.main.append(download);
-      }
-    }else box.main.append(el('pre','',q.detail??''));
-    const structured=handoff&&q.target?.structuredReply;
-    const reply=q.choices?.length?dropdown(q.choices):el('textarea');
-    if(!confirm){
-      if(structured)box.main.append(el('small','',ui('请粘贴原生会话返回的 JSON 结果，再点「完成并取回」。','Paste the JSON from your client, then collect the result.')));
-      reply.placeholder=structured?ui('粘贴 JSON 结果','Paste the JSON result'):handoff?ui('可粘贴回复，接收工作稿时可留空','Paste the reply or leave blank for a proposal'):ui('回复','Answer');
-      box.main.append(reply);
+    const body=el('textarea'),details=el('details','handoffText');
+    body.value=q.detail;body.readOnly=true;body.rows=6;
+    const transport=q.target?.transport;
+    if(transport?.schema==='vidbricks.agent-transport.v1'){
+      const runtime=el('small','handoffRuntime');
+      runtime.textContent=ui(
+        `${transport.autoStarted?'已自动启动未知 Agent · ':'已准备 Agent Host Runtime · '}工作区 ${transport.workspaceRoot} · ${transport.launchable?'可启动':'等待外部会话读取'}`,
+        `${transport.autoStarted?'Unknown Agent started automatically · ':'Agent Host Runtime ready · '}workspace ${transport.workspaceRoot} · ${transport.launchable?'launchable':'waiting for external session'}`
+      );
+      box.main.append(runtime);
     }
-    const decline=button(handoff?ui('取消交接','Cancel'):ui('拒绝','Decline'),()=>finish(confirm?false:null));
-    box.footer.append(decline,button(handoff?ui('完成并取回','Collect result'):confirm?ui('允许本次','Allow once'):ui('回复','Reply'),()=>{
+    const copied=el('small');copied.setAttribute('role','status');
+    const copy=button(ui('复制要求和选区','Copy request and context'),box.safe(()=>write(q.detail,copy)));
+    async function write(value,control){
+      try{await navigator.clipboard.writeText(value);}
+      catch{details.open=true;body.value=value;body.select();box.warn(ui('内容已选中，请手动复制。','Selected. Copy manually.'));return;}
+      body.value=q.detail;
+      box.warn('');
+      copied.textContent=control===copy?ui('已复制要求和选区','Request and context copied'):ui('已复制 MCP 短指令','MCP invitation copied');
+    }
+    const actions=el('div','agentActions');
+    actions.append(copy);
+    if(q.ticket){
+      const short=ui('请用 VidBricks MCP 的 studio_task 读取并处理本轮请求。','Use VidBricks MCP studio_task for this request. ')+
+        JSON.stringify({ticket:q.ticket,tool:'request'})+ui(' 后续用同一 ticket 调用本轮工具，工作稿由我在 VidBricks 确认。',' Keep the ticket for subsequent calls. I will review in VidBricks.');
+      const invite=button(ui('复制 MCP 短指令','Copy MCP invitation'),box.safe(()=>write(short,invite)));
+      invite.id='copyAgentTask';actions.append(invite);
+    }
+    if(q.ticket)box.main.append(handoffProgress(q.target,relay));
+    details.append(el('summary','',ui('查看交接内容','View full request')),body);
+    box.main.append(el('p','',autoStarted?
+      ui('外部 Agent 已在工程工作区启动。可在已打开的终端或 APP 中继续操作，也可以使用 MCP 短指令读取本轮请求。完成后取回工作稿，本轮 Runtime 随即关闭。',
+        'The external Agent has started in the project workspace. Continue in the opened terminal or app, or use the MCP invitation to read this request. Collecting the result closes this Runtime.'):
+      ui('粘贴到你信任的终端或 Agent APP。已连接 VidBricks MCP 时可复制短指令。完成后取回工作稿，本轮连接随即失效。',
+        'Paste into your trusted terminal or app. Use the shorter invitation with VidBricks MCP. Collecting the result closes this connection.')),actions,copied,details);
+    for(const b of q.images??[]){
+      if(!['image/png','image/jpeg','image/webp'].includes(b.mimeType))continue;
+      const download=el('a','',ui('下载附图并一同发送','Download attachment to send with request'));
+      download.href='data:'+b.mimeType+';base64,'+b.data;download.download='VidBricks.'+b.mimeType.split('/')[1];
+      box.main.append(download);
+    }
+    const structured=q.target?.structuredReply;
+    const reply=el('textarea');
+    if(structured)box.main.append(el('small','',ui('请粘贴原生会话返回的 JSON 结果，再点「完成并取回」。','Paste the JSON from your client, then collect the result.')));
+    reply.placeholder=structured?ui('粘贴 JSON 结果','Paste the JSON result'):ui('可粘贴回复，接收工作稿时可留空','Paste a reply or leave blank for a proposal');
+    box.main.append(reply);
+    const decline=button(ui('取消交接','Cancel'),cancel);
+    box.footer.append(decline,button(ui('完成并取回','Collect result'),()=>{
       if(structured&&!reply.value.trim()){
         box.warn(ui('请粘贴结果','Paste a result'));reply.focus();return;
       }
-      finish(confirm?true:reply.value);
+      finish(reply.value);
     },'primary'));
     signal?.addEventListener('abort',cancel,{once:true});
     box.show();decline.focus();

@@ -1,3 +1,4 @@
+import {exchange,questionRecord} from './agent-timeline.mjs';
 import {ui} from '../../../src/language.mjs';
 import {interaction,nativeActions} from './agent-controls.mjs';
 export {modelPicker} from './agent-controls.mjs';
@@ -10,6 +11,17 @@ async function draftKey(state){
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join('.');
 }
 export function aiService(read,viewer=crypto.randomUUID()) {
+  // Utility tasks own a separate reply area outside their disabled form.
+  function inlineReply(q,signal){
+    const host=api.questionHost;
+    if(!host?.isConnected||signal.aborted)return null;
+    const {node,answer}=exchange(questionRecord(q),signal);
+    node.classList.add('taskExchange');
+    if(host.tagName==='DIALOG')host.querySelector('footer').before(node);
+    else host.append(node);
+    node.scrollIntoView({block:'nearest'});
+    return answer.finally(()=>node.remove());
+  }
   async function watch(job,signal,onEvent,resuming,questions){
     let after=0,disconnectedAt,question;
     const poll=(command,extra)=>fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -52,7 +64,8 @@ export function aiService(read,viewer=crypto.randomUUID()) {
           const q=result.question;
           const answer=q.kind==='confirm'&&q.design===true?
             (questions?.reviewDesign??questions)?.(q,controller.signal):
-            (questions?.interaction??interaction)(q,controller.signal,item);
+            (questions?.interaction??(q.kind==='text'||q.kind==='confirm'||q.choices?.length&&!['confirm','handoff'].includes(q.kind)?
+              inlineReply:interaction))(q,controller.signal,item);
           void Promise.resolve(answer??null).then(value=>{
             if(!controller.signal.aborted)item.reply={request:item.id,value};
           });

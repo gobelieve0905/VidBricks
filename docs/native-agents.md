@@ -19,6 +19,23 @@ VidBricks Agent 的执行边界固定为原生 Agent、默认 VidBricks Skill、
 
 这份契约适用于 Codex、Claude、ACP、Pi 以及外部交接。客户端的登录和传输协议可以不同，创作能力由 Runtime Profile 统一约束，用户要求、Skill、上下文语义和工具请求语义保持一致。
 
+## 回答问题与补充要求
+
+Agent 在创作中提问时，在发起任务的对话里选择或输入答案，点「回复」。从批注、批量制作、素材整理或提取效果发起的任务，在原面板内回复。表单在发送前可以修改。请勿在表单里填写密码、密钥或支付凭据。任务取消后，旧问题不能再提交。
+
+| 连接方式 | 编辑器如何处理 |
+| --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) | AskUserQuestion 按原顺序逐题收集单选、多选和自填答案。取消任意一题会取消整组。其他工具审批单独确认。 |
+| [Codex](https://developers.openai.com/codex/app-server/) | 保留题目和选项说明。问题允许自填时显示「其他」。不在会话里收集标为私密的答案。MCP 的简单表单直接填写。 |
+| [ACP](https://agentclientprotocol.com/protocol/v1/elicitation) | 支持当前会话内的简单表单，包括文字、数字、布尔和枚举选择。具体取决于客户端是否发出请求。未声明 URL 模式支持。 |
+| [Pi](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc-extension-ui.md) | 在对话里选择、输入、修改预填的多行文字。问答插件提供结构化题目且与 RPC 请求匹配时，显示单选与复选框。匹配失败时沿用插件原始输入方式。超时后停止接收答案。 |
+
+同一组多题可用「上一步」改选，在「核对回答」里点任一题返回修改。点「确认提交」后才发送。根据答案产生的新问题会另起一组。普通确认和权限请求均在对话里处理。Pi 的确认协议只提供布尔值，界面依据请求措辞区分明确授权和普通确认，具体操作以原文为准。
+
+「排队发送」会保留下一条消息的选区、附件和帧。只有当前任务已开放即时输入时，才可以用「追加到本轮」发送文字。目前 Codex 和 Pi 的连接支持即时输入。Claude Code 和 ACP 使用队列。
+
+[ACP 工具审批](https://agentclientprotocol.com/protocol/v1/tool-calls)展示客户端给出的选项及其作用范围。「允许本次」和「拒绝本次」只影响本次操作。「允许并记住」和「拒绝并记住」会把相应选项交给原生客户端保存，范围和有效期由原生客户端决定。关闭或取消不会代选持续选项。
+
 ## 在对话中确认设计稿
 
 只读咨询和分析可直接回答。默认由 Agent 自主创作并提交候选。用户要求先审图时，Agent 先在临时工作区试作，在当前对话里直接展示多张不同的 PNG 或 JPEG 设计图。编辑器将「退回修改」和「确认设计稿」放在图片下方，退回时可以附上修改意见。全部图片加载成功后才能确认。只有当前一组可以操作，退回、取消和未回复都不会启动改稿。
@@ -130,7 +147,7 @@ vidbricks generate ./output --agent <id> --prompt "制作一段原创短片"
 
 ## 已有本地服务的接入方式
 
-- `/agents` 读取本机连接。启动时传入 `agent` 和对应的 `agentIdentity` 可防止不同安装被误用。通过 `/submit` 传 `interactive: true` 时，发起窗口从 `/state` 的 `questions` 取得 `job` 和 `question`。通过 `/answer` 回传 `job`、`request`（即 `question.id`）和 `value`。确认用布尔值，输入用字符串，取消用 `null`。只接受原发起窗口的答复。
+- `/agents` 读取本机连接。启动时传入 `agent` 和对应的 `agentIdentity` 可防止不同安装被误用。通过 `/submit` 传 `interactive: true` 时，发起窗口从 `/state` 的 `questions` 取得 `job` 和 `question`。通过 `/answer` 回传 `job`、`request`（即 `question.id`）和 `value`。普通确认用布尔值，`decisions` 返回所选选项 ID，单选或输入用字符串，复选用字符串数组，`pages` 按题序返回答案数组，取消用 `null`。只接受原发起窗口的答复。
 - `question.design === true` 时，在当前对话中展示 `question.images` 的全部图片和 `question.detail`。确认传 `true`，退回传 `false`，附带意见可传 `{approved:false,feedback:"修改意见"}`。只有布尔值 `true` 能确认。
 - `/refine/suggest` 的属性精修仍返回 `values`。涉及清单或绘制源码的修改返回 `kind: "project"`、`jobId` 和 `next`。用 `/proposal` 查看变更。应用与撤销均需核对当前版本。仍处于相同版本时可以传 `reverse: true` 撤销。
 

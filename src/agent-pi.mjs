@@ -1,13 +1,28 @@
+import {piQuestionnaire} from './pi-questionnaire.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {useConnection,activity,finishActivity,say,think,receive,askUser,publicText} from './agent-connection.mjs';
 
 // The client owns its environment, built-in tools, skills, extensions,
 // approvals, persistence and compaction. No transcript replay or model hooks.
-async function dialog(ctx,io,e){
-  if(e.method==='notify')return say(ctx,e.message);
+async function dialog(ctx,io,e,forms){
+  if(forms.size===1){
+    const [id,current]=forms.entries().next().value;
+    const answer=await current(ctx,e);
+    if(ctx.requestSignal.aborted)return;
+    if(answer&&forms.get(id)===current){
+      if(answer.cancelled)forms.clear();
+      io.send({type:'extension_ui_response',id:e.id,...answer});return;
+    }
+    forms.clear();
+  }
   if(!['input','select','confirm','editor'].includes(e.method))return;
-  const value=await askUser(ctx,{kind:e.method==='confirm'?'confirm':'text',title:publicText(e.title||'Pi'),
-    detail:publicText(e.message??e.placeholder??e.prefill),choices:e.options});
+  // Pi has only a boolean confirm primitive. Neutral by default. Permission
+  // wording changes presentation only, never the decision or its lifetime.
+  const permission=[e.title,e.message].some(text=>/^(?:是否允许|允许|请求授权|权限请求|授权|allow\b|permit\b|grant\b|permission request\b)/i.test(String(text??'').trim()));
+  const value=await askUser(ctx,{ordinary:e.method==='confirm'&&!permission,kind:e.method==='confirm'?'confirm':'text',title:publicText(e.title||'Pi'),
+    detail:publicText(e.message),choices:e.options,placeholder:publicText(e.placeholder),
+    prefill:e.method==='editor'?publicText(e.prefill):undefined});
+  if(ctx.requestSignal.aborted)return;
   const answer=value==null?{cancelled:true}:e.method==='confirm'?{confirmed:value===true}:{value:String(value)};
   io.send({type:'extension_ui_response',id:e.id,...answer});
 }
@@ -18,7 +33,7 @@ export function piClient(entry,ctx){
   if(ctx.session)flags.push('--session',ctx.session);
   if(ctx.model)flags.push('--model',ctx.model);
   if(ctx.thinking)flags.push('--thinking',ctx.thinking);
-  return useConnection(entry,flags,ctx,async io=>{
+  return useConnection(entry,flags,ctx,async(io,questions)=>{
     let last,session,legacy=false,ended=false,recovering=false,active=false,checking=false;
     let reasoning=0,characters=0,lastUpdate=0;
     function finish(aborted){
@@ -45,10 +60,24 @@ export function piClient(entry,ctx){
         }
       }finally{checking=false;}
     }
+    const forms=new Map();
     io.on(e=>{
-      if(e.type==='extension_ui_request')return dialog(ctx,io,e);
-      if(e.type==='tool_execution_start')activity(ctx,e.toolName,e.toolCallId);
-      if(e.type==='tool_execution_end')finishActivity(ctx,e.toolCallId,e.isError?'error':'returned');
+      if(e.type==='extension_ui_request'){
+        if(e.method==='notify')return say(ctx,e.message);
+        return questions.run(e.id,request=>dialog(request,io,e,forms),e.timeout);
+      }
+      if(e.type==='tool_execution_start'){
+        activity(ctx,e.toolName,e.toolCallId);
+        if(e.toolName==='ask_user_question'&&ctx.confirm?.supportsPages){
+          const form=piQuestionnaire(e.args);
+          if(form&&e.toolCallId)forms.set(e.toolCallId,form);
+          if(forms.size>1)forms.clear();
+        }
+      }
+      if(e.type==='tool_execution_end'){
+        forms.delete(e.toolCallId);
+        finishActivity(ctx,e.toolCallId,e.isError?'error':'returned');
+      }
       if(e.type==='message_update'){
         const update=e.assistantMessageEvent;
         if(update?.type==='thinking_delta'){

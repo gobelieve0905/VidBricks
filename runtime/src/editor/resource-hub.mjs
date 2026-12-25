@@ -574,6 +574,7 @@ export function resourceHub({exportMedia,scene,read,select,change,request,error,
         const {current,generation,frame}=read();
         const dialog=modal('agentExtract',ui('提取效果','Extract effect')+' · '+node.name);
         const api=aiService(read),model=modelPicker(api,dialog.warn),brief=el('textarea');
+        api.questionHost=dialog.dialog;
         const controller=new AbortController();
         dialog.dialog.addEventListener('close',()=>controller.abort(),{once:true});
         brief.rows=3;

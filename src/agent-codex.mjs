@@ -1,3 +1,4 @@
+import {askPages,choiceQuestion,formAnswer} from './agent-questions.mjs';
 import {turnUsage} from './native-usage.mjs';
 import {publicProgress,activity,finishActivity,think,announce,askUser,publicText,say,useConnection} from './agent-connection.mjs';
 import {sameDirectory} from './agent-sessions.mjs';
@@ -19,7 +20,7 @@ function permissionOverride(ctx){
 // The native client owns execution and policy enforcement. VidBricks
 // supplies a per-chat override only when selected by the user.
 async function question(io,ctx,{id,method,params:q},items){
-  const prompt=(title,detail)=>askUser(ctx,{kind:'confirm',title,detail:publicText(detail)});
+  const prompt=(title,detail,scope)=>askUser(ctx,{kind:'confirm',title,detail:publicText(detail),scope});
   if(method==='item/commandExecution/requestApproval'||method==='item/fileChange/requestApproval'){
     const item=items.get(q.itemId);
     const action=q.command||item?.command||item?.changes?.map(c=>[c.path,c.diff].join('\n')).join('\n')||
@@ -28,12 +29,13 @@ async function question(io,ctx,{id,method,params:q},items){
     const command=method==='item/commandExecution/requestApproval';
     // A one-shot approval only for the live editor bridge, including on a
     // read-only terminal. The host enforces the same draft scope as MCP.
+    if(q.availableDecisions!=null&&(!Array.isArray(q.availableDecisions)||!q.availableDecisions.includes('accept')))
+      return io.reply(id,{decision:'decline'});
     const extra=(q.kind!=null&&q.kind!=='command')||q.environmentId||q.additionalPermissions||
       q.networkApprovalContext||q.proposedNetworkPolicyAmendments?.length||q.permissions||q.grantRoot;
     if(ctx.codexAccess!=='manual'&&command&&!extra&&ctx.allowsTaskCommand?.(action,cwd)&&
        (!item?.command||JSON.stringify(item.command)===JSON.stringify(action))&&
-       (!item?.cwd||sameDirectory(item.cwd,cwd))&&
-       (q.availableDecisions==null||Array.isArray(q.availableDecisions)&&q.availableDecisions.includes('accept')))
+       (!item?.cwd||sameDirectory(item.cwd,cwd)))
       return io.reply(id,{decision:'accept'});
     const allowed=!(command&&extra)&&workspacePermissionAllowed(ctx.cwd,{cwd,
       command:method.includes('commandExecution')?action:undefined,
@@ -46,17 +48,20 @@ async function question(io,ctx,{id,method,params:q},items){
   if(method==='item/permissions/requestApproval'){
     if(ctx.codexAccess!=='manual'&&!ctx.protectProject&&filesystemPermissionRequest(q.permissions)&&workspacePermissionAllowed(ctx.cwd,{cwd:q.cwd,permissions:q.permissions}))
       return io.reply(id,{permissions:q.permissions,scope:'turn'});
-    const ok=await prompt('Codex · 本轮权限',[q.reason,JSON.stringify(q.permissions,null,2)].filter(Boolean).join('\n'));
+    const ok=await prompt('Codex · 本轮权限',[q.reason,JSON.stringify(q.permissions,null,2)].filter(Boolean).join('\n'),'turn');
     return io.reply(id,{permissions:ok===true?q.permissions:{},scope:'turn'});
   }
   if(method==='item/tool/requestUserInput'){
-    const answers=Object.create(null);
+    const answers=Object.create(null),pages=[],keys=[];
     for(const item of q.questions??[]){
-      if(item.isSecret)continue;
-      const value=await askUser(ctx,{kind:'text',title:publicText(item.header),detail:publicText(item.question),
-        choices:item.options?.map(o=>o.label)});
-      answers[item.id]={answers:typeof value==='string'?[value]:[]};
+      if(!item||item.isSecret)continue;
+      const request=choiceQuestion(item,{allowOther:item.isOther===true});
+      answers[item.id]={answers:[]};
+      if(request){keys.push(item.id);pages.push(request);}
     }
+    const values=await askPages(ctx,pages);
+    if(ctx.requestSignal.aborted)return;
+    values?.forEach((v,i)=>{if(typeof v==='string')answers[keys[i]].answers=[v];});
     return io.reply(id,{answers});
   }
   if(method==='mcpServer/elicitation/request'){
@@ -64,18 +69,11 @@ async function question(io,ctx,{id,method,params:q},items){
     const mode=request.mode;
     const form=['form','openai/form','openaiForm'].includes(mode)||!!request.requestedSchema;
     const meta=q._meta??request._meta??null;
-    const detail=[q.serverName&&`MCP ${q.serverName}`,request.message,
-      form&&request.requestedSchema&&'请按 requestedSchema 粘贴 JSON：'+JSON.stringify(request.requestedSchema),
-      mode==='url'&&request.url&&`外部页面：${request.url}`].filter(Boolean).join('\n');
     if(form){
-      const value=await askUser(ctx,{kind:'text',title:'Codex · MCP 信息请求',detail:publicText(detail)});
-      if(typeof value!=='string'||!value.trim())return io.reply(id,{action:'decline',content:null,_meta:meta});
-      let content;
-      try{content=JSON.parse(value);}catch{return io.reply(id,{action:'decline',content:null,_meta:meta});}
-      if(!content||typeof content!=='object'||Array.isArray(content))
-        return io.reply(id,{action:'decline',content:null,_meta:meta});
-      return io.reply(id,{action:'accept',content,_meta:meta});
+      const result=await formAnswer(ctx,publicText(q.serverName||'Codex')+' · MCP',request.message,request.requestedSchema);
+      return io.reply(id,{content:null,...result,_meta:meta});
     }
+    const detail=[q.serverName&&'MCP '+q.serverName,request.message,request.url].filter(Boolean).join('\n');
     const ok=await askUser(ctx,{kind:'confirm',title:'Codex · MCP 外部请求',detail:publicText(detail)});
     return io.reply(id,{action:ok===true?'accept':'decline',content:null,_meta:meta});
   }
@@ -87,7 +85,7 @@ function normalizeModel(m){
     reasoning:!!m.supportedReasoningEfforts?.length,efforts:m.supportedReasoningEfforts?.map(x=>x.reasoningEffort)};
 }
 export function codexClient(entry,ctx){
-  return useConnection(entry,['app-server'],ctx,async io=>{
+  return useConnection(entry,['app-server'],ctx,async(io,questions)=>{
     const items=new Map(),messages=new Map(),progress=publicProgress(ctx);
     let thread,turn,answer='',usage,started,permissionMs=0,waiting=0,waitStart;
     const count=turnUsage(!!ctx.session);
@@ -100,12 +98,15 @@ export function codexClient(entry,ctx){
           if(!waiting)waitStart=performance.now();
           waiting++;
         }
-        try{return await question(io,ctx,e,items);}
+        try{return await questions.run(e.id,request=>question({
+          ...io,reply:(...args)=>!request.requestSignal.aborted&&io.reply(...args)
+        },request,e,items));}
         finally{
           if(approval&&--waiting===0)permissionMs+=performance.now()-waitStart;
         }
       }
       if(!thread||p.threadId!==thread||turn&&p.turnId&&p.turnId!==turn)return;
+      if(e.method==='serverRequest/resolved')return questions.cancel(p.requestId);
       if(e.method==='turn/started')turn=p.turn.id;
       if(e.method==='item/started'){
         const item=p.item;

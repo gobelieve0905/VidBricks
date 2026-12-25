@@ -19,11 +19,21 @@ export function interactions(signal){
       }});
     });
   }
+  confirm.supportsPages=true;
+  function validAnswer(q,value){
+    const valid=v=>typeof v==='string'&&v.trim().length>0&&(!q.choices?.length||q.allowOther||q.choices.includes(v));
+    if(q.pages)return Array.isArray(value)&&value.length===q.pages.length&&q.pages.every((page,i)=>validAnswer(page,value[i]));
+    if(q.decisions)return q.decisions.some(d=>d.id===value);
+    if(q.kind==='confirm')return typeof value==='boolean';
+    if(q.multiple)return Array.isArray(value)&&value.length>0&&value.every(valid);
+    return q.choices?.length?valid(value):typeof value==='string';
+  }
   function answer(id,value){
     const item=pending.get(id);
     if(!item)return false;
     const feedback=item.question.design===true&&value?.approved===false&&typeof value.feedback==='string';
-    if(!feedback&&value!==null&&typeof value!==(item.question.kind==='confirm'?'boolean':'string'))throw Error('无效的确认内容');
+    const q=item.question;
+    if(value!==null&&!feedback&&!validAnswer(q,value))throw Error('无效的确认内容');
     item.answer(value);
     return true;
   }

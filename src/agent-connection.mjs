@@ -147,15 +147,35 @@ export function receive(ctx,characters){
 export async function askUser(ctx,request){
   if(!ctx.confirm){say(ctx,'此操作需要在原生客户端中确认，未授予权限');return null;}
   ctx.signal.throwIfAborted();
-  const reply=await ctx.confirm(request);
+  if(ctx.requestSignal?.aborted)return null;
+  let reply;
+  try{reply=await ctx.confirm(request,ctx.requestSignal);}
+  catch(error){if(ctx.requestSignal?.aborted)return null;throw error;}
   ctx.signal.throwIfAborted();
   return reply;
 }
 export async function useConnection(entry,args,ctx,run){
   const io=connection(entry,args,ctx);
-  try{return await Promise.race([run(io),io.result]);}
+  const questions=questionScope(ctx);
+  try{return await Promise.race([run(io,questions),io.result]);}
   finally{
+    questions.close();
     ctx.onSteer?.(null);
     await io.close();
   }
+}
+
+// Native requests can be withdrawn while the enclosing turn continues.
+function questionScope(ctx){
+  const pending=new Map();
+  const cancel=id=>pending.get(id)?.abort();
+  async function run(id,fn,timeout){
+    if(pending.has(id))return;
+    const controller=new AbortController();
+    pending.set(id,controller);
+    const timer=Number.isSafeInteger(timeout)&&timeout>0&&timeout<=2147483647?setTimeout(()=>cancel(id),timeout):undefined;
+    try{await fn({...ctx,requestSignal:controller.signal});}
+    finally{clearTimeout(timer);pending.delete(id);}
+  }
+  return {cancel,run,close(){for(const id of pending.keys())cancel(id);}};
 }

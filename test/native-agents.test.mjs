@@ -701,3 +701,64 @@ test('整片创作同步会话和工具的规格，精修与显式设置保留�
     }finally{draft.close();}
   }
 });
+
+test('Claude 原生多题按问题文本回传，取消后不允许工具执行',async()=>{
+  const ask=async confirm=>JSON.parse((await runAgent(options('claude',{prompt:'choose-shots',confirm}))).answer);
+  const value=await ask(q=>{
+    assert.equal(q.kind,'text');
+    assert(q.allowOther);
+    if(q.multiple)return ['海浪','脚步'];
+    assert.equal(q.descriptions[0],'远景');return '码头';
+  });
+  assert.equal(value.behavior,'allow');
+  assert.equal(value.updatedInput.questions.length,2);
+  assert.deepEqual(value.updatedInput.answers,{'先拍哪里？':'码头','保留哪些声音？':'海浪, 脚步'});
+  assert.equal((await ask(q=>q.multiple?null:'林间')).behavior,'deny');
+  assert.equal((await ask(()=>true)).behavior,'deny');
+});
+
+test('Codex 选项说明与自填、Pi 多行预填均按原生标识回复',async()=>{
+  const codex=await runAgent(options('codex',{prompt:'choose-canvas',confirm:q=>{
+    assert(q.allowOther);
+    assert.deepEqual(q.descriptions,['16:9','9:16']);return '方形';
+  }}));
+  assert.deepEqual(JSON.parse(codex.answer),{format:{answers:['方形']}});
+  const pi=await runAgent(options('pi',{prompt:'edit-caption',confirm:q=>q.prefill.replace('四','五')}));
+  assert.deepEqual(JSON.parse(pi.answer),{type:'extension_ui_response',id:'line',value:'北海道\n第五天'});
+});
+
+test('ACP 仅有持续选项时布尔回复和取消不记住决定，显式选项保留原 ID',async()=>{
+  for(const value of [true,false,null,'never','remember']){
+    const result=await runAgent(options('acp',{prompt:'permission-options',confirm:q=>{
+      assert.equal(q.decisions[0].label,'始终允许查询');return value;
+    }}));
+    assert.deepEqual(JSON.parse(result.answer).outcome,typeof value==='string'?
+      {outcome:'selected',optionId:value}:{outcome:'cancelled'});
+  }
+});
+
+test('ACP 表单区分提交、非法值、拒绝与取消',async()=>{
+  for(const [value,action] of [['{"count":2,"style":"day"}','accept'],['{"count":0}','decline'],['','decline'],[null,'cancel']]){
+    const result=await runAgent(options('acp',{prompt:'product-form',confirm:q=>{
+      assert.deepEqual(q.fields[1].choices,['day','night']);return value;
+    }}));
+    const form=JSON.parse(result.answer);
+    assert.equal(form.action,action);
+    if(action==='accept')assert.deepEqual(form.content,JSON.parse(value));
+  }
+});
+
+test('ACP 撤回请求时移除待答卡片，返回取消并忽略过期回复',async()=>{
+  const {interactions}=await import('../src/agent-interactions.mjs');
+  const controller=new AbortController(),prompts=interactions(controller.signal);
+  let id;
+  const result=await runAgent(options('acp',{prompt:'withdraw-form',confirm:(q,stop)=>{
+    const promise=prompts.confirm(q,stop);
+    id=prompts.question().id;
+    return promise;
+  }}));
+  assert.ok(id);
+  assert.equal(prompts.question(),undefined);
+  assert.equal(prompts.answer(id,'{"title":"too late"}'),false);
+  assert.deepEqual(JSON.parse(result.answer),{action:'cancel'});
+});

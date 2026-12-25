@@ -86,6 +86,7 @@ export function analyzeSelection({read,change,pause},items){
   if(!items.length)throw Error(ui('请选择素材','Select media files'));
   pause();
   const api=aiService(read),box=modal('organizeAssets',ui('AI 素材整理','AI organization'),'spark');
+  api.questionHost=box.dialog;
   const {generation}=read(),controller=new AbortController();
   const images=input(true,'checkbox'),opt=el('label','withImages'),list=el('div','assetReview');
   opt.append(images,ui('附带图片缩略图及视频抽帧','Include thumbnails and sampled video frames'));

@@ -84,10 +84,10 @@ try{
       assert.equal(await value('#aiSession'),first);
       assert.equal(seen().length,1,'Reconnecting must not resend a prompt');
       await fill('#aiPrompt','保留标题');
-      await page.click('#aiSendOptions');await page.click('#aiSend');
+      await page.waitForSelector('#aiSend:enabled',{visible:true});await page.click('#aiSend');
       await history('first-steer-received');
       await fill('#aiPrompt','沿用蓝色');
-      await page.click('#aiSendOptions');await page.click('#aiSend');
+      await page.waitForSelector('#aiSend:enabled',{visible:true});await page.click('#aiSend');
       await wait();
       await page.waitForSelector('#aiAccept',{visible:true});
       assert.equal(await value('#aiPrompt'),'');

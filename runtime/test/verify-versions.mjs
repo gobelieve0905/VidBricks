@@ -153,6 +153,12 @@ try{
       await page.select('[data-field=versionB]',second);
       await click('比较当前帧');
       await page.waitForFunction(()=>document.querySelectorAll('.versionPair img').length===2);
+      const summary=await page.$eval('.versionComparison',n=>n.innerText);
+      assert.match(summary,/中央/);
+      assert.match(summary,/展览图案.*晨光.*夜色/);
+      assert.doesNotMatch(summary,/scene:|media\//);
+      await page.click('.historyChanges summary');
+      assert.match(await page.$eval('.versionComparison',n=>n.innerText),/media\//);
       assert.equal(await page.$('.versionPanel .versionPair'),null);
       assert.equal(await page.$('#historyApply'),null);
       await page.click('.historyModes [data-mode=right]');

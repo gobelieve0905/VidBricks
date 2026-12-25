@@ -34,13 +34,15 @@ function summary(path,bound) {
 
 export function mountProduction(ctx) {
   const {read,get,choose,scene,pause,occupied}=ctx;
-  const id=scene.id,api=aiService(read),queue=queueClient(ctx),prefs={};
+  const id=scene.id,queue=queueClient(ctx),prefs={};
   let last='variant';
   get('production').onclick=()=>{
     if(occupied())return;
     pause();
     const shell=modal('productionSheet',ui('批量制作','Versions and production'));
     const {dialog,main,head,footer,safe,warn}=shell;
+    const api=aiService(read);
+    api.questionHost=dialog;
     const nav=el('nav','editionTabs'),body=el('div','editionBody');
     const guide=el('div','productionGuide');
     const desk=el('section','productionDesk');

@@ -1,3 +1,4 @@
+import {claudeAnswers} from './agent-questions.mjs';
 import {useConnection,activity,finishActivity,think,say,askUser,announce,publicText} from './agent-connection.mjs';
 import {execFile} from 'node:child_process';
 import {agentEnvironment,agentArguments} from './agent-catalog.mjs';
@@ -23,7 +24,7 @@ export function claudeClient(entry,ctx){
   if(ctx.session)flags.push('--resume',ctx.session);
   if(ctx.model)flags.push('--model',ctx.model);
   if(ctx.thinking)flags.push('--effort',ctx.thinking);
-  return useConnection(entry,flags,ctx,async io=>{
+  return useConnection(entry,flags,ctx,async(io,questions)=>{
     let session;
     function identify(id){
       if(!id)return;
@@ -31,13 +32,21 @@ export function claudeClient(entry,ctx){
       if(!session){ctx.bound(id);session=id;}
     }
     io.on(async e=>{
-      if(e.type==='control_request'){
+      if(e.type==='control_cancel_request')return questions.cancel(e.request_id);
+      if(e.type==='control_request')return questions.run(e.request_id,async request=>{
         const r=e.request??{};
         if(r.subtype!=='can_use_tool')return io.send({type:'control_response',response:{subtype:'error',request_id:e.request_id,error:'Unsupported interaction. Use the native terminal.'}});
-        const yes=await askUser(ctx,{kind:'confirm',title:'Claude Code · '+publicText(r.tool_name),detail:publicText(JSON.stringify(r.input,null,2))});
+        if(r.tool_name==='AskUserQuestion'){
+          const updatedInput=await claudeAnswers(request,r.input);
+          if(request.requestSignal.aborted)return;
+          const response=updatedInput?{behavior:'allow',updatedInput}:{behavior:'deny',message:'Question cancelled'};
+          return io.send({type:'control_response',response:{subtype:'success',request_id:e.request_id,response}});
+        }
+        const yes=await askUser(request,{kind:'confirm',title:'Claude Code · '+publicText(r.tool_name),detail:publicText(JSON.stringify(r.input,null,2))});
+        if(request.requestSignal.aborted)return;
         const answer=yes===true?{behavior:'allow',updatedInput:r.input}:{behavior:'deny',message:'Not approved'};
         return io.send({type:'control_response',response:{subtype:'success',request_id:e.request_id,response:answer}});
-      }
+      });
       if(e.type==='system'&&e.subtype==='init'){
         identify(e.session_id);
         announce(ctx,e.model,ctx.thinking,entry);

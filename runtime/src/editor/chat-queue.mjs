@@ -1,24 +1,19 @@
 import {ui} from '../../../src/language.mjs';
 import {button,el} from './forms.mjs';
-import {icon} from './icons.mjs';
 
 // Waiting turns belong to this conversation, distinct from native in-flight messages.
 // Each entry captures its own selection, media and frame when queued.
-export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,busy,warn,waiting}){
+export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,canSteer,busy,warn,waiting}){
   const items=store.queue??=[];
   const list=el('div','aiQueue'),actions=el('div','queueActions');
-  const menu=el('div','queueMenu');
   const enqueue=button(ui('排队发送','Queue'),()=>{
     if(waiting()||!busy())return;
     if(!prompt.value.trim()){prompt.focus();return;}
-    items.push(snapshot());clear();draw();prompt.focus();close();
-  },'primary');
+    items.push(snapshot());clear();draw();prompt.focus();
+  });
   enqueue.id='aiQueueSend';
-  const more=button('',()=>{menu.hidden=!menu.hidden;more.ariaExpanded=String(!menu.hidden);});
-  more.id='aiSendOptions';more.title=more.ariaLabel=ui('发送方式','Send options');
-  more.innerHTML=icon('down',14)||'⌄';
-  const now=button(ui('立即补充本轮','Update current task'),async()=>{
-    close();
+  const now=button(ui('追加到本轮','Add now'),async()=>{
+    if(!canSteer())return;
     const entry=snapshot();
     if(!entry.text.trim())return prompt.focus();
     if(entry.attachment||entry.files.length||/@【/.test(entry.text)){
@@ -27,12 +22,14 @@ export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,busy,
     await steer(entry.text);
   });
   now.id='aiSend';
-  menu.append(now);
-  actions.append(enqueue,more,menu);
-  function close(){menu.hidden=true;more.ariaExpanded='false';}
-  close();
-  document.addEventListener('pointerdown',e=>{if(!actions.contains(e.target))close();},{signal:lifetime});
-  actions.onkeydown=e=>{if(e.key==='Escape'){close();prompt.focus();}};
+  actions.append(enqueue,now);
+  enqueue.title=ui('本轮完成后发送（回车）','Send after this turn (Enter)');
+  function sync(){
+    now.disabled=!canSteer();
+    now.title=now.disabled?ui('当前无法追加，可排队发送','Unavailable now. You can queue a message.'):
+      ui('让 Agent 在这次任务中处理补充要求','Update the current task');
+  }
+  sync();
   let starting=false;
   function draw(){
     list.replaceChildren();list.hidden=!items.length;
@@ -62,11 +59,11 @@ export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,busy,
     }
   }
   function finish(ok){
-    close();
+    sync();
     if(!ok){draw();return;}
     // Let the outgoing request release its editor controls before the next one.
     setTimeout(()=>{if(!lifetime.aborted)void drain();},0);
   }
   draw();
-  return {list,actions,enqueue,close,draw,finish};
+  return {list,actions,enqueue,sync,draw,finish};
 }

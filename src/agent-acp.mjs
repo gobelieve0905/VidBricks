@@ -1,3 +1,4 @@
+import {formAnswer} from './agent-questions.mjs';
 import {sameDirectory} from './agent-sessions.mjs';
 import {publicProgress,useConnection,activity,finishActivity,think,say,askUser,announce,publicText} from './agent-connection.mjs';
 import {workspacePermissionAllowed} from './agent-permissions.mjs';
@@ -54,16 +55,27 @@ function publicModels(options){
 // ACP v1 is capability negotiated. Agents keep their own filesystem and terminal
 // tools; this host does not advertise a competing filesystem or shell.
 export function acpClient(entry,ctx){
-  return useConnection(entry,[],ctx,async io=>{
+  return useConnection(entry,[],ctx,async(io,questions)=>{
     const progress=publicProgress(ctx);
     let session,streaming=false,answer='',usage,thinking=false;
     io.on(async e=>{
       const p=e.params??{};
-      if(e.method==='session/request_permission'&&e.id!=null){
+      if(e.method==='$/cancel_request')return questions.cancel(p.requestId??p.id);
+      if(e.method==='elicitation/create'&&e.id!=null){
+        if(!streaming||p.sessionId!==session||p.mode!=='form')return io.reply(e.id,{action:'cancel'});
+        return questions.run(e.id,async request=>{
+          const result=await formAnswer(request,publicText(entry.name),p.message,p.requestedSchema);
+          io.reply(e.id,request.requestSignal.aborted?{action:'cancel'}:result);
+        });
+      }
+      if(e.method==='session/request_permission'&&e.id!=null)return questions.run(e.id,async request=>{
         const options=(p.options??[]).filter(o=>['allow_once','allow_always','reject_once','reject_always'].includes(o.kind));
-        const choice=options.find(o=>o.kind==='allow_once')??options.find(o=>o.kind==='allow_always');
+        if(!streaming||p.sessionId!==session||!options.length||options.some(o=>typeof o.optionId!=='string'||!o.optionId)||
+          new Set(options.map(o=>o.optionId)).size!==options.length)
+          return io.reply(e.id,{outcome:{outcome:'cancelled'}});
+        const choice=options.find(o=>o.kind==='allow_once');
         const call=p.toolCall??{};
-        if(streaming&&p.sessionId===session&&choice?.kind==='allow_once'){
+        if(choice){
           const raw=call.rawInput,command=raw?.command??raw;
           const task=call.kind==='execute'&&!p.permissions&&!call.permissions&&!call.locations?.length&&
             (typeof raw==='string'||Array.isArray(raw)||raw&&Object.keys(raw).every(k=>['command','cwd'].includes(k)))&&
@@ -73,13 +85,16 @@ export function acpClient(entry,ctx){
             ...(['read','edit','delete','move'].includes(call.kind)?{paths:raw??call.locations}:{command})}))
             return io.reply(e.id,{outcome:{outcome:'selected',optionId:choice.optionId}});
         }
-        const approved=!!(choice&&streaming&&p.sessionId===session&&await askUser(ctx,{
-          kind:'confirm',title:entry.name+' · '+publicText(call.title),
-          detail:(choice.kind==='allow_always'?'持续授权 · ':'')+publicText(JSON.stringify(call.rawInput??call.locations??call.content??{},null,2))
-        })===true);
-        const option=approved?choice:options.find(o=>o.kind==='reject_once')??options.find(o=>o.kind==='reject_always');
-        return io.reply(e.id,{outcome:option?{outcome:'selected',optionId:option.optionId}:{outcome:'cancelled'}});
-      }
+        const decisions=options.map(o=>({id:o.optionId,kind:o.kind,label:publicText(o.name)}));
+        const value=await askUser(request,{
+          kind:'confirm',title:entry.name+' · '+publicText(call.title),decisions,
+          detail:publicText(JSON.stringify(call.rawInput??call.locations??call.content??{},null,2))
+        });
+        if(request.requestSignal.aborted)return io.reply(e.id,{outcome:{outcome:'cancelled'}});
+        // Boolean callbacks can only express a single-use decision.
+        const option=decisions.find(o=>typeof value==='boolean'?o.kind===(value?'allow_once':'reject_once'):o.id===value);
+        return io.reply(e.id,{outcome:option?{outcome:'selected',optionId:option.id}:{outcome:'cancelled'}});
+      });
       if(e.id!=null&&e.method)return io.unsupported(e.id);
       if(e.method!=='session/update'||!streaming||p.sessionId!==session)return;
       const u=p.update;
@@ -95,7 +110,7 @@ export function acpClient(entry,ctx){
       }
       if(u.sessionUpdate==='usage_update')usage={used:u.used,size:u.size};
     });
-    const response=await io.setup('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo:{name:'vidbricks',version:ctx.version}});
+    const response=await io.setup('initialize',{protocolVersion:1,clientCapabilities:ctx.confirm?{elicitation:{form:{}}}:{},clientInfo:{name:'vidbricks',version:ctx.version}});
     if(response.protocolVersion!==1)throw Error('Agent 未接受 ACP v1，请使用外部会话');
     const caps=response.agentCapabilities??{};
     const canResume=!!(caps.loadSession||caps.sessionCapabilities?.resume);

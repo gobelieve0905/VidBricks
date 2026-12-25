@@ -36,6 +36,100 @@ export function dropdown(items,value) {
   if(value!==undefined)n.value=value;
   return n;
 }
+let answerSequence=0;
+export function answerField({choices,descriptions,multiple,allowOther,placeholder,prefill,fields}){
+  if(fields)return formFields(fields);
+  if(!choices?.length){
+    const text=el('textarea');
+    text.placeholder=placeholder||ui('输入回复','Enter your reply');
+    text.value=prefill??'';
+    return text;
+  }
+  const group=el('fieldset','questionChoices');
+  group.append(el('legend','',multiple?ui('可多选','Select one or more'):ui('选择一项','Choose one')));
+  const name='question-'+(++answerSequence);
+  function option(value,label,description){
+    const row=el('label'),control=input('',multiple?'checkbox':'radio');
+    control.value=value;control.name=name;
+    const copy=el('span','',label);
+    if(description)copy.append(el('small','',description));
+    row.append(control,copy);group.append(row);
+    return control;
+  }
+  const controls=choices.map((v,i)=>option(v,v,descriptions?.[i]));
+  const custom=el('textarea');
+  if(allowOther){
+    const other=option('',ui('其他，自行填写','Other'));
+    controls.push(other);
+    custom.placeholder=custom.ariaLabel=ui('填写自己的答案','Write your own answer');
+    custom.hidden=true;
+    group.append(custom);
+    group.addEventListener('change',()=>{
+      custom.hidden=!other.checked;
+      if(other.checked&&document.activeElement===other){
+        custom.focus({preventScroll:true});
+        group.closest('.agentExchange')?.querySelector('.agentReplyActions')?.scrollIntoView({block:'nearest'});
+      }
+    });
+  }
+  Object.defineProperty(group,'value',{get(){
+    const values=controls.filter(n=>n.checked).map(n=>n.value||custom.value.trim());
+    if(values.some(v=>!v))return multiple?[]:'';
+    return multiple?values:values[0]??'';
+  }});
+  return group;
+}
+
+function formFields(fields){
+  const group=el('div','questionForm'),readers=[];
+  group.append(el('small','',ui('回复前请核对内容。请勿填写密码、密钥或支付凭据。','Review before sending. Do not enter passwords, keys or payment credentials.')));
+  for(const f of fields){
+    const title=f.title+(f.required?' *':'');
+    const row=el('div','questionField');
+    row.append(el('strong','',title));
+    if(f.description)row.append(el('small','',f.description));
+    if(f.type==='array'){
+      const checks=f.choices.map((value,i)=>{
+        const label=el('label'),check=input(Array.isArray(f.initial)&&f.initial.includes(value),'checkbox');
+        label.append(check,el('span','',f.labels[i]));row.append(label);
+        return check;
+      });
+      readers.push(out=>{
+        const values=f.choices.filter((v,i)=>checks[i].checked);
+        if(!values.length&&!f.required)return true;
+        if(!values.length||values.length<f.minItems||values.length>f.maxItems)return false;
+        out[f.key]=values;return true;
+      });
+    }else{
+      let control;
+      const choices=f.type==='boolean'?[true,false]:f.choices;
+      if(choices){
+        const labels=f.labels??[ui('是','Yes'),ui('否','No')];
+        control=dropdown([['',ui('请选择','Select')],...labels.map((label,i)=>[String(i),label])]);
+        if(choices.includes(f.initial))control.value=String(choices.indexOf(f.initial));
+      }else{
+        const numeric=f.type!=='string';
+        control=input(f.initial??'',numeric?'number':f.format==='email'?'email':f.format==='uri'?'url':'text',
+          f.min,f.max,numeric?(f.type==='integer'?1:'any'):undefined);
+      }
+      control.ariaLabel=title;control.required=f.required;
+      row.append(control);
+      readers.push(out=>{
+        if(!control.validity.valid)return false;
+        if(!control.value)return !f.required;
+        const v=choices?choices[Number(control.value)]:control.type==='number'?control.valueAsNumber:control.value;
+        if(typeof v==='string'&&(v.length<f.minLength||v.length>f.maxLength))return false;
+        out[f.key]=v;return true;
+      });
+    }
+    group.append(row);
+  }
+  Object.defineProperty(group,'value',{get(){
+    const out=Object.create(null);
+    return readers.every(read=>read(out))?JSON.stringify(out):'';
+  }});
+  return group;
+}
 export function modal(id,label,glyph='layers') {
   const dialog=el('dialog','studioDialog');dialog.id=id;
   const head=el('header');

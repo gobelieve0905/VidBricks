@@ -13,6 +13,7 @@ const source=path.resolve(import.meta.dirname,'../src/editor');
 const bundle=await build({stdin:{resolveDir:source,contents:`
   export {aiConversation} from './ai-conversation.mjs';
   export {aiService} from './assistant-service.mjs';
+  export {exchange,prose} from './agent-timeline.mjs';
   export {interaction,designMessage} from './agent-controls.mjs';
 `},bundle:true,write:false,globalName:'testUI',platform:'browser',format:'iife'});
 const browser=await launch({executablePath,headless:'shell',pipe:true});
@@ -24,7 +25,7 @@ try{
     await page.setOfflineMode(true);
     page.setDefaultTimeout(5000);
     await page.setViewport({width,height:720});
-    await page.setContent('<div id="aiSheet" class="studioDialog" style="height:100vh"><div class="chatPage"><section class="dialogBody"><div class="aiForm" inert></div></section><footer><textarea></textarea><button id="aiRequest"></button></footer></div></div>');
+    await page.setContent('<div id="aiSheet" class="studioDialog" style="height:100vh;display:flex;flex-direction:column"><div class="chatPage"><section class="dialogBody"><div class="aiForm" inert></div></section><footer><textarea></textarea><button id="aiRequest"></button></footer></div></div>');
     await page.addStyleTag({path:path.join(source,'editor.css')});
     await page.addScriptTag({content:bundle.outputFiles[0].text});
     const images=await page.evaluate(({count,mimeType})=>Array.from({length:count},(_,i)=>{
@@ -37,9 +38,17 @@ try{
     const prompts=interactions(new AbortController().signal);
     const q={kind:'confirm',design:true,title,detail:title,images};
     const revoked=new AbortController();
+    const choices=['阶梯式收束，分成五层。每一层的格子大小相同，越往里格子越少。','保持外框不变，逐层缩小格子间距，让远处的棋盘看起来更密。'];
     const answers=[prompts.confirm({...q,images:[images[0],{...images[1],data:'iVBORw0KGgo='}]}),
       prompts.confirm(q),prompts.confirm(q,revoked.signal).catch(error=>error.name),
       prompts.confirm({...q,images:[...images].reverse()}),
+      prompts.confirm({kind:'text',title:'你希望棋盘怎样表现远近关系？',detail:'第一种方案更容易看清层数，第二种能保留完整的棋盘轮廓。',choices}),
+      prompts.confirm({kind:'text',title:'希望保留哪些现场声音？',detail:'可以同时保留多条声音，也可以补充其他要求。',
+        choices:['海浪','脚步'],descriptions:['保留背景里的海浪声','突出人物靠近镜头时的脚步声'],multiple:true,allowOther:true}),
+      prompts.confirm({kind:'text',title:'画幅',choices:['横版','竖版'],descriptions:['16:9','9:16'],allowOther:true}),
+      prompts.confirm({kind:'text',title:'商品展示',fields:[
+        {key:'count',title:'镜头数',type:'integer',min:1,required:true},
+        {key:'style',title:'灯光',type:'string',choices:['day','night'],labels:['明亮','夜景'],initial:'night'}]}),
       prompts.confirm({kind:'text',title:'Choose a format',choices:['Wide','Square']}),
       prompts.confirm({kind:'text',title:'Caption',detail:'What should appear?'})];
     await page.exposeFunction('fixture',request=>{
@@ -100,9 +109,31 @@ try{
     await page.waitForSelector(approve+':enabled');
     assert.equal((await page.$$(approve)).length,1);
     await page.click(approve);
-    await page.waitForSelector('.agentExchange select');
+    const question='#aiSheet .aiDesigns .agentExchange:has(.questionChoices)';
+    await page.waitForSelector(question);
+    assert.equal(await page.$('#agentQuestion'),null);
+    await page.click(question+' .questionChoices label:last-child');
+    assert.ok(await page.$eval(question,n=>n.scrollWidth<=n.clientWidth&&!n.closest('[inert]')));
+    await page.click(question+' .agentReplyActions .primary');
+    await page.waitForSelector(question+' input[type=checkbox]');
+    assert.ok(await page.$eval(question+' .primary',n=>n.disabled));
+    await page.click(question+' label:first-of-type');
+    await page.click(question+' label:nth-of-type(2)');
+    assert.ok(await page.$eval(question,n=>n.scrollWidth<=n.clientWidth&&n.innerText.includes('海浪声')));
+    if(process.env.VB_SCREENSHOTS&&width===640)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,'agent-multi.png')});
+    await page.click(question+' .primary');
+    await page.waitForSelector(question+' input[type=radio]');
+    await page.click(question+' label:last-of-type');
+    await page.type(question+' textarea','方形');
+    await page.click(question+' .primary');
+    await page.waitForSelector('.questionForm');
+    assert.equal(await page.$('#agentQuestion'),null);
+    assert.ok(await page.$eval('.agentReplyActions .primary',n=>n.disabled));
+    await page.type('.questionForm input','3');
+    await page.click('.agentReplyActions .primary');
+    await page.waitForSelector(question+' input[value=Square]');
     assert.match(await page.$eval('.aiDesigns>.aiTrace[open]>summary',n=>n.textContent),/等待你的回复|Waiting for your reply/);
-    await page.select('.agentExchange select','Square');
+    await page.click(question+' input[value=Square]');
     await page.click('.agentReplyActions .primary');
     await page.waitForSelector('.agentExchange textarea');
     await page.type('.agentExchange textarea','Opening credits');
@@ -124,14 +155,47 @@ try{
     await page.waitForSelector('.aiLog .designReview img');
     assert(await page.$eval('.aiLog .agentExchange:last-of-type',node=>
       node.nextElementSibling.querySelector('.aiComment')?.textContent==='Checking layout'));
-    assert.deepEqual(await Promise.all(answers),[false,{approved:false,feedback:'More contrast'},'AbortError',true,'Square','Opening credits']);
+    assert.deepEqual(await Promise.all(answers),[false,{approved:false,feedback:'More contrast'},'AbortError',true,choices[1],
+      ['海浪','脚步'],'方形','{"count":3,"style":"night"}','Square','Opening credits']);
     assert.match(await page.$eval('.aiLog',n=>n.textContent),/More contrast/);
     assert.equal((await page.$$('.aiLog .designReview')).length,4);
     assert.equal(await page.$('.designActions'),null);
     assert.equal(await page.$('#agentQuestion'),null);
-    await page.evaluate(()=>{window.reply=testUI.interaction({kind:'confirm',title:'Regular permission'});});
-    await page.click('#agentQuestion .primary');
+    await page.evaluate(()=>{window.ask=q=>{
+      const {node,answer}=testUI.exchange(q,new AbortController().signal);
+      document.querySelector('.aiDesigns').append(node);
+      window.reply=answer;
+    };
+    window.ask({kind:'confirm',title:'素材库 · 查询图片',decisions:[
+      {kind:'allow_always',id:'remember',label:'允许查询这个素材目录'},{kind:'reject_once',id:'reject',label:'拒绝这次查询'}]});});
+    assert.doesNotMatch(await page.$eval('.agentConfirm',n=>n.innerText),/允许本次|Allow once/);
+    if(process.env.VB_SCREENSHOTS&&width===640)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,'agent-permission.png')});
+    await page.click('.agentConfirm .permissionDecisions button');
+    assert.equal(await page.evaluate(()=>window.reply),'remember');
+    await page.evaluate(()=>{window.ask({kind:'confirm',title:'Regular permission'});});
+    await page.click('.agentConfirm .primary');
     assert.equal(await page.evaluate(()=>window.reply),true);
+    assert.equal(await page.$('#agentQuestion'),null);
+    await page.evaluate(()=>window.ask({kind:'text',pages:[
+      {title:'采访',choices:['主持人','嘉宾']},
+      {title:'收音',choices:['人声','音乐','环境'],multiple:true,allowOther:true}
+    ]}));
+    await page.click(question+' input[value=主持人]');
+    await page.click(question+' .primary');
+    await page.click(question+' input[value=人声]');
+    await page.click(question+' input[value=环境]');
+    await page.click(question+' .primary');
+    await page.click('.questionReview button:first-child');
+    await page.click(question+' input[value=嘉宾]');
+    await page.click(question+' .primary');
+    assert.equal(await page.$$(question+' :checked').then(rows=>rows.length),2);
+    await page.click(question+' .primary');
+    await page.click('.agentReplyActions .primary');
+    assert.deepEqual(await page.evaluate(()=>window.reply),['嘉宾',['人声','环境']]);
+    assert(await page.evaluate(()=>{
+      const n=testUI.prose(document.createElement('div'),'**标题** <script> `ok`');
+      return n.querySelector('strong').textContent==='标题'&&!n.querySelector('script')&&!!n.querySelector('code');
+    }));
     await page.evaluate(async()=>{
       const bytes=new Uint8Array(1644),v=new DataView(bytes.buffer);
       for(const [at,text] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])bytes.set(new TextEncoder().encode(text),at);
@@ -144,6 +208,27 @@ try{
     assert(await page.$eval('.designGallery audio',a=>a.duration>0&&a.controls));
     await page.click('.designApprove:enabled');
     assert.equal(await page.evaluate(()=>window.audioDecision),true);
+    // A utility job with its own disabled form must keep the reply interactive.
+    await page.evaluate(()=>{
+      const host=document.createElement('dialog');
+      host.innerHTML='<section inert></section><footer></footer>';
+      document.body.append(host);host.showModal();
+      const api=testUI.aiService(()=>({dirty:false}),'utility');
+      api.questionHost=host;
+      window.fetch=async(url,options)=>{
+        const {command,value}=JSON.parse(options.body);
+        if(command==='answer')window.selected=value;
+        return Response.json(url==='/ai'?{job:'utility'}:window.selected?
+          {terminal:{result:window.selected},events:[]}:
+          {question:{kind:'text',id:'format',title:'Format',choices:['MP4','WebM']},events:[]});
+      };
+      window.utility=api({action:'variants'},new AbortController().signal);
+    });
+    await page.waitForSelector('.taskExchange input[value=WebM]');
+    assert.equal(await page.$('#agentQuestion'),null);
+    await page.click('.taskExchange input[value=WebM]');
+    await page.click('.taskExchange .primary');
+    assert.equal(await page.evaluate(()=>window.utility),'WebM');
     await page.close();
   }
   console.log('Inline design reviews verified in Chromium Headless Shell');

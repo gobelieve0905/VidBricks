@@ -530,6 +530,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
       const session=crypto.randomUUID();
       const stop=button(ui('取消','Cancel'),discard);
       const designs=el('div','aiDesigns');
+      api.questionHost=designs;
       const reviewDesign=({images,detail},question)=>{
         if(signal.aborted||question.aborted||panel.hidden)return null;
         const {node,answer}=designMessage({images,detail},AbortSignal.any([signal,question]));

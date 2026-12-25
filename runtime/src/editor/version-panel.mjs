@@ -2,6 +2,59 @@ import {button,dropdown,el,field,input} from './forms.mjs';
 import {icon} from './icons.mjs';
 import {ui} from '../../../src/language.mjs';
 
+// Locate differences in the rendered previews independently of the edit list.
+async function frameSummary(pair,data){
+  const images=[...pair.querySelectorAll('img')];
+  if(images.length!==2)return ui('缺少一侧画面，无法比较这一帧。','Both previews are needed to compare this frame.');
+  if(data.identical)return ui('这一帧的画面相同。','This frame looks identical.');
+  const [a,b]=images;
+  await Promise.all(images.map(image=>image.decode()));
+  if(a.naturalWidth!==b.naturalWidth||a.naturalHeight!==b.naturalHeight)
+    return ui('画面尺寸不同。','The frame dimensions differ.');
+  const canvas=el('canvas'),scale=Math.min(1,640/Math.max(a.naturalWidth,a.naturalHeight));
+  const w=canvas.width=Math.max(1,Math.round(a.naturalWidth*scale));
+  const h=canvas.height=Math.max(1,Math.round(a.naturalHeight*scale));
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  const pixels=image=>{
+    ctx.clearRect(0,0,w,h);ctx.drawImage(image,0,0,w,h);
+    return new Uint32Array(ctx.getImageData(0,0,w,h).data.buffer);
+  };
+  const left=pixels(a),right=pixels(b);
+  let x0=w,y0=h,x1=-1,y1=-1;
+  for(let i=0;i<left.length;i++){
+    if(left[i]===right[i])continue;
+    const x=i%w,y=Math.floor(i/w);
+    x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1);
+  }
+  if(x1<0)return ui('预览中未看出明显差异。','No clear difference at preview scale.');
+  const band=(lo,hi,size)=>hi-lo>size*.5?-1:Math.min(2,Math.floor((lo+hi)*1.5/size));
+  const x=band(x0,x1,w),y=band(y0,y1,h);
+  if(x<0||y<0)return ui('这一帧有多处或大范围变化。','Changes span a wide area of this frame.');
+  const region=ui(['左上方','上方','右上方','左侧','中央','右侧','左下方','下方','右下方'],
+    ['top left','top','top right','left','center','right','bottom left','bottom','bottom right'])[y*3+x];
+  return ui('这一帧的变化集中在画面'+region+'。','This frame changed near the '+region+'.');
+}
+
+function editText({name,type,from,to,kind}){
+  const quote=value=>ui('「'+value+'」','“'+value+'”');
+  const layer=name?quote(name):ui('未命名图层','Unnamed layer');
+  const media=({image:ui('图片','image'),video:ui('视频','video'),audio:ui('音频','audio')})[kind]??ui('素材','media');
+  if(type==='asset'&&from&&to&&from!==to)
+    return ui(layer+'的'+media+'从'+quote(from)+'换成了'+quote(to),layer+' '+media+' changed from '+quote(from)+' to '+quote(to));
+  if(type==='name'&&from&&to)return ui('图层'+quote(from)+'改名为'+quote(to),'Renamed '+quote(from)+' to '+quote(to));
+  if(type==='text'&&typeof from==='string'&&typeof to==='string')
+    return ui(layer+'的文字从'+quote(from)+'改为'+quote(to),layer+' text changed from '+quote(from)+' to '+quote(to));
+  const action={
+    added:ui('新增图层','Layer added'),removed:ui('移除图层','Layer removed'),
+    asset:ui(media+'已更新',media+' updated'),hidden:to?ui('已隐藏','Hidden'):ui('取消隐藏','Unhidden'),
+    color:ui('颜色已调整','Color changed'),position:ui('位置已调整','Position changed'),
+    size:ui('大小已调整','Size changed'),animation:ui('动画已调整','Animation changed'),
+    range:ui('出场时间已调整','Timing changed'),typography:ui('文字样式已调整','Text style changed'),
+    text:ui('文字已更新','Text changed'),name:ui('图层名称已更新','Layer renamed')
+  }[type];
+  return layer+' '+action;
+}
+
 export async function versionPanel({api,read,snapshots,right,run,safe,signal,onList,viewer}){
   const panel=el('section','versionPanel');
   right.append(panel);
@@ -126,15 +179,25 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal,onL
       const img=el('img');img.src=image.src;img.alt=ui('帧 ','Frame ')+image.frame;
       box.append(img,el('small','',img.alt+' · '+image.fps+' fps'));
     }
-    if(data.identical)output.append(el('small','',ui('此帧画面相同','Identical frame')));
-    if(data.timing)output.append(el('small','',ui('时序不同','Timing differs')));
+    const summary=await frameSummary(pair,data).catch(()=>ui('无法判断变化位置。','Could not locate changes.'));
+    if(ticket!==sequence||!panel.isConnected)return;
+    output.append(el('strong','',summary));
+    const edits=(data.edits??[]).filter(n=>n.type!=='name').map(editText);
+    if(data.timing)edits.push(ui('时间安排有变化','Timing changed'));
+    if(edits.length){
+      const rows=el('div','historyEdits');
+      rows.append(el('b','',ui('从 A 到 B','A to B')));
+      for(const text of edits)rows.append(el('span','',text));
+      output.append(rows);
+    }
     const changes=el('details','historyChanges');
+    for(const edit of data.edits??[])if(edit.type==='name')changes.append(el('p','',editText(edit)));
     for(const [key,label] of [['objects',ui('对象','Objects')],['media',ui('素材','Assets')],['source',ui('绘制','Source')]]){
       const ids=data[key];
       if(ids.length)changes.append(el('p','',label+' ('+ids.length+') · '+ids.join('、')));
     }
     if(changes.childElementCount){
-      changes.prepend(el('summary','',ui('查看变更明细','View changes')));
+      changes.prepend(el('summary','',ui('技术信息','Technical details')));
       output.append(changes);
     }
     if(viewer){

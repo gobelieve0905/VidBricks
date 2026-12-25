@@ -364,7 +364,7 @@ export function mountAssistant(ctx) {
     }));
     discard.id='aiDiscard';
     const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,
-      confirmUpdate:text=>text,clearDraft,onFinish:ok=>queue.finish(ok),restoreFiles:files=>creation.setFiles(files),
+      syncSteer:()=>queue.sync(),confirmUpdate:text=>text,clearDraft,onFinish:ok=>queue.finish(ok),restoreFiles:files=>creation.setFiles(files),
       forget,
       drafts:()=>Array.from(pages.values(),p=>p.draft())
         .concat(Array.from(cache.values(),s=>draftRow(s,s.text))).filter(Boolean),
@@ -602,11 +602,11 @@ export function mountAssistant(ctx) {
     const modelField=field('model',ui('模型','Model'),model),briefField=field('prompt',ui('创作要求','Brief'),prompt);
     let automaticMode=true;
     const composer=el('div','chatComposer'),options=el('div','chatOptions');
-    const queue=chatQueue({store,prompt,lifetime,snapshot,clear:clearDraft,send:sendTurn,steer:chat.steer,busy,warn,
+    const queue=chatQueue({store,prompt,lifetime,snapshot,clear:clearDraft,send:sendTurn,steer:chat.steer,canSteer:chat.canSteer,busy,warn,
       waiting:()=>false});
     const more=button('＋',()=>{
       if(!options.hidden)return closeMenu();
-      refs.hide();queue.close();tools.hidden=false;creation.media.hidden=true;
+      refs.hide();tools.hidden=false;creation.media.hidden=true;
       options.hidden=false;more.ariaExpanded='true';
     });
     more.id='aiMore';more.ariaLabel=more.title=ui('添加附件','Add attachment');

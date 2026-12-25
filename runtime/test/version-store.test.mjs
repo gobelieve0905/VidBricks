@@ -179,6 +179,8 @@ test('T3.4 依照同一秒数对照版本，短片、旧快照与不同合成不
   assert.deepEqual(pair.items.map(n=>n.image.frame),[30,24]);
   assert.deepEqual(pair.objects,['vb-title']);
   assert.ok(!pair.identical);
+  assert.ok(pair.edits.some(n=>n.type==='text'&&n.from==='晨光'&&n.to==='日落'));
+  assert.deepEqual((await check({right:left})).edits,[]);
   assert.ok((await check({right:left})).identical);
   assert.match((await check({frame:70})).items[1].missing[0],/时长/);
   assert.match((await check({id:'None'})).items[0].missing[0],/合成/);
