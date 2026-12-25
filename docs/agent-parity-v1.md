@@ -20,14 +20,14 @@ VidBricks 的内置 Agent、原生 Agent、外部 Agent、CLI、窗口和工程 
 
 ## P0 执行状态
 
-已接入的模块仍有跨入口差异。具体见[实际调用与复验](agent-editor-audit.md)和[新版 P0、P1 优化方案](agent-editor-optimization.md)。检查工具能否使用时，须走完客户端请求、业务处理和客户端收到结果的全过程。
+已接入的模块仍有跨入口差异。具体见[十二项排查](agent-freedom-audit.md)和[优化方案](agent-freedom-plan.md)。每次开发必须遵守[十条禁令](agent-freedom.md)。检查工具能否使用时，须走完客户端请求、业务处理和客户端收到结果的全过程。
 
 工作区资源视图、统一工具注册表、TurnContext、能力握手和媒体传输均已接入。实际能力仍需按入口复验，尤其要核实本轮加载的 Skill、原生权限、客户端收到的媒体和用户手调后的续改结果。
 
 - 工作区资源视图通过 `project_context`、`project_list`、`project_read`、`project_search` 和 `project_assets` 在内置任务、窗口工具和工程 MCP 中共享项目边界、挂载清单、文本读取、搜索和素材元数据。
 - 工具注册表统一记录工具名称、描述、schema、读写属性、权限和入口范围，并拒绝注册表内同名工具的描述或 schema 漂移。
 - TurnContext 统一传递项目 ID、合成、版本、帧、范围、图层和组件元数据、批注、引用、附件及权限档位。
-- Agent 能力档案记录提示摘要、Skill、工具目录、工作区挂载、模型、推理档位和能力指纹。[运行入口](../src/agents.mjs)在任务返回后调用 [assertCapabilityRequirements](../src/agent-capabilities.mjs)。当前检查未逐项验证所需工具与原生工作区写权限，不能凭握手通过推断任务发送前已验证全部能力。
+- Agent 能力档案记录提示摘要、Skill、工具目录、工作区挂载、模型、推理档位和能力指纹。[运行入口](../src/agents.mjs)启动前调用 [assertCapabilityRequirements](../src/agent-capabilities.mjs) 检查指定工具、代码视频运行时等要求，非 Codex 协议还在此处检查工作区写入和原生权限。返回时再核对全部要求。必需图片输入仍可能在发送后才报错，不能凭握手通过推断发送前已验证全部能力。
 - 图片和音频桥接结果同时提供统一 inline block 与 CLI 文件回退，MCP 和窗口入口继续只返回经过校验的 inline 内容。
 - legacy `video_*` 通过 canonical descriptor 先进入统一工具注册表，再由窗口、任务和工程 MCP 适配。source-only 项目的 `project_list`、`project_read` 和 `project_replace` 也使用同一注册表约束。
 - 跨入口回归覆盖 task、window、工程 MCP 和 source-only registry，检查工具描述、schema、权限和 annotations。

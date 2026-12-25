@@ -1,5 +1,7 @@
 # VidBricks 创作与编辑优化方案
 
+本文保留 0.5.2 方案供追溯。当前开发按[十条禁令](agent-freedom.md)、[十二项排查](agent-freedom-audit.md)和[新版优化顺序](agent-freedom-plan.md)执行。
+
 **把“Agent 创作自由度”和“用户手动编辑自由度”同时作为 VidBricks 的最高优先级。**
 
 [排查证据与离线复核](agent-editor-audit.md) · [产品定位与创作者工作方式](product-principles.md) · [创作协议](ai-creation-v1.md) · [跨入口协议](agent-parity-v1.md)

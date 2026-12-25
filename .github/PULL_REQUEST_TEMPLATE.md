@@ -8,6 +8,7 @@
 
 <!-- 列出运行过的命令、验证步骤及结果，区分自动化检查与实机验证。 -->
 
+- [ ] 已逐条核对[Agent 理解与创作自由度十条禁令](https://github.com/gobelieve0905/VidBricks/blob/main/docs/agent-freedom.md)，列明相关编号、须保留的能力、改动前后证据和未验证项。仅改文档等不影响运行行为时已说明原因
 - [ ] 已完成相关语法检查、测试或打包验证
 - [ ] 已按[通用性回归](https://github.com/gobelieve0905/VidBricks/blob/main/docs/creative-freedom.md#增加回归)列出两个独立正例、一个反例和一个跨入口结果或未验证项。涉及专项 Skill 时，已说明未启用和切换任务后的行为
 - [ ] 涉及创作、编辑或性能时，已对照[产品定位](https://github.com/gobelieve0905/VidBricks/blob/main/docs/product-principles.md)检查实际 Skill、工具和素材返回，说明 Agent 从零自主创作与用户手调后续改各自的验证结果或未验证项。未强制特定风格或削弱独立精修
