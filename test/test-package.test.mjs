@@ -35,6 +35,8 @@ test('正式版、历史测试包和新测试标识的兼容与校验',()=>{
     assert.throws(()=>testTag({VIDBRICKS_TEST_TAG:tag}),/无效/);
   assert.equal(testTag({VIDBRICKS_PREVIEW:'0'}),undefined);
   assert.equal(displayVersion({version}),version);
+  for(const tag of [first,repeated,'test.ci.121.3','test.20261220010101.abc123'])
+    assert.equal(displayVersion({version,testTag:tag}),version+'-'+tag);
   assert.throws(()=>testTag({VIDBRICKS_PREVIEW:'1'}),/缺少/);
   assert.throws(()=>testTag({VIDBRICKS_PREVIEW:'0',VIDBRICKS_TEST_TAG:first}),/正式/);
   for(const tag of ['test../abc','test.foo','test.1.a\n','test.a.'+'b'.repeat(64)])

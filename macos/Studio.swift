@@ -13,6 +13,12 @@ private func ui(_ chinese: String, _ english: String) -> String {
 private let fm = FileManager.default
 private let documents = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
 private let resources = Bundle.main.resourceURL!
+private var displayVersion: String {
+    let info = Bundle.main.infoDictionary ?? [:]
+    let version = info["CFBundleShortVersionString"] as? String ?? "0.0.0"
+    guard let tag = info["VidBricksTestTag"] as? String, !tag.isEmpty else { return version }
+    return version + "-" + tag
+}
 private let accent = Color(red:0.22, green:0.38, blue:0.88)
 private struct AgentLink: Decodable, Identifiable {
     let id: String
@@ -888,6 +894,7 @@ private struct Home: View {
                 Text(ui("插件需要 Codex 能运行 node。也可单独使用 MCP 配置，直接调用应用内置运行环境。两种接入方式任选其一。", "Codex needs Node.js for the plugin. Alternatively, use the MCP configuration with the bundled runtime.")).font(.caption).foregroundStyle(.secondary)
                 Divider()
                 Text(ui("应用更新", "App updates")).font(.headline)
+                Text("VidBricks " + displayVersion).font(.callout).textSelection(.enabled)
                 Toggle(ui("自动检查并安装 GitHub 最新稳定版", "Automatically install stable updates from GitHub"),isOn:$updates.automatic)
                 HStack {
                     Button(ui("版本诊断", "Build info")){library.clients("identity")}.disabled(library.managing)
