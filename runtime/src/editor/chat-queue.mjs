@@ -3,7 +3,7 @@ import {button,el} from './forms.mjs';
 
 // Waiting turns belong to this conversation, distinct from native in-flight messages.
 // Each entry captures its own selection, media and frame when queued.
-export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,canSteer,busy,warn,waiting}){
+export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,canSteer,steerMode,busy,warn,waiting}){
   const items=store.queue??=[];
   const list=el('div','aiQueue'),actions=el('div','queueActions');
   const enqueue=button(ui('排队发送','Queue'),()=>{
@@ -25,9 +25,13 @@ export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,canSt
   actions.append(enqueue,now);
   enqueue.title=ui('本轮完成后发送（回车）','Send after this turn (Enter)');
   function sync(){
+    const mode=steerMode(),session=mode==='session';
+    now.hidden=!mode;
+    now.textContent=session?ui('追加到会话','Add to chat'):ui('追加到本轮','Add now');
     now.disabled=!canSteer();
     now.title=now.disabled?ui('当前无法追加，可排队发送','Unavailable now. You can queue a message.'):
-      ui('让 Agent 在这次任务中处理补充要求','Update the current task');
+      session?ui('现在发给客户端，由它决定何时处理','Send now. The client decides when to process it.'):
+        ui('让 Agent 在这次任务中处理补充要求','Update the current task');
   }
   sync();
   let starting=false;

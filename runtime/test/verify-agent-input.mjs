@@ -1,0 +1,102 @@
+// Full editor with isolated local protocol peers. No account or model required.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const home=fs.mkdtempSync(path.join(os.tmpdir(),'vb-chat-input-'));
+process.env.VIDBRICKS_HOME=home;
+delete process.env.VIDBRICKS_AGENT;
+delete process.env.VIDBRICKS_PI;
+const {startEditor}=await import('../editor.mjs');
+const {withPage}=await import('../../scripts/render/browser.mjs');
+const {linkAgent}=await import('../../src/agent-catalog.mjs');
+const fixture=fileURLToPath(new URL('../../test/native-client-fixture.mjs',import.meta.url));
+const log=path.join(home,'events');
+let editor;
+try{
+  for(const [protocol,extra] of [['claude'],['codex'],['acp'],['acp','--v2']]){
+    const id='local-'+protocol+(extra?'2':'');
+    linkAgent({id,name:id,protocol,command:process.execPath,args:[fixture,protocol,log,...extra?[extra]:[]]});
+  }
+  const directory=path.join(home,'editor');
+  fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true,filter:x=>path.basename(x)!=='.vidbricks'});
+  editor=await startEditor({directory,hotfixes:{current:()=>undefined}});
+  await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1480,height:960}}},async({page})=>{
+    page.setDefaultTimeout(12000);
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    const snap=async name=>{
+      if(process.env.VB_SCREENSHOTS)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,name+'.png')});
+    };
+    const fill=text=>page.$eval('#aiPrompt',(n,t)=>{n.value=t;n.dispatchEvent(new Event('input'));},text);
+    async function choose(protocol){
+      const id='local-'+protocol;
+      await page.waitForSelector('#agentPicker:enabled option[value="'+id+'"]');
+      await page.select('#agentPicker',id);
+      await page.waitForFunction(id=>document.querySelector('#agentPicker:enabled')?.value===id&&
+        !document.querySelector('#aiModel[aria-busy=true]'),{},id);
+      await page.select('#aiMode','consult');
+      assert.equal(await page.$eval('#agentPicker',n=>n.value),id);
+    }
+    const send=async text=>{await fill(text);await page.click('#aiRequest');await page.waitForSelector('#aiMode:disabled');};
+    const done=async()=>page.waitForSelector('#aiMode:enabled');
+    const fresh=async()=>{await page.click('#aiNewChat');await page.waitForSelector('#agentPicker:enabled');};
+    try{
+      await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);await page.click('#assistant');
+      for(const [agent,request] of [['codex','stream-ok'],['claude','stream-split'],['acp2','stream-lesson']]){
+        await choose(agent);await send(request);
+        await page.waitForSelector('#aiSend:enabled',{visible:true});
+        const text='补充要求 · '+agent;
+        await fill(text);
+        assert.equal(await page.$eval('#aiSend',n=>n.textContent),agent==='codex'?'追加到本轮':'追加到会话');
+        await snap(agent+'-add');
+        await page.click('#aiSend');await done();
+        await page.waitForFunction(t=>[...document.querySelectorAll('.aiLog .aiAnswer')].some(n=>n.innerText.includes(t)),{},text);
+        assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
+        await fresh();
+      }
+      await choose('acp');await send('product-form');
+      await page.waitForSelector('.questionForm');
+      assert.equal(await page.$eval('#aiSend',n=>n.disabled),true);
+      assert.equal(await page.$eval('#aiSend',n=>n.getClientRects().length),0);
+      await page.type('.questionForm input','3');await snap('acp-form');
+      await fill('observe');await page.click('#aiQueueSend');
+      await page.waitForSelector('.queueRow');
+      await page.click('.agentReplyActions .primary');
+      await page.waitForFunction(()=>document.querySelectorAll('.aiLog article').length>=2&&!document.querySelector('#aiMode').disabled);
+      const events=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
+      const last=events.filter(e=>e.method==='session/prompt').slice(-2);
+      assert.equal(last.length,2);
+      assert.equal(last[0].params.sessionId,last[1].params.sessionId);
+      assert.match(last[1].params.prompt[0].text,/^observe/);
+      await fresh();
+      await choose('codex');await send('native-network');
+      await page.waitForSelector('.permissionDecisions');
+      assert.equal(await page.$('#agentQuestion'),null);
+      assert.equal((await page.$$('.permissionDecisions button')).length,3);
+      await snap('codex-permission');
+      await page.click('.permissionDecisions button:first-child');await done();await fresh();
+      await choose('claude');await send('claude-permission');
+      await page.waitForSelector('.permissionDecisions');
+      assert.match(await page.$eval('.permissionDecisions',n=>n.innerText),/guide.md/);
+      await snap('claude-permission');
+      await page.click('.permissionDecisions button:last-child');await done();await fresh();
+      await choose('claude');await send('choose-shots');
+      await page.waitForSelector('.questionChoices input[type=radio]');
+      await page.click('.questionChoices label');await page.click('.agentReplyActions .primary');
+      await page.waitForSelector('.questionChoices input[type=checkbox]');
+      await page.click('.questionChoices label');await page.click('.questionChoices label:nth-of-type(2)');
+      await snap('claude-multi');await page.click('.agentReplyActions .primary');
+      await page.waitForSelector('.questionReview');await page.click('.agentReplyActions .primary');await done();
+      assert.deepEqual(errors,[]);
+      console.log('PASS · Codex, Claude Code, ACP v1/v2 editor conversations and native input');
+    }catch(error){
+      console.error(errors,await page.$eval('#aiSheet',n=>n.innerText.slice(-450)));
+      await snap('input-failed');throw error;
+    }
+  });
+}finally{
+  await editor?.close();
+  fs.rmSync(home,{recursive:true,force:true});
+}

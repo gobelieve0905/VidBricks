@@ -60,7 +60,7 @@ function eventLabel(e){
       agentProfile:ui('已核对工具与 Skill','Tools and Skill checked'),
       capabilityHandshake:ui('正在核对客户端能力','Checking client capabilities'),
       toolFinished:[e.tool,e.status==='returned'?ui('已返回','Returned'):e.status==='cancelled'?ui('已取消','Cancelled'):ui('失败','Failed'),e.elapsedMs+' ms'].join(' · '),
-      steerDelivered:ui('补充要求已送达，等待新稿核对','Update delivered. Awaiting review.'),
+      steerDelivered:ui('客户端已收到补充要求','Update received by the client.'),
       newSession:ui('原生记忆不可恢复，使用当前工程继续','New session using current project'),
       promptSent:ui('已发送请求','Request sent')+' · '+e.bytes+' B',
       mountUnavailable:ui('部分文件无法挂载','Some files could not be mounted'),
@@ -406,57 +406,29 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     if(!canSteer()){warn(ui('当前无法立即补充，请排队发送。','Queue this message instead.'));return;}
     try{text=await confirmUpdate(text);}catch(error){warn(error);return;}
     if(!active||!text||lifetime.aborted)return;
-    queued.push(text);
+    if(!canSteer())return;
+    const token=task;
+    task=null;
     if(prompt.value===original){prompt.value='';prompt.dispatchEvent(new Event('input'));}
     prompt.focus();warn('');
-    sent.textContent=ui('待处理 · ','Pending · ')+queued.join(' · ');
-    flush();
-  }
-  let task,sending,queued=[];
-  function canSteer(){return !!(active&&task&&!waiting&&!sending);}
-  function flush(){
-    if(!task||!queued.length||sending||!active)return;
-    const message=queued.join('\n'),token=task;
-    queued=[];task=null;
-    sent.textContent=ui('正在发送 · ','Sending · ')+message;
+    sent.textContent=ui('等待客户端确认 · ','Awaiting client acknowledgement · ')+text;
     syncSteer?.();
-    sending=api({action:'steer',id,session:store.id,task:token,message},lifetime).then(response=>{
-      if(response.settled){
-        queued.unshift(message);sent.textContent=ui('等待预览 · ','Awaiting preview · ')+message;return;
-      }
-      if(active&&!lifetime.aborted)userMessage(message);
-      if(!queued.length)sent.textContent='';
+    sending=api({action:'steer',id,session:store.id,task:token,message:text},lifetime).then(response=>{
+      if(!response.accepted)throw Error(ui('任务已结束，消息已放回输入框。','Task finished. Message restored.'));
+      if(active&&!lifetime.aborted)userMessage(text);
+      sent.textContent='';
     }).catch(error=>{
       if(lifetime.aborted)return;
-      recover(message);sent.textContent=ui('消息未发送，请重试','Message not sent. Try again.');warn(error);
-    }).finally(()=>{sending=null;flush();syncSteer?.();});
+      recover(text);sent.textContent=ui('未收到确认，请核对会话','No acknowledgement. Check the conversation.');warn(error);
+    }).finally(()=>{sending=null;syncSteer?.();});
+    return sending;
   }
-  // Once the model has settled, a local preview can still be rendering.
-  // Apply late messages as refinements of that preview, never re-plan the video.
-  async function follow(result,params,signal){
+  let task,sending,mode='turn';
+  function canSteer(){return !!(active&&task&&!waiting&&!sending);}
+  // Never turn a late update into a second model call without user intent.
+  async function follow(result){
     task=null;
-    while(result.next&&!signal.aborted){
-      if(sending)await sending;
-      if(!queued.length)break;
-      const message=queued.join('\n');queued=[];
-      userMessage(message);
-      sent.textContent='';
-      const history=[...(params.conversation||[]),{prompt:result.updatedBrief||params.prompt,result:'preview',status:'preview'}];
-      let next;
-      try{
-        next=await api({action:'refine',model:model.value,id,session:store.id,thinking:thinking.value||undefined,
-          doc:result.next,frame:Math.min(params.frame??0,(result.next.manifest.compositions.find(s=>s.id===id)?.timing?.duration??Infinity)-1),
-          scope:result.nextScope??params.scope??{kind:'all'},previewBase:result.previewBase,choice:params.choice,
-          conversation:history.slice(-8),prompt:message},signal,report,undefined,questions);
-        if(!next.next)throw Error(next.conflicts?.join(' / ')||next.outside?.join(' / ')||'');
-      }catch(error){
-        signal.throwIfAborted();
-        return {...result,updateError:ui('补充要求未应用，已保留预览。','Update not applied. Preview retained. ')+error.message};
-      }
-      result={...result,...next,changes:[...(result.changes??[]),...(next.changes??[])],
-        updatedBrief:[result.updatedBrief||params.prompt,next.updatedBrief||message].join('\n')};
-      task=null;
-    }
+    if(sending)await sending;
     return result;
   }
   let timer,start,actual,phase,attempt,waiting,reasoning;
@@ -470,7 +442,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   };
   function report(e){
     if(lifetime.aborted)return;
-    if(e.phase==='interactive'){task=e.task;flush();syncSteer?.();return;}
+    if(e.phase==='interactive'){task=e.task;mode=e.mode??'turn';syncSteer?.();return;}
     if(['validate','shot','render','redirecting','retry'].includes(e.phase))task=null;
     if(e.model)actual=e.model+' · '+strength(e.thinking);
     if(e.attempt>1)attempt=ui('第 '+e.attempt+' 次尝试','Attempt '+e.attempt);
@@ -501,7 +473,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     if(!entry.preserve)clearDraft();
     current.scrollIntoView({block:'nearest'});
     active=true;manage.disabled=true;level.inert=true;live.hidden=false;
-    menu('');task=null;queued=[];sent.textContent='';start=entry.started??Date.now();actual=model.title;attempt='';
+    menu('');task=null;mode='turn';sent.textContent='';start=entry.started??Date.now();actual=model.title;attempt='';
     report({phase:entry.started?ui('正在恢复任务进度','Restoring task progress'):text});timer=setInterval(tick,1000);
   }
   function end(generated=false,completed=false){
@@ -520,7 +492,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       current.after(trace);
     }
     trace.open=false;trace.hidden=true;
-    recover(queued.join('\n'));queued=[];task=null;
+    task=null;
     clearInterval(timer);active=false;fresh.disabled=false;box.inert=false;level.inert=false;live.hidden=true;
     if(!lifetime.aborted){
       const key=store.id;
@@ -534,7 +506,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     }
   }
   lifetime.addEventListener('abort',()=>clearInterval(timer));
-  return {box,history,current,trace,designs,questions,level,report,loaded,begin,end,follow,steer,canSteer,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
+  return {box,history,current,trace,designs,questions,level,report,loaded,begin,end,follow,steer,canSteer,steerMode:()=>task&&mode,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
     recorded:()=>!!list().length,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
     session:()=>store.id,params:()=>({session:store.id,attachment:store.attachment,thinking:thinking.value||undefined}),

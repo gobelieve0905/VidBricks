@@ -43,7 +43,8 @@ function summary(node,record){
   }else node.append(el('div','agentReply',record.reply??ui('已取消','Cancelled')));
 }
 function decisionLabel(kind){
-  return ({allow_once:ui('允许本次','Allow once'),reject_once:ui('拒绝本次','Decline once'),
+  return ({allow_session:ui('本会话允许','Allow for session'),allow_turn:ui('允许本轮','Allow for turn'),
+    stop_turn:ui('拒绝并停止本轮','Decline and stop turn'),allow_once:ui('允许本次','Allow once'),reject_once:ui('拒绝本次','Decline once'),
     allow_always:ui('允许并记住','Allow and remember'),reject_always:ui('拒绝并记住','Decline and remember')})[kind]??ui('取消','Cancel');
 }
 function confirmCard(node,q,actions,finish,cancel){
@@ -55,16 +56,18 @@ function confirmCard(node,q,actions,finish,cancel){
   if(q.detail&&q.detail!==q.title)node.append(el('div','agentPrompt',q.detail));
   if(q.decisions){
     const list=el('div','permissionDecisions');
+    if(q.decisions.some(d=>d.kind==='allow_session'))
+      node.append(el('small','',ui('选择「本会话允许」后，同类操作在当前会话中可直接执行。','Session approval also covers matching operations in this chat.')));
     if(q.decisions.some(d=>d.kind.endsWith('_always')))
       node.append(el('small','',ui('选择「记住」后，原生客户端会保存这项决定。','Remembered decisions are saved by the native client.')));
     for(const d of q.decisions){
       const label=decisionLabel(d.kind);
-      const choice=button(label,()=>finish(d.id,label));
+      const choice=button(label,()=>finish(d.id,label),d.kind==='allow_once'?'primary':'');
       if(d.label)choice.append(el('small','',d.label));
       list.append(choice);
     }
     node.append(list);
-    actions.append(button(ui('取消','Cancel'),cancel));
+    if(!q.decisions.some(d=>d.kind==='stop_turn'))actions.append(button(ui('取消','Cancel'),cancel));
   }else actions.append(button(no,()=>finish(false,q.ordinary?no:ui('已拒绝','Declined'))),
     button(yes,()=>finish(true,yes),'primary'));
   node.append(actions);

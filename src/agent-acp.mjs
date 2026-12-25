@@ -13,7 +13,7 @@ function optionValues(option){
 }
 
 function configOptions(result){
-  return Array.isArray(result?.configOptions)?result.configOptions:[];
+  return Array.isArray(result?.configOptions)?result.configOptions.map(o=>o.configId?{...o,id:o.configId}:o):[];
 }
 
 function optionKind(option){
@@ -52,12 +52,60 @@ function publicModels(options){
     reasoning:!!thinking,efforts}));
 }
 
-// ACP v1 is capability negotiated. Agents keep their own filesystem and terminal
+// V2 separates prompt insertion from completion. The idle notification and
+// prompt response may cross. A held prompt must not close at the previous idle.
+function foreground(io,ctx,finish){
+  const seen=new Map(),inflight=new Set();
+  let state,sequence=0,stopReason,first=false,closed=false,latest=0,idleAt=0;
+  function settle(){
+    if(closed||!first||inflight.size||state!=='idle'||idleAt<latest)return;
+    closed=true;ctx.onSteer?.(null);
+    if(stopReason&&stopReason!=='end_turn')io.fail(Error('ACP · '+publicText(stopReason)));
+    else finish();
+  }
+  async function submit(sessionId,prompt,initial=false){
+    if(closed||(!initial&&state!=='running'))throw Error('ACP 当前无法接收追加消息');
+    const marker=++sequence;
+    inflight.add(marker);
+    try{
+      const result=await io.request('session/prompt',{sessionId,prompt});
+      if(typeof result?.messageId!=='string'||!result.messageId)throw Error('ACP 未确认消息已插入会话');
+      latest=Math.max(latest,seen.get(result.messageId)??marker);
+      if(initial)first=true;
+      return result;
+    }finally{
+      inflight.delete(marker);
+      // Let the caller consume the receipt before completing the job.
+      setImmediate(settle);
+    }
+  }
+  function update(sessionId,u){
+    if(closed)return;
+    if(['user_message','user_message_chunk'].includes(u.sessionUpdate)&&!seen.has(u.messageId)){
+      seen.set(u.messageId,++sequence);
+    }
+    if(u.sessionUpdate!=='state_update')return;
+    const previous=state;
+    state=u.state;
+    stopReason=u.stopReason;
+    if(state==='idle')idleAt=++sequence;
+    if(previous===state)return;
+    if(state==='running'){
+      ctx.onSteer?.(text=>submit(sessionId,[{type:'text',text}]),'session');
+    }else ctx.onSteer?.(null);
+    setImmediate(settle);
+  }
+  return {submit,update};
+}
+
+// ACP is capability negotiated. Agents keep their own filesystem and terminal
 // tools; this host does not advertise a competing filesystem or shell.
 export function acpClient(entry,ctx){
   return useConnection(entry,[],ctx,async(io,questions)=>{
     const progress=publicProgress(ctx);
     let session,streaming=false,answer='',usage,thinking=false;
+    let lifecycle,messageId;
+    const tools=new Set(),messages=new Map();
     io.on(async e=>{
       const p=e.params??{};
       if(e.method==='$/cancel_request')return questions.cancel(p.requestId??p.id);
@@ -74,8 +122,8 @@ export function acpClient(entry,ctx){
           new Set(options.map(o=>o.optionId)).size!==options.length)
           return io.reply(e.id,{outcome:{outcome:'cancelled'}});
         const choice=options.find(o=>o.kind==='allow_once');
-        const call=p.toolCall??{};
-        if(choice){
+        const call=lifecycle?{title:p.title,rawInput:p.subject?.toolCall?.rawInput??p.subject}:p.toolCall??{};
+        if(choice&&!lifecycle){
           const raw=call.rawInput,command=raw?.command??raw;
           const task=call.kind==='execute'&&!p.permissions&&!call.permissions&&!call.locations?.length&&
             (typeof raw==='string'||Array.isArray(raw)||raw&&Object.keys(raw).every(k=>['command','cwd'].includes(k)))&&
@@ -88,7 +136,7 @@ export function acpClient(entry,ctx){
         const decisions=options.map(o=>({id:o.optionId,kind:o.kind,label:publicText(o.name)}));
         const value=await askUser(request,{
           kind:'confirm',title:entry.name+' · '+publicText(call.title),decisions,
-          detail:publicText(JSON.stringify(call.rawInput??call.locations??call.content??{},null,2))
+          detail:publicText([p.description,JSON.stringify(call.rawInput??call.locations??call.content,null,2)].filter(Boolean).join('\n'))
         });
         if(request.requestSignal.aborted)return io.reply(e.id,{outcome:{outcome:'cancelled'}});
         // Boolean callbacks can only express a single-use decision.
@@ -98,8 +146,17 @@ export function acpClient(entry,ctx){
       if(e.id!=null&&e.method)return io.unsupported(e.id);
       if(e.method!=='session/update'||!streaming||p.sessionId!==session)return;
       const u=p.update;
-      if(u.sessionUpdate==='agent_message_chunk'&&u.content?.type==='text'){answer+=u.content.text;progress(answer);}
-      if(u.sessionUpdate==='tool_call'){
+      lifecycle?.update(session,u);
+      if(lifecycle&&['agent_message','agent_message_chunk'].includes(u.sessionUpdate)){
+        const old=messages.get(u.messageId)??'';
+        const text=u.sessionUpdate==='agent_message_chunk'?old+(u.content?.type==='text'?u.content.text:''):
+          u.content===undefined?old:(u.content??[]).filter(b=>b.type==='text').map(b=>b.text).join('');
+        if(!messages.has(u.messageId))messageId=u.messageId;
+        messages.set(u.messageId,text);
+        if(messageId===u.messageId){answer=text;progress(text);}
+      }else if(u.sessionUpdate==='agent_message_chunk'&&u.content?.type==='text'){answer+=u.content.text;progress(answer);}
+      if(u.sessionUpdate==='tool_call'||lifecycle&&u.sessionUpdate==='tool_call_update'&&!tools.has(u.toolCallId)){
+        tools.add(u.toolCallId);
         if(answer){say(ctx,answer);answer='';}
         activity(ctx,u.title||u.kind,u.toolCallId);
       }
@@ -108,13 +165,25 @@ export function acpClient(entry,ctx){
       if(['tool_call','tool_call_update'].includes(u.sessionUpdate)&&['completed','failed','cancelled'].includes(u.status)){
         finishActivity(ctx,u.toolCallId,u.status==='completed'?'returned':u.status==='failed'?'error':'cancelled');
       }
-      if(u.sessionUpdate==='usage_update')usage={used:u.used,size:u.size};
+      if(u.sessionUpdate==='usage_update')usage={used:u.used===undefined?usage?.used:u.used,size:u.size===undefined?usage?.size:u.size};
     });
-    const response=await io.setup('initialize',{protocolVersion:1,clientCapabilities:ctx.confirm?{elicitation:{form:{}}}:{},clientInfo:{name:'vidbricks',version:ctx.version}});
-    if(response.protocolVersion!==1)throw Error('Agent 未接受 ACP v1，请使用外部会话');
-    const caps=response.agentCapabilities??{};
+    const info={name:'vidbricks',version:ctx.version},capabilities=ctx.confirm?{elicitation:{form:{}}}:{};
+    const legacy={protocolVersion:1,clientCapabilities:capabilities,clientInfo:info};
+    let response;
+    try{response=await io.setup('initialize',{...legacy,protocolVersion:2,info,capabilities});}
+    catch(error){
+      if(![-32602,-32022].includes(error.code))throw error;
+      response=await io.setup('initialize',legacy);
+    }
+    const v2=response.protocolVersion===2;
+    if(!v2&&response.protocolVersion!==1)throw Error('Agent 未接受受支持的 ACP 版本，请使用外部会话');
+    const group=response.capabilities?.session;
+    if(v2&&!group)throw Error('ACP 客户端没有声明会话能力');
+    const caps=v2?{sessionCapabilities:{list:true,resume:true,options:group.options},
+      promptCapabilities:{image:!!group.prompt?.image,audio:!!group.prompt?.audio}}:response.agentCapabilities??{};
+    const version=(v2?response.info:response.agentInfo)?.version;
     const canResume=!!(caps.loadSession||caps.sessionCapabilities?.resume);
-    ctx.capabilityDetails={version:response.agentInfo?.version,mcp:null,
+    ctx.capabilityDetails={version,mcp:null,
       imageInput:caps.promptCapabilities?.image===true,audioInput:caps.promptCapabilities?.audio===true,sessionResume:canResume,
       modelSelection:!!caps.sessionCapabilities?.options,reasoningSelection:!!caps.sessionCapabilities?.options,
       permissionRequests:true};
@@ -129,7 +198,7 @@ export function acpClient(entry,ctx){
         const result=await io.setup('session/options',{cwd:ctx.cwd});
         available=configOptions(result);
       }
-      return {status:'ready',version:response.agentInfo?.version,auth:'unknown',models:publicModels(available),
+      return {status:'ready',version,auth:'unknown',models:publicModels(available),
         configOptions:available,imageInput:caps.promptCapabilities?.image===true,
         resume:!!(caps.loadSession||caps.sessionCapabilities?.resume)};
     }
@@ -144,7 +213,7 @@ export function acpClient(entry,ctx){
       const query={cwd:ctx.cwd,...ctx.session?{sessionId:ctx.session}:{}};
       available=configOptions(await io.setup('session/options',query));
       const selected=requestedConfig(available,ctx.model,ctx.thinking);
-      if(selected.length)options.configOptions=selected;
+      if(selected.length)options.configOptions=v2?selected.map(o=>({...o,type:'select'})):selected;
     }
     let state;
     if(ctx.session){
@@ -170,6 +239,11 @@ export function acpClient(entry,ctx){
     // prevent an Agent from using its own project and video readers when the
     // negotiated ACP surface has no image input capability.
     const prompt=[{type:'text',text:ctx.prompt},...(caps.promptCapabilities?.image===true?(ctx.images??[]).map(b=>({type:'image',data:b.data,mimeType:b.mimeType})):[])];
+    if(v2){
+      lifecycle=foreground(io,ctx,()=>io.finish({session,answer,usage}));
+      await lifecycle.submit(session,prompt,true);
+      return io.result;
+    }
     const result=await io.request('session/prompt',{sessionId:session,prompt});
     if(result.stopReason!=='end_turn')throw Error('ACP · '+publicText(result.stopReason||'未完成'));
     return {session,answer,usage:result.usage??usage};

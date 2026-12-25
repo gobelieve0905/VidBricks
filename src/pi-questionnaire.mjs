@@ -1,4 +1,3 @@
-import {publicText} from './agent-connection.mjs';
 import {askPages,choiceQuestion} from './agent-questions.mjs';
 
 // Pi emits structured tool arguments before the extension opens its RPC
@@ -13,7 +12,6 @@ export function piQuestionnaire(args){
       q.options.some(o=>!o||typeof o.description!=='string')||q.isSecret)return;
     const page=choiceQuestion(q,{multiple:q.multiSelect===true,allowOther:true});
     if(!page||new Set(page.choices).size!==page.choices.length)return;
-    page.descriptions=q.options.map((o,i)=>[page.descriptions[i],publicText(o.preview)].filter(Boolean).join('\n'));
     pages.push(page);
   }
   let index=0,values,custom;

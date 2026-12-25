@@ -50,7 +50,7 @@ export function connection(entry,args,ctx){
     const waiting=pending.get(e.id);
     if(waiting&&(e.type==='response'||!e.method&&('result' in e||'error' in e))){
       clearTimeout(waiting.timer);pending.delete(e.id);
-      if(e.error||e.success===false)waiting.reject(Error(publicText(e.error?.message??e.error??'Agent 请求失败').slice(0,900)));
+      if(e.error||e.success===false)waiting.reject(Object.assign(Error(publicText(e.error?.message??e.error??'Agent 请求失败').slice(0,900)),{code:e.error?.code}));
       else waiting.resolve(e.type==='response'?e.data:e.result);
       return;
     }

@@ -6,7 +6,7 @@ export function choiceQuestion(item,{multiple=false,allowOther=false}={}){
   const options=item.options??[];
   if(!Array.isArray(options)||options.some(o=>typeof o?.label!=='string'||!o.label.trim()))return null;
   return {kind:'text',title:publicText(item.header),detail:publicText(item.question),
-    choices:options.map(o=>o.label),descriptions:options.map(o=>publicText(o.description)),
+    choices:options.map(o=>o.label),descriptions:options.map(o=>[publicText(o.description),publicText(o.preview)].filter(Boolean).join('\n')),
     multiple,allowOther};
 }
 

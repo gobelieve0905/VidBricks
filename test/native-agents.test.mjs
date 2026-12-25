@@ -134,7 +134,8 @@ test('Codex 本轮草稿工具连续请求无需重复确认，附带权限和�
     const questions=[];
     const result=await createWithAgent(options('codex',{chat:randomUUID(),composition,prompt:'bridge-approvals',
       confirm:async q=>{questions.push(q.detail);return false;}}),{id:composition,doc,frame:0,isolate,scope});
-    assert.deepEqual(questions.map(q=>q.split(' ').at(-1)).sort(),['context','extra','probe']);
+    assert.deepEqual(questions.map(q=>q.split('\n').find(line=>/ (context|extra|probe)$/.test(line))?.split(' ').at(-1)).sort(),['context','extra','probe']);
+    assert.match(questions.find(q=>q.includes(' probe')),/"network":\s*\{\s*"enabled": true/);
     assert.equal(result.answer,'accept,accept,accept,decline,decline,decline');
     assert.equal(result.capability.nativePermissions.workspaceWrite,false);
   }
@@ -761,4 +762,95 @@ test('ACP 撤回请求时移除待答卡片，返回取消并忽略过期回复'
   assert.equal(prompts.question(),undefined);
   assert.equal(prompts.answer(id,'{"title":"too late"}'),false);
   assert.deepEqual(JSON.parse(result.answer),{action:'cancel'});
+});
+
+test('Codex 只展示允许的网络审批范围，不能用布尔值授权整个会话',async()=>{
+  const prompt='native-network';
+  const grant=await runAgent(options('codex',{prompt,confirm:q=>{
+    assert.match(q.detail,/example\.invalid/);
+    assert.deepEqual(q.decisions.map(d=>d.kind),['reject_once','allow_session','stop_turn']);
+    return q.decisions[1].id;
+  }}));
+  assert.equal(grant.answer,'acceptForSession');
+  assert.equal((await runAgent(options('codex',{prompt,confirm:()=>true}))).answer,'decline');
+});
+
+test('Codex 平铺 MCP 和 Claude 控制流表单接收结构化多选',async()=>{
+  const result=await runAgent(options('codex',{prompt:'native-form',confirm:q=>{
+    assert.equal(q.fields[0].type,'array');return JSON.stringify({tracks:['right','left']});
+  }}));
+  assert.equal(result.answer,'accept');
+  assert.deepEqual(requests().findLast(r=>r.elicitation).elicitation.content,{tracks:['right','left']});
+  const claude=await runAgent(options('claude',{prompt:'claude-form',confirm:q=>{
+    assert.equal(q.detail,'配色');return JSON.stringify({colors:['红','绿']});
+  }}));
+  assert.deepEqual(JSON.parse(claude.answer),{action:'accept',content:{colors:['红','绿']}});
+});
+
+test('Codex 追加核对目标轮次，Claude 合并与单独回复都等待正确消息 ID',async()=>{
+  for(const [protocol,prompt] of [['codex','stream-ok'],['codex','stream-wrong'],['claude','stream-merged'],['claude','stream-split']]){
+    let pending;
+    const result=await runAgent(options(protocol,{prompt,signal:AbortSignal.timeout(6000),onSteer:(send,mode)=>{
+      if(!send||pending)return;
+      if(protocol==='claude')assert.equal(mode,'session');
+      pending=send('加入旁白').then(()=>true,e=>e.message);
+    }}));
+    assert.equal(result.answer,'加入旁白');
+    if(prompt==='stream-wrong')assert.match(await pending,/未确认/);
+    else assert.equal(await pending,true);
+  }
+});
+
+test('ACP v2 按插入回执与空闲状态收尾，支持执行中追加、整条更新与会话续接',async()=>{
+  linkAgent({id:'streaming-acp',protocol:'acp',command:process.execPath,args:[fixture,'acp',log,'--v2']});
+  let pending;
+  const ctx=options('acp',{agent:'streaming-acp',composition,chat:randomUUID(),signal:AbortSignal.timeout(6000)});
+  const task=await runAgent({...ctx,prompt:'stream-lesson',onSteer:(send,mode)=>{
+    if(!send||pending)return;
+    assert.equal(mode,'session');
+    pending=send('只保留最后一步');
+  }});
+  assert.ok((await pending).messageId);
+  assert.equal(task.answer,'只保留最后一步');
+  const next=await runAgent({...ctx,prompt:'配上讲解'});
+  assert.equal(next.session,task.session);
+  assert.equal(next.answer,'配上讲解');
+  assert.equal(requests().findLast(r=>r.method==='session/resume').params.sessionId,task.session);
+  await runAgent(options('acp',{onSteer:send=>assert.equal(send,null)}));
+});
+
+test('Claude 同意一次与记住规则严格区分，取消后不写入规则',async()=>{
+  const ask=async confirm=>JSON.parse((await runAgent(options('claude',{prompt:'claude-permission',confirm}))).answer);
+  for(const value of [false,null,'unknown'])assert.equal((await ask(()=>value)).behavior,'deny');
+  assert.deepEqual(await ask(()=>true),{behavior:'allow',updatedInput:{file_path:'guide.md'}});
+  for(const [i,destination] of ['session','localSettings'].entries()){
+    const result=await ask(q=>{
+      assert.deepEqual(q.decisions.map(d=>d.kind),['allow_once','allow_session','allow_always','reject_once']);
+      return q.decisions[i+1].id;
+    });
+    assert.deepEqual(result.updatedPermissions,[{type:'addRules',behavior:'allow',destination,rules:[{toolName:'Read',ruleContent:'guide.md'}]}]);
+  }
+});
+
+test('Claude 先收自填内容，再据此询问多选，追问取消不放行工具',async()=>{
+  for(const value of [null,['近景','远景']]){
+    const titles=[];
+    const result=await runAgent(options('claude',{prompt:'dynamic-claude',confirm:q=>{
+      titles.push(q.detail);
+      return q.multiple?value:'玻璃工坊';
+    }}));
+    assert.deepEqual(titles,['选择主题','为玻璃工坊选择细节']);
+    const reply=JSON.parse(result.answer);
+    if(value)assert.equal(reply.updatedInput.answers[titles[1]],'近景, 远景');
+    else assert.equal(reply.behavior,'deny');
+  }
+});
+
+test('ACP v2 审批显示原生标题、用途和参数，只回传明确选择的标识',async()=>{
+  linkAgent({id:'approval-acp',protocol:'acp',command:process.execPath,args:[fixture,'acp',log,'--v2']});
+  const result=await runAgent(options('acp',{agent:'approval-acp',prompt:'permission-v2',signal:AbortSignal.timeout(6000),confirm:q=>{
+    assert.match(q.title,/读取文档/);assert.match(q.detail,/制作片头字幕/);assert.match(q.detail,/intro.md/);
+    return q.decisions[0].id;
+  }}));
+  assert.deepEqual(JSON.parse(result.answer),{outcome:{outcome:'selected',optionId:'no'}});
 });

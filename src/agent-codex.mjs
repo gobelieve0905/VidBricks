@@ -17,10 +17,44 @@ function permissionOverride(ctx){
   }
 }
 
+// Keep the native decision object on the server. A boolean can authorize
+// one operation only, never a session or a permanent policy change.
+function commandChoices(q){
+  const supplied=q.availableDecisions;
+  const choices=supplied??['accept','acceptForSession',
+    ...(q.proposedExecpolicyAmendment?[{acceptWithExecpolicyAmendment:{execpolicy_amendment:q.proposedExecpolicyAmendment}}]:[]),
+    ...(Array.isArray(q.proposedNetworkPolicyAmendments)?q.proposedNetworkPolicyAmendments.map(rule=>({applyNetworkPolicyAmendment:{network_policy_amendment:rule}})):[]),
+    'decline','cancel'];
+  if(!Array.isArray(choices))return [];
+  const kinds={accept:'allow_once',acceptForSession:'allow_session',decline:'reject_once',cancel:'stop_turn'};
+  const rows=[];
+  for(const value of choices){
+    let kind,label;
+    if(typeof value==='string'&&Object.hasOwn(kinds,value))kind=kinds[value];
+    else if(value&&typeof value==='object'&&Object.keys(value).length===1){
+      const rule=value.acceptWithExecpolicyAmendment?.execpolicy_amendment;
+      const network=value.applyNetworkPolicyAmendment?.network_policy_amendment;
+      if(Array.isArray(rule)&&rule.length&&rule.every(s=>typeof s==='string'&&s.trim())){
+        kind='allow_always';label=publicText(JSON.stringify(rule));
+      }else if(network?.host&&['allow','deny'].includes(network.action)){
+        kind=network.action==='allow'?'allow_always':'reject_always';
+        label=publicText(network.host);
+      }
+    }
+    if(kind)rows.push({id:'decision-'+rows.length,kind,label,value});
+  }
+  return rows;
+}
+async function decide(ctx,title,detail,rows){
+  if(!rows.length)return;
+  const value=await askUser(ctx,{kind:'confirm',title,detail:publicText(detail),
+    decisions:rows.map(({kind,label,id})=>({kind,label,id}))});
+  return rows.find(r=>typeof value==='boolean'?(value?['allow_once','allow_turn'].includes(r.kind):r.kind==='reject_once'):r.id===value)?.value;
+}
+
 // The native client owns execution and policy enforcement. VidBricks
 // supplies a per-chat override only when selected by the user.
 async function question(io,ctx,{id,method,params:q},items){
-  const prompt=(title,detail,scope)=>askUser(ctx,{kind:'confirm',title,detail:publicText(detail),scope});
   if(method==='item/commandExecution/requestApproval'||method==='item/fileChange/requestApproval'){
     const item=items.get(q.itemId);
     const action=q.command||item?.command||item?.changes?.map(c=>[c.path,c.diff].join('\n')).join('\n')||
@@ -29,32 +63,38 @@ async function question(io,ctx,{id,method,params:q},items){
     const command=method==='item/commandExecution/requestApproval';
     // A one-shot approval only for the live editor bridge, including on a
     // read-only terminal. The host enforces the same draft scope as MCP.
-    if(q.availableDecisions!=null&&(!Array.isArray(q.availableDecisions)||!q.availableDecisions.includes('accept')))
-      return io.reply(id,{decision:'decline'});
+    const rows=commandChoices(q);
+    const once=rows.some(r=>r.kind==='allow_once');
     const extra=(q.kind!=null&&q.kind!=='command')||q.environmentId||q.additionalPermissions||
       q.networkApprovalContext||q.proposedNetworkPolicyAmendments?.length||q.permissions||q.grantRoot;
-    if(ctx.codexAccess!=='manual'&&command&&!extra&&ctx.allowsTaskCommand?.(action,cwd)&&
+    if(once&&ctx.codexAccess!=='manual'&&command&&!extra&&ctx.allowsTaskCommand?.(action,cwd)&&
        (!item?.command||JSON.stringify(item.command)===JSON.stringify(action))&&
        (!item?.cwd||sameDirectory(item.cwd,cwd)))
       return io.reply(id,{decision:'accept'});
     const allowed=!(command&&extra)&&workspacePermissionAllowed(ctx.cwd,{cwd,
       command:method.includes('commandExecution')?action:undefined,
       paths:method.includes('fileChange')?[q.grantRoot,item?.changes?.map(c=>c.path)]:undefined});
-    if(ctx.codexAccess!=='manual'&&!ctx.protectProject&&allowed)return io.reply(id,{decision:'accept'});
-    const grant=action&&await prompt(method.includes('commandExecution')?'Codex · 运行命令':'Codex · 写入文件',
-      [q.cwd,q.reason,action].filter(Boolean).join('\n'));
-    return io.reply(id,{decision:grant===true?'accept':'decline'});
+    if(once&&ctx.codexAccess!=='manual'&&!ctx.protectProject&&allowed)return io.reply(id,{decision:'accept'});
+    const network=q.networkApprovalContext;
+    const title=network?'Codex · 网络访问 · '+publicText(network.host):command?'Codex · 运行命令':'Codex · 写入文件';
+    const detail=[network&&'访问 '+publicText(network.host)+'（'+publicText(network.protocol).toUpperCase()+'）',q.environmentId,cwd,q.reason,action,
+      q.additionalPermissions&&JSON.stringify(q.additionalPermissions,null,2)].filter(Boolean).join('\n');
+    const decision=(action||network?.host)?await decide(ctx,title,detail,rows):undefined;
+    return io.reply(id,{decision:decision??(rows.some(r=>r.value==='cancel')&&!rows.some(r=>r.value==='decline')?'cancel':'decline')});
   }
   if(method==='item/permissions/requestApproval'){
     if(ctx.codexAccess!=='manual'&&!ctx.protectProject&&filesystemPermissionRequest(q.permissions)&&workspacePermissionAllowed(ctx.cwd,{cwd:q.cwd,permissions:q.permissions}))
       return io.reply(id,{permissions:q.permissions,scope:'turn'});
-    const ok=await prompt('Codex · 本轮权限',[q.reason,JSON.stringify(q.permissions,null,2)].filter(Boolean).join('\n'),'turn');
-    return io.reply(id,{permissions:ok===true?q.permissions:{},scope:'turn'});
+    const scope=await decide(ctx,'Codex · 请求权限',[q.reason,JSON.stringify(q.permissions,null,2)].filter(Boolean).join('\n'),[
+      {id:'turn',kind:'allow_turn',value:'turn'},{id:'session',kind:'allow_session',value:'session'},
+      {id:'decline',kind:'reject_once'}]);
+    return io.reply(id,{permissions:scope?q.permissions:{},scope:scope??'turn'});
   }
   if(method==='item/tool/requestUserInput'){
     const answers=Object.create(null),pages=[],keys=[];
     for(const item of q.questions??[]){
-      if(!item||item.isSecret)continue;
+      if(!item||item.isSecret||!item.id)continue;
+      if(Object.hasOwn(answers,item.id))return io.reply(id,{answers:{}});
       const request=choiceQuestion(item,{allowOther:item.isOther===true});
       answers[item.id]={answers:[]};
       if(request){keys.push(item.id);pages.push(request);}
@@ -65,7 +105,7 @@ async function question(io,ctx,{id,method,params:q},items){
     return io.reply(id,{answers});
   }
   if(method==='mcpServer/elicitation/request'){
-    const request=q.request??{};
+    const request=q.request??q;
     const mode=request.mode;
     const form=['form','openai/form','openaiForm'].includes(mode)||!!request.requestedSchema;
     const meta=q._meta??request._meta??null;
@@ -88,6 +128,7 @@ export function codexClient(entry,ctx){
   return useConnection(entry,['app-server'],ctx,async(io,questions)=>{
     const items=new Map(),messages=new Map(),progress=publicProgress(ctx);
     let thread,turn,answer='',usage,started,permissionMs=0,waiting=0,waitStart;
+    let completed=false;
     const count=turnUsage(!!ctx.session);
     io.on(async e=>{
       const p=e.params??{};
@@ -107,7 +148,7 @@ export function codexClient(entry,ctx){
       }
       if(!thread||p.threadId!==thread||turn&&p.turnId&&p.turnId!==turn)return;
       if(e.method==='serverRequest/resolved')return questions.cancel(p.requestId);
-      if(e.method==='turn/started')turn=p.turn.id;
+      if(e.method==='turn/started'&&!turn)turn=p.turn.id;
       if(e.method==='item/started'){
         const item=p.item;
         if(['commandExecution','fileChange'].includes(item.type))items.set(item.id,item);
@@ -133,6 +174,7 @@ export function codexClient(entry,ctx){
       }
       if(e.method==='thread/tokenUsage/updated')usage=count(p.tokenUsage);
       if(e.method==='turn/completed'&&(!turn||turn===p.turn.id)){
+        completed=true;ctx.onSteer?.(null);
         if(p.turn.status!=='completed')return io.fail(Error(publicText(p.turn.error?.message??'Codex · '+p.turn.status)));
         if(ctx.capabilityDetails.taskChannel){
           const state=ctx.capabilityDetails.taskChannel;
@@ -220,9 +262,15 @@ export function codexClient(entry,ctx){
       ...(typeof policy==='object'?{sandboxPolicy:policy}:{})}:
       protectedTurn?{sandboxPolicy:{type:'readOnly',networkAccess:false}}:{};
     const created=await io.request('turn/start',{threadId:thread,input,...turnPermissions,...ctx.model?{model:ctx.model}:{},...ctx.thinking?{effort:ctx.thinking}:{}});
+    if(turn&&turn!==created.turn.id)throw Error('Codex 返回的轮次不一致');
     turn=created.turn.id;
     io.interrupt(()=>{void io.request('turn/interrupt',{threadId:thread,turnId:turn}).catch(()=>{});});
-    ctx.onSteer?.(message=>io.request('turn/steer',{threadId:thread,expectedTurnId:turn,input:[{type:'text',text:message,text_elements:[]}]}));
+    if(!completed)ctx.onSteer?.(async message=>{
+      if(completed)throw Error('Codex 本轮已结束，未发送追加消息');
+      const receipt=await io.request('turn/steer',{threadId:thread,expectedTurnId:turn,input:[{type:'text',text:message,text_elements:[]}]});
+      if(receipt?.turnId!==turn)throw Error('Codex 未确认本轮追加，请核对原生会话');
+      return receipt;
+    });
     return io.result;
   });
 }

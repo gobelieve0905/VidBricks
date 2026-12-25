@@ -66,7 +66,7 @@ export async function assistant(ctx,body) {
     }finally{
       // A receipt consumes exactly one token. Allow another message only
       // while this same native turn is still listening.
-      if(task.listener===send)task.listen(send);
+      if(task.listener===send)task.listen(send,task.mode);
     }
   }
   if(command)return manageSession(ctx.directory,body,file);
@@ -93,14 +93,16 @@ export async function assistant(ctx,body) {
     if(event.reasoning)meta.reasoning=event.reasoning;
     ctx.report?.(event);
   };
-  const onSteer=tracked?send=>{
+  const onSteer=tracked?(send,mode='turn')=>{
+    const previous=task.listener;
+    task.mode=mode;
     task.listen=onSteer;
     task.listener=send;
     task.send=send;
     if(send){
       task.token=crypto.randomUUID();
-      report({phase:'interactive',task:task.token});
-    }
+      report({phase:'interactive',task:task.token,mode});
+    }else if(previous)report({phase:'interactive',task:null,mode});
   }:undefined;
   let historyUnavailable=false;
   const record=(directory,turn)=>{

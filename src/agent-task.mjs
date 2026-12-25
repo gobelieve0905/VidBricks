@@ -100,14 +100,14 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
       promptWithoutSkill:referencePrompt({...packet,skill:undefined}),
       resumePrompt:referencePrompt({...packet,skill:undefined},{resume:true}),
       protectProject:!!invitation&&!options.bindingRoot&&(context.mode==='consult'||context.mode==='selection'),
-      onSteer:options.onSteer&&((send)=>options.onSteer(send&& (async message=>{
+      onSteer:options.onSteer&&((send,mode)=>options.onSteer(send&& (async message=>{
         const receipt=await send(message);
         currentRequest+='\n'+message;
         tools.revise?.(message);
         options.report?.({phase:'steerDelivered'});
         link.writeContext({...packet,request:currentRequest,context:tools.currentContext?.()??context});
         return receipt;
-      }))),ticket:link.ticket,draftTicket:invitation?link.ticket:undefined,taskFolder:link.folder,taskCommand:link.command,target,agentHost,
+      }),mode)),ticket:link.ticket,draftTicket:invitation?link.ticket:undefined,taskFolder:link.folder,taskCommand:link.command,target,agentHost,
       developerInstructions:skill,agentProfile:profile,taskTransports:transports,allowsTaskCommand:invitation?link.allowsTaskCommand:undefined,
       capabilityDetails:{...options.capabilityDetails,tools:Object.keys(catalog),codeVideoRuntime:'vidbricks-task-v1',
         codeVideoPipelineFingerprint:projectView.codeVideoPipeline?.fingerprint,

@@ -25,14 +25,18 @@ Agent 在创作中提问时，在发起任务的对话里选择或输入答案�
 
 | 连接方式 | 编辑器如何处理 |
 | --- | --- |
-| [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) | AskUserQuestion 按原顺序逐题收集单选、多选和自填答案。取消任意一题会取消整组。其他工具审批单独确认。 |
-| [Codex](https://developers.openai.com/codex/app-server/) | 保留题目和选项说明。问题允许自填时显示「其他」。不在会话里收集标为私密的答案。MCP 的简单表单直接填写。 |
+| [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) | AskUserQuestion 按原顺序逐题收集单选、多选和自填答案。取消任意一题会取消整组。支持简单 MCP 表单。工具授权可按客户端提供的规则选择范围，允许一次不会记住。 |
+| [Codex](https://developers.openai.com/codex/app-server/) | 保留题目和选项说明。问题允许自填时显示「其他」。不在会话里收集标为私密的答案。支持两种 MCP 表单封装。命令、文件和网络审批保留客户端给出的选项与作用范围。 |
 | [ACP](https://agentclientprotocol.com/protocol/v1/elicitation) | 支持当前会话内的简单表单，包括文字、数字、布尔和枚举选择。具体取决于客户端是否发出请求。未声明 URL 模式支持。 |
 | [Pi](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc-extension-ui.md) | 在对话里选择、输入、修改预填的多行文字。问答插件提供结构化题目且与 RPC 请求匹配时，显示单选与复选框。匹配失败时沿用插件原始输入方式。超时后停止接收答案。 |
 
 同一组多题可用「上一步」改选，在「核对回答」里点任一题返回修改。点「确认提交」后才发送。根据答案产生的新问题会另起一组。普通确认和权限请求均在对话里处理。Pi 的确认协议只提供布尔值，界面依据请求措辞区分明确授权和普通确认，具体操作以原文为准。
 
-「排队发送」会保留下一条消息的选区、附件和帧。只有当前任务已开放即时输入时，才可以用「追加到本轮」发送文字。目前 Codex 和 Pi 的连接支持即时输入。Claude Code 和 ACP 使用队列。
+「排队发送」会保留下一条消息的选区、附件和帧，在当前任务完成后发送。执行中即时追加仅支持文字，收到原生回执后才记录。任务结束或无法确认的消息会放回输入框。核对会话后再决定是否重发。
+
+- Codex 和 Pi 显示「追加到本轮」。[Codex app-server](https://developers.openai.com/codex/app-server/) 按当前会话和轮次发送并检查返回的轮次 ID，Pi 使用原生 steer。
+- Claude Code 在检测到[消息 ID 回执](https://code.claude.com/docs/en/agent-sdk/typescript#user_message_uuids)后开放「追加到会话」。客户端可将输入合并到当前回复，也可随后单独回复。未提供消息 ID 列表的客户端使用排队发送。
+- ACP 按连接协商版本。[v2 预览协议](https://agentclientprotocol.com/protocol/v2/prompt-lifecycle)在运行时开放「追加到会话」，客户端可立即插入或稍后处理。消息插入和任务结束分别判断。[v1](https://agentclientprotocol.com/protocol/v1/prompt-turn) 保留排队发送，恢复原会话后再发下一条。
 
 [ACP 工具审批](https://agentclientprotocol.com/protocol/v1/tool-calls)展示客户端给出的选项及其作用范围。「允许本次」和「拒绝本次」只影响本次操作。「允许并记住」和「拒绝并记住」会把相应选项交给原生客户端保存，范围和有效期由原生客户端决定。关闭或取消不会代选持续选项。
 

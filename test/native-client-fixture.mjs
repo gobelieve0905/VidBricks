@@ -15,7 +15,8 @@ const session=flags.some(x=>['--session','--resume'].includes(x))?
   flags[flags.findIndex(x=>['--session','--resume'].includes(x))+1]:randomUUID();
 let active=session,draining=false;
 const approvals=[];
-let acpReply;
+let acpReply,steering,firstId;
+const v2=flags.includes('--v2');
 function launcherFrom(text){
   const row=text.split('\n').find(s=>s.startsWith('VidBricks · '));
   return row.split("' list")[0].slice('VidBricks · '.length)+"'";
@@ -120,13 +121,51 @@ for await(const line of createInterface({input:process.stdin})){
       send({type:'agent_end'});if(!legacy)send({type:'agent_settled'});
     }
   }else if(protocol==='claude'){
+    if(m.type==='control_response'&&m.response.request_id==='topic'){
+      const topic=m.response.response.updatedInput.answers['选择主题'];
+      send({type:'control_request',request_id:'details',request:{subtype:'can_use_tool',tool_name:'AskUserQuestion',input:{
+        questions:[{header:'细节',question:'为'+topic+'选择细节',multiSelect:true,options:[{label:'近景'},{label:'远景'}]}]}}});
+      continue;
+    }
     if(m.type==='control_response'){
       send({type:'result',subtype:'success',result:JSON.stringify(m.response.response),session_id:session});
       continue;
     }
     if(m.type!=='user')continue;
+    const text=m.message.content[0].text;
+    if(steering){
+      if(m.session_id!==session||!m.uuid||m.origin?.kind!=='human')throw Error('Missing Claude session or message identity');
+      if(steering==='split'){
+        send({type:'result',subtype:'success',session_id:session,result:'第一条回复',user_message_uuids:[firstId],queued_turn_count:1});
+        send({type:'assistant',session_id:session,user_message_uuids:[m.uuid],message:{content:[]}});
+      }
+      send({type:'result',subtype:'success',session_id:session,user_message_uuids:steering==='split'?[m.uuid]:[firstId,m.uuid],result:text});
+      continue;
+    }
     send({type:'system',subtype:'init',session_id:session,model:'offline'});
-    if(m.message.content[0].text==='choose-shots'){
+    if(text.startsWith('stream-')){
+      steering=text.startsWith('stream-split')?'split':'combined';firstId=m.uuid;
+      send({type:'assistant',session_id:session,user_message_uuids:[firstId],message:{content:[{type:'text',text:'准备继续'}]}});
+      continue;
+    }
+    if(text==='dynamic-claude'){
+      send({type:'control_request',request_id:'topic',request:{subtype:'can_use_tool',tool_name:'AskUserQuestion',input:{
+        questions:[{header:'选题',question:'选择主题',options:[{label:'山林'},{label:'城市'}]}]}}});
+      continue;
+    }
+    if(text.startsWith('claude-permission')){
+      send({type:'control_request',request_id:'permission',request:{subtype:'can_use_tool',tool_name:'Read',
+        input:{file_path:'guide.md'},permission_suggestions:['session','localSettings'].map(destination=>({
+          type:'addRules',behavior:'allow',destination,rules:[{toolName:'Read',ruleContent:'guide.md'}]
+        }))}});
+      continue;
+    }
+    if(text.startsWith('claude-form')){
+      send({type:'control_request',request_id:'fields',request:{subtype:'elicitation',mode:'form',mcp_server_name:'Test',message:'配色',
+        requested_schema:{type:'object',properties:{colors:{type:'array',items:{type:'string',enum:['红','绿']}}}}}});
+      continue;
+    }
+    if(m.message.content[0].text.startsWith('choose-shots')){
       send({type:'control_request',request_id:'shots',request:{subtype:'can_use_tool',tool_name:'AskUserQuestion',input:{
         questions:[{header:'片头',question:'先拍哪里？',options:[{label:'海边',description:'远景'},{label:'林间'}]},
           {header:'收音',question:'保留哪些声音？',multiSelect:true,options:[{label:'海浪'},{label:'脚步'}]}]}}});
@@ -142,6 +181,46 @@ for await(const line of createInterface({input:process.stdin})){
       {id:'model',name:'Model',category:'model',type:'select',currentValue:'local',options:[{value:'local',name:'Offline'}]},
       {id:'reasoning',name:'Reasoning',category:'thought_level',type:'select',currentValue:'high',options:[{value:'low',name:'Low'},{value:'high',name:'High'}]}
     ];
+    if(v2){
+      const update=u=>event('session/update',{sessionId:active,update:u});
+      if(m.method==='initialize'){
+        if(p.protocolVersion!==2||!p.info)throw Error('Missing ACP v2 negotiation');
+        reply({protocolVersion:2,info:{name:'test',version:'2'},capabilities:{session:{prompt:{image:{}},options:{}}}});
+      }
+      const available=configOptions.map(({id,...rest})=>({...rest,configId:id}));
+      if(m.method==='session/options')reply({configOptions:available});
+      if(m.method==='session/new'||m.method==='session/resume'){
+        active=p.sessionId??active;reply({sessionId:active,configOptions:available});
+      }
+      if(m.id===501&&m.result){
+        update({sessionUpdate:'agent_message',messageId:'result',content:[{type:'text',text:JSON.stringify(m.result)}]});
+        update({sessionUpdate:'state_update',state:'idle',stopReason:'end_turn'});
+      }
+      if(m.method==='session/prompt'){
+        const text=p.prompt[0].text;
+        if(text==='permission-v2'){
+          reply({messageId:'input'});
+          update({sessionUpdate:'state_update',state:'requires_action'});
+          send({jsonrpc:'2.0',id:501,method:'session/request_permission',params:{sessionId:active,title:'读取文档',
+            description:'制作片头字幕',subject:{type:'tool_call',toolCall:{toolCallId:'read',rawInput:{path:'intro.md'}}},
+            options:[{optionId:'no',kind:'reject_once',name:'这次拒绝'}]}});
+          continue;
+        }
+        if(p.sessionId!==active)throw Error('Wrong ACP session');
+        const messageId=randomUUID();
+        if(steering)update({sessionUpdate:'state_update',state:'idle',stopReason:'end_turn'});
+        update({sessionUpdate:'state_update',state:'running'});
+        update({sessionUpdate:'user_message',messageId,content:p.prompt});
+        if(text.startsWith('stream-')){
+          steering=true;reply({messageId});continue;
+        }
+        update({sessionUpdate:'agent_message_chunk',messageId:'response',content:{type:'text',text:'草稿'}});
+        update({sessionUpdate:'agent_message',messageId:'response',content:[{type:'text',text}]});
+        update({sessionUpdate:'state_update',state:'idle',stopReason:'end_turn'});
+        reply({messageId});
+      }
+      continue;
+    }
     if(m.method==='initialize')reply({protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{list:{},options:{}}}});
     if(m.method==='session/options')reply({configOptions});
     if(m.method==='session/new'){write({sessionNew:p});write({configOptions:p.configOptions});reply({sessionId:active,configOptions});}
@@ -172,10 +251,10 @@ for await(const line of createInterface({input:process.stdin})){
           options:[{kind:'allow_always',optionId:'remember',name:'始终允许查询'},{kind:'reject_always',optionId:'never',name:'不再允许查询'}]}});
         continue;
       }
-      if(p.prompt[0].text==='product-form'){
+      if(p.prompt[0].text.startsWith('product-form')){
         acpReply=reply;
         send({jsonrpc:'2.0',id:400,method:'elicitation/create',params:{sessionId:active,mode:'form',message:'商品展示',
-          requestedSchema:{type:'object',properties:{count:{type:'integer',minimum:1},style:{type:'string',enum:['day','night']}},required:['count']}}});
+          requestedSchema:{type:'object',properties:{count:{title:'镜头数量',type:'integer',minimum:1},style:{title:'拍摄时段',type:'string',enum:['day','night'],enumNames:['白天','夜晚']}},required:['count']}}});
         continue;
       }
       if(p.prompt[0].text.startsWith('bridge-approvals')){
@@ -213,9 +292,26 @@ for await(const line of createInterface({input:process.stdin})){
       reply({thread:{id:active},cwd:process.cwd(),model:'offline',sandbox,
         approvalsReviewer:flags.includes('--manual-only')?'user':p.approvalsReviewer??'user',approvalPolicy:p.approvalPolicy??'on-request'});
     }
+    if(m.method==='turn/steer'){
+      if(p.threadId!==active||p.expectedTurnId!=='t')throw Error('Wrong Codex turn');
+      reply({turnId:steering==='wrong'?'stale':'t'});
+      event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:p.input[0].text}});
+      event('turn/completed',{threadId:active,turn:{id:'t',status:'completed'}});
+    }
     if(m.method==='turn/start'){
       const turn={id:'t'},text=p.input[0].text;
       reply({turn});event('turn/started',{threadId:active,turn});
+      if(text.startsWith('stream-')){steering=text.startsWith('stream-wrong')?'wrong':'correct';continue;}
+      if(text.startsWith('native-network')){
+        send({jsonrpc:'2.0',id:13,method:'item/commandExecution/requestApproval',params:{threadId:active,itemId:'net',
+          networkApprovalContext:{protocol:'https',host:'example.invalid'},availableDecisions:['decline','acceptForSession','cancel']}});
+        continue;
+      }
+      if(text.startsWith('native-form')){
+        send({jsonrpc:'2.0',id:13,method:'mcpServer/elicitation/request',params:{threadId:active,serverName:'test',mode:'form',
+          message:'选择音轨',requestedSchema:{type:'object',properties:{tracks:{type:'array',items:{type:'string',enum:['left','right']}}}}}});
+        continue;
+      }
       if(text==='activity-stream'){
         const item={type:'mcpToolCall',id:'call',tool:'read'};
         event('item/started',{threadId:active,turnId:turn.id,item:{type:'reasoning',summary:['PRIVATE']}});

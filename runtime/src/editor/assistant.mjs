@@ -464,7 +464,7 @@ export function mountAssistant(ctx) {
       try{
         if(!restore){warn('');chat.begin(ui('正在读取草稿','Reading draft'),entry);}
         let result=await api(params,controller.signal,restore?undefined:creation.report,ticket,chat.questions);
-        if(!restore)result=await chat.follow(result,params,controller.signal);
+        if(!restore)result=await chat.follow(result);
         if(result.updatedBrief)params.prompt=result.updatedBrief;
         controller.signal.throwIfAborted();
         // A late result can be inspected against its original draft. It must
@@ -602,7 +602,7 @@ export function mountAssistant(ctx) {
     const modelField=field('model',ui('模型','Model'),model),briefField=field('prompt',ui('创作要求','Brief'),prompt);
     let automaticMode=true;
     const composer=el('div','chatComposer'),options=el('div','chatOptions');
-    const queue=chatQueue({store,prompt,lifetime,snapshot,clear:clearDraft,send:sendTurn,steer:chat.steer,canSteer:chat.canSteer,busy,warn,
+    const queue=chatQueue({store,prompt,lifetime,snapshot,clear:clearDraft,send:sendTurn,steer:chat.steer,canSteer:chat.canSteer,steerMode:chat.steerMode,busy,warn,
       waiting:()=>false});
     const more=button('＋',()=>{
       if(!options.hidden)return closeMenu();
