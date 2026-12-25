@@ -38,7 +38,8 @@ export function eligible(run,sha) {
 }
 
 export function fullPass(jobs) {
-  return ['windows-checks (unit)','windows-checks (integration)','desktop (macos-26)',
+  return ['windows-checks (unit)','windows-checks (runtime-1)','windows-checks (runtime-2)',
+    'windows-checks (runtime-3)','windows-checks (integration)','desktop (macos-26)',
     'desktop (windows-latest)','acceptance'].every(name=>jobs.some(j=>j.name===name&&j.conclusion==='success'));
 }
 

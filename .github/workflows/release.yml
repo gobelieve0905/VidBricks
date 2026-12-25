@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [unit, integration]
+        phase: [unit, runtime-1, runtime-2, runtime-3, integration]
     env:
       VIDBRICKS_REQUIRE_HISTORY: '1'
       VIDBRICKS_PREVIEW: '0'

@@ -19,7 +19,8 @@ test('only a successful main rehearsal with both desktop and Windows groups can 
   assert(eligible(run,'abc'));
   for(const change of [{head_sha:'def'},{head_branch:'test'},{event:'push'},{path:'other.yml'},
     {status:'in_progress'},{conclusion:'failure'}])assert(!eligible({...run,...change},'abc'));
-  const jobs=['windows-checks (unit)','windows-checks (integration)','desktop (windows-latest)',
+  const jobs=['windows-checks (unit)','windows-checks (runtime-1)','windows-checks (runtime-2)',
+    'windows-checks (runtime-3)','windows-checks (integration)','desktop (windows-latest)',
     'desktop (macos-26)','acceptance'].map(name=>({name,conclusion:'success'}));
   assert(fullPass(jobs));
   for(const job of jobs) {
