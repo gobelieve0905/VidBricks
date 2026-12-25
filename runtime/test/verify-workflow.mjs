@@ -1,8 +1,7 @@
 // Keep the two desktop jobs on the same offline checks. Never discover a provider.
 import './offline-environment.mjs';
-import {execFileSync,spawnSync} from 'node:child_process';
+import {execFileSync} from 'node:child_process';
 import path from 'node:path';
-import fs from 'node:fs';
 
 delete process.env.VIDBRICKS_AGENT;
 delete process.env.VIDBRICKS_PI;
@@ -12,15 +11,10 @@ function run(name,...args){
   console.log('验收',name,...args);
   execFileSync(process.execPath,[path.join(import.meta.dirname,'verify-'+name+'.mjs'),...args],{stdio:'inherit'});
 }
+if(process.platform!=='win32')execFileSync('ffmpeg',['-version'],{stdio:'ignore'});
 run('tsx-agent');
-if(process.platform!=='win32'&&spawnSync('ffmpeg',['-version']).error?.code==='ENOENT'){
-  const warning='跳过 verify-agent-media 和 verify-media-effects，当前环境缺少 ffmpeg';
-  console.warn('::warning::'+warning);
-  if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,warning+'\n');
-}else {
-  run('agent-media');
-  run('media-effects');
-}
+run('agent-media');
+run('media-effects');
 run('studio-agent');
 run('window-precision');
 run('ai-sessions');

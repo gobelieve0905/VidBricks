@@ -11,6 +11,10 @@ on:
         description: 按正式版本号演练安装和升级（不发布，不生成测试包）
         type: boolean
         default: false
+      replay_from:
+        description: 仅复测已发布版本时填写旧版标签（需勾选演练，产物禁止发布）
+        type: string
+        required: false
   push:
     tags: ['v*', 'test/*']
 permissions:
@@ -22,6 +26,8 @@ jobs:
       tag: ${{ steps.preview.outputs.tag }}
       previous: ${{ steps.baseline.outputs.previous }}
       candidate: ${{ steps.baseline.outputs.candidate }}
+      mode: ${{ steps.baseline.outputs.mode }}
+      promote: ${{ steps.baseline.outputs.promote }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,11 +41,21 @@ jobs:
         id: baseline
         env:
           GH_TOKEN: ${{ github.token }}
+          REPLAY_FROM: ${{ inputs.replay_from }}
         run: |
           candidate="v$(node -p 'require("./package.json").version')"
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then test "$GITHUB_REF_NAME" = "$candidate"; fi
           echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
           previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          mode=candidate
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$GITHUB_REF" = "refs/tags/$candidate"
+            echo 'promote=true' >> "$GITHUB_OUTPUT"
+          elif [[ -n "$REPLAY_FROM" ]]; then
+            test "$candidate" = "$previous"
+            previous="$REPLAY_FROM"
+            mode=replay
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
           node --input-type=module -e 'import {checkVersions} from "./scripts/desktop/update-fixture.mjs"; checkVersions(process.argv[1],process.argv[2])' "$previous" "$candidate"
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
       - name: 确定两端共用的测试包标识
@@ -48,7 +64,7 @@ jobs:
         run: node scripts/desktop/test-package.mjs ci
   windows-checks:
     needs: identity
-    if: needs.identity.outputs.candidate != '' && (github.event_name == 'push' || inputs.platform != 'macos')
+    if: inputs.rehearse && inputs.platform != 'macos'
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
@@ -67,6 +83,18 @@ jobs:
         with:
           node-version: 24.22.1
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            runtime/package-lock.json
+            scripts/render/package-lock.json
+      - name: 读取渲染工具缓存位置
+        id: tools
+        shell: bash
+        run: node --input-type=module -e 'import {toolCache} from "./scripts/render/prepare.mjs"; console.log("path="+toolCache())' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.tools.outputs.path }}
+          key: renderer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/render/prepare.mjs', 'scripts/render/renderer-contract.mjs') }}
       - name: 准备独立测试环境
         shell: bash
         run: |
@@ -79,6 +107,7 @@ jobs:
         run: ./scripts/desktop/windows-checks.ps1 -Phase ${{ matrix.phase }}
   desktop:
     needs: identity
+    if: needs.identity.outputs.promote != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -95,6 +124,9 @@ jobs:
     timeout-minutes: 75
     env:
       VIDBRICKS_REQUIRE_HISTORY: '1'
+      CANDIDATE_TAG: ${{ needs.identity.outputs.candidate }}
+      PREVIOUS_TAG: ${{ needs.identity.outputs.previous }}
+      ACCEPTANCE_MODE: ${{ needs.identity.outputs.mode }}
       VIDBRICKS_TEST_TAG: ${{ needs.identity.outputs.tag }}
       VIDBRICKS_PREVIEW: ${{ needs.identity.outputs.tag != '' && '1' || '0' }}
     steps:
@@ -106,8 +138,36 @@ jobs:
         with:
           node-version: 24.22.1
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            runtime/package-lock.json
+            scripts/render/package-lock.json
+      - name: 读取渲染工具缓存位置
+        id: tools
+        shell: bash
+        run: node --input-type=module -e 'import {toolCache} from "./scripts/render/prepare.mjs"; console.log("path="+toolCache())' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.tools.outputs.path }}
+          key: renderer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/render/prepare.mjs', 'scripts/render/renderer-contract.mjs') }}
       - name: Check shared first-launch content on both platforms
         run: node scripts/desktop-parity-smoke.mjs
+      - uses: actions/cache@v4
+        with:
+          path: .cache/desktop
+          key: desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/desktop/distribution.mjs') }}
+      - name: 预取并验证打包用 Node 和许可文件
+        run: node scripts/desktop/distribution.mjs --prefetch ${{ runner.os == 'macOS' && 'darwin-arm64' || 'win-x64' }}
+      - name: 准备 macOS 媒体测试工具
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          test "$(uname -m)" = arm64
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
+          ffmpeg -version
+          ffmpeg -v error -f lavfi -i testsrc2=size=64x64 -frames:v 1 -c:v libvpx -f null -
       - name: Prepare and measure macOS renderer
         if: runner.os == 'macOS'
         run: |
@@ -119,16 +179,7 @@ jobs:
           node scripts/render/benchmark.mjs "$RUNNER_TEMP/render-baseline.json"
       - name: macOS unit, integration, and browser input checks
         if: runner.os == 'macOS'
-        run: |
-          npm test
-          npm --prefix runtime test
-          node runtime/test/verify-hotfix.mjs
-          node scripts/verify-creative-freedom.mjs --integration
-          node runtime/test/verify-workflow.mjs
-          node runtime/test/verify-fit.mjs
-          node runtime/test/verify-recovery.mjs "$RUNNER_TEMP"
-          node scripts/template-lock.mjs --check
-          node scripts/catalog.mjs --check
+        run: bash scripts/desktop/macos-checks.sh
       - name: 构建 macOS 安装包并验收解压版
         if: runner.os == 'macOS'
         run: |
@@ -334,12 +385,10 @@ jobs:
           Get-FileHash -Algorithm SHA256 $setup | Format-List
       - name: 正式发布前验证旧版自动更新、重启和工程保留
         id: upgrade
-        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.rehearse
+        if: inputs.rehearse
         timeout-minutes: 18
         env:
           HOSTED_ENVIRONMENT: ${{ runner.environment }}
-          CANDIDATE_TAG: ${{ needs.identity.outputs.candidate }}
-          PREVIOUS_TAG: ${{ needs.identity.outputs.previous }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/desktop/update-rehearsal.mjs
       - name: 保存中英文界面截图
@@ -392,36 +441,64 @@ jobs:
               echo "- 验收未完成，请查看任务日志。已有截图可能不完整。"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: 仅归档完成升级验收的正式包
-        uses: actions/upload-artifact@v4
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.upgrade.outcome == 'success'
+      - name: 记录通过安装及升级验收的原包摘要
+        id: seal
+        if: steps.upgrade.outcome == 'success' && inputs.platform == 'both' && github.ref == 'refs/heads/main'
+        run: node scripts/desktop/accepted-assets.mjs seal
+      - uses: actions/upload-artifact@v4
+        if: steps.seal.outcome == 'success'
         with:
-          name: desktop-${{ runner.os }}
+          name: ${{ env.ACCEPTANCE_MODE }}-${{ env.PREVIOUS_TAG }}-${{ env.CANDIDATE_TAG }}-${{ runner.os }}
+          path: ${{ runner.temp }}/accepted
+          retention-days: 7
           if-no-files-found: error
           compression-level: 0
-          path: |
-            releases/*.dmg
-            releases/*.zip
-            releases/*.tgz
-            releases/*.exe
-            releases/*.md
-  publish:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+          overwrite: true
+  acceptance:
     needs: [identity, windows-checks, desktop]
+    if: inputs.rehearse && inputs.platform == 'both' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - name: 回读双平台原包并逐项核对版本、提交和摘要
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ needs.identity.outputs.candidate }}
+          PREVIOUS_TAG: ${{ needs.identity.outputs.previous }}
+          ACCEPTANCE_MODE: ${{ needs.identity.outputs.mode }}
+        run: |
+          node scripts/desktop/accepted-assets.mjs audit
+          test -s "docs/releases/$CANDIDATE_TAG.md"
+  publish:
+    needs: identity
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.identity.outputs.promote == 'true'
     concurrency: vidbricks-stable-publication
     permissions:
       contents: write
+      actions: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
         with:
-          name: desktop-macOS
-          path: release-assets
-      - uses: actions/download-artifact@v4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
-          name: desktop-Windows
-          path: windows-assets
+          node-version: 24.22.1
+      - name: 仅接受 main 同一提交通过双平台验收的原包
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_TAG: ${{ needs.identity.outputs.candidate }}
+          PREVIOUS_TAG: ${{ needs.identity.outputs.previous }}
+          ACCEPTANCE_MODE: ${{ needs.identity.outputs.mode }}
+        run: node scripts/desktop/accepted-assets.mjs promote
       - name: 校验版本、生成 SHA-256 清单并发布中文说明
         env:
           GH_TOKEN: ${{ github.token }}
@@ -432,8 +509,6 @@ jobs:
           notes="docs/releases/$TAG.md"
           title=$(head -1 "$notes" | sed 's/^# //')
           tail -n +2 "$notes" > notes.md
-          # Keep the CLI archive that was audited against the published Skill.
-          cp windows-assets/*-win-x64-Setup.exe windows-assets/*-win-x64-Portable.zip release-assets/
           test -s "release-assets/VidBricks-${TAG#v}-mac-arm64.dmg"
           test -s "release-assets/VidBricks-${TAG#v}-win-x64-Setup.exe"
           test -f release-assets/VidBricks-Codex.zip
