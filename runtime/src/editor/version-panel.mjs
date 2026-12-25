@@ -1,7 +1,8 @@
 import {button,dropdown,el,field,input} from './forms.mjs';
+import {icon} from './icons.mjs';
 import {ui} from '../../../src/language.mjs';
 
-export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
+export async function versionPanel({api,read,snapshots,right,run,safe,signal,onList,viewer}){
   const panel=el('section','versionPanel');
   right.append(panel);
   const request=data=>api(data,signal);
@@ -11,6 +12,10 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
   const title=input();
   title.placeholder=ui('版本名称','Version name');
   title.maxLength=120;
+  title.ariaLabel=title.placeholder;
+  title.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter')create.click();};
+  const heading=el('h3','',ui('版本历史','Version history')),count=el('span');
+  heading.append(count);
   const list=el('div','versionRows'),output=el('div','versionComparison');
   const a=dropdown([]),b=dropdown([]);
   const date=n=>new Date(n.date).toLocaleString(document.documentElement.lang);
@@ -26,6 +31,7 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
     for(const node of optional)node.hidden=!items.length;
     title.placeholder=items.length?ui('版本名称','Version name'):ui('为第一个版本命名','Name your first version');
     for(const [select,index] of [[snapshots,0],[a,1],[b,0]]){
+      const previous=select.value;
       select.replaceChildren();
       for(const item of items){
         const option=new Option(label(item),item.id);
@@ -33,14 +39,21 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
         select.add(option);
       }
       select.selectedIndex=Math.min(index,items.length-1);
+      if(select!==snapshots&&data.action==='editVersion'&&items.some(n=>n.id===previous))select.value=previous;
     }
-    compare.disabled=!items.length;
+    more.hidden=items.length<2;
+    compare.disabled=a.value===b.value;
+    output.replaceChildren();
+    count.textContent=String(items.length);
+    viewer?.clear();
+    onList?.(items);
     render();
   }
   function render(){
     list.replaceChildren();
     const shown=items.filter(n=>filter.value==='all'||(filter.value==='pinned'?n.pinned:n.source===filter.value));
-    if(!shown.length)list.append(el('small','',ui('暂无版本','No versions')));
+    if(!shown.length)list.append(el('small','',ui('没有符合条件的版本','No matching versions')),
+      button(ui('显示全部','Show all'),()=>{filter.value='all';render();filter.focus();}));
     for(const item of shown){
       const card=el('article');
       card.dataset.point=item.id;
@@ -49,25 +62,34 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
       show.disabled=item.status==='incomplete';
       const status=names[item.source]+(item.status==='incomplete'?ui(' · 缺少依赖',' · Incomplete'):
         item.status==='complete'?ui(' · 完整',' · Complete'):ui(' · 不含素材',' · No assets'));
-      card.append(el('small','',status+' · '+date(item)));
+      const meta=el('small','versionMeta',status);
+      meta.append(el('time','',date(item)));
+      show.className='versionName';
       const draft=button(ui('与当前稿比较','Compare with draft'),()=>show.click());
       draft.disabled=show.disabled;
-      const row=controls(show,draft);card.append(row);
+      const row=controls(show,draft);card.append(row,meta);
       const manage=el('details');
       manage.append(el('summary','',ui('管理版本','Manage version')));
       const actions=controls();
-      manage.append(actions);
+      manage.append(actions,el('p','pinHelp',item.pinned?
+        ui('已固定，可在「已固定」中找到。取消固定后才能删除。','Pinned. Find it in Pinned. Unpin before deleting.'):
+        ui('固定后可在「已固定」中快速找到，也能防止误删。','Pin to find it in Pinned and prevent accidental deletion.')));
       if(item.source!=='legacy'){
         const edit=patch=>load({action:'editVersion',point:item.id,patch});
-        const rename=button(ui('命名','Rename'),()=>{
+        const rename=button(ui('重命名','Rename'),()=>{
           const name=input(item.name);name.maxLength=120;
-          const cancel=button(ui('取消','Cancel'),render);
+          name.ariaLabel=ui('版本名称','Version name');
+          const cancel=button(ui('取消','Cancel'),()=>{row.replaceChildren(show,draft);rename.focus();});
           row.replaceChildren(name,button(ui('确定','OK'),safe(()=>edit({name:name.value.trim()}))),cancel);
           name.focus();name.select();
-          name.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter')row.querySelector('button').click();};
+          name.onkeydown=e=>{
+            if(e.isComposing)return;
+            if(e.key==='Enter')row.querySelector('button').click();
+            if(e.key==='Escape'){e.preventDefault();cancel.click();}
+          };
         });
         card.append(manage);
-        if(!item.pinned)actions.append(button(ui('清理','Remove'),safe(async()=>{
+        if(!item.pinned)actions.append(button(ui('删除版本','Delete version'),safe(async()=>{
           const info=await request({action:'versionUsage',point:item.id});
           const bytes=n=>n.toLocaleString()+' B';
           if(!panel.isConnected||!confirm(item.name+'\n'+ui('历史文件占用 ','History files ')+bytes(info.total)+
@@ -75,12 +97,13 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
             '\n'+ui('永久清理这一个版本？','Permanently remove this version?')))return;
           await load({action:'cleanupVersion',point:item.id,token:info.token});
         })));
-        actions.append(rename,button(item.pinned?ui('取消固定','Unpin'):ui('固定','Pin'),safe(()=>edit({pinned:!item.pinned}))));
+        if(!item.pinned)actions.firstChild.className='versionRemove';
+        actions.append(rename,button(item.pinned?ui('取消固定','Unpin'):ui('固定版本','Pin version'),safe(()=>edit({pinned:!item.pinned}))));
       }
       list.append(card);
     }
   }
-  const create=button(ui('保存命名版本','Save named version'),safe(async()=>{
+  const create=button(ui('保存版本','Save version'),safe(async()=>{
     const state=read();
     await request({action:'checkpoint',id:state.composition,doc:state.master,choice:state.choice,manual:state.manual,name:title.value});
     title.value='';filter.value='all';await load();
@@ -88,36 +111,52 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal}){
   const compare=button(ui('比较当前帧','Compare at playhead'),safe(async()=>{
     const state=read(),scene=state.catalog.find(n=>n.id===state.composition);
     const ticket=++sequence;
+    const frame=viewer?.frame()??state.frame;
+    const labels=[a,b].map((select,i)=>(i?'B  ·  ':'A  ·  ')+select.selectedOptions[0].text);
+    viewer?.loading();
     output.replaceChildren();
-    const data=await request({action:'compareVersions',left:a.value,right:b.value,id:scene.id,frame:state.frame,fps:scene.fps});
+    const data=await request({action:'compareVersions',left:a.value,right:b.value,id:scene.id,frame,fps:scene.fps});
     if(ticket!==sequence||!panel.isConnected)return;
-    const pair=el('div','versionPair');output.append(pair);
-    for(const {image,missing} of data.items){
+    const pair=el('div','versionPair');
+    if(!viewer)output.append(pair);
+    for(const [i,{image,missing}] of data.items.entries()){
       const box=el('div');pair.append(box);
+      box.append(el('strong','frameName',labels[i]));
       if(!image){box.append(el('small','',missing.join('、')));continue;}
       const img=el('img');img.src=image.src;img.alt=ui('帧 ','Frame ')+image.frame;
       box.append(img,el('small','',img.alt+' · '+image.fps+' fps'));
     }
     if(data.identical)output.append(el('small','',ui('此帧画面相同','Identical frame')));
     if(data.timing)output.append(el('small','',ui('时序不同','Timing differs')));
+    const changes=el('details','historyChanges');
     for(const [key,label] of [['objects',ui('对象','Objects')],['media',ui('素材','Assets')],['source',ui('绘制','Source')]]){
       const ids=data[key];
-      if(ids.length)output.append(el('p','',label+' ('+ids.length+') · '+ids.join('、')));
+      if(ids.length)changes.append(el('p','',label+' ('+ids.length+') · '+ids.join('、')));
+    }
+    if(changes.childElementCount){
+      changes.prepend(el('summary','',ui('查看变更明细','View changes')));
+      output.append(changes);
+    }
+    if(viewer){
+      const source=state.master.manifest.compositions.find(n=>n.id===scene.id);
+      viewer.present({pair,info:output,last:(source.duration??source.timing.duration)-1,
+        seek:()=>compare.click(),title:ui('历史版本对比','Compare versions')});
     }
   }));
   filter.onchange=render;
-  a.onchange=b.onchange=()=>{sequence++;output.replaceChildren();};
+  a.onchange=b.onchange=()=>{compare.disabled=a.value===b.value;sequence++;viewer?.resetComparison();output.replaceChildren();};
   const more=el('details','compareHistory');
   more.append(el('summary','',ui('比较两个历史版本','Compare historical versions')),
-    field('versionA','A',a),field('versionB','B',b),compare,output);
-  const optional=[field('versionFilter',ui('筛选','Filter'),filter),list,
-    el('p','',ui('仅文档的快照不包含旧素材或源码。选择版本仅预览，应用后需保存。','Document snapshots omit old assets and code. Preview first, then apply and save.')),
-    more];
+    field('versionA','A',a),field('versionB','B',b),compare);
+  if(!viewer)more.append(output);
+  const optional=[field('versionFilter',ui('筛选','Filter'),filter),more,list];
   const resume=button(ui('继续中断的清理','Resume interrupted cleanup'),safe(()=>load({action:'resumeCleanup'})));
   resume.hidden=true;
-  panel.append(el('h3','',ui('版本历史','Version history')),controls(title,create),
-    el('small','',ui('保存当前稿后可继续修改。在「导出」中选择多个版本一起导出。','Keep editing after saving a version. Select multiple versions in Export.')),...optional,
-    el('small','',ui('复制工程目录会包含旧素材和私人意见。','Copying the project folder includes historical assets and private notes.')),resume);
+  const tips=el('details','versionTips');
+  tips.append(el('summary','',ui('保存、恢复与导出说明','Saving, restoring and exporting')),
+    el('p','',ui('保存版本后可继续编辑。恢复后需另行保存草稿。仅文档快照不包含旧素材或源码。','Keep editing after saving a version. Save the draft after restoring. Document snapshots omit old assets and code.')),
+    el('p','',ui('可在「导出」中多选版本。复制工程目录会包含旧素材和私人意见。','Select multiple versions in Export. Project folder copies include historical assets and private notes.')));
+  panel.append(heading,controls(title,create),resume,...optional,tips);
   await load();
 }
 
@@ -144,12 +183,55 @@ export function historyDialog({get,read,pause,occupied,change,collisions},api,as
       finally{pending=false;dialog.removeAttribute('aria-busy');}
     };
     let at=read().frame;
+    let view='both';
+    function clear(){
+      preview.replaceChildren();
+      dialog.querySelector('.viewing')?.classList.remove('viewing');
+      notice.textContent='';
+    }
+    function present({pair,info,last,seek,title,apply,play}){
+      notice.textContent='';
+      const bar=el('div','historyBar'),strip=el('div','historySeek'),tools=el('div','historyTools');
+      const scrub=input(at,'range',0,last,1);
+      const time=el('span');
+      scrub.ariaLabel=ui('历史预览帧','History preview frame');
+      scrub.oninput=()=>{time.textContent=ui('对比帧 ','Frame ')+scrub.value;};
+      scrub.oninput();
+      scrub.onchange=()=>{
+        if(pending)return;
+        at=scrub.valueAsNumber;
+        seek();
+      };
+      strip.append(time,scrub);
+      if(play)strip.append(play(scrub,time));
+      const modes=el('div','historyModes');
+      const setView=mode=>{
+        view=mode;
+        pair.classList.toggle('single',mode!=='both');
+        pair.classList.toggle('draft',mode==='left');
+        for(const b of modes.children)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+      };
+      for(const [mode,label] of [['both',ui('并排','Side by side')],['left',apply?ui('当前稿','Draft'):'A'],['right',apply?ui('历史稿','History'):'B']]){
+        const b=button(label,()=>setView(mode));
+        b.dataset.mode=mode;modes.append(b);
+      }
+      setView(view);
+      tools.append(modes,button(ui('关闭预览','Close preview'),()=>{clear();view='both';latest.focus();}));
+      if(apply)tools.append(apply);
+      bar.append(strip,tools);
+      preview.replaceChildren(el('h3','',title),pair,info,bar);
+      if(matchMedia('(max-width:740px)').matches)stage.scrollIntoView({block:'start'});
+      scrub.focus({preventScroll:true});
+    }
+    const viewer={present,clear,frame:()=>at,
+      loading:()=>{clear();notice.textContent=ui('正在比较历史版本…','Comparing versions…');},
+      resetComparison:()=>{if(preview.querySelector('.versionComparison')||pending)clear();}};
     const run=button('',safe(async()=>{
       const base=read(),id=base.composition;
       requireMaster(base.choice);
       const selected=snapshots.selectedOptions[0];
       const name=selected.text;
-      preview.replaceChildren();
+      clear();
       notice.textContent=ui('正在比较当前稿…','Comparing draft…');
       const result=await api({action:'restore',snapshot:selected.value,id,frame:at,doc:base.current},signal);
       signal.throwIfAborted();
@@ -159,16 +241,11 @@ export function historyDialog({get,read,pause,occupied,change,collisions},api,as
       for(const [i,image] of result.compare.entries()){
         const img=el('img');
         img.src=image.src;img.alt=i?ui('历史版本','History'):ui('当前草稿','Draft');
-        const box=el('div');box.append(img,el('small','',img.alt+' · '+image.frame+'f'));pair.append(box);
+        const box=el('div');box.append(el('strong','frameName',i?name:img.alt),img,el('small','',img.alt+' · '+image.frame+'f'));pair.append(box);
       }
       for(const row of dialog.querySelectorAll('.versionRows article')){
         const active=row.dataset.point===selected.value;
         row.classList.toggle('viewing',active);
-        if(active){
-          let thumb=row.querySelector('img');
-          if(!thumb){thumb=el('img');thumb.alt='';row.prepend(thumb);}
-          thumb.src=result.compare[1].src;
-        }
       }
       const apply=button(ui('恢复到草稿','Apply to draft'),safe(async()=>{
         const check=()=>{
@@ -187,69 +264,70 @@ export function historyDialog({get,read,pause,occupied,change,collisions},api,as
       const source=base.current.manifest.compositions.find(s=>s.id===id);
       const destination=result.next.manifest.compositions.find(s=>s.id===id);
       const timing=source.fps!==destination.fps||JSON.stringify(source.timing)!==JSON.stringify(destination.timing);
-      const flip=button(ui('单幅对照','Single view'),()=>{
-        pair.classList.toggle('single');
-        flip.textContent=pair.classList.contains('single')?ui('并排对照','Side by side'):ui('单幅对照','Single view');
-        toggle.hidden=!pair.classList.contains('single');
-      });
-      const toggle=button(ui('切换当前稿 / 历史稿','Toggle draft / history'),()=>pair.classList.toggle('draft'));
-      toggle.hidden=true;
       const duration=s=>s.duration??s.timing.duration;
       const last=Math.min(duration(source)-1,Math.ceil((duration(destination)-.5)*source.fps/destination.fps)-1);
-      const scrub=input(at,'range',0,last,1);
-      const time=el('span','',ui('对比帧 ','Compare frame ')+at);
-      scrub.ariaLabel=ui('历史预览帧','History preview frame');
-      scrub.oninput=()=>{time.textContent=ui('对比帧 ','Compare frame ')+scrub.value;};
-      scrub.onchange=()=>{
-        if(pending)return;
-        at=scrub.valueAsNumber;snapshots.value=selected.value;run.click();
-      };
-      const strip=el('div','historySeek');
-      const play=button(ui('试看 1 秒','Preview 1 s'),safe(async()=>{
-        const frame=at;
-        notice.textContent=ui('正在准备两版画面…','Preparing previews…');
-        const {motion}=await api({action:'restore',motion:true,snapshot:selected.value,id,frame,doc:base.current},signal);
-        signal.throwIfAborted();
-        const images=[...pair.querySelectorAll('img')];
-        try{
-          notice.textContent=ui('同步抽帧预览 · 无声','Sampled preview · muted');
-          for(let i=0;i<motion[0].length&&pair.isConnected;i++){
-            signal.throwIfAborted();
+      const play=(scrub,time)=>{
+        const motionButton=button(ui('试看 1 秒','Preview 1 s'),safe(async()=>{
+          const frame=at;
+          notice.textContent=ui('正在准备两版画面…','Preparing previews…');
+          const {motion}=await api({action:'restore',motion:true,snapshot:selected.value,id,frame,doc:base.current},signal);
+          signal.throwIfAborted();
+          const images=[...pair.querySelectorAll('img')];
+          try{
+            notice.textContent=ui('同步抽帧预览 · 无声','Sampled preview · muted');
+            for(let i=0;i<motion[0].length&&pair.isConnected;i++){
+              signal.throwIfAborted();
+              images.forEach((img,j)=>{
+                const sample=motion[j][i];
+                img.src=sample.src;
+                img.nextSibling.textContent=img.alt+' · '+sample.frame+'f';
+              });
+              scrub.value=motion[0][i].frame;
+              time.textContent=(motion[0][i].frame/source.fps).toFixed(2)+' s';
+              await new Promise(resolve=>setTimeout(resolve,1000/6));
+            }
+          }finally{
             images.forEach((img,j)=>{
-              const sample=motion[j][i];
-              img.src=sample.src;
-              img.nextSibling.textContent=img.alt+' · '+sample.frame+'f';
+              img.src=result.compare[j].src;
+              img.nextSibling.textContent=img.alt+' · '+result.compare[j].frame+'f';
             });
-            scrub.value=motion[0][i].frame;
-            time.textContent=(motion[0][i].frame/source.fps).toFixed(2)+' s';
-            await new Promise(resolve=>setTimeout(resolve,1000/6));
+            scrub.value=frame;time.textContent=ui('对比帧 ','Compare frame ')+frame;
+            notice.textContent='';
           }
-        }finally{
-          images.forEach((img,j)=>{
-            img.src=result.compare[j].src;
-            img.nextSibling.textContent=img.alt+' · '+result.compare[j].frame+'f';
-          });
-          scrub.value=frame;time.textContent=ui('对比帧 ','Compare frame ')+frame;
-          notice.textContent='';
-        }
-      }));
-      play.id='historyMotion';
-      strip.append(time,scrub,play);
-      preview.replaceChildren(el('h3','',name),pair,strip,flip,toggle,
-        el('small','',timing?ui('时序不同，请核对帧号和时长','Timing differs. Check frames and duration.'):
-          ui('应用后为未保存草稿','Applying creates an unsaved draft')),
-        button(ui('放弃预览','Discard preview'),()=>preview.replaceChildren()),apply);
-      apply.focus();
+        }));
+        motionButton.id='historyMotion';
+        return motionButton;
+      };
+      const info=el('small','historyHint',timing?ui('时序不同，请核对帧号和时长','Timing differs. Check frames and duration.'):
+        ui('恢复后会保留当前稿备份，新草稿需另行保存。','Restoring backs up your draft. Save the new draft separately.'));
+      present({pair,info,last,play,apply,title:ui('与当前稿对比','Compare with draft'),
+        seek:()=>{snapshots.value=selected.value;run.click();}});
     }));
     const back=button(ui('← 返回编辑','← Back to editor'),()=>dialog.close());
     const stage=el('div','historyStage');
-    const current=el('div','historyEmpty',ui('选择版本，对比播放头所在的画面','Select a version to compare at the playhead'));
+    const current=el('div','historyEmpty');
+    current.innerHTML=icon('layers',32);
+    const prompt=el('strong'),hint=el('span');
+    const latest=button(ui('预览最近版本','Preview latest version'),()=>{
+      snapshots.value=latest.dataset.point;run.click();
+    });
+    current.append(prompt,hint,latest);
+    latest.hidden=true;
+    const onList=items=>{
+      const available=items.find(item=>item.status!=='incomplete');
+      latest.hidden=!available;
+      if(available)latest.dataset.point=available.id;
+      prompt.textContent=available?ui('与当前稿对比','Compare with draft'):
+        items.length?ui('缺少预览依赖','Missing dependencies'):ui('还没有版本','No versions yet');
+      hint.textContent=available?ui('选择版本，并排查看播放头所在帧。预览不会修改草稿。','Select a version to compare at the playhead. Your draft stays unchanged.'):
+        items.length?ui('请先补齐缺失的文件。','Restore missing files first.'):ui('为当前稿命名并保存，之后可以随时对比。','Name and save your draft to compare it later.');
+    };
     stage.append(back,notice,current,preview);
     dialog.append(stage);
     dialog.onclose=()=>{controller.abort();dialog.remove();focus?.focus();};
     document.body.append(dialog);
     dialog.showModal();
-    versionPanel({api,read,snapshots,right:dialog,run,safe,signal}).catch(e=>notice.textContent=e.message);
+    versionPanel({api,read,snapshots,right:dialog,run,safe,signal,onList,viewer}).catch(e=>notice.textContent=e.message);
   }
   trigger.onclick=open;
   return open;

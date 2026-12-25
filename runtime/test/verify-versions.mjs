@@ -38,6 +38,28 @@ try{
       await page.waitForSelector('#historyDialog input[placeholder="为第一个版本命名"]',{visible:true});
       assert.equal(await page.$eval('.versionPanel',p=>p.innerText.includes('比较当前帧')),false);
       assert.equal(await page.$eval('#versionHistory span',n=>getComputedStyle(n).display),'none');
+      // Exercise a separate history fixture without writing to the project.
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#historyDialog',{hidden:true});
+      await page.setViewport({width:680,height:800});
+      await page.evaluate(()=>{
+        const send=window.fetch;
+        window.fetch=(url,options)=>{
+          if(new URL(url,location.href).pathname==='/ai'&&JSON.parse(options.body).action==='versions')
+            return Promise.resolve(Response.json({items:[
+              {id:'intro',name:'访谈开场字幕'.repeat(18),source:'named',status:'complete',date:new Date().toISOString()},
+              {id:'rough',name:'粗剪',source:'save',status:'incomplete',date:new Date().toISOString()}
+            ]}));
+          return send(url,options);
+        };
+      });
+      await page.click('#versionHistory');
+      await page.waitForSelector('.versionRows article',{visible:true});
+      assert.ok(await page.$eval('.versionPanel',n=>n.scrollWidth===n.clientWidth));
+      assert.ok(await page.$eval('.versionRows article:last-child .versionName',n=>n.disabled));
+      await page.select('[data-field=versionFilter]','pinned');
+      await page.click('.versionRows button');
+      assert.equal(await page.$$eval('.versionRows article',nodes=>nodes.length),2);
     });
   }finally{await empty.close();}
   const doc={manifest:readJson(path.join(directory,'vidbricks-project.json')),values:readJson(path.join(directory,'vidbricks-refine.json'))};
@@ -95,6 +117,8 @@ try{
     await page.focus('#versionHistory');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#historyDialog .versionRows article',{visible:true});
+    assert.ok(await page.$eval('.compareHistory',n=>n.hidden));
+    assert.ok(await page.$eval('.versionPanel',n=>n.scrollWidth===n.clientWidth));
     assert.equal(await page.$eval('#historyDialog',n=>n.innerText.includes('继续中断的清理')),false);
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>!document.querySelector('#historyDialog')&&document.activeElement.id==='versionHistory');
@@ -110,41 +134,54 @@ try{
     try{
       await page.waitForSelector('.versionRows article',{visible:true});
       await page.type(panel+' > .versionControls input','Draft');
-      await click('保存命名版本');
+      await page.keyboard.press('Enter');
       await page.waitForFunction(()=>document.querySelectorAll('.versionRows article').length===2);
       assert.ok(await page.evaluate(()=>window.actionLog.every(action=>['versions','checkpoint'].includes(action))));
-      await click('命名');
+      await click('重命名');
       await page.type('.versionRows article input','Final');
       await click('确定');
       await page.waitForFunction(()=>document.querySelector('.versionRows').innerText.includes('Final'));
-      await click('固定');
+      await click('固定版本');
       await page.waitForFunction(()=>document.querySelector('.versionRows').textContent.includes('取消固定'));
       await page.select('[data-field=versionFilter]','pinned');
       assert.equal(await page.$$eval('.versionRows article',nodes=>nodes.length),1);
       await page.click('.compareHistory summary');
+      const first=await page.$eval('[data-field=versionA]',n=>n.value);
+      const second=await page.$eval('[data-field=versionB]',n=>n.value);
+      await page.select('[data-field=versionB]',first);
+      assert.ok(await page.$eval('.compareHistory button',n=>n.disabled));
+      await page.select('[data-field=versionB]',second);
       await click('比较当前帧');
       await page.waitForFunction(()=>document.querySelectorAll('.versionPair img').length===2);
+      assert.equal(await page.$('.versionPanel .versionPair'),null);
+      assert.equal(await page.$('#historyApply'),null);
+      await page.click('.historyModes [data-mode=right]');
+      await page.waitForSelector('.historyStage .versionPair.single');
+      assert.ok(await page.$eval('.historyBar',bar=>bar.getBoundingClientRect().bottom<=bar.closest('dialog').getBoundingClientRect().bottom));
+      await page.$eval('.historySeek input',n=>{n.value=3;n.dispatchEvent(new Event('change'));});
+      await page.waitForFunction(()=>document.querySelector('.versionPair.single small')?.textContent.includes('帧 3 '));
+      await page.click('.historyModes [data-mode=both]');
       assert.ok(listVersions(directory).some(n=>n.pinned&&n.name==='Final'));
       await page.select('[data-field=versionFilter]','all');
       await page.type(panel+' > .versionControls input','Remove');
-      await click('保存命名版本');
+      await click('保存版本');
       await page.waitForFunction(()=>document.querySelectorAll('.versionRows article').length===3);
       const confirmation=new Promise(resolve=>page.once('dialog',async d=>{
         const message=d.message();await d.accept();resolve(message);
       }));
-      await click('清理');
+      await click('删除版本');
       await page.waitForFunction(()=>document.querySelectorAll('.versionRows article').length===2);
       assert.match(await confirmation,/Remove.*共享.*预计可回收/s);
       assert.ok(!listVersions(directory).some(n=>n.name==='Remove'));
       assert.match(await page.$eval('.versionRows',n=>n.innerText),/完整/);
-      await click('与当前稿比较');
+      await page.click('.historyEmpty button');
       await page.waitForSelector('#historyApply',{visible:true});
       await page.click('#historyMotion');
       await page.waitForFunction(()=>!document.querySelector('#historyDialog').hasAttribute('aria-busy'),{timeout:60000});
       assert.equal(await page.$eval('.historyStage output',n=>n.textContent),'');
       await page.$eval('.historySeek input',n=>{n.value=5;n.dispatchEvent(new Event('change'));});
       await page.waitForFunction(()=>document.querySelector('.historyStage .versionPair small')?.innerText.includes('5f'));
-      await page.evaluate(()=>[...document.querySelectorAll('#historyDialog button')].find(b=>b.innerText==='放弃预览').click());
+      await page.evaluate(()=>[...document.querySelectorAll('#historyDialog button')].find(b=>b.innerText==='关闭预览').click());
       assert.equal(await page.$('#historyApply'),null);
       await click('原版');
       await page.waitForSelector('#historyApply',{visible:true});

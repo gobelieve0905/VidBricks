@@ -1059,7 +1059,6 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .notePanel>button{display:inline-flex;margin:4px 3px}
 .notePanel.inlineNote>button{display:none}
 .versionRows article.viewing{border-color:var(--accent);background:#332922}
-.versionRows article img{width:70px;height:42px;object-fit:contain;float:right;margin-left:6px}
 .noteRegion{position:absolute;pointer-events:none;border:1px solid #ffd7a4;background:#eb802f26;border-radius:3px}
 /* Review actions stay separate from the local note composer. */
 .noteBulk{position:relative;display:flex;align-items:center;justify-content:space-between;padding:7px 0;gap:4px;background:#202126;border-top:1px solid var(--line);font-size:12px}
@@ -1170,3 +1169,101 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .aiRecovery summary,#aiSheet .aiUsage summary{cursor:pointer;font-size:12px;color:var(--muted)}
 #aiSheet .aiUsage{overflow-wrap:anywhere;margin-top:6px}
 #aiSheet .aiRecovery p,#aiSheet .aiUsage p{font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+
+/* Version history */
+#historyDialog[open]{grid-template-columns:minmax(0,1fr) clamp(344px,32vw,408px);grid-template-rows:minmax(0,1fr)}
+#historyDialog .versionPanel{display:flex;flex-direction:column;gap:16px;padding:20px}
+#historyDialog .versionPanel>*{margin:0;flex:none}
+.versionPanel h3{display:flex;align-items:center;gap:9px;font-size:17px}
+.versionPanel h3 span{font-size:12px;color:var(--muted);background:#34343e;padding:1px 8px;border-radius:12px}
+#historyDialog button,.versionPanel button,.versionPanel :is(input,select){
+  height:34px;border:1px solid #44444f;background:#303038;color:var(--ink);padding:0 11px;border-radius:8px
+}
+.versionPanel :is(input,select){width:100%;background:#17171c}
+.versionPanel input::placeholder{color:#9999a7}
+.versionPanel .formField{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:14px;color:var(--muted)}
+.versionPanel>.formField{border-top:1px solid var(--line);padding-top:16px}
+.versionPanel select{color:var(--ink);text-overflow:ellipsis}
+@supports (appearance:base-select){
+ .versionPanel select,.versionPanel select::picker(select){appearance:base-select}
+ .versionPanel select{align-items:center;white-space:nowrap;overflow:hidden}
+ .versionPanel select::picker(select){background:#292930;color:var(--ink);border:1px solid #484853;padding:4px;border-radius:10px;box-shadow:0 10px 28px #0007;margin-block:4px;max-height:45vh;width:anchor-size(width)}
+ .versionPanel option{padding:7px 10px;border-radius:6px;overflow-wrap:anywhere;white-space:normal}
+ .versionPanel option:checked{color:var(--accent);background:var(--wash)}
+ .versionPanel option:is(:hover,:focus-visible){background:#41414c}
+}
+#historyDialog button:hover:enabled,.versionPanel :is(button,select,input):hover:enabled{background:#393943;border-color:#676774}
+#historyDialog :is(button,input,select,summary):focus-visible,.versionPanel :is(input,select):focus{outline:2px solid var(--accent);outline-offset:2px}
+#historyDialog button:active:enabled{filter:brightness(.85)}
+#historyDialog :is(.versionPanel>.versionControls>button,#historyApply){background:var(--accent);border-color:transparent;color:#23150c;font-weight:650}
+#historyDialog :is(.versionPanel>.versionControls>button,#historyApply):hover{background:#ffac78}
+.versionPanel .versionControls{gap:8px}
+.versionPanel .versionRows{gap:10px;overflow:visible}
+.versionPanel .versionRows article{margin:0;padding:12px;border:1px solid #393942;border-radius:11px}
+.versionPanel .versionRows article.viewing{border-color:var(--accent)}
+#historyDialog button.versionName,.versionPanel button.versionName{display:block;font-size:14px;font-weight:650;background:transparent;border:none;padding:0;color:var(--ink)}
+#historyDialog button.versionName:hover:enabled,.versionPanel summary:hover{color:var(--accent)}
+.versionPanel article>.versionMeta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;color:var(--muted);font-size:12px;margin:7px 0 4px;clear:both}
+.versionPanel summary{font-size:12px;padding:6px 0;list-style:none}
+.versionPanel summary::-webkit-details-marker{display:none}
+.versionPanel summary:before{content:'';display:inline-block;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 10px 2px 2px}
+.versionPanel details[open]>summary:before{transform:rotate(45deg)}
+.versionPanel details .versionControls>*{flex:1 1 auto;text-align:center}
+#historyDialog .versionRemove{color:#ffaaa7;order:1}
+.versionPanel>details{border-top:1px solid var(--line);padding-top:10px}
+.versionPanel .compareHistory summary{font-size:13px;color:var(--ink)}
+.compareHistory :is(label,button){margin-top:10px;width:100%}
+.versionTips{color:var(--muted);font-size:12px}
+.historyEmpty{justify-items:center;text-align:center;gap:10px;min-height:calc(92vh - 110px);padding:16px}
+.historyEmpty svg{color:var(--accent);background:var(--wash);box-sizing:content-box;padding:14px;border-radius:18px}
+.historyEmpty strong{font-size:19px;color:var(--ink)}
+.historyEmpty button{margin-top:10px}
+.historyStage h3{font-size:16px;margin:16px 0 0}
+.historyStage .versionPair{gap:12px}
+.historyStage .versionPair>div{background:#0e0e12;border-radius:10px;padding:10px;text-align:center;color:var(--muted)}
+.historyStage .versionPair small{display:block;margin-top:8px}
+@media(max-width:740px){
+ .historyEmpty{min-height:0}
+ #historyDialog .versionPanel{padding:14px;border:0;border-top:1px solid var(--line)}
+}
+
+/* Shared comparison workspace */
+.historyStage{display:flex;flex-direction:column;gap:12px}
+.historyStage>button{align-self:flex-start;flex:none}
+.historyStage output:empty,.historyStage section:empty{display:none}
+.historyStage section{display:grid;flex:1;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(220px,1fr) auto auto;align-items:stretch}
+.historyStage h3{margin:0;font-size:18px}
+.historyStage .versionPair>div{display:grid;min-height:0;grid-template-rows:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:14px;border:1px solid #303038}
+#historyDialog .historyStage img{height:100%;min-height:0;max-height:56vh}
+.frameName{display:block;overflow-wrap:anywhere;color:var(--ink);font-weight:550}
+.historyStage .versionPair small{margin:0;font-size:12px}
+.historyHint,.historyStage .versionComparison{color:var(--muted);font-size:12px}
+.historyStage .versionComparison{max-height:15vh;overflow:auto}
+.historyChanges summary{cursor:pointer;padding:5px 0;color:#d8d8e0}
+.historyChanges p{margin:4px 0}
+.historyBar{display:grid;gap:12px;padding:14px;background:#202026;border:1px solid var(--line);border-radius:12px}
+.historyTools,.historyModes{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.historyModes{margin-right:auto;background:#15151a;border-radius:9px;padding:3px;gap:2px}
+#historyDialog .historyModes button{min-width:48px;height:30px;border:none;background:transparent;color:#c4c4ce}
+#historyDialog .historyModes button:hover{background:#33333d;color:white}
+#historyDialog .historyModes button[aria-pressed=true]{background:#493023;color:#ffa769}
+.historySeek span{min-width:72px;font-variant-numeric:tabular-nums}
+.versionPanel summary{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:32px;padding:5px 7px;border-radius:6px}
+.versionPanel summary:before{order:1;margin-right:5px}
+.versionPanel summary:hover,.versionPanel details[open]>summary{background:#ffffff09;color:var(--ink)}
+.versionPanel details[open]>summary{margin-bottom:10px}
+.versionPanel article:has(details[open]) .versionName{white-space:normal;overflow-wrap:anywhere;height:auto!important}
+.versionPanel article .versionControls:has(.versionName){flex-wrap:nowrap}
+.versionPanel article .versionControls:has(.versionName)>:last-child{flex:none}
+.versionPanel .pinHelp{font-size:12px;color:var(--muted);margin:9px 2px 0;line-height:1.65}
+.versionPanel .versionTips p{margin:8px;color:#bdbdca;line-height:1.7}
+.versionPanel .compareHistory{border:1px solid #3c3c46;border-radius:9px;padding:5px;background:#26262e}
+.versionPanel .compareHistory[open]{padding:10px}
+#historyDialog .compareHistory button:enabled{color:#ffb780;border-color:#805034;background:#412d23}
+#historyDialog .compareHistory button:hover:enabled{background:#563824}
+@media(max-width:740px){
+ .historyStage section{flex:none;grid-template-rows:auto minmax(215px,42vh) auto auto}
+ .historyStage .versionPair>div{padding:6px}
+ .historyBar{padding:9px}
+ .historyStage .versionPair{gap:6px}
+}
