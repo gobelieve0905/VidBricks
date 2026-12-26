@@ -2,7 +2,57 @@ import {exchange,questionRecord} from './agent-timeline.mjs';
 import {ui} from '../../../src/language.mjs';
 import {aiRequestBytes,fitsUtf8} from '../../../src/project-size.mjs';
 import {interaction,nativeActions} from './agent-controls.mjs';
+import {editionKey} from '../editions.mjs';
 export {modelPicker} from './agent-controls.mjs';
+
+// On reload, a different edition can be visible. Keep the other tasks alive
+// without loading their media, replaying events or presenting their questions.
+export function recoverJobs(viewer,id,changed){
+  const jobs=new Map();
+  let timer;
+  async function query(hold){
+    const res=await fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({command:'pending',viewer,id,hold}),signal:AbortSignal.timeout(3000)});
+    if(res.status===410)return [];
+    if(!res.ok)throw Error(await res.text());
+    const {pending}=await res.json();
+    if(!Array.isArray(pending))throw Error(ui('无法恢复任务','Cannot recover tasks'));
+    return pending;
+  }
+  function schedule(){
+    clearTimeout(timer);
+    if(jobs.size)timer=setTimeout(refresh,15000);
+  }
+  async function refresh(){
+    const hold=[...jobs.keys()];
+    if(!hold.length)return;
+    try{
+      const status=new Map((await query(hold)).map(item=>[item.job,item.state]));
+      for(const key of hold){
+        const job=jobs.get(key);
+        if(!job)continue;
+        if(status.has(key))job.state=status.get(key);
+        else jobs.delete(key);
+      }
+      changed();
+    }catch{/* A later lease update can recover a transient disconnect. */}
+    schedule();
+  }
+  async function discover(){
+    for(let attempt=0;attempt<3;attempt++){
+      try{
+        for(const ticket of await query())jobs.set(ticket.job,ticket);
+        schedule();
+        return;
+      }catch(err){
+        if(attempt>=2)throw err;
+        await new Promise(resolve=>setTimeout(resolve,350));
+      }
+    }
+  }
+  return {discover,values:()=>jobs.values(),rows:key=>[...jobs.values()].filter(t=>editionKey(t.choice)===key),
+    take(ticket){jobs.delete(ticket.job);if(!jobs.size)clearTimeout(timer);}};
+}
 
 // The tab key survives a reload. Only the local editor service owns the
 // request, progress events and result. Reconnecting never sends a new prompt.
@@ -106,6 +156,8 @@ export function aiService(read,viewer=crypto.randomUUID()) {
   const api=async (payload,signal,onEvent,reconnect,questions)=>{
     const state=read(),{version,revision}=state;
     if(reconnect){
+      if(reconnect.choice&&editionKey(state.choice)!==editionKey(reconnect.choice))
+        throw Error(ui('请切回发起任务的版本后继续。','Return to the original edition to resume this task.'));
       const result=await watch(reconnect.job,signal,onEvent,true,questions);
       if(version!==reconnect.version||revision!==reconnect.revision||await draftKey(state)!==reconnect.draftKey)
         throw Error(ui('工程已变化，未加载旧任务的结果。','Project changed. Previous result not loaded.'));
@@ -116,7 +168,7 @@ export function aiService(read,viewer=crypto.randomUUID()) {
       if(options)payload={...payload,...await options()};
       onEvent??=()=>{};
     }
-    const ticket=viewer&&onEvent?{viewer,draftKey:await draftKey(state)}:{};
+    const ticket=viewer&&onEvent?{viewer,draftKey:await draftKey(state),choice:payload.choice??state.choice}:{};
     const body=JSON.stringify({...payload,...ticket,version,revision,live:!!onEvent,detached:!!onEvent});
     if(payload.chatImages?.length&&!fitsUtf8(body,aiRequestBytes))
       throw Error(ui('工程和附图合计超出请求容量，请分次发送或导入工程素材。','Project and images exceed the request size. Send separately or import images as project media.'));

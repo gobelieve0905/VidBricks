@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setImmediate as tick} from 'node:timers/promises';
 import {editorJobs} from '../editor-jobs.mjs';
-import {aiService} from '../src/editor/assistant-service.mjs';
+import {aiService,recoverJobs} from '../src/editor/assistant-service.mjs';
+import {editionKey} from '../src/editions.mjs';
 
 const request={viewer:'tab',id:'scene',session:'chat',action:'refine',prompt:'保留原句，先出草稿'};
 function create(t){
@@ -40,6 +41,87 @@ test('分镜预览唤醒等待请求，同一游标可重读，完成结果只�
   assert(!jobs.busy);
   await poll({command:'release'});
   assert.equal(await poll(),undefined);
+});
+
+test('跨版恢复只续租同一窗口和合成，状态不含提问、原话、结果或图片',async t=>{
+  const jobs=create(t),finish=Promise.withResolvers();
+  let ask;
+  const choice={variant:'cut',size:'vertical',locale:'fr'};
+  const {job}=jobs.launch({...request,choice:{...choice,unrelated:'private'}},async(stop,report,p)=>{
+    ask=p.confirm({kind:'confirm',detail:'private'});
+    return finish.promise;
+  });
+  const [ticket]=jobs.pending('tab','scene');
+  assert.deepEqual(ticket.choice,choice);
+  assert.equal(ticket.state,'waiting');
+  assert.deepEqual(jobs.pending('tab','scene',[job]),[{job,state:'waiting'}]);
+  assert.deepEqual(jobs.pending('another','scene',[job]),[]);
+  assert.deepEqual(jobs.pending('tab','other',[job]),[]);
+  assert.deepEqual(jobs.pending('tab','scene',[]),[]);
+  const {question}=await jobs.poll({job,viewer:'tab'});
+  await jobs.poll({job,viewer:'tab',command:'answer',request:question.id,value:false});
+  assert.equal(await ask,false);
+  assert.deepEqual(jobs.pending('tab','scene',[job]),[{job,state:'running'}]);
+  finish.resolve({answer:'private'});
+  await tick();
+  assert.deepEqual(jobs.pending('tab','scene',[job]),[{job,state:'updated'}]);
+  await jobs.poll({job,viewer:'tab',command:'release'});
+  assert.deepEqual(jobs.pending('tab','scene',[job]),[]);
+});
+
+test('恢复前检查分版，错版不取回问题、不发送请求也不释放旧结果',async t=>{
+  const state={version:2,revision:1,dirty:false,choice:{locale:'fr',size:'portrait'}};
+  const api=aiService(()=>state,'tab'),actions=[];
+  const ticket={job:'active',...state,draftKey:''};
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    assert.equal(url,'/ai-job');
+    actions.push(JSON.parse(body).command);
+    return Response.json({events:[],cursor:0,terminal:{result:'ready'}});
+  });
+  for(const choice of [{},{locale:'fr'},{variant:'short',size:'portrait',locale:'fr'}]){
+    await assert.rejects(api({},t.signal,()=>{},{...ticket,choice}),/版本|edition/);
+    assert.deepEqual(actions,[]);
+  }
+  const response=await api({},t.signal,()=>{},{...ticket,choice:{size:'portrait',locale:'fr'}});
+  assert.equal(response,'ready');
+  assert.deepEqual(actions,[undefined,'release']);
+});
+
+test('后台分版在短暂断线和原租期过后仍可取回，接手后停止续租且不重发原话',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const jobs=create(t),finish=Promise.withResolvers(),calls=[];
+  const choice={variant:'intro',size:'square'};
+  const {job}=jobs.launch({...request,choice},()=>finish.promise);
+  const other=jobs.launch({...request,session:'other'},()=>Promise.resolve('earlier'));
+  const parked=recoverJobs('tab','scene',()=>{});
+  t.mock.method(globalThis,'fetch',async(url,{body})=>{
+    const payload=JSON.parse(body);
+    assert.equal(url,'/ai-job');
+    assert.equal(payload.command,'pending');
+    assert.ok(!('prompt' in payload));
+    calls.push(payload.hold);
+    if(calls.length===3)throw Error('offline');
+    return Response.json({pending:jobs.pending(payload.viewer,payload.id,payload.hold)});
+  });
+  await parked.discover();
+  const [active]=parked.rows(editionKey({}));
+  assert.equal(active.job,other.job);
+  parked.take(active);
+  for(let i=0;i<15;i++){t.mock.timers.tick(15000);await tick();}
+  assert.ok(calls.length>3);
+  assert.ok(calls.slice(1).every(keys=>keys.length===1&&keys[0]===job));
+  assert.equal(jobs.pending('tab','scene').length,1);
+  finish.resolve('ready');
+  await tick();
+  t.mock.timers.tick(15000);await tick();
+  const [ticket]=parked.rows(editionKey(choice));
+  assert.equal(ticket.state,'updated');
+  parked.take(ticket);
+  assert.deepEqual([...parked.values()],[]);
+  const count=calls.length;
+  t.mock.timers.tick(30000);await tick();
+  assert.equal(calls.length,count);
+  assert.equal((await jobs.poll({job,viewer:'tab'})).terminal.result,'ready');
 });
 
 test('外部会话撤回交接后不采纳过期回复，下一项配音确认可独立拒绝',async t=>{

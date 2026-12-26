@@ -15,7 +15,8 @@ import {creationTools} from './creation.mjs';
 import {ui} from '../../../src/language.mjs';
 import {scopeFor,assertFresh} from '../guard.mjs';
 import {button,dropdown,el,field} from './forms.mjs';
-import {aiService,modelPicker} from './assistant-service.mjs';
+import {aiService,modelPicker,recoverJobs} from './assistant-service.mjs';
+import {editionKey,editionTitle} from '../editions.mjs';
 import {conflictText,renderReview,renderThread} from './assistant-review.mjs';
 
 export {aiService,modelPicker} from './assistant-service.mjs';
@@ -32,23 +33,36 @@ export function mountAssistant(ctx) {
   // Each edition owns its live chats and drafts. A hidden job can finish or
   // request input, but can never attach its controls to another edition.
   const editions=new Map();
-  let shown;
+  const parked=recoverJobs(viewer,scene.id,activity);
+  let shown,activeEdition;
   function* views(group){
     if(group.current)yield group.current;
     yield* group.pages.values();
   }
   function running(){
+    for(const ticket of parked.values())if(ticket.state!=='updated')return true;
     for(const group of editions.values())for(const page of views(group))if(page.busy())return true;
     return false;
   }
   function activity(){
-    let state='',away=false;
-    const edition=JSON.stringify(read().choice);
-    for(const group of editions.values())for(const page of views(group)){
-      const next=page.waiting()?'waiting':page.busy()?'running':page.unread()?'updated':'';
-      if(!next||state==='waiting'||(state==='running'&&next!=='waiting'))continue;
-      state=next;away=group.edition!==edition;
+    const {master,choice}=read();
+    activeEdition=editionKey(choice);
+    let state='',away='';
+    const rank={'':0,updated:1,running:2,waiting:3};
+    function consider(next,owner){
+      if(!next||rank[state]>rank[next])return;
+      const other=editionKey(owner)!==activeEdition;
+      if(state===next&&other)return;
+      state=next;away='';
+      if(other){
+        try{away=editionTitle(master,scene.id,owner,ui('母版','Master'));}
+        catch{away=ui('其他版本','Another edition');}
+      }
     }
+    for(const group of editions.values())for(const page of views(group)){
+      consider(page.waiting()?'waiting':page.busy()?'running':page.unread()?'updated':'',group.choice);
+    }
+    for(const ticket of parked.values())consider(ticket.state??'running',ticket.choice);
     panel.activity(state,away);
   }
   function collapse(){
@@ -98,9 +112,10 @@ export function mountAssistant(ctx) {
   get('assistant').onclick=()=>{
     if(occupied())return;
     if(panel.visible()){panel.close();return;}
-    const edition=JSON.stringify(read().choice);
-    shown=editions.get(edition)??{edition,stores:new Map(),pages:new Map(),
-      store:{id:initial??(running()?crypto.randomUUID():undefined)}};
+    const choice=read().choice,edition=editionKey(choice);
+    const pending=parked.rows(edition);
+    shown=editions.get(edition)??{edition,choice,stores:new Map(),pages:new Map(),
+      store:{id:initial??pending[0]?.session??(running()?crypto.randomUUID():undefined)}};
     editions.set(edition,shown);
     if(shown.current)shown.current.show();
     else {
@@ -108,33 +123,26 @@ export function mountAssistant(ctx) {
       openChat(shown,shown.store);
     }
     initial=undefined;
+    resumePending(pending);
     activity();
   };
+  function resumePending(tickets){
+    for(const ticket of tickets){
+      if(!shown||shown.edition!==editionKey(ticket.choice))continue;
+      switchTo(shown,ticket.session);
+      const current=shown.current;
+      if(current?.id()!==ticket.session||current.busy())continue;
+      parked.take(ticket);
+      current.reconnect(ticket);
+    }
+  }
   async function reconnect(){
     if(previousViewer){
-      let pending;
-      for(let attempt=0;attempt<3;attempt++){
-        try{
-          const res=await fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({command:'pending',viewer,id:scene.id}),signal:AbortSignal.timeout(3000)});
-          if(res.status===410)break; // Earlier editor services have no discovery endpoint.
-          if(!res.ok)throw Error(await res.text());
-          pending=(await res.json()).pending;
-          if(!Array.isArray(pending))throw Error(ui('无法恢复任务','Cannot recover tasks'));
-          break;
-        }catch(err){
-          if(attempt>=2)throw err;
-          await new Promise(resolve=>setTimeout(resolve,350));
-        }
-      }
-      for(const ticket of pending??[]){
-        if(!panel.visible()){
-          initial=ticket.session;get('assistant').click();
-        }
-        if(shown)switchTo(shown,ticket.session);
-        const current=shown?.current;
-        if(current?.id()===ticket.session&&!current.busy())current.reconnect(ticket);
-      }
+      await parked.discover();
+      const pending=parked.rows(editionKey(read().choice));
+      if(panel.visible())resumePending(pending);
+      else if(pending.length)get('assistant').click();
+      activity();
     }
     if(initial&&!panel.visible())get('assistant').click();
   }
@@ -507,7 +515,7 @@ export function mountAssistant(ctx) {
     let preparing=false;
     async function sendTurn(entry){
       if(occupied()||busy()||preparing)return;
-      if(edition!==JSON.stringify(read().choice))throw Error(ui('请切回原版本，核对后发送','Return to the original edition to review and send.'));
+      if(edition!==editionKey(read().choice))throw Error(ui('请切回原版本，核对后发送','Return to the original edition to review and send.'));
       const text=entry.text;
       pause();
       const sent=read();
@@ -888,7 +896,7 @@ export function mountAssistant(ctx) {
     };
     refresh=()=>{
       const state=read();
-      if(JSON.stringify(state.choice)!==edition){close();return;}
+      if(editionKey(state.choice)!==edition){close();return;}
       const ids=studio.selection(),changed=!sameSelection(ids);
       const edited=generation!==state.generation||revision!==state.revision;
       if(!changed&&!edited){
@@ -977,7 +985,10 @@ export function mountAssistant(ctx) {
       if(panel.visible())refresh?.();
     }
   }
-  return Object.assign(()=>{if(panel.visible())shown?.current?.update();},{running,reconnect,
+  return Object.assign(()=>{
+    if(panel.visible())shown?.current?.update();
+    if(get('assistant').dataset.activity&&activeEdition!==editionKey(read().choice))activity();
+  },{running,reconnect,
     revisePreview(...args){
       if(!shown?.current)throw Error(ui('请先打开候选','Open a candidate first'));
       return shown.current.revisePreview(...args);

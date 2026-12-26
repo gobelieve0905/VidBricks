@@ -1,12 +1,13 @@
 import {randomUUID} from 'node:crypto';
 import {interactions} from '../src/agent-interactions.mjs';
+import {axes} from './src/editions.mjs';
 
 // The lease belongs to the submitting tab, never to a single HTTP request.
 // A lost response can be read again from the same cursor without a new turn.
 export function editorJobs(){
   const jobs=new Map();
   let active=0,waiting=0;
-  function launch({viewer,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,version,revision,draftKey},work){
+  function launch({viewer,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,version,revision,draftKey,choice},work){
     const job=randomUUID(),controller=new AbortController(),events=[];
     let timer,cursor=0,terminal,wake;
     const notify=()=>wake?.();
@@ -59,6 +60,7 @@ export function editorJobs(){
     // Discovery must not retain the draft, image samples or attachments.
     if(typeof viewer==='string'&&typeof session==='string'){
       poll.ticket={viewer,job,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,
+        choice:Object.fromEntries(axes.filter(k=>typeof choice?.[k]==='string').map(k=>[k,choice[k]])),
         version,revision,draftKey,started:Date.now()};
     }
     function report(event){
@@ -72,7 +74,7 @@ export function editorJobs(){
       if(events.length>128)events.shift();
       notify();
     }
-    jobs.set(job,{poll,close(){release();stop();}});
+    jobs.set(job,{poll,expire,state:()=>terminal?'updated':prompts.question()?'waiting':'running',close(){release();stop();}});
     expire();
     active++;
     void (async()=>{
@@ -89,7 +91,21 @@ export function editorJobs(){
   }
   return {
     launch,get busy(){return active>0;},
-    pending(viewer,id){return [...jobs.values()].map(j=>j.poll.ticket).filter(t=>t&&t.viewer===viewer&&t.id===id);},
+    pending(viewer,id,hold){
+      const wanted=Array.isArray(hold)?new Set(hold):null,items=[];
+      for(const job of jobs.values()){
+        const ticket=job.poll.ticket;
+        if(!ticket||ticket.viewer!==viewer||ticket.id!==id)continue;
+        if(wanted){
+          if(!wanted.has(ticket.job))continue;
+          // A background edition needs a lease, never the answer controls,
+          // preview bytes or results belonging to the originating edition.
+          job.expire();
+          items.push({job:ticket.job,state:job.state()});
+        }else items.push({...ticket,state:job.state()});
+      }
+      return items;
+    },
     poll(body,signal){return jobs.get(body.job)?.poll(body,signal);},
     close(){for(const job of jobs.values())job.close();}
   };

@@ -36,7 +36,7 @@ export function assistantPanel({get,reserveAssistant},onCollapse) {
     const label=state==='waiting'?ui('等待你的回复','Waiting for your reply'):
       state==='running'?ui('任务进行中','Working'):state==='updated'?ui('会话有更新','Chat updated'):'';
     if(state)toggle.dataset.activity=state;else delete toggle.dataset.activity;
-    const text=away?ui('其他版本 · ','Another edition · ')+label:label;
+    const text=away?away+' · '+label:label;
     if(notice.textContent!==text)notice.textContent=text;
     toggle.title=text?'Agent · '+text:initialTitle;
     hide.title=state==='running'||state==='waiting'?ui('收起，任务继续运行','Collapse and keep working'):hide.ariaLabel;

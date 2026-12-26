@@ -278,7 +278,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       if(!session.allows(req))return res.writeHead(409).end('编辑会话已失效');
       if(req.url==='/ai-job'){
         if(body.command==='pending'&&typeof body.viewer==='string'){
-          return json({pending:jobs.pending(body.viewer,body.id)});
+          return json({pending:jobs.pending(body.viewer,body.id,body.hold)});
         }
         if(body.command&&!['stop','release','answer'].includes(body.command))return res.writeHead(400).end();
         const control=new AbortController();

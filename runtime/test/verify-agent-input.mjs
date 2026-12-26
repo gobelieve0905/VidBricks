@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {addEdition} from '../src/editions.mjs';
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'vb-chat-input-'));
 process.env.VIDBRICKS_HOME=home;
 delete process.env.VIDBRICKS_AGENT;
@@ -21,6 +22,10 @@ try{
   }
   const directory=path.join(home,'editor');
   fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true,filter:x=>path.basename(x)!=='.vidbricks'});
+  const file=path.join(directory,'vidbricks-project.json');
+  const manifest=JSON.parse(fs.readFileSync(file));
+  const variant=addEdition({manifest},manifest.compositions[0].id,'variant','短版');
+  fs.writeFileSync(file,JSON.stringify(variant.doc.manifest));
   editor=await startEditor({directory,hotfixes:{current:()=>undefined}});
   await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1480,height:960}}},async({page})=>{
     page.setDefaultTimeout(12000);
@@ -130,6 +135,52 @@ try{
       await page.click('.questionChoices label');await page.click('.questionChoices label:nth-of-type(2)');
       await snap('claude-multi');await page.click('.agentReplyActions .primary');
       await page.waitForSelector('.questionReview');await page.click('.agentReplyActions .primary');await done();
+      // Reload on a different edition while the native peer awaits a real
+      // response. Only the original edition may surface the controls.
+      const edition=async key=>{
+        await page.click('#production');
+        await page.click('[data-page=variant]');
+        await page.click('[data-edition="'+key+'"]');
+        await page.click('#editEdition');
+        await page.waitForSelector('#aiSheet[hidden]');
+      };
+      page.on('dialog',dialog=>dialog.type()==='beforeunload'?dialog.accept():dialog.dismiss());
+      const requestCount=()=>fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse)
+        .filter(row=>['session/prompt','turn/start'].includes(row.method)).length;
+      for(const [client,text,form,origin,other,label] of [
+        ['acp','product-form','.questionForm','master',variant.item.id,'母版'],
+        ['codex','native-network','.permissionDecisions',variant.item.id,'master','短版']
+      ]){
+        if(origin!=='master'){await edition(origin);await page.click('#assistant');}
+        await fresh();await choose(client);await send(text);
+        await page.waitForSelector(form,{visible:true});
+        const count=requestCount(),session=await page.$eval('#aiSession',n=>n.value);
+        await edition(other);
+        await page.reload();
+        await page.waitForFunction(()=>window.vidbricks&&document.querySelector('#assistant').dataset.activity==='waiting');
+        assert.equal(await page.$(form),null);
+        assert.equal(await page.$eval('#aiSheet',n=>n.hidden),true);
+        assert.ok((await page.$eval('#assistant',n=>n.title)).includes(label));
+        await page.click('#assistant');
+        await page.waitForSelector('#aiPrompt:enabled');
+        assert.equal(await page.$(form),null);
+        assert.notEqual(await page.$eval('#aiSession',n=>n.value),session);
+        await fill('当前版本的草稿');
+        await edition(origin);
+        await page.click('#assistant');
+        await page.waitForSelector(form,{visible:true});
+        assert.equal(await page.$eval('#aiSession',n=>n.value),session);
+        assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
+        assert.equal(requestCount(),count);
+        if(client==='acp'){
+          await page.type('.questionForm input','3');await page.click('.agentReplyActions .primary');
+        }else await page.click('.permissionDecisions button:last-child');
+        await done();
+        assert.equal(requestCount(),count);
+        await edition(other);await page.click('#assistant');
+        assert.equal(await page.$eval('#aiPrompt',n=>n.value),'当前版本的草稿');
+        if(other!=='master'){await edition('master');await page.click('#assistant');}
+      }
       assert.deepEqual(errors,[]);
       console.log('PASS · Codex, Claude Code, ACP v1/v2 editor conversations and native input');
     }catch(error){
