@@ -41,8 +41,9 @@ internal sealed partial class Library : Form
     readonly ProgressStrip preparation=new ProgressStrip(Language.T("工程准备进度", "Project progress")), downloadBar=new ProgressStrip(Language.T("应用更新进度", "Update progress"));
     readonly Label updateText=new Label { Visible=false,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,UseMnemonic=false,ForeColor=Theme.Muted };
     readonly UpdateSwitch automatic=new UpdateSwitch();
-    readonly ActionButton check,install,cancel;
-    readonly TextBox status=new TextBox();
+    readonly ActionButton check,install,cancel,details;
+    readonly TextBox status=new TextBox { ReadOnly=true,AutoSize=false,BorderStyle=BorderStyle.None };
+    string statusMessage="";
     Workspace current;
     bool quitting,failed,targeted;
     static readonly string Documents=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -90,9 +91,6 @@ internal sealed partial class Library : Form
             Theme.Footer(e.Graphics,LogicalWidth,failed,current!=null);
         };
         footer.Resize+=(s,e)=>LayoutFooter();
-        status.ReadOnly=true;
-        status.Multiline=true;
-        status.BorderStyle=BorderStyle.None;
         status.BackColor=BackColor;
         status.ForeColor=ForeColor;
         updateText.Font=new Font(Font.FontFamily,12f*Theme.Scale,GraphicsUnit.Pixel);
@@ -108,7 +106,14 @@ internal sealed partial class Library : Form
         check=AddButton(footer,"",()=>CheckUpdate(false),626,15,71,26);
         install=AddButton(footer,"",()=>CheckUpdate(true,true),453,15,113,26);
         cancel=AddButton(footer,"",Cancel,645,15,52,26);
-        install.Visible=cancel.Visible=false;
+        details=AddButton(footer,"",()=>ShowProjectDetails(Clipboard.SetText),24,15,68,26);
+        install.Visible=cancel.Visible=details.Visible=false;
+        status.TabIndex=0;
+        details.TabIndex=1;
+        cancel.TabIndex=2;
+        install.TabIndex=3;
+        automatic.TabIndex=4;
+        check.TabIndex=5;
         Controls.AddRange(new Control[]{header,list,footer});
         AllowDrop=true;
         DragEnter+=(s,e)=>{
@@ -146,6 +151,8 @@ internal sealed partial class Library : Form
             check.Text=check.AccessibleName=Language.T("检查更新", "Updates");
             install.Text=install.AccessibleName=Language.T("立即下载并安装", "Install update");
             cancel.Text=cancel.AccessibleName=Language.T("取消", "Cancel");
+            details.Text=Language.T("详情","Details");
+            details.AccessibleName=Language.T("工程详情","Project details");
             Text=Language.T("工程库", "Project library");
             header.AccessibleName=Language.T("VidBricks · 拖入工程文件夹或工程清单", "VidBricks · Drop a project folder or manifest");
             list.AccessibleName=Language.T("最近使用", "Recent projects");
@@ -216,21 +223,26 @@ internal sealed partial class Library : Form
         updateText.Bounds=Theme.Box(24,49,LogicalWidth-48,checking?22:36);
         downloadBar.Bounds=Theme.Box(24,73,LogicalWidth-48,6);
         if(busy) { cancel.Left=Theme.Px(right-52); right-=62; }
-        if(busy) {
-            status.Bounds=Theme.Box(24,9,right-24,22);
-            preparation.Bounds=Theme.Box(24,35,right-24,6);
-        } else {
-            status.Bounds=Theme.Box(48,10,right-48,38);
-            if(status.GetLineFromCharIndex(status.TextLength)==0) status.Bounds=Theme.Box(48,18,right-48,22);
+        if(busy) preparation.Bounds=Theme.Box(24,35,right-24,6);
+        int left=busy?24:48;
+        bool clipped=TextRenderer.MeasureText(status.Text,status.Font,Size.Empty,
+            TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width>Theme.Px(right-left);
+        bool show=statusMessage.Length>0 && (failed || clipped || status.Text!=statusMessage);
+        details.Visible=show;
+        if(show) {
+            details.Bounds=Theme.Box(right-68,busy?6:15,68,26);
+            right-=76;
         }
+        status.Bounds=Theme.Box(left,busy?10:18,right-left,22);
         footer.Invalidate();
     }
 
     void Status(string text,bool error=false)
     {
         failed=error;
-        status.Text=text;
-        hint.SetToolTip(status,text);
+        statusMessage=Workspace.DisplayStatus(text);
+        status.Text=statusMessage.TrimStart().Split(new[]{'\r','\n'},2)[0];
+        hint.SetToolTip(status,status.Text);
         LayoutFooter();
     }
 

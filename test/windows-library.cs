@@ -20,6 +20,8 @@ internal sealed partial class Library
     {
         var url="http://127.0.0.1:42123/?composition=scene_1-B#vidbricks="+new string('a',64);
         Require(Workspace.StudioUrl(url),"Current editor address rejected");
+        Require(Workspace.DisplayStatus("Opening "+url+" (retry)").EndsWith("#vidbricks=… (retry)"),"Status exposes the session");
+        Require(Workspace.DisplayStatus(@"D:\A&B\film\details.txt")==@"D:\A&B\film\details.txt","Status changed the path");
         foreach(var bad in new[]{url+"!",url.Replace("42123","65536"),url.Replace("42123","80"),
             url.Replace("127.0.0.1","example.com"),url.Replace("scene_1-B","A&B"),url.Replace("#","?")})
             Require(!Workspace.StudioUrl(bad),"Unexpected editor address accepted");
@@ -120,6 +122,52 @@ internal sealed partial class Library
         }
     }
 
+    void CheckDetails(string output)
+    {
+        int height=list.Height;
+        Status("服务已连接。");
+        Require(!details.Visible && !status.Multiline && status.Text=="服务已连接。","Unexpected details for short status");
+        Status("请重新打开工程。",true);
+        Require(details.Visible,"Single-line error lost details");
+        Status(new string('X',180));
+        Require(details.Visible,"Long message lost details");
+        string first="无法打开工程。请核对工程目录及访问权限。";
+        string diagnostic=first+"\nD:\\Studio\\Music & Art\\Poster\r\n"+
+            String.Join("\n",Enumerable.Range(1,32).Select(i=>"媒体路径 "+i+" · Footage / Scene "+i+".mov"));
+        Status(diagnostic,true);
+        Require(status.Text==first && details.Visible && status.Right<details.Left &&
+            details.Right<automatic.Left && list.Height==height,"Expanded details moved project rows");
+        details.PerformClick();
+        var box=projectDetails;
+        Require(box!=null && box.Visible && box.Owner==this && Enabled && box.CancelButton!=null,"Missing nonblocking details window");
+        var body=box.Controls.OfType<TextBox>().Single();
+        Require(body.ReadOnly && body.Multiline && body.ScrollBars==ScrollBars.Vertical &&
+            body.Text.Replace("\r","")==diagnostic.Replace("\r","") && body.SelectionStart==0,"Details clipped or not selectable");
+        Require(box.Controls.Cast<Control>().All(c=>box.ClientRectangle.Contains(c.Bounds)) &&
+            box.Controls.OfType<Button>().All(b=>b.Top>body.Bottom),"Details overlap actions");
+        using(var image=new Bitmap(box.Width,box.Height)) {
+            box.DrawToBitmap(image,new Rectangle(Point.Empty,box.Size));
+            image.Save(Path.Combine(output,"windows-library-details.png"),System.Drawing.Imaging.ImageFormat.Png);
+        }
+        details.PerformClick();
+        Require(projectDetails==box,"Multiple windows for the same log");
+        ((Button)box.CancelButton).PerformClick();
+        Require(projectDetails==null,"Close did not dismiss details");
+        string copied=null;
+        ShowProjectDetails(value=>copied=value);
+        Require(copied==null,"Copied without user action");
+        Status("准备就绪");
+        projectDetails.Controls.OfType<Button>().Single(b=>b.Text=="复制").PerformClick();
+        Require(copied==diagnostic,"Copy picked up later progress");
+        projectDetails.Close();
+        ShowProjectDetails(value=>{throw new System.Runtime.InteropServices.ExternalException();});
+        projectDetails.Controls.OfType<Button>().Single(b=>b.Text=="复制").PerformClick();
+        Require(projectDetails.Controls.OfType<TextBox>().Single().SelectedText=="准备就绪","Locked clipboard lost manual fallback");
+        projectDetails.Close();
+        Status("已连接\n链接有效");
+        Require(details.Visible && status.Text=="已连接","Multiple lines need details without an error");
+    }
+
     static void CheckScaledLayout(string output,float scale,string language)
     {
         Theme.Scale=scale;
@@ -141,6 +189,10 @@ internal sealed partial class Library
                 window.DrawToBitmap(image,new Rectangle(Point.Empty,window.Size));
                 image.Save(Path.Combine(output,"windows-library-"+language+"-"+(int)(scale*100)+".png"),System.Drawing.Imaging.ImageFormat.Png);
             }
+            window.UpdateStatus("Available",true);
+            window.Status("Check project folder.\nDirectory unavailable.",true);
+            Require(window.details.Text==Language.T("详情","Details") && window.status.Right<window.details.Left &&
+                window.details.Right<window.install.Left && window.install.Right<window.automatic.Left,"Scaled details overlap");
             window.Close();
         }
     }
@@ -188,7 +240,8 @@ internal sealed partial class Library
                 Require(window.status.Bottom<=window.updateText.Top && window.footer.ClientRectangle.Contains(window.updateText.Bounds),
                     "Project and update messages overlap");
                 Require(window.updateText.PreferredSize.Width<=window.updateText.Width &&
-                    window.status.GetLineFromCharIndex(window.status.TextLength)==0,"Footer message clipped");
+                    TextRenderer.MeasureText(window.status.Text,window.status.Font).Width<=window.status.Width &&
+                    !window.details.Visible,"Footer message clipped");
                 window.CheckHeaderLayout();
                 Require(window.list.Bottom<=window.footer.Top+1 && window.status.Right<window.automatic.Left,"Footer overlaps");
                 var row=window.list.Controls[0];
@@ -198,6 +251,7 @@ internal sealed partial class Library
                 window.DrawToBitmap(image,new Rectangle(Point.Empty,window.Size));
                 image.Save(Path.Combine(output,"windows-library-recent.png"),System.Drawing.Imaging.ImageFormat.Png);
             }
+            window.CheckDetails(output);
             using(var worker=new Workspace()) {
                 window.Busy(worker);
                 Require(!window.header.Enabled && !window.list.Enabled && window.cancel.Visible,"Busy state broken");
@@ -216,6 +270,9 @@ internal sealed partial class Library
                 }
                 window.ProjectProgress(new Reply { progress="正在启动编辑器…" });
                 Require(window.preparation.Percent==null && window.downloadBar.Visible,"Launch did not reset copy percent");
+                window.ProjectProgress(new Reply { progress="正在恢复工程\n重新连接中" });
+                Require(window.details.Visible && window.details.Right<window.cancel.Left &&
+                    window.details.Bottom<window.preparation.Top && window.status.Right<window.details.Left,"Progress details overlap");
                 window.cancel.PerformClick();
                 Require(!window.preparation.Visible && window.downloadBar.Visible,"Cancel hid the wrong progress");
                 window.checking=false;

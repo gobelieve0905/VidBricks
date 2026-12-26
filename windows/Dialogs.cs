@@ -9,6 +9,51 @@ internal sealed partial class Library
     Reply lastConnections;
     bool managing;
     string clientStatus="";
+    Form projectDetails;
+
+    // Keep a snapshot available even if the project reports new progress.
+    // The owned window leaves Cancel and the independent update controls usable.
+    void ShowProjectDetails(Action<string> copy)
+    {
+        string snapshot=statusMessage;
+        if(projectDetails!=null) {
+            if((string)projectDetails.Tag==snapshot) { projectDetails.Activate(); return; }
+            projectDetails.Close();
+        }
+        var area=Screen.FromControl(this).WorkingArea;
+        int w=Math.Min(540,Math.Max(310,(int)(area.Width/Theme.Scale)-48));
+        int h=Math.Min(330,Math.Max(164,(int)(area.Height/Theme.Scale)-84));
+        var box=Sheet(details.AccessibleName,w,h);
+        projectDetails=box;
+        box.Tag=snapshot;
+        box.StartPosition=FormStartPosition.Manual;
+        box.Location=new Point(Math.Max(area.Left,Math.Min(area.Right-box.Width,Left+(Width-box.Width)/2)),
+            Math.Max(area.Top,Math.Min(area.Bottom-box.Height,Top+(Height-box.Height)/2)));
+        var body=new TextBox {
+            AccessibleName=box.Text,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
+            BorderStyle=BorderStyle.None,BackColor=Theme.Paper,ForeColor=Theme.Ink,
+            Text=snapshot.Replace("\r\n","\n").Replace('\r','\n').Replace("\n","\r\n"),
+            Bounds=Theme.Box(22,20,w-44,h-88)
+        };
+        box.Controls.Add(body);
+        var feedback=Caption(box,"",h-58,46);
+        feedback.Width=Theme.Px(w-206);
+        AddButton(box,Language.T("复制","Copy"),()=>{
+            try {
+                copy(snapshot);
+                feedback.Text=Language.T("已复制","Copied");
+            } catch(System.Runtime.InteropServices.ExternalException) {
+                body.Focus();
+                body.SelectAll();
+                feedback.Text=Language.T("请按 Ctrl+C 复制","Press Ctrl+C to copy");
+            }
+        },w-176,h-50,72,30);
+        box.CancelButton=AddButton(box,Language.T("关闭","Close"),box.Close,w-94,h-50,72,30,"primary");
+        box.ActiveControl=body;
+        box.FormClosed+=(s,e)=>{projectDetails=null;};
+        box.Show(this);
+        body.Select(0,0);
+    }
 
     internal static string DisplayVersion()
     {

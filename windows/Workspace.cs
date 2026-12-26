@@ -92,6 +92,11 @@ internal sealed class Workspace : IDisposable
         return match.Success && Int32.TryParse(match.Groups[1].Value,out port) && port>=1024 && port<=65535;
     }
 
+    internal static string DisplayStatus(string text)
+    {
+        return Regex.Replace(text??"",@"#vidbricks=[A-Fa-f0-9]{64}","#vidbricks=…");
+    }
+
     // Windows paths cannot contain double quotes. Escape final backslashes (drive roots).
     internal static string Quote(string path)
     {
