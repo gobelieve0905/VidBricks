@@ -74,6 +74,24 @@ for(const [prompt,objects,target,op,value,source] of [
   }
 });
 
+test('原生排版保留字幕各段文字样式与音轨，不可夹带未授权的试听修改',async t=>{
+  const scope={kind:'selection',ids:['heading']};
+  const {doc,id,registry,start,edit}=await refinement(t,guided,{scope,prompt:'调整导览字幕的字重',required:['hit.wav']});
+  const task=await start();
+  const typography={basis:guided[1].text,style:{fontSize:24},runs:[{from:0,to:4,style:{fontWeight:850}}]};
+  const next=edit('layer',{typography});
+  const candidate=task.fromFiles(next,registry);
+  assert.ok(candidate.revalidated&&!candidate.checked,candidate.issue);
+  assert.deepEqual(candidate.next,next);
+  const modified=structuredClone(next);
+  modified.values.layers[id].edits.track={opacity:30};
+  assert.ok(task.fromFiles(modified,registry).previewOnly);
+  assert.deepEqual(doc.values.layers?.[id]?.edits?.heading,undefined);
+  const invalid=structuredClone(next);
+  invalid.values.layers[id].edits.heading.typography.runs[0].to=100;
+  assert.ok(task.fromFiles(invalid,registry).previewOnly);
+});
+
 test('原生换源、隐藏与独立合并复核最终值，保留原工具稿但不沿用旧验收',async t=>{
   const scope={kind:'selection',ids:['cover']};
   const {id,registry,start,edit}=await refinement(t,[cover],{scope,prompt:'调整书封'});

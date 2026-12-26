@@ -94,10 +94,14 @@ test('改变带动作音效的主体姿态不要求音轨写权限，改变时�
   const item={id:'mark',name:'mark',component:'Shape',pivot:[0,0],link:'event',keys,scalable:true};
   const sound={id:'cue',name:'click',component:'Audio',audio:true,anchor:'mark',link:'event',
     related:true,from:0,to:12,pivot:[0,0],locked:true};
-  const local={id:'Test',duration:30,objects:[item,sound]};
+  const local={id:'Test',duration:30,objects:[item,sound],timing:{duration:30,events:[{id:'event',name:'click',min:0,max:25,base:10}]}};
   const inspect=(op,value)=>inspectChanges(local,{},select(['mark']),[{id:'mark',op,value}]);
   for(const [op,value] of [['move',[.5,0]],['scale',50],['layer',{opacity:90}],['layer',{keyEdits:[{f:0,x:1}]}]]){
     assert.deepEqual(inspect(op,value),{affected:['mark'],conflicts:[],outside:[]});
   }
   assert.deepEqual(inspect('layer',{shift:1}).outside,['cue']);
+  const alias=inspect('frame',15);
+  assert.deepEqual(alias,inspectChanges(local,{},select(['mark']),[{id:'event',op:'frame',value:15}]));
+  assert.deepEqual(alias.outside,['cue']);
+  assert.match(alias.conflicts.join(' '),/锁定/);
 });

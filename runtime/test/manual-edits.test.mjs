@@ -8,6 +8,7 @@ import {trackEdits,propertyChanges,conflictsWith,replacementConflicts,handoffRev
 import {referenceScope,checkReferences} from '../src/editor/assistant-references.mjs';
 import {preserveManual,mergeIndependent,mentionPacket} from '../agent-turn.mjs';
 import {assistantContext} from '../assistant-context.mjs';
+import {validateRefinement} from '../../src/refine-store.mjs';
 
 const directory=path.resolve(import.meta.dirname,'../../starter');
 const state=await prepare({directory});
@@ -144,6 +145,84 @@ test('原生文件与界面精修使用同一选区和保护规则，不能夹�
   }
 });
 
+
+test('工作副本回收嵌套样式、进场与事件帧，组件级修改仍受全体实例的选区和保护约束',async t=>{
+  const target='cards:a:tile',single={kind:'selection',ids:[target]},all={kind:'all'};
+  const instance={op:'layer',id:target,value:{props:{tint:'#2d6645'},animation:{enter:{type:'scaleIn',duration:15}}}};
+  const event={op:'frame',id:'cards:highlight',value:26};
+  const shared={op:'component',id:'Tile',value:{tint:'#406db9'}};
+  const open=async(scope,base=doc)=>{
+    const task=await createAgentDraft({root:directory,id,doc:base,scope,frame:25,signal:t.signal,prompt:'调整展品标签'});
+    t.after(()=>task.close());
+    return task;
+  };
+  const agent=await open(single);
+  const edit=(base,...ops)=>proposal(state.registry,base,id,25,all,ops).next;
+  const next=edit(doc,instance,event);
+  const actual=agent.fromFiles(structuredClone(next),state.registry);
+  assert.ok(actual.revalidated&&!actual.checked,actual.issue);
+  await agent.execute('studio_preview',{revision:agent.context.revision,operations:[instance,event]});
+  assert.deepEqual(actual.next,agent.snapshot().next);
+  const group=edit(doc,shared);
+  const global=await open(all);
+  assert.ok(global.fromFiles(group,state.registry).revalidated);
+  assert.ok(agent.fromFiles(group,state.registry,mergeIndependent).previewOnly);
+  const guarded=set(doc,'cards:b:tile',{protect:['style']});
+  const restricted=await open(all,guarded);
+  const changed=structuredClone(guarded);
+  changed.values.layers[id].components=group.values.layers[id].components;
+  assert.ok(restricted.fromFiles(changed,state.registry).previewOnly);
+  const revert=await open(single,next);
+  const reset=edit(next,{...event,value:24},{...instance,value:{props:{tint:null}}});
+  const restored=revert.fromFiles(reset,state.registry);
+  assert.ok(restored.revalidated,restored.issue);
+  assert.deepEqual(restored.next,reset);
+  const malformed=structuredClone(next);
+  malformed.values.timing['cards:highlight']=99;
+  assert.ok(global.fromFiles(malformed,state.registry).previewOnly);
+});
+
+test('指定对象的整段授权不能修改没有关联对象的全局事件，整片授权仍可调时',async t=>{
+  const base=structuredClone(doc);
+  const event={id:'narration-start',name:'导览起点',base:10,min:0,max:30};
+  base.manifest.compositions[0].timing.events.push(event);
+  const operations=[{op:'frame',id:event.id,value:19}];
+  const move=scope=>proposal(state.registry,base,id,25,scope,operations);
+  const next=move({kind:'all'}).next;
+  assert.equal(next.values.timing[event.id],9);
+  for(const scope of [{kind:'all',targets:[title]},{kind:'selection',ids:[title]}]){
+    assert.deepEqual(move(scope).outside,[event.id]);
+    const agent=await createAgentDraft({root:directory,id,doc:base,frame:25,scope,signal:t.signal,prompt:'只改标题'});
+    try{
+      assert.ok(agent.fromFiles(next,state.registry).previewOnly);
+      await assert.rejects(agent.execute('studio_preview',{revision:agent.context.revision,operations}),/范围|授权/);
+    }finally{agent.close();}
+  }
+});
+
+test('原生工作稿可以恢复整体或单轴缩放，并保留另一轴的手调',async t=>{
+  const scope={kind:'selection',ids:[art]};
+  const change=(base,op,value)=>proposal(state.registry,base,id,25,scope,[{op,id:art,value}]).next;
+  for(const [op,first,reset] of [['scale',165,100],['layer',{scaleX:128,scaleY:56},{scaleX:100}]]){
+    const original=change(doc,op,first);
+    const next=change(original,op,reset);
+    const agent=await createAgentDraft({root:directory,id,doc:original,scope,frame:25,signal:t.signal,prompt:'恢复比例'});
+    try{
+      const result=agent.fromFiles(structuredClone(next),state.registry);
+      assert.ok(result.revalidated,result.issue);
+      assert.deepEqual(result.next,next);
+      await agent.execute('studio_preview',{revision:agent.context.revision,operations:[{op,id:art,value:reset}]});
+      const saved={...next,values:validateRefinement(next.values)};
+      assert.deepEqual(agent.snapshot().next,saved);
+      const recovered=await createAgentDraft({root:directory,id,doc:original,scope,frame:25,signal:t.signal,prompt:'恢复比例'});
+      try{
+        const roundTrip=recovered.fromFiles(saved,state.registry);
+        assert.ok(roundTrip.revalidated,roundTrip.issue);
+        assert.deepEqual(roundTrip.next,saved);
+      }finally{recovered.close();}
+    }finally{agent.close();}
+  }
+});
 
 test('分轴复核和部分采用保留同一实例的其他手调，无法拆开的关键帧不进入草稿',()=>{
   const move=(x,y)=>({manifest,values:{...values,positions:{[art]:[x,y]}}});

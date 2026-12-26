@@ -48,7 +48,7 @@ export function scopeFor(scene,values,options={},frame=0) {
     (!restrict||selected.has(n.id)||graph.ancestors(n).some(p=>selected.has(p.id)))&&
     (!['shot','range'].includes(kind)||n.cutIn<to&&n.cutOut>from)).map(n=>n.id);
   if(restrict&&[...selected].some(id=>!ids.includes(id)))throw Error('引用的图层不在所选时段内');
-  return {kind,ids,from,to};
+  return {kind,ids,from,to,...(kind==='all'&&restrict?{targeted:true}:{})};
 }
 
 export function inspectChanges(scene,values,scope,operations) {
@@ -85,8 +85,11 @@ export function inspectChanges(scene,values,scope,operations) {
     if(op==='component')targets=graph.all.filter(n=>n.family===id);
     if(op==='arrange')targets=(value?.ids??[id]).map(id=>graph.nodes.get(id));
     if(op==='frame') {
-      targets=graph.all.filter(n=>n.eventId===id||n.link===id);
-      if(!targets.length&&scope.kind!=='all')outside.add(id);
+      // A full time span can still be restricted to particular layers.
+      // Resolve layer aliases exactly as applyRefineOperations does.
+      const event=scene.timing?.events?.some(e=>e.id===id)?id:graph.nodes.get(id)?.link??id;
+      targets=graph.all.filter(n=>n.eventId===event||n.link===event);
+      if(!targets.length&&(scope.kind!=='all'||scope.targeted))outside.add(event);
     }
     if(op==='layer'&&Object.hasOwn(value??{},'locked'))conflicts.add('AI 不能更改图层锁');
     for(const n of targets) {
