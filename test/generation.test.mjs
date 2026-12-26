@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import register from './legacy/generation-tools.mjs';
 import {generationPrompt} from './legacy/generation-prompt.mjs';
-import {guides,videoGuide} from '../src/video-guide.mjs';
+import {agentContract,guides,videoGuide} from '../src/video-guide.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
 import {formatModel} from './legacy/models.mjs';
 
@@ -142,5 +142,20 @@ test('生成入口原样保留不指定规格的需求，未选择 Agent 时不�
     assert(!fs.existsSync(root));
   }
   assert.doesNotMatch(videoGuide('skill'),/生成前必问/);
-  assert.match(videoGuide('skill'),/直接使用素材库中匹配的原件/);
+});
+
+test('生成和精修都保留指定原件与备选素材的区别，素材匹配不等于用户指定',()=>{
+  for(const guide of [videoGuide('skill'),agentContract()]){
+    assert.match(guide,/mediaBindings.*路径.*版本.*用途.*来源/);
+    assert.match(guide,/必用原件入片/);
+    assert.match(guide,/仅参考可看不入片/);
+    assert.match(guide,/排除项不用/);
+    assert.match(guide,/备选素材和预设可不用/);
+    assert.doesNotMatch(guide,/直接使用素材库中匹配的原件/);
+  }
+  for(const brief of ['图解恒星的形成，不使用预设。','片头使用指定原声，装帧图仅参考。']){
+    const prompt=generationPrompt(brief);
+    assert.ok(prompt.endsWith(brief));
+    assert.ok(prompt.includes(agentContract()));
+  }
 });
