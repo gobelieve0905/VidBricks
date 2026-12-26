@@ -24,27 +24,42 @@ export function aiService(read,viewer=crypto.randomUUID()) {
     return answer.finally(()=>node.remove());
   }
   async function watch(job,signal,onEvent,resuming,questions){
-    let after=0,disconnectedAt,question;
-    const poll=(command,extra)=>fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({job,after,command,viewer,seenQuestion:question?.id,...extra}),signal:AbortSignal.timeout(10000)});
-    const stop=()=>{question?.controller.abort();void poll('stop').catch(()=>{});};
+    let after=0,disconnectedAt,question,waiting;
+    const poll=(command,extra,interrupt)=>fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({job,after,command,viewer,seenQuestion:question?.id,...extra}),
+      signal:AbortSignal.any([AbortSignal.timeout(10000),...(interrupt?[interrupt]:[])])});
+    const stop=()=>{waiting?.abort();question?.controller.abort();void poll('stop').catch(()=>{});};
+    function pause(ms){
+      const {signal}=waiting;
+      if(!ms||signal.aborted)return;
+      return new Promise(resolve=>{
+        function done(){clearTimeout(timer);signal.removeEventListener('abort',done);resolve();}
+        const timer=setTimeout(done,ms);
+        signal.addEventListener('abort',done,{once:true});
+      });
+    }
     signal?.addEventListener('abort',stop,{once:true});
     try{
       if(signal?.aborted)stop();
       for(;;){
         signal?.throwIfAborted();
+        waiting=new AbortController();
+        const reply=question?.reply;
         let result;
         try{
-          const response=await poll();
-          if(response.status===410)throw new RangeError(await response.text());
+          const response=await poll(reply?'answer':undefined,reply??{wait:!resuming},waiting.signal);
+          if([400,403,409,410,422].includes(response.status))throw new RangeError(await response.text());
           if(!response.ok)throw Error(await response.text());
           result=await response.json();
           disconnectedAt=undefined;
         }catch(error){
+          // Answering interrupts only the read. Keep the cursor so an event
+          // racing that interruption can be collected with the reply.
+          if(waiting.signal.aborted)continue;
           disconnectedAt??=Date.now();
           if(error instanceof RangeError||Date.now()-disconnectedAt>180000)throw error;
           onEvent({phase:'reconnecting'});
-          await new Promise(resolve=>setTimeout(resolve,1000));
+          await pause(1000);
           continue;
         }
         signal?.throwIfAborted();
@@ -68,26 +83,23 @@ export function aiService(read,viewer=crypto.randomUUID()) {
             (questions?.interaction??(q.kind==='text'||q.kind==='confirm'||q.choices?.length&&!['confirm','handoff'].includes(q.kind)?
               inlineReply:interaction))(q,controller.signal,item);
           void Promise.resolve(answer??null).then(value=>{
-            if(!controller.signal.aborted)item.reply={request:item.id,value};
+            if(controller.signal.aborted)return;
+            item.reply={request:item.id,value};
+            waiting.abort();
           });
         }
         for(const item of result.events){
           onEvent(item.event);
           question?.report?.(item.event);
         }
-        if(question?.reply){
-          try{
-            const reply=await poll('answer',question.reply);
-            if(!reply.ok)throw Error(await reply.text());
-            question=null;
-          }catch(error){if(signal?.aborted)throw error;}
-        }
         if(result.terminal){
           void poll('release').catch(()=>{});
           if(result.terminal.error)throw Error(result.terminal.error);
           return result.terminal.result;
         }
-        await new Promise(resolve=>setTimeout(resolve,350));
+        // Batch bursts of streaming events. Older services and busy pools
+        // keep short polling; user replies and stop always interrupt it.
+        if(!reply&&!question?.reply)await pause(result.watch?(result.events.length?32:0):350);
       }
     }finally{question?.controller.abort();signal?.removeEventListener('abort',stop);}
   }

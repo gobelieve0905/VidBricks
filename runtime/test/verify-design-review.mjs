@@ -51,10 +51,14 @@ try{
         {key:'style',title:'灯光',type:'string',choices:['day','night'],labels:['明亮','夜景'],initial:'night'}]}),
       prompts.confirm({kind:'text',title:'Choose a format',choices:['Wide','Square']}),
       prompts.confirm({kind:'text',title:'Caption',detail:'What should appear?'})];
-    await page.exposeFunction('fixture',request=>{
+    // Emit the final progress before the simulated client finishes. Replies
+    // no longer leave an implicit polling delay for these events.
+    const finished=Promise.withResolvers();
+    await page.exposeFunction('fixture',async request=>{
       assert.equal(request.viewer,'owner');
       if(request.command==='answer')assert(prompts.answer(request.request,request.value));
       const current=prompts.question();
+      if(!current)await finished.promise;
       return {events:[],cursor:0,question:current&&current.id===request.seenQuestion?{id:current.id}:current,
         terminal:!current?{result:{answer:'Done'}}:undefined};
     });
@@ -156,6 +160,7 @@ try{
     assert(await page.$eval('.aiDesigns>.aiTrace:last-child',trace=>
       trace.querySelector('.aiComment')?.textContent==='Checking layout'&&trace.querySelectorAll('.agentTool').length===2&&
       !trace.textContent.includes('PRIVATE')&&!!trace.querySelector('.agentTools[open] .agentError')));
+    finished.resolve();
     await page.waitForSelector('.aiLog .designReview img');
     assert(await page.$eval('.aiLog .agentExchange:last-of-type',node=>
       node.nextElementSibling.querySelector('.aiComment')?.textContent==='Checking layout'));

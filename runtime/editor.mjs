@@ -1,4 +1,4 @@
-import {interactions as createInteractions} from '../src/agent-interactions.mjs';
+import {editorJobs} from './editor-jobs.mjs';
 import {claimEditor,editorSession} from './editor-session.mjs';
 import {lockSession} from '../src/agent-sessions.mjs';
 import {once} from 'node:events';
@@ -183,9 +183,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     pending=compile(directory).then(result=>current=result).finally(()=>{pending=undefined;});
     return pending;
   }
-  // Keep inference independent of individual HTTP connections. A cursor makes
-  // polling idempotent even if the response containing the result is lost.
-  const jobs=new Map();
+  const jobs=editorJobs();
   // Upload and decoder run independently. Either request may arrive first.
   const checks=new Map();
   function importCheck(id){
@@ -202,55 +200,6 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     const check={close,approve:()=>resolve(true),promise};
     checks.set(id,check);
     return check;
-  }
-  function launch(body,work){
-    const job=randomUUID(),controller=new AbortController(),events=[];
-    let timer,cursor=0,terminal;
-    const interactions=createInteractions(controller.signal);
-    const expire=()=>{
-      clearTimeout(timer);
-      timer=setTimeout(()=>{
-        jobs.delete(job);
-        if(!terminal)controller.abort(Error('编辑器连接已中断'));
-      },180000);
-      timer.unref();
-    };
-    const release=()=>{clearTimeout(timer);jobs.delete(job);};
-    jobs.set(job,({after=0,command,request,value,viewer,seenQuestion})=>{
-      if(command!=='shutdown'&&viewer!==body.viewer)throw Error('只能从发起任务的窗口访问');
-      if(command==='answer')interactions.answer(request,value);
-      if(command==='stop'||command==='shutdown'){
-        delete jobs.get(job).ticket;
-        controller.abort(Error('已请求停止'));
-      }
-      if(command==='shutdown'||command==='release'&&terminal)release();
-      else expire();
-      const prompt=viewer===body.viewer&&!terminal?interactions.question():undefined;
-      // Do not resend an attachment, the full handoff or a large patch on every poll.
-      return {cursor,events:events.filter(item=>item.index>after),terminal,
-        question:prompt&&seenQuestion===prompt.id?{id:prompt.id}:prompt};
-    });
-    // Reattach only from the submitting tab. Keep metadata, never retain
-    // the full request (draft, image samples and attachments) for discovery.
-    const {viewer,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,version,revision,draftKey}=body;
-    if(typeof viewer==='string'&&typeof session==='string'){
-      jobs.get(job).ticket={viewer,job,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,
-        version,revision,draftKey,started:Date.now()};
-    }
-    expire();
-    operations++;
-    void work(controller.signal,event=>{
-      // A contact sheet can be large. Only the newest one is useful on reconnect.
-      if(event.phase==='stagePreview'){
-        const previous=events.findIndex(item=>item.event.phase==='stagePreview');
-        if(previous>=0)events.splice(previous,1);
-      }
-      if(event.phase==='receiving'&&events.at(-1)?.event.phase==='receiving')events.pop();
-      events.push({index:++cursor,event});
-      if(events.length>128)events.shift();
-    },interactions).then(result=>{terminal={result};},error=>{terminal={error:error.message||String(error)};})
-      .finally(()=>{interactions.close();operations--;if(jobs.has(job))expire();});
-    return {job};
   }
   async function handle(req,res) {
     const host='127.0.0.1:'+server.address().port;
@@ -329,13 +278,16 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       if(!session.allows(req))return res.writeHead(409).end('编辑会话已失效');
       if(req.url==='/ai-job'){
         if(body.command==='pending'&&typeof body.viewer==='string'){
-          const pending=[...jobs.values()].map(p=>p.ticket).filter(t=>t&&t.viewer===body.viewer&&t.id===body.id);
-          return json({pending});
+          return json({pending:jobs.pending(body.viewer,body.id)});
         }
-        const poll=jobs.get(body.job);
-        if(!poll)return res.writeHead(410).end('任务已结束或连接过期，请查看会话记录');
         if(body.command&&!['stop','release','answer'].includes(body.command))return res.writeHead(400).end();
-        return json(poll(body));
+        const control=new AbortController();
+        res.once('close',()=>control.abort());
+        const response=await jobs.poll(body,control.signal);
+        if(res.destroyed)return;
+        if(!session.allows(req))return res.writeHead(409).end('编辑会话已失效');
+        if(!response)return res.writeHead(410).end('任务已结束或连接过期，请查看会话记录');
+        return json(response);
       }
       if(req.url==='/chats'){
         const control=new AbortController();
@@ -431,7 +383,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         if((res.destroyed||controller.signal.aborted)&&!(body.live===true&&body.detached===true))return;
         if(state!==current)throw Error('工程已变化，请重新预览');
         if(body.live===true&&body.detached===true){
-          return json(launch(body,async(signal,report,interactions)=>{
+          return json(jobs.launch(body,async(signal,report,interactions)=>{
             const finish=chats.track(body);
             try{
               const result=await assistant({directory,executable,agent,state,signal,liveHistory,
@@ -593,7 +545,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         // A Node-only change needs no browser reload. Dropping a previously
         // active UI overlay still switches the page back to the built-in UI.
         return json({version:state.version,revision:state.job.revision,
-          hotfix:hasEditor(patch)?patch.sequence:0,working:Boolean(active||batch?.busy||operations)});
+          hotfix:hasEditor(patch)?patch.sequence:0,working:Boolean(active||batch?.busy||operations||jobs.busy)});
       }
       default: {
         const data=state.assets.get(req.url)??readMedia(directory,state.job.manifest,req.url);
@@ -607,7 +559,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     res.setHeader('X-Frame-Options','DENY');
     res.setHeader('X-Content-Type-Options','nosniff');
     if(req.url.startsWith('/assets/')) res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; sandbox");
-    const operation=req.method==='POST';
+    const operation=req.method==='POST'&&req.url!=='/ai-job';
     if(operation)operations++;
     handle(req,res).finally(()=>{if(operation)operations--;}).catch(error=>{
       if (!res.headersSent) res.writeHead(422,{'content-type':'text/plain;charset=utf-8'});
@@ -624,7 +576,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     chats=openChats(directory,server.address().port);
     releaseArt=retainArt(directory);
   }catch(err){chats?.close();server.close();release();throw err;}
-  return {url:'http://127.0.0.1:'+server.address().port,async close(){for(const check of checks.values())check.close();for(const poll of jobs.values())poll({command:'shutdown'});chats.close();releaseArt();server.close();server.closeAllConnections();try{await batch?.close();}finally{release();}}};
+  return {url:'http://127.0.0.1:'+server.address().port,async close(){for(const check of checks.values())check.close();jobs.close();chats.close();releaseArt();server.close();server.closeAllConnections();try{await batch?.close();}finally{release();}}};
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {

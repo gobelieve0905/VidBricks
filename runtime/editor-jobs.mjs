@@ -1,0 +1,96 @@
+import {randomUUID} from 'node:crypto';
+import {interactions} from '../src/agent-interactions.mjs';
+
+// The lease belongs to the submitting tab, never to a single HTTP request.
+// A lost response can be read again from the same cursor without a new turn.
+export function editorJobs(){
+  const jobs=new Map();
+  let active=0,waiting=0;
+  function launch({viewer,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,version,revision,draftKey},work){
+    const job=randomUUID(),controller=new AbortController(),events=[];
+    let timer,cursor=0,terminal,wake;
+    const notify=()=>wake?.();
+    const prompts=interactions(controller.signal,notify);
+    function release(){
+      clearTimeout(timer);
+      jobs.delete(job);
+      notify();
+    }
+    function expire(){
+      clearTimeout(timer);
+      timer=setTimeout(()=>{
+        release();
+        if(!terminal)controller.abort(Error('编辑器连接已中断'));
+      },180000);
+      timer.unref();
+    }
+    function stop(){
+      delete poll.ticket;
+      controller.abort(Error('已请求停止'));
+      notify();
+    }
+    async function poll({after=0,command,request,value,viewer:owner,seenQuestion,wait},signal){
+      if(owner!==viewer)throw Error('只能从发起任务的窗口访问');
+      if(command==='answer')prompts.answer(request,value);
+      if(command==='stop')stop();
+      if(command==='release'&&terminal)release();
+      else expire();
+      // Leave HTTP connections for replies, saves and media. Extra chats
+      // keep the original short polling cadence until a slot is available.
+      const watch=wait===true&&!wake&&waiting<3&&!controller.signal.aborted;
+      if(watch&&!command&&!terminal&&cursor===after&&seenQuestion===prompts.question()?.id&&!signal?.aborted){
+        const {promise,resolve}=Promise.withResolvers();
+        wake=resolve;
+        waiting++;
+        const timeout=setTimeout(resolve,4000);
+        signal?.addEventListener('abort',resolve,{once:true});
+        try{await promise;}
+        finally{
+          clearTimeout(timeout);
+          signal?.removeEventListener('abort',resolve);
+          waiting--;
+          wake=undefined;
+        }
+      }
+      const question=terminal?undefined:prompts.question();
+      return {cursor,events:events.filter(item=>item.index>after),terminal,
+        question:question&&seenQuestion===question.id?{id:question.id}:question,...(watch?{watch:true}:{})};
+    }
+    // Discovery must not retain the draft, image samples or attachments.
+    if(typeof viewer==='string'&&typeof session==='string'){
+      poll.ticket={viewer,job,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,
+        version,revision,draftKey,started:Date.now()};
+    }
+    function report(event){
+      // A contact sheet can be large. Keep its latest version on reconnect.
+      if(event.phase==='stagePreview'){
+        const previous=events.findIndex(item=>item.event.phase==='stagePreview');
+        if(previous>=0)events.splice(previous,1);
+      }
+      if(event.phase==='receiving'&&events.at(-1)?.event.phase==='receiving')events.pop();
+      events.push({index:++cursor,event});
+      if(events.length>128)events.shift();
+      notify();
+    }
+    jobs.set(job,{poll,close(){release();stop();}});
+    expire();
+    active++;
+    void (async()=>{
+      try{terminal={result:await work(controller.signal,report,prompts)};}
+      catch(error){terminal={error:error?.message||String(error)};}
+      finally{
+        prompts.close();
+        active--;
+        notify();
+        if(jobs.has(job))expire();
+      }
+    })();
+    return {job};
+  }
+  return {
+    launch,get busy(){return active>0;},
+    pending(viewer,id){return [...jobs.values()].map(j=>j.poll.ticket).filter(t=>t&&t.viewer===viewer&&t.id===id);},
+    poll(body,signal){return jobs.get(body.job)?.poll(body,signal);},
+    close(){for(const job of jobs.values())job.close();}
+  };
+}
