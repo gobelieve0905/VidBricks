@@ -52,6 +52,38 @@ test('只有同层同属性有效值的覆盖发生冲突，坐标按轴识别',
   assert.deepEqual(trackEdits(marks,delta(moved,doc),true),[]);
 });
 
+test('旧插画分轴缩放与新透明度并存，重做后保留全部调整，独立位移仍可采用',()=>{
+  const imported={manifest,values:{...values,scalesX:{[art]:135},scalesY:{[art]:77}}};
+  const local=set(imported,art,{opacity:61});
+  const marks=manual(imported,local);
+  const next={manifest,values:{...values,positions:{[art]:[0,27]}}};
+  const review=handoffReview(local,next,id,marks,true);
+  assert.deepEqual(review.hits.map(h=>h.path[0]).sort(),['opacity','scaleX','scaleY']);
+  assert.equal(review.hits.filter(h=>h.override).length,2);
+  const keep=preserveManual(local,next,id,review.hits);
+  assert.deepEqual(delta(local,keep).map(c=>[c.layer,c.path[0],c.value]),[[art,'y',27]]);
+  assert.deepEqual(handoffReview(local,keep,id,marks,true).hits,[]);
+  assert.deepEqual(handoffReview(local,next,id,marks,false).hits.map(h=>h.path[0]),['opacity']);
+  // Both axis overrides still apply, even if the base scale changes.
+  const baseScale={manifest,values:{...local.values,scales:{[art]:145}}};
+  assert.deepEqual(replacementConflicts(local,baseScale,id,marks),[]);
+});
+
+test('讲解片的多段音量覆盖各自提示，同一时段的新手调不重复计入旧设置',()=>{
+  const lesson={id,layerVersion:1,layerEntry:scene.layerEntry,fps:25,width:800,height:600,duration:90,
+    objects:[{id:'voice',name:'旁白',component:'Music',pivot:[0,0],audio:true,from:0,to:90}]};
+  const version=regions=>({manifest:{...manifest,compositions:[{...lesson,regions}]},
+    values:editLayers(lesson,{}, {})});
+  const volume=(from,to,value)=>({from,to,changes:[{path:['layers',id,'edits','voice','opacity'],value}]});
+  const base=version([]),old=version([volume(10,30,41),volume(52,70,23)]);
+  const marks=[{layer:'voice',path:['opacity'],from:16,to:25,baseline:81}];
+  const review=handoffReview(old,base,id,marks,true);
+  const spans=review.hits.sort((a,b)=>a.from-b.from).map(h=>[h.path[0],h.from,h.to,!!h.override]);
+  assert.deepEqual(spans,[['opacity',10,16,true],['opacity',16,25,false],['opacity',25,30,true],['opacity',52,70,true]]);
+  assert.deepEqual(review.retained,[]);
+  assert.deepEqual(replacementConflicts(old,old,id,marks),[]);
+});
+
 test('跨镜头的局部 AI 修改仅清除已确认时段的手调归属',()=>{
   const edited=text(doc,'手调');
   const marks=manual(doc,edited);

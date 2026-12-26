@@ -69,12 +69,20 @@ export function conflictsWith(marks,changes){
 // that stays absent has no effective change and must not trigger a warning.
 export function replacementConflicts(before,after,id,marks,changes=propertyChanges(before,after,id)){
   const hits=conflictsWith(marks,changes);
-  const seen=new Set(hits.map(hit=>hit.layer));
+  // A recently edited field may share a layer with unrelated older overrides.
+  // Only subtract the intervals already reported for the same change.
+  const covered=new Map();
+  const keyOf=c=>JSON.stringify([c.layer,c.path]);
+  for(const hit of hits){
+    const key=keyOf(hit);
+    if(!covered.has(key))covered.set(key,[]);
+    covered.get(key).push(hit);
+  }
+  for(const spans of covered.values())spans.sort((a,b)=>a.from-b.from);
   const scene=selectScene(before.manifest,id);
   let frame,values,nodes;
   for(const change of changes){
     const {layer,path:[field,key],from}=change;
-    if(seen.has(layer))continue;
     // Changes are ordered by region. Resolve each active overlay once.
     if(frame!==from){
       frame=from;
@@ -82,8 +90,7 @@ export function replacementConflicts(before,after,id,marks,changes=propertyChang
       nodes=layerGraph(scene,values).nodes;
     }
     if(layer===null){
-      if(field==='production'){hits.push({...change,override:true});continue;}
-      if(!['timing','landings'].includes(field)||!Object.hasOwn(values[field]??{},key))continue;
+      if(field!=='production'&&(!['timing','landings'].includes(field)||!Object.hasOwn(values[field]??{},key)))continue;
     }else{
       const node=nodes.get(layer);
       if(!node)continue;
@@ -96,12 +103,18 @@ export function replacementConflicts(before,after,id,marks,changes=propertyChang
         : field==='x'||field==='y'?moved
         : field==='scaleX'?scaled||scaledX
         : field==='scaleY'?scaled||scaledY
-        : field==='scale'?scaled||scaledX||scaledY
+        : field==='scale'?scaled
         : Object.hasOwn(content,field)||Object.hasOwn(edit,({parent:'parentId',mode:'timeMode'})[field]??field);
       if(!affected)continue;
     }
-    seen.add(layer);
-    hits.push({...change,override:true});
+    let cursor=from;
+    for(const span of covered.get(keyOf(change))??[]){
+      if(span.from>=change.to)break;
+      if(span.from>cursor)hits.push({...change,from:cursor,to:span.from,override:true});
+      cursor=Math.max(cursor,span.to);
+      if(cursor>=change.to)break;
+    }
+    if(cursor<change.to)hits.push({...change,from:cursor,override:true});
   }
   return hits;
 }
