@@ -1,12 +1,9 @@
 import {agentAction,agentOptions} from '../src/agents.mjs';
-import {publicText} from '../src/agent-connection.mjs';
-import {activityLog} from './agent-activity.mjs';
 import {binding} from '../src/agent-sessions.mjs';
 import {requestAgentText} from '../src/agent-text.mjs';
 import {agentTurn,hasAgentDraft,recoverAgentDraft,clearAgentDraft,verifyAgentDraft} from './agent-turn.mjs';
 import {adDirection} from '../src/video-guide.mjs';
-import {directives,requestedProfile} from './src/turn-directives.mjs';
-import {history as readHistory,remember as recordTurn,manageSession,versionAction,restorePreview} from './assistant-history.mjs';
+import {history as readHistory,remember as recordTurn,manageSession,versionAction,restorePreview,activityLog,publicText} from './assistant-history.mjs';
 import {ask as request,parseAnswer as parseResponse} from './assistant-request.mjs';
 import {editInstructions,editFocus} from './edit-context.mjs';
 import {assistantContext,analyzeAssets,extractEffect} from './assistant-context.mjs';
@@ -241,7 +238,7 @@ async function execute(ctx,body) {
     .map(t=>({id:t.hash,name:t.name,type:t.effect.type,duration:t.effect.duration}));
   const payload={instruction:prompt,effects,conversation,references,attachedFrame:body.attachment?.at,frame:at,composition:id,scope:readScope,
     width:scene.width,height:scene.height,fps:scene.fps,objects};
-  const direction=adDirection(prompt,{local:true,active:requestedProfile(directives(prompt),body.reviewProfile)==='game-ad'});
+  const direction=adDirection(prompt,{local:true,reviewProfile:body.reviewProfile});
   const operations=(direction?direction+'\n':'')+editInstructions(payload,{author:false});
   const {variants}=await import('./variants.mjs');
   return variants({...context,ask,remember},body,payload,operations);

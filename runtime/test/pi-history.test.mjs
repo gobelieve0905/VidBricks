@@ -10,7 +10,7 @@ process.env.PI_CODING_AGENT_SESSION_DIR=path.join(home,'sessions');
 const {piHistory,nativeTurn,transcript,sharedHistory}=await import('../../test/legacy/pi-history.mjs');
 const {openChats}=await import('../open-chats.mjs');
 const {registerProject}=await import('../../src/state.mjs');
-const {remember,history}=await import('../assistant-history.mjs');
+const {remember,history,activityLog}=await import('../assistant-history.mjs');
 const directory=path.join(home,'A'),other=path.join(home,'B');
 for(const folder of [directory,other])fs.mkdirSync(folder);
 test.after(()=>fs.rmSync(home,{recursive:true,force:true}));
@@ -260,7 +260,6 @@ test('跨窗口进度与已完成记录共用字节边界，超长首条不会�
 });
 
 test('长任务只合并连续计数，保留开头的画布参数和最新工具状态',async()=>{
-  const {activityLog}=await import('../agent-activity.mjs');
   const {append,rows}=activityLog();
   const settings={width:1920,height:1080,fps:60,seconds:42};
   append({phase:'brief',settings:{...settings,private:'local'}});

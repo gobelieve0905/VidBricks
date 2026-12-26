@@ -4,11 +4,10 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {hash,saveJson} from '../src/files.mjs';
 import {recycleChat} from './chat-store.mjs';
-import {manageSession} from './assistant-history.mjs';
+import {activityLog,manageSession} from './assistant-history.mjs';
 import {activeChats,creationLocks,creationFile} from './trial.mjs';
 import {stateDir,projects as registry,daemonEndpoint,liveDaemon,daemonFile} from '../src/state.mjs';
 import {readLocal} from './trial.mjs';
-import {activityLog} from './agent-activity.mjs';
 
 // Editors may run in separate processes and on different ports. Only live
 // editors register roots. Never resolve a path supplied by the browser.

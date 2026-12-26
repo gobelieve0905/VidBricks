@@ -32,6 +32,10 @@ test('Node patches are opt-in, restricted by module, imports and interface',asyn
     "import 'node:fs';"+translation,translation+';import(name)',translation+';require("fs")',
     "export * from '../src/files.mjs';"+translation,'const = 1'])
     await assert.rejects(store.install(patch(1,{'node/translation.mjs':text})));
+  for(const dependency of ['./open-chats.mjs','../src/agent-connection.mjs']){
+    const dispatcher='import '+JSON.stringify(dependency)+';\n'+source('assistant.mjs');
+    await assert.rejects(store.install(patch(1,{'node/assistant.mjs':dispatcher})),/Unsupported Node hotfix dependency/);
+  }
   assert.equal(store.status().highest,0);
   const all=Object.fromEntries([...nodeFiles].map(k=>[k,source(k.slice(5))]));
   await store.install(patch(1,all));

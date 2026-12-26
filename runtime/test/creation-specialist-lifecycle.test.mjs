@@ -225,6 +225,8 @@ test('创意版本入口以当前明确指令决定专项，关闭后仍可局�
   const state=await prepare({directory:root,id});
   const intro=adDirection('',{local:true,active:true});
   for(const [prompt,reviewProfile,enabled] of [
+    ['调整位置，保留构图','game-ad',true],
+    ['调整位置，保留构图','general',false],
     ['启用游戏广告专项，调整位置',undefined,true],
     ['关闭游戏广告专项，调整位置','game-ad',false],
     ['不要启用游戏广告专项，调整位置','game-ad',false],
