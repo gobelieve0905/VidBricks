@@ -1,7 +1,9 @@
 import {z} from 'zod';
 import {hash,projectText} from './files.mjs';
+import {layerGraph} from './layers.mjs';
 import {canvasSettings,replaceScene} from '../runtime/src/story.mjs';
 import {briefCanvas} from '../runtime/src/brief.mjs';
+import {effectiveBrief} from '../runtime/src/turn-directives.mjs';
 import {taskMedia} from './task-media.mjs';
 export {taskMedia};
 import {drawingPath,attachDrawings} from '../runtime/generated-art.mjs';
@@ -35,23 +37,45 @@ export function authoring(ledger,id){
   return all.get(id);
 }
 export const beginFields={
-  prompt:z.string().min(1),history:z.array(z.string()).optional(),
+  prompt:z.string().min(1).optional(),history:z.array(z.string()).optional(),
   references:z.array(z.string()).optional(),required:z.array(z.string()).optional(),
+  referenceOnly:z.array(z.string()).optional(),excluded:z.array(z.string()).optional(),
   autoSound:z.boolean().optional(),reviewProfile:z.enum(['general','game-ad']).optional(),
   settings:z.object({width:z.number(),height:z.number(),fps:z.number(),seconds:z.number()}).optional()
 };
+// Switching an existing review does not rebind the brief, replace a
+// candidate or approve it. The current user instruction takes precedence.
+export function profileOnly(task,args){
+  return !!args.reviewProfile&&[undefined,task.prompt,task.authorBrief].includes(args.prompt)&&
+    Object.keys(args).every(k=>['composition','prompt','reviewProfile'].includes(k));
+}
+export function selectProfile(task,profile){
+  const next=(task.userReviewProfile??profile)==='game-ad';
+  if(next===!!task.casualAd)return false;
+  task.casualAd=next;
+  delete task.review;
+  // A different review cannot clear an outstanding user requirement.
+  if(task.delivery?.issue)task.delivery={failed:task.delivery.failed,issue:task.delivery.issue};
+  else delete task.delivery;
+  return true;
+}
 // Inferred numbers are suggestions only. A product label or a reference
 // time code must not prevent the client from opening or sizing a project.
 export function briefFor(task,raw){
   if(task.settings)return canvasSettings(task.settings);
-  try{return canvasSettings(briefCanvas(task.prompt??'',raw));}
+  try{return canvasSettings(briefCanvas(effectiveBrief(task),raw));}
   catch{return {width:raw.width,height:raw.height,fps:raw.fps,seconds:raw.seconds};}
 }
 export function beginTask(task,args,settings,files){
-  const {prompt,history=[],references=[],required=[],autoSound}=args;
+  const {prompt,history=[],references=[],required=[],referenceOnly=[],excluded=[],autoSound}=args;
+  if(!prompt)throw Error('请提供任务 prompt，或仅传 reviewProfile 切换复核');
   const paths=new Set(files.map(f=>f.path));
-  for(const name of [...references,...required])if(!paths.has(name))throw Error('素材不在工程清单 '+name);
-  const next={prompt,history,references,required,settings:args.settings,requirementRevision:task.requirementRevision??0,
+  for(const name of [...references,...required,...referenceOnly,...excluded])if(!paths.has(name))throw Error('素材不在工程清单 '+name);
+  const blocked=new Set([...referenceOnly,...excluded]);
+  const conflict=required.find(path=>blocked.has(path))??referenceOnly.find(path=>excluded.includes(path));
+  if(conflict)throw Error('素材用途冲突，请核对必用、仅参考或排除选择 '+conflict);
+  const next={prompt,history,references:[...new Set([...references,...referenceOnly])].filter(p=>!excluded.includes(p)),
+    required,referenceOnly,excluded,settings:args.settings,requirementRevision:task.requirementRevision??0,
     casualAd:args.reviewProfile==='game-ad'};
   const {confirmDesign,requireDesignApproval,library}=task;
   if(task.design)throw Error('已有设计稿，请沿用当前任务。需要调整时请重新展示设计稿');
@@ -85,9 +109,8 @@ export function replacementValues(manifest,values,plan){
   if(!plan?.scene||plan.preserve)return values;
   return replaceScene({manifest,values},plan.scene.id,plan.scene).values;
 }
-export function compileProposal(root,manifest,id,input,task,base,preserve,priorSources,priorSounds){
-  const brief=task.prompt??'';
-  const settings=programSettings(input,task.settings??base);
+export function proposalConfig(root,manifest,id,input,task,settings,priorSounds){
+  const brief=effectiveBrief(task);
   const files=taskMedia(root,manifest,task,input);
   for(const path of priorSounds?.keys()??[])if(!files.some(f=>f.path===path))files.push({path,name:path.split('/').at(-1),kind:'audio'});
   const intent=creationIntent({prompt:brief,id,doc:{manifest}});
@@ -96,8 +119,56 @@ export function compileProposal(root,manifest,id,input,task,base,preserve,priorS
   const requestedAutoSound=Object.hasOwn(task,'autoSound')?task.autoSound:input.autoSound;
   config.autoSound=automaticSound(input,brief,requestedAutoSound);
   config.finalAudio=config.autoSound||!!input.soundtrack||!!input.objects.some(n=>n.sound);
+  return config;
+}
+// Track only untouched additions made by the host to an unapproved draft.
+// An explicit program submission establishes authorship of every supplied row.
+function provisionalSound(task,scene,source,scored,previous){
+  if(task.design||source.autoSound||source.soundtrack||Array.isArray(source.resourcePlan)&&source.resourcePlan.some(r=>r?.kind==='audio'))return;
+  const present=new Set([...scene.objects,...source.objects].map(row=>row.id));
+  const rows=new Map();
+  for(const row of scored.objects){
+    if(row.kind!=='audio'||row.path&&task.required?.includes(row.path))continue;
+    const digest=hash(JSON.stringify(row));
+    if(!present.has(row.id)||previous?.rows.get(row.id)===digest)rows.set(row.id,digest);
+  }
+  if(rows.size)return {start:task.briefStart??0,rows};
+}
+
+// Never edit the previous candidate. On a change of assignment recompile
+// the patch against its authored tracks, including any edited automatic ones.
+export function currentSoundInput(input,task,prior,values){
+  const auto=prior?.provisionalSound;
+  if(!auto||auto.start===(task.briefStart??0)||task.design)return input;
+  const graph=layerGraph(prior.scene,values);
+  const edited=new Set();
+  function rememberEdits(record){
+    for(const [key,value] of Object.entries(record)){
+      if(auto.rows.has(key))edited.add(key);
+      if(auto.rows.has(value))edited.add(value);
+      if(value&&typeof value==='object')rememberEdits(value);
+    }
+  }
+  rememberEdits(values);
+  const dropped=new Set();
+  for(const row of input.objects){
+    if(!auto.rows.has(row.id)||auto.rows.get(row.id)!==hash(JSON.stringify(row)))continue;
+    const node=graph.nodes.get(row.id);
+    if(!node||edited.has(row.id)||[node,...graph.ancestors(node)].some(n=>n.disabled||n.locked||n.protect?.length))continue;
+    dropped.add(row.id);
+  }
+  if(!dropped.size)return input;
+  const next={...input,objects:input.objects.filter(row=>!dropped.has(row.id))};
+  // completeSound adds new targets to authored simulation events.
+  if(input.simulation?.events)next.simulation={...input.simulation,events:input.simulation.events.map(event=>
+    event.targets?.some(id=>dropped.has(id))?{...event,targets:event.targets.filter(id=>!dropped.has(id))}:event)};
+  return next;
+}
+export function compileProposal(root,manifest,id,input,task,base,preserve,priorSources,priorSounds,previous){
+  const settings=programSettings(input,task.settings??base);
+  const config=proposalConfig(root,manifest,id,input,task,settings,priorSounds);
   let {program}=prepareDraft(input,config);
-  const cues=[];
+  const cues=[],source=program;
   if(config.autoSound)program=completeSound(program,Array.isArray(program.resourcePlan)&&program.resourcePlan.some(n=>n?.kind==='audio')?
     {...config,onCue:cue=>cues.push(cue)}:config);
   const arranged=program.objects.some(n=>n.sound)?arrange(program,config):{program,config};
@@ -128,6 +199,7 @@ export function compileProposal(root,manifest,id,input,task,base,preserve,priorS
   const {next,sources}=attachDrawings(root,doc,program,drawings,id,priorSources);
   const plan={...arranged,cues,preserve,deferred,pendingMotion:compiled.pendingMotion,original:program,drawings,sources,subjects:compiled.subjects,needsMotion:compiled.needsMotion,assets:compiled.assets,
     scene:compiled.scene,revision:hash(JSON.stringify(compiled.scene))};
+  if(config.autoSound||previous)plan.provisionalSound=provisionalSound(task,manifest.compositions.find(c=>c.id===id),source,program,previous);
   for(const [path,bytes] of priorSounds??[])if(compiled.assets.includes(path))(plan.sounds??=new Map()).set(path,bytes);
   return {plan,text:projectText(next.manifest)};
 }

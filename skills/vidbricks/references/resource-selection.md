@@ -13,7 +13,7 @@
 }
 ```
 
-motion 绑定独立画面层，保留原创轨迹，可指定绝对帧 frame，duration 单位为秒。audio 绑定 App 原创 sfx 的 target，或用 frame 对应休闲游戏广告中待补齐的事件音效。不要替换用户音轨、配乐、旁白或已有特效栈。准确描述动作、材质 material、风格 style 和排除项 avoid，缺失条件留空。
+motion 绑定独立画面层，保留原创轨迹，可指定绝对帧 frame，duration 单位为秒。audio 绑定 App 原创 sfx 的 target，或用 frame 指明待补齐的事件音效。不要替换用户音轨、配乐、旁白或已有特效栈。准确描述动作、材质 material、风格 style 和排除项 avoid，缺失条件留空。
 
 可直接交用途，也可先调 video_resources({queries:[...]})，按原顺序读取 results。要选定某一项，把对应结果原样放进该用途的 candidate。目录版本变更时重新查询。用户要求必须采用时写 required=true，失败后说明原因，不换用其他资源。不要把候选或「待试听」当成采用结果。
 

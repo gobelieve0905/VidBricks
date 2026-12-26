@@ -113,7 +113,7 @@ export async function generateWithAgent(options,assets){
   const {answer,draft,session}=await createWithAgent({...options,confirm,confirmDesign,handoff},{id,doc:{manifest,values},references:assets});
   signal.throwIfAborted();
   const {next,plan,sources}=draft;
-  if(!next)throw Error(answer||'没有收到可编辑的工作稿');
+  if(!next||draft.previewOnly)throw Error(draft.issue||answer||'没有收到可编辑的工作稿');
   if(plan?.sounds?.size)await publishSounds(root,next.manifest,plan.sounds,next.manifest.compositions[0],plan.assets);
   if(sources?.size){
     await inCopy(root,next,checkDrawings,[],sources);

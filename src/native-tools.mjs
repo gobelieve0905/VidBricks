@@ -3,9 +3,11 @@ import {requireDesign,designInfo} from './design-review.mjs';
 import {sceneProgram} from '../runtime/creation-native.mjs';
 import {afterWrite,watch,watching} from './author-watch.mjs';
 import {authorTools} from './author-tools.mjs';
-import {workspaceTool,resetWorkspace} from './author-workspace.mjs';
-import {authoring,beginFields,beginTask,compileProposal,stageDrawing,programSettings,taskMedia} from './authoring-session.mjs';
+import {workspaceTool,resetWorkspace,runtimeStatus} from './author-workspace.mjs';
+import {authoring,beginFields,beginTask,profileOnly,selectProfile,currentSoundInput,proposalConfig,compileProposal,stageDrawing,programSettings,taskMedia} from './authoring-session.mjs';
+import {directives,effectiveBrief,requestedProfile} from '../runtime/src/turn-directives.mjs';
 import {extractRotation} from '../runtime/creation-motion.mjs';
+import {taskMediaBindings} from './task-media.mjs';
 import {adDirection,authoringCapabilities} from './video-guide.mjs';
 import {expand} from '../runtime/creation-layer.mjs';
 import {creationDefaults} from '../runtime/creation-defaults.mjs';
@@ -29,13 +31,35 @@ const item=z.record(z.string(),z.unknown());
 export const nativeTools={
   ...Object.fromEntries(Object.entries(authorTools).map(([name,[description,shape]])=>[name,[description,{...shape,composition}]])),
   video_image:['Reopen a reference by source path or its number from video_begin. Use video_frames for arbitrary frames.',{composition,image:z.number().int().positive().optional(),source:z.string().min(1).optional()}],
-  video_begin:['Bind the user brief, settings, selected reference paths and required originals if not already supplied. Use only user-authorized material. Optional reviewProfile selects general or game-ad checks. autoSound opts into automatic scoring.',{composition,...beginFields}],
-  video_task:['Read the selected native composition, revision, capabilities, layers, assets, editable drawings or observation evidence. Long results use page.',{composition,page,section:z.enum(['task','layers','assets','evidence','instruction','history','drawings']).optional()}],
+  video_begin:['Bind prompt, settings, reference paths, required originals, referenceOnly (inspect without placing) and excluded paths. Preserve user choices. Use only user-authorized material. To change checks on an existing task or draft, send only reviewProfile (general or game-ad). Explicit user controls take priority. autoSound opts into automatic scoring.',{composition,...beginFields}],
+  video_task:['Read the selected composition, revision, current edit scope, staging options and detected video_run languages. Sections include layers, assets, editable drawings and observation evidence. Long results use page.',{composition,page,section:z.enum(['task','layers','assets','evidence','instruction','history','drawings']).optional()}],
   video_context:['Read one staged native layer by id and optional fields or absolute [from,to) frame interval.',{composition,page,id:z.string(),fields:z.array(z.string()).optional(),from:z.number().int().optional(),to:z.number().int().optional()}],
   video_append:['Append native objects or App kind layers (ellipse, rectangle, text, group, audio, image, video) with unique IDs. Optional shot uses shot-relative keys.',{...base,objects:z.array(item).min(1),shot:z.object({name:z.string(),from:z.number().int(),to:z.number().int()}).optional()}],
   video_patch:['Patch native layers by id and changes including text, color, pivot, size, opacity, keys (props merge, keyEdits update existing frames), or upsert timing events.',{...base,patches:z.array(z.object({id:z.string(),changes:item})).optional(),events:z.array(item).optional()}],
   video_compute:[computeTool().description+' In replace mode return a Studio scene with objects and no id to compile repeat, parts, simulation and editableSets. Or return a native {...scene,objects} with its id. Use project media paths for sound.',{...base,page,expression:z.string(),mode:z.enum(['inspect','append','patch','replace'])}]
 };
+function taskCapabilities(surface,workspace,context,task,design){
+  const capabilities={...authoringCapabilities(surface),...runtimeStatus()};
+  if(workspace.bound)capabilities.target='Stage a task candidate. Application is outside this tool channel.';
+  const readOnly=context?.mode==='consult';
+  const choice=context?.access==='awaiting_choice';
+  const review=design&&!['approved','relayed'].includes(design.status);
+  if(readOnly||choice||review||context?.mode==='selection'){
+    if(surface==='window')capabilities.selection='Read the current scope and revision with studio_selection. Inspect with studio_layers.';
+    if(surface==='project')capabilities.selection='Inspect layers and revision with video_layers.';
+    if(readOnly||choice||review){
+      const reason=readOnly?'Read only.':choice?'Wait for the user to choose.':'Wait for user approval of the current design.';
+      capabilities.target=reason+' Inspect and experiment in work/ without staging.';
+      capabilities.scene=capabilities.target;
+    }else{
+      capabilities.scene='Stage within the user scope via studio_preview. Edits may also come from a workFile.';
+    }
+    capabilities.source=capabilities.scene;
+    delete capabilities.stageFile;
+  }
+  if(task.casualAd)capabilities.specialist=adDirection(effectiveBrief(task),{active:true});
+  return capabilities;
+}
 export function nativeTool(root,workspace,stage,name,args,signal,surface,ledger){
   const run=async()=>{
     const result=await executeNative(root,workspace,stage,name,args,signal,surface,ledger);
@@ -85,19 +109,32 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     return {...r,details:{...r.details,image:args.image}};
   }
   if(name==='video_begin'){
+    if(profileOnly(task,args)){
+      if(selectProfile(task,args.reviewProfile))workspace.profileChanged?.();
+      return result({reviewProfile:task.casualAd?'game-ad':'general',casualAd:!!task.casualAd,
+        specialist:task.casualAd?adDirection(effectiveBrief(task),{active:true}):undefined});
+    }
     // A client can add context without replacing the user's original
     // instructions or dropping media selected in the editor.
     const brief=workspace.bound?{...args,prompt:task.prompt||args.prompt,settings:args.settings??task.settings,
-      history:args.history??task.history,reviewProfile:args.reviewProfile??(task.casualAd?'game-ad':'general'),
-      references:[...new Set([...task.references??[],...args.references??[]])],
-      required:[...new Set([...task.required??[],...args.required??[]])],
-      autoSound:task.autoSound??args.autoSound}:args;
-    const retained=workspace.bound&&{drawings:task.drawings,pendingDrawing:task.pendingDrawing,delivery:task.delivery};
+      history:args.history??task.history,reviewProfile:task.userReviewProfile??args.reviewProfile??(task.casualAd?'game-ad':'general'),
+      references:[...new Set([...task.userReferences??[],...args.references??task.references??[]])],
+      required:[...new Set([...task.userRequired??[],...args.required??task.required??[]])],
+      referenceOnly:[...new Set([...task.userReferenceOnly??[],...args.referenceOnly??task.referenceOnly??[]])],
+      excluded:[...new Set([...task.userExcluded??[],...args.excluded??task.excluded??[]])],
+      autoSound:task.autoSound??args.autoSound}:{...args,reviewProfile:requestedProfile(directives(args.prompt),args.reviewProfile)};
+    const retained=workspace.bound&&{mediaBase:task.mediaBase,userReferences:task.userReferences,userRequired:task.userRequired,
+      userReferenceOnly:task.userReferenceOnly,userExcluded:task.userExcluded,mentions:task.mentions,
+      drawings:task.drawings,pendingDrawing:task.pendingDrawing,delivery:task.delivery,
+      briefStart:task.briefStart,userReviewProfile:task.userReviewProfile};
     const info=beginTask(task,brief,settings,listMedia(root,manifest,{fonts:true}));
     if(retained)Object.assign(task,retained);
-    if(info.casualAd)info.specialist=adDirection(brief.prompt,{active:true});
+    else task.declaredBy='agent';
+    info.reviewProfile=task.casualAd?'game-ad':'general';
+    if(info.casualAd)info.specialist=adDirection(effectiveBrief(task),{active:true});
     if(workspace.bound&&brief.prompt!==args.prompt){
       task.authorBrief=args.prompt;
+      task.authorBriefStart=task.briefStart??0;
       return result({...info,prompt:task.authorBrief,userPrompt:task.prompt});
     }
     if(!workspace.bound){
@@ -116,15 +153,19 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     const {files,components}=drawing();
     return result({components,files:Object.keys({...files,...task.drawings})});
   }
-  if(name==='video_task'&&args.section==='instruction')return result({prompt:task.authorBrief??task.prompt??'',userPrompt:task.authorBrief?task.prompt:undefined,settings,references:task.references,required:task.required,...Object.hasOwn(task,'autoSound')?{autoSound:task.autoSound}:{} });
+  const context=workspace.currentContext?.();
+  const binding=context?{mediaBindings:context.mediaBindings,excluded:context.excluded,referenceOnly:context.referenceOnly,taskRevision:context.taskRevision,baseRevision:context.baseRevision,scope:context.scope,
+    access:context.access,reviewProfile:context.reviewProfile,origins:context.origins,autoSound:context.autoSound}:{reviewProfile:task.casualAd?'game-ad':'general',
+    mediaBindings:taskMediaBindings(root,manifest,task),excluded:task.excluded,referenceOnly:task.referenceOnly};
+  if(name==='video_task'&&args.section==='instruction')return result({...binding,prompt:task.authorBrief??task.prompt??'',userPrompt:task.authorBrief?task.prompt:undefined,settings,references:task.references,required:task.required,...Object.hasOwn(task,'autoSound')?{autoSound:task.autoSound}:{} });
   if(name==='video_task'&&args.section==='history')return result(task.history??[]);
   if(name==='video_task'&&args.section==='evidence')return result({...ledger?.summary(),watch:watching(task),providerInput:ledger?.providerInput?.()});
-  const capabilities=authoringCapabilities(surface);
-  if(workspace.bound)capabilities.target='Current editor preview. Return the candidate to the user for application in the editor.';
-  if(name==='video_task'&&task.casualAd)capabilities.specialist=adDirection(task.prompt,{active:true});
-  if(name==='video_task')return result(args.section==='assets'?taskMedia(root,manifest,task):
-    args.section==='layers'?scene.objects.map(({id,component,from,to,parentId,editGroup,anchor,link})=>({id,component,from,to,parentId,editGroup,anchor,link})):
-    {revision,sceneRevision:revision,proposalRevision:workspace.proposalRevision?.(),previewRevision:workspace.previewRevision,id,settings,design:designInfo(task),brief:task.prompt,references:task.references,required:task.required,duration,events:scene.events,objects:scene.objects.length,capabilities,codeVideoPipeline});
+  if(name==='video_task'){
+    if(args.section==='assets')return result(taskMedia(root,manifest,task));
+    if(args.section==='layers')return result(scene.objects.map(({id,component,from,to,parentId,editGroup,anchor,link})=>({id,component,from,to,parentId,editGroup,anchor,link})));
+    const design=designInfo(task),capabilities=taskCapabilities(surface,workspace,context,task,design);
+    return result({...binding,snapshotAt:context?.snapshotAt,revision,sceneRevision:revision,proposalRevision:context?.proposalRevision??workspace.proposalRevision?.(),previewRevision:workspace.previewRevision,id,settings,design,brief:task.prompt,references:task.references,required:task.required,duration,events:scene.events,objects:scene.objects.length,capabilities,codeVideoPipeline});
+  }
   if(name==='video_context')return result({...queryContext(root,args,scene),codeVideoPipeline});
   const prior=ledger?.plan(id);
   const authored=prior?.native?undefined:prior?.original;
@@ -144,7 +185,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
         manifest:live,values:workspace.values??JSON.parse(workspace.read('vidbricks-refine.json')??'{}'),
         drawings:{...drawing().files,...task.drawings},sceneRevision:hash(native)};
     };
-    return workspaceTool({owner:task,workspaceFile:workspace.workspaceFile,root,id,manifest,settings,task:{prompt,authorBrief,references,required,composition:id,...workspace.context},assets:taskMedia(root,manifest,task),getCurrent,
+    return workspaceTool({owner:task,workspaceFile:workspace.workspaceFile,root,id,manifest,settings,task:{prompt,authorBrief,references,required,composition:id,...workspace.context,...binding},assets:taskMedia(root,manifest,task),getCurrent,
       // Compile a private sketch. No stage, plan, final receipts or watch.
       renderDesign:async(input,files,query)=>{
         const sketch={...task,drawings:{},autoSound:false};
@@ -189,7 +230,8 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
     // before staging, without treating its expression fields as native keys.
     if(next.id===undefined&&Array.isArray(next.objects)){
       const start=performance.now();
-      let compiled=compileProposal(root,manifest,id,next,task,settings,preserve,workspace.sources,prior?.sounds);
+      if(useProgram)next=currentSoundInput(next,task,prior,workspace.values??{});
+      let compiled=compileProposal(root,manifest,id,next,task,settings,preserve,workspace.sources,prior?.sounds,useProgram?prior.provisionalSound:undefined);
       if(Array.isArray(compiled.plan.original.resourcePlan)&&compiled.plan.original.resourcePlan.length){
         const {trialProposal}=await import('./resource-trials.mjs');
         const values=workspace.values??JSON.parse(workspace.read('vidbricks-refine.json')??'{}');
@@ -266,7 +308,7 @@ async function executeNative(root,workspace,stage,name,args,signal,surface,ledge
       const assets=new Set(next.objects.flatMap(row=>row.content?.asset?.options?.map(o=>o.path)??[]));
       const sounds=new Map([...(prior.sounds??[])].filter(([name])=>assets.has(name)));
       if(sounds.size)ledger.recordPlan(next,[],{native:true,original:next,scene:next,sounds,assets:[...assets],
-        config:{...prior.config,settings:canvas},revision:hash(JSON.stringify(next))});
+        config:proposalConfig(root,manifest,id,next,task,canvas,sounds),revision:hash(JSON.stringify(next))});
       else ledger.plans.delete(id);
     }
     task.settings=canvas;

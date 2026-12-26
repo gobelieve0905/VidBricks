@@ -42,17 +42,20 @@ export function buildIdentity(runtime=import.meta.dirname){
       'assistant.mjs','trial.mjs','generated-art.mjs','src/story.mjs','src/brief.mjs','creation-context.mjs','src/editor/creation.mjs',
       'src/editor/intent.mjs','src/editor/assistant.mjs','src/editor/assistant-references.mjs','src/editor/assistant-review.mjs',
       'creation-draft.mjs','creation-native.mjs','creation-layer.mjs','creation-diagnostics.mjs','chat-store.mjs','agent-review.mjs','observations.mjs','../src/author-tools.mjs','../src/author-workspace.mjs','../src/author-js.mjs','../src/author-native.mjs',
+      'motion-requirements.mjs','resource-selection.mjs','../src/resource-trials.mjs','production-evidence.mjs','design-evidence.mjs','../src/task-media.mjs',
       'agent-scene.mjs','src/index.tsx','src/art.tsx','src/builtins.json','src/editor/ai-conversation.mjs',
       '../src/authoring-session.mjs','../src/scene-compute.mjs','../src/scene-patch.mjs',
       '../src/position-check.mjs','../src/native-tools.mjs','../src/production-transport.mjs','../src/mcp.mjs',
       '../src/live-production.mjs','../src/video-guide.mjs'],
     agents:['agent-turn.mjs','staged-sound.mjs','../src/agent-interactions.mjs','../src/agent-questions.mjs','src/editor/agent-timeline.mjs','src/editor/chat-queue.mjs','src/editor/forms.mjs','../src/studio-tools.mjs','../src/studio-task.mjs','../src/app-plugin.mjs','open-chats.mjs','src/editor/assistant-service.mjs','src/editor/agent-controls.mjs',
       'src/editor/ai-conversation.mjs','src/editor/chat-sidebar.mjs','../src/agents.mjs','../src/agent-sessions.mjs',
+      '../src/agent-delivery.mjs','../src/agent-capabilities.mjs','src/turn-directives.mjs','../src/turn-context.mjs',
       '../src/agent-catalog.mjs','../src/agent-connection.mjs','../src/agent-transport.mjs','../src/agent-pi.mjs','../src/pi-questionnaire.mjs','../src/pi-stream.mjs','../src/agent-codex.mjs',
       '../src/agent-claude.mjs','../src/agent-acp.mjs','../src/agent-channel.mjs','../src/agent-tool.mjs','../src/agent-task.mjs',
-      '../src/agent-mcp.mjs','../src/agent-turn-loop.mjs','../src/agent-cli.mjs','../src/agent-draft.mjs','../src/agent-text.mjs','../src/agent-project.mjs','../src/agent-feedback.mjs','../src/skill-manifest.mjs'],
+      '../src/agent-mcp.mjs','../src/agent-turn-loop.mjs','../src/agent-cli.mjs','../src/agent-draft.mjs','../src/agent-text.mjs','../src/agent-project.mjs','../src/agent-feedback.mjs','../src/frame-evidence.mjs','../src/skill-manifest.mjs'],
     skill:['../skills/vidbricks/references/assets.md','../skills/vidbricks/SKILL.md','../skills/vidbricks/references/workspace.md','../skills/vidbricks/references/authoring.md','../skills/vidbricks/references/workflow.md',
-      '../skills/casual-game-creative-director/SKILL.md','../src/video-guide.mjs']
+      '../skills/vidbricks/references/resource-selection.md','../skills/casual-game-creative-director/SKILL.md',
+      '../skills/casual-game-creative-director/references/gameplay-design.md','../skills/casual-game-creative-director/references/quality-review.md','../src/video-guide.mjs']
   };
   for(const [name,files] of Object.entries(authoring)){
     for(const file of files){

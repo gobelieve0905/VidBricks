@@ -1,5 +1,6 @@
 import {projectBytes} from '../src/project-size.mjs';
-import {cleanBrief} from './src/creation-requirements.mjs';
+import {gameplayRequest} from './src/creation-requirements.mjs';
+import {motionRequested} from './motion-requirements.mjs';
 import {maxLayers,maxMotionKeys} from './src/creation-limits.mjs';
 import {creationDefaults} from './creation-defaults.mjs';
 import {temporary,placeholder,checkDeliveryScene,hasOutput} from './src/delivery-check.mjs';
@@ -247,27 +248,12 @@ export function compileScene(program,{id,settings,files,brief,expectedSubjects,r
   const {paths,subjects}=checkInstances(scene,program.editableSets??[],repeated,expectedSubjects);
   const visuals=scene.objects.filter(l=>!l.audio&&!l.group);
   if(!visuals.length)throw Error('没有可编辑画面');
-  const required=files.filter(f=>f.required).map(f=>f.path);
-  if(required.length)scene.requiredAssets=required;
-  if(!isolated)checkDeliveryScene(scene,{});
+  const required=files.filter(f=>f.required&&f.userRequired!==false).map(f=>f.path);
+  if(!isolated)checkDeliveryScene(scene,{},{required});
   const timed=scene.objects.some(l=>!l.audio&&(l.from>0||l.to<scene.timing.duration||l.keys?.length>1||l.effects?.length||l.animation||l.component==='Video'||program.components?.some(c=>c.name===l.component)));
-  const needsMotion=[brief,...(intent?.user?.revisions??[])].reduce((prior,message)=>{
-    const text=cleanBrief(message??'');
-    const staticOutput=/(?:海报|静帧|插画|静物|单图|一张|poster|illustration|still image|animation style)/i.test(text);
-    const still=/(?:全片|只要|只需|仅做|做成|保持)?(?:静态(?:画面|海报|图片|示意图)|静止不动|不要动画|无动画|static (?:image|poster))/i.test(text);
-    const positive=text.split(/[，,。；;！!\n]/).some(part=>
-      !/(?:不要|不需要|无需|不用|取消|禁止|静态|静止|无动画|不动|\b(?:no|without|static|still)\b)/i.test(part)&&
-      (!still&&/参考[^。]{0,24}玩法|演示玩法|玩法演示|游戏操作|gameplay\s+(?:demo|video)/i.test(part)||
-      (!staticOutput||/动起来|播放|动效|动画视频/.test(part))&&
-      /动画(?!风|感|主题|设计|艺术)|旋转(?:起来|[，。！\s]|$|\d)|旋出|飞入|弹跳|运动(?:起来|[，。！\s]|$)|\b(?:animate|animation|rotate|bounce)\b/i.test(part)));
-    return positive||(!/(?:静态|静止|不要动画|取消动画|无动画|no animation|static)/i.test(text)&&prior);
-  },false);
-  const pendingMotion=needsMotion&&!timed?'需求包含动作，请添加可编辑关键帧或动画':undefined;
+  const messages=[brief,...intent?.user?.revisions??[]];
+  const needsMotion=motionRequested(...messages)||!!gameplayRequest(...messages);
+  const pendingMotion=needsMotion&&!timed?'需求包含动作，当前只有静止画面。请补充可见变化，可用逐帧图层、视频、关键帧或自绘等方式':undefined;
   if(pendingMotion&&!deferMotion)throw Error(pendingMotion);
-  // A reference may accompany a perfectly valid video-only edit. A
-  // specifically required original may itself be the user's desired clip.
-  const referenceOnly=new Set(files.filter(f=>f.reference&&!f.required&&f.kind==='video').map(f=>f.path));
-  if(needsMotion&&visuals.every(l=>l.component==='Video'&&referenceOnly.has(l.content?.asset?.default)))
-    throw Error('成片只有参考视频，请使用创作素材或点名必用的原片');
   return {scene,metrics,subjects,needsMotion,...(pendingMotion?{pendingMotion}:{}),animated:motionSources(scene,program.components).tracks,assets:[...paths]};
 }

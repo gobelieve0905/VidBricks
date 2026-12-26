@@ -148,7 +148,7 @@ export function codexClient(entry,ctx){
       }
       if(!thread||p.threadId!==thread||turn&&p.turnId&&p.turnId!==turn)return;
       if(e.method==='serverRequest/resolved')return questions.cancel(p.requestId);
-      if(e.method==='turn/started'&&!turn)turn=p.turn.id;
+      if(e.method==='turn/started'&&!turn){turn=p.turn.id;ctx.delivery.acknowledged();}
       if(e.method==='item/started'){
         const item=p.item;
         if(['commandExecution','fileChange'].includes(item.type))items.set(item.id,item);
@@ -190,7 +190,7 @@ export function codexClient(entry,ctx){
     await io.setup('initialize',{clientInfo:{name:'vidbricks',title:'VidBricks',version:ctx.version}});
     io.notify('initialized',{});
     const mcp=ctx.mcpInjection;
-    ctx.capabilityDetails={...ctx.capabilityDetails,mcp:mcp?.status==='configured',mcpInjection:mcp?.status??'unavailable',imageInput:true,audioInput:null,sessionResume:true,
+    ctx.capabilityDetails={...ctx.capabilityDetails,mcp:mcp?.status==='configured',mcpInjection:mcp?.status??'unavailable',imageInput:null,audioInput:null,sessionResume:true,
       modelSelection:true,reasoningSelection:true,permissionRequests:true};
     if(ctx.inspect){
       if(ctx.inspect==='sessions'){
@@ -243,15 +243,36 @@ export function codexClient(entry,ctx){
       workspaceWrite:protectedTurn||mode==='readonly'?false:mode==='workspacewrite'||full?true:null,
       network:protectedTurn?false:full?true:typeof policy?.networkAccess==='boolean'?policy.networkAccess:null
     };
-    if((ctx.capabilityRequirements?.workspaceWrite||ctx.capabilityRequirements?.nativePermissions?.workspaceWrite)&&
-      ctx.capabilityDetails.nativePermissions.workspaceWrite!==true)throw Error('原生工作区写入权限未确认，未发送任务');
+    // A model can explicitly decline images even though the wire protocol
+    // accepts image blocks. A missing catalog does not remove optional input.
+    ctx.imageTransport=true;
+    const selected=ctx.model||native.model;
+    if(selected&&(ctx.images?.length||ctx.capabilityRequirements?.imageInput)){
+      let cursor;
+      const seen=new Set();
+      try{
+        do{
+          seen.add(cursor);
+          const page=await io.setup('model/list',cursor?{cursor}:{});
+          const match=page.data.find(m=>m.id===selected||m.model===selected);
+          if(match){
+            if(Array.isArray(match.inputModalities))ctx.capabilityDetails.imageInput=match.inputModalities.includes('image');
+            break;
+          }
+          cursor=page.nextCursor;
+        }while(cursor&&!seen.has(cursor));
+      }catch{ctx.signal.throwIfAborted();}
+    }
     if(native.thread.status?.type==='active')throw Error('此 Codex 会话仍在执行任务，请稍后连接');
+    ctx.preparePrompt();
     ctx.bound(thread);
     announce(ctx,ctx.model||native.model,ctx.thinking||native.reasoningEffort,entry);
     const channel=ctx.capabilityDetails.taskChannel;
     const routing=channel?.preferred==='stdio'
       ?(channel.cliWritable===false?'本轮终端为只读。':'')+'VidBricks MCP '+(channel.stdioReady?'已与草稿通道连通':'已配置，可先发现并调用工具确认连接')+
-        '，优先直接调用本轮工具读取媒体、制作和暂存候选。任务 CLI 可备用，无需手动申请提权。原生工具照常使用。':'';
+        '。请按当前任务范围使用本轮工具，具体能力见 video_task。'+
+        (channel.cliWritable===false?'任务 CLI 可读 context 和 skill，队列操作请用本轮 MCP。':'任务 CLI 可备用。')+'原生工具照常使用。':
+        channel?.cliWritable===false?'任务 CLI 只读，可读 context 和 skill。本轮未注入 MCP，仍可使用已授权的原生工具。':'';
     const prompt=routing?[ctx.prompt,routing].join('\n\n'):ctx.prompt;
     ctx.reportPrompt?.(prompt);
     const input=[{type:'text',text:prompt,text_elements:[]},...(ctx.images??[]).map(b=>({type:'image',url:'data:'+b.mimeType+';base64,'+b.data}))];
@@ -261,7 +282,7 @@ export function codexClient(entry,ctx){
       ...(permissions.approvalsReviewer?{approvalsReviewer:reviewer}:{}),
       ...(typeof policy==='object'?{sandboxPolicy:policy}:{})}:
       protectedTurn?{sandboxPolicy:{type:'readOnly',networkAccess:false}}:{};
-    const created=await io.request('turn/start',{threadId:thread,input,...turnPermissions,...ctx.model?{model:ctx.model}:{},...ctx.thinking?{effort:ctx.thinking}:{}});
+    const created=await io.submit('turn/start',{threadId:thread,input,...turnPermissions,...ctx.model?{model:ctx.model}:{},...ctx.thinking?{effort:ctx.thinking}:{}});
     if(turn&&turn!==created.turn.id)throw Error('Codex 返回的轮次不一致');
     turn=created.turn.id;
     io.interrupt(()=>{void io.request('turn/interrupt',{threadId:thread,turnId:turn}).catch(()=>{});});

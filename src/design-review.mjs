@@ -1,6 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import {hash} from './files.mjs';
+import {motionRequested} from '../runtime/motion-requirements.mjs';
 import {gameplayRequest} from '../runtime/src/creation-requirements.mjs';
+import {checkTaskMedia,hasMediaRules} from '../runtime/src/delivery-check.mjs';
+import {effectiveBrief} from '../runtime/src/turn-directives.mjs';
 
 // Kept outside the manifest, prompt and work files. A drawing is a reference
 // for human judgement, never a required pixel match or a prescribed layout.
@@ -61,7 +64,7 @@ export function deliveryIssue(task,plan,revision,{manual=false}={}){
   if(manual&&!task.design&&!task.requireDesignApproval&&!check?.failed)return;
   if(check?.revision===revision&&check?.design===task.design?.revision)
     return check.issue;
-  if(task.design||gameplayRequest(task.prompt)||check?.issue)
+  if(task.design||gameplayRequest(effectiveBrief(task))||check?.issue)
     return '请对当前候选调用 video_verify，核对用户要求的结果。';
 }
 export function assertDelivery(task,plan,revision){
@@ -78,16 +81,27 @@ export function noteDelivery(task,revision,report){
   return !issue;
 }
 
-export async function checkOutput(directory,id,output){
-  if(!output)return;
+// Direct application need not take a prescribed tool path. When no check
+// already covered this output, measure visual change at the handoff itself.
+export async function checkOutput(directory,id,output,{task,ledger,signal}={}){
+  const motion=task&&motionRequested(effectiveBrief(task));
+  if(!output&&!motion&&!hasMediaRules(task))return;
   const {prepare}=await import('../runtime/host.mjs');
   const {outputRevision}=await import('../runtime/control-audit.mjs');
-  if(outputRevision(await prepare({directory,id}))!==output)
+  const snapshot=await prepare({directory,id});
+  checkTaskMedia(task,snapshot.job.manifest.compositions.find(s=>s.id===id),snapshot.job.values);
+  if(output&&outputRevision(snapshot)!==output)
     throw Error('当前画面、素材或声音已变，请用 video_verify 重新检查。');
+  if(motion&&(!output||task.delivery?.output!==output||task.delivery.issue)){
+    const {verifyMotionOutput}=await import('../runtime/agent-review.mjs');
+    await verifyMotionOutput(snapshot,ledger,signal);
+  }
 }
 
-export async function checkDraftOutput(root,id,{next,output,sources,plan}){
-  if(!next||!output)return;
+export async function checkDraftOutput(root,id,{next,output,sources,plan,previewOnly},review){
+  if(!next)return;
+  if(!previewOnly)checkTaskMedia(review?.task,next.manifest.compositions.find(s=>s.id===id),next.values);
+  if(!output&&(previewOnly||!motionRequested(effectiveBrief(review?.task))))return;
   const {inCopy}=await import('../runtime/trial.mjs');
-  await inCopy(root,next,dir=>checkOutput(dir,id,output),[],sources,plan?.sounds);
+  await inCopy(root,next,dir=>checkOutput(dir,id,output,previewOnly?undefined:review),[],sources,plan?.sounds);
 }

@@ -3,6 +3,7 @@ import {binding} from '../src/agent-sessions.mjs';
 import {requestAgentText} from '../src/agent-text.mjs';
 import {agentTurn,hasAgentDraft,recoverAgentDraft,clearAgentDraft,verifyAgentDraft} from './agent-turn.mjs';
 import {adDirection} from '../src/video-guide.mjs';
+import {directives,requestedProfile} from './src/turn-directives.mjs';
 import {history as readHistory,remember as recordTurn,manageSession,versionAction,restorePreview} from './assistant-history.mjs';
 import {ask as request,parseAnswer as parseResponse} from './assistant-request.mjs';
 import {editInstructions,editFocus} from './edit-context.mjs';
@@ -77,6 +78,15 @@ export async function assistant(ctx,body) {
   const activity=[],meter=modelUsage();
   const report=event=>{
     meter.observe(event);
+    if(tracked&&event.phase==='promptDelivery'){
+      // Preserve each send separately on multi-turn tasks. Never persist
+      // attachment bytes, client arguments or credentials here.
+      const attempts=meta.deliveries??=[];
+      if(['not_sent','sent'].includes(event.delivery.status)||!attempts.length)attempts.push(event.delivery);
+      else attempts[attempts.length-1]=event.delivery;
+    }
+    if(tracked&&event.phase==='toolFinished'&&event.tool==='request'&&event.images&&event.status==='returned')
+      meta.attachmentImagesReturned=(meta.attachmentImagesReturned??0)+event.images;
     if(tracked&&['brief','commentary','reasoning','receiving','tool','nativeToolEnd','toolFinished','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render'].includes(event.phase)){
       const {phase,tool,source,call,status,elapsedMs,settings,references,samples,layers,animated,frames,assets,reasoning,characters}=event;
       const text=phase==='commentary'?event.text:phase==='retry'?event.reason:undefined;
@@ -133,6 +143,8 @@ export async function assistant(ctx,body) {
     return updates.length?{...result,updatedBrief:brief()}:result;
   } catch(error) {
     if(tracked && typeof id==='string' && id.length<=180){
+      const last=meta.deliveries?.at(-1);
+      if(last?.status==='acknowledged')last.status='execution_failed';
       const reason=ctx.signal.reason?.message??'';
       const userStopped=ctx.signal.aborted&&/^(已请求停止|已停止(?:任务)?)$/.test(reason);
       const result=String(error?.message??error??'任务失败').replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,500);
@@ -228,7 +240,7 @@ async function execute(ctx,body) {
     .map(t=>({id:t.hash,name:t.name,type:t.effect.type,duration:t.effect.duration}));
   const payload={instruction:prompt,effects,conversation,references,attachedFrame:body.attachment?.at,frame:at,composition:id,scope:readScope,
     width:scene.width,height:scene.height,fps:scene.fps,objects};
-  const direction=adDirection(prompt,{conversation,local:true,active:body.reviewProfile==='game-ad'});
+  const direction=adDirection(prompt,{local:true,active:requestedProfile(directives(prompt),body.reviewProfile)==='game-ad'});
   const operations=(direction?direction+'\n':'')+editInstructions(payload,{author:false});
   const {variants}=await import('./variants.mjs');
   return variants({...context,ask,remember},body,payload,operations);

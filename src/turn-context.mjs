@@ -54,13 +54,16 @@ export function createTurnContext(input={}){
   context.selectedLayers=normalizeSelectedLayers(source.selectedLayers);
   context.selection=arrayOfStrings(source.selection?.length?source.selection:context.selectedLayers.map(row=>row.id));
   context.mentions=normalizeReferences(source.mentions);
-  context.references=normalizeReferences(source.references);
+  // Media bindings use paths. Older clients also pass structured references.
+  context.references=(Array.isArray(source.references)?source.references:[]).flatMap(item=>
+    typeof item==='string'&&item?[item]:normalizeReferences([item]));
   context.attachments=normalizeReferences(source.attachments);
   context.permissionProfile=typeof source.permissionProfile==='string'&&source.permissionProfile.trim()?
     source.permissionProfile:'controlled-authoring';
   if(source.canvas&&typeof source.canvas==='object')context.canvas={...source.canvas};
   if(source.settings&&typeof source.settings==='object')context.settings={...source.settings};
-  if(source.required!==undefined)context.required=arrayOfStrings(source.required);
+  for(const key of ['required','excluded','referenceOnly'])if(source[key]!==undefined)context[key]=arrayOfStrings(source[key]);
+  if(source.mediaBindings!==undefined)context.mediaBindings=normalizeReferences(source.mediaBindings);
   if(source.mode!==undefined)context.mode=String(source.mode);
   if(source.codeVideoPipelineFingerprint!==undefined)
     context.codeVideoPipelineFingerprint=String(source.codeVideoPipelineFingerprint);

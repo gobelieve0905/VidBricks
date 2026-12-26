@@ -68,7 +68,7 @@ function foreground(io,ctx,finish){
     const marker=++sequence;
     inflight.add(marker);
     try{
-      const result=await io.request('session/prompt',{sessionId,prompt});
+      const result=initial?await io.submit('session/prompt',{sessionId,prompt}):await io.request('session/prompt',{sessionId,prompt});
       if(typeof result?.messageId!=='string'||!result.messageId)throw Error('ACP 未确认消息已插入会话');
       latest=Math.max(latest,seen.get(result.messageId)??marker);
       if(initial)first=true;
@@ -146,6 +146,7 @@ export function acpClient(entry,ctx){
       if(e.id!=null&&e.method)return io.unsupported(e.id);
       if(e.method!=='session/update'||!streaming||p.sessionId!==session)return;
       const u=p.update;
+      if(['agent_message','agent_message_chunk','tool_call'].includes(u.sessionUpdate))ctx.delivery.acknowledged();
       lifecycle?.update(session,u);
       if(lifecycle&&['agent_message','agent_message_chunk'].includes(u.sessionUpdate)){
         const old=messages.get(u.messageId)??'';
@@ -207,11 +208,14 @@ export function acpClient(entry,ctx){
     const options={cwd:ctx.cwd};
     let available=[];
     if(ctx.session&&!canResume)throw Error('当前 ACP 连接无法恢复指定会话，未自动新建');
-    if(ctx.model||ctx.thinking){
+    if(ctx.model||ctx.thinking||caps.sessionCapabilities?.options&&
+      (ctx.capabilityRequirements?.modelSelection||ctx.capabilityRequirements?.reasoningSelection)){
       if(!caps.sessionCapabilities?.options)
         throw Error('当前 ACP Agent 未声明会话配置能力，无法应用 VidBricks 的模型或推理选择');
       const query={cwd:ctx.cwd,...ctx.session?{sessionId:ctx.session}:{}};
       available=configOptions(await io.setup('session/options',query));
+      ctx.capabilityDetails.modelSelection=!!findOption(available,'model');
+      ctx.capabilityDetails.reasoningSelection=!!findOption(available,'thinking');
       const selected=requestedConfig(available,ctx.model,ctx.thinking);
       if(selected.length)options.configOptions=v2?selected.map(o=>({...o,type:'select'})):selected;
     }
@@ -225,12 +229,14 @@ export function acpClient(entry,ctx){
     if(state?.sessionId&&session!==state.sessionId)throw Error('目标 Agent 返回了不同的会话，未发送');
     if(!session||state?.cwd&&!sameDirectory(state.cwd,ctx.cwd))throw Error('无法确认原生会话或工程目录，未发送');
     ctx.capabilityDetails.cwdVerified=state?.cwd?true:null;
-    ctx.bound(session,{resume:!!(caps.loadSession||caps.sessionCapabilities?.resume)});
     const actual=configOptions(state);
     for(const entry of options.configOptions??[]){
       const applied=actual.find(option=>option.id===entry.configId);
       if(applied?.currentValue!==entry.value)throw Error(`ACP Agent 未接受所选配置 ${entry.configId}，未发送`);
     }
+    ctx.preparePrompt();
+    ctx.reportPrompt?.(ctx.prompt);
+    ctx.bound(session,{resume:canResume});
     announce(ctx,selectedConfig(actual,'model')||ctx.model||state?.models?.currentModelId,
       selectedConfig(actual,'thinking')||ctx.thinking,entry);
     io.interrupt(()=>io.notify('session/cancel',{sessionId:session}));
@@ -244,7 +250,7 @@ export function acpClient(entry,ctx){
       await lifecycle.submit(session,prompt,true);
       return io.result;
     }
-    const result=await io.request('session/prompt',{sessionId:session,prompt});
+    const result=await io.submit('session/prompt',{sessionId:session,prompt});
     if(result.stopReason!=='end_turn')throw Error('ACP · '+publicText(result.stopReason||'未完成'));
     return {session,answer,usage:result.usage??usage};
   });

@@ -34,15 +34,16 @@ export function connection(entry,args,ctx){
     if(closed||!child.stdin.writable)return false;
     child.stdin.write(JSON.stringify(message)+'\n');return true;
   }
-  function request(method,params={},timeout=0){
+  function request(method,params={},timeout=0,submission=false){
     if(failed)return Promise.reject(failed);
     const id=randomUUID(),p=Promise.withResolvers();
     const timer=timeout?setTimeout(()=>{
       pending.delete(id);p.reject(Error(entry.name+' 未及时响应 '+method+'，请在原生客户端检查连接和登录状态'));
     },timeout):undefined;
-    pending.set(id,{...p,timer});
+    pending.set(id,{...p,timer,submission});
     const ok=send(entry.protocol==='pi'?{...params,id,type:method}:{jsonrpc:'2.0',id,method,params});
     if(!ok)fail(Error(entry.name+' 已断开'));
+    else if(submission)ctx.delivery.sent();
     return p.promise;
   }
   function receive(e){
@@ -50,6 +51,7 @@ export function connection(entry,args,ctx){
     const waiting=pending.get(e.id);
     if(waiting&&(e.type==='response'||!e.method&&('result' in e||'error' in e))){
       clearTimeout(waiting.timer);pending.delete(e.id);
+      if(waiting.submission)ctx.delivery.acknowledged();
       if(e.error||e.success===false)waiting.reject(Object.assign(Error(publicText(e.error?.message??e.error??'Agent 请求失败').slice(0,900)),{code:e.error?.code}));
       else waiting.resolve(e.type==='response'?e.data:e.result);
       return;
@@ -95,6 +97,7 @@ export function connection(entry,args,ctx){
     })();
   }
   return {send,request,close,
+    submit:(method,params)=>request(method,params,0,true),
     setup:(method,params)=>request(method,params,30000),
     notify:(method,params)=>send({jsonrpc:'2.0',method,params}),
     reply:(id,result)=>send({jsonrpc:'2.0',id,result}),

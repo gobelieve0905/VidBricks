@@ -47,6 +47,17 @@ installAuthor(executable,async({call:invoke,prompt:message,images,send})=>{
   assert.deepEqual([settings.width,settings.height,settings.fps,settings.seconds],[1080,1920,30,59]);
   assert.deepEqual(files.filter(f=>f.required).map(f=>f.path),['artwork/sunrise.svg']);
   assert.equal(refs.length,2);
+  const states=Object.fromEntries(task.mediaBindings.map(row=>[row.path,row]));
+  assert.equal(states['artwork/sunrise.svg'].userRequired,true);
+  assert.equal(states['artwork/night.svg'].purpose,'excluded');
+  assert.equal(states['Style-720 X 1280.webm'].purpose,'reference-only');
+  assert.equal(states['Motion.webm'].purpose,'reference');
+  for(const row of Object.values(states)){
+    assert.equal(row.source,'user');
+    assert.ok(row.version);
+    assert.equal(files.find(f=>f.path===row.path).version,row.version);
+  }
+  assert(message.includes('"purpose":"reference-only"')&&message.includes('"purpose":"excluded"'));
   assert(refs.every(f=>!f.required&&f.kind==='video'));
   assert(message.includes('三个独立的泡泡'));
   const family=files.map(f=>f.path).filter(f=>/^item_\d+\.svg$/.test(f)).sort();
@@ -149,7 +160,9 @@ try{
       n.dispatchEvent(new CustomEvent('resources',{detail:names.map(key=>({type:'asset',key}))}));
       n.value+=' 字母旋出动画，三个独立的泡泡，尺寸1080x1920，时长59s';
       n.dispatchEvent(new Event('input'));
-    },names);
+    },[...names,'artwork/night.svg']);
+    await page.select('.aiChips [data-media-purpose="Style-720 X 1280.webm"]','reference-only');
+    await page.select('.aiChips [data-media-purpose="artwork/night.svg"]','excluded');
     await page.click('#aiRequest');
     // An explicit width, height and duration proceed without a second prompt.
     assert.equal(await page.$('.aiSettingsConflict'),null);

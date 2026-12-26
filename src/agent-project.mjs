@@ -60,7 +60,7 @@ export function projectBase(root){
 }
 export async function stageProjectDraft(root,file,base,draft,signal){
   const {next,plan,sources}=draft;
-  if(!next)return;
+  if(!next||draft.previewOnly)return;
   if(sources?.size)await inCopy(root,next,checkDrawings,[],sources,plan?.sounds);
   signal.throwIfAborted();
   const {source,original,manifest,values}=base;
@@ -115,7 +115,8 @@ export async function projectTask(options,file,context){
   const result=await createWithAgent({...options,composition:id,projectId},{id,projectId,doc:{manifest:base.manifest,values:base.values},
     workspaceFile:options.chat?bindingPath(root,id,options.chat)+'.work':undefined,
     scope,selection:context.selection,frame:context.frame,mentions:context.mentions,
-    references:context.references,required:context.required,settings:context.settings});
+    references:context.references,required:context.required,excluded:context.excluded,referenceOnly:context.referenceOnly,settings:context.settings,reviewProfile:context.reviewProfile,
+    readOnly:context.mode==='consult',permissionProfile:context.permissionProfile,autoSound:context.autoSound});
   await stageProjectDraft(root,file,base,result.draft,options.signal);
   return result;
 }

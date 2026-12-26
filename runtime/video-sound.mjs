@@ -86,7 +86,7 @@ export function soundtrack(brief,files,settings,ad=false){
   const music=!silent&&!voiceOnly&&!/(?:不要|不加|不用|无|关闭|去掉|no)\s*(?:背景音乐|音乐|配乐|bgm|(?:background )?music)|只要音效|(?:sound effects|sfx) only/i.test(brief);
   const effects=!silent&&!voiceOnly&&!/(?:不要|不加|不用|无|关闭|去掉|no)\s*(?:音效|sfx|sound effects?)|只要(?:音乐|配乐|bgm)|music only/i.test(brief);
   const original=/原创|从零|自行生成|不复用|from scratch/i.test(brief);
-  const library=files.filter(f=>f.kind==='audio'&&!f.reference&&(f.required||!original));
+  const library=files.filter(f=>f.kind==='audio'&&!f.excluded&&!f.referenceOnly&&!f.reference&&(f.required||!original));
   const pick=(re,required=false)=>library.find(f=>(!required||f.required)&&re.test([f.label,f.name,f.usage,f.tags].join(' ')));
   // A generated WAV is a single stem, not the complete mix.
   const bed=library.find(f=>(!ad||f.required)&&(f.required||!/^VB-music-[0-9a-f]{24}\.wav$/i.test(f.name))&&

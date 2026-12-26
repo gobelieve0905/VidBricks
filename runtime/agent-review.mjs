@@ -1,6 +1,11 @@
+import {checkTaskMedia} from './src/delivery-check.mjs';
+import {motionRequested} from './motion-requirements.mjs';
+import {effectiveBrief} from './src/turn-directives.mjs';
 import {reviewCoverage,coverageNote} from './review-scope.mjs';
+import {gameplaySources} from './production-evidence.mjs';
 import {assessDelivery} from './design-evidence.mjs';
-import {authoring,taskMedia} from '../src/authoring-session.mjs';
+import {authoring} from '../src/authoring-session.mjs';
+import {mediaRevisions,refreshTaskFiles} from '../src/task-media.mjs';
 import {assetFile} from '../src/content-project.mjs';
 import {visualProgram,draftFrames} from './draft-preview.mjs';
 import {auditControls,auditDrawingChange,outputRevision,trialImages} from './control-audit.mjs';
@@ -157,7 +162,9 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
         }
         sheet.data[dest+3]=255;
       }
-      if(fine){
+      // Subpixel strokes in authored drawings can disappear between
+      // thumbnail samples even when no motion requirement was declared.
+      if(fine||custom.length){
         const data=png.data;
         if(!varied)varied=data.some((v,j)=>j%4!==3&&Math.abs(v-data[j%4])>8);
         if(!differences[i]&&previousPixels&&!data.equals(previousPixels)){
@@ -185,6 +192,20 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
   const result={frames,changed,drawingDetails,image,flat,differences,sheet,w,h,columns};
   if(memo&&!signal?.aborted)visualMemos.set(memo,{key,result,notes});
   return result;
+}
+
+// A short custom animation may fall entirely between automatic probes.
+// Accept any comparable full frames returned for this exact render revision.
+function observedChange(ledger,id,revision){
+  return !!ledger?.differentFrames?.(id,revision,authorFrames(ledger,id,revision));
+}
+export async function verifyMotionOutput(snapshot,ledger,signal){
+  const {job}=snapshot;
+  const scene=job.manifest.compositions.find(item=>item.id===job.scene.id);
+  if(observedChange(ledger,scene.id,outputRevision(snapshot)))return;
+  const {changed}=await inspect({...snapshot,job:{...job,isolated:true}},scene,signal,[],undefined,{needsMotion:true});
+  if(!changed)throw Object.assign(Error('本版抽检未见用户要求的画面变化。可用 video_pick 或 video_frames 自选变化前后的全幅帧补查，或修改工作稿。'),
+    {code:'MOTION_UNVERIFIED'});
 }
 
 // Compare the author's chosen interval in the composition and in the actual
@@ -443,7 +464,7 @@ async function auditScene({snapshot,preview,next,host,program,config,signal,pend
     config.measure?.('render');
     const verifiedIds=[...new Set([...(host?preview.trackIds??[]:subjects),...validation.categories.flatMap(c=>c.ids)])];
     const request=gameplayOf(config);
-    const revision=request&&outputRevision(snapshot);
+    const revision=(request||needsMotion)&&outputRevision(snapshot);
     const selected=request&&config.reviewSelection?.(revision);
     const sample=selected?.verdict?.revision===revision?selected?.verdict?.evidence?.gameplay:undefined;
     const additional=sample?.frames?.filter(f=>selected.observed.includes(f)).slice(0,maxShotProbes);
@@ -462,10 +483,8 @@ async function auditScene({snapshot,preview,next,host,program,config,signal,pend
     visualEvidence(validation,preview,frames,flat,differences);
     validation.warnings.push(...unitWarnings(preview,next.values,config.reviewIds));
     if(request){
-      const references=config.files.filter(f=>f.kind==='video'&&f.reference);
-      const marked=references.filter(f=>f.role==='gameplay');
-      const sources=marked.length?marked:references.filter(f=>!['style','ending'].includes(f.role));
-      const unseen=request.value==='reference'?sources.filter(f=>!config.sequences?.has(f.path)).map(f=>f.path):[];
+      const sources=gameplaySources(config.files,request,config.brief);
+      const unseen=sources.filter(f=>!config.sequences?.has(f.path)).map(f=>f.path);
       validation.action=await actionEvidence(snapshot,preview,signal,inspected,request,sample,unseen,config.independentReview);
     }
     const motion=motionSources(preview,next.manifest.components);
@@ -474,13 +493,15 @@ async function auditScene({snapshot,preview,next,host,program,config,signal,pend
       motion.note='当前只发现图层时间切换，未找到运动轨道、可见视频或自绘组件。片尾变化不能证明主体按要求完成了动作。请自选操作前、中、后的帧核对，按需修订。';
     }
     noteControls(validation,controls);
-    if(needsMotion&&!changed){
-      const possible=custom.length||preview.objects.some(n=>!n.audio&&(
+    // Gameplay already checks the visible transition and its actor. A
+    // generic check must not override or duplicate its stronger evidence.
+    if(needsMotion&&!changed&&(!request||request.value==='ad')&&!observedChange(config.visualMemo,preview.id,revision)){
+      const possible=custom.length||motion.custom||motion.tracks||motion.clips||preview.objects.some(n=>!n.audio&&(
         n.from>0||n.to<preview.timing.duration||n.animation||n.effects?.length||n.component==='Video'||
         n.keys?.some(k=>['x','y','scale','opacity'].some(key=>k[key]!==n.keys[0][key]))));
       if(!possible)throw Object.assign(Error('用户要求动作，但轨道静止且没有画面变化'),{site:{frames,image}});
       validation.motionUnverified=true;
-      validation.warnings.push('已设置动画，但抽检帧未发现画面变化，请核对运动时段与遮挡');
+      validation.warnings.push('抽检帧未发现画面变化。可用 video_pick 或 video_frames 自选变化前后的全幅帧补查，或核对运动时段与遮挡');
     }
     config.measure?.('subjects');
     const layers=config.local||config.reviewIds?undefined:layerRequestEvidence(config,preview,next.values);
@@ -522,7 +543,7 @@ async function auditScene({snapshot,preview,next,host,program,config,signal,pend
 export function authorFrames(ledger,id,revision){
   if(!revision||!ledger)return [];
   return [...new Set(ledger.summary().drafts
-    .filter(r=>r.composition===id&&r.revision===revision&&!r.layer&&!r.cropped).flatMap(r=>r.frames))];
+    .filter(r=>r.composition===id&&r.revision===revision&&!r.layer&&!r.cropped&&!r.unusable).flatMap(r=>r.frames))];
 }
 
 export const reviewId=(config,program,files)=>hash(JSON.stringify([config,program,files]));
@@ -642,7 +663,7 @@ export function drawingSources(root,snapshot){
 }
 // Only reuse control probes within the same task and exact output digest.
 const controlMemos=new WeakMap();
-export async function verifyNative(root,id,signal,ledger,shot,review,controlProgress,references){
+export async function verifyNative(root,id,signal,ledger,shot,review,controlProgress,references,mediaRoot=root){
   const start=performance.now();
   const {checkDesktopProject}=await import('../src/migration.mjs');
   const report=checkDesktopProject(root,{edits:shot===undefined,editSession:ledger});
@@ -670,15 +691,22 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
     if(plan?.config&&(plan.config.requirementRevision??0)!==requirementRevision)
       throw Error('需求已更新，请通过 video_patch 或 video_write 更新工作稿后再核对');
     if(plan?.deferred)throw Error('草稿尚未完成，'+plan.deferred);
+    checkTaskMedia(task,scene,snapshot.job.values);
     const program=plan?.original??{};
     const owner=plan??ledger;
     const design=task.design;
     const previous=task.review?.design===design?.revision?task.review?.verdict:undefined;
     const verdictFor=revision=>review??(previous?.revision===revision?previous:undefined);
     if(owner&&!controlMemos.has(owner))controlMemos.set(owner,{});
-    const config={...(plan?authorAudio(plan.config,program):{id:scene.id,brief:task.prompt,files:task.references?.length?taskMedia(root,snapshot.job.manifest,task):[]}),
+    const brief=task.prompt===undefined?plan?.config?.brief??'':effectiveBrief(task);
+    const profile=task.casualAd;
+    const config={...(plan?authorAudio({...plan.config,brief},program):{id:scene.id,brief}),
+      files:refreshTaskFiles(mediaRoot,snapshot.job.manifest,task,program,plan?.config?.files),
+      casualAd:profile??plan?.config?.casualAd,
       visualMemo:ledger,performance:{visualCacheHit:false},controlProgress,controlMemo:owner?controlMemos.get(owner):undefined};
-    const receiptsByPath=new Map((program.references??[]).map(r=>[r.path,r]));
+    // A note without a content revision belongs to the originally compiled file.
+    const replaced=new Set(config.files.filter(f=>Object.hasOwn(f,'compiledVersion')).map(f=>f.path));
+    const receiptsByPath=new Map((program.references??[]).filter(r=>r.revision||!replaced.has(r.path)).map(r=>[r.path,r]));
     const imported=new Map(task.externalObservations);
     const allowed=new Set(config.files.filter(f=>f.reference&&f.kind==='video').map(f=>f.path));
     for(const row of references??[]){
@@ -723,24 +751,27 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
     const usage=ledger?.summary();
     // Reuse only the expensive checks. Assess user requirements, approvals
     // and the creative verdict separately against live evidence on every call.
-    const key=ledger&&hash(JSON.stringify([revision,program,files,report.pending,subjects,plan?.needsMotion,plan?.split,
+    const needsMotion=plan?.needsMotion??motionRequested(brief);
+    const key=ledger&&hash(JSON.stringify([revision,program,files,report.pending,subjects,needsMotion,plan?.split,
       config.settings,config.intent,config.assertions,config.files,config.brief,config.finalAudio,config.autoSound,config.casualAd,requirementRevision,
       config.referenceEvidence,[...config.sequences??[]],usage?.sources,usage?.audio,
-      verdictFor(revision)?.evidence?.gameplay,authorFrames(ledger,scene.id,revision)]));
+      verdictFor(revision)?.evidence?.gameplay,authorFrames(ledger,scene.id,revision),
+      needsMotion?ledger.frameEvidenceVersion?.():undefined]));
     const cached=ledger&&auditMemos.get(ledger);
     signal?.throwIfAborted();
     const hit=!!cached&&key===cached.key;
     const audit=hit?structuredClone(cached.value):await auditScene({snapshot,preview:scene,next:snapshot.job,
-      program,config,signal,pending:report.pending,custom,files,subjects,needsMotion:plan?.needsMotion,
+      program,config,signal,pending:report.pending,custom,files,subjects,needsMotion,
       musicRows:program.objects?.filter(n=>n.sound?.kind==='music'),split:plan?.split});
     signal?.throwIfAborted();
     if(ledger&&!hit)auditMemos.set(ledger,{key,value:structuredClone(audit)});
     config.performance.auditCacheHit=hit;
     if(hit)Object.assign(config.performance,{visualCacheHit:true,visualMs:0});
+    const assetRevisions=plan&&await mediaRevisions(mediaRoot,snapshot,ledger,digests,signal,usage);
     const {frames,image,controls,changed,flat,validation}=audit;
     const details={composition:scene.id,frames,controls,changed,flat,validation,
       ...config.referenceEvidence?.length?{referenceEvidence:config.referenceEvidence}:{},revision};
-    if(requirementRevision!==(task.requirementRevision??0))throw Error('核对期间需求更新，请重新检查');
+    if(requirementRevision!==(task.requirementRevision??0)||profile!==task.casualAd)throw Error('核对期间需求更新，请重新检查');
     if(design!==task.design)throw Error('设计稿已更新，请重新检查');
     if(references||task.externalObservations)task.externalObservations=imported;
     if(review)task.review={design:design?.revision,verdict:review};
@@ -760,13 +791,14 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
     const sheets=ledger?.sheetFrames?.(details.revision)??[];
     if(plan){
       const {productionEvidence}=await import('./production-evidence.mjs');
-      details.observations=productionEvidence(config.files,{...program,references:notes},{assets:plan.assets,referenceEvidence:config.referenceEvidence},ledger);
-      if(config.casualAd){
-        const {creativeQuality}=await import('./creative-quality.mjs');
-        const observedFrames=authorFrames(ledger,scene.id,details.revision);
-        details.quality=creativeQuality({validation,frames:sheets,changed,observedFrames},verdict,config.brief);
-        if(!verdict)details.review=(await import('./creative-quality.mjs')).reviewContract;
-      }
+      details.observations=productionEvidence(config.files,{...program,references:notes},
+        {assets:plan.assets,referenceEvidence:config.referenceEvidence,assetRevisions,revision},ledger);
+    }
+    if(config.casualAd){
+      const {creativeQuality,reviewContract}=await import('./creative-quality.mjs');
+      const observedFrames=authorFrames(ledger,scene.id,details.revision);
+      details.quality=creativeQuality({validation,frames:sheets,changed,observedFrames},verdict,config.brief);
+      if(!verdict)details.review=reviewContract;
     }
     details.coverage=reviewCoverage({scene,frames,sheets,goals:design?.outcomes,observed:authorFrames(ledger,scene.id,details.revision),verdict,validation,quality:details.quality});
     details.scopeNote=coverageNote(details.coverage);

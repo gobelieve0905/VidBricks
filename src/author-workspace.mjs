@@ -30,6 +30,13 @@ export function runtimeNames(){
   const js=shell&&/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell))&&fs.lstatSync(shell,{throwIfNoEntry:false})?.isFile();
   return [...(js?['javascript','typescript']:[]),...nativeCapabilities()];
 }
+// Discovery is local to video_run. It cannot tell which tools the client
+// can use, and a probe error must not prevent inspection of the task.
+export function runtimeStatus(){
+  const runtimeScope='Detected video_run languages only. Client-native tools follow their own permissions.';
+  try{return {languages:runtimeNames(),runtimeScope};}
+  catch{return {languages:null,runtimeScope,runtimeIssue:'Discovery failed. Retry video_workspace status.'};}
+}
 function checked(name,prefix='work/'){
   if(typeof name!=='string'||!name.startsWith(prefix)||name.length>768||name.split('/').length>32||
       name.split('/').some(p=>!p||p.startsWith('.')||/[. ]$|[\x00-\x1f\\:*?"<>|]/.test(p)||
@@ -404,7 +411,7 @@ export async function workspaceTool(context,name,args,signal){
         ...(reply.code===0?{}:{isError:true})};
     }
     switch(args.action){
-      case 'status':return result({languages:runtimeNames(),scope:state.file?'chat':'task',limits:{...workLimits,...historyLimits,scriptBytes:2*MiB,scriptSeconds:30,jsWriteBytes:32*MiB,viewBytes:8*MiB},bytes:verifyWorkFiles(files),
+      case 'status':return result({...runtimeStatus(),scope:state.file?'chat':'task',limits:{...workLimits,...historyLimits,scriptBytes:2*MiB,scriptSeconds:30,jsWriteBytes:32*MiB,viewBytes:8*MiB},bytes:verifyWorkFiles(files),
         files:files.size,checkpoints:state.history.length,sceneRevision:ctx.sceneRevision,usage:rules});
       case 'script':
         if(!state.script)throw Error('上次运行没有脚本源码');

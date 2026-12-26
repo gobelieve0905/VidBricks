@@ -7,11 +7,13 @@ import {validateProject} from '../runtime/src/contract.mjs';
 import {schema} from '../runtime/src/schema.mjs';
 import {chooseResources,applyWinners} from '../runtime/library-trial.mjs';
 import {replacementValues} from './authoring-session.mjs';
+import {effectiveBrief} from '../runtime/src/turn-directives.mjs';
 
 // Only explicit optional placements participate. The untouched compilation
 // stays usable if a package, local audition or second validation fails.
 export async function trialProposal(root,base,values,compiled,task,signal){
   const {plan,text}=compiled;
+  const brief=effectiveBrief(task);
   const {resourcePlan:requests,...original}=plan.original;
   const requested=requests.slice(0,6);
   const fallback=reason=>({...compiled,resourceTrials:requested.map(q=>({target:q?.target,from:'original',reason}))});
@@ -25,7 +27,7 @@ export async function trialProposal(root,base,values,compiled,task,signal){
       decisions.push({target:q?.target,from:'original',reason:'请检查用途、目标、时段或重复绑定'});continue;
     }
     if(q.required===true)required.add(need.target);
-    const policy=reusePolicy(task.prompt,need.kind);
+    const policy=reusePolicy(brief,need.kind);
     if(!policy.public&&(!policy.project||need.candidate?.from==='public')){
       decisions.push({target:need.target,from:'original',reason:policy.reason});continue;
     }
@@ -46,7 +48,7 @@ export async function trialProposal(root,base,values,compiled,task,signal){
     const manifest=JSON.parse(text),id=plan.scene.id;
     const doc={manifest,values:replacementValues(base,values,plan)};
     const snapshot=await inCopy(root,doc,directory=>prepare({directory,id}),[],plan.sources,plan.sounds);
-    const trial=await chooseResources({snapshot,plans,brief:task.prompt,directory:root,files:plan.config.files,
+    const trial=await chooseResources({snapshot,plans,brief,directory:root,files:plan.config.files,
       signal,split:plan.split,library:task.library===undefined?publicLibrary:task.library});
     decisions.push(...trial.decisions);
     checkRequired();

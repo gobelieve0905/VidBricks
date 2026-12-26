@@ -251,7 +251,7 @@ async function audio(q,meta,signal,read,allowAudio){
   const requested=q.to??end,until=meta.asset?Math.min(requested,end):requested;
   if(from>=until||until>end)throw Error('音频区间越界，有效范围 [0,'+end+')');
   const chunk=Math.max(1,Math.min(300,Math.floor(fps*6)));
-  const bounds={clientReceived:null,listened:null,requestedTo:requested,...requested>until?{availableTo:end,truncated:true}:{}};
+  const bounds={receipt:'returned',clientReceived:null,listened:null,requestedTo:requested,...requested>until?{availableTo:end,truncated:true}:{}};
   if(q.summary){
     if(q.wav)throw Error('summary 汇总完整区间，试听请单独用 wav 和 from/to');
     let peak=0,sum=0,count=0,clippedSamples=0;
@@ -333,7 +333,7 @@ function unfinished(error,program,settings){
     const last=program.shots?.at(-1)?.to;
     return Number.isSafeInteger(last)&&last>0&&last<Math.round(settings.seconds*settings.fps);
   }
-  return /^(?:未使用指定素材 |请先完成正式画面，原型或占位方案不能交付|需求包含动作，请添加可编辑关键帧或动画|用户要求 \d+ 个可编辑主体，仅绑定 )/.test(error.message)||
+  return /^(?:未使用指定素材 |请先完成正式画面，原型或占位方案不能交付|需求包含动作，当前只有静止画面|用户要求 \d+ 个可编辑主体，仅绑定 )/.test(error.message)||
     /(?: 仍为临时占位，请| 需要 \d+ 个互不嵌套、可独立编辑的图层或组。)/.test(error.message);
 }
 export async function observeProject(root,name,q,signal,options={}){

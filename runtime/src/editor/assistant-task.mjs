@@ -1,9 +1,10 @@
+import {directives} from '../turn-directives.mjs';
 import {briefRows} from './assistant-ideas.mjs';
 import {requestScope} from '../creation-impact.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,el} from './forms.mjs';
 
-export function taskSummary({prompt,read,scene,store,writePrompt,selection}){
+export function taskSummary({prompt,read,scene,writePrompt,target}){
   const task=el('details','taskScope');
   const taskTitle=el('summary'),taskBody=el('small');
   const clauses=el('div','briefRows');
@@ -30,7 +31,7 @@ export function taskSummary({prompt,read,scene,store,writePrompt,selection}){
   }
   function describeTask(){
     const text=prompt.value.trim();
-    const state=read(),ids=selection();
+    const state=read(),actual=target(),ids=actual.ids??actual.targets??[];
     task.hidden=!text;showClauses();
     if(!text){task.open=false;taskTitle.textContent=taskTitle.title=taskBody.textContent='';return;}
 
@@ -38,11 +39,16 @@ export function taskSummary({prompt,read,scene,store,writePrompt,selection}){
     if(task.open){
       try{
         const impact=requestScope(scene,{prompt:text,selection:ids,frame:state.frame},state.current.values);
-        if(impact.kind==='rule')scope=ui('长期规则 · 检查后续关卡与锁定副本','Rule · check subsequent levels and locked copies');
-        if(impact.kind==='operation')scope=ui('仅本次操作 · ','Single operation · ')+impact.event;
-      }catch(error){scope=error.message;}
+        if(impact.kind==='rule')scope+=' · '+ui('长期规则 · 检查后续关卡与锁定副本','Rule · check subsequent levels and locked copies');
+        if(impact.kind==='operation')scope+=' · '+ui('仅本次操作 · ','Single operation · ')+impact.event;
+      }catch(error){scope+=' · '+error.message;}
     }
-    if(store.range)scope+=ui(' · 所选时段',' · Selected range');
+    if(actual.kind==='range')scope+=ui(' · 第 '+actual.from+'–'+(actual.to-1)+' 帧',' · Frames '+actual.from+'–'+(actual.to-1));
+    const gate=directives(text);
+    if(gate.readOnly)scope=ui('仅咨询','Read only')+' · '+scope;
+    else if(gate.choice)scope=ui('等你选择后再改','Wait for your choice')+' · '+scope;
+    else if(gate.review)scope=ui('先确认设计','Review first')+' · '+scope;
+    scope+=' · '+(scene.name??scene.id);
     taskBody.textContent=ui('发送前可移除上方引用，修改将先预览。','Remove references before sending. Preview edits before applying.');
     taskTitle.textContent=ui('本次任务 · ','This task · ')+scope;
     taskTitle.title=scope;

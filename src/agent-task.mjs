@@ -1,3 +1,4 @@
+import {imageBlock} from './agent-delivery.mjs';
 import {runtimeDiagnostic} from './runtime-diagnostic.mjs';
 import {prepareAgentCopy} from './agent-copy.mjs';
 import {binding} from './agent-sessions.mjs';
@@ -38,7 +39,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
     execute(name,args,stop){
       if(name!=='request')return tools.execute(name,args,stop);
       if(externalHandoff)options.report?.({phase:'handoffRead'});
-      return {content:[{type:'text',text:currentRequest},{type:'text',text:JSON.stringify(tools.currentContext?.()??context)},...options.images??[]]};
+      return {content:[{type:'text',text:currentRequest},{type:'text',text:JSON.stringify(tools.currentContext?.()??context)},...(options.images??[]).filter(imageBlock).map(b=>({...b,type:'image'}))]};
     }
   };
   const skill=videoGuide('skill');
@@ -105,7 +106,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
         currentRequest+='\n'+message;
         tools.revise?.(message);
         options.report?.({phase:'steerDelivered'});
-        link.writeContext({...packet,request:currentRequest,context:tools.currentContext?.()??context});
+        if(!tools.onContextChange)link.writeContext({...packet,request:currentRequest,context:tools.currentContext?.()??context});
         return receipt;
       }),mode)),ticket:link.ticket,draftTicket:invitation?link.ticket:undefined,taskFolder:link.folder,taskCommand:link.command,target,agentHost,
       developerInstructions:skill,agentProfile:profile,taskTransports:transports,allowsTaskCommand:invitation?link.allowsTaskCommand:undefined,
@@ -159,17 +160,18 @@ export async function createWithAgent(options,request){
   const confirmDesign=handsOff(entry)?undefined:options.confirmDesign??request.confirmDesign;
   const draft=await createAgentDraft({...request,root:options.cwd,prompt:options.prompt,confirmDesign,
     report:options.report,signal:options.signal??new AbortController().signal});
+  const readOnly=()=>draft.currentContext().mode==='consult';
   let copy;
   try{
     const previous=binding(options.cwd,options.composition,options.chat);
     const isolated=request.isolate&&!handsOff(entry)&&((!previous||previous.resume===false)&&!options.nativeSession||previous?.isolated);
     if(isolated)copy=prepareAgentCopy(options.cwd,{...request,session:request.privateNotes?undefined:options.chat,signal:options.signal,report:options.report});
-    if(copy&&!request.readOnly)draft.connectCopy(copy);
+    if(copy&&!readOnly())draft.connectCopy(copy);
     let result;
     try{
       result=await withAgentTools(copy?{...options,cwd:copy.cwd,bindingRoot:options.cwd}:options,draft,entry);
     }catch(error){
-      if(copy&&!request.readOnly&&request.onDraft){
+      if(copy&&!readOnly()&&request.onDraft){
         try{
           const raw=copy.changed();
           if(raw)await request.onDraft({...draft.snapshot(),next:raw,checked:false,previewOnly:true,
@@ -180,7 +182,7 @@ export async function createWithAgent(options,request){
     }
     const snapshot=draft.snapshot();
     let raw;
-    if(copy&&!request.readOnly){
+    if(copy&&!readOnly()){
       try{raw=copy.changed();}
       catch(error){
         if(!snapshot.next)throw error;
@@ -198,7 +200,15 @@ export async function createWithAgent(options,request){
       }
     }
     if(snapshot.issue&&!snapshot.previewOnly)throw Error('本次候选未通过验收。'+snapshot.issue);
-    await checkDraftOutput(options.cwd,request.id,snapshot);
+    try{await checkDraftOutput(options.cwd,request.id,snapshot,draft.outputReview());}
+    catch(error){
+      if(error.code!=='MOTION_UNVERIFIED')throw error;
+      // Preserve the original candidate for inspection and manual editing.
+      // An automatic handoff must not publish an unverified draft.
+      snapshot.checked=false;
+      snapshot.scopeNote=[snapshot.scopeNote,error.message].filter(Boolean).join(' ');
+      if(!request.isolate)Object.assign(snapshot,{previewOnly:true,issue:error.message});
+    }
     return {...result,draft:snapshot};
   }finally{try{copy?.close();}finally{draft.close();}}
 }

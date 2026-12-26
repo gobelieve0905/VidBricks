@@ -3,6 +3,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {PNG} from 'pngjs';
 import {fixture} from './creation-case.mjs';
 import {createAgentDraft} from '../../src/agent-draft.mjs';
 import {assessDelivery} from '../design-evidence.mjs';
@@ -108,7 +109,9 @@ test('动作须有本版可比画面，音频须有完整混音证据，类型�
   const mix=layer=>ledger.observe({type:'tool_execution_end',toolName:'video_audio',result:{details:{layer,revision,from:4,to:7,levels:[[4,0,0,0]]}}});
   const pictures=(data,w=200,layer)=>ledger.capture('video_frames',async()=>({
     details:{revision,composition:'poster',frames:[{frame:3,seconds:.1},{frame:4,seconds:.13}],w,h:200,layer},
-    content:data.map(value=>({type:'image',mimeType:'image/png',data:value}))}));
+    content:data.map(value=>({type:'image',mimeType:'image/png',data:PNG.sync.write({
+      width:w,height:200,data:Buffer.alloc(w*200*4,value.charCodeAt(0))
+    }).toString('base64')}))}));
   await pictures(['a','a']);await pictures(['a','b'],200,'isolated');
   assert.equal(check().items[0].status,'unverified');
   await pictures(['x','y']);mix('music');

@@ -16,7 +16,8 @@ test('T11.1 同版本不同构建与模块可区分，诊断只含公开信息',
   fs.writeFileSync(path.join(runtime,'src/editor/notes.mjs'),'private');
   const next=buildIdentity(runtime);
   let prior=next;
-  for(const file of ['generated-art.mjs','../src/agents.mjs','../skills/vidbricks/SKILL.md']){
+  for(const file of ['generated-art.mjs','../src/agents.mjs','../src/frame-evidence.mjs','../skills/vidbricks/SKILL.md',
+    '../skills/vidbricks/references/resource-selection.md','../skills/casual-game-creative-director/references/quality-review.md']){
     const target=path.join(runtime,file);
     fs.mkdirSync(path.dirname(target),{recursive:true});
     for(const text of ['initial','changed']){

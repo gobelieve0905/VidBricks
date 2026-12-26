@@ -3,7 +3,8 @@ import {evidenceLedger} from './agent-feedback.mjs';
 // One meter per user operation. Only terminal assistant messages carry usage.
 // Never merge request estimates, streaming deltas or agent_settled summaries.
 export function modelUsage(clock=()=>performance.now(),operationId){
-  const ledger=evidenceLedger();
+  // This meter only counts replies. The draft's own ledger indexes pixels.
+  const ledger=evidenceLedger({trackChanges:false});
   let initialImages=0;
   const start=clock(),elapsed=()=>Math.round(clock()-start);
   let calls=0,messages=0,images=0,tools=0,retries=0,previewMs=null,promptBytes=0,missing=false;

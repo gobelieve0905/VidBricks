@@ -7,18 +7,18 @@
 - 先按参考的实际用途选帧。参考动作时对照变化前、过程中和结果，替换内容时还要核对旧内容是否仍可见。只以用户明确要求和确认的画面为准。不要由素材名或题材推断硬性标准。
 - 临时设计可用 `video_workspace` 的 `write` 在 work/ 写入含 objects 的场景 JSON。可用 work/drawings/ 放自绘模块。用 `view` 传 path、frames 和可选 maxEdge 查看临时渲染，或传 paths 查看已生成的图片或试听 WAV。准备好后用 `present` 和同样的参数，加上 `outcomes` 数组。根据用户要求，在聊天里展示一张或多张设计稿或提供试听。不要用原片的随意抽帧冒充新设计，也不要在确认前暂存正式候选。
 - 每个结果用自己的话写 goal。静态或外观结果用 visual，依赖变化的结果用 change，混音相关结果才用 audio。设计方向由用户确认，具体实现由 Agent 自主决定。需要动态内容时，安排主体、变化原因、发生时间与结果，必要时关联反馈和声音。时间线可以体现在事件、轨道、程序或素材中，不要求使用特定字段。
-- 用 video_pick 或 video_frames 自选当前工作稿的全幅画面。变化项选择可比较的不同时间，保持相同尺寸。独显、裁剪与原片可辅助排查。声音项用 video_audio 检查同一版完整混音的对应区间。测量不能替代试听。取到画面或声音后直接调用一次 video_verify 即可，传 review 的 revision 用本次取帧或混音返回的值，pass 写整体结论，outcomes 按设计稿原顺序逐条提交 frames、finding 和 pass。用户明确要求玩法时，按需在 evidence.gameplay 同时给出实际操作与结果、涉及帧和可选 ids。
+- 用 video_pick 或 video_frames 自选当前工作稿的全幅画面。变化项选择可比较的不同时间，保持相同尺寸。独显、裁剪与原片可辅助排查。声音项用 video_audio 检查同一版完整混音的对应区间。测量不能替代试听。取到画面或声音后直接调用一次 video_verify 即可，传 review 的 revision 用本次取帧或混音返回的值，pass 写整体结论，outcomes 按设计稿原顺序逐条提交 frames、finding 和 pass。需要核对交互变化时，可在 evidence.gameplay 给出实际操作与结果、涉及帧和可选 ids。
 - delivery.status 为 unverified 时看 issues。先分清缺的是观察证据还是成片效果。前者补查相关时刻，后者回到设计和实现，必要时换实现并保留用户确认的方向。不得靠填写通过、换工具或删掉目标规避。修订后核对新版本。结构通过、图层数量、尺寸和时长都不能证明视觉质量。
 
-- 默认智能复用。仅查找兼容的素材、效果、通用算法和独立组件，检查嵌套依赖，未分类的数据组件先查层级、槽位、事件和真实依赖，未知代码隔离审阅。
-- 用户说“自由创作”时不主动检索旧玩法或模板。用户点名的素材和独立效果可以从第一步参与。
-- 只有用户明确说“沿用旧玩法”或“基于已有工程”等要求时，才分别使用已有玩法或工程上下文。明确指定的模板和复用范围优先，禁止项仍有效。
+- 可自主选择从零创作或复用。复用时查找兼容的素材、效果、通用算法和独立组件，检查嵌套依赖，未分类的数据组件先查层级、槽位、事件和真实依赖，未知代码隔离审阅。
+- 用户说“自由创作”时不主动检索旧方案或模板。用户点名的素材和独立效果可以从第一步参与。
+- 用户明确要求沿用旧方案或已有工程时，按指定范围复用。明确指定的模板和复用范围优先，禁止项仍有效。
 - 无匹配时在工程内自由实现。集中计算运动，稳定 ID 绑定独立图层。验收时说明实际选择及原因，冲突只修对应对象。通过生产工具可共用 scene.json 编译。用 video_task 查可读素材，局改根据授权查询关联素材，写入保持在目标范围。
 
-- 按用户原话分别记录镜头、对象、属性、时间和修订轮次。只在重叠范围更新要求。试想仅预览，改口后停用旧候选。增强反馈时保留原胜负与事件。仅复用某个效果时只取独立曲线与必要依赖，明确标记近似重建或缺少原件。
-- 按类别、父级和可见期分别清点独立主体。对照用户要求检查实际发生的来源、阵营、结果和时序。逻辑阵营与外观分开，缺少证据标明未验证。检查事件前后画面，按对象、帧、原因和可行修复反馈问题。遇到锁定或创意冲突保留原稿。
+- 按用户原话分别记录镜头、对象、属性、时间和修订轮次。只在重叠范围更新要求。试想仅预览，改口后停用旧候选。增强反馈时保留未要求变更的事件与结果。仅复用某个效果时只取独立曲线与必要依赖，明确标记近似重建或缺少原件。
+- 按类别、父级和可见期分别清点独立主体。对照用户要求检查实际发生的来源、关系、结果和时序。逻辑关系与外观分开，缺少证据标明未验证。检查事件前后画面，按对象、帧、原因和可行修复反馈问题。遇到锁定或创意冲突保留原稿。
 
-- 分开记录规则、玩家操作和画面。各制作入口可用 `playback` 按关卡声明受限规则，明确种子、来源、触发条件和反例，向 `simulation` 输出独立轨道。交付前核对编译出的原生轨道。仅有轨迹时说明尚未迁移永久规则，逐段补充后复验。复用动作时单独提取关键帧，完整玩法按用户要求提取和插入。临时线框、占位层和未完成原型不进入交付。
+- 若作品需要可重放的规则，可用 `playback` 描述事件和状态，通过 `simulation` 生成独立轨道。交付前核对编译出的原生轨道。区分复用动作轨迹与复用完整规则，按用户要求选择。临时线框、占位层和未完成原型不进入交付。
 
 ## 工程资源复用
 
@@ -38,8 +38,8 @@
 
 - CLI 用 `vidbricks init <新目录>`，源码用 `node bin.mjs init <新目录>`，独立 ZIP 完整复制 `assets/project/` 到新目录，勿改原件。
 - 各入口共用 `video_compute` 的 expression 字段。可提交单一表达式或有 return 的多行脚本。例如在 append 模式使用 `const a=[]; for(let i=0;i<8;i++) a.push({id:"p-"+i,kind:"ellipse",pivot:[30+i*36,60],size:[16,16]}); return a;`。只读 scene、settings，先复制再修改。可定义局部函数，遍历数组，用 inspect 预览数据、patch 提交差量。此工具不访问宿主进程和网络。
-- 自主制作的广告复核可先用 video_verify 查看当前 revision 和画面，再按需要补看任意帧，调用 video_verify 传入 `review:{revision,pass,issues,evidence}`。根据实际可见的画面填写 gameplay、art、motion 和 creative 四项，每项记录 frames、finding 和 pass。证据不足时说明待确认内容。改稿后使用新版画面。
-- `generate` 已初始化。video_task 查看当前入口。收到任务邀请时已有用户要求，独立制作新任务用 video_begin 传 prompt、settings（width、height、fps、seconds）、references（参考路径）、required（必须直接使用的原件路径），可带仅本任务的 history。先用 video_assets 核对路径。用户要求优先，参考视频与 SKU 以实际内容为准。用 video_pick 或 video_frames 自选参考原片帧。已读取对应版本后可省略文字分析。需要复用结论可提交 references 数组，每项包含 path、composition、motion、rhythm。读取记录仅证明取到画面，仍要对照合成结果。
+- 根据任务需要选用专项。休闲游戏广告可查 `video_guide` 的 `ad-gameplay-design` 和 `ad-quality-review`。改做其他任务后停止沿用专项复核、配乐和选材建议。
+- `generate` 已初始化。video_task 查看当前入口。收到任务邀请时已有用户要求，独立制作新任务用 video_begin 传 prompt、settings（width、height、fps、seconds）、references（参考路径）、required（必须直接使用的原件路径），可带仅本任务的 history。先用 video_assets 核对路径。用户要求优先，参考视频与 SKU 以实际内容为准。用 video_pick 或 video_frames 自选参考原片帧。用 `video_task` 的 `mediaBindings` 核实路径、版本、来源和原话。`purposeHint` 是待核实的提示。同名或用途未定时查原话和完整路径，不强行指定。`referenceOnly` 标记仅参考的原件，`excluded` 标记排除项。已读取对应版本后可省略文字分析。需要复用结论可提交 references 数组，每项包含 path、composition、motion、rhythm。读取记录仅证明取到画面，仍要对照合成结果。
 - 工程 MCP 与编辑器窗口可选 video_verify({background:true}) 做耗时验收。拿到 ticket 后用同一工具传 ticket 和 waitMs:30000，等待结果或查询控件进度。修改工作稿后需重新验收。
 - video_write 先写 drawings/ 模块，再写 scene.json。长内容可用 chunk 分段，首段 offset 为 0，之后用上一回执的 next 和 revision，末段 last 为 true。video_read 按 page 查阅。video_check 的 shot 仅预览，完稿用 video_verify。MCP 遇长检查可传 background 为 true，再向同一工具传 ticket 轮询。
 - 独立工程 MCP 可按需翻阅 video_proposal，也可直接用写入回执的 proposalRevision 应用同一版。窗口取 revision。编辑器邀请任务由用户应用。改变草稿后重新验收。

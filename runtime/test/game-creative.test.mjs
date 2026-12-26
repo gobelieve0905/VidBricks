@@ -57,7 +57,9 @@ test('广告知识按需加载，非广告不注入，局改、咨询和整片�
   const title='# 休闲游戏广告创意总监';
   for(const build of [prompt,generationPrompt]){
     assert(!build('做一个普通游戏广告').includes(title));
-    const ad=build(brief);
+    assert(!build(brief).includes(title));
+    assert(!build('启用游戏广告专项，'+brief+'，退出广告专项').includes(title));
+    const ad=build('启用游戏广告专项，'+brief);
     assert(ad.includes(title));
     for(const [key] of Object.entries(adGuides)){
       if(key===director)continue;
@@ -66,11 +68,11 @@ test('广告知识按需加载，非广告不注入，局改、咨询和整片�
     }
   }
   assert(!prompt('做一个商品广告',{conversation:[{prompt:'hello',result:brief}]}).includes(title));
-  const bytes=opts=>Buffer.byteLength(adDirection(brief,opts));
+  const bytes=opts=>Buffer.byteLength(adDirection(brief,{active:true,...opts}));
   assert.equal(adDirection('普通剪辑'),'');
   assert(bytes()<2600);
   assert(bytes({local:true})<500);
-  const consult=adDirection('分析休闲游戏广告的投放数据',{consult:true});
+  const consult=adDirection('分析休闲游戏广告的投放数据',{consult:true,active:true});
   assert(consult.includes(videoGuide('ad-commercial-testing')));
   assert(!consult.includes(videoGuide('ad-quality-review')));
   assert(Buffer.byteLength(consult)<3500);
@@ -176,7 +178,7 @@ test('普通制作工具可按需读取专业文档，广告咨询只带需要�
       assert(!prompt.includes(videoGuide('ad-sound-design')));
       return JSON.stringify({answer:'焦点偏移'});
     }};
-  const result=await assistant(ctx,{...body,action:'consult',prompt:'评审这条休闲游戏广告',scope:{kind:'all'}});
+  const result=await assistant(ctx,{...body,action:'consult',prompt:'启用游戏广告专项，评审这条休闲游戏广告',scope:{kind:'all'}});
   assert.equal(result.answer,'焦点偏移');
   assert.deepEqual(body.doc,before);
 });

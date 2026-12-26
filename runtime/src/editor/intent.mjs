@@ -1,3 +1,4 @@
+import {directives} from '../turn-directives.mjs';
 import {canvasRequest,hypothetical,cleanBrief,wholeVideoBrief,imageRequest} from '../creation-requirements.mjs';
 // Scope is resolved locally before sharing the request. Ambiguous edits on
 // existing layers stay scoped. Explicit overrides always take precedence.
@@ -39,10 +40,7 @@ export function intent(text,{selected=false,master=true,preview=false,video=fals
 // tentative wording never removes editing tools from a native conversation.
 export function messageAction(text,context={}){
   const action=intent(text,context);
-  // Only an explicit instruction to review is read-only. A title containing
-  // "read only" or a request to preserve other layers is still editable.
-  const instruction=text.replace(/@【[^】]*】|“[^”]*”|「[^」]*」|"[^"]*"|\x60[^\x60]*\x60/g,' ').trim();
-  if(/(?:请勿|禁止|不要|不许)(?:动手|操作|改稿)|仅(?:指出问题|查看|给出意见)|只(?:提建议|分析|给建议|做分析|讨论|要建议|回答)|仅(?:分析|讨论|给建议)|(?:不要|不许|别)(?:修改|改动)(?=$|[，。！、,;；\s])|\b(?:read[- ]only|advice only|review only|do not (?:make (?:any )?changes|edit)|don't edit)(?=$|[.,;!?\n]|\s+(?:please|anything|this|it)\b)/i.test(instruction))return 'consult';
+  if(directives(text).readOnly)return 'consult';
   if(action!=='consult')return action;
   return context.selected||context.master===false?'refine':'generate';
 }

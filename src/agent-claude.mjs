@@ -48,6 +48,8 @@ export function claudeClient(entry,ctx){
   ctx.capabilityDetails={mcp:null,imageInput:true,audioInput:null,sessionResume:true,cwdVerified:null,
     modelSelection:true,reasoningSelection:true,permissionRequests:true};
   if(ctx.inspect)return auth(entry,ctx);
+  ctx.preparePrompt();
+  ctx.reportPrompt?.(ctx.prompt);
   const flags=['-p','--input-format','stream-json','--output-format','stream-json','--verbose','--include-partial-messages','--permission-prompt-tool','stdio'];
   if(ctx.session)flags.push('--resume',ctx.session);
   if(ctx.model)flags.push('--model',ctx.model);
@@ -95,6 +97,7 @@ export function claudeClient(entry,ctx){
     io.on(async e=>{
       if(['assistant','stream_event','result'].includes(e.type)){
         if(e.parent_tool_use_id&&e.type==='result')return;
+        if(!e.parent_tool_use_id)ctx.delivery.acknowledged();
         if(e.type==='result'&&(e.is_error||e.subtype!=='success'))return io.fail(Error(publicText(e.result||e.subtype||'Claude Code 会话中断')));
         if(!e.parent_tool_use_id)identify(e.session_id);
         acknowledge(e);
@@ -148,7 +151,8 @@ export function claudeClient(entry,ctx){
     });
     io.interrupt(()=>io.send({type:'control_request',request_id:crypto.randomUUID(),request:{subtype:'interrupt'}}));
     const content=[{type:'text',text:ctx.prompt},...(ctx.images??[]).map(b=>({type:'image',source:{type:'base64',media_type:b.mimeType,data:b.data}}))];
-    io.send(user(first,content));
+    if(!io.send(user(first,content)))throw Error('Claude Code 连接已关闭');
+    ctx.delivery.sent();
     try{return await io.result;}
     finally{closePending();}
   });

@@ -1,3 +1,6 @@
+import {checkTaskMedia} from '../runtime/src/delivery-check.mjs';
+import {motionRequested} from '../runtime/motion-requirements.mjs';
+import {effectiveBrief} from '../runtime/src/turn-directives.mjs';
 import {requireDesign,assertDelivery,checkOutput} from './design-review.mjs';
 import {readProjectManifest} from './content-project.mjs';
 import {authoring} from './authoring-session.mjs';
@@ -181,9 +184,12 @@ export async function draftRequest(root,w,snap,req,signal,apply,project={id:w.wi
   if(req.revision!==base.revision)throw Error('工程已变化，请先重新读取图层');
   if(req.method==='preview'){
     const {watchPrecision,windowEdit,recordPreview,ensureDraft}=await import('./live-production.mjs');
-    requireDesign(authoring(ensureDraft(w,snap,snap.manifest??readProjectManifest(root)).ledger,snap.composition));
+    const draftLedgerForPreview=ensureDraft(w,snap,snap.manifest??readProjectManifest(root)).ledger;
+    requireDesign(authoring(draftLedgerForPreview,snap.composition));
     return recordPreview(root,w,snap,async()=>{
       const edit=query.workFile!==undefined||query.fileRevision!==undefined?await windowEdit(w,snap.composition,query,signal):query;
+      w.checkAccess?.();
+      requireDesign(authoring(draftLedgerForPreview,snap.composition));
       const result=preview(w,snap,root,base,edit,current);
       return watchPrecision(root,w,snap,{...result,...info},signal);
     });
@@ -197,9 +203,10 @@ export async function draftRequest(root,w,snap,req,signal,apply,project={id:w.wi
   const ledger=draftLedger(w),task=authoring(ledger,snap.composition);
   assertDelivery(task,ledger?.plan(snap.composition),w.proposal.candidate);
   const {next,drawing}=w.proposal;
-  if(!w.stage&&task.delivery?.output){
+  checkTaskMedia(task,next.manifest.compositions.find(s=>s.id===snap.composition),next.values);
+  if(!w.stage&&(task.delivery?.output||motionRequested(effectiveBrief(task)))){
     const {inCopy}=await import('../runtime/trial.mjs');
-    await inCopy(root,next,dir=>checkOutput(dir,snap.composition,task.delivery?.output),[],w.proposal.sources);
+    await inCopy(root,next,dir=>checkOutput(dir,snap.composition,task.delivery?.output,{task,ledger,signal}),[],w.proposal.sources);
   }
   const affected=w.proposal.affected??[];
   const changes=w.proposal.changes??[];

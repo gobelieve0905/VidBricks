@@ -75,7 +75,7 @@ export function localRows(manifest,files=[]){
   for(const entry of manifest.resources?.portable??[])if(entry.effect){
     rows.push({id:entry.hash,name:entry.name,tags:entry.effect.type,kind:'motion',duration:entry.effect.duration,local:true,effect:entry.effect});
   }
-  for(const file of files)if(file.kind==='audio'&&!file.reference&&!file.required){
+  for(const file of files)if(file.kind==='audio'&&!file.excluded&&!file.referenceOnly&&!file.reference&&!file.required){
     const meta=manifest.resources?.assets?.[file.path];
     if(/^VB-/.test(file.name)&&!meta?.name)continue;
     if(!meta?.removed)rows.push({id:file.path,name:meta?.name??file.label??file.name,tags:[meta?.usage,file.usage,meta?.tags,file.tags].join(' '),kind:'audio',local:true,duration:file.duration});

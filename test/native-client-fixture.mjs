@@ -28,6 +28,12 @@ function perform(prompt){
   const file=row?.slice(0,row.indexOf("' list")).split(" '").at(-1).replaceAll("'\\''","'").replaceAll("''","'");
   if(!file||!path.isAbsolute(file)||!path.basename(path.dirname(file)).startsWith('vidbricks-turn-'))throw Error('Missing tool link');
   const run=(name,args)=>execFileSync(process.execPath,[file,name,'-'],{input:JSON.stringify(args??{}),encoding:'utf8',timeout:30000,maxBuffer:24*1024*1024,stdio:['pipe','pipe','pipe']}).trim();
+  if(flags.includes('--read-attachments')){
+    const result=JSON.parse(execFileSync(process.execPath,[file,'--files','request'],{encoding:'utf8',timeout:10000}));
+    const images=result.content.filter(block=>block.type==='image');
+    write({originals:images.map(block=>fs.readFileSync(block.file).toString('base64'))});
+    return '附件已取回';
+  }
   if(prompt.startsWith('observe'))return run('studio_selection');
   const context=JSON.parse(run('studio_selection'));
   const revise=value=>run('studio_preview',{revision:context.revision,
@@ -81,13 +87,21 @@ function perform(prompt){
 }
 for await(const line of createInterface({input:process.stdin})){
   const m=JSON.parse(line),p=m.params??{};
-  write({method:m.method||m.type,params:m.params});
+  const captured=flags.includes('--capture-input')&&['user','prompt'].includes(m.type);
+  write({method:m.method||m.type,params:captured?{message:m.message,images:m.images}:m.params});
+  if(m.method==='session/prompt'){
+    if(flags.includes('--disconnect-prompt'))process.exit(0);
+    if(flags.includes('--reject-prompt')){
+      send({jsonrpc:'2.0',id:m.id,error:{code:-32602,message:'请求被拒绝'}});continue;
+    }
+  }
   const reply=result=>send({jsonrpc:'2.0',id:m.id,result});
   const event=(method,params)=>send({jsonrpc:'2.0',method,params});
   if(protocol==='pi'){
     const ok=data=>send({type:'response',command:m.type,id:m.id,success:true,data});
     if(m.type==='get_state'){
-      ok({sessionId:session,isStreaming:draining,pendingMessageCount:0,model:{id:'test',provider:'offline'},thinkingLevel:'high'});
+      ok({sessionId:session,isStreaming:draining,pendingMessageCount:0,model:{id:'test',provider:'offline',
+        ...flags.includes('--image-model')&&{input:['text','image']}},thinkingLevel:'high'});
       draining=false;
     }
     if(m.type==='get_available_models')ok({models:[{id:'test',provider:'offline'}]});
@@ -282,7 +296,7 @@ for await(const line of createInterface({input:process.stdin})){
   }else if(protocol==='codex'){
     if(m.method==='initialize')reply({});
     if(m.method==='account/read')reply({account:{type:'apiKey'}});
-    if(m.method==='model/list')reply({data:[{id:'local',displayName:'Offline',supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]}]});
+    if(m.method==='model/list')reply({data:[{id:'local',displayName:'Offline',inputModalities:flags.includes('--text-model')?['text']:['text','image'],supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'high'}]}]});
     if(m.method==='thread/list')reply({data:[{id:session,cwd:process.cwd()}]});
     if(['thread/start','thread/resume'].includes(m.method)){
       active=p.threadId??session;

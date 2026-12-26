@@ -1,3 +1,6 @@
+import {directives,effectiveBrief,requestedProfile} from '../runtime/src/turn-directives.mjs';
+import {checkTaskMedia} from '../runtime/src/delivery-check.mjs';
+import {taskMediaBindings} from './task-media.mjs';
 import {adDirection} from './video-guide.mjs';
 import {deliveryIssue,designInfo} from './design-review.mjs';
 import {differences} from './changes.mjs';
@@ -7,9 +10,9 @@ import path from 'node:path';
 import {hash} from './files.mjs';
 import {studioTools,describeTools,guide} from './studio-tools.mjs';
 import {draftRequest} from './app-hub.mjs';
-import {draftState,releaseDraft,draftLedger,ensureDraft} from './live-production.mjs';
+import {draftState,releaseDraft,draftLedger,ensureDraft,invalidateAudit} from './live-production.mjs';
 import {connectWorkspace} from './author-workspace.mjs';
-import {authoring,briefFor} from './authoring-session.mjs';
+import {authoring,briefFor,selectProfile} from './authoring-session.mjs';
 import {windowLayerReply} from './layer-tools.mjs';
 import {scopeFor,proposal} from '../runtime/src/guard.mjs';
 import {stagedArt} from '../runtime/generated-art.mjs';
@@ -41,6 +44,11 @@ export function referencePacket({request='',context={},link,images=[],catalog={}
 // Only the wire view changes. The task file, authorization checks and
 // studio_selection retain the canonical, ordered TurnContext.
 export function promptContext(context){
+  // The original user sentence is already in the prompt. Keep its
+  // locator on the wire and the full quote in the task/CLI views.
+  if(context.mediaBindings?.some(row=>row.quote)){
+    context={...context,mediaBindings:context.mediaBindings.map(({quote,...binding})=>binding)};
+  }
   const {selectedLayers:rows,...rest}=context;
   if(!Array.isArray(rows)||rows.length<2||context.selectedLayerTable)return context;
   const common={};
@@ -71,6 +79,7 @@ export function matchProjectAssets(media=[],prompt=''){
   const keywords=[...briefText.matchAll(/[a-z0-9][a-z0-9_-]{1,}|[\p{Script=Han}]{2,}/gu)]
     .map(m=>m[0]).filter(word=>!/^(?:this|that|with|from|the|and|for|use|need|make|create|video|please)$/i.test(word));
   const ranked=media.map((file,index)=>{
+    if(file.excluded)return {file,index,score:0};
     const value=`${file.path??''} ${file.name??''}`.toLowerCase();
     let score=(file.reference||file.required)?10000:0;
     for(const word of keywords)if(value.includes(word))score+=100;
@@ -109,15 +118,19 @@ function observations(report,counts){
       source:details.asset??details.layer,mimeType:shown.mimeType,image:shown.data});
   };
 }
-const cancelReview=text=>/(?:不必|不要|无需|不用|跳过|取消).{0,6}(?:审图|确认|设计稿|试听)|(?:skip|cancel) (?:the )?(?:approval|review)/i.test(text.replace(/“[^”]*”|「[^」]*」|"[^"]*"/g,''));
-function designRequested(prompt=''){
-  const request=prompt.replace(/“[^”]*”|「[^」]*」|"[^"]*"/g,'');
-  return !cancelReview(request)&&
-    /(?:先|等待|等我).{0,12}(?:审图|试听|看.{0,5}(?:稿|样)|设计稿|确认.{0,6}(?:再|后))|(?:approve|review) (?:the )?(?:design|preview) first/i.test(request);
-}
 export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},selection,choice={},signal,workspaceFile,library,
-  readOnly=false,creation=false,prompt,settings,autoSound,reviewProfile,mentions=[],references=[],required=[],attachments=[],projectId,
+  readOnly=false,creation=false,prompt,settings,autoSound,reviewProfile,mentions=[],references=[],required=[],referenceOnly=[],excluded=[],attachments=[],projectId,
   permissionProfile,report,onDraft,previewRevision,confirmDesign,requireDesignApproval=false,sources=stagedArt(root,doc.manifest)}){
+  for(const group of [references,required,referenceOnly,excluded])
+    if(!Array.isArray(group)||group.some(path=>typeof path!=='string'||!path))throw Error('请按工程内路径指定素材用途');
+  const blocked=new Set([...referenceOnly,...excluded]);
+  const conflict=required.find(path=>blocked.has(path))??referenceOnly.find(path=>excluded.includes(path));
+  if(conflict)throw Error('素材用途冲突，请核对必用、仅参考或排除选择 '+conflict);
+  references=[...new Set([...references,...referenceOnly])].filter(path=>!excluded.includes(path));
+  const control=directives(prompt);
+  const lockedReadOnly=readOnly||permissionProfile==='consult';
+  readOnly=lockedReadOnly||!!control.readOnly;
+  let waitingForChoice=!!control.choice;
   const scene=doc.manifest.compositions.find(c=>c.id===id);
   if(!scene)throw Error('合成不存在');
   const projectView=createProjectWorkspaceView({root,composition:id,taskScratchpad:workspaceFile?path.dirname(workspaceFile):null,agentCwd:root});
@@ -144,10 +157,15 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     const precision=w.proposal;
     const next=precision?.next??(w.stage?{manifest:w.stage.manifest,values:w.stage.values??snap.values}:undefined);
     const revision=precision?.candidate??w.stage?.revision;
-    const issue=next&&deliveryIssue(task,plan,revision,{manual:true});
+    let issue=next&&(readOnly?'当前仅供查看。':waitingForChoice?'等待用户选择方案。':deliveryIssue(task,plan,revision,{manual:true}));
+    if(next&&!issue){
+      try{checkTaskMedia(task,next.manifest.compositions.find(s=>s.id===id),next.values);}
+      catch(error){issue=error.message;}
+    }
     const notice=!issue&&next&&deliveryIssue(task,plan,revision);
     const delivery=task.delivery?.revision===revision?task.delivery:undefined;
     return {next,metrics,partial,plan,revision,issue,
+      ...(next&&(waitingForChoice||readOnly)?{previewOnly:true}:{}),
       coverage:delivery?.coverage,scopeNote:[notice,delivery?.scopeNote].filter(Boolean).join(' '),design:designInfo(task),output:delivery?.output,
       scope:precision?.scope??pinned,changes:precision?.changes,affected:precision?.affected,
       sources:precision?.sources??plan?.sources??w.stage?.sources??sources,drawing:precision?.drawing,
@@ -160,34 +178,81 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   const resolvedSettings=settings??(creation&&!w.scoped&&!readOnly?briefFor({prompt},defaults):defaults);
   const canvasFor=settings=>settings?{...current.canvas,width:settings.width,height:settings.height,
     fps:settings.fps,duration:Math.round(settings.seconds*settings.fps)}:current.canvas;
-  const canvas=canvasFor(resolvedSettings);
   let context=createTurnContext({projectId,composition:id,frame:current.frame??frame,selection:snap.selection,
-    selectedLayers:current.selectedLayers,canvas,scope:pinned,revision:current.revision,mentions,
-    references,required,attachments,settings:resolvedSettings,
-    ...reviewProfile==='game-ad'?{reviewProfile,specialist:adDirection(prompt,{active:true})}:{},
+    selectedLayers:current.selectedLayers,revision:current.revision,mentions,attachments,
     codeVideoPipelineFingerprint:projectView.codeVideoPipeline?.fingerprint,
-    mode:readOnly?'consult':w.scoped?'selection':'composition',
-    permissionProfile:permissionProfile??(readOnly?'consult':'controlled-authoring'),windowId:w.windowId});
+    windowId:w.windowId});
   // Seed only the canonical task metadata. This is context, not a workflow
   // transition. The Agent may still call video_begin later, or never call it.
   // Keeping the brief and authorized media available to workspace scripts
   // prevents an optional bridge tool from silently losing user intent.
   const task=authoring(draftLedger(w),id);
   if(library!==undefined)task.library=library;
-  if(!readOnly&&confirmDesign)task.confirmDesign=confirmDesign;
-  if(!readOnly&&(requireDesignApproval||designRequested(prompt)))task.requireDesignApproval=true;
+  if(confirmDesign)task.confirmDesign=confirmDesign;
+  if(requireDesignApproval||control.review)task.requireDesignApproval=true;
   Object.assign(task,{prompt:String(prompt??''),references:[...references],required:[...required],settings:resolvedSettings,
-    casualAd:reviewProfile==='game-ad',initialSettings:resolvedSettings,...autoSound===undefined?{}:{autoSound}});
+    userReferences:references,userRequired:required,userExcluded:excluded,userReferenceOnly:referenceOnly,mentions,
+    mediaBase:{scene,values:doc.values},
+    excluded:[...excluded],referenceOnly:[...referenceOnly],
+    userReviewProfile:control.reviewProfile,casualAd:requestedProfile(control,reviewProfile)==='game-ad',
+    initialSettings:resolvedSettings,...autoSound===undefined?{}:{autoSound}});
+  const listeners=new Set();
+  // The same projection backs the on-disk channel and live tool replies.
+  // Layer revision, scene revision and task revision have different owners.
+  const userOffsets=[0];
+  let initialSource=settings?'supplied':creation&&!w.scoped&&!readOnly?'brief':'project';
+  function refreshContext(selection){
+    const settings=task.settings??resolvedSettings;
+    const reviewProfile=task.casualAd?'game-ad':'general';
+    const design=designInfo(task);
+    const scope=w.scoped?w.proposal?.scope??pinned:pinned;
+    const proposalRevision=w.proposal?.candidate??w.stage?.revision;
+    const access=readOnly?'consult':waitingForChoice?'awaiting_choice':design&&!['approved','relayed'].includes(design.status)?'awaiting_design':w.scoped?'selection':'composition';
+    const source=isDeepStrictEqual(settings,task.initialSettings)?initialSource:'candidate';
+    const mediaBindings=taskMediaBindings(root,doc.manifest,task);
+    const taskRevision=hash(JSON.stringify([base.revision,proposalRevision,scope,settings,task.references,task.required,mediaBindings,
+      reviewProfile,task.prompt,task.authorBrief,task.autoSound,design,access,task.requirementRevision,source]));
+    if(context.taskRevision===taskRevision&&(!selection||selection.revision===context.revision&&
+       selection.frame===context.frame&&isDeepStrictEqual(selection.selectedLayers,context.selectedLayers)))return;
+    context=updateTurnContext(context,{...selection,canvas:canvasFor(settings),settings,scope,
+      references:task.references,required:task.required,reviewProfile,autoSound:task.autoSound,
+      excluded:task.excluded,referenceOnly:task.referenceOnly,mediaBindings,
+      specialist:task.casualAd?adDirection(effectiveBrief(task),{active:true}):undefined,design,access,
+      mode:readOnly?'consult':w.scoped?'selection':'composition',taskRevision,proposalRevision,
+      candidate:w.proposal?.candidate,previewRevision,baseRevision:base.revision,
+      snapshotAt:new Date().toISOString(),
+      permissionProfile:readOnly?'consult':permissionProfile??'controlled-authoring',
+      origins:{settings:source,request:'request',userMessageOffsets:[...userOffsets],briefStart:task.briefStart??0,
+        authorBrief:task.authorBrief?'video_task instruction':undefined,authorBriefStart:task.authorBriefStart,
+        userReferences:references,userRequired:required,userExcluded:excluded,userReferenceOnly:referenceOnly},
+      refresh:'studio_selection'});
+    for(const update of listeners)update(context,task.prompt);
+  }
+  refreshContext();
+  w.currentContext=()=>{refreshContext();return context;};
+  function checkAccess(){
+    if(waitingForChoice)throw Error('等待用户选择方案，可继续在 work/ 试作。');
+    if(readOnly)throw Error('当前为咨询模式，不接收修改。可在 work/ 试作。');
+  }
+  w.checkAccess=checkAccess;
   async function execute(name,input,stop=signal){
     const ledger=draftLedger(w);
     const previousErrors=ledger.counts.toolErrors;
     try{
       const response=await perform(name,input,stop);
       if(response.isError)failure(response);
+      else if(name==='video_begin'&&input?.settings)initialSource='video_begin';
       return response;
     }catch(error){
       if(!stop.aborted)failure({content:[{type:'text',text:error.message}]});
       throw error;
+    }finally{
+      if(ledger===draftLedger(w)&&!stop.aborted){
+        if((w.proposal?.candidate??w.stage?.revision)!==context.proposalRevision){
+          const {frame,selectedLayers,revision}=await send('selection',{candidate:w.proposal?.candidate},stop);
+          refreshContext({frame,selectedLayers,revision});
+        }else if(name==='video_begin'||name==='video_workspace')refreshContext();
+      }
     }
     function failure(result){
       // Schema failures and preflight checks can precede the renderer's
@@ -203,17 +268,16 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     if(!schema)throw Error('未知制作工具');
     const args=schema.parse(input??{});
     if(projectViewDefinitions[name])return text(projectView.execute(name,args));
+    if(['studio_preview','video_write','video_stage_file','video_append','video_patch'].includes(name)||
+       name==='video_compute'&&args.mode!=='inspect')checkAccess();
     if(args.composition&&args.composition!==id)throw Error('已绑定其他合成');
     report?.({phase:'tool',tool:name});
     if(name==='video_guide')report?.({phase:'skill',document:args.document??'skill'});
     const docText=guide(name,args);
     if(docText!==undefined)return text(docText);
     if(name==='studio_selection'){
-      const {frame,canvas,selectedLayers,candidate}=await send('selection',{candidate:args.candidate??w.proposal?.candidate},stop);
-      const settings=draftState(w,id).settings??context.settings;
-      context=updateTurnContext(context,{frame,canvas:canvasFor(settings)??canvas,selectedLayers,candidate,settings,
-        revision:draftState(w,id).revision??context.revision,
-        scope:w.scoped?w.proposal?.scope??pinned:pinned});
+      const {frame,revision,selectedLayers,candidate}=await send('selection',{candidate:args.candidate??w.proposal?.candidate},stop);
+      refreshContext({frame,selectedLayers,candidate,revision});
       return text(context);
     }
     const previous=w.proposal?.candidate??w.stage?.revision;
@@ -222,7 +286,6 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     if(name==='studio_preview'||name==='studio_layers'){
       const preview=name==='studio_preview';
       if(preview){
-        if(readOnly)throw Error('当前为咨询模式，不接收修改');
         args.changesOnly??=true;
         if(w.scoped)args.scope=w.proposal?.scope??pinned;
       }
@@ -243,14 +306,31 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     return reply;
   }
   function revise(message){
+    userOffsets.push(task.prompt.length+1);
     task.prompt+='\n'+message;
-    task.requirementRevision=(task.requirementRevision??0)+1;
-    if(designRequested(message))task.requireDesignApproval=true;
-    if(task.design){delete task.design;task.requireDesignApproval=true;}
-    if(!requireDesignApproval&&cancelReview(message))task.requireDesignApproval=false;
-    delete task.review;
-    task.delivery={issue:'需求已更新，请按最新要求复核候选'};
-    for(const candidate of [w.stage,w.proposal])if(candidate)delete candidate.verified;
+    const change=directives(message);
+    if(change.readOnly!==undefined&&!lockedReadOnly)w.readOnly=readOnly=change.readOnly;
+    if(change.choice!==undefined)waitingForChoice=change.choice;
+    if(change.newTask){
+      task.briefStart=userOffsets.at(-1);
+      // An author may choose fresh inputs for a new task. Keep only
+      // explicit user bindings and leave the previous document intact.
+      Object.assign(task,{references:[...references],required:[...required],
+        referenceOnly:[...referenceOnly],excluded:[...excluded]});
+      delete task.userReviewProfile;
+      if(autoSound===undefined)delete task.autoSound;
+    }
+    if(change.reviewProfile)task.userReviewProfile=change.reviewProfile;
+    if((change.reviewProfile||change.newTask)&&selectProfile(task,change.reviewProfile??'general'))invalidateAudit(w);
+    if(!change.ancillary&&!change.profileOnly){
+      task.requirementRevision=(task.requirementRevision??0)+1;
+      if(task.design){delete task.design;task.requireDesignApproval=true;}
+      if(change.review!==undefined)task.requireDesignApproval=requireDesignApproval||change.review;
+      delete task.review;
+      task.delivery={issue:'需求已更新，请按最新要求复核候选'};
+      invalidateAudit(w);
+    }
+    refreshContext();
   }
   // Reconstruct an ordinary editor proposal from native refinement writes.
   // The complete document must round-trip. Unsupported changes never ride
@@ -258,6 +338,7 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   function fromFiles(next,registry,merge){
     const base=snapshot();
     const pending=issue=>({...base,next,previewOnly:true,checked:false,issue});
+    if(waitingForChoice)return pending('等待用户选择方案，仅供查看。');
     const reason=deliveryIssue(task,null,hash(JSON.stringify(next)));
     if(reason||readOnly||base.partial||base.next&&!merge||task.required?.length||task.references?.length||
        !registry||!isDeepStrictEqual(doc.manifest,next.manifest))
@@ -298,5 +379,8 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
     }catch(error){return pending(error.message);}
   }
   const connectCopy=copy=>connectWorkspace({owner:task,root,workspaceFile},copy,report);
-  return {catalog:taskTools,context,revise,fromFiles,connectCopy,currentContext:()=>context,snapshot,execute,close:()=>releaseDraft(w)};
+  return {catalog:taskTools,get context(){return context;},revise,fromFiles,
+    onContextChange(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
+    connectCopy,currentContext:w.currentContext,snapshot,execute,
+    outputReview:()=>({task,ledger:draftLedger(w),signal}),close:()=>releaseDraft(w)};
 }

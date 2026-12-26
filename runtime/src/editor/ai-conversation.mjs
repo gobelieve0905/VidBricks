@@ -25,7 +25,29 @@ function diagnostic(text){
   }catch{}
   return text;
 }
+function deliveryLabel({status,attachments:a}){
+  const label={
+    not_sent:ui('正文未发送','Request not sent'),
+    sent:ui('正文已发送，等待回执','Sent, awaiting receipt'),
+    acknowledged:ui('客户端已接收正文','Request received by client'),
+    receipt_unknown:ui('未确认客户端是否收到，请先核对会话再重试','Receipt unknown. Check the session before retrying.'),
+    execution_failed:ui('正文已送达，执行失败','Request received, execution failed')
+  }[status];
+  if(!a||status==='not_sent')return label;
+  const inline=a.handoff?ui('交接附图 '+a.handoff,'Images in handoff '+a.handoff):
+    ui('随正文附图 '+a.inline+'/'+a.total,'Inline images '+a.inline+'/'+a.total);
+  const fallback=a.inline===a.total||a.handoff?'':a.original==='available'?
+    ui('可用 request 取原图','Originals available via request'):a.original==='unverified'?
+    ui('可尝试用 request 取原图，连接待确认','Try request for originals. Connection unverified.'):
+    ui('任务通道无法取回原图','Originals unavailable via task channel');
+  const reason=a.handoff||a.imageInput?'':a.imageInput===false?
+    ui('当前连接不支持附图','Inline images unsupported'):ui('附图能力未确认','Image input unconfirmed');
+  return [label,inline,reason,a.invalid?ui(a.invalid+' 张附图格式无效',a.invalid+' invalid image(s)'):'',fallback].filter(Boolean).join(' · ');
+}
 function eventLabel(e){
+    if(e.phase==='promptDelivery')return deliveryLabel(e.delivery);
+    if(e.phase==='capabilityHandshake')return e.status==='pending'?ui('正在核对客户端能力','Checking client capabilities'):'';
+    if(e.phase==='promptSent')return '';
     if(e.phase==='receiving'&&e.preview)return e.preview;
     if(e.phase==='toolFinished'||e.phase==='nativeToolEnd')return (e.tool??'')+' · '+(e.status==='returned'?ui('完成','Done'):e.status==='cancelled'?ui('已取消','Cancelled'):ui('失败','Failed'))+' · '+e.elapsedMs+' ms';
     if(e.phase==='mountUnavailable')return ui('工作副本未挂载 ','Skipped workspace file ')+e.path+' · '+e.issue;
@@ -58,11 +80,9 @@ function eventLabel(e){
       externalResultMissing:ui('未收到自动结果，准备外部交接','No automatic result. Preparing handoff'),
       handoffRead:ui('原生会话已读取请求','Request retrieved by the native client'),
       agentProfile:ui('已核对工具与 Skill','Tools and Skill checked'),
-      capabilityHandshake:ui('正在核对客户端能力','Checking client capabilities'),
       toolFinished:[e.tool,e.status==='returned'?ui('已返回','Returned'):e.status==='cancelled'?ui('已取消','Cancelled'):ui('失败','Failed'),e.elapsedMs+' ms'].join(' · '),
       steerDelivered:ui('客户端已收到补充要求','Update received by the client.'),
       newSession:ui('原生记忆不可恢复，使用当前工程继续','New session using current project'),
-      promptSent:ui('已发送请求','Request sent')+' · '+e.bytes+' B',
       mountUnavailable:ui('部分文件无法挂载','Some files could not be mounted'),
       toolFailed:ui('工具返回错误','Tool returned an error')+(e.tool?' · '+e.tool:''),
       draftChanged:ui('已更新工作稿','Draft updated'),
@@ -121,6 +141,11 @@ function response(t,reviews=[]){
   }else if(!t.status&&t.action==='consult')answer=result;
   else if(!t.native&&!t.status&&t.action==='plan')answer=(t.interrupted||/^生成中断/.test(result)?ui('已保留方案，等待继续。','Plan saved. Resume when ready.'):ui('已生成整片方案。','Video ready.'))+'\n'+result;
   content.append(t.status==='failed'?el('div','failed',answer):prose(el('div','aiAnswer'),answer));
+  for(const delivery of t.deliveries??[]){
+    if(delivery.attachments||delivery.status!=='acknowledged')
+      content.append(el('small','aiUsage',deliveryLabel(delivery)));
+  }
+  if(t.attachmentImagesReturned)content.append(el('small','aiUsage',ui('request 工具已返回图片 ','Images returned by request ')+t.attachmentImagesReturned));
   if(t.native){
     const m=t.agentEvidence;
     if(m)content.append(el('small','aiUsage',[t.agent,ui('取帧 ','Frames ')+m.frameImages,
@@ -447,8 +472,9 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     if(e.model)actual=e.model+' · '+strength(e.thinking);
     if(e.attempt>1)attempt=ui('第 '+e.attempt+' 次尝试','Attempt '+e.attempt);
     if(e.phase==='nativeUsage')return;
-    reasoning=e.phase==='reasoning';
     const label=eventLabel(e);
+    if(!label)return;
+    reasoning=e.phase==='reasoning';
     if(label!==phase||['tool','toolFinished','nativeToolEnd'].includes(e.phase)){
       const body=current.closest('.dialogBody');
       const follow=body&&body.scrollHeight-body.clientHeight-body.scrollTop<90;
@@ -480,7 +506,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     prompt.placeholder=placeholder;
     if(!completed&&submitted&&!submitted.preserve&&!prompt.value){
       store.attachment??=submitted.attachment;
-      if(submitted.files.length)restoreFiles(submitted.files);
+      if(submitted.files.length||submitted.mediaPurposes?.length)restoreFiles(submitted.files,submitted.mediaPurposes);
       recover(submitted.text);
     }
     submitted=undefined;

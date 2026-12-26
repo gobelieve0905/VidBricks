@@ -76,6 +76,8 @@ export function referencePicker(ctx,prompt,tokens,changed){
     const name=r.name.replace(/[【】\n]/g,' ');
     let token='@【'+labels[r.type]+' · '+name+'】';
     if(tokens.has(token)&&tokens.get(token).detail!==r.detail)token=token.slice(0,-1)+' · '+r.detail+'】';
+    const previous=tokens.get(token);
+    if(r.type==='asset'&&previous?.purpose&&prompt.value.includes(token))r={...r,purpose:previous.purpose};
     tokens.set(token,r);
     prompt.setRangeText(token+' ',start,prompt.selectionEnd,'end');
     hide();prompt.focus();prompt.dispatchEvent(new Event('input'));

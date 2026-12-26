@@ -9,7 +9,7 @@ import {aiConversation} from './ai-conversation.mjs';
 import {referencePicker,referenceScope,checkReferences} from './assistant-references.mjs';
 import {layerGraph} from '../../../src/layers.mjs';
 import {assistantPanel} from './assistant-panel.mjs';
-import {chatQueue} from './chat-queue.mjs';
+import {chatQueue,inlineImageOption} from './chat-queue.mjs';
 import {creationTools} from './creation.mjs';
 import {ui} from '../../../src/language.mjs';
 import {scopeFor,assertFresh} from '../guard.mjs';
@@ -160,16 +160,28 @@ export function mountAssistant(ctx) {
     };
     const prompt=el('textarea');prompt.id='aiPrompt';prompt.value=store.text??'';
     const refs=referencePicker(ctx,prompt,tokens,()=>drawChips());
-    let draftSelection=false;
+    let draftSelection=false,inFlight;
+    const latestScope=()=>latest()?.result.nextScope??latest()?.scope;
+    function targetOf(text,mentions){
+      const explicit=!!(store.range||explicitScope||draftSelection||mentions.some(r=>r.type!=='asset'&&!r.referenceOnly));
+      // Only switch away from an inherited target. A new explicit selection wins.
+      const whole=!explicit&&!selected.length&&/^(?:请|这次|改为|改成|现在|直接|帮我|对|\s)*(?:(?:修改|调整|重做|重剪|重新制作|重新生成|优化)(?:整个视频|整片|全片)|(?:整片|全片|整个视频)(?:重做|重剪|重新制作|重新生成)|(?:edit|redo|rebuild) (?:the )?(?:whole|entire) video)(?=$|[，,。.!！\s])/i.test(text);
+      const prior=inFlight&&(store.queue?.findLast(item=>item.outcome.edit)?.outcome??inFlight);
+      const parent=!explicit&&!whole&&prior?.edit?prior:undefined;
+      const inherited=!explicit&&!whole&&(parent?.scope??inFlight?.scope??latestScope());
+      return {scope:whole?{kind:'all'}:inherited||baseScope(),parent,explicit:explicit||whole};
+    }
     prompt.addEventListener('referencerange',e=>{
       store.range=e.detail;draftSelection=true;drawChips();prompt.focus();
     });
     prompt.addEventListener('input',()=>{
-      if(!prompt.value.trim())draftSelection=false;
-      else if(mode.disabled&&selected.length&&!explicitScope)draftSelection=true;
+      if(!prompt.value.trim()&&!store.range)draftSelection=false;
     });
     const chips=el('div','aiChips'),ideas=el('div','taskIdeas');
-    const {task,describeTask}=taskSummary({prompt,read,scene,store,writePrompt,selection:()=>explicitScope?[]:selected});
+    const {task,describeTask}=taskSummary({prompt,read,scene,writePrompt,target:()=>{
+      const scope=targetOf(prompt.value,refs.refs()).scope;
+      try{return referenceScope(scope,refs.refs(),ctx);}catch{return scope;}
+    }});
     let filled,ideaContext;
     const ideaShot=()=> (scene.shots??[]).findIndex(s=>s.from<=read().frame&&s.to>read().frame)+1;
     let shownShot=ideaShot();
@@ -189,7 +201,7 @@ export function mountAssistant(ctx) {
     }
     prompt.addEventListener('input',()=>{
       if(prompt.value!==filled)filled=undefined;
-      drawIdeas();
+      drawChips();
     });
     function drawChips(){
       const contextKey=JSON.stringify([explicitScope,selected,creation.required()]);
@@ -203,20 +215,44 @@ export function mountAssistant(ctx) {
         const chip=button(label+' ×',fn);
         chip.title=ui('移除 ','Remove ')+label;chips.append(chip);
       };
-      if(!explicitScope&&selected.length&&mode.value!=='restore'&&!refs.refs().some(ref=>!ref.referenceOnly&&(ref.type==='layer'||ref.type==='component'))){
-        const name=read().bound.graph.nodes.get(selected[0])?.name||ui('图层','Layer');
-        add(name+(selected.length>1?' +'+(selected.length-1):''),()=>{
+      const target=targetOf(prompt.value,refs.refs());
+      const targets=target.scope.ids??target.scope.targets??[];
+      if(targets.length&&mode.value!=='restore'&&!refs.refs().some(ref=>!ref.referenceOnly&&(ref.type==='layer'||ref.type==='component'))){
+        const name=read().bound.graph.nodes.get(targets[0])?.name||targets[0];
+        add(name+(targets.length>1?' +'+(targets.length-1):''),()=>{
+          if(target.scope.kind==='range')store.range={from:target.scope.from,to:target.scope.to};
           explicitScope=true;drawChips();
         });
       }
-      if(store.range){
-        const {from,to}=store.range;
+      if(store.range||target.scope.kind==='range'){
+        const {from,to}=store.range??target.scope;
         add((from/scene.fps).toFixed(2)+'–'+(to/scene.fps).toFixed(2)+' s',()=>{
-          delete store.range;draftSelection=true;drawChips();
+          delete store.range;draftSelection=true;selected=targets.slice();drawChips();
         });
       }
-      if(store.attachment)add(ui('附加帧 ','Frame ')+store.attachment.at,()=>{delete store.attachment;drawChips();});
-      for(const ref of refs.refs()){
+      if(store.attachment){
+        add(ui('附加帧 ','Frame ')+store.attachment.at,()=>{delete store.attachment;drawChips();});
+        chips.append(inlineImageOption(store,drawChips));
+      }
+      const required=creation.required();
+      const media=refs.refs(),nameCounts=new Map();
+      for(const ref of media)if(ref.type==='asset')
+        nameCounts.set(ref.name,(nameCounts.get(ref.name)??0)+1);
+      for(const ref of media){
+        if(ref.type==='asset'){
+          const purpose=dropdown([['reference',ui('参考','Reference')],['reference-only',ui('仅参考','Reference only')],
+            ['required',ui('必用','Required')],['excluded',ui('排除','Exclude')]],
+            required.includes(ref.path)?'required':ref.purpose??'reference');
+          purpose.dataset.mediaPurpose=ref.path;
+          purpose.ariaLabel=purpose.title=ui('素材用途 · ','Media use · ')+ref.path;
+          purpose.onchange=()=>{
+            const selected=purpose.value;
+            setAssetPurpose(ref.path,selected);
+            creation.setFiles(selected==='required'?[...required,ref.path]:required.filter(p=>p!==ref.path));
+            creation.showFiles();
+          };
+          chips.append(purpose);
+        }
         if(['layer','component'].includes(ref.type)){
           const role=button(ref.referenceOnly?ui('仅参考','Reference only'):ui('修改目标','Edit target'),()=>{
             tokens.set(ref.token,{...tokens.get(ref.token),referenceOnly:!ref.referenceOnly});
@@ -226,9 +262,10 @@ export function mountAssistant(ctx) {
           role.dataset.mentionRole=ref.referenceOnly?'reference':'target';
           chips.append(role);
         }
-        add(ref.name,()=>writePrompt(prompt.value.replaceAll(ref.token,'').trim()));
+        const duplicate=ref.type==='asset'&&nameCounts.get(ref.name)>1;
+        add(duplicate?ref.path:ref.name,()=>writePrompt(prompt.value.replaceAll(ref.token,'').trim()));
+        if(ref.type==='asset')chips.lastChild.title+=' · '+ref.path;
       }
-      const required=creation.required();
       if(required.length){
         const names=new Map(ctx.updateLibrary.files().map(f=>[f.path,f.name]));
         for(const path of required){
@@ -364,7 +401,10 @@ export function mountAssistant(ctx) {
     }));
     discard.id='aiDiscard';
     const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,
-      syncSteer:()=>queue.sync(),confirmUpdate:text=>text,clearDraft,onFinish:ok=>queue.finish(ok),restoreFiles:files=>creation.setFiles(files),
+      syncSteer:()=>queue.sync(),confirmUpdate:text=>text,clearDraft,onFinish:ok=>queue.finish(ok),restoreFiles:(files,purposes=[])=>{
+        for(const {path,purpose} of purposes)setAssetPurpose(path,purpose);
+        creation.setFiles(files);
+      },
       forget,
       drafts:()=>Array.from(pages.values(),p=>p.draft())
         .concat(Array.from(cache.values(),s=>draftRow(s,s.text))).filter(Boolean),
@@ -384,12 +424,20 @@ export function mountAssistant(ctx) {
     const busy=()=>!!controller;
     function snapshot(){
       const mentions=refs.refs();
-      const newTarget=store.range||explicitScope||mentions.some(r=>r.type!=='asset')||draftSelection;
-      const inherited=!newTarget&&fresh()&&(latest().result.nextScope??latest().scope);
-      return {text:prompt.value,scope:baseScope(),inherited,explicitScope,frame:studio.playback().frame,attachment:store.attachment,
+      const {scope,parent,explicit}=targetOf(prompt.value,mentions);
+      const effective=referenceScope(scope,mentions,ctx);
+      const {generation,version,revision,choice}=read();
+      const consult=automaticMode?messageAction(prompt.value,{selected:scope.kind!=='all'})==='consult':mode.value==='consult';
+      const action=automaticMode?undefined:mode.value;
+      return {text:prompt.value,scope:effective,parent:consult?undefined:parent,action,base:{generation,version,revision,choice},
+        targetChanged:explicit&&!!inFlight&&JSON.stringify(scope)!==JSON.stringify(inFlight.scope),
+        outcome:{edit:!consult,scope:effective},frame:studio.playback().frame,attachment:store.attachment,
+        mediaPurposes:mentions.filter(r=>r.type==='asset').map(r=>({path:r.path,
+          purpose:creation.required().includes(r.path)?'required':r.purpose??'reference'})),
         referenceOnly:mentions.filter(r=>r.referenceOnly).map(r=>r.token),...creation.selection()};
     }
     function clearDraft(){
+      draftSelection=false;
       delete store.range;delete store.attachment;creation.setFiles([]);writePrompt('');
     }
     const run=button('',safe(async()=>{
@@ -410,28 +458,52 @@ export function mountAssistant(ctx) {
       }
       if(lifetime.aborted||controller||chat.busy())return;
       if(!text.trim()&&mode.value!=='restore')throw Error(ui('请填写创作要求','Enter a brief first'));
-      if(automaticMode&&mode.value!=='restore'){
+      if(entry.preserve){
+        try{assertFresh(entry.base,sent);}catch(error){entry.stale=true;throw error;}
+        if(entry.parent?.ready){
+          if(entry.parent.version!==latest()?.number||!fresh()){
+            entry.stale=true;
+            throw Error(ui('前稿已切换，请核对目标后重试','Previous draft changed. Review the target before retrying.'));
+          }
+          entry.scope=entry.parent.scope;
+        }
+      }
+      if(entry.preserve&&mode.value==='restore'&&entry.action!=='restore')throw Error(ui('请先退出恢复快照','Leave snapshot mode before resuming.'));
+      if(entry.preserve&&entry.action&&mode.value!==entry.action){
+        mode.value=entry.action;setup(false);
+      }
+      if(!entry.action&&mode.value!=='restore'){
         let action=messageAction(text,{master:!Object.keys(read().choice).length,selected:!!(entry.scope.targets??entry.scope.ids)?.length,
           video:latest()?.action==='generate'||!latest()&&chat.hasVideo(),preview:!!steps.length,empty:!scene.objects?.length});
         if(entry.scope.kind==='range'||entry.scope.ids?.length){
           if(action==='generate')action='refine';
         }
         if(action==='previous'||action==='undo'){
-          entry.handled=true;
+          entry.handled=entry.completed=true;
           if(steps.length>1&&action==='previous'){writePrompt('');return selectVersion(steps.slice(0,-1));}
           return back();
         }
         if(action!==mode.value){
-          if(action==='restore'){entry.handled=true;openHistory();return;}
+          if(action==='restore'){entry.handled=entry.completed=true;openHistory();return;}
           mode.value=action;setup(false);
         }
       }
       closeMenu();
-      if(steps.length&&!fresh()){clear();render();}
+      if(steps.length&&!fresh()){
+        // Keep stale branches available for comparison and manual recovery.
+        if(entry.preserve&&!entry.rebased){entry.stale=true;throw Error(ui('草稿有新修改，请核对后继续','Draft edited. Review before continuing.'));}
+        steps=[];render();
+      }
       const base=read(),restore=mode.value==='restore';
       assertFresh(sent,base);
       if(restore&&!snapshots.value)throw Error(ui('请先选择快照','Select a snapshot'));
       const references=restore?[]:refs.valid(text);
+      // Queued messages retain their original choices even if a later
+      // draft uses the same file differently.
+      for(const r of references)if(r.type==='asset'){
+        const saved=entry.mediaPurposes?.find(item=>item.path===r.path);
+        r.purpose=saved?.purpose??(entry.files.includes(r.path)?'required':'reference');
+      }
       if(entry.referenceOnly)for(const r of references){
         if(entry.referenceOnly.includes(r.token))r.referenceOnly=true;
         else delete r.referenceOnly;
@@ -442,10 +514,9 @@ export function mountAssistant(ctx) {
         id:scene.id,frame:entry.frame,doc,references,...chat.params(),attachment:entry.attachment,conversation:chat.context(conversation())};
       if(!restore){
         const target=doc.manifest.compositions.find(s=>s.id===scene.id);
-        const scopeBase=entry.preserve||!entry.inherited?entry.scope:entry.inherited;
-        params.scope=referenceScope(scopeBase,references,ctx);
-        if(entry.scope.kind==='range'&&latest()?.result.nextScope&&!references.some(r=>r.type!=='asset')&&
-          JSON.stringify(entry.scope)===JSON.stringify(latest().baseScope))params.scope=latest().result.nextScope;
+        params.scope=referenceScope(entry.scope,references,ctx);
+        if(entry.preserve&&JSON.stringify(entry.scope)!==JSON.stringify(params.scope))
+          throw Error(ui('引用的范围已变化，请重新核对目标','Referenced scope changed. Review targets.'));
         const scope=scopeFor(target,doc.values,params.scope,entry.frame);
         if(references.some(r=>r.referenceOnly))checkReferences(references,scope,layerGraph(target,doc.values));
       }
@@ -453,7 +524,8 @@ export function mountAssistant(ctx) {
     }
     async function execute(entry,params,base,ticket){
       const restore=params.action==='restore';
-      const sentScope={baseScope:entry.scope};
+      inFlight=entry.outcome??{};
+      Object.assign(inFlight,{edit:params.action!=='consult',scope:params.scope,ready:false});
       let completed=false;
       refs.hide();
       // Lock editing controls while keeping the live progress details collapsible.
@@ -481,27 +553,47 @@ export function mountAssistant(ctx) {
           warn([...(result.conflicts??[]).map(aiMessage),...(result.outside??[]).map(id=>scopeMessage(id,studio.sequences()))].join(' / ')||ui('未生成修改，保留上一版','Previous preview retained'));
           return;
         }
-        ready(base,result,params,sentScope);completed=!!result.next;
+        ready(base,result,params);completed=!!result.next;
+        if(completed&&!result.previewOnly){
+          Object.assign(inFlight,{ready:true,version:latest().number,scope:latestScope()});
+        }
         if(result.updateError)warn(result.updateError);
       }catch(err){warn(controller.signal.aborted?ui('已停止，草稿未改动','Stopped. Draft unchanged.'):err);}
       finally{
+        entry.completed=completed;
+        inFlight=undefined;
         controller=undefined;left.inert=right.inert=false;
         creation.clearStage();
         if(!restore)void model.refreshConnection();
         mode.disabled=prompt.disabled=model.disabled=discard.disabled=false;
         accept.disabled=!fresh()&&!canRefresh(latest());
         sendLabel();
+        // When chat.end restores the failed brief, restore its target too.
+        // Never retarget a new draft the user already started.
+        if(!restore&&!completed&&!entry.preserve&&!prompt.value&&!store.range&&!draftSelection){
+          const {kind,from,to,targets,ids}=entry.scope;
+          if(kind==='range')store.range={from,to};
+          selected=[...(targets??ids??[])];
+          draftSelection=true;
+        }
         if(!restore)chat.end(creation.enabled(),completed);
         drawChips();
       }
     }
     run.id='aiRequest';
-    const creation=creationTools({ctx,store,chat,footer,prompt,mode,lifetime,warn,safe,mediaChanged:drawChips});
+    function setAssetPurpose(path,purpose){
+      for(const [token,ref] of tokens)if(ref.type==='asset'&&ref.path===path)
+        tokens.set(token,{...ref,purpose:purpose==='required'?'reference':purpose});
+    }
+    const creation=creationTools({ctx,store,chat,footer,prompt,mode,lifetime,warn,safe,mediaChanged:path=>{
+      if(path)setAssetPurpose(path,'reference');
+      drawChips();
+    }});
     function sendLabel(){
       run.ariaLabel=run.title=mode.value==='restore'?ui('预览快照','Preview snapshot'):ui('发送','Send');
       run.textContent='↑';
     }
-    function ready(base,result,params,sentScope){
+    function ready(base,result,params){
       if(lifetime.aborted)return;
       // A follow-up refinement can still carry an unapplied scene replacement.
       if(params?.doc===latest()?.result.next&&latest()?.result.replacesScene)result.replacesScene=true;
@@ -517,7 +609,7 @@ export function mountAssistant(ctx) {
         try{assessment=reviewBrief(rows,propertyChanges(params?.doc??base.current,result.next,scene.id));}
         catch{assessment=reviewBrief(rows,[]);}
       }
-      steps.push({brief,assessment,base:base.current,number:++versionNumber,action:mode.value,scope:pinned,...sentScope,result,turn,
+      steps.push({brief,assessment,base:base.current,number:++versionNumber,action:mode.value,scope:pinned,result,turn,
         generation:base.generation,version:base.version,revision:base.revision,choice:base.choice});
       if(steps.length>8)steps.shift();
       if(result.next){
@@ -603,7 +695,11 @@ export function mountAssistant(ctx) {
     let automaticMode=true;
     const composer=el('div','chatComposer'),options=el('div','chatOptions');
     const queue=chatQueue({store,prompt,lifetime,snapshot,clear:clearDraft,send:sendTurn,steer:chat.steer,canSteer:chat.canSteer,steerMode:chat.steerMode,busy,warn,
-      waiting:()=>false});
+      waiting:()=>false,
+      rebase:entry=>{
+        const {generation,version,revision,choice}=read();
+        Object.assign(entry,{base:{generation,version,revision,choice},parent:undefined,rebased:true,stale:false});
+      }});
     const more=button('＋',()=>{
       if(!options.hidden)return closeMenu();
       refs.hide();tools.hidden=false;creation.media.hidden=true;
@@ -729,7 +825,7 @@ export function mountAssistant(ctx) {
       if(changed){
         if(filled&&prompt.value===filled)writePrompt('');
         explicitScope=false;
-        if(!mode.disabled||prompt.value.trim())draftSelection=!!selected.length;
+        draftSelection=!!selected.length;
       }
       if(changed&&selected.length&&automaticMode&&creation.enabled()&&!creation.required().length&&!mode.disabled&&!latest()){
         mode.value='refine';

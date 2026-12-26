@@ -7,6 +7,7 @@ import {compactRuns,directoryGroups,compactFamilies,compactTurns} from './prompt
 import {queryLimits} from '../src/creation-query.mjs';
 import {selectKnowledge} from './creation-knowledge.mjs';
 import {wholeVideoBrief} from './src/creation-requirements.mjs';
+import {directives,requestedProfile} from './src/turn-directives.mjs';
 // Small explicit changes can be returned as a patch. The host owns the rest
 // of scene.json, and applies exactly one replacement before full validation.
 export function changeTarget(brief,program){
@@ -74,7 +75,8 @@ export function creationPrompt(options,prior,resources,components,previous,targe
   const {brief,id,settings,files,intent,expectedSubjects,mediaFamilies}=options;
   const payload={brief,id,settings,expectedSubjects,strategy:intent.strategy,prohibited:intent.user.prohibited,files,local:options.local};
   const sections=[options.author?videoGuide('skill'):agentContract(),'结合最新要求、参考和现稿判断创作范围。局改保留无关精修，整体重设计可重构叙事与构图。表现手法自主选择，勿擅改品牌、价格或产品事实。验收时检查连带变化。'];
-  const direction=adDirection(brief,{active:options.casualAd,conversation:prior.conversation,
+  const profile=requestedProfile(directives(brief),options.reviewProfile??(options.casualAd?'game-ad':'general'));
+  const direction=adDirection(brief,{active:profile==='game-ad',
     local:target||options.local||prior.operation||correction||options.adEdit});
   if(files?.some(f=>f.deferred&&f.reference))sections.push('deferred 参考素材没有可用缩略图。用 video_pick 指定 source 查看原件，解码失败要说明。');
   if(options.reuse&&!correction&&!previous&&!target&&!options.local)sections.push(reuseHint);

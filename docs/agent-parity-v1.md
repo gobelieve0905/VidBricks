@@ -18,7 +18,7 @@ VidBricks 的内置 Agent、原生 Agent、外部 Agent、CLI、窗口和工程 
 
 本协议适用于整片创作、代码视频、组件精修、图层选区、音视频检查、CLI 生成、窗口 Agent、工程 MCP 和外部会话交接。
 
-## P0 执行状态
+## 执行状态
 
 已接入的模块仍有跨入口差异。具体见[十二项排查](agent-freedom-audit.md)和[优化方案](agent-freedom-plan.md)。每次开发必须遵守[十条禁令](agent-freedom.md)。检查工具能否使用时，须走完客户端请求、业务处理和客户端收到结果的全过程。
 
@@ -27,7 +27,8 @@ VidBricks 的内置 Agent、原生 Agent、外部 Agent、CLI、窗口和工程 
 - 工作区资源视图通过 `project_context`、`project_list`、`project_read`、`project_search` 和 `project_assets` 在内置任务、窗口工具和工程 MCP 中共享项目边界、挂载清单、文本读取、搜索和素材元数据。
 - 工具注册表统一记录工具名称、描述、schema、读写属性、权限和入口范围，并拒绝注册表内同名工具的描述或 schema 漂移。
 - TurnContext 统一传递项目 ID、合成、版本、帧、范围、图层和组件元数据、批注、引用、附件及权限档位。
-- Agent 能力档案记录提示摘要、Skill、工具目录、工作区挂载、模型、推理档位和能力指纹。[运行入口](../src/agents.mjs)启动前调用 [assertCapabilityRequirements](../src/agent-capabilities.mjs) 检查指定工具、代码视频运行时等要求，非 Codex 协议还在此处检查工作区写入和原生权限。返回时再核对全部要求。必需图片输入仍可能在发送后才报错，不能凭握手通过推断发送前已验证全部能力。
+- Agent 能力档案记录提示摘要、Skill、工具目录、工作区挂载、模型、推理档位和能力指纹。[运行入口](../src/agents.mjs)先检查本地工具目录、运行时和已知权限，再由各协议在发送正文前[核对全部显式必需项](../src/agent-capabilities.mjs)。缺失与未确认分别记录。工作区写入按客户端实际权限判断，不能用宿主权限补足。工具已注册不代表本轮队列可达。
+- [发送记录](../src/agent-delivery.mjs)按次区分未发、已发等待回执、客户端已接收、收件未知与执行失败。图片分别记录随正文发送数量、任务通道取回原件的条件及工具实际返回数量。客户端回执和工具返回都不能证明模型已看过图片。
 - 图片和音频桥接结果同时提供统一 inline block 与 CLI 文件回退，MCP 和窗口入口继续只返回经过校验的 inline 内容。
 - legacy `video_*` 通过 canonical descriptor 先进入统一工具注册表，再由窗口、任务和工程 MCP 适配。source-only 项目的 `project_list`、`project_read` 和 `project_replace` 也使用同一注册表约束。
 - 跨入口回归覆盖 task、window、工程 MCP 和 source-only registry，检查工具描述、schema、权限和 annotations。
@@ -57,6 +58,12 @@ Agent cwd 是原生客户端启动时使用的工作目录。制作代码视频�
 ### TurnContext
 
 TurnContext 是一次 Agent 回合的结构化上下文。它包含原始要求、工程、合成、选区、播放头、时间范围、引用、附件、版本和权限信息。
+
+素材以工程内完整路径关联。`mediaBindings` 记录文件版本、来源和用途。`userRequired` 表示用户明确指定必用。`source` 区分用户、作者与未知来源。`role` 和 `purposeHint` 给出语境提示，不能替用户授权。完整消息按原顺序保留，提示正文避免重复附带原句。可用 `video_task`、`studio_selection` 或刷新后的任务 CLI 核对原句、选择和版本。文件版本用于识别变化，图像、音频回执另核对内容摘要。
+
+`reviewProfile` 随当前任务切换。通用任务可自行查阅专项资料，题材词不会自动开启专项复核。明确换任务时保留用户原话、授权、确认要求和手动编辑。`origins.briefStart` 标识当前要求的起点。专项退出后不再带入旧复核标准。
+
+取帧和取音返回 `receipt=returned`。无法确认的客户端接收、看图和试听状态为 `null`。全幅变化证据按合成、输出版本、视图和时间基准分开记录。缺帧时按提示补取同版画面，独显、裁切和原片可用于其他观察。指纹不能证明作品符合创作意图。
 
 ### 能力档位
 

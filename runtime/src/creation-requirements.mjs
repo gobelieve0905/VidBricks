@@ -1,30 +1,51 @@
 // Only user messages enter this ledger. Old rows remain available for
 // attribution. Range resolution always takes the newest matching row.
 export const cleanBrief=text=>text.replace(/@【[^】]*】|“[^”]*”|「[^」]*」|"[^"]*"|‘[^’]*’|`[^`]*`/g,' ').trim();
-// A request to show a mechanic is independent of advertising intent. Keep
-// quoted text, attachment names and examples out of the executable brief.
+// A delivery check needs an action and its object. A subject of discussion,
+// a label, or a note about how to read an attachment is not an action.
 function gameplayClause(text){
-  if(/^(?:例如|比如|示例|example|e\.g\.)|[?？]|(?:保持|保留|沿用|不要改|不改|不改变).{0,6}(?:玩法|机制)|(?:keep|preserve|do not change|don't change).{0,24}gameplay/i.test(text))return;
-  if(!/玩法|游戏机制|游戏逻辑|游戏操作|gameplay|game mechanics?/i.test(text))return;
-  if(/(?:不要|禁止|不必|不用|无需|取消|不需要|不展示|without|do not|don't|no\b).{0,16}(?:玩法|游戏机制|游戏操作|gameplay|game mechanics?)/i.test(text))return false;
-  if(/参考|参照|借鉴|照着|仿照|复刻|reference|based on|follow|replicate/i.test(text))return 'reference';
-  if(/演示|展示|呈现|模拟|制作|设计|创建|生成|游戏操作|gameplay|game mechanics?/i.test(text))return 'demonstrate';
+  const subject=text.match(/玩法|游戏机制|游戏逻辑|游戏操作|\b(?:gameplay|game mechanics?)\b/i);
+  if(!subject||/^(?:例如|比如|示例|example|e\.g\.)|[?？]/i.test(text))return;
+  const before=text.slice(0,subject.index).split(/并且|并(?=演示|展示|呈现|模拟)|然后|接着|\band(?: then)?\b/i).at(-1).trim();
+  const after=text.slice(subject.index+subject[0].length).trim();
+  if(/(?:保持|保留|沿用|不要改|不改|不改变)|\b(?:keep|preserve|do not change|don't change)\b/i.test(before))return;
+  if(/(?:不要|禁止|不必|不用|无需|取消|不需要|不展示|不参考|^别再?|without|do not|don't|\bno\b)/i.test(before))return false;
+  if(/(?:介绍|关于|讲解|讲述|谈谈|讨论|分析|科普|文案|标题写|写上|字幕写)|\b(?:about|discuss|explain|describe|history of|caption|lecture on)\b/i.test(before))return;
+  if(/^(?:的?\s*(?:历史|原理|介绍|概念|讲解|说明|术语|定义|分析|海报|封面)|history\b|theory\b|analysis\b|guide\b)/i.test(after))return;
+  if(/(?:仅|只)(?:作|做|用作|供|用于)?(?:参考|参照|借鉴)|(?:作为|用作|仅供|仅作|只作)$|\b(?:only as|for reference)\b/i.test(before)||
+    /^(?:仅供|仅作|只作|作为)?参考|\breference only\b/i.test(after))return;
+  if(/(?:参考|参照|照着|仿照|复刻|按原片)|\b(?:follow|replicate|recreate|based on)\b/i.test(before))return 'reference';
+  if(/(?:演示|展示|呈现|模拟)|\b(?:show|demonstrate|simulate)\b/i.test(before)||
+     /^(?:演示|展示|操作过程|demo(?:nstration)?\b)/i.test(after)||
+     (!after&&/(?:制作|设计|创建|生成)/.test(before))||
+     (/^(?:video|clip)\b/i.test(after)&&/\b(?:make|create|produce)\b/i.test(before)))return 'demonstrate';
 }
 export function gameplayRequest(...messages){
   let request;
   for(const message of messages){
-    const text=cleanBrief(message??'');
-    if(staticBrief(text)){
-      request=undefined;continue;
-    }
+    const text=cleanBrief(message??'').replace(/『[^』]*』|(?:^|\s)'[^'\n]*'/g,' ');
+    let still=false;
     for(const clause of clausesOf(text)){
+      if(staticOutputClause(clause.trim())){request=undefined;still=true;continue;}
       const value=gameplayClause(clause.trim());
+      if(still&&value==='reference')continue;
+      if(value==='demonstrate')still=false;
+      if(value===false&&request?.value==='demonstrate'&&/参考|参照|借鉴|\breference\b/i.test(clause))continue;
       if(value!==undefined)request=value?{value,raw:clause.trim()}:undefined;
     }
   }
   return request;
 }
-export const staticBrief=text=>/(?:静态(?:画面|海报|图片|示意图)|静止不动|不要动画|无动画|static (?:image|poster))/i.test(cleanBrief(text??''));
+export const staticClause=/^(?:(?:改成|改为|只要|只需|只做|仅做|制作|一张|生成|换成|全片|整个画面|画面|整片|成片|全部|请|保持|用|做成?)\s*)*(?:(?:静态|静止|静帧|不动)(?:画面|图片|示意图|海报|封面|插画|单图|图卡|不动|展示)?|(?:不要|取消|不用|不做|不需要|无需|去掉|禁止|无)(?:任何|所有|全部|加)?(?:动画|动效|运动))$|^(?:(?:keep|make) (?:it|the (?:whole )?(?:scene|image|frame)) (?:still|static)|(?:no|without|remove|cancel) (?:any |all )?(?:motion|animation)|(?:static|still) (?:image|poster|frame|cover|illustration))$/i;
+// The subject may qualify a still deliverable. Keep the production verb
+// anchored so a request to freeze one object cannot cancel another action.
+export function staticOutputClause(text){
+  if(staticClause.test(text))return true;
+  const make=text.match(/^(?:请|帮我|这次|最终|只需|只要|仅需|仅要|\s)*(?:(?:参考|参照|借鉴|仿照|按照|照着).+?)?(?:制作|生成|创作|设计|做成?|改成|改为|换成|输出)/);
+  if(make)return /^(?:一张|一幅|一个)?(?:[^并]*的)?(?:静态|静止|静帧)(?:画面|图片|示意图|海报|封面|插画|单图|图卡)(?:并(?:且)?保留.+)?$/.test(text.slice(make[0].length).trim());
+  return /^(?:please\s+)?(?:make|create|generate|produce|design)\s+(?:(?:a|one|the)\s+)?(?:still|static) (?:image|poster|frame|cover|illustration)(?:$|\s+(?:of|about|showing|depicting)\b)/i.test(text);
+}
+export const staticBrief=text=>clausesOf(cleanBrief(text??'')).some(clause=>staticOutputClause(clause.trim()));
 // The timeline, shots and objects in a production brief belong to the
 // requested film. Never infer a resize from the output resolution alone.
 export function wholeVideoBrief(prompt=''){

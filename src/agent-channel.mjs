@@ -30,7 +30,7 @@ function envelope(folder,result){
   }).filter(Boolean);
   return {content,details:result?.details,isError:!!result?.isError};
 }
-export async function taskChannel({catalog,execute,signal,entry,root,report,context={},skill=''}){
+export async function taskChannel({catalog,execute,signal,entry,root,report,context={},onContextChange,skill=''}){
   signal.throwIfAborted();
   const {ticket,folder,forget}=root?createInvitation(root,{storage:entry.protocol==='external'?'temp':'project'}):
     createInvitation(process.cwd(),{storage:'temp'});
@@ -41,7 +41,9 @@ export async function taskChannel({catalog,execute,signal,entry,root,report,cont
   }
   const controller=new AbortController(),stop=AbortSignal.any([signal,controller.signal]);
   let timer,pulse,watcher,queued=false,working=Promise.resolve(),busy=false;
+  let unsubscribe;
   const cleanup=()=>{
+    unsubscribe?.();
     try{forget?.();}
     finally{if(own())fs.rmSync(folder,{recursive:true,force:true,maxRetries:3});}
   };
@@ -126,10 +128,17 @@ export async function taskChannel({catalog,execute,signal,entry,root,report,cont
       watcher.on('error',()=>watcher.close());
     }catch{/* Network mounts may not support notifications. */}
     timer=setInterval(drain,watcher?350:60);
+    let packet;
     const writeContext=value=>{
       if(!own())throw Error('工作连接已断开');
       saveJson(path.join(folder,'context.json'),value);
+      packet=value.schema==='vidbricks.reference.v1'?value:undefined;
     };
+    // Keep the read-only CLI fast path, including terminals that cannot enqueue.
+    unsubscribe=onContextChange?.((current,request)=>{
+      if(stop.aborted)return;
+      writeContext(packet?{...packet,request,context:current}:current);
+    });
     const allowsTaskCommand=root&&entry.protocol!=='external'&&!entry.wsl
       ?taskCommandGuard({root,file,catalog,own,stop}):undefined;
     return {command,location,windows,ticket,folder,allowsTaskCommand,failure:failure.promise,writeContext,async close(){

@@ -2,7 +2,8 @@ import {validateProject} from '../runtime/src/contract.mjs';
 import {schema} from '../runtime/src/schema.mjs';
 import {requireDesign,assertDelivery,noteDelivery,checkOutput} from './design-review.mjs';
 import {projectBytes} from './project-size.mjs';
-import {authoring,taskMedia,activeTasks,referencePaths,checkList,clearAuthoring,abandonProposals,replacementValues} from './authoring-session.mjs';
+import {authoring,taskMedia,activeTasks,referencePaths,checkList,clearAuthoring,abandonProposals,replacementValues,profileOnly} from './authoring-session.mjs';
+import {effectiveBrief} from '../runtime/src/turn-directives.mjs';
 import {chunkField,receivePart,compositionSummary,proposalPage,auditFields,shotFields,runAudit,validateCandidate} from './production-transport.mjs';
 
 import {evidenceLedger} from './agent-feedback.mjs';
@@ -111,6 +112,10 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
   }
   const sounds=()=>new Map([...ledger.plans.values()].flatMap(plan=>[...plan.sounds??[]]));
   workspace.proposalRevision=()=>workspace.proposal().length?edits.revision():undefined;
+  workspace.profileChanged=()=>{
+    ctxState.job?.stop.abort();
+    delete ctxState.job;
+  };
   function stage(file,text,plan){
     const ref='vidbricks-refine.json',current=JSON.parse(workspace.read(ref)??'{}');
     const values=plan?.scene&&!ledger.plan(plan.scene.id)?
@@ -131,10 +136,10 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
     const {withCandidate}=await import('../runtime/observations.mjs');
     const revision=edits.revision();
     const id=composition??JSON.parse(workspace.read('vidbricks-project.json')??'{}').compositions?.[0]?.id;
-    const task=authoring(ledger,id),design=task.design;
+    const task=authoring(ledger,id),design=task.design,profile=task.casualAd;
     const refs=referencePaths(ledger.plan(id),task);
-    const report=await withCandidate(root,workspace,dir=>verifyNative(dir,composition,signal,ledger,shot,review,progress,references),sounds(),refs);
-    if(revision!==edits.revision()||design!==task.design||task!==authoring(ledger,id))throw Error('检查期间提案已变化，请重新检查');
+    const report=await withCandidate(root,workspace,dir=>verifyNative(dir,composition,signal,ledger,shot,review,progress,references,root),sounds(),refs);
+    if(revision!==edits.revision()||design!==task.design||profile!==task.casualAd||task!==authoring(ledger,id))throw Error('检查期间提案已变化，请重新检查');
     if(!shot)noteDelivery(task,revision,report);
     return report;
   };
@@ -144,7 +149,10 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
     const read=['video_context','video_task','video_image'].includes(name);
     registerMcpTool(server,registry,name,{description,inputSchema:z.object({...inputSchema,composition:z.string().optional()}).strict(),annotations:read?readable:writable},
       async(args,ctx)=>{
-        if(name==='video_begin'&&(workspace.proposal().length||parts.size))throw Error('请先应用或丢弃待审提案');
+        if(name==='video_begin'&&(workspace.proposal().length||parts.size)){
+          const id=args.composition??JSON.parse(workspace.read('vidbricks-project.json')).compositions[0].id;
+          if(!profileOnly(authoring(ledger,id),args))throw Error('请先应用或丢弃待审提案');
+        }
         const {content,isError}=await native(name,args,ctx.signal);
         return {content,isError};
       });
@@ -237,7 +245,8 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
       const {withCandidate}=await import('../runtime/observations.mjs');
       await withCandidate(root,workspace,async dir=>{
         await validateCandidate(dir,ctx.signal);
-        for(const {id} of manifest.compositions)await checkOutput(dir,id,authoring(ledger,id).delivery?.output);
+        for(const {id} of manifest.compositions)await checkOutput(dir,id,authoring(ledger,id).delivery?.output,
+          {task:authoring(ledger,id),ledger,signal:ctx.signal});
       },sounds());
     }
     edits.assertReviewed(stamp);
@@ -262,7 +271,8 @@ export function makeMcpServer(root, workspace = createWorkspace(root), {elicitat
     async(args,ctx)=>{
       const manifest=JSON.parse(workspace.read('vidbricks-project.json')??'{}');
       const id=args.composition??manifest.compositions?.[0]?.id;
-      return result(await resourceQuery(root,manifest,args,{signal:ctx.signal,brief:authoring(ledger,id).prompt,library:authoring(ledger,id).library,files:()=>taskMedia(root,manifest,authoring(ledger,id))}));
+      const task=authoring(ledger,id);
+      return result(await resourceQuery(root,manifest,args,{signal:ctx.signal,brief:effectiveBrief(task),library:task.library,files:()=>taskMedia(root,manifest,task)}));
     });
   registerMcpTool(server,registry,'video_assets',{description:'Inspect saved media paths and available metadata without transmitting file contents.',
     inputSchema:{query:z.string().optional(),kind:z.string().optional(),offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(100).optional()},annotations:readable},

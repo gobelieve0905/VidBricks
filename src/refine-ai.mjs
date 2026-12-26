@@ -31,10 +31,10 @@ export async function suggestRefinement({root, executable, body, signal, request
     let connection;
     const {answer,draft:proposal,session,agent}=await createWithAgent({...options,composition,prompt:instruction,onBound:data=>{connection=data;}},
       {id:composition,doc:{manifest,values:draft},scope,frame,selection:body.selection,
-        references:body.references,required:body.required,mentions:body.mentions,settings:body.settings});
+        references:body.references,required:body.required,excluded:body.excluded,referenceOnly:body.referenceOnly,mentions:body.mentions,settings:body.settings});
     if(readRefinement(root)?.revision!==revision||JSON.stringify(readProjectManifest(root))!==JSON.stringify(manifest))
       throw Error('原稿已变化，请重新预览');
-    if(!proposal.next)throw Error(answer||'没有收到修改提案');
+    if(!proposal.next||proposal.previewOnly)throw Error(proposal.issue||answer||'没有收到修改提案');
     if(JSON.stringify(proposal.next.manifest)!==JSON.stringify(manifest)||proposal.sources?.size){
       const staged=await review?.({base,draft:proposal,answer,session,agent,instruction,signal,composition,connection});
       return {kind:'project',...staged,next:proposal.next,changes:proposal.changes??[],answer,nativeSession:session,

@@ -56,6 +56,26 @@ try{
         assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
         await fresh();
       }
+      await choose('acp');
+      const countRequests=()=>fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse)
+        .filter(row=>row.method==='session/prompt').length;
+      const beforeAttachment=countRequests();
+      await page.click('#aiMore');
+      await page.evaluate(()=>[...document.querySelectorAll('.aiQuick button')].find(b=>b.textContent.includes('附加当前帧')).click());
+      const inline='.aiChips [data-inline-image]';
+      assert.equal(await page.$eval(inline,b=>b.ariaPressed),'false');
+      await page.click(inline);
+      await send('核对当前帧里的图形');
+      await done();
+      await page.waitForFunction(()=>document.querySelector('.aiLog')?.innerText.includes('正文未发送'));
+      assert.equal(countRequests(),beforeAttachment);
+      assert.equal(await page.$eval('#aiPrompt',n=>n.value),'核对当前帧里的图形');
+      assert.equal(await page.$eval(inline,b=>b.ariaPressed),'true');
+      await page.click(inline);
+      await page.click('#aiRequest');
+      await page.waitForFunction(()=>document.querySelector('.aiLog')?.innerText.includes('随正文附图 0/1'));
+      assert.equal(countRequests(),beforeAttachment+1);
+      await done();await fresh();
       await choose('acp');await send('product-form');
       await page.waitForSelector('.questionForm');
       assert.equal(await page.$eval('#aiSend',n=>n.disabled),true);

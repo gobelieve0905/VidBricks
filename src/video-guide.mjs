@@ -1,7 +1,7 @@
 import {maxLayers,maxMotionKeys,maxSeconds} from '../runtime/src/creation-limits.mjs';
 import {projectBytes} from './project-size.mjs';
 import fs from 'node:fs';
-import {casualAd} from '../runtime/src/game-creative.mjs';
+import {directives} from '../runtime/src/turn-directives.mjs';
 import {readSkillDocument} from './skill-manifest.mjs';
 
 export const director='casual-game-creative-director';
@@ -85,7 +85,7 @@ export function agentContract(){
 
 // Tool-less consultation can use one matching chapter. Edits and retries
 // need only the scope and sync rules, never the entire reference library.
-export function adDirection(brief,{conversation,local,consult,active=casualAd(brief,conversation)}={}){
+export function adDirection(brief,{local,consult,active=directives(brief).reviewProfile==='game-ad'}={}){
   if(!active)return '';
   const body=videoGuide(director).replace(/^---[^]*?---\s*/,'');
   const [intro,creative,sound,work]=body.split(/^## .*$/m).map(s=>s.trim());

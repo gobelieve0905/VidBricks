@@ -80,24 +80,40 @@ export function capabilityRequirements(requirements={}){
   };
 }
 
+// context, skill, list and help can be read locally without posting a request.
+export function taskQueueUnavailable(profile){
+  const channel=profile?.taskChannel;
+  return channel?.cliWritable===false&&!channel.stdioReady&&profile.mcp===false;
+}
+
 export function assertCapabilityRequirements(profile,requirements={}){
-  const required=capabilityRequirements(requirements),missing=[];
+  const required=capabilityRequirements(requirements),missing=[],unknown=[];
+  function check(label,actual,expected=true){
+    if(actual!==expected)(actual==null?unknown:missing).push(label);
+  }
   const labels={projectCwd:'项目工作目录',cwdVerified:'工作目录校验',mcp:'VidBricks MCP',
     imageInput:'图片输入',audioInput:'音频输入',sessionResume:'会话恢复',modelSelection:'模型选择',
     reasoningSelection:'推理强度选择',permissionRequests:'权限请求'};
   for(const key of Object.keys(labels)){
     if(!required[key])continue;
-    const satisfied=key==='projectCwd'?typeof profile?.projectCwd==='string'&&profile.projectCwd.length>0:profile?.[key]===true;
-    if(!satisfied)missing.push(labels[key]);
+    check(labels[key],key==='projectCwd'?!!text(profile?.projectCwd):profile?.[key]);
   }
-  if(required.mcpInjection&&profile?.mcpInjection!==required.mcpInjection)
-    missing.push('VidBricks MCP 注入 '+required.mcpInjection);
-  if(required.codeVideoRuntime&&profile?.codeVideoRuntime!==required.codeVideoRuntime)
-    missing.push('代码视频运行时 '+required.codeVideoRuntime);
-  if(required.codeVideoPipelineFingerprint&&profile?.codeVideoPipelineFingerprint!==required.codeVideoPipelineFingerprint)
-    missing.push('代码视频管线指纹 '+required.codeVideoPipelineFingerprint);
-  for(const tool of required.tools??[])if(!profile?.tools?.includes(tool))missing.push(tool);
-  if(required.workspaceWrite&&profile?.nativePermissions?.workspaceWrite!==true)missing.push('原生工作区写入');
-  if(missing.length)throw Error('Agent 能力不足，未发送任务。缺少或未确认：'+missing.join('、'));
+  for(const [key,label] of [['mcpInjection','VidBricks MCP 注入'],['codeVideoRuntime','代码视频运行时'],
+    ['codeVideoPipelineFingerprint','代码视频管线指纹']]){
+    if(required[key])check(label+' '+required[key],profile?.[key],required[key]);
+  }
+  const offline=taskQueueUnavailable(profile);
+  for(const tool of required.tools??[]){
+    if(!profile?.tools?.includes(tool)||offline&&!['context','skill','list','help'].includes(tool))missing.push(tool);
+  }
+  if(required.workspaceWrite)check('原生工作区写入',profile?.nativePermissions?.workspaceWrite);
+  if(missing.length||unknown.length){
+    const detail=[missing.length&&'不支持 '+missing.join('、'),unknown.length&&'未确认 '+unknown.join('、')].filter(Boolean).join('。');
+    const hint=offline?'本轮任务队列只读且没有已连接的 MCP。仍可查看任务上下文并使用已授权的原生工具。':
+      required.imageInput&&profile?.imageInput!==true&&profile?.tools?.includes('request')?
+      '可取消必需内联要求后使用本轮 request 工具取附件，需先确认通道可达。':'请核对当前连接的能力或调整必需项后再发送。';
+    throw Object.assign(Error('Agent 必需能力检查未通过，未发送任务。'+detail+'。'+hint),
+      {code:'AGENT_CAPABILITY_REQUIRED',missing,unknown});
+  }
   return profile;
 }

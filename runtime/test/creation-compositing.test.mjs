@@ -80,7 +80,7 @@ test('自绘 SVG 的渐变、裁切与素材遮罩按实例隔离，未引用的
 
 test('首帧附近的单帧跳变与两个离屏键之间的快速横穿可通过，真静止仍拒绝',async t=>{
   const run=project(t);
-  const check=keys=>run({objects:[base,{...dot,keys},second],editableSets},'星星运动');
+  const check=keys=>run({objects:[base,{...dot,keys},second],editableSets},'让星星移动起来');
   const flash=await check([{f:0},{f:1,y:-75},{f:2},{f:42},{f:89}]);
   assert(flash.report.frames.includes(1));
   assert(flash.report.changed);

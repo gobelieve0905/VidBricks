@@ -95,7 +95,7 @@ export function creationTools({ctx,store={},chat,footer,prompt,mode,lifetime,war
       use.append(image,el('span','',file.name));
       const required=el('label');required.append(box,ui('必用','Required'));
       row.append(use,required);files.append(row);
-      box.onchange=()=>{if(box.checked)chosen.add(file.path);else chosen.delete(file.path);mediaChanged();};
+      box.onchange=()=>{if(box.checked)chosen.add(file.path);else chosen.delete(file.path);mediaChanged(file.path);};
     }
     if(!files.childElementCount)files.append(el('small','',ui('没有匹配的素材','No matching media')));
   }

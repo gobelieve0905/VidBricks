@@ -6,6 +6,7 @@ import path from 'node:path';
 import {fixture} from './creation-case.mjs';
 import {gameplayRequest,requirements} from '../src/creation-requirements.mjs';
 import {compileScene} from '../agent-scene.mjs';
+import {observe} from '../../src/agent-observe.mjs';
 import {checkWorkspace} from '../agent-review.mjs';
 import {creativeQuality} from '../creative-quality.mjs';
 import {activity,unitWarnings} from '../requirement-evidence.mjs';
@@ -99,7 +100,7 @@ test('按分层要求验证普通图层的独显和真实位移，不依赖模�
 });
 
 test('时段、目标与版本决定证据，技术检查不覆盖复核结果。支持动态自选帧',async t=>{
-  const {verify,write,ledger,config}=setup(t);
+  const {verify,write,ledger,config,folder}=setup(t);
   const moving={...orb,keys:[{f:0},{f:30},{f:51,x:230}]};
   write({objects:[moving,{...orb,id:'other',pivot:[420,150]}]});
   const first=await verify();
@@ -109,6 +110,10 @@ test('时段、目标与版本决定证据，技术检查不覆盖复核结果�
   ledger.observe({type:'tool_execution_end',toolName:'video_pick',result:{content:[{type:'image',data:'AA=='}],
     details:{composition:config.id,revision:first.revision,frames:[{frame:43,seconds:43/30}]}}});
   const choice=verdict(first.revision,[0,43]);
+  assert.equal((await verify(choice)).validation.requirements.status,'unverified');
+  const frame=await observe(folder,'video_pick',{source:'draft',frames:[43]},t.signal,{studio:true});
+  assert.equal(frame.details.revision,first.revision);
+  ledger.observe({type:'tool_execution_end',toolName:'video_pick',result:frame});
   const result=await verify(choice);
   assert.equal(result.validation.requirements.status,'passed',JSON.stringify(result.validation));
   assert.deepEqual(result.validation.action.witness.ids,['orb']);

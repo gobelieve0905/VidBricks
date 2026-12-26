@@ -14,7 +14,7 @@ import {scopeFor} from './src/guard.mjs';
 
 const stateFile=(directory,id,session)=>bindingPath(directory,id,session??'legacy')+'.draft';
 const digest=doc=>hash(JSON.stringify([doc.manifest,doc.values]));
-const mentionFields=['type','name','path','token','id','from','to','detail','ids','component','kind','referenceOnly'];
+const mentionFields=['type','name','path','token','id','from','to','detail','ids','component','kind','referenceOnly','purpose'];
 export function mentionPacket(references=[]){
   return (Array.isArray(references)?references:[]).map(reference=>Object.fromEntries(
     mentionFields.filter(key=>reference?.[key]!==undefined).map(key=>[key,reference[key]])
@@ -296,16 +296,21 @@ export async function agentTurn(ctx,body){
     if(!Number.isSafeInteger(at)||at<0||at>=(target.duration??target.timing.duration))throw Error('预览帧越界');
     const {src}=await sampleDocument(directory,source,id,at,signal);
     options.images=[{type:'image',mimeType:'image/png',data:src.split(',')[1]}];
-    attachments.push({kind:'frame',frame:at,mimeType:'image/png'});
+    if(body.attachment.requireInline===true)options.capabilityRequirements={...options.capabilityRequirements,imageInput:true};
+    attachments.push({kind:'frame',frame:at,mimeType:'image/png',...body.attachment.requireInline===true&&{requireInline:true}});
   }
-  const references=[...new Set([...(body.library??[]).filter(t=>t.reference).map(t=>t.path),
-    ...(body.references??[]).filter(t=>t.type==='asset').map(t=>t.path)])];
-  const required=body.files??[];
+  const media=(body.references??[]).filter(t=>t.type==='asset');
+  const paths=purpose=>media.filter(t=>t.purpose===purpose).map(t=>t.path);
+  const excluded=[...new Set([...(body.excluded??[]),...paths('excluded')])];
+  const referenceOnly=[...new Set([...(body.referenceOnly??[]),...paths('reference-only')])];
+  const references=[...new Set([...(body.library??[]).filter(t=>t.reference).map(t=>t.path),...media.map(t=>t.path)])]
+    .filter(path=>!excluded.includes(path));
+  const required=[...new Set([...(body.files??[]),...paths('required')])];
   const file=stateFile(directory,id,session);
   const base=typeof body.previewBase==='string'&&/^[a-f0-9]{64}$/.test(body.previewBase)?body.previewBase:digest(doc);
   let stale=false;
   const result=await createWithAgent(options,{id,projectId,doc,frame,registry:state.registry,isolate:true,merge:mergeIndependent,privateNotes:body.privateNotes,previewRevision:body.previewBase===base?digest(doc):undefined,readOnly:action==='consult',scope:body.scope,
-    creation:action==='plan'||action==='generate',settings:body.settings,autoSound:body.autoSound,reviewProfile:body.reviewProfile,choice:body.choice,selection:body.selection,references,required,
+    creation:action==='plan'||action==='generate',settings:body.settings,autoSound:body.autoSound,reviewProfile:body.reviewProfile,choice:body.choice,selection:body.selection,references,required,excluded,referenceOnly,
     mentions:mentionPacket(body.references),attachments,permissionProfile:body.permissionProfile,
     workspaceFile:body.privateNotes?undefined:bindingPath(directory,id,session)+'.work',
     onDraft:snapshot=>{
@@ -334,6 +339,6 @@ export async function agentTurn(ctx,body){
     nativeSession:result.session,nativePermissions:result.capability?.nativePermissions,taskChannel:result.capability?.taskChannel,scope:body.scope?.kind,answer:text,result:text,coverage:draft.coverage,agentEvidence:draft.metrics,
     ...(turns?{turns}:{ }),...(turnLoop?{turnLoop}:{ }),
     ...(result.usage?{nativeUsage:result.usage}:{}),hasProposal:!!draft.next||body.previewBase===base});
-  return {...response,projectVersion:result.projectVersion?.id,previewBase:base,agent:result.agent??'external',nativeSession:result.session,
+  return {...response,delivery:result.delivery,projectVersion:result.projectVersion?.id,previewBase:base,agent:result.agent??'external',nativeSession:result.session,
     ...(turns?{turns}:{ }),...(turnLoop?{turnLoop}:{ }),checkpointUnavailable:stale};
 }

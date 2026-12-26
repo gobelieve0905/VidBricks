@@ -112,8 +112,8 @@ export function piClient(entry,ctx){
     const state=await io.setup('get_state');
     session=state.sessionId;
     ctx.capabilityDetails={version:state.version,mcp:null,cwdVerified:null,
-      imageInput:state.model?.input?.includes?.('image')===true,
-      audioInput:state.model?.input?.includes?.('audio')===true,
+      imageInput:state.model?.input?.includes?.('image')??null,
+      audioInput:state.model?.input?.includes?.('audio')??null,
       sessionResume:!!state.sessionId,modelSelection:true,
       reasoningSelection:state.thinkingLevel!==undefined,permissionRequests:true};
     if(ctx.inspect){
@@ -126,6 +126,8 @@ export function piClient(entry,ctx){
     const model=state.model.provider+'/'+state.model.id;
     if(ctx.model&&ctx.model!==model&&ctx.model!==state.model.id)throw Error('Pi 实际模型与所选不符，未发送');
     if(ctx.thinking&&ctx.thinking!==state.thinkingLevel)throw Error('Pi 推理强度与所选不符，未发送');
+    ctx.preparePrompt();
+    ctx.reportPrompt?.(ctx.prompt);
     ctx.bound(session);
     ctx.report?.({phase:'request',agent:entry.id,model,nativeModel:publicModel(state.model),thinking:state.thinkingLevel});
     io.interrupt(()=>{void io.request('abort').catch(()=>{});});
@@ -133,7 +135,7 @@ export function piClient(entry,ctx){
     // Attachments are optional. If Pi explicitly reports no image modality,
     // keep the text request alive so the Agent can inspect the project itself.
     const images=state.model?.input?.includes?.('image')===true?ctx.images:undefined;
-    const result=await io.request('prompt',{message:ctx.prompt,...images?.length?{images}: {}});
+    const result=await io.submit('prompt',{message:ctx.prompt,...images?.length?{images}: {}});
     if(result?.disposition==='handled')return {answer:'',session};
     legacy=!result?.disposition;
     if(active)ctx.onSteer?.(message=>io.request('steer',{message}));

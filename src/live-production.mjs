@@ -2,7 +2,8 @@ import {requireDesign,assertDelivery,noteDelivery,checkOutput} from './design-re
 import {protectLayers} from './external-edits.mjs';
 import {evidenceLedger} from './agent-feedback.mjs';
 import {afterWrite,watching} from './author-watch.mjs';
-import {authoring,taskMedia,referencePaths,checkList,replacementValues,abandonProposals} from './authoring-session.mjs';
+import {authoring,taskMedia,referencePaths,checkList,replacementValues,abandonProposals,profileOnly} from './authoring-session.mjs';
+import {effectiveBrief} from '../runtime/src/turn-directives.mjs';
 import {chunkField,receivePart,compositionSummary,proposalPage,auditFields,shotFields,runAudit,validateCandidate} from './production-transport.mjs';
 import {saveJson} from './files.mjs';
 import path from 'node:path';
@@ -16,6 +17,14 @@ function stateFor(w,stamp){
   return state;
 }
 export const draftLedger=w=>windowEvidence.get(w)?.ledger;
+export function invalidateAudit(w){
+  const state=windowEvidence.get(w);
+  if(state?.job){
+    state.job.stop.abort();
+    delete state.job;
+  }
+  for(const candidate of [w.stage,w.proposal])if(candidate)delete candidate.verified;
+}
 // Initialize accounting for a context-only Agent turn. This does not bind a
 // brief or choose a production route.
 export function ensureDraft(w,snap,manifest){
@@ -92,7 +101,7 @@ export async function applyWindow(root,w,snap,signal,doc,sources,drawing,apply){
   const task=authoring(state.ledger,id);
   await inCopy(root,doc,async dir=>{
     await validateCandidate(dir,signal);
-    await checkOutput(dir,id,task.delivery?.output);
+    await checkOutput(dir,id,task.delivery?.output,{task,ledger:state.ledger,signal});
   },[],sources,plan?.sounds);
   if(w.stage!==stage)throw Error('检查期间提案已变化');
   const {transferSounds}=await import('../runtime/staged-sound.mjs');
@@ -154,6 +163,7 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
   const args=z.object({...liveTools[method][1],composition:z.string().optional()}).strict().parse(input);
   if(args.composition&&args.composition!==id)throw Error('请指定当前窗口的合成');
   const assertSceneWrite=()=>{
+    w.checkAccess?.();
     if(w.readOnly)throw Error('当前为咨询模式，不接收写入');
     if(w.scoped)throw Error('操作范围由用户指定，请用 studio_preview 提交选区修改');
   };
@@ -164,18 +174,19 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
   }
   const scene=m=>m.compositions.find(s=>s.id===id);
   if(method==='video_assets')return result(inspectAssets(root,args));
-  if(method==='video_resources')return result(await resourceQuery(root,manifest,args,{signal,brief:authoring(ledger,id).prompt,library:authoring(ledger,id).library,files:()=>taskMedia(root,manifest,authoring(ledger,id))}));
+  if(method==='video_resources')return result(await resourceQuery(root,manifest,args,{signal,brief:effectiveBrief(task),library:task.library,files:()=>taskMedia(root,manifest,task)}));
   const target=active??stage;
   const revision=target?.candidate??target?.revision;
   const verify=async(stop,shot,review,progress,references)=>{
     const {inCopy}=await import('../runtime/trial.mjs');
     const {verifyNative}=await import('../runtime/agent-review.mjs');
-    const design=task.design;
+    const design=task.design,profile=task.casualAd,requirements=task.requirementRevision;
     const report=await inCopy(root,{manifest,values},dir=>{
       if(plan?.original.checks)saveJson(path.join(dir,'vidbricks-checks.json'),JSON.parse(checkList(null,id,plan.original.checks)));
-      return verifyNative(dir,id,stop,ledger,shot,review,progress,references);
+      return verifyNative(dir,id,stop,ledger,shot,review,progress,references,root);
     },referencePaths(plan,task),sources,plan?.sounds);
     if(task.design!==design)throw Error('设计稿已更新，请重新检查');
+    if(profile!==task.casualAd||requirements!==task.requirementRevision)throw Error('复核要求已更新，请重新检查');
     if((active?w.proposal:w.stage)!==target)throw Error('检查期间提案已变化');
     if(target&&!shot)target.verified=noteDelivery(task,revision,report)&&
       ['passed','not_requested'].includes(report.details.validation?.requirements?.status)&&report.details.quality?.passed!==false?revision:undefined;
@@ -186,7 +197,7 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
     if(method==='video_check'&&args.render===false&&!args.shot&&!args.ticket&&!args.review&&!args.section&&!args.references)return result({composition:id,valid:true,revision});
     return ledger.capture(method,()=>runAudit(state,revision??stamp,args,signal,(s,progress)=>verify(s,args.shot,args.review,progress,args.references)));
   }
-  if(method==='video_begin'&&(stage||w.proposal||parts.size))throw Error('请先应用或丢弃待审提案');
+  if(method==='video_begin'&&(stage||w.proposal||parts.size)&&!profileOnly(task,args))throw Error('请先应用或丢弃待审提案');
   if(method==='video_write'){
     requireDesign(task);
     const data=receivePart(parts,{...args,composition:id});
@@ -248,7 +259,7 @@ export async function liveProduction(root,w,snap,req,apply,stop,precision){
     delete w.stage;delete w.proposal;
     return result({applied:false,saved:false});
   }
-  return nativeTool(root,{assertSceneWrite,previewRevision:w.previewRevision,proposalRevision:()=>w.stage?.revision,sources,workspaceFile:w.workspaceFile,values,bound:!!w.pinned,
+  return nativeTool(root,{assertSceneWrite,profileChanged:()=>invalidateAudit(w),currentContext:w.currentContext,previewRevision:w.previewRevision,proposalRevision:()=>w.stage?.revision,sources,workspaceFile:w.workspaceFile,values,bound:!!w.pinned,
     context:{selection:snap.selection,frame:snap.frame,choice:snap.choice,scope:active?.scope??w.scope,mentions:w.mentions},
     capture:query=>{
       if(query.asset==='original')query={...query,asset:undefined,original:true};

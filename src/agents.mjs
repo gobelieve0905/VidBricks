@@ -13,6 +13,7 @@ import {claudeClient} from './agent-claude.mjs';
 import {codexClient} from './agent-codex.mjs';
 import {piClient} from './agent-pi.mjs';
 import {capabilityProfile,capabilityFingerprint,assertCapabilityRequirements} from './agent-capabilities.mjs';
+import {promptDelivery} from './agent-delivery.mjs';
 import {agentMcpInjection} from './agent-mcp.mjs';
 import {createAgentHost} from './agent-host.mjs';
 import {describeAgentTransport,readAgentRuntimeResult,writeAgentRuntimeRequest} from './agent-transport.mjs';
@@ -69,7 +70,15 @@ async function waitExternalResult(file,child,signal){
     }
   }finally{child.off('exit',onExit);child.off('error',onError);}
 }
-export async function runAgent(ctx,entry=resolveAgent(ctx)){
+export async function runAgent(ctx,entry){
+  const delivery=promptDelivery(ctx.report);
+  try{return await dispatchAgent(ctx,entry??resolveAgent(ctx),delivery);}
+  catch(error){
+    if(!ctx.inspect)delivery.failed(error);
+    throw error;
+  }
+}
+async function dispatchAgent(ctx,entry,delivery){
   const {signal=new AbortController().signal}=ctx;
   signal.throwIfAborted();
   if(!ctx.inspect&&(!ctx.prompt?.trim()||typeof ctx.prompt!=='string'))throw Error('请填写要求');
@@ -116,32 +125,48 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
   ctx.report?.({phase:'capabilityHandshake',status:'pending',capability:initialCapability,
     capabilityFingerprint:initialFingerprint});
   let hostRuntime;
-  const finalize=(result,details={})=>{
-    const effective={...ctx,...details};
-    const capability=capabilityProfile({entry:executionEntry,ctx:{...ctx,cwd},details:{...effective.capabilityDetails,
-      tools:ctx.capabilityDetails?.tools,...(result?.capability??{}),permissionProfile:ctx.permissionProfile,
+  function profileFor(effective,result){
+    const facts=effective.capabilityDetails;
+    return capabilityProfile({entry:executionEntry,ctx:{...ctx,cwd},details:{...ctx.capabilityDetails,...facts,
+      tools:ctx.capabilityDetails?.tools,
+      mcpInjection:facts?.mcpInjection??injectionStatus,
+      mcp:facts?.mcp??(injectionStatus==='bridge-only'?false:null),
+      ...(result?.capability??{}),permissionProfile:ctx.permissionProfile,
       skillHash:effective.agentProfile?.skill?.hash??effective.capabilityDetails?.skillHash,
       skillBundleHash:effective.agentProfile?.skill?.bundleHash??effective.capabilityDetails?.skillBundleHash,
       toolCatalogHash:effective.agentProfile?.toolCatalogHash??effective.capabilityDetails?.toolCatalogHash,
       hostCapabilities:effective.capabilityDetails?.hostCapabilities??hostCapabilities,
       runSpecFingerprint:effective.capabilityDetails?.runSpecFingerprint??hostRuntime?.runSpec.capabilityFingerprint,
       cwdVerified:manualExternal?null:effective.capabilityDetails?.cwdVerified??result?.capability?.cwdVerified??(autoExternal?true:null)}});
+  }
+  const finalize=(result,details)=>{
+    const capability=profileFor(details,result);
     const fingerprint=capabilityFingerprint(capability);
-    assertCapabilityRequirements(capability,ctx.capabilityRequirements);
     ctx.report?.({phase:'capabilityHandshake',status:'verified',capability,capabilityFingerprint:fingerprint});
-    return {...result,capability,capabilityFingerprint:fingerprint};
+    return {...result,capability,capabilityFingerprint:fingerprint,...!ctx.inspect&&{delivery:delivery.snapshot()}};
   };
   let externalChild,requestCleanup;
   try{
     const {tools,workspaceWrite,nativePermissions,codeVideoRuntime,codeVideoPipelineFingerprint}=ctx.capabilityRequirements??{};
-    assertCapabilityRequirements(initialCapability,{tools,codeVideoRuntime,codeVideoPipelineFingerprint,
+    if(!ctx.inspect)assertCapabilityRequirements(initialCapability,{tools,codeVideoRuntime,codeVideoPipelineFingerprint,
       ...(executionEntry.protocol==='codex'?{}:{workspaceWrite,nativePermissions})});
     hostRuntime=agentHost&&!ctx.inspect?await agentHost.prepareRuntime({entry:executionEntry,ctx:{...ctx,cwd},model,thinking,
       surface:entry.protocol==='external'?'external':'internal'}):undefined;
     const input={...ctx,cwd,hostCwd:ctx.cwd,version,signal,model,thinking,session:state?.session,bound:state?.bound,mcpInjection,hostRuntime,
       runSpec:hostRuntime?.runSpec,capabilityDetails:{...ctx.capabilityDetails,hostCapabilities,
         runSpecFingerprint:hostRuntime?.runSpec.capabilityFingerprint}};
+    input.delivery=delivery;
+    input.preparePrompt=()=>{
+      signal.throwIfAborted();
+      const capability=profileFor(input);
+      delivery.prepare(input,capability,{handoff:manualExternal});
+      ctx.report?.({phase:'capabilityHandshake',status:'ready',capability,capabilityFingerprint:capabilityFingerprint(capability)});
+    };
     if(externalHandoff){
+      input.capabilityDetails={...input.capabilityDetails,cwdVerified:autoExternal?true:null,
+        imageInput:autoExternal?false:null,audioInput:null,sessionResume:null,modelSelection:null,
+        reasoningSelection:null,permissionRequests:null};
+      input.preparePrompt();
       state.bound(undefined);
       const target={...(ctx.target??{}),...(ctx.structuredReply?{structuredReply:true}: {})};
       if(hostRuntime){
@@ -155,7 +180,7 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
           taskFolder=fs.mkdtempSync(path.join(ctx.cwd,'.vidbricks','agent-turns','runtime-'+randomUUID()+'-'));
         }
         if(!ctx.taskFolder)requestCleanup=()=>fs.rmSync(taskFolder,{recursive:true,force:true});
-        const request=writeAgentRuntimeRequest({folder:taskFolder,prompt:ctx.prompt,ticket:ctx.ticket,
+        const request=writeAgentRuntimeRequest({folder:taskFolder,prompt:input.prompt,ticket:ctx.ticket,
           command:ctx.taskCommand,workspaceRoot:hostRuntime.runSpec.workspaceRoot,cwd});
         externalChild=hostRuntime.spawn(executionEntry,[],{cwd,hostCwd:ctx.cwd,env:{
           VIDBRICKS_AGENT_HOST_RUNTIME_MODE:'terminal',
@@ -164,25 +189,26 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
           VIDBRICKS_AGENT_HOST_RESULT_FILE:request.resultFile,
           ...(ctx.taskCommand?{VIDBRICKS_AGENT_HOST_TASK_COMMAND:ctx.taskCommand}:{})
         }});
+        delivery.sent();
         externalChild.stdout?.resume();externalChild.stderr?.resume();
         externalChild.once('error',error=>ctx.report?.({phase:'externalLaunchFailed',error:publicText(error.message)}));
         externalChild.once('exit',(code,signalName)=>ctx.report?.({phase:'externalExited',code,signal:signalName}));
         target.transport={...target.transport,autoStarted:true,launcherMode:'terminal'};
         const automatic=await waitExternalResult(request.resultFile,externalChild,signal);
         if(automatic.result){
+          delivery.acknowledged();
           ctx.report?.({phase:'externalResult'});
-          const finalized=finalize({answer:automatic.result.answer,external:true,capability:{cwdVerified:true,
-            mcp:injectionStatus==='configured',mcpInjection:injectionStatus}},ctx);
+          const finalized=finalize({answer:automatic.result.answer,external:true},input);
           const projectVersion=captureProjectVersion();
           return projectVersion?{...finalized,projectVersion}:finalized;
         }
         ctx.report?.({phase:'externalResultMissing',error:automatic.error?.message});
         if(!ctx.handoff)throw automatic.error??Error('未知 Agent 未返回 Runtime 结果');
       }
-      const r=await ctx.handoff(ctx.prompt,ctx.images,signal,ctx.ticket,
-        target);
-      const finalized=finalize({answer:r?.answer??'',external:true,capability:{cwdVerified:manualExternal?null:true,
-        mcp:injectionStatus==='configured',mcpInjection:injectionStatus}},ctx);
+      delivery.sent();
+      const r=await ctx.handoff(ctx.prompt,manualExternal?input.images:ctx.images,signal,ctx.ticket,target);
+      delivery.acknowledged();
+      const finalized=finalize({answer:r?.answer??'',external:true},input);
       const projectVersion=captureProjectVersion();
       return projectVersion?{...finalized,projectVersion}:finalized;
     }
@@ -197,17 +223,11 @@ export async function runAgent(ctx,entry=resolveAgent(ctx)){
         layer=developer?'developerInstructions':'session';
       }
       if(state?.restart)input.prompt+='\n本轮为新会话。请依据当前工程和候选继续，原生历史未恢复。';
-      const instructions=developer?ctx.developerInstructions:'';
-      const reportPrompt=prompt=>ctx.report?.({phase:'promptSent',layer,bytes:Buffer.byteLength(prompt)+Buffer.byteLength(instructions),
-        hash:capabilityFingerprint([instructions,prompt])});
-      if(executionEntry.protocol==='codex')input.reportPrompt=reportPrompt;
-      else reportPrompt(input.prompt);
+      input.reportPrompt=prompt=>delivery.describe(prompt,layer,developer?ctx.developerInstructions:'');
     }
     const result=await client(executionEntry,input);
+    if(!ctx.inspect)delivery.acknowledged();
     state?.delivered?.();
-    input.capabilityDetails={...input.capabilityDetails,
-      mcpInjection:input.capabilityDetails?.mcpInjection??injectionStatus,
-      ...(input.capabilityDetails?.mcp===null&&injectionStatus==='bridge-only'?{mcp:false}: {})};
     signal.throwIfAborted();
     const finalized=finalize(result,input);
     if(ctx.inspect)return finalized;
