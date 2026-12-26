@@ -59,6 +59,41 @@ test('已关闭的工程独立读取与分支，同名会话不会串入当前�
     assert.equal(history(directory)[0].sessionTitle,undefined);
   }finally{chats.close();}
 });
+test('跨工程和跨合成从尾部分页，版本变化不得错拼历史或减少完整读取',async()=>{
+  const host=path.join(home,'Portfolio'),peer=path.join(home,'Podcast');
+  for(const folder of [host,peer])fs.mkdirSync(folder);
+  const chats=openChats(host,32345),remote=openChats(peer,32346),session=randomUUID();
+  try{
+    for(const [folder,composition,topic,count] of [[peer,'Voice','访谈校对',67],[host,'Canvas','轨迹标注',31]]){
+      for(let i=0;i<count;i++)remember(folder,{session,composition,prompt:topic+i,at:1,piEntry:String(i),result:'同毫秒'});
+      const group=chats.list().groups.find(g=>g.name===path.basename(folder));
+      const row=group.chats.find(c=>c.session===session);
+      const selection={project:group.project,composition,session};
+      const page=(skip,revision)=>chats.request({selection,skip,revision});
+      const full=(await chats.request({selection})).messages;
+      const latest=await page(0);
+      assert.equal(latest.messages.length,30);
+      assert(latest.revision&&latest.revision===row.revision);
+      assert(latest.more);
+      assert.equal(latest.start,count-30);
+      let all=latest.messages;
+      while(all.length<count){
+        const earlier=await page(all.length,latest.revision);
+        assert.equal(earlier.start,count-all.length-earlier.messages.length);
+        assert.equal(earlier.more,earlier.start>0);
+        all=earlier.messages.concat(all);
+      }
+      assert.deepEqual(all,full);
+      assert.equal((await page(count,latest.revision)).messages.length,0);
+      for(const skip of [-1,1.5,'5',null])await assert.rejects(page(skip),/分页/);
+      remember(folder,{session,composition,prompt:topic+count,at:1,piEntry:String(count)});
+      const moved=await page(30,latest.revision);
+      assert.equal(moved.changed,true);
+      assert.deepEqual(moved.messages,[]);
+      assert.notEqual((await page(0)).revision,latest.revision);
+    }
+  }finally{remote.close();chats.close();}
+});
 test('本地模拟 RPC 通过 --session 续写原文件，仅向原工作目录发送用户输入',async()=>{
   const exe=path.join(home,'fixture.mjs');
   fs.writeFileSync(exe,`

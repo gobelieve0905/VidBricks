@@ -20,12 +20,13 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
   const jump=el('a','chatJump',ui('前往所属工程继续 ↗','Continue in project ↗'));
   jump.target='_blank';jump.rel='noopener noreferrer';
   const controls=el('div','chatActions'),notice=el('small','chatNotice'),sending=new Set();
+  notice.role='status';
   const open=button(ui('打开原工程继续','Open project'),()=>operate(remote,'open'));
   reader.append(back,caption,jump,open,controls,body,notice);reader.hidden=true;
   shell.append(nav,reader);
   const folded=new Set(),archives=new Set(),blocked=new Set();
   const seen=(g,c)=>'vidbricks.seen.'+[g.project,c.composition,c.session].join('.');
-  let groups=[],remote,stamp='',pending=false,again=false,revision=0;
+  let groups=[],remote,stamp='',pending=false,again=false,revision=0,requestId=0;
   const compact=()=>shell.clientWidth<510;
   let fresh;
   function show(on){
@@ -54,7 +55,7 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
       blocked.clear();
     }
     if(remote){
-      caption.textContent=selection.name+' · '+selection.title;
+      caption.textContent=[selection.name,selection.composition,selection.title].join(' · ');
       notice.textContent='';
       open.hidden=!!selection.port;
       actions(selection);
@@ -124,12 +125,23 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
     for(const group of data.groups??[])for(const chat of group.chats)chat.title||=ui('图片消息','Image message');
     return data;
   }
-  async function messages(target,skip=0){
+  function reload(target,reason){
+    notice.replaceChildren(button(reason,()=>messages(target),'chatReload'));
+  }
+  async function messages(target,skip=0,earlier,keyboard=false){
+    const token=++requestId;
+    if(earlier)earlier.disabled=true;
     try{
-      const data=await query(target,{skip});
-      if(target!==remote)return;
+      const data=await query(target,{skip,revision:skip?body.firstElementChild.dataset.revision:undefined});
+      if(target!==remote||token!==requestId||lifetime.aborted)return;
+      if(data.changed){
+        reload(target,ui('记录已更新，查看最新消息','Chat updated. Show latest messages'));
+        return;
+      }
       const rows=el('div');
-      if(data.more)rows.append(button(ui('加载更早消息','Earlier messages'),()=>messages(target,skip+data.messages.length)));
+      rows.dataset.revision=data.revision;
+      if(data.more)rows.append(button(ui('加载更早消息','Earlier messages'),
+        e=>messages(target,skip+data.messages.length,e.currentTarget,e.detail===0),'chatEarlier'));
 
       for(const t of data.messages){
         const item=el('article');
@@ -138,9 +150,26 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
         rows.append(item);
       }
       if(!rows.childElementCount)rows.textContent=ui('会话已删除或工程已关闭','Chat deleted or project closed');
-      if(skip){body.firstElementChild?.querySelector('button:not(.chatFork)')?.remove();body.firstElementChild?.prepend(...rows.children);}
-      else {body.replaceChildren(rows);body.scrollTop=body.scrollHeight;}
-    }catch{if(target===remote)body.textContent=ui('无法读取会话','Unable to read chat');}
+      notice.replaceChildren();
+      if(earlier){
+        const anchor=earlier.nextElementSibling,top=anchor.getBoundingClientRect().top;
+        const last=rows.lastElementChild;
+        earlier.replaceWith(...rows.children);
+        body.scrollTop+=anchor.getBoundingClientRect().top-top;
+        if(keyboard&&document.activeElement===document.body){
+          last.tabIndex=-1;last.focus({preventScroll:true});last.scrollIntoView({block:'nearest'});
+        }
+      }else{
+        body.replaceChildren(rows);body.scrollTop=body.scrollHeight;
+      }
+    }catch{
+      if(target!==remote||token!==requestId||lifetime.aborted)return;
+      if(earlier){
+        earlier.disabled=false;
+        notice.textContent=ui('加载失败，请重试','Could not load earlier messages. Try again.');
+        if(keyboard&&document.activeElement===document.body)earlier.focus();
+      }else reload(target,ui('无法读取会话，重试','Unable to read chat. Retry'));
+    }
   }
   async function manageFolder(g,list){
     if((g.current&&locked())||list.some(c=>c.running||sending.has(c.session))){
@@ -287,8 +316,16 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
           jump.hidden=!owner?.port;
           if(owner?.port)jump.href='http://127.0.0.1:'+owner.port+'/?'+new URLSearchParams({composition:remote.composition,chat:remote.session});
           const updated=owner?.chats.find(c=>c.session===remote.session&&c.composition===remote.composition);
-          if(updated){Object.assign(remote,updated);actions(remote);}
-          if(!sending.has(remote.session))await messages(remote);
+          const changed=!updated||updated.revision!==remote.revision;
+          if(updated&&changed){
+            Object.assign(remote,updated);actions(remote);
+            caption.textContent=[remote.name,remote.composition,remote.title].join(' · ');
+          }
+          if(changed&&!sending.has(remote.session)&&body.firstElementChild?.dataset.revision!==updated?.revision){
+            const reading=body.scrollHeight-body.scrollTop-body.clientHeight>32||body.contains(document.activeElement);
+            if(updated&&reading)reload(remote,ui('记录已更新，查看最新消息','Chat updated. Show latest messages'));
+            else await messages(remote);
+          }
         }
       }
     }catch{stamp='';tree.textContent=ui('无法加载会话，正在重试','Retrying chat list');}

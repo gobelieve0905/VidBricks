@@ -9,6 +9,9 @@ import {activeChats,creationLocks,creationFile} from './trial.mjs';
 import {stateDir,projects as registry,daemonEndpoint,liveDaemon,daemonFile} from '../src/state.mjs';
 import {readLocal} from './trial.mjs';
 
+const pageSize=30;
+const chatRevision=messages=>hash(JSON.stringify(messages));
+
 // Editors may run in separate processes and on different ports. Only live
 // editors register roots. Never resolve a path supplied by the browser.
 export function openChats(directory,port){
@@ -72,7 +75,6 @@ export function openChats(directory,port){
     for(const p of registered)if(!projects.has(p.root))projects.set(p.root,[]);
     const groups=[];
     bindings.clear();
-    const visible=new Set();
     for(const [folder,running] of projects){
       const project=hash(folder),current=folder===root;
       if(selection&&selection.project!==project)continue;
@@ -85,7 +87,6 @@ export function openChats(directory,port){
       for(const t of [...(Array.isArray(turns)?turns:[]),...running]){
         if(typeof t?.prompt!=='string'||typeof t.composition!=='string')continue;
         const session=t.session??'legacy',composition=t.composition;
-        visible.add(hash(JSON.stringify([folder,composition,session])));
         const key=JSON.stringify([composition,session]);
         const chat=chats.get(key)??{composition,session,title:chatTitle(t.prompt),messages:[]};
         chat.title=t.sessionTitle||chat.title;
@@ -97,7 +98,8 @@ export function openChats(directory,port){
       if(!current&&!chats.size&&!opened.has(folder))continue;
       bindings.set(project,{folder,registered:registered.find(p=>p.root===folder),chats});
       if(selection)return {messages:chats.get(JSON.stringify([selection.composition,selection.session]))?.messages??[]};
-      groups.push({project,current,open:opened.has(folder),port:ports.get(folder),name:path.basename(folder),chats:[...chats.values()].map(({messages,...chat})=>chat).sort((a,b)=>b.at-a.at)});
+      const summaries=[...chats.values()].map(({messages,...chat})=>({...chat,revision:chatRevision(messages)}));
+      groups.push({project,current,open:opened.has(folder),port:ports.get(folder),name:path.basename(folder),chats:summaries.sort((a,b)=>b.at-a.at)});
     }
     for(const group of groups){
       group.version=hash(JSON.stringify(group.chats));
@@ -144,7 +146,15 @@ export function openChats(directory,port){
     }
     if(selection.native)throw Error('请通过所选 Agent 的原生会话入口管理记录');
     const data=list(selection);
-    if(!action)return data;
+    if(!action){
+      if(body.skip===undefined)return data;
+      const {skip}=body,{messages}=data;
+      if(!Number.isSafeInteger(skip)||skip<0)throw Error('分页位置无效');
+      const revision=chatRevision(messages);
+      if(body.revision!==undefined&&body.revision!==revision)return {changed:true,messages:[]};
+      const end=Math.max(0,messages.length-skip),start=Math.max(0,end-pageSize);
+      return {messages:messages.slice(start,end),start,more:start>0,revision};
+    }
     const {composition:id,session}=selection;
     const owner=bindings.get(selection.project);
     const chat=owner?.chats.get(JSON.stringify([id,session]));

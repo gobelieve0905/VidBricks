@@ -14,7 +14,7 @@ try{
   for(const name of projects){
     const directory=path.join(root,name);
     fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
-    for(let i=0;i<12;i++)remember(directory,{composition:'LayeredScene',session:'legacy',
+    for(let i=0;i<63;i++)remember(directory,{composition:'LayeredScene',session:'legacy',
       prompt:name==='Ocean'?'观察海岸线 '+i:'访谈旁白 '+i,
       activity:[{phase:'tool',tool:'video_frames'}],
       action:'consult',result:name==='Ocean'?'核对船只与港口的相对位置。':'匹配字幕时间，保留环境声。'});
@@ -96,6 +96,48 @@ try{
       const link=new URL(await page.$eval('.chatJump',n=>n.href));
       assert.equal(link.origin,editors[1-i].url);
       assert.equal(link.searchParams.get('chat'),'legacy');
+      const readCount=()=>page.$$eval('.chatReader article',nodes=>nodes.length);
+      const older='.chatReader .chatEarlier';
+      assert.equal(await readCount(),30);
+      assert.match(await page.$eval('.chatReader>strong',n=>n.textContent),/LayeredScene/);
+      await page.evaluate(()=>{
+        const fetch=window.fetch;
+        window.fetch=(url,opts)=>{
+          if(url==='/chats'&&JSON.parse(opts.body).skip>0){
+            window.fetch=fetch;
+            return Promise.reject(new Error('Temporary disconnection'));
+          }
+          return fetch(url,opts);
+        };
+      });
+      await page.focus(older);await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>document.querySelector('.chatNotice').innerText.length>0);
+      assert.equal(await readCount(),30);
+      assert(await page.$eval(older,n=>!n.disabled&&document.activeElement===n));
+      await page.$eval(older,n=>{
+        window.anchor=n.nextElementSibling;
+        window.topBefore=window.anchor.getBoundingClientRect().top;
+      });
+      await page.click(older);
+      await page.waitForFunction(()=>document.querySelectorAll('.chatReader article').length===60);
+      assert(await page.evaluate(()=>Math.abs(window.anchor.getBoundingClientRect().top-window.topBefore)<2));
+      await page.focus(older);await page.keyboard.press('Enter');
+      await page.waitForSelector(older,{hidden:true});
+      assert(await page.$eval('.chatReader .aiLog',n=>n.contains(document.activeElement)));
+      const count=await readCount();
+      assert(count>60);
+      assert.match(await page.$eval('.chatReader article p',n=>n.innerText),/ 0$/);
+      if(process.env.VB_SCREENSHOTS)await (await page.$('#aiPanel')).screenshot({path:path.join(process.env.VB_SCREENSHOTS,'earlier.png')});
+      append('本窗口的改动不应影响另一工程的阅读位置');
+      await page.waitForFunction(()=>[...document.querySelectorAll('.aiLog:not(.chatReader .aiLog)')].some(n=>n.textContent.includes('本窗口的改动')));
+      assert.equal(await readCount(),count);
+      assert(await page.evaluate(()=>window.anchor.isConnected));
+      remember(path.join(root,other),{composition:'LayeredScene',session:'legacy',prompt:'另一窗口同步修改',result:'已核对'});
+      await page.waitForSelector('.chatReload');
+      assert.equal(await readCount(),count);
+      await page.click('.chatReload');
+      await page.waitForFunction(()=>document.querySelector('.chatReader').textContent.includes('另一窗口同步修改'));
+      assert.equal(await readCount(),30);
       page.once('dialog',dialog=>dialog.accept(other+' renamed'));
       await page.click('.chatReader .chatActions button');
       await page.waitForFunction(()=>document.querySelector('.chatRow')?.textContent.includes('renamed'));
