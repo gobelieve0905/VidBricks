@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {taskMedia,taskMediaBindings} from '../../src/task-media.mjs';
+import {mediaRevisions,taskMedia,taskMediaBindings} from '../../src/task-media.mjs';
+import {authoring} from '../../src/authoring-session.mjs';
+import {hash} from '../../src/files.mjs';
 import {createAgentDraft} from '../../src/agent-draft.mjs';
 import {productionEvidence} from '../production-evidence.mjs';
 import {fixture} from './creation-case.mjs';
@@ -135,6 +137,72 @@ test('绑定版本不读取媒体字节，等长同时间换源、缺失和恢�
   }
   fs.renameSync(next,source);
   assert.ok(bindings(task)[0].version);
+});
+
+test('清单不打开原件，活动版本读取有界，大文件片段相同也须重新核对完整回执',async t=>{
+  const {file,root,doc,bindings}=project();
+  const name='interview.mov',source=file(name);
+  const data=Buffer.alloc(2*1024*1024,4);
+  fs.writeFileSync(source,data);
+  const meta=fs.lstatSync(source,{bigint:true}),lstat=fs.lstatSync,read=fs.readSync;
+  t.mock.method(fs,'lstatSync',(path,options)=>path===source&&options?.bigint?meta:lstat(path,options));
+  let count=0;
+  t.mock.method(fs,'readSync',(...args)=>{const n=read(...args);count+=n;return n;});
+  const listing={references:[name]};
+  assert.ok(bindings(listing)[0].version);
+  assert.equal(count,0);
+  const task=Object.assign(authoring({},'interview'),listing);
+  const [before]=bindings(task);
+  assert.ok(before.version);
+  assert.ok(count>0&&count<=12*1024,count);
+  const check=async()=> (await mediaRevisions(root,{job:doc,assets:new Map()},new Map(),t.signal,
+    {sources:[{asset:name}],audio:[]})).get(name);
+  const original=await check();
+  assert.equal(original,hash(data));
+  data[128*1024]^=1;
+  fs.writeFileSync(source,data);
+  assert.equal(bindings(task)[0].version,before.version);
+  const updated=await check();
+  assert.notEqual(updated,original);
+  assert.equal(updated,hash(data));
+  data[data.length-1]^=1;
+  fs.writeFileSync(source,data);
+  assert.notEqual(bindings(task)[0].version,before.version);
+});
+
+test('同一文件身份与时间下原位覆盖图像和音频，活动任务仍刷新，排除项不读取',async t=>{
+  const {root,id,doc,file}=project(true);
+  const picture='gel-0.svg',voice='hit.wav',excluded='gel-2.svg';
+  const head=fs.readFileSync(file(picture)),sound=fs.readFileSync(file(voice));
+  const stats=new Map([picture,voice].map(name=>[file(name),fs.lstatSync(file(name),{bigint:true})]));
+  const lstat=fs.lstatSync,open=fs.openSync;
+  // Reproduce a file system returning the same metadata on every lookup.
+  t.mock.method(fs,'lstatSync',(name,options)=>options?.bigint&&stats.has(name)?stats.get(name):lstat(name,options));
+  const opened=[];
+  t.mock.method(fs,'openSync',(name,...args)=>{opened.push(name);return open(name,...args);});
+  const task=await createAgentDraft({root,id,doc,signal:t.signal,prompt:'按海报校对片尾，保留旁白',
+    references:[picture],required:[voice],excluded:[excluded]});
+  t.after(()=>task.close());
+  const read=async(name,args={})=>JSON.parse((await task.execute(name,args)).content[0].text);
+  const version=(view,path)=>view.mediaBindings.find(row=>row.path===path).version;
+  const before=await read('studio_selection');
+  assert.equal((await read('video_task')).taskRevision,before.taskRevision);
+  const changed=Buffer.from(head);changed[changed.indexOf('#')+1]=48;
+  assert.notDeepEqual(changed,head);
+  fs.writeFileSync(file(picture),changed);
+  const next=await read('studio_selection');
+  assert.notEqual(next.taskRevision,before.taskRevision);
+  assert.notEqual(version(next,picture),version(before,picture));
+  assert.equal(version(next,voice),version(before,voice));
+  sound[Math.floor(sound.length/2)]^=1;
+  fs.writeFileSync(file(voice),sound);
+  const last=await read('video_task');
+  assert.notEqual(version(next,voice),version(last,voice));
+  assert.notEqual(next.taskRevision,last.taskRevision);
+  assert.equal((await read('studio_selection')).taskRevision,last.taskRevision);
+  const assets=await read('video_task',{section:'assets'});
+  for(const path of [voice,picture])assert.equal(assets.find(f=>f.path===path).version,version(last,path));
+  assert.ok(!opened.includes(file(excluded)));
 });
 
 test('任务工具和隔离脚本读到相同的用途、原话与最新文件版本',async t=>{

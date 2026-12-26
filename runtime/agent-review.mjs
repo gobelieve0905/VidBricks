@@ -767,7 +767,7 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
     if(ledger&&!hit)auditMemos.set(ledger,{key,value:structuredClone(audit)});
     config.performance.auditCacheHit=hit;
     if(hit)Object.assign(config.performance,{visualCacheHit:true,visualMs:0});
-    const assetRevisions=plan&&await mediaRevisions(mediaRoot,snapshot,ledger,digests,signal,usage);
+    const assetRevisions=plan&&await mediaRevisions(mediaRoot,snapshot,digests,signal,usage);
     const {frames,image,controls,changed,flat,validation}=audit;
     const details={composition:scene.id,frames,controls,changed,flat,validation,
       ...config.referenceEvidence?.length?{referenceEvidence:config.referenceEvidence}:{},revision};
