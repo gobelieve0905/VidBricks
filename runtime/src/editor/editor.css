@@ -1297,6 +1297,11 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .aiTrace .agentTools[open]>summary::after{transform:rotate(45deg) translateY(-2px)}
 #aiSheet .aiTrace .agentTools summary::after{flex-shrink:0}
 #aiSheet .aiConversation{display:flex;flex-direction:column;gap:13px;min-width:0}
+#aiSheet .aiJump:has(button:not([hidden])){flex:none;display:flex;justify-content:center;padding:2px 0 5px}
+#aiSheet #aiLatest{gap:5px;padding-inline:12px;height:29px;border-radius:18px;border:1px solid #565662;background:#34343e;color:var(--ink);font-size:12px}
+#aiSheet #aiLatest:hover{background:#454551;border-color:#747481}
+#aiSheet #aiLatest:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#aiSheet .chatPage:has(.aiActivity:not([hidden])) .aiLog .chatFork{visibility:hidden}
 
 #agentQuestion header{height:auto;flex:none}
 #agentQuestion header strong{min-width:0;overflow-wrap:anywhere}

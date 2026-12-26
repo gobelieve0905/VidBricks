@@ -29,12 +29,13 @@ try {
         if(action==='inspectAgent')return Response.json({status:window.connectionState||'ready',models:[]});
         if(action==='models'&&window.connectionState)return Response.json({status:window.connectionState,models:[]});
         if(action==='models')return Response.json({models:[{id:'测试模型',provider:'fixture'}]});
-        if(action==='history')return Response.json({turns:[],snapshots:[]});
+        if(action==='history')return Response.json({turns:window.turns??[],snapshots:[]});
         if(action==='resumeCreation')return Response.json({});
         window.queries.push({action,scope,prompt,frame});
         if(window.hold&&action==='refine'){
           await new Promise(resolve=>window.release=resolve);
           options.signal.throwIfAborted();
+          window.turns?.push({session:'legacy',composition:'LayeredScene',prompt,action,at:Date.now(),result:'已调整层级'});
         }
         if(prompt==='失败测试')return new Response('测试失败',{status:500});
         if(action==='refine')return Response.json({next:doc,changes:[{label:'标题',before:'A',after:'B'}]});
@@ -212,6 +213,24 @@ try {
       await page.waitForFunction(()=>queries.length>0);
       assert.equal(await page.evaluate(()=>queries[0].action),'refine');
       assert.deepEqual(await page.evaluate(()=>queries[0].scope),{kind:'range',from:18,to:37});
+      await page.reload();await page.waitForFunction(()=>window.vidbricks);
+      await page.evaluate(()=>{
+        window.hold=true;
+        window.turns=Array.from({length:10},(_,i)=>({session:'legacy',composition:'LayeredScene',
+          at:1000+i,action:'consult',prompt:'查看图层 '+i,result:'标题与环境图层分别可编辑。'}));
+      });
+      await selectTitle();await page.click('#assistant');
+      await page.waitForSelector('.aiLog .aiAnswer');
+      await page.type('#aiPrompt','调整标题层级');await page.click('#aiRequest');
+      await page.waitForFunction(()=>!!window.release);
+      const body='#aiSheet .chatPage>.dialogBody';
+      await page.$eval(body,n=>n.scrollTop=0);
+      await page.evaluate(()=>window.release());
+      await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('已调整层级'));
+      assert.equal(await page.$eval(body,n=>n.scrollTop),0);
+      await page.click('#aiLatest');
+      await page.waitForSelector('#aiLatest',{hidden:true});
+      assert(await page.$eval(body,n=>n.scrollHeight-n.clientHeight-n.scrollTop<2));
       assert.deepEqual(errors,[]);
       console.log('PASS AI panel');
     } catch(error){

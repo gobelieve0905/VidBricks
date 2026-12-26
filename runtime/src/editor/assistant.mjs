@@ -681,6 +681,7 @@ export function mountAssistant(ctx) {
     }
     function ready(base,result,params){
       if(lifetime.aborted)return;
+      const follow=!controller||chat.following();
       // A follow-up refinement can still carry an unapplied scene replacement.
       if(params?.doc===latest()?.result.next&&latest()?.result.replacesScene)result.replacesScene=true;
       const turn=result.next&&editing()?{prompt:params.prompt,status:'preview',
@@ -706,7 +707,7 @@ export function mountAssistant(ctx) {
           void studio.seek(params.scope.from);
       }
       render();
-      main.scrollTop=main.scrollHeight;
+      if(follow)main.scrollTop=main.scrollHeight;
     }
     function render(){
       const current=latest(),result=current?.result;

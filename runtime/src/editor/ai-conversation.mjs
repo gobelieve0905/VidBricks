@@ -4,6 +4,7 @@ import {chatTitle} from './intent.mjs';
 import {chatSidebar} from './chat-sidebar.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,dropdown,el,field} from './forms.mjs';
+import {decorate} from './icons.mjs';
 import {prose,exchange,questionRecord,appendActivity,snapshotActivity,pastActivity} from './agent-timeline.mjs';
 import {designMessage,interaction} from './agent-controls.mjs';
 
@@ -260,6 +261,28 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   const questions={reviewDesign:presentQuestion,interaction:presentQuestion};
   const history=el('section','aiLog'),rows=el('div');
   history.append(rows);box.append(bar,tools,history);
+  const body=footer.parentElement.querySelector('.dialogBody');
+  const following=()=>body.scrollHeight-body.clientHeight-body.scrollTop<80;
+  const jump=el('div','aiJump'),endMarker=el('div','aiLogEnd');
+  const latest=button(ui('回到最新','Jump to latest'),()=>{
+    if(!revealQuestion()){
+      body.scrollTop=body.scrollHeight;
+      body.focus({preventScroll:true});
+    }
+  });
+  latest.id='aiLatest';latest.hidden=true;
+  decorate(latest,'down');
+  body.tabIndex=-1;body.ariaLabel=ui('会话内容','Conversation');
+  // Reserve space outside the scroller. The jump action must never cover a
+  // design approval, tool permission, or editable field under the pointer.
+  jump.append(latest);body.after(jump);body.append(endMarker);
+  const observer=new IntersectionObserver(([entry])=>{
+    if(lifetime.aborted||!body.isConnected)return;
+    if(entry.isIntersecting&&document.activeElement===latest)body.focus({preventScroll:true});
+    latest.hidden=entry.isIntersecting;
+  },{root:body,rootMargin:'0px 0px 64px 0px'});
+  observer.observe(endMarker);
+  lifetime.addEventListener('abort',()=>observer.disconnect());
   const thinking=dropdown([['',ui('默认','Default')],...levels.map(([v])=>[v,strength(v)])]);
   thinking.id='aiThinking';thinking.value=store.thinking||'';
   thinking.onchange=()=>{store.thinking=thinking.value;syncModel();};
@@ -332,7 +355,24 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     }catch(error){if(!lifetime.aborted)warn(error);}
     finally{saving=false;box.inert=active;}
   }
+  function messageRow(t,exchanges){
+    const row=el('article'),stamp=new Date(t.at).toLocaleString();
+    const suffix=t.updates?.length&&exchanges?.some(r=>r.kind==='message')?'\n'+t.updates.join('\n'):'';
+    const display=suffix&&t.prompt.endsWith(suffix)?t.prompt.slice(0,-suffix.length):t.prompt;
+    const use=button(display.trim()?display:ui('图片消息','Image message'),()=>{if(!active)reuse(t.prompt);});
+    use.disabled=!display.trim();
+    use.title=use.disabled?ui('图片未保存到聊天记录','Images are not saved in chat history'):ui('点击复用文字要求','Reuse text');
+    const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
+      !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
+    row.append(el('small','',details.filter(Boolean).join(' · ')),use,response(t,exchanges));
+    if(t.at)row.append(button(ui('从这里分支','Branch here'),()=>{if(!active)return sidebar.fork(t);},'chatFork'));
+    return row;
+  }
+  // Keep the DOM, selection and nested disclosure state of unchanged turns.
+  // Timestamps alone are not unique, particularly for imported histories.
+  let rendered=new Map();
   function display(){
+    const follow=following();
     const latest=turns.findLast(t=>!t.archived);
     picker.value=store.id??=latest?group(latest):crypto.randomUUID();
     const first=list()[0];
@@ -355,24 +395,25 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     history.hidden=!messages.length;manage.disabled=active;
     manage.title=manage.ariaLabel=messages.length?ui('管理会话','Manage chat'):ui('查找和管理历史会话','Find and manage chats');
     history.ariaLabel=ui('会话消息','Messages');
-    rows.replaceChildren();
+    const previous=rendered,ordered=[];
+    rendered=new Map();
     for(const t of messages){
-      const row=el('article'),stamp=new Date(t.at).toLocaleString();
       const exchanges=exchangeHistory.get(t.at);
-      const suffix=t.updates?.length&&exchanges?.some(r=>r.kind==='message')?'\n'+t.updates.join('\n'):'';
-      const display=suffix&&t.prompt.endsWith(suffix)?t.prompt.slice(0,-suffix.length):t.prompt;
-      const use=button(display.trim()?display:ui('图片消息','Image message'),()=>{if(!active)reuse(t.prompt);});
-      use.disabled=!display.trim();
-      use.title=use.disabled?ui('图片未保存到聊天记录','Images are not saved in chat history'):ui('点击复用文字要求','Reuse text');
-      const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
-        !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
-      row.append(el('small','',details.filter(Boolean).join(' · ')),use,
-        response(t,exchanges));
-      if(!active&&t.at)row.append(button(ui('从这里分支','Branch here'),()=>sidebar.fork(t),'chatFork'));
-      rows.append(row);
+      const {sessionTitle,pinned,archived,...message}=t;
+      const key=JSON.stringify([message,exchanges?.length]);
+      const row=previous.get(key)?.shift()??messageRow(t,exchanges);
+      if(!rendered.has(key))rendered.set(key,[]);
+      rendered.get(key).push(row);
+      ordered.push(row);
     }
-    if(!active&&messages.length>1&&rows.closest('.dialogBody')?.scrollTop===0)
-      rows.lastElementChild.scrollIntoView({block:'nearest'});
+    for(const stale of previous.values())for(const row of stale)row.remove();
+    let cursor=rows.firstElementChild;
+    for(const row of ordered){
+      if(row===cursor)cursor=cursor.nextElementSibling;
+      else if(row.parentNode===rows&&rows.moveBefore)rows.moveBefore(row,cursor);
+      else rows.insertBefore(row,cursor);
+    }
+    if(follow&&!active&&messages.length)body.scrollTop=body.scrollHeight;
   }
   function choose(key,newChat=false){
     if(!key||saving)return;
@@ -488,8 +529,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     if(!label)return;
     reasoning=e.phase==='reasoning';
     if(label!==phase||['tool','toolFinished','nativeToolEnd'].includes(e.phase)){
-      const body=current.closest('.dialogBody');
-      const follow=body&&body.scrollHeight-body.clientHeight-body.scrollTop<90;
+      const follow=following();
       streaming.textContent=e.phase==='receiving'?e.preview||'':'';
       appendEvent(events,e);
       if(!waiting&&follow&&trace.open)(streaming.textContent?streaming:events.lastElementChild)?.scrollIntoView({block:'nearest'});
@@ -535,12 +575,11 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
         if(lifetime.aborted||active||key!==store.id)return;
         if(generated)store.baseline=context();
         onFinish(completed);
-        rows.lastElementChild?.querySelector('.aiAnswer,.failed')?.scrollIntoView({block:'nearest'});
       });
     }
   }
   lifetime.addEventListener('abort',()=>clearInterval(timer));
-  return {box,history,current,trace,designs,questions,level,report,loaded,begin,end,follow,steer,canSteer,steerMode:()=>task&&mode,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
+  return {box,history,current,trace,designs,questions,level,report,loaded,begin,end,follow,following,steer,canSteer,steerMode:()=>task&&mode,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
     recorded:()=>!!list().length,waiting:()=>!!waiting,revealQuestion,updateList:sidebar.render,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
     session:()=>store.id,params:()=>({session:store.id,thinking:thinking.value||undefined}),
