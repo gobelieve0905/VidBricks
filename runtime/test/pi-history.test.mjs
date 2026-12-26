@@ -219,6 +219,66 @@ test('运行中的会话持久化增量进度并可从会话列表读取',async(
   }finally{finish();api.close();}
 });
 
+test('跨窗口进度与已完成记录共用字节边界，超长首条不会卡住或泄露工具参数',async()=>{
+  const {assistant}=await import('../assistant.mjs');
+  const live=fs.mkdtempSync(path.join(home,'activity-'));
+  const session=randomUUID(),id='chart',api=openChats(live,32400);
+  const prompt='核对年报图表的坐标刻度，保留原始单位。';
+  const body={action:'consult',session,id,prompt};
+  const finish=api.track(body),received=[];
+  const large=Object.freeze({phase:'tool',tool:'量'.repeat(5000),args:{key:'NEVER_SAVE'}});
+  const frames=Array.from({length:3000},(_,i)=>i*2);
+  try{
+    await assistant({directory:live,signal:new AbortController().signal,report:e=>{received.push(e);finish.update(e);},
+      dispatch:async ctx=>{
+        ctx.report(large);
+        ctx.report({phase:'reasoning',reasoning:12,text:'NEVER_SAVE'});
+        ctx.report({phase:'receiving',characters:1,preview:'NEVER_SAVE'});
+        ctx.report({phase:'receiving',characters:18});
+        ctx.report({phase:'inspect',samples:frames.length,frames});
+        ctx.report({phase:'commentary',text:'核对中 token · api_key=NEVER_SAVE'});
+        ctx.report({phase:'retry',reason:'Bearer NEVER_SAVE'});
+        ctx.report({phase:'render',image:'NEVER_SAVE'});
+        ctx.record(live,{composition:id,session,prompt,result:'已核对'});
+        return {};
+      }},body);
+    const {project}=api.list().groups.find(g=>g.current);
+    const rows=api.list({project,composition:id,session}).messages;
+    assert.equal(rows.length,2);
+    assert.deepEqual(rows[0].activity,rows[1].activity);
+    assert.equal(rows[0].prompt,prompt);
+    assert.equal(received[0].tool,large.tool);
+    assert.deepEqual(received.find(e=>e.phase==='inspect').frames,frames);
+    const log=rows[0].activity;
+    assert.equal(log.filter(e=>e.phase==='receiving').length,1);
+    assert.equal(log.find(e=>e.phase==='receiving').characters,18);
+    assert.equal(log.find(e=>e.phase==='inspect').samples,frames.length);
+    assert.doesNotMatch(JSON.stringify(log),/NEVER_SAVE/);
+    assert.ok(Buffer.byteLength(JSON.stringify(log))<=12000);
+    assert.equal(log.at(-1).phase,'render');
+  }finally{finish();api.close();}
+});
+
+test('长任务只合并连续计数，保留开头的画布参数和最新工具状态',async()=>{
+  const {activityLog}=await import('../agent-activity.mjs');
+  const {append,rows}=activityLog();
+  const settings={width:1920,height:1080,fps:60,seconds:42};
+  append({phase:'brief',settings:{...settings,private:'local'}});
+  for(let i=0;i<200;i++){
+    const event={phase:'commentary',text:'合成地形与等高线'.repeat(i%2?95:1)+i};
+    assert.ok(append(event));
+    assert.equal(append(event),false);
+    assert.ok(Buffer.byteLength(JSON.stringify(rows))<=12000);
+  }
+  for(let call=1;call<=150;call++)append({phase:'tool',source:'native',call,tool:'draw'});
+  const last={phase:'nativeToolEnd',source:'native',call:150,tool:'draw',status:'returned',elapsedMs:4};
+  append(last);
+  assert.deepEqual(rows[0],{phase:'brief',settings});
+  assert.deepEqual(rows.at(-1),last);
+  assert.equal(rows.length,60);
+  assert.ok(Buffer.byteLength(JSON.stringify(rows))<=12000);
+});
+
 test('历史查询合并运行中的会话快照',async()=>{
   const live=path.join(home,'history-live');
   fs.mkdirSync(live);

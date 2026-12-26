@@ -54,7 +54,8 @@ function eventLabel(e){
     if(e.phase==='commentary')return e.text;
     if(e.phase==='reasoning')return ui('思考','Thinking');
     if(e.phase==='brief'){
-      const {width,height,seconds,fps}=e.settings;
+      const {width,height,seconds,fps}=e.settings??{};
+      if(![width,height,seconds,fps].every(Number.isFinite))return ui('已收到创作要求','Brief received');
       return ui(`我会按 ${width} × ${height}、${seconds} 秒、${fps} fps 制作这条视频。`,`I’ll use ${width} × ${height} at ${fps} fps for ${seconds} seconds.`)+
         (!e.references?'':e.samples?ui(`已收到 ${e.references} 份参考素材，附带 ${e.samples} 个视频采样帧。`,` Received ${e.references} references and ${e.samples} sampled frames.`):
           ui(`已绑定 ${e.references} 份参考素材，可自主查看原件与选帧。`,` ${e.references} references available for inspection and frame selection.`));

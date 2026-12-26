@@ -145,6 +145,10 @@ try{
       if(trace.querySelector('.agentStreaming').textContent!=='Public preview')throw Error('Missing preview');
       window.reportProgress({phase:'commentary',text:'Checking layout'});
       if(trace.textContent.includes('Public preview'))throw Error('Duplicate preview');
+      window.reportProgress({phase:'brief'});
+      if(!/已收到创作要求|Brief received/.test(trace.textContent))throw Error('Legacy progress could not be read');
+      window.reportProgress({phase:'brief',settings:{width:1080,height:1920,seconds:10,fps:30}});
+      if(!trace.textContent.includes('1080 × 1920'))throw Error('Missing canvas dimensions');
       window.reportProgress({phase:'reasoning',text:'PRIVATE'});
       for(const call of [1,2])window.reportProgress({phase:'tool',tool:'read',source:'native',call});
       for(const call of [2,1])window.reportProgress({phase:'nativeToolEnd',tool:'read',source:'native',call,status:call===2?'error':'returned',elapsedMs:call*5});

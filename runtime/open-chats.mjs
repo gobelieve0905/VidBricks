@@ -8,8 +8,7 @@ import {manageSession} from './assistant-history.mjs';
 import {activeChats,creationLocks,creationFile} from './trial.mjs';
 import {stateDir,projects as registry,daemonEndpoint,liveDaemon,daemonFile} from '../src/state.mjs';
 import {readLocal} from './trial.mjs';
-
-const progressPhases=new Set(['brief','commentary','reasoning','receiving','tool','nativeToolEnd','toolFinished','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render','reconnecting']);
+import {activityLog} from './agent-activity.mjs';
 
 // Editors may run in separate processes and on different ports. Only live
 // editors register roots. Never resolve a path supplied by the browser.
@@ -35,7 +34,8 @@ export function openChats(directory,port){
     if(action==='createShot')prompt='…';
     if(!['plan','refine','rebuild','consult','createShot'].includes(action)||typeof prompt!=='string'||typeof id!=='string')return ()=>{};
     const key=randomUUID();
-    const task={composition:id,session:session??'legacy',prompt:chatTitle(prompt),model,thinking,at:Date.now(),running:true,activity:[]};
+    const log=activityLog();
+    const task={composition:id,session:session??'legacy',prompt:chatTitle(prompt),model,thinking,at:Date.now(),running:true,activity:log.rows};
     tasks.set(key,task);
     publish();
     const finish=()=>{tasks.delete(key);publish();};
@@ -43,21 +43,7 @@ export function openChats(directory,port){
     // progress trace in the shared open-chats record so another editor window
     // can replay the current work instead of showing the last stale history.
     finish.update=event=>{
-      if(!event||typeof event.phase!=='string')return;
-      if(!progressPhases.has(event.phase))return;
-      const item={phase:event.phase};
-      for(const key of ['tool','source','call','status','elapsedMs','settings','references','samples','layers','animated','frames','assets','reasoning','characters','text']){
-        const value=event[key];
-        if(value===undefined)continue;
-        if(key==='text')item.text=typeof value==='string'?value.slice(0,600):undefined;
-        else if(['string','number','boolean'].includes(typeof value))item[key]=value;
-        else if(Array.isArray(value))item[key]=value.slice(0,64);
-      }
-      if(event.phase==='retry'&&typeof event.reason==='string')item.text=event.reason.slice(0,600);
-      if(['receiving','reasoning'].includes(item.phase)&&task.activity.at(-1)?.phase===item.phase)task.activity.pop();
-      if(JSON.stringify(task.activity.at(-1))===JSON.stringify(item))return;
-      task.activity.push(item);
-      while(task.activity.length>60||Buffer.byteLength(JSON.stringify(task.activity))>12000)task.activity.splice(1,1);
+      if(!log.append(event))return;
       task.at=Date.now();
       publish();
     };

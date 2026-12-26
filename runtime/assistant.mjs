@@ -1,4 +1,6 @@
 import {agentAction,agentOptions} from '../src/agents.mjs';
+import {publicText} from '../src/agent-connection.mjs';
+import {activityLog} from './agent-activity.mjs';
 import {binding} from '../src/agent-sessions.mjs';
 import {requestAgentText} from '../src/agent-text.mjs';
 import {agentTurn,hasAgentDraft,recoverAgentDraft,clearAgentDraft,verifyAgentDraft} from './agent-turn.mjs';
@@ -76,7 +78,7 @@ export async function assistant(ctx,body) {
   const task={updates,brief};
   const started=Date.now();
   const meta={agent:body.agent,session:session??'legacy',model:typeof model==='string'?model.slice(0,300):'',thinking};
-  const activity=[],meter=modelUsage();
+  const log=activityLog(),meter=modelUsage();
   const report=event=>{
     meter.observe(event);
     if(tracked&&event.phase==='promptDelivery'){
@@ -88,15 +90,13 @@ export async function assistant(ctx,body) {
     }
     if(tracked&&event.phase==='toolFinished'&&event.tool==='request'&&event.images&&event.status==='returned')
       meta.attachmentImagesReturned=(meta.attachmentImagesReturned??0)+event.images;
-    if(tracked&&['brief','commentary','reasoning','receiving','tool','nativeToolEnd','toolFinished','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render'].includes(event.phase)){
-      const {phase,tool,source,call,status,elapsedMs,settings,references,samples,layers,animated,frames,assets,reasoning,characters}=event;
-      const text=phase==='commentary'?event.text:phase==='retry'?event.reason:undefined;
-      const item={phase,tool,source,call,status,elapsedMs,settings,references,samples,layers,animated,frames,assets,reasoning,characters,
-        text:typeof text==='string'?text.replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,600):undefined};
-      if(item.text)event={...event,text:item.text};
-      if(['receiving','reasoning'].includes(phase)&&activity.at(-1)?.phase===phase)activity.pop();
-      if(JSON.stringify(activity.at(-1))!==JSON.stringify(item))activity.push(item);
-      while(activity.length>1&&(activity.length>60||Buffer.byteLength(JSON.stringify(activity))>12000))activity.splice(1,1);
+    if(tracked){
+      log.append(event);
+      if(event.phase==='commentary'&&typeof event.text==='string')event={...event,text:publicText(event.text)};
+      if(event.phase==='retry'&&typeof event.reason==='string'){
+        const text=publicText(event.reason);
+        event={...event,text,reason:text};
+      }
     }
     if(event.model){meta.model=event.model;meta.thinking=event.thinking;}
     if(event.phase==='retry')meta.retried=true;
@@ -120,7 +120,7 @@ export async function assistant(ctx,body) {
     if(body.privateNotes&&action==='refine')return;
     try{
       return remember(directory,action==='createShot'?{session:meta.session,durationMs:Date.now()-started,...turn}:
-        {...meta,activity,metrics:meter.snapshot(),durationMs:Date.now()-started,...turn,...(updates.length?{prompt:brief(),updates}:{})});
+        {...meta,activity:log.rows,metrics:meter.snapshot(),durationMs:Date.now()-started,...turn,...(updates.length?{prompt:brief(),updates}:{})});
     }catch(error){
       // History is secondary to a persisted preview or the original failure.
       if(!turn.status&&action!=='plan'&&action!=='createShot')throw error;
@@ -148,7 +148,7 @@ export async function assistant(ctx,body) {
       if(last?.status==='acknowledged')last.status='execution_failed';
       const reason=ctx.signal.reason?.message??'';
       const userStopped=ctx.signal.aborted&&/^(已请求停止|已停止(?:任务)?)$/.test(reason);
-      const result=String(error?.message??error??'任务失败').replace(/Bearer\s+\S+|sk-[\w-]+/gi,'[redacted]').slice(0,500);
+      const result=publicText(error?.message??error??'任务失败').slice(0,500);
       record(ctx.directory,{action,composition:id,prompt,sourceRun:body.sourceRun,status:userStopped?'paused':'failed',result:userStopped?reason:result});
     }
     throw error;
