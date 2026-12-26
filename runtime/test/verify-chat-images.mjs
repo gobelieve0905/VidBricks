@@ -64,6 +64,14 @@ try{
       await page.waitForFunction(()=>[...document.querySelectorAll('.chatImages img')].every(img=>img.naturalWidth));
       assert.equal(await page.$eval('#aiPrompt',n=>n.value),request);
       await snap('chat-images');
+      const size=()=>page.$eval('#aiPrompt',n=>n.offsetHeight);
+      const short=await size();
+      await fill([request,'Keep the grid.','只分析第二张的标题间距。','主标题','副标题','署名'].join('\n'));
+      assert(await size()>short);
+      assert.equal(await count(),2);
+      await snap('chat-images-long');
+      await fill(request);
+      assert.equal(await size(),short);
       await page.focus('.chatImages button');await page.keyboard.press('Enter');
       await page.waitForSelector('#chatImagePreview[open]');
       await page.keyboard.press('Escape');

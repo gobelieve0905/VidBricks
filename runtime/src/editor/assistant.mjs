@@ -206,7 +206,7 @@ export function mountAssistant(ctx) {
     };
     const prompt=el('textarea');prompt.id='aiPrompt';prompt.value=store.text??'';
     prompt.ariaLabel=ui('消息，可粘贴或拖入图片','Message, paste or drop images');
-    const refs=referencePicker(ctx,prompt,tokens,()=>drawChips());
+    const refs=referencePicker(ctx,prompt,tokens);
     let draftSelection=false,inFlight;
     const latestScope=()=>latest()?.result.nextScope??latest()?.scope;
     function targetOf(text,mentions){
@@ -221,9 +221,6 @@ export function mountAssistant(ctx) {
     prompt.addEventListener('referencerange',e=>{
       store.range=e.detail;draftSelection=true;drawChips();prompt.focus();
     });
-    prompt.addEventListener('input',()=>{
-      if(!prompt.value.trim()&&!store.range)draftSelection=false;
-    });
     const chips=el('div','aiChips'),ideas=el('div','taskIdeas');
     const {task,describeTask}=taskSummary({prompt,read,scene,writePrompt,target:()=>{
       const scope=targetOf(prompt.value,refs.refs()).scope;
@@ -233,7 +230,6 @@ export function mountAssistant(ctx) {
     const ideaShot=()=> (scene.shots??[]).findIndex(s=>s.from<=read().frame&&s.to>read().frame)+1;
     let shownShot=ideaShot();
     function drawIdeas(){
-      describeTask();
       ideas.replaceChildren();
       ideas.hidden=!!(prompt.value.trim()||store.chatImages?.length||latest()||busy()||chat.recorded()||mode.value==='restore');
       if(ideas.hidden)return;
@@ -247,6 +243,7 @@ export function mountAssistant(ctx) {
       });
     }
     prompt.addEventListener('input',()=>{
+      if(!prompt.value.trim()&&!store.range)draftSelection=false;
       if(prompt.value!==filled)filled=undefined;
       drawChips();
     });
@@ -324,11 +321,11 @@ export function mountAssistant(ctx) {
         }
       }
       if(mode.value==='restore')add(ui('恢复快照','Restore snapshot'),auto);
-      chips.hidden=!chips.childElementCount;drawIdeas();
+      chips.hidden=!chips.childElementCount;describeTask();drawIdeas();
     }
     function writePrompt(value){
       if(prompt.value!==value){prompt.value=value;prompt.dispatchEvent(new Event('input'));}
-      drawChips();
+      else drawChips();
     }
     const conversation=()=>[...accepted,...steps.filter(s=>s.turn).map(s=>s.turn)].slice(-8);
     function togglePreview(on){
@@ -450,7 +447,7 @@ export function mountAssistant(ctx) {
       render();main.scrollTop=0;
     }));
     discard.id='aiDiscard';
-    const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,
+    const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,onHistory:drawIdeas,
       syncSteer:()=>queue.sync(),confirmUpdate:text=>text,clearDraft,onFinish:ok=>queue.finish(ok),
       forget,onActivity(){
         activity();

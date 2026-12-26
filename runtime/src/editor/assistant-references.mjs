@@ -90,7 +90,7 @@ export function checkReferences(refs,scope,graph){
   }
 }
 
-export function referencePicker(ctx,prompt,tokens,changed){
+export function referencePicker(ctx,prompt,tokens){
   const labels={layer:ui('图层','Layer'),asset:ui('素材','Media'),shot:ui('镜头','Shot'),component:ui('组件','Part')};
   const menu=el('div','aiMentions');
   menu.id='aiMentions';menu.hidden=true;
@@ -174,7 +174,7 @@ export function referencePicker(ctx,prompt,tokens,changed){
   });
   prompt.addEventListener('blur',()=>{hide();});
   prompt.addEventListener('compositionend',search);
-  prompt.addEventListener('input',e=>{if(!e.isComposing)search();changed();});
+  prompt.addEventListener('input',e=>{if(!e.isComposing)search();});
   function valid(text=prompt.value){
     const chosen=refs(text);
     const available=catalog(ctx);

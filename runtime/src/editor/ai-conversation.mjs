@@ -186,7 +186,7 @@ function response(t,reviews=[]){
   return content;
 }
 
-export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,confirmUpdate,clearDraft,onFinish,onActivity}){
+export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,confirmUpdate,clearDraft,onFinish,onActivity,onHistory}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
   picker.id='aiSession';picker.setAttribute('aria-label',ui('历史会话','Chat history'));
@@ -392,6 +392,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       }
       designs.replaceChildren();
     }
+    if(Boolean(messages.length)!==Boolean(rendered.size))onHistory?.();
     history.hidden=!messages.length;manage.disabled=active;
     manage.title=manage.ariaLabel=messages.length?ui('管理会话','Manage chat'):ui('查找和管理历史会话','Find and manage chats');
     history.ariaLabel=ui('会话消息','Messages');

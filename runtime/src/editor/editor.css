@@ -794,7 +794,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .aiLog article small{order:2;font-size:10px;color:var(--muted)}
 #aiSheet .aiPending,#aiSheet .aiLog article button{align-self:end;background:#35353e;border-radius:16px 16px 4px 16px;max-width:92%;padding:9px 13px;line-height:1.6}
 #aiSheet .aiLog article div{line-height:1.65;white-space:pre-wrap}
-#aiSheet .chatComposer{min-width:0;flex:1 1 100%;background:#292930;border:1px solid #42424e;border-radius:16px;padding:8px;display:grid;gap:5px}
+#aiSheet .chatComposer{min-width:0;flex:1 1 100%;background:#292930;border:1px solid #42424e;border-radius:16px;padding:8px;display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
 #aiSheet .chatComposer:focus-within{border-color:#867266}
 #aiSheet .chatComposer.fileHover{border-color:var(--accent);background:var(--wash)}
 #aiSheet .chatImages{display:flex;gap:10px;min-width:0;margin:0;padding:6px 7px 4px;list-style:none;overflow-x:auto;overscroll-behavior-x:contain}
@@ -809,13 +809,15 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #chatImagePreview .dialogBody{display:grid;place-items:center;padding:0;background:var(--well)}
 #chatImagePreview img{max-width:100%;max-height:70vh;object-fit:contain}
 #chatImagePreview footer span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#aiSheet .chatComposer #aiPrompt{height:76px;background:none;border:none;box-shadow:none;outline:none;padding:5px 7px;resize:vertical;max-height:24vh}
+#aiSheet .chatComposer #aiPrompt{min-height:54px;height:76px;width:100%;max-width:100%;background:none;border:none;box-shadow:none;outline:none;padding:5px 7px;resize:vertical;max-height:24vh;overscroll-behavior:contain}
+@supports(field-sizing:content){
+  #aiSheet .chatComposer #aiPrompt{height:auto;field-sizing:content}
+}
 .chatSelectors{display:grid;align-items:center;grid-template-columns:29px minmax(0,1fr) minmax(55px,23%) 30px;gap:5px}
 #aiSheet footer #aiRequest,#aiSheet footer #aiMore{font-size:19px;line-height:1;flex:none;width:29px;height:29px;border-radius:50%;padding:0}
 #aiSheet footer #aiMore{background:transparent}
 #aiSheet footer #aiMore:hover,#aiSheet footer #aiMore[aria-expanded=true]{background:#43434b}
 #aiSheet .chatSelectors select{height:28px;font-size:11px;border:none;background:#35353d;border-radius:9px;padding-inline:7px}
-#aiSheet footer:has(.aiActivity:not([hidden])) #aiPrompt{height:52px}
 #aiSheet .aiSent:empty,#aiSheet .queueActions{display:none}
 #aiSheet .aiActivity:has(.aiSent:empty){height:0;margin:0}
 #aiSheet footer:has(.aiActivity:not([hidden])) .chatSelectors{grid-template-columns:29px minmax(0,1fr) auto 30px}

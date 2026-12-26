@@ -64,6 +64,28 @@ try {
       await page.click('.taskIdeas button');
       assert.match(await value('#aiPrompt'),/制作/);
       assert.equal(await page.evaluate(()=>queries.length),0);
+      const measure=text=>page.$eval('#aiPrompt',(n,text)=>{
+        const changes=new MutationObserver(()=>{});
+        changes.observe(document.querySelector('.taskScope summary'),{childList:true});
+        n.value=text;n.dispatchEvent(new Event('input'));n.focus();
+        const {height,width}=n.getBoundingClientRect();
+        return {height,width,changes:changes.takeRecords().length,resize:getComputedStyle(n).resize};
+      },text);
+      const short=await measure('保留现场声');
+      const lines='采访旁白\n保留现场声\n把第二句移到画面切换后\n标注拍摄时间\n片尾留白';
+      const expanded=await measure(lines);
+      assert.equal(expanded.changes,1);
+      assert(expanded.height>short.height&&expanded.width===short.width);
+      assert.equal(expanded.resize,'vertical');
+      const long=await measure('Roadmap '.repeat(400));
+      assert(long.height<=810*.24+1&&long.width===short.width);
+      assert(await page.$eval('#aiPrompt',n=>n.scrollHeight>n.clientHeight&&n.value.length===3200));
+      assert.equal((await measure('第一段')).height,short.height);
+      await page.keyboard.down('Shift');await page.keyboard.press('Enter');await page.keyboard.up('Shift');
+      await page.keyboard.sendCharacter('第二段');
+      await page.$eval('#aiPrompt',n=>n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,isComposing:true})));
+      assert.equal(await value('#aiPrompt'),'第一段\n第二段');
+      assert.equal(await page.evaluate(()=>queries.length),0);
       await page.$eval('#aiPrompt',n=>{n.value='';n.dispatchEvent(new Event('input'));n.focus();});
       await page.keyboard.sendCharacter('只改标题；保留价格；最后停一下');
       await page.click('.taskScope summary');
@@ -221,6 +243,7 @@ try {
       });
       await selectTitle();await page.click('#assistant');
       await page.waitForSelector('.aiLog .aiAnswer');
+      assert.equal(await page.$eval('.taskIdeas',n=>n.hidden),true);
       await page.type('#aiPrompt','调整标题层级');await page.click('#aiRequest');
       await page.waitForFunction(()=>!!window.release);
       const body='#aiSheet .chatPage>.dialogBody';
