@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import {agentOptions} from '../src/agents.mjs';
+import {imageBlock} from '../src/agent-delivery.mjs';
+import {rasterType} from '../src/image-type.mjs';
 import {createWithAgent} from '../src/agent-task.mjs';
 import {checkDraftOutput} from '../src/design-review.mjs';
 import {bindingPath} from '../src/agent-sessions.mjs';
@@ -280,6 +282,20 @@ export async function verifyAgentDraft(ctx,body){
   const compare=await Promise.all([doc,merged].map(doc=>sampleDocument(directory,doc,id,frame,signal)));
   return {refreshed:true,next:merged,compare,proof:identity(directory,id,merged)};
 }
+// Keep image bytes out of the textual context, history, and project media.
+// The editor checks decoding. Recheck the wire format at the service boundary.
+export function chatImageBlocks(images=[]){
+  const invalid=()=>Error('图片附件无效，请重新选择 PNG、JPEG 或 WebP 图片。');
+  if(!Array.isArray(images))throw invalid();
+  return images.map(image=>{
+    if(!imageBlock(image))throw invalid();
+    const {mimeType,data}=image;
+    const header=Buffer.from(data.slice(0,24),'base64');
+    if(rasterType(header)!==mimeType)throw invalid();
+    return {type:'image',mimeType,data};
+  });
+}
+
 export async function agentTurn(ctx,body){
   const {directory,state,signal}=ctx;
   const {action,doc,id,prompt,session='legacy',frame=0}=body;
@@ -290,14 +306,24 @@ export async function agentTurn(ctx,body){
   const options={...agentOptions(ctx,body),confirmDesign:ctx.confirm,composition:id,projectId,chat:body.privateNotes?undefined:session,nativeSession:body.nativeSession,
     ...(loop?{turnLoop:loop}:{}),prompt,
     onBound:ctx.onBound};
+  const images=chatImageBlocks(body.chatImages);
+  const requireInline=body.requireInline===true||body.attachment?.requireInline===true;
+  for(const [i,{mimeType}] of images.entries()){
+    const name=body.chatImages[i].name;
+    attachments.push({kind:'image',index:i+1,mimeType,
+      ...typeof name==='string'&&name&&!/[\\/\x00-\x1f]/.test(name)&&{name},...requireInline&&{requireInline}});
+  }
   if(body.attachment){
     const {at,doc:source}=body.attachment;
     const target=checkDocument(directory,state,source,id);
     if(!Number.isSafeInteger(at)||at<0||at>=(target.duration??target.timing.duration))throw Error('预览帧越界');
     const {src}=await sampleDocument(directory,source,id,at,signal);
-    options.images=[{type:'image',mimeType:'image/png',data:src.split(',')[1]}];
-    if(body.attachment.requireInline===true)options.capabilityRequirements={...options.capabilityRequirements,imageInput:true};
-    attachments.push({kind:'frame',frame:at,mimeType:'image/png',...body.attachment.requireInline===true&&{requireInline:true}});
+    images.push({type:'image',mimeType:'image/png',data:src.split(',')[1]});
+    attachments.push({kind:'frame',frame:at,mimeType:'image/png',...requireInline&&{requireInline}});
+  }
+  if(images.length){
+    options.images=images;
+    if(requireInline)options.capabilityRequirements={...options.capabilityRequirements,imageInput:true};
   }
   const media=(body.references??[]).filter(t=>t.type==='asset');
   const paths=purpose=>media.filter(t=>t.purpose===purpose).map(t=>t.path);

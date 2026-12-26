@@ -184,7 +184,7 @@ function response(t,reviews=[]){
   return content;
 }
 
-export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,confirmUpdate,clearDraft,restoreFiles,onFinish}){
+export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,confirmUpdate,clearDraft,onFinish}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
   picker.id='aiSession';picker.setAttribute('aria-label',ui('历史会话','Chat history'));
@@ -325,7 +325,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     const latest=turns.findLast(t=>!t.archived);
     picker.value=store.id??=latest?group(latest):crypto.randomUUID();
     const first=list()[0];
-    picker.textContent=picker.title=first?.sessionTitle||(first?chatTitle(first.prompt):ui('新会话','New chat'));
+    picker.textContent=picker.title=first?.sessionTitle||(first?chatTitle(first.prompt)||ui('图片消息','Image message'):ui('新会话','New chat'));
     const grip=footer.closest('#aiSheet')?.querySelector('header strong');
     if(grip)grip.textContent=picker.title;
     sidebar.update();
@@ -350,8 +350,9 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       const exchanges=exchangeHistory.get(t.at);
       const suffix=t.updates?.length&&exchanges?.some(r=>r.kind==='message')?'\n'+t.updates.join('\n'):'';
       const display=suffix&&t.prompt.endsWith(suffix)?t.prompt.slice(0,-suffix.length):t.prompt;
-      const use=button(display,()=>{if(!active)reuse(t.prompt);});
-      use.title=ui('点击复用要求','Reuse brief');
+      const use=button(display.trim()?display:ui('图片消息','Image message'),()=>{if(!active)reuse(t.prompt);});
+      use.disabled=!display.trim();
+      use.title=use.disabled?ui('图片未保存到聊天记录','Images are not saved in chat history'):ui('点击复用文字要求','Reuse text');
       const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
         !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
       row.append(el('small','',details.filter(Boolean).join(' · ')),use,
@@ -485,15 +486,17 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     phase=streaming.textContent?'':label;
     tick();
   }
-  let submitted,placeholder;
+  let placeholder;
   function begin(text,entry){
     waiting=null;reasoning=false;
     events.replaceChildren();streaming.textContent='';phase='';trace.hidden=false;trace.open=true;
     const run=footer.querySelector('#aiRequest');
     run.textContent='■';run.title=run.ariaLabel=ui('停止','Stop');
     // Keep an immutable submitted brief and reserve the normal composer for the next turn.
-    entry.handled=true;submitted=entry;placeholder=prompt.placeholder;
-    current.textContent=entry.text.trim()||text;current.hidden=false;
+    entry.handled=true;placeholder=prompt.placeholder;
+    const count=(entry.chatImages?.length??0)+(entry.attachment?1:0);
+    current.textContent=[entry.text.trim(),count&&ui(count+' 张附图',count+' attached image(s)')].filter(Boolean).join('\n')||text;
+    current.hidden=false;
     prompt.disabled=false;
     prompt.placeholder=ui('输入下一条消息，回车排队…','Enter to queue a follow-up…');
     if(!entry.preserve)clearDraft();
@@ -504,12 +507,6 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   }
   function end(generated=false,completed=false){
     prompt.placeholder=placeholder;
-    if(!completed&&submitted&&!submitted.preserve&&!prompt.value){
-      store.attachment??=submitted.attachment;
-      if(submitted.files.length||submitted.mediaPurposes?.length)restoreFiles(submitted.files,submitted.mediaPurposes);
-      recover(submitted.text);
-    }
-    submitted=undefined;
     const run=footer.querySelector('#aiRequest');
     run.textContent='↑';run.title=run.ariaLabel=ui('发送','Send');
     current.hidden=true;
@@ -535,6 +532,6 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   return {box,history,current,trace,designs,questions,level,report,loaded,begin,end,follow,steer,canSteer,steerMode:()=>task&&mode,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
     recorded:()=>!!list().length,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
-    session:()=>store.id,params:()=>({session:store.id,attachment:store.attachment,thinking:thinking.value||undefined}),
+    session:()=>store.id,params:()=>({session:store.id,thinking:thinking.value||undefined}),
     fromVersion:context,context:local=>local?[...store.baseline,...local].slice(-8):context()};
 }

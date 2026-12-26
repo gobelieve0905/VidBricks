@@ -117,7 +117,9 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
     const response=await fetch('/chats',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({selection:selection&&{project:selection.project,composition:selection.composition,session:selection.session},...extra}),signal:lifetime});
     if(!response.ok)throw Error((await response.text()).slice(0,300));
-    return response.json();
+    const data=await response.json();
+    for(const group of data.groups??[])for(const chat of group.chats)chat.title||=ui('图片消息','Image message');
+    return data;
   }
   async function messages(target,skip=0){
     try{
@@ -128,7 +130,7 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
 
       for(const t of data.messages){
         const item=el('article');
-        item.append(el('p','chatQuestion',t.prompt),format(t),el('small','',[t.model,new Date(t.at).toLocaleString()].filter(Boolean).join(' · ')));
+        item.append(el('p','chatQuestion',t.prompt.trim()?t.prompt:ui('图片消息','Image message')),format(t),el('small','',[t.model,new Date(t.at).toLocaleString()].filter(Boolean).join(' · ')));
         if(!t.running&&(t.at))item.append(button(ui('从这里分支','Branch here'),()=>operate(target,'fork',t.at),'chatFork'));
         rows.append(item);
       }

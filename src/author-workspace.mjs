@@ -8,6 +8,7 @@ import {projectBytes} from './project-size.mjs';
 import {z} from 'zod';
 import {layerChange} from './layer-tools.mjs';
 import {hash} from './files.mjs';
+import {rasterType} from './image-type.mjs';
 import {emptyState,readState,persist,checkpoint,describe,revision,retain,diffFiles,diffText,historyLimits} from './author-history.mjs';
 import {assetFile} from './content-project.mjs';
 import {relatedIssues} from '../runtime/creation-diagnostics.mjs';
@@ -136,9 +137,7 @@ function decode(bytes){
   catch{throw Error('此文件不是 UTF-8 文本，请用 view 查看图片或用脚本按字节读取');}
 }
 function imageType(file){
-  const mimeType=file.subarray(0,8).toString('hex')==='89504e470d0a1a0a'?'image/png':
-    file[0]===255&&file[1]===216&&file[2]===255?'image/jpeg':
-    file.toString('ascii',0,4)==='RIFF'&&file.toString('ascii',8,12)==='WEBP'?'image/webp':null;
+  const mimeType=rasterType(file);
   if(!mimeType||file.length>8*MiB)throw Error('请查看 8 MiB 以内的 PNG、JPEG 或 WebP 图片');
   return mimeType;
 }

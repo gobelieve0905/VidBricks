@@ -10,6 +10,7 @@ import {referencePicker,referenceScope,checkReferences} from './assistant-refere
 import {layerGraph} from '../../../src/layers.mjs';
 import {assistantPanel} from './assistant-panel.mjs';
 import {chatQueue,inlineImageOption} from './chat-queue.mjs';
+import {chatImages,imagePayload} from './chat-images.mjs';
 import {creationTools} from './creation.mjs';
 import {ui} from '../../../src/language.mjs';
 import {scopeFor,assertFresh} from '../guard.mjs';
@@ -36,7 +37,7 @@ export function mountAssistant(ctx) {
   function draftRow(store,text,running=false){
     if(!store.id||store.deleted)return;
     const title=text?.trim()||store.queue?.[0]?.text||
-      (store.attachment||store.files?.length?ui('附件草稿','Attachments'):store.range?ui('时段草稿','Time range'):'');
+      (store.attachment||store.chatImages?.length||store.files?.length||store.queue?.length?ui('附件草稿','Attachments'):store.range?ui('时段草稿','Time range'):'');
     if(title)return {composition:scene.id,session:store.id,title:chatTitle(title),draft:true,running,at:store.touched};
   }
   function forget(key){
@@ -159,6 +160,7 @@ export function mountAssistant(ctx) {
       return ids.length?{kind:'selection',ids}:{kind:'all'};
     };
     const prompt=el('textarea');prompt.id='aiPrompt';prompt.value=store.text??'';
+    prompt.ariaLabel=ui('消息，可粘贴或拖入图片','Message, paste or drop images');
     const refs=referencePicker(ctx,prompt,tokens,()=>drawChips());
     let draftSelection=false,inFlight;
     const latestScope=()=>latest()?.result.nextScope??latest()?.scope;
@@ -188,7 +190,7 @@ export function mountAssistant(ctx) {
     function drawIdeas(){
       describeTask();
       ideas.replaceChildren();
-      ideas.hidden=!!(prompt.value.trim()||latest()||busy()||chat.recorded()||mode.value==='restore');
+      ideas.hidden=!!(prompt.value.trim()||store.chatImages?.length||latest()||busy()||chat.recorded()||mode.value==='restore');
       if(ideas.hidden)return;
       const state=read();
       const rows=explicitScope?[]:selected.map(id=>state.bound.graph.nodes.get(id)).filter(Boolean);
@@ -230,10 +232,13 @@ export function mountAssistant(ctx) {
           delete store.range;draftSelection=true;selected=targets.slice();drawChips();
         });
       }
-      if(store.attachment){
-        add(ui('附加帧 ','Frame ')+store.attachment.at,()=>{delete store.attachment;drawChips();});
-        chips.append(inlineImageOption(store,drawChips));
-      }
+      photos.draw();
+      if(store.attachment)add(ui('附加帧 ','Frame ')+store.attachment.at,()=>{
+        delete store.attachment;
+        if(!store.chatImages?.length)delete store.requireInline;
+        drawChips();
+      });
+      if(store.attachment||store.chatImages?.length)chips.append(inlineImageOption(store,drawChips));
       const required=creation.required();
       const media=refs.refs(),nameCounts=new Map();
       for(const ref of media)if(ref.type==='asset')
@@ -401,10 +406,7 @@ export function mountAssistant(ctx) {
     }));
     discard.id='aiDiscard';
     const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,
-      syncSteer:()=>queue.sync(),confirmUpdate:text=>text,clearDraft,onFinish:ok=>queue.finish(ok),restoreFiles:(files,purposes=[])=>{
-        for(const {path,purpose} of purposes)setAssetPurpose(path,purpose);
-        creation.setFiles(files);
-      },
+      syncSteer:()=>queue.sync(),confirmUpdate:text=>text,clearDraft,onFinish:ok=>queue.finish(ok),
       forget,
       drafts:()=>Array.from(pages.values(),p=>p.draft())
         .concat(Array.from(cache.values(),s=>draftRow(s,s.text))).filter(Boolean),
@@ -423,6 +425,7 @@ export function mountAssistant(ctx) {
     }
     const busy=()=>!!controller;
     function snapshot(){
+      if(creation.importing())throw Error(ui('素材还在导入，请稍后发送。','Media import in progress. Send when it finishes.'));
       const mentions=refs.refs();
       const {scope,parent,explicit}=targetOf(prompt.value,mentions);
       const effective=referenceScope(scope,mentions,ctx);
@@ -432,13 +435,30 @@ export function mountAssistant(ctx) {
       return {text:prompt.value,scope:effective,parent:consult?undefined:parent,action,base:{generation,version,revision,choice},
         targetChanged:explicit&&!!inFlight&&JSON.stringify(scope)!==JSON.stringify(inFlight.scope),
         outcome:{edit:!consult,scope:effective},frame:studio.playback().frame,attachment:store.attachment,
+        chatImages:store.chatImages,requireInline:store.requireInline,
         mediaPurposes:mentions.filter(r=>r.type==='asset').map(r=>({path:r.path,
           purpose:creation.required().includes(r.path)?'required':r.purpose??'reference'})),
         referenceOnly:mentions.filter(r=>r.referenceOnly).map(r=>r.token),...creation.selection()};
     }
     function clearDraft(){
       draftSelection=false;
-      delete store.range;delete store.attachment;creation.setFiles([]);writePrompt('');
+      delete store.range;delete store.attachment;delete store.chatImages;delete store.requireInline;
+      creation.setFiles([]);writePrompt('');
+    }
+    function restoreFailed(entry){
+      // Never mix a failed turn's private attachments with a new message.
+      if(prompt.value||store.range||store.attachment||store.chatImages?.length||creation.required().length||draftSelection){
+        store.queue.unshift({...entry,failed:true});
+        queue.draw();return;
+      }
+      const {kind,from,to,targets,ids}=entry.scope;
+      if(kind==='range')store.range={from,to};
+      selected=[...(targets??ids??[])];
+      draftSelection=true;
+      store.attachment=entry.attachment;store.chatImages=entry.chatImages;store.requireInline=entry.requireInline;
+      for(const {path,purpose} of entry.mediaPurposes??[])setAssetPurpose(path,purpose);
+      creation.setFiles(entry.files);
+      writePrompt(entry.text);
     }
     const run=button('',safe(async()=>{
       if(controller){controller.abort();return;}
@@ -457,7 +477,10 @@ export function mountAssistant(ctx) {
         warn(ui('新会话仅沿用当前稿和可修改的要求。请核对内容并选择 Agent 后发送。','New chat with the draft and an editable brief. Review and choose an agent before sending.'));
       }
       if(lifetime.aborted||controller||chat.busy())return;
-      if(!text.trim()&&mode.value!=='restore')throw Error(ui('请填写创作要求','Enter a brief first'));
+      if(!text.trim()&&!entry.attachment&&!entry.chatImages?.length&&mode.value!=='restore')
+        throw Error(ui('请输入消息或附加图片','Enter a message or attach an image'));
+      if(!entry.preserve&&(creation.importing()||prompt.value!==text||store.chatImages!==entry.chatImages||store.attachment!==entry.attachment||
+        store.requireInline!==entry.requireInline))throw Error(ui('消息已变更，请核对后发送','Message changed. Review before sending.'));
       if(entry.preserve){
         try{assertFresh(entry.base,sent);}catch(error){entry.stale=true;throw error;}
         if(entry.parent?.ready){
@@ -511,8 +534,10 @@ export function mountAssistant(ctx) {
       const doc=latest()?.result.previewOnly?base.current:latest()?.result.next??base.current;
       const params={action:creation.enabled()?'plan':mode.value,prompt:text,model:model.value,preserve:true,snapshot:snapshots.value,
         files:entry.files,choice:read().choice,previewBase:latest()?.result.previewBase,
-        id:scene.id,frame:entry.frame,doc,references,...chat.params(),attachment:entry.attachment,conversation:chat.context(conversation())};
+        id:scene.id,frame:entry.frame,doc,references,...chat.params(),conversation:chat.context(conversation())};
       if(!restore){
+        if(entry.attachment)params.attachment={...entry.attachment,requireInline:entry.requireInline};
+        if(entry.chatImages?.length)params.requireInline=entry.requireInline;
         const target=doc.manifest.compositions.find(s=>s.id===scene.id);
         params.scope=referenceScope(entry.scope,references,ctx);
         if(entry.preserve&&JSON.stringify(entry.scope)!==JSON.stringify(params.scope))
@@ -534,7 +559,11 @@ export function mountAssistant(ctx) {
       controller=new AbortController();
       run.textContent='■';run.ariaLabel=run.title=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading draft and rendering…'));
       try{
-        if(!restore){warn('');chat.begin(ui('正在读取草稿','Reading draft'),entry);}
+        if(!restore){
+          warn('');chat.begin(ui('正在读取草稿','Reading draft'),entry);
+          if(entry.chatImages?.length)params.chatImages=await imagePayload(entry.chatImages,controller.signal);
+          controller.signal.throwIfAborted();
+        }
         let result=await api(params,controller.signal,restore?undefined:creation.report,ticket,chat.questions);
         if(!restore)result=await chat.follow(result);
         if(result.updatedBrief)params.prompt=result.updatedBrief;
@@ -568,14 +597,7 @@ export function mountAssistant(ctx) {
         mode.disabled=prompt.disabled=model.disabled=discard.disabled=false;
         accept.disabled=!fresh()&&!canRefresh(latest());
         sendLabel();
-        // When chat.end restores the failed brief, restore its target too.
-        // Never retarget a new draft the user already started.
-        if(!restore&&!completed&&!entry.preserve&&!prompt.value&&!store.range&&!draftSelection){
-          const {kind,from,to,targets,ids}=entry.scope;
-          if(kind==='range')store.range={from,to};
-          selected=[...(targets??ids??[])];
-          draftSelection=true;
-        }
+        if(!restore&&!completed&&!entry.preserve)restoreFailed(entry);
         if(!restore)chat.end(creation.enabled(),completed);
         drawChips();
       }
@@ -694,6 +716,7 @@ export function mountAssistant(ctx) {
     const modelField=field('model',ui('模型','Model'),model),briefField=field('prompt',ui('创作要求','Brief'),prompt);
     let automaticMode=true;
     const composer=el('div','chatComposer'),options=el('div','chatOptions');
+    const photos=chatImages({store,prompt,composer,warn,change:drawChips,importReferences:creation.importReferences});
     const queue=chatQueue({store,prompt,lifetime,snapshot,clear:clearDraft,send:sendTurn,steer:chat.steer,canSteer:chat.canSteer,steerMode:chat.steerMode,busy,warn,
       waiting:()=>false,
       rebase:entry=>{
@@ -722,13 +745,16 @@ export function mountAssistant(ctx) {
       setup(false);closeMenu();prompt.focus();
     }
     const tools=el('div','aiQuick');
-    const upload=button(ui('上传文件','Upload files'),()=>{closeMenu();creation.upload();});
+    const photo=button(ui('附加图片到消息','Attach images to message'),()=>{closeMenu();photos.choose();});
+    photo.id='aiAttachImage';
+    const upload=button(ui('导入工程素材','Import project media'),()=>{closeMenu();creation.upload();});
     const library=button(ui('从素材库添加','Add from library'),()=>{
       tools.hidden=true;creation.media.hidden=false;creation.showFiles();creation.media.querySelector('input').focus();
     });
     const capture=button(ui('附加当前帧','Attach current frame'),()=>{store.attachment=ctx.captureFrame();closeMenu();drawChips();prompt.focus();});
-    decorate(upload,'folder');decorate(library,'image');decorate(capture,'frame');
-    tools.append(upload,library,capture);
+    capture.id='aiAttachFrame';library.id='aiAttachMedia';
+    decorate(photo,'image');decorate(upload,'folder');decorate(library,'library');decorate(capture,'frame');
+    tools.append(photo,library,upload,capture);
     options.append(tools,creation.media);
     const strip=el('div','chatSelectors');
     strip.append(more,modelField,chat.level,queue.actions,run);
@@ -777,7 +803,7 @@ export function mountAssistant(ctx) {
       }
       if(!latest())recover.hidden=!(model.hasAgentDraft||store.hasAgentDraft);
     });
-    composer.append(refs.menu,ideas,task,chips,briefField,strip,connection);
+    composer.append(refs.menu,ideas,task,photos.picker,photos.list,chips,briefField,strip,connection);
     main.before(chat.box);
     attach();
     main.after(options);
@@ -866,7 +892,7 @@ export function mountAssistant(ctx) {
           started:ticket.started,files:[],preserve:true};
         return execute(entry,{...ticket,conversation:[]},read(),ticket);
       }),
-      retain:()=>!!(store.queue?.length||prompt.value||store.attachment||store.range||creation.required().length||steps.length||lastApply||controller||chat.recorded()),
+      retain:()=>!!(store.queue?.length||prompt.value||store.attachment||store.chatImages?.length||store.range||creation.required().length||steps.length||lastApply||controller||chat.recorded()),
       hide(){creation.hideStage();chat.pause();store.touched=Date.now();compareBar.remove();previewProposal(null);},
       show(){
         observed=[...studio.selection()];

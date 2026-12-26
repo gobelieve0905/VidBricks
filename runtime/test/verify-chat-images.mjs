@@ -1,0 +1,152 @@
+// Send real image bytes through the editor and isolated protocol peers.
+import './offline-environment.mjs';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {startEditor} from '../editor.mjs';
+import {history} from '../assistant.mjs';
+import {withPage} from '../../scripts/render/browser.mjs';
+import {linkAgent} from '../../src/agent-catalog.mjs';
+
+const root=process.env.VIDBRICKS_HOME,directory=path.join(root,'fixture'),log=path.join(root,'events');
+fs.cpSync('starter',directory,{recursive:true,filter:p=>path.basename(p)!=='.vidbricks'});
+const media=()=>fs.readdirSync(path.join(directory,'public'),{recursive:true}).sort();
+const original=media();
+for(const [id,protocol,args] of [['inline','claude',['--capture-input','--capture-only']],['tool','acp',['--read-attachments']]]){
+  linkAgent({id,name:id,protocol,command:process.execPath,args:[path.resolve('test/native-client-fixture.mjs'),protocol,log,...args]});
+}
+const entries=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse):[];
+const editor=await startEditor({directory,hotfixes:{current:()=>undefined}});
+try{
+  await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1440,height:900}}},async({page})=>{
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    page.setDefaultTimeout(12000);
+    const snap=async name=>{
+      if(process.env.VB_SCREENSHOTS)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,name+'.png')});
+    };
+    await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);await page.click('#assistant');
+    async function choose(id){
+      await page.waitForSelector('#agentPicker:enabled option[value="'+id+'"]');
+      await page.select('#agentPicker',id);
+      await page.waitForFunction(id=>document.querySelector('#agentPicker:enabled')?.value===id&&
+        !document.querySelector('#aiModel[aria-busy=true]'),{},id);
+    }
+    const count=()=>page.$$eval('.chatImages img',rows=>rows.length);
+    const fill=text=>page.$eval('#aiPrompt',(n,t)=>{n.value=t;n.dispatchEvent(new Event('input'));},text);
+    const done=n=>page.waitForFunction(n=>document.querySelectorAll('.aiLog article').length===n&&
+      !document.querySelector('#aiMode').disabled,{},n);
+    const attach=(event,types)=>page.evaluate(({event,types})=>{
+      const node=document.querySelector('#aiPrompt'),transfer=new DataTransfer();
+      const urls=types.map((type,i)=>{
+        const canvas=document.createElement('canvas');
+        canvas.width=100+i*30;canvas.height=60;
+        const ctx=canvas.getContext('2d');
+        ctx.fillStyle='#19364e';ctx.fillRect(0,0,canvas.width,60);
+        ctx.fillStyle='#ffdcb0';
+        if(type==='image/jpeg')ctx.fillRect(20,12,34,35);
+        else{ctx.beginPath();ctx.arc(60,30,18,0,2*Math.PI);ctx.fill();}
+        const data=canvas.toDataURL(type).split(',')[1];
+        transfer.items.add(new File([Uint8Array.from(atob(data),s=>s.charCodeAt(0))],'图稿.'+type.split('/')[1],{type}));
+        return data;
+      });
+      const options={bubbles:true,cancelable:true};
+      node.dispatchEvent(event==='paste'?new ClipboardEvent(event,{...options,clipboardData:transfer}):
+        new DragEvent(event,{...options,dataTransfer:transfer}));
+      return urls;
+    },{event,types});
+    try{
+      await choose('inline');
+      const request='只分析两张封面的标题留白，别改项目。';
+      await fill(request);
+      const pasted=await attach('paste',['image/png','image/jpeg']);
+      assert.equal(await count(),2);
+      await page.waitForFunction(()=>[...document.querySelectorAll('.chatImages img')].every(img=>img.naturalWidth));
+      assert.equal(await page.$eval('#aiPrompt',n=>n.value),request);
+      await snap('chat-images');
+      await page.focus('.chatImages button');await page.keyboard.press('Enter');
+      await page.waitForSelector('#chatImagePreview[open]');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#chatImagePreview',{hidden:true});
+      assert.ok(await page.$eval('.chatImages button',n=>n===document.activeElement));
+      await page.click('#aiRequest');await done(1);
+      const first=entries().find(r=>r.method==='user').params.message.content;
+      assert.deepEqual(first.slice(1).map(b=>b.source.data),pasted);
+      assert.ok(first[0].text.startsWith(request));
+      assert.ok(!first[0].text.includes(pasted[0]));
+      assert.equal(await count(),0);
+      assert.deepEqual(media(),original);
+      assert.ok(!JSON.stringify(history(directory)).includes(pasted[0]));
+      await page.click('#aiNewChat');await choose('tool');
+      await page.click('#hits [data-hit="scene:title"]:not(.outline)');
+      const dropped=await attach('drop',['image/png','image/webp']);
+      await page.click('.chatImages [data-remove-image]');
+      assert.equal(await count(),1);
+      await page.click('#aiMore');await page.click('#aiAttachFrame');
+      await page.click('.aiChips [data-inline-image]');
+      const title='调整展览标题的边距，保留当前时长。';
+      await fill(title);await page.click('#aiRequest');await done(1);
+      assert.equal(entries().filter(r=>r.method==='session/prompt').length,0);
+      assert.equal(await count(),1);
+      assert.equal(await page.$eval('#aiPrompt',n=>n.value),title);
+      await page.click('.aiChips [data-inline-image]');await page.click('#aiRequest');await done(2);
+      const raw=entries().find(r=>r.originals).originals;
+      assert.equal(raw.length,2);
+      assert.equal(raw[0],dropped[1]);
+      assert.ok(raw[1].startsWith('iVBOR'));
+      const text=entries().find(r=>r.method==='session/prompt').params.prompt[0].text;
+      assert.ok(text.startsWith(title));
+      const context=JSON.parse(text.split('\n').find(line=>line.startsWith('{"schema":"vidbricks.reference.'))).context;
+      assert.deepEqual(context.selection,['scene:title']);
+      assert.deepEqual(context.attachments.map(item=>item.kind),['image','frame']);
+      assert.deepEqual(context.required,[]);
+      assert.deepEqual(media(),original);
+      await page.click('#aiNewChat');await choose('inline');
+      const file=path.join(root,'封面.png');
+      fs.writeFileSync(file,Buffer.from(pasted[0],'base64'));
+      await page.click('#aiMore');
+      const [chooser]=await Promise.all([page.waitForFileChooser(),page.click('#aiAttachImage')]);
+      await chooser.accept([file]);
+      await page.waitForSelector('.chatImages img');
+      await page.focus('#aiPrompt');await page.keyboard.press('Enter');await done(1);
+      assert.equal(entries().filter(r=>r.method==='user').length,2);
+      assert.equal(entries().filter(r=>r.method==='user').at(-1).params.message.content[1].source.data,pasted[0]);
+      assert.equal(history(directory).at(-1).prompt,'');
+      await page.waitForFunction(()=>document.querySelector('#aiSession')?.textContent==='图片消息'&&
+        [...document.querySelectorAll('.chatRow span')].some(n=>n.textContent==='图片消息'));
+      assert.deepEqual(media(),original);
+      // No automatic import, even if a file happens to have an image suffix.
+      fs.writeFileSync(file,'invalid');
+      await (await page.$('#chatImageFiles')).uploadFile(file);
+      await page.waitForSelector('.chatImages .invalid');
+      await fill('只查看图表，不改配色');await page.click('#aiRequest');
+      await page.waitForFunction(()=>document.querySelector('#aiSheet .warning')?.textContent.includes('图片无法读取'));
+      assert.equal(entries().filter(r=>r.method==='user').length,2);
+      assert.equal(await page.$eval('#aiPrompt',n=>n.value),'只查看图表，不改配色');
+      await page.click('.chatImages [data-remove-image]');
+      await fill('');
+      const session=await page.$eval('#aiSession',n=>n.value);
+      const [retained]=await attach('paste',['image/png']);
+      await page.click('#aiNewChat');
+      assert.equal(await count(),0);
+      const savedChat='.chatRow[data-session="'+session+'"]';
+      await page.waitForSelector(savedChat,{visible:true});
+      await page.click(savedChat);
+      await page.waitForSelector('.chatImages img');
+      await page.click('.chatImages button');
+      await page.waitForSelector('#chatImportImage:enabled');
+      await page.click('#chatImportImage');
+      await page.waitForFunction(()=>document.querySelector('#aiPrompt').value.includes('@【')&&!document.querySelector('.chatImages img'));
+      const imported=media().find(p=>p.endsWith('.png')&&!original.includes(p));
+      assert.ok(imported);
+      assert.equal(fs.readFileSync(path.join(directory,'public',imported)).toString('base64'),retained);
+      assert.equal(entries().filter(r=>r.method==='user').length,2);
+      assert.deepEqual(errors,[]);
+      console.log('PASS · chat image paste, drop, preview, file picker, original bytes, frame, retry and task CLI');
+    }catch(error){
+      await snap('chat-images-failed');
+      console.error(errors,await page.$eval('#aiSheet',n=>n.innerText.slice(-450)));
+      throw error;
+    }
+  });
+}finally{await editor.close();}

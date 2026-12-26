@@ -1,5 +1,6 @@
 import {exchange,questionRecord} from './agent-timeline.mjs';
 import {ui} from '../../../src/language.mjs';
+import {aiRequestBytes,fitsUtf8} from '../../../src/project-size.mjs';
 import {interaction,nativeActions} from './agent-controls.mjs';
 export {modelPicker} from './agent-controls.mjs';
 
@@ -104,8 +105,10 @@ export function aiService(read,viewer=crypto.randomUUID()) {
       onEvent??=()=>{};
     }
     const ticket=viewer&&onEvent?{viewer,draftKey:await draftKey(state)}:{};
-    const res=await fetch('/ai',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({...payload,...ticket,version,revision,live:!!onEvent,detached:!!onEvent}),signal});
+    const body=JSON.stringify({...payload,...ticket,version,revision,live:!!onEvent,detached:!!onEvent});
+    if(payload.chatImages?.length&&!fitsUtf8(body,aiRequestBytes))
+      throw Error(ui('工程和附图合计超出请求容量，请分次发送或导入工程素材。','Project and images exceed the request size. Send separately or import images as project media.'));
+    const res=await fetch('/ai',{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
     if(!res.ok)throw Error(await res.text());
     if(!res.headers.get('content-type')?.includes('application/x-ndjson')){
       const data=await res.json();

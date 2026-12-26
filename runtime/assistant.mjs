@@ -42,9 +42,10 @@ export async function assistant(ctx,body) {
   if(action==='verifyAgentDraft')return verifyAgentDraft(ctx,body);
   if(action==='recoverAgentDraft')return recoverAgentDraft(ctx,body);
   if(action==='clearAgentDraft'){clearAgentDraft(ctx.directory,id,session);return {cleared:true};}
-  if(!ctx.dispatch&&['plan','refine','rebuild','consult'].includes(action)&&(typeof prompt!=='string'||!prompt.trim()))
-    throw Error('请填写要求');
-  const tracked=['plan','refine','rebuild','consult'].includes(action)&&typeof prompt==='string'&&prompt.trim();
+  const chat=['plan','refine','rebuild','consult'].includes(action);
+  const hasImages=!!(body.attachment||Array.isArray(body.chatImages)&&body.chatImages.length);
+  const tracked=chat&&typeof prompt==='string'&&!!(prompt.trim()||hasImages);
+  if(!ctx.dispatch&&chat&&!tracked)throw Error('请填写要求');
   if(tracked&&!ctx.dispatch&&!body.privateNotes&&!body.nativeSession&&body.agent!=='external'&&
     needsConnection(ctx.directory,id,session,binding(ctx.directory,id,session)))
     throw Error('本机没有这段历史对应的原生会话。请关联原会话、交给原生客户端或新建对话');

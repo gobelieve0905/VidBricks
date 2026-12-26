@@ -15,12 +15,12 @@ try {
    const original=window.fetch.bind(window);window.queries=[];
    window.fetch=async(url,options)=>{
      if(url!=='/ai')return original(url,options);
-     const {action,scope,doc,prompt,frame,attachment,references,files}=JSON.parse(options.body);
+     const {action,scope,doc,prompt,frame,attachment,references,files,chatImages,requireInline}=JSON.parse(options.body);
      if(action==='agents'||action==='chooseAgent')return Response.json({agents:[{id:'fixture',protocol:'acp',name:'Offline',available:true,identity:'fixture'}],preferred:'fixture',apps:[]});
      if(action==='inspectAgent'||action==='models')return Response.json({status:'ready',models:[]});
      if(action==='history')return Response.json({turns:[],snapshots:[]});
      if(action==='resumeCreation')return Response.json({});
-     const index=window.queries.push({action,scope,prompt,frame,references,files,attachment:attachment?.at,inline:attachment?.requireInline});
+     const index=window.queries.push({action,scope,prompt,frame,references,files,chatImages,requireInline,attachment:attachment?.at,inline:attachment?.requireInline});
      if(index===1)await new Promise(resolve=>window.release=resolve);
      if(index===window.failAt)return new Response('模拟失败',{status:500});
      if(window.partial&&action!=='consult')return Response.json(window.partial==='preview'?
@@ -44,6 +44,34 @@ try {
    await page.waitForSelector('#aiPrompt');await send('片段慢一点');await page.waitForFunction(()=>!!window.release);
  }
  const range={kind:'range',from:18,to:37};
+ // An image-only follow-up belongs to its own queued turn. A later draft
+ // and a failed send must neither replace it nor replay it automatically.
+ const paste=width=>page.$eval('#aiPrompt',(prompt,width)=>{
+   const canvas=document.createElement('canvas');canvas.width=width;
+   const data=canvas.toDataURL().split(',')[1];
+   const transfer=new DataTransfer();
+   transfer.items.add(new File([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],'chart.png',{type:'image/png'}));
+   prompt.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
+   return data;
+ },width);
+ await start();
+ const firstImage=await paste(120);
+ await page.click('.aiChips [data-inline-image]');await page.click('#aiQueueSend');
+ const nextImage=await paste(360);
+ await fill('比较另一张表格');
+ await page.evaluate(()=>{window.failAt=2;});
+ await release();await done(2);
+ await page.waitForSelector('.aiQueue>button',{visible:true});
+ const imageTurn=(await queries())[1];
+ assert.equal(imageTurn.chatImages[0].data,firstImage);
+ assert.equal(imageTurn.prompt,'');
+ assert.equal(imageTurn.requireInline,true);
+ assert.deepEqual(imageTurn.scope,range);
+ await page.click('.queueRow [data-inline-image]');await page.click('.aiQueue>button');await done(3);
+ assert.deepEqual((await queries())[2],{...imageTurn,requireInline:false});
+ assert.equal(await page.$eval('#aiPrompt',n=>n.value),'比较另一张表格');
+ await page.click('#aiRequest');await done(4);
+ assert.equal((await queries())[3].chatImages[0].data,nextImage);
  // A later draft must not overwrite media choices already queued.
  await start();
  const attach=async path=>page.$eval('#aiPrompt',(node,key)=>{

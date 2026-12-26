@@ -49,7 +49,7 @@ export function assistantPanel({get,reserveAssistant},running=()=>false) {
     const main=el('section','dialogBody'),footer=el('footer'),message=el('output','warning');
     message.setAttribute('aria-live','polite');
     const warn=err=>message.textContent=aiMessage(err);
-    const safe=fn=>async(...args)=>{try{await fn(...args);}catch(err){warn(err);}};
+    const safe=fn=>async(...args)=>{try{return await fn(...args);}catch(err){warn(err);}};
     footer.append(message);page.append(main,footer);
     function attach(){
       const old=shell.querySelector('.aiSessions');

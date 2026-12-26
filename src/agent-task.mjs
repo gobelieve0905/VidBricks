@@ -34,7 +34,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
     profile:{description:'Read the effective prompt, Skill, context and tool catalog hashes for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}}
   };
   const invitation=tools.catalog.studio_selection&&{
-    catalog:{...tools.catalog,request:{description:'Read the original user request, active selection, references and any attached frame.',
+    catalog:{...tools.catalog,request:{description:'Read the original user request, active selection, references, attached images and frame.',
       inputSchema:{type:'object',properties:{},additionalProperties:false}}},
     execute(name,args,stop){
       if(name!=='request')return tools.execute(name,args,stop);

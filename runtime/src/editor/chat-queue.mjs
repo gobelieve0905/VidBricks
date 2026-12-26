@@ -2,9 +2,9 @@ import {ui} from '../../../src/language.mjs';
 import {button,el} from './forms.mjs';
 
 export function inlineImageOption(owner,refresh){
-  const required=!!owner.attachment.requireInline;
+  const required=!!owner.requireInline;
   const inline=button(required?ui('必须随正文发送','Inline required'):ui('附图可选','Inline optional'),()=>{
-    owner.attachment={...owner.attachment,requireInline:!required};
+    owner.requireInline=!required;
     refresh();
   });
   inline.ariaPressed=String(required);
@@ -20,7 +20,7 @@ export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,canSt
   const list=el('div','aiQueue'),actions=el('div','queueActions');
   const enqueue=button(ui('排队发送','Queue'),()=>{
     if(waiting()||!busy())return;
-    if(!prompt.value.trim()){prompt.focus();return;}
+    if(!prompt.value.trim()&&!store.chatImages?.length&&!store.attachment){prompt.focus();return;}
     try{items.push(snapshot());}catch(error){warn(error);return;}
     clear();draw();prompt.focus();
   });
@@ -29,13 +29,13 @@ export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,canSt
     if(!canSteer())return;
     let entry;
     try{entry=snapshot();}catch(error){warn(error);return;}
-    if(!entry.text.trim())return prompt.focus();
     if(entry.targetChanged){
       warn(ui('目标已变更，请排队发送。','New target. Queue this message.'));return;
     }
-    if(entry.attachment||entry.files.length||/@【/.test(entry.text)){
+    if(entry.attachment||entry.chatImages?.length||entry.files.length||/@【/.test(entry.text)){
       warn(ui('立即补充只支持文字。带引用的消息请排队发送。','Queue messages with attachments or references.'));return;
     }
+    if(!entry.text.trim())return prompt.focus();
     await steer(entry.text);
   });
   now.id='aiSend';
@@ -61,8 +61,9 @@ export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,canSt
       const scope=item.parent?.ready?item.parent.scope:item.scope;
       const range=scope?.kind==='range'?ui('帧 ','Frames ')+scope.from+'–'+(scope.to-1):'';
       const layers=(scope?.ids??scope?.targets??[]).join(', ');
-      const text=el('span','',item.text);
-      text.title=[item.text,layers,range].filter(Boolean).join(' · ');
+      const count=(item.chatImages?.length??0)+(item.attachment?1:0);
+      const text=el('span','',[count&&ui(count+' 张图',count+' image(s)'),item.text].filter(Boolean).join(' · '));
+      text.title=[text.textContent,layers,range,...(item.chatImages??[]).map(row=>row.name)].filter(Boolean).join(' · ');
       const remove=button('×',()=>{items.splice(i,1);draw();});
       remove.title=remove.ariaLabel=ui('从队列移除','Remove from queue');
       const state=item.failed?ui('未完成','Unfinished'):!busy()&&blocked(item)?ui('等待可编辑稿','Needs draft'):ui('待发送 ','Queued ')+(i+1);
@@ -72,13 +73,13 @@ export function chatQueue({store,prompt,lifetime,snapshot,clear,send,steer,canSt
           const input=el('textarea');input.value=item.text;
           input.ariaLabel=ui('修改排队消息','Edit queued message');
           const done=button(ui('保存','Save'),()=>{
-            if(!input.value.trim())return;
+            if(!input.value.trim()&&!count)return;
             item.text=input.value;draw();
           });
           line.replaceChildren(input,done,button(ui('取消','Cancel'),draw));input.focus();
         });
         line.append(edit);
-        if(item.attachment)line.append(inlineImageOption(item,draw));
+        if(count)line.append(inlineImageOption(item,draw));
       }
       line.append(remove);list.append(line);
     }

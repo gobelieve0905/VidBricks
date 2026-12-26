@@ -192,8 +192,13 @@ try {
       await page.evaluate(()=>{window.hold=false;window.release();});
       await page.waitForSelector('.aiQueue>button',{visible:true});
       assert.equal(await page.evaluate(()=>queries.length),1);
+      // The first turn was not delivered. Preserve it separately from the
+      // queued request and the third, still unsent, message.
+      assert.deepEqual(await page.$$eval('.queueRow span',rows=>rows.map(r=>r.textContent)),['失败测试','生成新的广告视频']);
+      await page.click('.queueRow button[aria-label="从队列移除"]');
       await page.click('.aiQueue>button');
       await page.waitForFunction(()=>queries.length===2);
+      assert.equal(await page.evaluate(()=>queries[1].prompt),'生成新的广告视频');
       assert(!await page.$('.aiSettingsConflict'));
       assert.equal(await value('#aiPrompt'),'保留这条草稿');
       assert(!await page.$('.queueRow'));

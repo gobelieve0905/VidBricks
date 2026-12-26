@@ -2,7 +2,7 @@ import {interactions as createInteractions} from '../src/agent-interactions.mjs'
 import {claimEditor,editorSession} from './editor-session.mjs';
 import {lockSession} from '../src/agent-sessions.mjs';
 import {once} from 'node:events';
-import {projectBytes} from '../src/project-size.mjs';
+import {aiRequestBytes,projectBytes} from '../src/project-size.mjs';
 import {buildIdentity} from './build-identity.mjs';
 import {openChats} from './open-chats.mjs';
 import {generated} from './src/generated.mjs';
@@ -317,7 +317,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       const chunks=[];
       // A local recheck compares the sent draft, the live draft and the proposal.
       const limit=req.url==='/online-library'?14*1024*1024:req.url==='/resources'?92_000_000:
-        req.url==='/ai'?projectBytes*3+100_000:
+        req.url==='/ai'?aiRequestBytes:
         ['/save','/export','/mix','/drawing','/control-audit','/batch'].includes(req.url)?projectBytes*2+100_000:8_100_000;
       let bytes=0;
       for await (const chunk of req) {

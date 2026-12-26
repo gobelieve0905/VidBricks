@@ -56,6 +56,7 @@ export function shotScope(text,shots=[]){
   return {kind:'range',from:shot.from,to:shot.to};
 }
 export function chatTitle(text){
+  if(!text.trim())return '';
   const clean=text.replace(/@【[^】]*】/g,' ').replace(/\S+\.(?:mp4|mov|webm|png|jpg|wav)\b/gi,' ')
     .replace(/\s+/g,' ').replace(/^(?:请|帮我|请帮我|参考|这个视频的呈现方式|的玩法|生成一个|制作一个|\s)+/g,'').trim();
   return clean.split(/[。！？!；]/)[0].slice(0,36)||'…';

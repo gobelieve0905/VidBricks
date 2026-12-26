@@ -141,8 +141,8 @@ try{
     await page.select('#aiMode','generate');
     await page.click('#aiMore');
     assert.equal(await page.$('#aiSettings'),null);
-    assert.equal(await page.$$eval('.aiQuick button',ns=>ns.length),3);
-    await page.click('.aiQuick button:nth-child(2)');
+    assert.equal(await page.$$eval('.aiQuick button',ns=>ns.length),4);
+    await page.click('#aiAttachMedia');
     await page.type('.chatMedia input[type=search]','sunrise');
     const selected='.briefMedia input[value="artwork/sunrise.svg"]';
     await page.click(selected);
@@ -151,7 +151,7 @@ try{
     const chip='.aiChips button[title*="sunrise.svg"]';
     await page.click(chip);
     await page.click('#aiMore');
-    await page.click('.aiQuick button:nth-child(2)');
+    await page.click('#aiAttachMedia');
     assert.equal(await page.$eval(selected,n=>n.checked),false);
     await page.click(selected);
     await page.click('#aiPrompt');

@@ -8,8 +8,39 @@ import {fixture} from './creation-case.mjs';
 import {runAgent} from '../../src/agents.mjs';
 import {withAgentTools} from '../../src/agent-task.mjs';
 import {createAgentDraft} from '../../src/agent-draft.mjs';
+import {chatImageBlocks} from '../agent-turn.mjs';
+import {imagePayload} from '../src/editor/chat-images.mjs';
+import {fitsUtf8} from '../../src/project-size.mjs';
 
 const images=[{type:'image',mimeType:'image/png',data:PNG.sync.write(new PNG({width:3,height:2})).toString('base64')}];
+test('可在临时图片读取时立即停止，重试仍能取得同一原图',async()=>{
+  const {promise,resolve}=Promise.withResolvers();
+  const rows=[{name:'附图.png',ready:promise}];
+  const stop=new AbortController();
+  const attempt=imagePayload(rows,stop.signal);
+  stop.abort();
+  await assert.rejects(attempt,{name:'AbortError'});
+  await assert.rejects(imagePayload(rows,stop.signal),{name:'AbortError'});
+  resolve({block:images[0]});
+  assert.deepEqual(await imagePayload(rows,new AbortController().signal),images);
+});
+test('临时附图与工程、中文和表情按实际传输字节共用请求上限',()=>{
+  for(const text of ['a','工程附图','🌉📐',JSON.stringify({chatImages:images,prompt:'校对「标题」'})]){
+    const size=Buffer.byteLength(text);
+    assert.equal(fitsUtf8(text,size),true);
+    assert.equal(fitsUtf8(text,size-1),false);
+    assert.equal(fitsUtf8(text,5*size),true);
+  }
+});
+test('临时附图保留顺序和重复图片，不把文件名或其他属性当作协议内容',()=>{
+  const second={...images[0],data:PNG.sync.write(new PNG({width:5,height:8})).toString('base64')};
+  const input=[images[0],second,images[0]];
+  assert.deepEqual(chatImageBlocks(input.map(row=>({...row,name:'装帧.png',path:'untrusted',type:'text'}))),input);
+  for(const invalid of [null,{},[null],[{...images[0],mimeType:'image/webp'}],
+    [images[0],{...images[0],data:'YWJj'}],[{...images[0],data:'not base64!'}]]){
+    assert.throws(()=>chatImageBlocks(invalid),/图片附件无效/);
+  }
+});
 function peer(t,protocol,flags=[],old=false){
   const cwd=fs.mkdtempSync(path.join(process.env.VIDBRICKS_HOME,'project-'));
   const {doc,id}=fixture(cwd,old);
