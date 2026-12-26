@@ -143,10 +143,11 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
       if(data.more)rows.append(button(ui('加载更早消息','Earlier messages'),
         e=>messages(target,skip+data.messages.length,e.currentTarget,e.detail===0),'chatEarlier'));
 
-      for(const t of data.messages){
+      for(const [i,t] of data.messages.entries()){
         const item=el('article');
         item.append(el('p','chatQuestion',t.prompt.trim()?t.prompt:ui('图片消息','Image message')),format(t),el('small','',[t.model,new Date(t.at).toLocaleString()].filter(Boolean).join(' · ')));
-        if(!t.running&&(t.at))item.append(button(ui('从这里分支','Branch here'),()=>operate(target,'fork',t.at),'chatFork'));
+        if(!t.running&&t.at!=null)item.append(button(ui('从这里分支','Branch here'),
+          ()=>operate(target,'fork',{at:t.at,index:data.start+i,revision:data.revision}),'chatFork'));
         rows.append(item);
       }
       if(!rows.childElementCount)rows.textContent=ui('会话已删除或工程已关闭','Chat deleted or project closed');
@@ -340,10 +341,18 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
   function pause(){clearInterval(timer);}
   function resume(){pause();timer=setInterval(refresh,2000);}
   lifetime.addEventListener('abort',()=>{clearInterval(timer);resize.disconnect();shell.classList.remove('withChats');});
-  return {toggle,pause,resume,render,manage(){show(true);search.focus();},async fork(t){
-    if(!groups.length)groups=(await query()).groups;
-    const g=groups.find(g=>g.current);
-    if(g)await operate({session:store.id,composition:id,project:g.project},'fork',t.at);
+  return {toggle,pause,resume,render,manage(){show(true);search.focus();},async fork(turns,index){
+    const session=store.id;
+    if(!turns[index]||sending.has(session))return;
+    try{
+      const bytes=new TextEncoder().encode(JSON.stringify(turns));
+      const digest=await crypto.subtle.digest('SHA-256',bytes);
+      const revision=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+      if(!groups.length)groups=(await query()).groups;
+      const g=groups.find(g=>g.current);
+      if(g&&store.id===session&&!remote&&!lifetime.aborted)
+        await operate({session,composition:id,project:g.project},'fork',{at:turns[index].at,index,revision});
+    }catch(e){if(!lifetime.aborted)window.alert(e.message);}
   },place(node){fresh=node;if(!nav.hidden)head.after(fresh);},update(ended){
     if(ended){
       revision++;

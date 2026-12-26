@@ -143,6 +143,7 @@ function response(t,reviews=[]){
   }else if(!t.status&&t.action==='consult')answer=result;
   else if(!t.native&&!t.status&&t.action==='plan')answer=(t.interrupted||/^生成中断/.test(result)?ui('已保留方案，等待继续。','Plan saved. Resume when ready.'):ui('已生成整片方案。','Video ready.'))+'\n'+result;
   content.append(t.status==='failed'?el('div','failed',answer):prose(el('div','aiAnswer'),answer));
+  if(t.branchCopy)content.append(el('small','aiUsage',ui('分支副本 · 仅供查看，未带入原生会话','Local copy · not included in the native session')));
   for(const delivery of t.deliveries??[]){
     if(delivery.attachments||delivery.status!=='acknowledged')
       content.append(el('small','aiUsage',deliveryLabel(delivery)));
@@ -365,7 +366,9 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
       !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
     row.append(el('small','',details.filter(Boolean).join(' · ')),use,response(t,exchanges));
-    if(t.at)row.append(button(ui('从这里分支','Branch here'),()=>{if(!active)return sidebar.fork(t);},'chatFork'));
+    if(t.at!=null&&!t.running)row.append(button(ui('从这里分支','Branch here'),()=>{
+      if(!active)return sidebar.fork(list(),Array.prototype.indexOf.call(rows.children,row));
+    },'chatFork'));
     return row;
   }
   // Keep the DOM, selection and nested disclosure state of unchanged turns.
@@ -455,7 +458,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     const end=run?rows.findIndex(t=>t.run===run):-1;
     for(let i=end<0?rows.length-1:end;i>=0;){
       const t=rows[i--];
-      if(t.status)continue;
+      if(t.status||t.branchCopy)continue;
       branch.unshift({prompt:t.prompt,result:summary(t),status:'preview'});
       if(t.sourceRun){
         const parent=rows.findIndex(p=>p.run===t.sourceRun);

@@ -94,6 +94,36 @@ test('跨工程和跨合成从尾部分页，版本变化不得错拼历史或�
     }
   }finally{remote.close();chats.close();}
 });
+test('同毫秒的分支按版本和序号定位，保留展示记录并隔离原生绑定和权限',async()=>{
+  const folder=path.join(home,'Branches');
+  fs.mkdirSync(folder);
+  const chats=openChats(folder,32345);
+  try{
+    for(const [composition,questions] of [['Voice',['选旁白','选旁白','比对音量']],['Route',['调整起点','更换终点','给路线标注','添加图注']]]){
+      const session=randomUUID();
+      for(const [i,prompt] of questions.entries())remember(folder,{session,composition,prompt,at:99,
+        run:randomUUID(),sourceRun:'prior',piEntry:'entry'+i,result:prompt,native:true,
+        nativeSession:'other-client',nativePermissions:'approve',taskChannel:'native',pinned:true});
+      const selection={project:chats.list().groups.find(g=>g.current).project,session,composition};
+      const read=()=>chats.request({selection,skip:0});
+      const fork=value=>chats.request({selection,action:'fork',value});
+      const before=await read(),index=questions.length-2;
+      const cursor={index,at:99,revision:before.revision};
+      for(const value of [99,{...cursor,index:1.2},{...cursor,index:questions.length},{...cursor,at:98},{...cursor,revision:'old'}])
+        await assert.rejects(fork(value),/分支起点/);
+      const copied=await fork(cursor);
+      assert.notEqual(copied.session,session);
+      const rows=chats.list({...selection,session:copied.session}).messages;
+      assert.deepEqual(rows.map(t=>t.prompt),questions.slice(0,index+1));
+      assert(rows.every(t=>t.branchCopy&&t.native&&!t.pinned&&!t.archived));
+      for(const key of ['run','sourceRun','piEntry','nativeSession','nativePermissions','taskChannel'])
+        assert(rows.every(t=>!(key in t)),key);
+      assert.deepEqual(await read(),before);
+      remember(folder,{session,composition,prompt:'更新',at:99,piEntry:'new'});
+      await assert.rejects(fork(cursor),/分支起点/);
+    }
+  }finally{chats.close();}
+});
 test('本地模拟 RPC 通过 --session 续写原文件，仅向原工作目录发送用户输入',async()=>{
   const exe=path.join(home,'fixture.mjs');
   fs.writeFileSync(exe,`

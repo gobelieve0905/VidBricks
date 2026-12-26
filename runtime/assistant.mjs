@@ -21,7 +21,7 @@ export async function ask(ctx,instructions,payload,validate){return request(ctx,
 // connection. Never send its next message to a preference by accident.
 function needsConnection(directory,id,session,saved){
   return !!(id&&session&&!saved&&readHistory(directory).some(t=>
-    t.composition===id&&(t.session??'legacy')===session&&(t.native||t.nativeSession||t.piEntry)));
+    t.composition===id&&(t.session??'legacy')===session&&(t.nativeSession||t.piEntry||t.native&&!t.branchCopy)));
 }
 export async function assistant(ctx,body) {
   const {session,thinking,action,id,prompt,model}=body;

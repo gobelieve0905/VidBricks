@@ -58,7 +58,7 @@ else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作�
     if(!summary?.success||!summary.counts.tests||summary.counts.skipped||summary.counts.todo)
       throw Error('创作回归存在未执行或未通过的测试');
   }
-  for(const check of ['verify-agent-followup','verify-agent-input','verify-chat-images','verify-design-review','verify-native-agents','verify-edit-handoff','verify-notes','verify-object-tracks','verify-creation-protection','verify-creation-overwrite','verify-tsx-agent','benchmark-creation']){
+  for(const check of ['verify-agent-followup','verify-agent-input','verify-chat-images','verify-native-chat','verify-chat-sidebar','verify-design-review','verify-native-agents','verify-edit-handoff','verify-notes','verify-object-tracks','verify-creation-protection','verify-creation-overwrite','verify-tsx-agent','benchmark-creation']){
     console.log('▶ '+check);
     execFileSync(process.execPath,['runtime/test/'+check+'.mjs'],{stdio:'inherit'});
   }

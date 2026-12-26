@@ -172,12 +172,22 @@ export function openChats(directory,port){
       return {url:url.href};
     }
     if(action==='fork'){
-      const index=data.messages.findIndex(t=>t.at===value);
-      if(index<0)throw Error('请重新选择分支起点');
-      const key=randomUUID(),file=path.join(owner.folder,'.vidbricks','conversation','history.json');
-      const branch=data.messages.slice(0,index+1).map(({run,sourceRun,nativeSession,...t})=>({...t,session:key,
-        pinned:false,archived:false,sessionTitle:'分支 · '+chat.title.slice(0,70)}));
-      saveJson(file,[...readLocal(file),...branch]);
+      const file=path.join(owner.folder,'.vidbricks','conversation','history.json');
+      const turns=readLocal(file);
+      const rows=turns.filter(t=>t?.composition===id&&(t.session??'legacy')===session&&typeof t.prompt==='string');
+      // Older clients only sent a timestamp. Never guess between ties.
+      let index=-1;
+      if(Number.isSafeInteger(value)){
+        const first=rows.findIndex(t=>t.at===value);
+        if(first===rows.findLastIndex(t=>t.at===value))index=first;
+      }else if(Number.isSafeInteger(value?.index)&&value.at!=null&&rows[value.index]?.at===value.at&&value.revision===chatRevision(rows)){
+        index=value.index;
+      }
+      if(index<0)throw Error('会话记录有变化或时间重复，请重新选择分支起点');
+      const key=randomUUID();
+      const branch=rows.slice(0,index+1).map(({run,sourceRun,nativeSession,nativePermissions,taskChannel,piEntry,...t})=>({
+        ...t,session:key,branchCopy:true,pinned:false,archived:false,sessionTitle:'分支 · '+chat.title.slice(0,70)}));
+      saveJson(file,[...turns,...branch]);
       return {session:key};
     }
     if(!['renameSession','pinSession','archiveSession','deleteSession'].includes(action))throw Error('未知操作');

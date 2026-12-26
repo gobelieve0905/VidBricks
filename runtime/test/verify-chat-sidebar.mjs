@@ -1,25 +1,24 @@
+import './offline-environment.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import {withPage} from '../../scripts/render/browser.mjs';
+import {copyStarter} from '../../test/starter-fixture.mjs';
+import {startEditor} from '../editor.mjs';
+import {remember} from '../assistant.mjs';
 
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-chats-'));
-process.env.VIDBRICKS_HOME=root;
-const {startEditor}=await import('../editor.mjs');
-const {remember}=await import('../assistant.mjs');
+const root=fs.realpathSync(process.env.VIDBRICKS_HOME);
 const editors=[];
 try{
   const projects=['Ocean','Sunset'];
   for(const name of projects){
-    const directory=path.join(root,name);
-    fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
+    const directory=copyStarter(path.join(root,name));
     for(let i=0;i<63;i++)remember(directory,{composition:'LayeredScene',session:'legacy',
       prompt:name==='Ocean'?'观察海岸线 '+i:'访谈旁白 '+i,
       activity:[{phase:'tool',tool:'video_frames'}],
       action:'consult',result:name==='Ocean'?'核对船只与港口的相对位置。':'匹配字幕时间，保留环境声。'});
     remember(directory,{composition:'LayeredScene',session:'legacy',prompt:name+' brief',result:[name+' result']});
-    editors.push(await startEditor({directory}));
+    editors.push(await startEditor({directory,hotfixes:{current:()=>undefined}}));
   }
   await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1470,height:810}}},async({page})=>{
     for(const [i,other] of ['Sunset','Ocean'].entries()){
@@ -159,5 +158,4 @@ try{
   });
 }finally{
   for(const editor of editors)await editor.close();
-  fs.rmSync(root,{recursive:true,force:true});
 }
