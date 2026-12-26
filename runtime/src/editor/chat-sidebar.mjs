@@ -170,8 +170,11 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
     tree.replaceChildren();
     for(const g of groups){
       const list=g.chats.slice();
-      if(g.current)for(const draft of drafts())
-        if(!list.some(c=>c.session===draft.session&&c.composition===id))list.push(draft);
+      if(g.current)for(const draft of drafts()){
+        const index=list.findIndex(c=>c.session===draft.session&&c.composition===id);
+        if(index<0)list.push(draft);
+        else if(draft.running)list[index]={...list[index],running:true,waiting:draft.waiting};
+      }
       const matches=list.filter(c=>[g.name,c.composition,c.title].join(' ').toLowerCase().includes(q));
       if(!matches.length&&q)continue;
       const folder=button('',()=>{
@@ -215,7 +218,10 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
         const key=seen(g,c),last=localStorage.getItem(key);
         if((selected&&!c.running)||last===null)localStorage.setItem(key,String(c.running?0:c.at));
         if(!selected&&!c.running&&last!==null&&Number(last)<c.at)row.classList.add('unread');
-        row.append(el('span','',(c.archived?'▤ ':c.pinned?'↑ ':'')+c.title),el('small',c.running?'running':'',c.running?ui('进行中','Live'):c.draft?ui('草稿','Draft'):new Date(c.at).toLocaleDateString(undefined,{month:'numeric',day:'numeric'})));
+        if(c.waiting)row.dataset.waiting='';
+        const state=c.waiting?ui('待回复','Reply'):c.running?ui('进行中','Live'):c.draft?ui('草稿','Draft'):
+          new Date(c.at).toLocaleDateString(undefined,{month:'numeric',day:'numeric'});
+        row.append(el('span','',(c.archived?'▤ ':c.pinned?'↑ ':'')+c.title),el('small',c.running?'running':'',state));
         const line=el('div','chatLine');
         const more=button('···',()=>{
           if(local&&!busy()){
@@ -279,7 +285,7 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
   function pause(){clearInterval(timer);}
   function resume(){pause();timer=setInterval(refresh,2000);}
   lifetime.addEventListener('abort',()=>{clearInterval(timer);resize.disconnect();shell.classList.remove('withChats');});
-  return {toggle,pause,resume,manage(){show(true);search.focus();},async fork(t){
+  return {toggle,pause,resume,render,manage(){show(true);search.focus();},async fork(t){
     if(!groups.length)groups=(await query()).groups;
     const g=groups.find(g=>g.current);
     if(g)await operate({session:store.id,composition:id,project:g.project},'fork',t.at);

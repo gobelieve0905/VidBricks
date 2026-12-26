@@ -185,7 +185,7 @@ function response(t,reviews=[]){
   return content;
 }
 
-export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,confirmUpdate,clearDraft,onFinish}){
+export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,confirmUpdate,clearDraft,onFinish,onActivity}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
   picker.id='aiSession';picker.setAttribute('aria-label',ui('历史会话','Chat history'));
@@ -238,14 +238,24 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       });
     }
     waiting=node;
+    onActivity?.();
     tick();
     designs.append(node);
     node.scrollIntoView({block:'start'});
     return answer.then(value=>{
-      if(waiting===node)waiting=null;
+      if(waiting===node){waiting=null;onActivity?.();}
       if(active&&!stop.aborted&&node.isConnected)continueAfter(record,node);
       return value;
     });
+  }
+  function revealQuestion(){
+    if(!waiting?.isConnected)return false;
+    waiting.scrollIntoView({block:'nearest'});
+    // Reopening the panel must never turn Enter into a permission grant.
+    const field=waiting.querySelector('input:not(:disabled),textarea:not(:disabled),select:not(:disabled)');
+    waiting.tabIndex=-1;
+    (field??waiting).focus({preventScroll:true});
+    return true;
   }
   const questions={reviewDesign:presentQuestion,interaction:presentQuestion};
   const history=el('section','aiLog'),rows=el('div');
@@ -531,7 +541,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   }
   lifetime.addEventListener('abort',()=>clearInterval(timer));
   return {box,history,current,trace,designs,questions,level,report,loaded,begin,end,follow,steer,canSteer,steerMode:()=>task&&mode,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
-    recorded:()=>!!list().length,
+    recorded:()=>!!list().length,waiting:()=>!!waiting,revealQuestion,updateList:sidebar.render,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
     session:()=>store.id,params:()=>({session:store.id,thinking:thinking.value||undefined}),
     fromVersion:context,context:local=>local?[...store.baseline,...local].slice(-8):context()};

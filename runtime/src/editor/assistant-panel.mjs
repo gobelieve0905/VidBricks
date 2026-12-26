@@ -4,7 +4,7 @@ import {setupPanelLayout} from '../../../src/panel-layout.mjs';
 import {button,dropdown,el} from './forms.mjs';
 import {icon} from './icons.mjs';
 
-export function assistantPanel({get,reserveAssistant},running=()=>false) {
+export function assistantPanel({get,reserveAssistant},onCollapse) {
   const toggle=get('assistant'),host=el('div'),shell=el('aside','studioDialog');
   host.id='aiPanel';shell.id='aiSheet';shell.hidden=true;
   const title=ui('Agent 会话','Agent session');
@@ -28,23 +28,41 @@ export function assistantPanel({get,reserveAssistant},running=()=>false) {
     key:'vidbricks:editor:ai-layout',reserve:reserveAssistant});
   toggle.setAttribute('aria-controls',shell.id);
   toggle.setAttribute('aria-expanded','false');
-  let session;
+  const initialTitle=toggle.title;
+  const notice=el('span','aiNotice');
+  notice.setAttribute('role','status');
+  toggle.append(notice);
+  function activity(state,away){
+    const label=state==='waiting'?ui('等待你的回复','Waiting for your reply'):
+      state==='running'?ui('任务进行中','Working'):state==='updated'?ui('会话有更新','Chat updated'):'';
+    if(state)toggle.dataset.activity=state;else delete toggle.dataset.activity;
+    const text=away?ui('其他版本 · ','Another edition · ')+label:label;
+    if(notice.textContent!==text)notice.textContent=text;
+    toggle.title=text?'Agent · '+text:initialTitle;
+    hide.title=state==='running'||state==='waiting'?ui('收起，任务继续运行','Collapse and keep working'):hide.ariaLabel;
+  }
+  function detachBar(){
+    const old=shell.querySelector('.aiSessions');
+    const controls=head.querySelector('.aiSessionBar');
+    if(old&&controls)old.prepend(controls);
+  }
   function close(){
     if(shell.hidden)return;
-    if(running()&&!confirm(ui('收起面板会停止正在生成的任务。确定停止吗？','Closing this panel will stop active tasks. Stop them?')))return;
-    session.abort();head.querySelector('.aiSessionBar')?.remove();
+    const focused=shell.contains(document.activeElement);
+    detachBar();
     shell.hidden=true;
     shell.replaceChildren(head);
     toggle.setAttribute('aria-expanded','false');
+    onCollapse();
     layout();
+    if(focused)toggle.focus({preventScroll:true});
   }
   shell.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing){close();toggle.focus();}
+    if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing){e.preventDefault();close();}
   });
   function open(){
-    if(shell.hidden)session=new AbortController();
     const view=new AbortController();
-    const lifetime=AbortSignal.any([session.signal,view.signal]);
+    const lifetime=view.signal;
     const page=el('div','chatPage');
     const main=el('section','dialogBody'),footer=el('footer'),message=el('output','warning');
     message.setAttribute('aria-live','polite');
@@ -52,19 +70,19 @@ export function assistantPanel({get,reserveAssistant},running=()=>false) {
     const safe=fn=>async(...args)=>{try{return await fn(...args);}catch(err){warn(err);}};
     footer.append(message);page.append(main,footer);
     function attach(){
-      const old=shell.querySelector('.aiSessions');
-      const controls=head.querySelector('.aiSessionBar');
-      if(old&&controls)old.prepend(controls);
+      detachBar();
       shell.replaceChildren(head,page);
       const bar=page.querySelector('.aiSessions>.aiSessionBar');
       grip.textContent=bar?.querySelector('#aiSession')?.textContent||title;
       if(bar)expand.before(bar);
+      if(shell.hidden){
+        shell.hidden=false;
+        toggle.setAttribute('aria-expanded','true');
+        layout();
+      }
     }
     attach();
-    shell.hidden=false;
-    toggle.setAttribute('aria-expanded','true');
-    layout();
     return {page,attach,main,footer,warn,safe,lifetime,close,dispose:()=>view.abort()};
   }
-  return {open,close,visible:()=>!shell.hidden};
+  return {open,close,activity,visible:()=>!shell.hidden};
 }

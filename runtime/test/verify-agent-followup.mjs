@@ -1,15 +1,22 @@
 import './offline-environment.mjs';
 import {startEditor} from '../editor.mjs';
+import {addEdition} from '../src/editions.mjs';
 import {withPage} from '../../scripts/render/browser.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 const directory=path.join(process.env.VIDBRICKS_HOME,'example');
 fs.cpSync('starter',directory,{recursive:true,filter:p=>path.basename(p)!=='.vidbricks'});
+const project=path.join(directory,'vidbricks-project.json');
+const manifest=JSON.parse(fs.readFileSync(project));
+const variant=addEdition({manifest},manifest.compositions[0].id,'variant','Short cut');
+fs.writeFileSync(project,JSON.stringify(variant.doc.manifest));
 const editor=await startEditor({directory,hotfixes:{current:()=>undefined}});
 try {
  await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1470,height:810}}},async({page})=>{
  page.setDefaultTimeout(15000);
+ const errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
  page.on('dialog',dialog=>dialog.accept());
  await page.evaluateOnNewDocument(()=>{
    const original=window.fetch.bind(window);window.queries=[];
@@ -22,6 +29,7 @@ try {
      if(action==='resumeCreation')return Response.json({});
      const index=window.queries.push({action,scope,prompt,frame,references,files,chatImages,requireInline,attachment:attachment?.at,inline:attachment?.requireInline});
      if(index===1)await new Promise(resolve=>window.release=resolve);
+     options.signal.throwIfAborted();
      if(index===window.failAt)return new Response('模拟失败',{status:500});
      if(window.partial&&action!=='consult')return Response.json(window.partial==='preview'?
        {native:true,next:doc,previewOnly:true}:{native:true,answer:'没有候选'});
@@ -54,13 +62,62 @@ try {
    prompt.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
    return data;
  },width);
+ // An explicit stop still cancels only this request. A different draft stays
+ // in the composer and the interrupted text remains recoverable.
+ await start();
+ await fill('另一条消息');
+ await page.click('#aiSheet .close');
+ await page.click('#assistant');
+ await page.click('#aiRequest');
+ await release();await done(1);
+ assert.equal(await page.$eval('#aiPrompt',n=>n.value),'另一条消息');
+ assert.equal(await page.$eval('.queueRow span',n=>n.textContent),'片段慢一点');
+ assert.equal(await page.$eval('#assistant',b=>b.dataset.activity),undefined);
+ // The user can keep editing or open a new edition while waiting. A queued
+ // edit for the previous version cannot be sent against the new selection.
+ await start();
+ await queue('补充镜头');
+ await paste(275);await fill('母版私有草稿');
+ const edition=async key=>{
+   await page.click('#production');
+   await page.click('[data-page=variant]');
+   await page.click('[data-edition="'+key+'"]');
+   await page.click('#editEdition');
+ };
+ await edition(variant.item.id);
+ await page.waitForSelector('#aiSheet[hidden]');
+ await page.click('#assistant');
+ assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
+ assert.equal(await page.$('.chatImages img'),null);
+ assert.equal(await page.$('.queueRow'),null);
+ await fill('短版只保留标题');
+ await release();
+ await page.waitForSelector('#assistant[data-activity=updated]');
+ assert.equal(await page.$eval('#aiPrompt',n=>n.value),'短版只保留标题');
+ assert.equal((await queries()).length,1);
+ await edition('master');
+ await page.waitForSelector('#aiSheet[hidden]');
+ await page.click('#assistant');
+ assert.equal(await page.$eval('#aiPrompt',n=>n.value),'母版私有草稿');
+ assert.equal(await page.$$eval('.chatImages img',rows=>rows.length),1);
+ assert.equal(await page.$$eval('.queueRow',rows=>rows.length),2);
+ assert.deepEqual(errors,[]);
  await start();
  const firstImage=await paste(120);
  await page.click('.aiChips [data-inline-image]');await page.click('#aiQueueSend');
  const nextImage=await paste(360);
  await fill('比较另一张表格');
  await page.evaluate(()=>{window.failAt=2;});
- await release();await done(2);
+ await page.click('#aiSheet .close');
+ assert.equal(await page.$('#aiPrompt'),null);
+ assert.equal(await page.$eval('#assistant',b=>b.dataset.activity),'running');
+ assert.equal(await page.$eval('#assistant',b=>b.getAttribute('aria-expanded')),'false');
+ await release();
+ await page.waitForFunction(()=>queries.length===2&&document.querySelector('#assistant').dataset.activity==='updated');
+ assert.equal(await page.$('.aiCompare'),null);
+ assert.equal(await page.$('.stagePreview'),null);
+ await page.click('#assistant');
+ await done(2);
  await page.waitForSelector('.aiQueue>button',{visible:true});
  const imageTurn=(await queries())[1];
  assert.equal(imageTurn.chatImages[0].data,firstImage);
@@ -113,7 +170,10 @@ try {
  assert.deepEqual((await queries())[2].scope,{kind:'all'});
  await start();
  await page.evaluate(()=>{window.failAt=1;});
- await release();await done(1);
+ await page.focus('#aiPrompt');await page.keyboard.press('Escape');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'assistant');
+ await release();await page.waitForSelector('#assistant[data-activity=updated]');
+ await page.click('#assistant');await done(1);
  assert.equal(await page.$eval('#aiPrompt',n=>n.value),'片段慢一点');
  assert.match(await page.$eval('.taskScope summary',n=>n.textContent),/18–36/);
  await page.click('#aiRequest');await done(2);

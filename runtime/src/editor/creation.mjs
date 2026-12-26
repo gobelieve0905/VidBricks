@@ -19,10 +19,10 @@ function stagePreview(viewport){
   function clear(){
     serial++;clearInterval(timer);layer.remove();canvas.width=0;original=false;caption.title='';
   }
-  function start(){
+  function start(visible){
     clear();sync();
     caption.textContent=ui('正在准备素材，等待首版画面','Preparing media · Waiting for first preview');
-    viewport.append(layer);
+    if(visible)viewport.append(layer);
   }
   function pending(status,reason,revision){
     serial++;clearInterval(timer);
@@ -66,7 +66,7 @@ export function creationTools({ctx,store={},chat,footer,prompt,mode,lifetime,war
   function report(event){
     if(event.phase!=='stagePreview')return chat.report(event);
     if(lifetime.aborted)return;
-    if(!showing){stage.start();showing=true;}
+    if(!showing){stage.start(footer.isConnected);showing=true;}
     stage.show('data:'+event.mimeType+';base64,'+event.image,event.frames,
       event.source?ui('查看素材 · ','Source · ')+event.source:ui('工作稿','Working draft'));
   }

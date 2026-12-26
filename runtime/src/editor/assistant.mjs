@@ -27,30 +27,54 @@ export function mountAssistant(ctx) {
   const previousViewer=sessionStorage.getItem(storageKey);
   const viewer=previousViewer||crypto.randomUUID();
   sessionStorage.setItem(storageKey,viewer);
-  const api=aiService(read,viewer),panel=assistantPanel(ctx,()=>running());
-  const openHistory=historyDialog(ctx,api,assertFresh);
-  const pages=new Map(),sessions=new Map();
-  // This editor belongs to one project and composition. Keep detached drafts
-  // by edition and session, without serialising frame documents to storage.
-  const saved=new Map();
-  let current,edition,stores;
+  const panel=assistantPanel(ctx,collapse);
+  const openHistory=historyDialog(ctx,aiService(read,viewer),assertFresh);
+  // Each edition owns its live chats and drafts. A hidden job can finish or
+  // request input, but can never attach its controls to another edition.
+  const editions=new Map();
+  let shown;
+  function* views(group){
+    if(group.current)yield group.current;
+    yield* group.pages.values();
+  }
+  function running(){
+    for(const group of editions.values())for(const page of views(group))if(page.busy())return true;
+    return false;
+  }
+  function activity(){
+    let state='',away=false;
+    const edition=JSON.stringify(read().choice);
+    for(const group of editions.values())for(const page of views(group)){
+      const next=page.waiting()?'waiting':page.busy()?'running':page.unread()?'updated':'';
+      if(!next||state==='waiting'||(state==='running'&&next!=='waiting'))continue;
+      state=next;away=group.edition!==edition;
+    }
+    panel.activity(state,away);
+  }
+  function collapse(){
+    const group=shown;
+    shown=undefined;
+    if(!group?.current)return;
+    group.current.hide();
+    // Idle views can release listeners and retain just their in-memory drafts.
+    if(![...views(group)].some(page=>page.pending())){
+      for(const page of views(group))page.dispose();
+      group.pages.clear();group.current=undefined;
+    }
+    activity();
+  }
   function draftRow(store,text,running=false){
     if(!store.id||store.deleted)return;
     const title=text?.trim()||store.queue?.[0]?.text||
       (store.attachment||store.chatImages?.length||store.files?.length||store.queue?.length?ui('附件草稿','Attachments'):store.range?ui('时段草稿','Time range'):'');
     if(title)return {composition:scene.id,session:store.id,title:chatTitle(title),draft:true,running,at:store.touched};
   }
-  function forget(key){
-    const page=pages.get(key);
-    if(page){page.store.deleted=true;page.dispose();pages.delete(key);}
-    stores.delete(key);
-  }
-  const running=()=>current?.busy()||[...pages.values()].some(page=>page.busy());
   const jump=new URL(location.href).searchParams.get('chat');
   let initial=/^(legacy|[a-f0-9-]{36})$/.test(jump)?jump:undefined;
-  function switchChat(key,newChat=false){
-    if(!key||key===current?.id())return;
-    const prior=current;
+  function switchTo(group,key,newChat=false){
+    if(group!==shown||!key||key===group.current?.id())return;
+    const {pages,stores}=group;
+    const prior=group.current;
     if(prior){
       prior.hide();
       if(prior.id()&&!prior.store.deleted&&prior.retain())pages.set(prior.id(),prior);
@@ -59,29 +83,32 @@ export function mountAssistant(ctx) {
     const existing=pages.get(key);
     pages.delete(key);
     if(existing){
-      current=existing;
+      group.current=existing;
       existing.show();
     }else{
       const stored=stores.get(key);
       stores.delete(key);
       // A fresh chat starts at the user's visible selection. Reopening an
       // older thread must not silently retarget it to another chat's layer.
-      openChat(stored??{id:key,ignoreSelection:!newChat});
+      openChat(group,stored??{id:key,ignoreSelection:!newChat});
     }
-    sessions.set(edition,current.store);
+    group.store=group.current.store;
+    activity();
   }
   get('assistant').onclick=()=>{
     if(occupied())return;
     if(panel.visible()){panel.close();return;}
-    edition=JSON.stringify(read().choice);
-    pages.clear();
-    stores=saved.get(edition)??new Map();
-    saved.set(edition,stores);
-    const store=sessions.get(edition)??{id:initial};
-    stores.delete(store.id);
-    openChat(store);
+    const edition=JSON.stringify(read().choice);
+    shown=editions.get(edition)??{edition,stores:new Map(),pages:new Map(),
+      store:{id:initial??(running()?crypto.randomUUID():undefined)}};
+    editions.set(edition,shown);
+    if(shown.current)shown.current.show();
+    else {
+      shown.stores.delete(shown.store.id);
+      openChat(shown,shown.store);
+    }
     initial=undefined;
-    sessions.set(edition,current.store);
+    activity();
   };
   async function reconnect(){
     if(previousViewer){
@@ -103,14 +130,24 @@ export function mountAssistant(ctx) {
       for(const ticket of pending??[]){
         if(!panel.visible()){
           initial=ticket.session;get('assistant').click();
-        }else switchChat(ticket.session);
+        }
+        if(shown)switchTo(shown,ticket.session);
+        const current=shown?.current;
         if(current?.id()===ticket.session&&!current.busy())current.reconnect(ticket);
       }
     }
     if(initial&&!panel.visible())get('assistant').click();
   }
-  function openChat(store){
-    const cache=stores;
+  function openChat(group,store){
+    const {stores:cache,pages,edition}=group;
+    const api=aiService(read,viewer);
+    const switchChat=(key,fresh)=>switchTo(group,key,fresh);
+    function forget(key){
+      const page=pages.get(key);
+      if(page){page.store.deleted=true;page.dispose();pages.delete(key);}
+      cache.delete(key);
+    }
+    let unread=false;
     const tokens=store.tokens??=new Map();
 
     const compareBar=el('div','aiCompare');
@@ -407,7 +444,10 @@ export function mountAssistant(ctx) {
     discard.id='aiDiscard';
     const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,
       syncSteer:()=>queue.sync(),confirmUpdate:text=>text,clearDraft,onFinish:ok=>queue.finish(ok),
-      forget,
+      forget,onActivity(){
+        activity();
+        if(!visible()&&group===shown)group.current?.updateList();
+      },
       drafts:()=>Array.from(pages.values(),p=>p.draft())
         .concat(Array.from(cache.values(),s=>draftRow(s,s.text))).filter(Boolean),
       change:()=>{
@@ -464,13 +504,18 @@ export function mountAssistant(ctx) {
       if(controller){controller.abort();return;}
       await sendTurn(snapshot());
     }),'primary');
+    let preparing=false;
     async function sendTurn(entry){
-      if(occupied()||busy())return;
+      if(occupied()||busy()||preparing)return;
+      if(edition!==JSON.stringify(read().choice))throw Error(ui('请切回原版本，核对后发送','Return to the original edition to review and send.'));
       const text=entry.text;
       pause();
       const sent=read();
-      await chat.loaded;
-      await model.linkChat(store.id);
+      preparing=true;
+      try{
+        await chat.loaded;
+        await model.linkChat(store.id);
+      }finally{preparing=false;}
       if(store.fromProject){
         delete store.fromProject;
         connection.open=true;
@@ -557,6 +602,7 @@ export function mountAssistant(ctx) {
       left.inert=right.inert=true;
       mode.disabled=prompt.disabled=model.disabled=accept.disabled=discard.disabled=true;
       controller=new AbortController();
+      activity();
       run.textContent='■';run.ariaLabel=run.title=ui('停止','Stop');warn(ui('正在读取草稿并试渲染…','Reading draft and rendering…'));
       try{
         if(!restore){
@@ -599,6 +645,8 @@ export function mountAssistant(ctx) {
         sendLabel();
         if(!restore&&!completed&&!entry.preserve)restoreFailed(entry);
         if(!restore)chat.end(creation.enabled(),completed);
+        unread=!visible();
+        activity();
         drawChips();
       }
     }
@@ -840,7 +888,7 @@ export function mountAssistant(ctx) {
     };
     refresh=()=>{
       const state=read();
-      if(JSON.stringify(state.choice)!==edition){clear();close();return;}
+      if(JSON.stringify(state.choice)!==edition){close();return;}
       const ids=studio.selection(),changed=!sameSelection(ids);
       const edited=generation!==state.generation||revision!==state.revision;
       if(!changed&&!edited){
@@ -865,7 +913,7 @@ export function mountAssistant(ctx) {
     };
     task.open=!!store.taskOpen;
     setup();refresh();
-    current={store,id:chat.session,dispose,
+    group.current={store,id:chat.session,dispose,
       async revisePreview(origin,next,valid,groups){
         const step=latest(),result=step?.result;
         const check=()=>{
@@ -895,15 +943,23 @@ export function mountAssistant(ctx) {
       retain:()=>!!(store.queue?.length||prompt.value||store.attachment||store.chatImages?.length||store.range||creation.required().length||steps.length||lastApply||controller||chat.recorded()),
       hide(){creation.hideStage();chat.pause();store.touched=Date.now();compareBar.remove();previewProposal(null);},
       show(){
+        unread=false;
         observed=[...studio.selection()];
         attach();creation.showStage();get('studio').append(compareBar);
-        chat.resume();refresh();if(latest())render();prompt.focus();
+        chat.resume();refresh();if(latest())render();
+        if(!chat.revealQuestion())prompt.focus({preventScroll:true});
       },
       busy:()=>!!controller,
+      pending:()=>!!(controller||preparing||store.queue?.length||creation.importing()||chat.busy()),
+      waiting:()=>!!controller&&chat.waiting(),
+      unread:()=>unread,
+      updateList:chat.updateList,
       draft:()=>{
         const running=!!controller;
         const text=running?chat.current.textContent:prompt.value;
-        return draftRow({...store,files:creation.required()},text,running);
+        const row=draftRow({...store,files:creation.required()},text,running);
+        if(row&&running&&chat.waiting())row.waiting=true;
+        return row;
       },
       update};
     prompt.focus({preventScroll:true});
@@ -921,9 +977,9 @@ export function mountAssistant(ctx) {
       if(panel.visible())refresh?.();
     }
   }
-  return Object.assign(()=>{if(panel.visible())current?.update();},{running,reconnect,
+  return Object.assign(()=>{if(panel.visible())shown?.current?.update();},{running,reconnect,
     revisePreview(...args){
-      if(!current)throw Error(ui('请先打开候选','Open a candidate first'));
-      return current.revisePreview(...args);
+      if(!shown?.current)throw Error(ui('请先打开候选','Open a candidate first'));
+      return shown.current.revisePreview(...args);
     }});
 }
