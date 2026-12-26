@@ -3,6 +3,41 @@ import {ui} from '../../../src/language.mjs';
 import {button,el} from './forms.mjs';
 import {lengthOf,shotAt} from '../insert.mjs';
 
+// Capture only what accompanied the candidate. The composer can already
+// contain another message and different roles for the very same media.
+export function candidateBrief(params){
+  const {prompt='',references=[],files=[]}=params??{};
+  const privateText=params?.privateNotes||/\bBearer\s+\S+|\bsk-[\w-]+|(?:api[_-]?key|access[_-]?token|password)\s*[=:]\s*\S+|:\/\/[^/\s:@]+:[^/\s@]+@/i.test(prompt);
+  if(privateText)return {withheld:true};
+  return {text:prompt,files:[...files],references:references.filter(r=>r.token&&prompt.includes(r.token)).map(r=>({...r})),
+    temporary:!!(params?.attachment||params?.chatImages?.length)};
+}
+
+export function forkCandidate(step,selection){
+  if(step?.result?.previewOnly)throw Error(ui('请先回到可编辑的草稿','Return to an editable draft first'));
+  const message=step?.result?.next?step.request:undefined;
+  const text=message?.text??'',tokens=new Map(),steps=[];
+  for(const ref of message?.references??[]){
+    const item={...ref};
+    if(item.purpose==='required')item.purpose='reference'; // derived from the new chat's file selection
+    tokens.set(ref.token,item);
+  }
+  if(step?.result?.native&&step.result.next){
+    // Keep the editable candidate and verification inputs. Session IDs,
+    // model replies, history, approvals and old checks belong to the source.
+    const {action,scope,generation,version,revision,choice,base,request}=step;
+    const {next,proof,nextScope,previewBase,compare,drawings,sounds,changes,affected,replacesScene,warnings}=step.result;
+    steps.push({action,scope,generation,version,revision,choice,base,request,number:1,brief:text,
+      result:{native:true,next,proof,nextScope,previewBase,compare,drawings,sounds,changes,affected,replacesScene,warnings,
+        scope:step.result.scope,checked:false,revalidated:true}});
+  }
+  const scope=steps[0]?.result.nextScope??steps[0]?.scope;
+  const targets=scope?(scope.kind==='selection'?scope.ids:scope.targets):selection;
+  return {text,tokens,files:[...message?.files??[]],selection:[...targets??[]],
+    steps,versionNumber:steps.length,fromProject:{withheld:!!message?.withheld,temporary:!!message?.temporary,
+      unlinked:!!step?.result?.next&&!steps.length}};
+}
+
 function catalog({read,scene,updateLibrary}){
   const nodes=read().bound.graph.all.filter(n=>!n.removed);
   const list=nodes.map(n=>({type:'layer',name:n.name,id:n.id,detail:n.id}));

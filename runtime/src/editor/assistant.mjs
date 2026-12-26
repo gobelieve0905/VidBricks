@@ -6,7 +6,7 @@ import {versionPanel,historyDialog} from './version-panel.mjs';
 import {icon,decorate} from './icons.mjs';
 import {messageAction,chatTitle} from './intent.mjs';
 import {aiConversation} from './ai-conversation.mjs';
-import {referencePicker,referenceScope,checkReferences} from './assistant-references.mjs';
+import {referencePicker,referenceScope,checkReferences,candidateBrief,forkCandidate} from './assistant-references.mjs';
 import {layerGraph} from '../../../src/layers.mjs';
 import {assistantPanel} from './assistant-panel.mjs';
 import {chatQueue,inlineImageOption} from './chat-queue.mjs';
@@ -513,6 +513,18 @@ export function mountAssistant(ctx) {
       await sendTurn(snapshot());
     }),'primary');
     let preparing=false;
+    function describeFork(){
+      if(!store.fromProject)return;
+      const {withheld,temporary,unlinked}=store.fromProject;
+      delete store.fromProject;
+      connection.open=true;
+      warn([
+        unlinked?ui('当前预览无法跨会话接续，已从工程草稿开始。','This preview cannot be transferred. Starting with the project draft.'):
+          ui('新会话未带入聊天记录和待发消息。请核对草稿并选择 Agent。','History and unsent messages stay in the previous chat. Review the draft and choose an agent.'),
+        withheld&&ui('原要求可能包含私密信息，未复制。','The previous request may contain private information and was left out.'),
+        temporary&&ui('临时附图或画面未带入，需要时请重新添加。','Temporary images and frames were left out. Attach them again if needed.')
+      ].filter(Boolean).join(' '));
+    }
     async function sendTurn(entry){
       if(occupied()||busy()||preparing)return;
       if(edition!==editionKey(read().choice))throw Error(ui('请切回原版本，核对后发送','Return to the original edition to review and send.'));
@@ -524,11 +536,7 @@ export function mountAssistant(ctx) {
         await chat.loaded;
         await model.linkChat(store.id);
       }finally{preparing=false;}
-      if(store.fromProject){
-        delete store.fromProject;
-        connection.open=true;
-        warn(ui('新会话仅沿用当前稿和可修改的要求。请核对内容并选择 Agent 后发送。','New chat with the draft and an editable brief. Review and choose an agent before sending.'));
-      }
+      describeFork();
       if(lifetime.aborted||controller||chat.busy())return;
       if(!text.trim()&&!entry.attachment&&!entry.chatImages?.length&&mode.value!=='restore')
         throw Error(ui('请输入消息或附加图片','Enter a message or attach an image'));
@@ -687,7 +695,7 @@ export function mountAssistant(ctx) {
         try{assessment=reviewBrief(rows,propertyChanges(params?.doc??base.current,result.next,scene.id));}
         catch{assessment=reviewBrief(rows,[]);}
       }
-      steps.push({brief,assessment,base:base.current,number:++versionNumber,action:mode.value,scope:pinned,result,turn,
+      steps.push({brief,request:result.next?candidateBrief(params):undefined,assessment,base:base.current,number:++versionNumber,action:mode.value,scope:pinned,result,turn,
         generation:base.generation,version:base.version,revision:base.revision,choice:base.choice});
       if(steps.length>8)steps.shift();
       if(result.next){
@@ -733,7 +741,7 @@ export function mountAssistant(ctx) {
         const changes=propertyChanges(prior.current,checked.next,scene.id);
         const turn={prompt:current.turn?.prompt||current.brief,status:'preview',
           result:JSON.stringify(changes.slice(0,12).map(({layer,path,from,to,value})=>({layer,path,from,to,value}))).slice(0,1800)};
-        steps=[...steps.slice(0,-1),{...current,number:++versionNumber,assessment:[],turn,brief:summary,
+        steps=[...steps.slice(0,-1),{...current,number:++versionNumber,assessment:[],turn,brief:summary,request:undefined,
           result:{...result,...checked,checked:false,revalidated:true,changes:[],summary,
             previewBase:undefined,progress:undefined,coverage:undefined,drawings:undefined,
             adjacent:undefined,visual:undefined,warnings:[]}}].slice(-8);
@@ -819,16 +827,8 @@ export function mountAssistant(ctx) {
       if(busy()||occupied()||chat.busy())return;
       const step=latest();
       if(step?.result.next)assertFresh(step,read());
-      if(step?.result.previewOnly)throw Error(ui('请先回到可编辑的草稿','Return to an editable draft first'));
       const id=crypto.randomUUID();
-      // Keep the project and editable brief. Do not copy native history,
-      // credentials, agent identity, queued sends or approval decisions.
-      const previous=step?.brief||conversation().at(-1)?.prompt||chat.context().at(-1)?.prompt;
-      const text=[previous,prompt.value].filter((s,i,rows)=>s&&rows.indexOf(s)===i).join('\n');
-      const carry=step?.result.native&&step.result.next?[{...step,turn:undefined,
-        result:{...step.result,checked:false,revalidated:true},number:1}]:[];
-      cache.set(id,{id,text,tokens:new Map(tokens),selection:selected.slice(),explicitScope,
-        range:store.range&&{...store.range},steps:carry,versionNumber:carry.length,fromProject:true});
+      cache.set(id,{id,...forkCandidate(step,studio.selection())});
       switchChat(id,true);
     }));
     fork.id='aiForkDraft';
@@ -852,11 +852,7 @@ export function mountAssistant(ctx) {
     chat.loaded.then(async()=>{
       if(lifetime.aborted)return;
       await model.linkChat(store.id);
-      if(store.fromProject){
-        delete store.fromProject;
-        connection.open=true;
-        warn(ui('新会话仅沿用当前稿和可修改的要求。请核对内容并选择 Agent 后发送。','New chat with the draft and an editable brief. Review and choose an agent before sending.'));
-      }
+      describeFork();
       if(!latest())recover.hidden=!(model.hasAgentDraft||store.hasAgentDraft);
     });
     composer.append(refs.menu,ideas,task,photos.picker,photos.list,chips,briefField,strip,connection);
@@ -935,7 +931,7 @@ export function mountAssistant(ctx) {
         check();
         if(!verified.refreshed)throw Error(ui('请重新预览','Preview again'));
         const summary=ui('已将批注修改保留为新候选，请核对后应用。','Note edits saved as a candidate. Review before applying.');
-        steps=[...steps,{...step,number:++versionNumber,brief:summary,assessment:[],turn:undefined,
+        steps=[...steps,{...step,number:++versionNumber,brief:summary,assessment:[],turn:undefined,request:undefined,
           result:{...result,...verified,changes:[],summary,checked:false,revalidated:true}}];
         versions.push(steps.slice());
         render();

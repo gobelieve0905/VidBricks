@@ -1,6 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chatTitle,intent,messageAction,shotScope} from '../src/editor/intent.mjs';
+import {candidateBrief,forkCandidate} from '../src/editor/assistant-references.mjs';
+
+test('从当前候选接手时只带工程与用户要求，不带聊天记录、旧权限、临时图片或专项判断',()=>{
+  const token='@【素材 · 线路】',prompt='  按 '+token+' 的路线画示意图。\n保留 task-list 标题。  ';
+  const original={token,type:'asset',path:'map.svg',purpose:'reference-only'};
+  const request=candidateBrief({prompt,references:[original,{token:'@【无关】',path:'private'}],files:['voice.wav'],
+    chatImages:[{data:'private'}],conversation:[{prompt:'private'}],reviewProfile:'private'});
+  original.purpose='excluded';
+  const scope={kind:'range',from:30,to:64,targets:['line']};
+  const next={title:'Route'},proof={revision:'v2'};
+  const start=forkCandidate({request,scope,brief:'private',turn:{prompt:'private'},result:{
+    native:true,next,proof,summary:'private',answer:'private',checked:true,coverage:'private',
+    nativeSession:'private',agent:'private',design:{status:'approved'}}},['unrelated']);
+  assert.equal(start.text,prompt);
+  assert.deepEqual(start.selection,['line']);
+  assert.deepEqual(start.files,['voice.wav']);
+  assert.equal(start.tokens.size,1);
+  assert.equal(start.tokens.get(token).purpose,'reference-only');
+  assert.ok(start.fromProject.temporary);
+  assert.ok(!JSON.stringify(start).includes('private'));
+  const [step]=start.steps;
+  assert.deepEqual(step.scope,scope);
+  assert.equal(step.result.next,next);
+  assert.equal(step.result.proof,proof);
+  assert.ok(!step.result.checked&&step.result.revalidated&&!step.result.design);
+});
+
+test('从咨询或仅有手调的工程新开对话不沿用历史，含私密字段的要求留在原会话',()=>{
+  const selection=['title'];
+  for(const source of [undefined,{brief:'private',result:{answer:'private'}}]){
+    const start=forkCandidate(source,selection);
+    assert.equal(start.text,'');
+    assert.deepEqual(start.selection,selection);
+    assert.equal(start.steps.length,0);
+  }
+  for(const params of [{prompt:'私人批注',privateNotes:true},{prompt:'api_key=example'},{prompt:'Bearer example'},
+    {prompt:'sk-sample'},{prompt:'https://user:password@example.invalid/'}]){
+    const request=candidateBrief({...params,files:['private']});
+    const start=forkCandidate({request,result:{native:true,next:{}}},selection);
+    assert.equal(start.text,'');
+    assert.ok(start.fromProject.withheld);
+    assert.deepEqual(start.files,[]);
+  }
+  assert.throws(()=>forkCandidate({result:{native:true,previewOnly:true,next:{}}},selection),/草稿|draft/);
+});
 
 test('automatic actions respect selection, read-only requests and version history',()=>{
   assert.equal(intent('参考@【素材 · demo.mp4】做一个竖屏视频'),'generate');

@@ -102,6 +102,22 @@ try{
       assert.equal(last.length,2);
       assert.equal(last[0].params.sessionId,last[1].params.sessionId);
       assert.match(last[1].params.prompt[0].text,/^observe/);
+      const previous=await page.$eval('#aiSession',n=>n.value);
+      const unsent='只保留在本地的注释';
+      await fill(unsent);
+      await page.$eval('#aiForkDraft',b=>b.click());
+      await page.waitForFunction(id=>document.querySelector('#aiSession').value!==id&&
+        !document.querySelector('#agentPicker').disabled,{},previous);
+      assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
+      assert.equal(countRequests(),pending+1);
+      const offset=fs.readFileSync(log,'utf8').length;
+      await choose('claude');await send('检查图层数量');await done();
+      const submitted=fs.readFileSync(log,'utf8').slice(offset);
+      const prompts=submitted.trim().split('\n').map(JSON.parse).filter(row=>typeof row.prompt==='string');
+      assert.deepEqual(prompts.map(row=>row.prompt.split('\n')[0]),['检查图层数量']);
+      assert.ok(!submitted.includes(unsent)&&!submitted.includes('product-form')&&!submitted.includes(last[0].params.sessionId));
+      await page.click('.chatRow[data-session="'+previous+'"]');
+      await page.waitForFunction(value=>document.querySelector('#aiPrompt')?.value===value,{},unsent);
       await fresh();
       await choose('codex');await send('native-network');
       await page.click('#assistant');

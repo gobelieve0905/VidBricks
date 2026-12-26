@@ -34,7 +34,8 @@ try {
      if(window.partial&&action!=='consult')return Response.json(window.partial==='preview'?
        {native:true,next:doc,previewOnly:true}:{native:true,answer:'没有候选'});
      if(action==='consult')return Response.json({answer:'只读'});
-     return Response.json({next:doc,nextScope:window.nextScope??scope,changes:[]});
+     return Response.json({next:doc,nextScope:window.nextScope??scope,changes:[],
+       ...window.nativePreview?{native:true,summary:'旧会话回复',nativeSession:'private-session'}:{}});
    }
  });
  const fill=async t=>page.$eval('#aiPrompt',(n,t)=>{n.value=t;n.dispatchEvent(new Event('input'))},t);
@@ -162,6 +163,31 @@ try {
  assert.equal(await page.$eval(use(other),n=>n.value),'excluded');
  await page.click('#aiRequest');await done(5);
  assert.deepEqual((await queries())[4].references,(await queries())[3].references);
+ await start();
+ await page.evaluate(()=>{window.nativePreview=true;});
+ await release();await done(1);
+ await fill('按这两张图调整对比度');await attach(asset);await attach(other);
+ await page.select(use(asset),'required');await page.select(use(other),'reference-only');
+ await page.click('#aiRequest');await done(2);
+ const original=(await queries())[1];
+ await fill('未发送的委托');await attach(other);await page.select(use(other),'excluded');
+ await paste(92);
+ const session=await page.$eval('#aiSession',n=>n.value);
+ await page.$eval('#aiForkDraft',b=>b.click());
+ await page.waitForFunction(id=>document.querySelector('#aiSession').value!==id&&
+   !document.querySelector('#agentPicker').disabled,{},session);
+ assert.equal(await page.$eval('#aiPrompt',n=>n.value),original.prompt);
+ assert.equal(await page.$('.chatImages img'),null);
+ assert.equal(await page.$eval(use(asset),n=>n.value),'required');
+ assert.equal(await page.$eval(use(other),n=>n.value),'reference-only');
+ assert.ok(!(await page.$eval('#aiSheet',n=>n.innerText)).includes('旧会话回复'));
+ assert.equal((await queries()).length,2);
+ await page.click('#aiRequest');await done(3);
+ const forwarded=(await queries())[2];
+ assert.deepEqual(forwarded.references,original.references);
+ assert.deepEqual(forwarded.scope,original.scope);
+ assert.deepEqual(forwarded.files,original.files);
+ assert.equal(forwarded.chatImages,undefined);
  await start();
  await release();await done(1);
  await send('再慢一点');await done(2);
