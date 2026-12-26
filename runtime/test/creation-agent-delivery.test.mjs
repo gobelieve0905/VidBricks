@@ -46,7 +46,7 @@ function peer(t,protocol,flags=[],old=false){
   const {doc,id}=fixture(cwd,old);
   const log=path.join(process.env.VIDBRICKS_HOME,path.basename(cwd)+'.jsonl');
   const entry={id:'offline',protocol,identity:'offline',name:'Offline',command:process.execPath,
-    prefix:[path.resolve('test/native-client-fixture.mjs'),protocol,log,...flags],nativePath:[]};
+    prefix:[path.resolve(import.meta.dirname,'../../test/native-client-fixture.mjs'),protocol,log,...flags],nativePath:[]};
   const events=[];
   const options={cwd,signal:t.signal,composition:id,images,report:e=>events.push(e),
     prompt:old?'移动已有图层，保护其他轨道':'查看导览题图，建议字幕布局'};
