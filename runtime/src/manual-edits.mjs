@@ -19,13 +19,15 @@ function snapshot(scene,values,frame){
       shift:n.shift??0,in:n.in,out:n.out,from:n.from,to:n.to,order:n.order,parent:n.parentId,
       hidden:!!n.hidden,name:n.name,props:n.props,animation:n.animation,typography:n.typography,
       mode:n.timeMode,sync:n.sync,editGroup:n.editGroup,link:n.link,anchor:n.anchorId,component:n.component,
-      keys:Object.fromEntries((n.keys??[]).map(({f,...key})=>[f,key]))};
+      keys:n.keys};
     for(const key of Object.keys(n.content??{}))fields[key]=contentValue(active,n,key);
     rows.set(n.id,fields);
   }
   rows.set(null,{production:scene.production,timing:active.timing,landings:active.landings});
   return rows;
 }
+
+const frameFields=keys=>Object.fromEntries((keys??[]).map(({f,...key})=>[f,key]));
 
 export function propertyChanges(before,after,id){
   const a=selectScene(before.manifest,id),b=selectScene(after.manifest,id);
@@ -37,6 +39,12 @@ export function propertyChanges(before,after,id){
     const left=snapshot(a,before.values,from),right=snapshot(b,after.values,from);
     for(const layer of new Set([...left.keys(),...right.keys()])){
       const old=left.get(layer),next=right.get(layer);
+      // Snapshot rows are private to this comparison. Keep shared tracks out
+      // of serialization and expand changed ones by frame, never by index.
+      if(old&&next&&(old.keys||next.keys)){
+        if(same(old.keys,next.keys))old.keys=next.keys=undefined;
+        else {old.keys=frameFields(old.keys);next.keys=frameFields(next.keys);}
+      }
       if(same(old,next))continue;
       const diff=old&&next?differences(old,next):[{path:['exists'],before:!!old,value:!!next}];
       for(const {path,before,value} of diff){

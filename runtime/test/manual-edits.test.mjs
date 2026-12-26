@@ -129,6 +129,28 @@ test('整组关键帧回写只提示真正改变的帧和属性，AI 自己的�
   assert.equal(conflictsWith(marks,delta(b,a)).length,1);
 });
 
+test('密集轨道按实际帧号复核插入、删除、缓动和末帧，不改写草稿或共享数组',()=>{
+  const keys=Array.from({length:44},(_,i)=>({f:i*2,x:i,y:0,opacity:100,scale:100,ease:'linear'}));
+  const before=set(doc,title,{keys});
+  const original=structuredClone(before);
+  assert.deepEqual(delta(before,original),[]);
+  assert.deepEqual(delta(before,set(before,art,{opacity:47})).map(c=>c.path),[['opacity']]);
+  const track=structuredClone(keys);
+  track[2].ease=[.2,0,.8,1];
+  track.splice(8,1,{...track[8],f:17});
+  track.at(-1).scaleY=112;
+  const next=set(before,title,{keys:track});
+  const changes=delta(before,next);
+  assert.deepEqual([...new Set(changes.map(c=>c.path[1]))],['4','16','86','17']);
+  assert.ok(changes.every(c=>c.layer===title&&c.path[0]==='keys'));
+  assert.deepEqual(changes.find(c=>c.path[1]==='4').value,[.2,0,.8,1]);
+  assert.equal(changes.find(c=>c.path[1]==='86'&&c.path[2]==='scaleY').value,112);
+  assert.deepEqual(handoffReview(before,next,id,manual(doc,before)).changes,changes);
+  assert.deepEqual(delta(before,set(before,title,{keys:[]})),delta(before,doc));
+  assert.deepEqual(before,original);
+  assert.deepEqual(next.values.layers[id].edits[title].keys,track);
+});
+
 test('@图层与镜头取交集，越界读写、未登记素材和重复镜头均受限',()=>{
   const shot={type:'shot',from:10,to:36},layer={type:'layer',id:title};
   const options=referenceScope({kind:'all'},[layer,shot]);
