@@ -14,6 +14,13 @@ export function resolveRendererShell(message='请在工程库的「插件与工�
   return shell;
 }
 
+export function checkedRenderer(job) {
+  const shell=resolveRendererShell();
+  const shellInfo=assertUsableRendererIdentity(shellIdentity(shell),'浏览器渲染器');
+  assertRendererIdentity(job.pipeline?.renderer?.identity?.shell,shellInfo,'浏览器渲染器');
+  return {shell,shellInfo};
+}
+
 // All browser-backed entries use this launch profile. The authoring worker
 // can add its stricter network and memory flags while retaining the same
 // browser executable, color profile and headless mode as the renderer.
@@ -95,7 +102,7 @@ export function renderSession({idleMs=15000,maxJobs=24}={}){
 }
 
 export async function withPage({script,job,assets=new Map(),receive,offlineFrames=false,session,secondPage=false},run){
-  const shell=resolveRendererShell();
+  const {shell,shellInfo}=checkedRenderer(job);
   const {width,height}=job.scene;
   const server=await serve(script,job,assets,receive);
   let browser,context,entry,partner,completed=false;
@@ -104,8 +111,6 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
   const pool=job.mode==='export'&&!isolated?session:undefined;
   const start=performance.now();
   try{
-    const shellInfo=assertUsableRendererIdentity(shellIdentity(shell),'浏览器渲染器');
-    assertRendererIdentity(job.pipeline?.renderer?.identity?.shell,shellInfo,'浏览器渲染器');
     // Avoid duplicating large pixel uploads in DevTools network events.
     const key=JSON.stringify([shell,shellInfo.sha256,offlineFrames]);
     // Each process owns its compositor. Sharing the GPU service can queue

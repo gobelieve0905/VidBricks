@@ -534,39 +534,69 @@ test('video cache skips unchanged source frames, resumes after hits and invalida
   }
   project(directory,scene);await source(1);
   await withDeliverySession(async session=>{
-    const run=async(name,snapshot,accelerate=true)=>{
+    const run=async(name,snapshot,accelerate=true,options={})=>{
       const raw=path.join(home,name);
-      const record=await renderSnapshot(snapshot,{session,raw,accelerate});
+      const record=await renderSnapshot(snapshot,{session,raw,accelerate,...options});
       return {record,hashes:JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json')))};
     };
     const original=await load();
     const a=await run('first',original);
+    assert(!a.record.browser.cached);
     assert.equal(new Set(a.hashes).size,12);
     assert.equal(a.record.primedFrames,3);
     const replay=await run('replay',original);
+    assert.equal(replay.record.browser.cached,true);
+    assert.deepEqual(replay.record.browser.renderer,a.record.browser.renderer);
     assert.equal(replay.record.cachedFrames,12);
     assert.equal(replay.record.primedFrames,undefined);
     assert.deepEqual(replay.hashes,a.hashes);
+    const doubled=await run('60fps',original,true,{fps:60});
+    assert.equal(doubled.record.browser.cached,true);
+    assert.equal(doubled.record.reusedFrames,12);
+    assert.deepEqual(doubled.hashes,a.hashes.flatMap(h=>[h,h]));
+    const abort=new AbortController();
+    await assert.rejects(run('cancel',original,true,{signal:abort.signal,onProgress(stage,n){
+      if(stage==='frames'&&n===3)abort.abort();
+    }}),{name:'AbortError'});
+    assert(!fs.existsSync(path.join(home,'cancel','output.mp4')));
+    const shell=process.env.VIDBRICKS_SHELL;
+    try{
+      process.env.VIDBRICKS_SHELL=path.join(home,'missing-shell');
+      await assert.rejects(run('missing',original),/离线渲染/);
+    }finally{
+      if(shell===undefined)delete process.env.VIDBRICKS_SHELL;else process.env.VIDBRICKS_SHELL=shell;
+    }
+    scene.objects.push({...scene.objects[1],id:'end',from:11,to:12});
+    const tail=await run('tail',await load());
+    assert(!tail.record.browser.cached);
+    assert.equal(tail.record.cachedFrames,11);
+    assert.equal(tail.record.capturedFrames,1);
+    assert.deepEqual(tail.hashes.slice(0,11),a.hashes.slice(0,11));
+    assert.notEqual(tail.hashes.at(-1),a.hashes.at(-1));
+    scene.objects.pop();
     scene.objects[1].props.tint='#cc4400';
     const edited=await load();
     const b=await run('edited',edited);
+    assert(!b.record.browser.cached);
     assert.equal(b.record.cachedFrames,8);
     assert.deepEqual(b.hashes,(await run('sequential',edited,false)).hashes);
     assert.notEqual(a.hashes[3],b.hashes[3]);
     assert.equal(a.record.audioSha256,b.record.audioSha256);
     await source(2);
     const c=await run('replaced',await load());
+    assert(!c.record.browser.cached);
     assert.equal(c.record.cachedFrames,0);
     assert(c.hashes.every((hash,i)=>hash!==b.hashes[i]));
     scene.objects[0].props.volume=25;
     const quieter=await run('volume',await load());
+    assert.equal(quieter.record.browser.cached,true);
     assert.equal(quieter.record.cachedFrames,12);
     assert.deepEqual(quieter.hashes,c.hashes);
     assert.notEqual(quieter.record.audioSha256,c.record.audioSha256);
   });
 });
 
-test('cold video pages preserve order, trim, stretch, overlays and audio, then replay on one page',
+test('cold video pages preserve order, trim, stretch, overlays and audio, then replay without a browser',
   {skip:!['darwin','win32'].includes(process.platform)},async t=>{
   const {project}=await import('../../runtime/test/media-demo.mjs');
   const {prepare}=await import('../../runtime/host.mjs');
@@ -596,7 +626,7 @@ test('cold video pages preserve order, trim, stretch, overlays and audio, then r
   const run=async(name,options)=>{
     const raw=path.join(home,name);
     const result=await renderSnapshot(snapshot,{raw,...options});
-    return {workers:result.workers,hits:result.cachedFrames,primed:result.primedFrames,
+    return {workers:result.workers,hits:result.cachedFrames,primed:result.primedFrames,cached:result.browser.cached,
       content:[JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json'))),result.audioSha256]};
   };
   const serial=await run('serial',{parallelVideo:false,resources:renderResources()});
@@ -609,6 +639,7 @@ test('cold video pages preserve order, trim, stretch, overlays and audio, then r
   assert.deepEqual(cold.content,serial.content);
   const replay=await run('replay',{resources});
   assert.equal(replay.workers,1);
+  assert.equal(replay.cached,true);
   assert.equal(replay.hits,scene.duration);
   assert.deepEqual(replay.content,serial.content);
   const uncached=await run('uncached',{});

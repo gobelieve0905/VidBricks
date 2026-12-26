@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {Worker,isMarkedAsUntransferable} from 'node:worker_threads';
 import {screenshotPixels} from './screenshot.mjs';
-import {openPage,withPage,sampleTree} from './browser.mjs';
+import {checkedRenderer,openPage,withPage,sampleTree} from './browser.mjs';
 import {waveBlocks,rate} from './pcm.mjs';
 import {streamEncoder} from './encoder.mjs';
 import {independentPlan} from '../../runtime/render-cache.mjs';
@@ -215,7 +215,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       return {bytes:Buffer.from(pixels.buffer,pixels.byteOffset,pixels.byteLength),checksum};
     }finally{pendingDecode=undefined;}
   }
-  let transport,renderer,lastPNG;
+  let transport,renderer,lastPNG,replay;
   const resume=new WeakSet(),history=new WeakMap();
   // Arbitrary scripts must run on every source frame. Only an exact PNG
   // match after the validated screenshot can authorize reuse of its decode.
@@ -229,13 +229,14 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     try{
       const paired=videoPlan&&workers===2;
       const f=(timing?timing.frame(i):i)+(job.componentExport?.offset??0);
-      const key=videoPlan?.videoKey?.(f,renderer);
-      const cached=key&&videoPlan.cache.read(key);
+      const key=!replay&&videoPlan?.videoKey?.(f,renderer);
+      const cached=replay?replay.frames[i]:key&&videoPlan.cache.read(key);
+      if(replay)assert(cached);
       const measured=cached?undefined:await page.evaluate(seekAndCapture,{f,index:i,width,height,
         mode:forceScreen?'screen':mode,reuseScreen:compare&&!paired,autoCanvas,profile,resume:resume.has(page),hasVideo,upcoming:lookahead?upcoming(i,f):undefined},transport);
       // A skipped seek leaves the browser on a different source frame.
       // Its previous markup must never authorize a repeat on the next miss.
-      if(cached)resume.add(page);else resume.delete(page);
+      if(page){if(cached)resume.add(page);else resume.delete(page);}
       const route=cached?'screen':typeof measured==='string'?measured:measured.route;
       if(profile)timings.frames[i]={...measured?.metrics,evaluateMs:performance.now()-t};
       if(route==='blocks'||route==='same-canvas'){
@@ -338,7 +339,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
           previous=slot.bytes;
         }
       }
-      if(!paired&&key&&!cached&&lastPNG)videoPlan.cache.put(key,lastPNG);
+      if(!paired&&key&&!cached&&lastPNG)videoPlan.cache.put(key,lastPNG,renderer);
       if(routes[i]===undefined)routes[i]=route==='repeat'?'screen':route;
       assert(slot.bytes);
       return {i,checksum:slot.checksum,repeat:route==='repeat',bytes:slot.bytes,ms:performance.now()-t,
@@ -382,7 +383,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     const offlineFrames=mode==='screen'&&job.mode==='export'&&process.env.VIDBRICKS_RENDER_PACING!=='display';
     const input=profile||lookahead?{...job,profile,lookahead}:job;
     const secondPage=plan&&workers===2?(videoPlan?'video':'independent'):false;
-    await withPage({job:input,assets,script,receive,offlineFrames,session,secondPage},async({page,info,peer})=>{
+    async function encode({page,info,peer}){
       signal?.throwIfAborted();
       const newPage=()=>openPage(page.browserContext(),page.url(),job.scene);
       const pages=[page];
@@ -435,7 +436,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
           signal?.throwIfAborted();
         }
         assert.equal(frame.i,i);
-        if(frame.png)videoPlan.cache.put(frame.key,frame.png);
+        if(frame.png)videoPlan.cache.put(frame.key,frame.png,renderer);
         timings.duration.push(frame.ms);
         const target=expected?.[i];
         const hashing=performance.now();
@@ -493,7 +494,15 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       timings.peakSampledTreeMiB=timings.rss.every(Number.isFinite)?Math.max(...timings.rss):null;
       record.renderMs=end-mixedAt;
       record.elapsedMs=end-start;
-    });
+    }
+    if(videoPlan?.replay&&workers===1){
+      replay=await videoPlan.replay(checkedRenderer(job).shellInfo,timing,signal);
+    }
+    if(replay){
+      const {renderer:shell}=replay;
+      await encode({info:{browser:shell.browserVersion,renderer:{shell},cached:true,reused:false,
+        readyMs:Math.round(performance.now()-launch)}});
+    }else await withPage({job:input,assets,script,receive,offlineFrames,session,secondPage},encode);
     const verifying=performance.now();
     const streams=await encoder.verify(signal);
     timings.verifyMs=performance.now()-verifying;

@@ -1,11 +1,13 @@
 import {createHash} from 'node:crypto';
 import os from 'node:os';
+import {setImmediate as yieldTurn} from 'node:timers/promises';
 import {validateProject} from './src/contract.mjs';
 import {sessionDecoder} from './audio.mjs';
 
 const hash=data=>createHash('sha256').update(data).digest('hex');
 const builtins=new WeakMap();
 const plans=new WeakMap(),stores=new WeakMap();
+const maxEntries=2048;
 const supported=new Set(['Backdrop','Platform','Group','Disc','Shape','Tile','Title','Artwork','Music','AgentSfx','Video']);
 
 // Only the host compiler can attest to a built-in entry. An arbitrary script
@@ -41,14 +43,15 @@ function processorTime(){
 export function renderResources(budget=96*1024*1024){
   if(!Number.isSafeInteger(budget)||budget<0)throw Error('无效的渲染缓存容量');
   const entries=new Map();
-  let bytes=0;
-  function put(key,png){
+  let bytes=0,browserVersion;
+  function put(key,png,renderer){
     if(png.byteLength>budget)return;
+    if(renderer)browserVersion=renderer.browserVersion;
     bytes-=entries.get(key)?.byteLength??0;
     entries.delete(key);
     entries.set(key,png);
     bytes+=png.byteLength;
-    while(bytes>budget||entries.size>2048){
+    while(bytes>budget||entries.size>maxEntries){
       const oldest=entries.keys().next().value;
       bytes-=entries.get(oldest).byteLength;
       entries.delete(oldest);
@@ -56,6 +59,8 @@ export function renderResources(budget=96*1024*1024){
   }
   const owner=Object.freeze({decoder:sessionDecoder(),get bytes(){return bytes;},get size(){return entries.size;}});
   stores.set(owner,Object.freeze({budget,
+    get browserVersion(){return browserVersion;},
+    peek:key=>entries.get(key),
     hasPrefix(prefix){
       for(const key of entries.keys())if(key.startsWith(prefix))return true;
       return false;
@@ -130,16 +135,16 @@ export function renderPlan(snapshot,resources,count,parallelVideo=true){
       ?[withoutVolume(row),withoutVolume(input)]:[row,input];
     // Keep the beginning of a long movie instead of cycling the entire LRU
     // before reaching its cached tail on the next sequential export.
-    let remaining=cache.budget,slots=2048;
+    let remaining=cache.budget,slots=maxEntries;
     const prefix={
       read(key){
         const png=cache.read(key);
         if(png){remaining-=png.byteLength;slots--;}
         return png;
       },
-      put(key,png){
+      put(key,png,renderer){
         remaining-=png.byteLength;
-        if(remaining>=0&&slots>0){cache.put(key,png);slots--;}
+        if(remaining>=0&&slots>0){cache.put(key,png,renderer);slots--;}
       }
     };
     const plan={video:true,cache:prefix,get workers(){return cache.hasPrefix(revision)?1:budget();},videoKey(frame,renderer){
@@ -148,6 +153,27 @@ export function renderPlan(snapshot,resources,count,parallelVideo=true){
       if(visuals.some(v=>v.canvas||v.row.mediaOverride||!supported.has(v.row.component)))return;
       return revision+hash(JSON.stringify([renderer,frame,visuals.map(visualKey)]));
     }};
+    // A complete replay still pins the currently installed renderer and
+    // re-evaluates each source position. Probe without consuming the prefix
+    // budget: even the last frame can invalidate the browser-free path.
+    if(cache.browserVersion&&count<=maxEntries&&resources.size>=Math.min(count,scene.duration)&&cache.hasPrefix(revision)){
+      plan.replay=async(shell,timing,signal)=>{
+        const renderer={...shell,browserVersion:cache.browserVersion},frames=[];
+        let last;
+        for(let i=0;i<count;i++){
+          if(i&&i%32===0)await yieldTurn(undefined,{signal});
+          const frame=timing.frame(i);
+          if(frame===last)frames[i]=frames[i-1];
+          else{
+            const key=plan.videoKey(frame,renderer),png=key&&cache.peek(key);
+            if(!png)return;
+            frames[i]=png;
+            last=frame;
+          }
+        }
+        return {renderer,frames};
+      };
+    }
     plans.set(Object.freeze(plan),{job,assets,script});
     return plan;
   }
