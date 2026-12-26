@@ -99,6 +99,24 @@ test('跨镜头的局部 AI 修改仅清除已确认时段的手调归属',()=>{
   assert.equal(conflictsWith(retained,delta(next,text(next,'另一区间',range(30,40)))).length,1);
 });
 
+test('交错的多轨调整按原顺序保留，切段、隐藏和撤销不串层或改写旧记录',()=>{
+  const mark=(layer,path,from=0,to=90)=>({layer,path,from,to,baseline:0});
+  const marks=[mark(title,['x']),mark(null,['timing','jump']),mark(art,['keys','12','y']),mark(title,['y'])];
+  const initial=structuredClone(marks);
+  const changes=[
+    {layer:title,path:['x'],from:20,to:45,before:8,value:0},
+    {layer:art,path:['hidden'],from:0,to:90,before:false,value:true},
+    {layer:title,path:['x'],from:56,to:68,before:8,value:14},
+    {layer:null,path:['timing','jump'],from:0,to:90,before:28,value:0}
+  ];
+  const pieces=[mark(title,['x'],0,20),mark(title,['x'],45,56),mark(title,['x'],68,90)];
+  assert.deepEqual(conflictsWith(marks,changes).map(h=>h.manualPath),[marks[0].path,marks[2].path,marks[0].path,marks[1].path]);
+  assert.deepEqual(trackEdits(marks,changes,false),[...pieces,marks[3]]);
+  assert.deepEqual(trackEdits(marks,changes,true),[...pieces,marks[2],marks[3],
+    {...mark(art,['hidden']),baseline:false},mark(title,['x'],56,68)]);
+  assert.deepEqual(marks,initial);
+});
+
 test('整组关键帧回写只提示真正改变的帧和属性，AI 自己的修改不计入手调',()=>{
   const key=(f,x)=>({f,x,y:0,opacity:100,scale:100,ease:'linear'});
   const a=set(doc,title,{keys:[key(0,0),key(40,10)]});

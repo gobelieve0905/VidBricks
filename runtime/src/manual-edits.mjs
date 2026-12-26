@@ -46,17 +46,30 @@ export function propertyChanges(before,after,id){
   }
   return changes;
 }
-function overlaps(mark,change){
-  return mark.layer===change.layer&&mark.from<change.to&&change.from<mark.to&&
-    (same(mark.path,change.path)||change.path[0]==='exists'||change.path[0]==='component'||
-      (change.path[0]==='hidden'&&change.value===true));
+function groupRows(rows,key=row=>row.layer){
+  const index=new Map();
+  for(const row of rows){
+    const id=key(row);
+    if(!index.has(id))index.set(id,[]);
+    index.get(id).push(row);
+  }
+  return index;
 }
 
+const samePath=(a,b)=>a.length===b.length&&a.every((key,i)=>key===b[i]);
+const affectsLayer=c=>c.path[0]==='exists'||c.path[0]==='component'||(c.path[0]==='hidden'&&c.value===true);
+const overlaps=(m,c,whole)=>m.from<c.to&&c.from<m.to&&(whole||samePath(m.path,c.path));
+
 export function conflictsWith(marks,changes){
+  return markedConflicts(groupRows(marks),changes);
+}
+
+function markedConflicts(index,changes){
   const hits=new Map();
   for(const c of changes){
-    for(const m of marks){
-      if(!overlaps(m,c))continue;
+    const whole=affectsLayer(c);
+    for(const m of index.get(c.layer)??[]){
+      if(!overlaps(m,c,whole))continue;
       const from=Math.max(m.from,c.from),to=Math.min(m.to,c.to);
       hits.set(JSON.stringify([c.layer,m.path,from,to]),{...c,from,to,manualPath:m.path});
     }
@@ -68,16 +81,14 @@ export function conflictsWith(marks,changes){
 // Only whole-scene replacement drops those overrides. A deleted template layer
 // that stays absent has no effective change and must not trigger a warning.
 export function replacementConflicts(before,after,id,marks,changes=propertyChanges(before,after,id)){
-  const hits=conflictsWith(marks,changes);
+  return includeOverrides(before,id,changes,conflictsWith(marks,changes));
+}
+
+function includeOverrides(before,id,changes,hits){
   // A recently edited field may share a layer with unrelated older overrides.
   // Only subtract the intervals already reported for the same change.
-  const covered=new Map();
   const keyOf=c=>JSON.stringify([c.layer,c.path]);
-  for(const hit of hits){
-    const key=keyOf(hit);
-    if(!covered.has(key))covered.set(key,[]);
-    covered.get(key).push(hit);
-  }
+  const covered=groupRows(hits,keyOf);
   for(const spans of covered.values())spans.sort((a,b)=>a.from-b.from);
   const scene=selectScene(before.manifest,id);
   let frame,values,nodes;
@@ -130,28 +141,21 @@ export function handoffReview(before,after,id,marks=[],replace=false){
   // Outside the common duration every snapshot row disappears at once.
   // Show that cut once instead of calling it a layer deletion.
   const changes=all.filter(c=>c.from<end);
-  const hits=replace?replacementConflicts(before,after,id,marks,changes):conflictsWith(marks,changes);
+  const marked=groupRows(marks),hits=markedConflicts(marked,changes);
+  if(replace)includeOverrides(before,id,changes,hits);
   if(duration[0]>end)for(const mark of marks){
     if(mark.to<=end)continue;
     hits.push({layer:mark.layer,name:a.objects.find(n=>n.id===mark.layer)?.name??mark.layer??id,
       from:Math.max(mark.from,end),to:mark.to,path:['duration'],manualPath:mark.path,
       before:duration[0],value:end});
   }
-  const effects=[],byStart=new Map();
-  for(const c of changes){
-    if(!byStart.has(c.from))byStart.set(c.from,[]);
-    byStart.get(c.from).push(c);
-  }
+  const effects=[],byStart=groupRows(changes,c=>c.from);
   if(duration[0]!==duration[1]&&!byStart.has(0))byStart.set(0,[]);
   for(const [from,rows] of byStart){
     const left=layerGraph(a,rangeValues(a,before.values,from));
     const right=layerGraph(b,rangeValues(b,after.values,from));
     const to=rows[0]?.to??end;
-    const index=new Map();
-    for(const c of rows){
-      if(!index.has(c.layer))index.set(c.layer,[]);
-      index.get(c.layer).push(c);
-    }
+    const index=groupRows(rows);
     for(const n of left.all){
       const next=right.nodes.get(n.id);
       if(n.removed||!next||next.removed)continue;
@@ -173,8 +177,8 @@ export function handoffReview(before,after,id,marks=[],replace=false){
       if(!moved&&!causes.length)continue;
       effects.push({layer:n.id,name:n.name,from,to,audio:n.audio,anchor:next.anchorId,
         before:span(n),value:span(next),moved,causes});
-      for(const c of causes)for(const m of marks){
-        if(m.layer!==n.id||m.from>=to||m.to<=from)continue;
+      for(const c of causes)for(const m of marked.get(n.id)??[]){
+        if(m.from>=to||m.to<=from)continue;
         if(!moved&&!transform.has(m.path[0]))continue;
         hits.push({...c,from:Math.max(from,m.from),to:Math.min(to,m.to),
           dependent:n.id,dependentName:n.name,manualPath:m.path});
@@ -196,21 +200,26 @@ export function handoffReview(before,after,id,marks=[],replace=false){
 // A confirmed AI overwrite retires only the overlapping slice. History keeps
 // the previous immutable list so undo also restores manual ownership.
 export function trackEdits(marks,changes,manual){
-  let result=marks;
-  for(const c of changes){
+  if(!changes.length||!manual&&!marks.length)return marks;
+  // Work only on the affected layer. A split keeps the source's place in
+  // the ownership list, while a new manual adjustment follows earlier ones.
+  const layers=groupRows(marks.map((mark,order)=>({mark,order})),entry=>entry.mark.layer);
+  for(const [i,c] of changes.entries()){
     const next=[];
+    const whole=!manual&&affectsLayer(c);
     let baseline=c.before;
-    for(const m of result){
-      if(!overlaps(m,c)||manual&&!same(m.path,c.path)){next.push(m);continue;}
-      if(m.from<c.from)next.push({...m,to:c.from});
-      if(m.to>c.to)next.push({...m,from:c.to});
-      if(same(m.path,c.path))baseline=m.baseline;
+    for(const entry of layers.get(c.layer)??[]){
+      const {mark:m,order}=entry;
+      if(!overlaps(m,c,whole)){next.push(entry);continue;}
+      if(m.from<c.from)next.push({mark:{...m,to:c.from},order});
+      if(m.to>c.to)next.push({mark:{...m,from:c.to},order});
+      if(manual)baseline=m.baseline;
     }
     if(manual&&!same(baseline,c.value)){
       const {layer,path,from,to}=c;
-      next.push({layer,path,from,to,baseline});
+      next.push({mark:{layer,path,from,to,baseline},order:marks.length+i});
     }
-    result=next;
+    layers.set(c.layer,next);
   }
-  return result;
+  return [...layers.values()].flat().sort((a,b)=>a.order-b.order).map(entry=>entry.mark);
 }
