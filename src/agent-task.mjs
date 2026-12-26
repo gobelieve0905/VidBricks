@@ -4,7 +4,8 @@ import {prepareAgentCopy} from './agent-copy.mjs';
 import {binding} from './agent-sessions.mjs';
 import {resolveAgent,runAgent} from './agents.mjs';
 import {taskChannel} from './agent-channel.mjs';
-import {createAgentDraft,referencePacket,referencePrompt} from './agent-draft.mjs';
+import {createAgentDraft} from './agent-draft.mjs';
+import {referencePacket,referencePrompt,referenceMessages} from './agent-reference.mjs';
 import {videoGuide} from './video-guide.mjs';
 import {createTurnContext} from './turn-context.mjs';
 import {createProjectWorkspaceView,projectViewDefinitions,describeProjectViewTools} from './agent-workspace-view.mjs';
@@ -86,20 +87,21 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
     const workspace={...projectView.boundaries,projectCli:{status,different},mountHash:ownsAgentHost?agentHost.baseVersion.workspace.hash:
       hash(JSON.stringify(projectView.manifest()))};
     const basePacket=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill});
-    const basePrompt=referencePrompt(basePacket);
+    const message=referenceMessages(basePacket);
+    const basePrompt=message();
     profile=createAgentProfile({request:options.prompt,effectivePrompt:basePrompt,context,catalog,skill,entry,
       model:options.model,thinking:options.thinking,permissionProfile:context.permissionProfile,workspace,
       injectionLayer:externalHandoff?'userPrompt':'negotiated'});
     options.report?.({phase:'agentProfile',profile});
-    const packet=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill,profile});
+    const packet={...basePacket,profile};
     link.writeContext(packet);
-    const prompt=referencePrompt(packet);
+    const prompt=message({profile});
     const target=externalHandoff&&context&&{composition:context.composition,frame:context.frame,
       names:context.selectedLayers?.map(row=>row.name||row.id),requestedModel:options.model,
       requestedThinking:options.thinking,profile};
     const runOptions={...options,signal,prompt,
-      promptWithoutSkill:referencePrompt({...packet,skill:undefined}),
-      resumePrompt:referencePrompt({...packet,skill:undefined},{resume:true}),
+      promptWithoutSkill:message({profile,includeSkill:false}),
+      resumePrompt:message({profile,includeSkill:false,resume:true}),
       protectProject:!!invitation&&!options.bindingRoot&&(context.mode==='consult'||context.mode==='selection'),
       onSteer:options.onSteer&&((send,mode)=>options.onSteer(send&& (async message=>{
         const receipt=await send(message);

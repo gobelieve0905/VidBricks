@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {createAgentDraft,promptContext} from '../../src/agent-draft.mjs';
+import {createAgentDraft,promptContext,referencePacket,referencePrompt} from '../../src/agent-draft.mjs';
+import {referenceMessages} from '../../src/agent-reference.mjs';
+import {withAgentTools} from '../../src/agent-task.mjs';
 import {fixture} from './creation-case.mjs';
 import {templates} from '../src/effects.mjs';
 import {wave} from '../../scripts/render/pcm.mjs';
@@ -42,6 +44,25 @@ async function project(t,prompt,scope,source){
   t.after(()=>draft.close());
   const call=async(name,args)=>JSON.parse((await draft.execute(name,args)).content[0].text);
   return {call,write:m=>call('video_write',{path:'scene.json',content:JSON.stringify(m)}),draft,hits,root,id};
+}
+
+// Decode from wire data alone. No access to the original rows or to the
+// host's comparison logic is needed to recover layer or media permissions.
+function expand({selectedLayerTable,mediaBindingTable,...context},request=''){
+  if(selectedLayerTable){
+    const {columns,common,copyIdTo,rows,idsFrom}=selectedLayerTable;
+    const list=idsFrom?context[idsFrom].map(id=>({id})):rows;
+    context.selectedLayers=list.map(values=>{
+      const fields=columns?Object.fromEntries(columns.map((name,i)=>[name,values[i]])):values;
+      const layer={...common,...fields};
+      for(const key of copyIdTo??[])layer[key]=layer.id;
+      return layer;
+    });
+  }
+  if(mediaBindingTable)context.mediaBindings=mediaBindingTable.rows.map(row=>({...mediaBindingTable.common,...row}));
+  if(context.mediaBindings)context.mediaBindings=context.mediaBindings.map(({quoteInRequestUtf16:span,...row})=>
+    span?{...row,quote:request.slice(...span)}:row);
+  return context;
 }
 test('离线只搜索本地，创作方式与分媒体授权独立',async()=>{
   const hits=[];
@@ -112,14 +133,18 @@ test('选区无损传输、默认差量、显式完整读取与越界保护',asy
   await a.write({objects:[{id:'label',kind:'text',text:'价格'},...objects]});
   const scope={kind:'selection',ids:objects.map(r=>r.id)};
   const {call,draft,write,hits}=await project(t,'选中对象统一移动',scope,a.draft.snapshot().next);
-  const {selectedLayerTable:table}=promptContext(draft.context);
-  assert.deepEqual(table.rows.map(row=>({...table.common,...row})),draft.context.selectedLayers);
+  const compressed=promptContext(draft.context),{selectedLayerTable:table}=compressed;
+  assert.equal(table.idsFrom,'selection');
+  assert.deepEqual(expand(compressed),draft.context);
   assert(JSON.stringify(table).length<JSON.stringify(draft.context.selectedLayers).length);
   for(const size of [1,51]){
     const sample={...draft.context,selectedLayers:draft.context.selectedLayers.slice(0,size)};
     const encoded=promptContext(sample);
     if(size===1)assert.deepEqual(encoded,sample);
-    else assert.deepEqual(encoded.selectedLayerTable.rows.map(r=>({...encoded.selectedLayerTable.common,...r})),sample.selectedLayers);
+    else{
+      assert(!encoded.selectedLayerTable.idsFrom);
+      assert.deepEqual(expand(encoded),sample);
+    }
   }
   const first=await call('studio_layers',{});
   assert.equal(first.total,117);assert.equal(first.next,50);
@@ -173,4 +198,62 @@ test('自动试用按动效的实际缩放范围筛选，不改动选定的强�
   assert.equal(rejected.resourceTrials[0].from,'original');
   assert.match(rejected.pending,/需求包含动作/);
   assert(!draft.snapshot().next.manifest.compositions[0].objects[0].effects);
+});
+
+test('字幕和配音引用可从实际协议输入还原，锁定、顺序、引语和不同用途不丢失',async t=>{
+  const {root,id}=await project(t,'处理讲解字幕');
+  const request='🌊 保留原声。仅参考海浪，不要沿用背景音乐。\nKeep “do not translate”.';
+  const layers=Array.from({length:63},(_,i)=>({id:'cue-'+i,source:'cue-'+i,
+    name:'字幕 '+(i+1),component:'Title',from:i*30,to:i*30+27,locked:i%5===2,
+    props:{text:i%2?'南半球':'Southern Hemisphere',align:'left'}}));
+  const mediaBindings=Array.from({length:42},(_,i)=>({path:'interview/section-'+i+'.wav',
+    version:'v'+i,source:'user',role:'reference',reference:i!==0,required:i===1,excluded:i===0,
+    referenceOnly:i>1,purpose:i===0?'excluded':i===1?'required':'reference-only',
+    ...i===0?{quote:'不要沿用背景音乐'}:i===1?{quote:'保留上一条指令里的原句',hintSource:'agent'}:{}}));
+  const selection=layers.map(r=>r.id).reverse();
+  const context={composition:id,selectedLayers:layers,mediaBindings,selection,scope:{kind:'selection',ids:selection},frame:17};
+  const original=structuredClone(context);
+  const fixture=path.resolve(import.meta.dirname,'../../test/native-client-fixture.mjs');
+  const log=path.join(root,'requests.jsonl');
+  const entry={id:'peer',name:'Offline',protocol:'codex',identity:'peer',
+    command:process.execPath,prefix:[fixture,'codex',log,'--capture-only'],nativePath:[]};
+  const {createTurnContext}=await import('../../src/turn-context.mjs');
+  const canonical=createTurnContext(context);
+  const tools={context,catalog:{studio_selection:{}},execute(){assert.fail('未请求额外工具');}};
+  const result=await withAgentTools({cwd:root,composition:id,chat:crypto.randomUUID(),prompt:request,signal:t.signal},tools,entry);
+  assert.equal(result.answer,'本地响应');
+  const records=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
+  const [sent]=records.filter(row=>row.method==='turn/start');
+  const text=sent.params.input.find(block=>block.type==='text').text;
+  assert(text.startsWith(request+'\n\n'));
+  assert.equal(text.split('不要沿用背景音乐').length,2);
+  assert(text.includes('保留上一条指令里的原句'));
+  const wire=JSON.parse(text.split('【VidBricks 用户选择与批注上下文】\n')[1].trim().split('\n')[0]).context;
+  assert(wire.selectedLayerTable.columns.includes('locked'));
+  assert(wire.mediaBindingTable.rows.every(r=>r.path&&r.purpose));
+  assert.deepEqual(expand(wire,request),canonical);
+  assert.deepEqual(context,original);
+  assert(Buffer.byteLength(JSON.stringify(wire))<Buffer.byteLength(JSON.stringify(canonical)));
+});
+
+test('非齐次字段、空值和异序选择不合并；新轮次按新数据生成完整与续接提示',()=>{
+  const layers=Array.from({length:22},(_,i)=>({id:'layer'+i,name:'layer'+i,source:'part',
+    component:'Shape',locked:false,from:0,to:300,...i%3?{parentId:null}:{},...i===4?{locked:true}:{} }));
+  const context={selection:layers.map(r=>r.id),selectedLayers:layers,scope:{kind:'selection',ids:['layer4']}};
+  const first=promptContext(context);
+  assert(!first.selectedLayerTable.columns);
+  assert.deepEqual(expand(first),context);
+  for(const extra of [{selectedLayerTable:{vendor:1}},{selectedLayers:[]},{selectedLayers:[{id:'a'},{id:'b'}]}]){
+    const input={...context,...extra};
+    assert.deepEqual(promptContext(input),input);
+  }
+  const packet=referencePacket({request:'保留未选内容',context,catalog:{studio_selection:{}},skill:'Test skill'});
+  const message=referenceMessages(packet);
+  const profile={protocol:'acp',permissionProfile:'consult'};
+  for(const includeSkill of [true,false])for(const resume of [true,false]){
+    assert.equal(message({includeSkill,profile,resume}),referencePrompt({...packet,profile,skill:includeSkill?packet.skill:undefined},{resume}));
+  }
+  layers[4].name='手动重命名';
+  assert(!message().includes('手动重命名'));
+  assert(referencePrompt(packet).includes('手动重命名'));
 });

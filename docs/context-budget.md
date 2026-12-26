@@ -21,6 +21,14 @@
 
 运行 `npm test` 和 `npm run test:freedom`。使用显式的本地协议替身，覆盖客户端选择、临时命令、图片、原生会话和多入口制作。连接边界见[原生 Agent](native-agents.md)。客户端自行管理模型上下文和费用，VidBricks 只能报告其返回的数据。
 
+### 选区与素材如何还原
+
+[请求组装](../src/agent-reference.mjs)只在提示里折叠重复字段。`context`、`studio_selection` 和任务文件保留完整记录。首轮、原生指令和续接提示共用本轮的同一份数据，新一轮重新读取。选区、修改范围、素材用途和权限分别保留。
+
+- `selectedLayerTable` 按原顺序还原 `selectedLayers`。`idsFrom` 只在每一行仅剩 ID 且顺序与 `selection` 完全相同时出现。其他情况逐行读取 `rows`，有 `columns` 时按列名与值一一配对。将本行 ID 复制到 `copyIdTo` 指明的字段，再合并 `common`。缺字段和显式空值有区别。
+- `mediaBindingTable` 的每行都保留路径，合并 `common` 即可得到各自的用途与版本。只有能在用户原文中逐字找到的引语才用 `quoteInRequestUtf16` 定位，按 `request.slice(start, end)` 读取，含起点、不含终点。其他引语保留原文。
+- [离线回归](../runtime/test/production-resources.test.mjs)从客户端实际收到的文本独立还原，逐项对比原始上下文。比较消耗时固定通道、会话与请求，只替换序列化片段。标明分词器、计量的是完整提示还是片段。文本计数无法推断图片开销、模型理解质量或最终账单。
+
 ## 历史对照与离线复测
 
 下文的 Pi 模型输入、用量和旧引擎模块路径属于当时的实现。历史响应回归保存在 `test/legacy/`，与发行代码隔离。旧协议兼容测试需要另行指定隔离测试用的 `VIDBRICKS_TEST_PI` 绝对路径，执行 `node --test test/legacy/pi-compatibility.mjs`。
