@@ -79,7 +79,7 @@ try {
     fs.mkdirSync(test);
     for(const item of ['Studio.ico','Studio.png'])copy(path.join(app,item),path.join(test,item));
     const smoke=path.join(test,'LibrarySmoke.exe');
-    build(smoke,'/target:exe','/main:LibrarySmoke',path.join(root,'test','windows-library.cs'));
+    build(smoke,'/target:exe','/main:LibrarySmoke',metadata,path.join(root,'test','windows-library.cs'));
     run(smoke,[process.env.RUNNER_TEMP]);
   }
   const install=folder=>npm(['ci','--prefer-offline','--os=win32','--cpu=x64','--bin-links=false'],folder);

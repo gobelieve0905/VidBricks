@@ -201,6 +201,13 @@ internal sealed partial class Library
                     TextRenderer.MeasureText(label.Text,label.Font,new Size(label.Width,Int32.MaxValue),
                         TextFormatFlags.WordBreak).Height<=label.Height,"Tools update message clipped");
                 var panels=dialog.Controls.OfType<Panel>().ToArray();
+                var labels=panels.SelectMany(p=>p.Controls.OfType<Label>()).ToArray();
+                var heading=labels.Single(l=>l.Text=="应用更新");
+                var version=labels.Single(l=>l.Text=="VidBricks "+DisplayVersion());
+                Require(!heading.Bounds.IntersectsWith(version.Bounds) && version.Parent.ClientRectangle.Contains(version.Bounds),
+                    "Version covers the update heading or exceeds the panel");
+                string tag=Environment.GetEnvironmentVariable("VIDBRICKS_TEST_TAG");
+                if(!String.IsNullOrEmpty(tag)) Require(version.Text.Contains(tag),"Missing preview build identifier");
                 var buttons=panels.SelectMany(p=>p.Controls.OfType<Button>()).Select(b=>b.Text).ToList();
                 var renderer=panels.Single(p=>p.Dock==DockStyle.Top);
                 toolsChecked=buttons.Contains("复制 CLI 路径") && buttons.Contains("导出 Codex 插件 ZIP") && buttons.Contains("下载并安装") &&
