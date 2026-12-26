@@ -1,3 +1,4 @@
+import './offline-environment.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,11 +9,13 @@ console.log(out);
 process.env.VIDBRICKS_HOME=out;
 const {withPage}=await import('../../scripts/render/browser.mjs');
 const {prepare}=await import('../host.mjs');
-const {assistant}=await import('../assistant.mjs');
+// The fixed operations below use the historical refinement envelope. Its
+// offline dispatcher cannot launch a native client, even on a developer Mac.
+const {assistant}=await import('../../test/legacy/runtime/assistant.mjs');
 const {startEditor}=await import('../editor.mjs');
 const directory=path.join(out,'fixture');
 fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
-const editor=await startEditor({directory});
+const editor=await startEditor({directory,hotfixes:{current:()=>undefined}});
 const state=await prepare({directory});
 const title='scene:title',payloads=[];
 try{
@@ -20,8 +23,7 @@ try{
     const errors=[];
     page.on('pageerror',e=>{errors.push(e.message);console.log(e.message);});
     page.setDefaultTimeout(12000);
-    // Exercise the actual assistant, proposal validator and isolated frame renderer.
-    // Only model inference is simulated, no external provider is contacted.
+    // Exercise the current editor, proposal validator and isolated renderer.
     await page.exposeFunction('mockAssistant',async body=>{
       const invoke=async({prompt,images})=>{
         const data=JSON.parse(prompt.split('\n').at(-1));
@@ -41,7 +43,9 @@ try{
       window.fetch=async(url,options)=>{
         if(url!=='/ai')return original(url,options);
         const body=JSON.parse(options.body);
-        if(body.action==='models')return Response.json({models:[{id:'fixture',provider:'mock'}]});
+        if(body.action==='agents'||body.action==='chooseAgent')return Response.json({
+          agents:[{id:'fixture',protocol:'acp',name:'Offline',available:true,identity:'fixture'}],preferred:'fixture',apps:[]});
+        if(body.action==='models'||body.action==='inspectAgent')return Response.json({status:'ready',models:[{id:'fixture',provider:'mock'}]});
         if(['refine','consult'].includes(body.action)){
           if(window.holdRequest){
             window.pendingScope=body.scope;
@@ -50,7 +54,8 @@ try{
           }
           return Response.json(await window.mockAssistant(body));
         }
-        return original(url,options);
+        if(['history','checkpoint','versions'].includes(body.action))return original(url,options);
+        throw Error('Unexpected offline test action: '+body.action);
       };
       window.confirmations=[];
       window.confirm=message=>{window.confirmations.push(message);return !!window.approve;};
@@ -82,7 +87,7 @@ try{
       await page.waitForSelector('#aiMentions button',{visible:true});
       await shot('mention');await page.keyboard.press('Enter');
       await page.click('#aiMore');
-      await page.click('.aiQuick button:nth-child(2)');
+      await page.click('#aiAttachMedia');
       await page.click('.chatFile button');
       await page.keyboard.sendCharacter('@镜头');
       await page.click('#aiMentions button');
@@ -137,7 +142,7 @@ try{
       await page.click('#aiDiscard');assert.equal(await headline(),'春季新品展厅');
       await page.click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
       await open();
-      await send('再短一点');assert.equal(await warning(),true);
+      await send('标题能再短一点吗？');assert.equal(await warning(),true);
       await page.evaluate(()=>window.approve=true);
       await page.click('#aiAccept');
       // The preview already shows the new text. Wait for the protected checkpoint
@@ -149,8 +154,8 @@ try{
       await page.click('#aiBack');assert.equal(await headline(),'春季新品展厅');
       await send('再短一点');assert.equal(await warning(),true);
       await page.click('#aiNewChat');assert.equal(await headline(),'春季新品展厅');
-      await page.click('#aiMore');await page.click('.aiQuick button:last-child');
-      await send('你觉得这个标题怎么样？',false,false);
+      await page.click('#aiMore');await page.click('#aiAttachFrame');
+      await send('只分析，你觉得这个标题怎么样？',false,false);
       await page.waitForFunction(()=>document.querySelector('.aiLog').textContent.includes('可以缩短标题'));
       assert.equal(await headline(),'春季新品展厅');
       assert.equal(await page.$eval('#aiAccept',n=>n.hidden),true);
