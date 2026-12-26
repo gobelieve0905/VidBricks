@@ -51,15 +51,33 @@ try{
       await page.focus(latest);await page.keyboard.press('Enter');
       await page.waitForSelector(latest,{hidden:true});
       assert(await page.$eval(body,n=>n.contains(document.activeElement)&&n.scrollHeight-n.clientHeight-n.scrollTop<2));
+      await page.focus('.chatRow[aria-current=true]');
       append('再看末帧');
       await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('再看末帧'));
       assert(await page.$eval(body,n=>n.scrollHeight-n.clientHeight-n.scrollTop<2));
+      assert(await page.$eval('.chatRow[aria-current=true]',n=>document.activeElement===n));
+      const checkLabels=()=>page.$$eval('.chatTree .chatLine',lines=>lines.every(line=>{
+        const label=line.querySelector('span').getBoundingClientRect(),name=line.querySelector('button'),
+          status=name.querySelector('small').getBoundingClientRect(),box=line.getBoundingClientRect();
+        return label.width>=box.width*.7&&label.bottom<=status.top+1&&
+          Array.from(line.children).slice(1).every(button=>{
+            const rect=button.getBoundingClientRect();
+            return rect.width>=24&&rect.left>=status.right-1&&rect.top>=label.bottom-1&&rect.right<=box.right+1;
+          });
+      }));
+      assert(await checkLabels(),'project and chat names need room above the actions');
+      await page.focus('.chatFolder');await page.keyboard.press('Enter');
+      assert(await page.$eval('.chatFolder',n=>document.activeElement===n&&n.ariaExpanded==='false'));
+      await page.keyboard.press('Enter');
+      assert(await page.$eval('.chatFolder',n=>document.activeElement===n&&n.ariaExpanded==='true'));
+      if(process.env.VB_SCREENSHOTS)await (await page.$('#aiPanel')).screenshot({path:path.join(process.env.VB_SCREENSHOTS,'history.png')});
       assert(await page.evaluate(()=>document.querySelector('.chatNav').getBoundingClientRect().right<=document.querySelector('.aiSessions').getBoundingClientRect().left+1));
       if(!i&&process.env.VIDBRICKS_REPORT)await (await page.$('#aiPanel')).screenshot({path:process.env.VIDBRICKS_REPORT});
       assert.equal(await page.$eval('#aiMode',n=>n.offsetWidth),0);
       assert(!(await page.$eval('#aiSheet',n=>n.innerText.includes('Agent 创作'))));
       await page.click('#aiExpand');
       assert(await page.$eval('#aiPanel',n=>n.offsetWidth>700&&n.offsetWidth<innerWidth));
+      assert(await checkLabels());
       await page.click('#aiExpand');
       await page.click('#aiManage');await page.click('#aiPin');
       await page.waitForFunction(()=>document.querySelector('.chatRow').innerText.includes('↑'));
@@ -73,6 +91,7 @@ try{
       assert.equal(await page.$$eval('.chatRow',rows=>rows.length),1);
       await page.click('.chatRow');
       await page.waitForFunction(name=>document.querySelector('.chatReader').innerText.includes(name+' result'),{},other);
+      assert(await page.$eval('.chatReader button',n=>document.activeElement===n));
       assert(await page.$eval('#aiPrompt',n=>!!n.closest('[inert]')));
       const link=new URL(await page.$eval('.chatJump',n=>n.href));
       assert.equal(link.origin,editors[1-i].url);
@@ -81,6 +100,7 @@ try{
       await page.click('.chatReader .chatActions button');
       await page.waitForFunction(()=>document.querySelector('.chatRow')?.textContent.includes('renamed'));
       await page.click('.chatReader button');
+      assert(await page.$eval('.chatNav input',n=>document.activeElement===n));
       assert.equal(await page.$eval('#aiPrompt',n=>n.value),'draft');
       assert(!await page.$eval('.aiLog', (n,name)=>n.innerText.includes(name),other));
       if(!i){

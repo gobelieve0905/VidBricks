@@ -41,6 +41,7 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
   }
   function read(selection){
     if(!selection&&!remote)return;
+    const returning=reader.contains(document.activeElement);
     remote=selection;reader.hidden=!remote;
     fresh.hidden=!!remote;
     toggle.parentElement.querySelector('#aiManage').hidden=!!remote;
@@ -63,6 +64,8 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
       void messages(remote);
     }else if(compact())show(true);
     render();
+    if(remote)back.focus({preventScroll:true});
+    else if(returning)(tree.querySelector('.chatRow[aria-current=true]')??search).focus();
   }
   function actions(t){
     const locked=t.running||sending.has(t.session);
@@ -167,6 +170,19 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
   }
   function render(){
     const q=search.value.trim().toLowerCase();
+    const active=tree.contains(document.activeElement)?document.activeElement:null;
+    const focused=active?.closest('[data-chat-key]')?.dataset.chatKey;
+    let restore;
+    // A polling update can reorder chats. Never move focus by row index or
+    // session alone: two open projects can have the same native session ID.
+    function add(line,...identity){
+      line.dataset.chatKey=JSON.stringify(identity);
+      tree.append(line);
+      if(focused===line.dataset.chatKey){
+        restore=line.matches('button')?line:[...line.children].find(b=>b.classList[0]===active.classList[0]);
+        if(!restore||restore.disabled)restore=line.firstElementChild;
+      }
+    }
     tree.replaceChildren();
     for(const g of groups){
       const list=g.chats.slice();
@@ -190,14 +206,15 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
         const clear=button(ui('清空历史','Clear'),()=>manageFolder(g,list),'chatClearHistory');
         clear.disabled=!list.length;
         clear.title=ui('清空会话历史，保留工程文件夹','Clear history and keep the project folder');
+        clear.ariaLabel=clear.textContent+' · '+g.name;
         header.append(clear);
       }else{
         const del=button('',()=>manageFolder(g,list),'chatDelete chatFolderDelete');
-        del.title=del.ariaLabel=ui('删除会话文件夹','Delete chat folder');
+        del.title=del.ariaLabel=ui('删除会话文件夹','Delete chat folder')+' · '+g.name;
         del.innerHTML=icon('trash',14);
         header.append(del);
       }
-      tree.append(header);
+      add(header,'folder',g.project);
       if(!q&&folded.has(g.project))continue;
       if(!matches.length)tree.append(el('small','chatEmpty',ui('暂无会话','No chats yet')));
       const count=matches.filter(c=>c.archived).length;
@@ -216,7 +233,7 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
         row.title=c.title+' · '+c.composition;
         row.dataset.session=c.session;row.setAttribute('aria-current',String(selected));
         const key=seen(g,c),last=localStorage.getItem(key);
-        if((selected&&!c.running)||last===null)localStorage.setItem(key,String(c.running?0:c.at));
+        if((selected&&!c.running&&last!==String(c.at))||last===null)localStorage.setItem(key,String(c.running?0:c.at));
         if(!selected&&!c.running&&last!==null&&Number(last)<c.at)row.classList.add('unread');
         if(c.waiting)row.dataset.waiting='';
         const state=c.waiting?ui('待回复','Reply'):c.running?ui('进行中','Live'):c.draft?ui('草稿','Draft'):
@@ -230,7 +247,7 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
             requestAnimationFrame(()=>document.querySelector('#aiSheet #aiManage')?.click());
           }else read({...c,name:g.name,project:g.project,port:g.port});
         },'chatMore');
-        more.title=more.ariaLabel=ui('管理会话','Manage chat');
+        more.title=more.ariaLabel=ui('管理会话','Manage chat')+' · '+c.title;
         line.append(row);if(!c.draft)line.append(more);
         if(!c.running&&!sending.has(c.session)){
           const del=button('',()=>{
@@ -238,17 +255,18 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
             confirmDelete({...c,project:g.project},local);
           },'chatDelete');
           del.innerHTML=icon('trash',14);
-          del.title=del.ariaLabel=ui('删除会话','Delete chat');
+          del.title=del.ariaLabel=(c.draft?ui('丢弃草稿','Discard draft'):ui('删除会话','Delete chat'))+' · '+c.title;
           line.append(del);
         }
-        tree.append(line);
+        add(line,'chat',g.project,c.composition,c.session);
       }
-      if(count&&!q)tree.append(button((archives.has(g.project)?'⌄ ':'› ')+ui('已归档','Archived')+' · '+count,()=>{
+      if(count&&!q)add(button((archives.has(g.project)?'⌄ ':'› ')+ui('已归档','Archived')+' · '+count,()=>{
         if(archives.has(g.project))archives.delete(g.project);else archives.add(g.project);
         render();
-      },'chatArchives'));
+      },'chatArchives'),'archives',g.project);
     }
     if(!tree.childElementCount)tree.append(el('small','chatEmpty',ui('无匹配会话','No matches')));
+    if(focused&&!nav.hidden)(restore??search).focus({preventScroll:true});
   }
   async function refresh(){
     if(pending){again=true;return;}
