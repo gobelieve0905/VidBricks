@@ -1,5 +1,5 @@
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import path from 'node:path';
-import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {exercise,root} from './design-fixture.mjs';
 import {prepare} from '../host.mjs';
@@ -58,7 +58,7 @@ await exercise('matrix',process.argv[2],async({page,out,directory,report,ready,s
   await page.click('#pauseBatch');await page.waitForSelector('#resumeBatch');await shot('pause');
   await page.click('#resumeBatch');await page.waitForSelector('#pauseBatch');await close();
   const second=path.join(out,'另一个工程');
-  fs.cpSync(path.join(root,'starter'),second,{recursive:true});
+  copyStarter(second);
   const server=await startEditor({directory:second});
   try {
     const tab=await page.browser().newPage();

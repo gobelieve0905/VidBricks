@@ -1,3 +1,4 @@
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ async function setup(t){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-author-edit-'));
   const release=retainArt(directory);
   t.after(()=>{release();fs.rmSync(directory,{recursive:true,force:true,maxRetries:3});});
-  fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true});
+  copyStarter(directory);
   const state=await prepare({directory}),{manifest,values}=state.job;
   const doc={manifest,values:{...values,positions:{'scene:title':[3,-12]}}};
   const input={action:'refine',id:'LayeredScene',model:'local/fixture',session:randomUUID(),frame:26,

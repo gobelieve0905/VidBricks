@@ -1,3 +1,4 @@
+import {starterFixture} from './starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -41,7 +42,7 @@ test('能力握手区分原生 MCP 注入和任务通道桥接',()=>{
 });
 
 test('runAgent 在 ACP 握手后返回能力档案并拒绝未确认的必需能力',async t=>{
-  const root=path.resolve('starter');
+  const root=starterFixture(t);
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'vb-agent-capability-'));
   t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
   const fixture=path.resolve('test/native-client-fixture.mjs'),log=path.join(temp,'requests.jsonl');

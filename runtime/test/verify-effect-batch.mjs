@@ -1,4 +1,5 @@
 // Run against a separate Chromium Headless Shell. Both projects are disposable.
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import {launch} from 'puppeteer-core';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +15,7 @@ const browser=await launch({executablePath,headless:'shell'});
 const errors=[];
 async function run(key,fn){
   const directory=path.join(tmp,key);
-  fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+  copyStarter(directory);
   const config=path.join(directory,'vidbricks-project.json');
   const manifest=JSON.parse(fs.readFileSync(config));
   if(key==='A'){

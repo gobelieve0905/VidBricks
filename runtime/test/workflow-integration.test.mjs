@@ -1,3 +1,4 @@
+import {starterFixture} from '../../test/starter-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -95,8 +96,7 @@ test('E3 相同字段冲突无部分写入，单独处理其他意见',async t=>
   assert.notEqual(await noteDigest(await adjust(current,'merged','radius','150%',true)),baseline);
 });
 test('E4 候选批注保留，另一窗口修改源码和素材后旧修订不能采用',async t=>{
-  const root=setup(t);
-  fs.cpSync(new URL('../../starter/',import.meta.url),root,{recursive:true});
+  const root=starterFixture(t);
   const editor=await startEditor({directory:root,hotfixes:{current:()=>undefined}});
   t.after(()=>editor.close());
   const job=await (await fetch(editor.url+'/job')).json();
@@ -116,8 +116,7 @@ test('E4 候选批注保留，另一窗口修改源码和素材后旧修订不�
   await withVersion(root,point.id,folder=>assert.ok(fs.readFileSync(path.join(folder,'public/artwork/sunrise.svg')).equals(old)));
 });
 test('E5–E6 模拟服务离线，手写工程编辑、保存、重开与导出保持一致',async t=>{
-  const root=setup(t);
-  fs.cpSync(new URL('../../starter/',import.meta.url),root,{recursive:true});
+  const root=starterFixture(t);
   const state=await prepare({directory:root});
   const {manifest,values}=state.job,scene=manifest.compositions[0];
   let attempted=0;
@@ -149,8 +148,7 @@ test('T7.6 本地精修拒绝歧义、曲线和越界百分比',async t=>{
 });
 
 test('T7.7 五选二，第二组失败或取消不关联任何意见',async t=>{
-  const root=setup(t);
-  fs.cpSync(new URL('../../starter/',import.meta.url),root,{recursive:true});
+  const root=starterFixture(t);
   const {job}=await prepare({directory:root});
   const current={manifest:job.manifest,values:job.values};
   const scene=current.manifest.compositions[0],baseline=await noteDigest(current);
@@ -175,8 +173,7 @@ test('T7.7 五选二，第二组失败或取消不关联任何意见',async t=>{
 });
 
 test('素材检查与上传可任意顺序完成，中途取消不会留下临时文件',async t=>{
-  const directory=setup(t);
-  fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true});
+  const directory=starterFixture(t);
   const editor=await startEditor({directory,hotfixes:{current:()=>undefined}});
   t.after(()=>editor.close());
   const {version}=await (await fetch(editor.url+'/job')).json();

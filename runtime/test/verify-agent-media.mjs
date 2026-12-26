@@ -1,4 +1,5 @@
 // Real decoding, observation and revision evidence. Only the client is scripted.
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import {installAuthor} from './offline-author.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -18,7 +19,7 @@ const {withPage}=await import('../../scripts/render/browser.mjs');
 const {hotfixStore}=await import('../hotfix.mjs');
 const {startEditor}=await import('../editor.mjs');
 const directory=path.join(out,'fixture'),executable=path.join(out,'pi.mjs');
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+copyStarter(directory);
 for(const i of [1,2,3])fs.copyFileSync(path.join(directory,'public/artwork/night.svg'),path.join(directory,'public/item_'+i+'.svg'));
 const names=['Style-720 X 1280.webm','Motion.webm'];
 for(const [i,name] of names.entries())execFileSync(encoder,['-v','error','-f','lavfi','-i',

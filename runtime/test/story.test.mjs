@@ -1,8 +1,7 @@
+import {starterFixture} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {mkdtempSync,cpSync,rmSync} from 'node:fs';
 import path from 'node:path';
-import {tmpdir} from 'node:os';
 import {prepare} from '../host.mjs';
 import {assistant} from '../../test/legacy/runtime/assistant.mjs';
 import {format,storyboard,createDocument} from '../src/story.mjs';
@@ -12,9 +11,7 @@ import {hash} from '../../src/files.mjs';
 import {replacementConflicts} from '../src/manual-edits.mjs';
 
 for(const blank of [true,false])test((blank?'空白工程':'清空旧模板')+'生成整片，保留候选并拒绝套用到并发修改的草稿',async t=>{
-  const directory=mkdtempSync(path.join(tmpdir(),'vb-empty-template-'));
-  t.after(()=>rmSync(directory,{recursive:true,force:true}));
-  cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+  const directory=starterFixture(t);
   const state=await prepare({directory});
   const {manifest,values,scene:{id}}=state.job,scene=manifest.compositions[0];
   const roots=scene.objects.filter(n=>!n.parentId);
@@ -68,9 +65,7 @@ test('生成新合成保留旁支工程、图层独立且音效和商品入场�
 });
 
 test('制作记录跨请求续做，修改工程后拒绝套用过期方案',async t=>{
-  const directory=mkdtempSync(path.join(tmpdir(),'VidBricks AI '));
-  t.after(()=>rmSync(directory,{recursive:true,force:true}));
-  cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+  const directory=starterFixture(t);
   const state=await prepare({directory});
   const {manifest,values,scene:{id}}=state.job,doc={manifest,values};
   const context={directory,state,signal:new AbortController().signal,invoke:async()=>JSON.stringify({objects:[{id:'poster',kind:'image',path:files[0].path}]})};
@@ -146,9 +141,7 @@ test('默认按主体绑定 BGM 和音效，移时只计算一次，裁剪、隐
 });
 
 test('自动选材在规划时读取最新项目素材，配乐、分镜音效和画面可续做',async t=>{
-  const directory=mkdtempSync(path.join(tmpdir(),'VidBricks Auto '));
-  t.after(()=>rmSync(directory,{recursive:true,force:true}));
-  cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+  const directory=starterFixture(t);
   const state=await prepare({directory});
   const {manifest,values,scene:{id}}=state.job,doc={manifest,values};
   const {importMedia}=await import('../media-library.mjs');

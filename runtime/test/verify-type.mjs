@@ -1,3 +1,4 @@
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +11,7 @@ const repo=path.resolve(import.meta.dirname,'../..'),parent=path.join(repo,'qa/v
 fs.mkdirSync(parent,{recursive:true});
 const out=fs.mkdtempSync(path.join(parent,'type-')),directory=path.join(out,'文字工程');
 console.log(out);
-fs.cpSync(path.join(repo,'starter'),directory,{recursive:true});
+copyStarter(directory);
 const editor=await startEditor({directory});
 const report={errors:[]};
 try {

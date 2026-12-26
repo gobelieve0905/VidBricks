@@ -1,4 +1,5 @@
 import './offline-environment.mjs';
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +15,7 @@ process.env.VIDBRICKS_HOME=path.join(out,'home');
 const {startEditor}=await import('../editor.mjs');
 const dir=path.join(out,'a'),other=path.join(out,'b');
 demo(dir);
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),other,{recursive:true});
+copyStarter(other);
 for(const i of [1,2,3])fs.copyFileSync(path.join(other,'public/artwork',i===2?'night.svg':'sunrise.svg'),path.join(dir,'public','frame-00'+i+'.svg'));
 const manifest=JSON.parse(fs.readFileSync(path.join(dir,'vidbricks-project.json'))),source=manifest.compositions[0];
 const {id,values}=createPart(source,{},['exit'],'结束提示');

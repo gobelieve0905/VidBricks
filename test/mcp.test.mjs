@@ -1,3 +1,4 @@
+import {copyStarter} from './starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,10 +11,6 @@ import {fileURLToPath} from 'node:url';
 import {serveMcp} from '../src/mcp.mjs';
 import {createWorkspace} from '../src/project-workspace.mjs';
 
-// A local editor cache may contain a complete runtime. Copying it while
-// serving HTTP blocks both sides of the test until keep-alive expires.
-const copyStarter=root=>fs.cpSync(new URL('../starter/',import.meta.url),root,
-  {recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
 const text = result => result.content?.filter(c=>c.type==='text').map(c=>c.text).join('\n');
 test('MCP HTTP initializes, lists tools, stages nested source, applies, undoes and blocks unsafe paths',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-mcp-test-'));

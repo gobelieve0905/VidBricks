@@ -1,3 +1,4 @@
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +10,8 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-zoom-'));
 let editor;
 try{
   const directory=path.join(root,'fixture');
-  fs.cpSync(process.argv[2]||new URL('../../starter/',import.meta.url),directory,{recursive:true});
+  if(process.argv[2])fs.cpSync(process.argv[2],directory,{recursive:true});
+  else copyStarter(directory);
   editor=await startEditor({directory,hotfixes:{current:()=>undefined}});
   await withPage({script:'window.seekFrame=()=>{}',job:{scene:{width:1466,height:710}}},async({page})=>{
     await page.evaluateOnNewDocument(()=>{

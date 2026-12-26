@@ -1,3 +1,4 @@
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +10,7 @@ process.env.PI_CODING_AGENT_SESSION_DIR=path.join(root,'sessions');
 const {startEditor}=await import('../editor.mjs');
 const {remember}=await import('../assistant.mjs');
 const folder=path.join(root,'project');
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),folder,{recursive:true});
+copyStarter(folder);
 const dir=process.env.PI_CODING_AGENT_SESSION_DIR;
 fs.mkdirSync(dir);
 const timestamp=new Date().toISOString();

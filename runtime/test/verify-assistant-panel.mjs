@@ -1,3 +1,4 @@
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +10,7 @@ import {withPage} from '../../scripts/render/browser.mjs';
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-ai-panel-'));
 process.env.VIDBRICKS_HOME=out;
 const directory=path.join(out,'fixture');
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+copyStarter(directory);
 const editor=await startEditor({directory});
 console.log(out);
 try {

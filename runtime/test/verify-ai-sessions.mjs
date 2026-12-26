@@ -1,4 +1,5 @@
 // Exercise actual protocol steering, approval-safe reconnect, queue and chat isolation.
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +14,7 @@ const {withPage}=await import('../../scripts/render/browser.mjs');
 const {hotfixStore}=await import('../hotfix.mjs');
 const {startEditor}=await import('../editor.mjs');
 const directory=path.join(out,'project'),executable=path.join(out,'peer.mjs'),log=path.join(out,'requests.jsonl');
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+copyStarter(directory);
 installAuthor(executable,async({prompt,call,sessionId,flag,receive,send})=>{
   const name=prompt.split('\n')[0];
   fs.appendFileSync(new URL('./requests.jsonl',import.meta.url),JSON.stringify({sessionId,name,

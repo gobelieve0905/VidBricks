@@ -1,3 +1,4 @@
+import {copyStarter} from './starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -96,7 +97,7 @@ test('two writes produce a checked single-layer composition without replacing th
   // the disposable project so Windows can remove the project after the test.
   await import('../runtime/build.mjs');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'video-stage-'));
-  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+  copyStarter(root);
   fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'vidbricks render',check:'agent check --layers'},dependencies:{'vidbricks':'file:vendor/agent.tgz'}}));
   const before=process.cwd();
   process.chdir(root);

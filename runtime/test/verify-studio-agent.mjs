@@ -1,4 +1,5 @@
 // An isolated CLI peer uses its own process and the public, per-turn bridge.
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,7 +12,7 @@ delete process.env.VIDBRICKS_AGENT;
 Object.assign(process.env,{VIDBRICKS_HOME:temp,VIDBRICKS_PI:executable,VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'});
 try{
   const {createWithAgent}=await import('../../src/agent-task.mjs');
-  fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),cwd,{recursive:true});
+  copyStarter(cwd);
   const read=name=>JSON.parse(fs.readFileSync(path.join(cwd,'vidbricks-'+name+'.json')));
   const doc={manifest:read('project'),values:read('refine')};
   const events=[],previews=[];

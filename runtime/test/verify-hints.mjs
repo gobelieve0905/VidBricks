@@ -1,3 +1,4 @@
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +10,8 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-hints-'));
 let editor;
 try{
   const directory=path.join(root,'fixture');
-  fs.cpSync(process.argv[2]||new URL('../../starter/',import.meta.url),directory,{recursive:true});
+  if(process.argv[2])fs.cpSync(process.argv[2],directory,{recursive:true});
+  else copyStarter(directory);
   fs.writeFileSync(path.join(directory,'public/artwork/sunrise.svg'),
     '<svg xmlns="http://www.w3.org/2000/svg" width="110" height="84"><circle cx="55" cy="42" r="18"/></svg>');
   const file=path.join(directory,'vidbricks-project.json');

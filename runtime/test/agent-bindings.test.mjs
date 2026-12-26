@@ -1,3 +1,4 @@
+import {copyStarter,starterFixture} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
@@ -30,9 +31,7 @@ test('复合主体独立替换一个子层，其他实例和同组其他子层�
 });
 
 test('无视觉模型、未调用 video_check 也会退回合层方案，重试成功后不带入旧组件',async t=>{
-  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-agent-bindings-'));
-  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
-  fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+  const directory=starterFixture(t);
   const read=key=>JSON.parse(fs.readFileSync(path.join(directory,'vidbricks-'+key+'.json'),'utf8'));
   const doc={manifest:read('project'),values:read('refine')};
   let attempt=0;
@@ -72,7 +71,7 @@ test('素材路径不能暗藏在辅助函数、子模块、属性或不可替�
 test('实际验收允许同一绑定重复绘制和装饰循环，拒绝空挂素材',async()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-binding-'));
   try{
-    fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),root,{recursive:true});
+    copyStarter(root);
     fs.mkdirSync(path.join(root,'drawings'));
     function inspect(body,objects=program.objects){
       fs.writeFileSync(path.join(root,'drawings/art.tsx'),
@@ -139,9 +138,7 @@ test('复用已有组件也检查 DOM、CSS 和 Canvas 实际绘制，合批时�
 });
 
 test('声明独立的 Canvas 实例必须跟随单体位移，固定整批绘制返回对象和帧',async t=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-binding-'));
-  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
-  fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),root,{recursive:true});
+  const root=starterFixture(t);
   fs.mkdirSync(path.join(root,'drawings'));
   const objects=[{id:'bead-{i}',component:'Bead',repeat:2,pivot:['120+180*i',180],size:[60,60]}];
   const inspect=source=>{

@@ -1,4 +1,5 @@
 import './offline-environment.mjs';
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +15,7 @@ const {prepare}=await import('../host.mjs');
 const {assistant}=await import('../../test/legacy/runtime/assistant.mjs');
 const {startEditor}=await import('../editor.mjs');
 const directory=path.join(out,'fixture');
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+copyStarter(directory);
 const editor=await startEditor({directory,hotfixes:{current:()=>undefined}});
 const state=await prepare({directory});
 const title='scene:title',payloads=[];

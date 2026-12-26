@@ -1,3 +1,4 @@
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,7 @@ const root=path.resolve(import.meta.dirname,'../..');
 const out=fs.mkdtempSync(path.join(root,'qa/vidbricks-final/ai-window-'));
 const directory=path.join(out,'选中改稿');
 console.log(out);
-fs.cpSync(path.join(root,'starter'),directory,{recursive:true});
+copyStarter(directory);
 const refine=path.join(directory,'vidbricks-refine.json');
 const values=JSON.parse(fs.readFileSync(refine,'utf8'));
 values.layers={LayeredScene:{edits:{'scene:title':{protect:['position','scale']}},components:{}}};

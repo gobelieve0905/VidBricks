@@ -1,4 +1,5 @@
 import '../runtime/test/offline-environment.mjs';
+import {starterFixture} from './starter-fixture.mjs';
 import {test} from 'node:test';
 import {expandKeyEdits} from '../src/key-edits.mjs';
 import {mergeIndependent} from '../runtime/agent-turn.mjs';
@@ -79,7 +80,7 @@ for (const family of ['group', 'vb-part-example', 'vb-free-example']) {
 import {callWindow} from '../src/studio-tools.mjs'
 import {createHub} from '../src/app-hub.mjs'
 
-test('单窗、多窗经连接层完整调用全部工程工具',async()=>{
+test('单窗、多窗经连接层完整调用全部工程工具',async t=>{
 const cases = {
   project_context: {}, project_list: {}, project_assets: {},
   project_read: {path: 'src/art.tsx'}, project_search: {query: 'export'}
@@ -87,7 +88,7 @@ const cases = {
 for (const count of [1, 2]) {
   const studios = new Map()
   for (let i = 0; i < count; i++) {
-    studios.set('local' + i, {ready: true, project: {id: 'p' + i, root: path.resolve('starter')}})
+    studios.set('local' + i, {ready: true, project: {id: 'p' + i, root: starterFixture(t)}})
   }
   const hub = createHub(studios)
   for (const [name, data] of Object.entries(cases)) {
@@ -198,8 +199,8 @@ test('可调效果由有效参数决定，面板和批注使用同一字段',()=
  }
  assert.equal(parameter({type:'program',program:{x:2}}),undefined);
 });
-test('无原生恢复能力时开新会话，不重复使用旧 ID，WSL 不注入 Windows 路径',()=>{
- const reports=[],options={cwd:path.resolve('starter'),composition:'Scene',chat:crypto.randomUUID(),report:event=>reports.push(event)};
+test('无原生恢复能力时开新会话，不重复使用旧 ID，WSL 不注入 Windows 路径',t=>{
+ const reports=[],options={cwd:starterFixture(t),composition:'Scene',chat:crypto.randomUUID(),report:event=>reports.push(event)};
  const entry={id:'demo',identity:'demo',protocol:'acp'};
  const first=bind(options,entry);
  try{first.bound('a',{resume:false});}finally{first.release();}

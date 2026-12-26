@@ -1,8 +1,7 @@
+import {starterFixture} from './starter-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {createTurnContext,assertTurnContext,TURN_CONTEXT_SCHEMA,normalizeScope} from '../src/turn-context.mjs';
 import {createAgentDraft} from '../src/agent-draft.mjs';
 import {readJson} from '../src/files.mjs';
@@ -27,7 +26,7 @@ test('TurnContext 统一规范化选区、引用、附件和权限档位',()=>{
 });
 
 test('createAgentDraft 对内置任务和外部交接返回同一 TurnContext',async t=>{
-  const root=fileURLToPath(new URL('../starter/',import.meta.url));
+  const root=starterFixture(t);
   const id='LayeredScene';
   const doc={manifest:readJson(path.join(root,'vidbricks-project.json')),values:readRefinement(root).values};
   const task=await createAgentDraft({root,id,doc,projectId:'starter-project',frame:25,
