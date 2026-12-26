@@ -14,6 +14,7 @@ internal sealed partial class Library : Form
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        Theme.UseScreenScale();
         using(var instance=new Mutex(false,@"Local\VidBricks.Library"))
         using(var reopen=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\VidBricks.Reopen")) {
             bool owner;
@@ -51,11 +52,10 @@ internal sealed partial class Library : Form
         settings=preferences;
         Language.English=settings.language=="en";
         AutoScaleMode=AutoScaleMode.None;
-        using(var g=Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale=g.DpiX/96f;
         var iconFile=Path.Combine(Workspace.Root,"Studio.ico");
         try { Icon=new Icon(iconFile,128,128); }
         catch(Exception) { Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
-        Font=new Font(Theme.BodyFamily,9.5f);
+        Font=new Font(Theme.BodyFamily,12.75f*Theme.Scale,GraphicsUnit.Pixel);
         BackColor=Theme.Paper;
         ForeColor=Theme.Ink;
         StartPosition=FormStartPosition.CenterScreen;
@@ -69,9 +69,10 @@ internal sealed partial class Library : Form
         header.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
         header.Paint+=(s,e)=>{Theme.Prepare(e.Graphics); Theme.Header(e.Graphics,LogicalWidth,logo);};
         header.Resize+=(s,e)=>header.Invalidate();
-        var toolsButton=AddButton(header,"",Tools,600,103,96,30);
-        var newButton=AddButton(header,"",Create,497,32,93,31,"new");
-        var openButton=AddButton(header,"",Choose,601,32,95,31,"open");
+        var toolsButton=AddButton(header,"",Tools,600,105,96,30);
+        var newButton=AddButton(header,"",Create,476,30,105,35,"new");
+        var openButton=AddButton(header,"",Choose,590,30,106,35,"open");
+        newButton.TabIndex=1;openButton.TabIndex=2;toolsButton.TabIndex=3;
         list.AutoScroll=true;
         list.Bounds=Theme.Box(24,144,672,252);
         list.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
@@ -94,7 +95,7 @@ internal sealed partial class Library : Form
         status.BorderStyle=BorderStyle.None;
         status.BackColor=BackColor;
         status.ForeColor=ForeColor;
-        updateText.Font=new Font(Font.FontFamily,8.25f);
+        updateText.Font=new Font(Font.FontFamily,12f*Theme.Scale,GraphicsUnit.Pixel);
         footer.Controls.AddRange(new Control[]{status,preparation,updateText,downloadBar});
         automatic.Checked=settings.autoUpdate;
         automatic.CheckedChanged+=(s,e)=>{
@@ -128,17 +129,20 @@ internal sealed partial class Library : Form
         tray.ContextMenuStrip=new ContextMenuStrip();
         tray.ContextMenuStrip.Items.Add(Language.T("显示工程库", "Show library"),null,(s,e)=>Restore());
         tray.ContextMenuStrip.Items.Add(Language.T("退出", "Quit"),null,(s,e)=>Quit());
-        var language=new ComboBox {
-            DropDownStyle=ComboBoxStyle.DropDownList, AccessibleName="Language / 语言",
-            Bounds=Theme.Box(362,35,116,26),Anchor=AnchorStyles.Top|AnchorStyles.Right
+        var language=new LanguagePicker {
+            AccessibleName="Language / 语言", TabIndex=0,
+            Width=Theme.Px(112),Left=Theme.Px(354),Anchor=AnchorStyles.Top|AnchorStyles.Right
         };
         language.Items.AddRange(new object[]{"简体中文","English"});
         language.SelectedIndex=Language.English?1:0;
         header.Controls.Add(language);
+        language.Top=newButton.Top+(newButton.Height-language.Height)/2;
         Action refreshLanguage=()=>{
             toolsButton.Text=toolsButton.AccessibleName=Language.T("插件与工具", "Tools");
             newButton.Text=newButton.AccessibleName=Language.T("新建工程", "New");
             openButton.Text=openButton.AccessibleName=Language.T("打开工程", "Open");
+            hint.SetToolTip(newButton,newButton.Text+"  Ctrl+N");
+            hint.SetToolTip(openButton,openButton.Text+"  Ctrl+O");
             check.Text=check.AccessibleName=Language.T("检查更新", "Updates");
             install.Text=install.AccessibleName=Language.T("立即下载并安装", "Install update");
             cancel.Text=cancel.AccessibleName=Language.T("取消", "Cancel");
@@ -272,14 +276,19 @@ internal sealed partial class Library : Form
             bool live=sessions.ContainsKey(dir);
             var card=new Surface { Bounds=Theme.Box(0,y,672,66), AccessibleName=dir,
                 Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right };
-            var name=Path.GetFileName(dir);
+            var name=Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar));
+            if(String.IsNullOrEmpty(name)) name=dir;
+            card.DoubleClick+=(s,e)=>Open(dir);
             card.Paint+=(s,e)=>{
                 Theme.Prepare(e.Graphics);
                 Theme.Card(e.Graphics,(int)Math.Round(card.Width/Theme.Scale),name,dir,live);
             };
             hint.SetToolTip(card,dir);
-            int w=live?90:46;
-            AddButton(card,live?Language.T("回到编辑器", "Editor"):Language.T("打开", "Open"),()=>Open(dir),614-w,21,w,25).BackColor=Theme.Row;
+            int w=live?96:58;
+            var action=AddButton(card,live?Language.T("回到编辑器", "Editor"):Language.T("打开", "Open"),()=>Open(dir),614-w,18,w,30,"row");
+            action.BackColor=Theme.Row;
+            action.AccessibleName=action.Text+" · "+name;
+            action.AccessibleDescription=dir;
             var menu=new ContextMenuStrip();
             menu.Items.Add(Language.T("在资源管理器中显示", "Show in Explorer"),null,(s,e)=>Reveal(dir));
             if(live) menu.Items.Add(Language.T("停止工程", "Stop project"),null,(s,e)=>Stop(dir));
@@ -303,7 +312,10 @@ internal sealed partial class Library : Form
             });
             card.ContextMenuStrip=menu;
             card.Disposed+=(s,e)=>menu.Dispose();
-            AddButton(card,Language.T("更多操作", "More actions"),()=>menu.Show(card,card.Width-Theme.Px(48),Theme.Px(48)),621,20,34,26,"more").BackColor=Theme.Row;
+            var more=AddButton(card,Language.T("更多操作", "More actions"),()=>menu.Show(card,card.Width-Theme.Px(48),Theme.Px(48)),621,17,36,32,"more");
+            more.BackColor=Theme.Row;
+            more.AccessibleName=more.Text+" · "+name;
+            hint.SetToolTip(more,more.AccessibleName);
             list.Controls.Add(card);
             y+=74;
         }

@@ -104,10 +104,50 @@ internal sealed partial class Library
             foreach(var other in controls.Skip(i+1))
                 Require(!item.Bounds.IntersectsWith(other.Bounds),"Header controls overlap: "+item.Text+" / "+other.Text);
         }
+        var language=controls.OfType<ComboBox>().Single();
+        Require(language.DropDownStyle==ComboBoxStyle.DropDownList && language.Text==(Language.English?"English":"简体中文"),
+            "Language picker does not show the selected language");
+        Require(controls.OrderBy(c=>c.TabIndex).Select(c=>c.Text).SequenceEqual(new[]{
+            language.Text,Language.T("新建工程","New"),Language.T("打开工程","Open"),Language.T("插件与工具","Tools")}),
+            "Header keyboard order does not match the layout");
+        using(var image=new Bitmap(language.Width,language.Height)) {
+            language.DrawToBitmap(image,language.ClientRectangle);
+            int ink=0;
+            for(int y=Theme.Px(5);y<image.Height-Theme.Px(5);y++)
+                for(int x=Theme.Px(9);x<image.Width-Theme.Px(30);x++)
+                    if(image.GetPixel(x,y).GetBrightness()<0.6f) ink++;
+            Require(ink>16,"Language picker renders an empty value");
+        }
+    }
+
+    static void CheckScaledLayout(string output,float scale,string language)
+    {
+        Theme.Scale=scale;
+        var preferences=new Preferences {language=language,entries=new Dictionary<string,string>(),
+            recent=new List<string>{@"D:\制作团队\航拍素材\山地纪录片\第四章", @"C:\Studio\Learning\Geometry and projection"}};
+        using(var window=new Library(preferences)) {
+            window.Show();
+            Application.DoEvents();
+            window.CheckHeaderLayout();
+            Require(window.list.Controls.Count==2,"Scaled recent projects missing");
+            foreach(Control row in window.list.Controls) {
+                var buttons=row.Controls.OfType<Button>().ToArray();
+                Require(buttons.Length==2 && !buttons[0].Bounds.IntersectsWith(buttons[1].Bounds),"Overlapping project buttons");
+                Require(buttons.All(b=>row.ClientRectangle.Contains(b.Bounds)) && buttons.All(b=>b.AccessibleName.Contains(Path.GetFileName(row.AccessibleName))),
+                    "Clipped or ambiguous project button");
+            }
+            Require(window.automatic.Right<window.check.Left && window.status.Right<window.automatic.Left,"Scaled footer overlaps");
+            using(var image=new Bitmap(window.Width,window.Height)) {
+                window.DrawToBitmap(image,new Rectangle(Point.Empty,window.Size));
+                image.Save(Path.Combine(output,"windows-library-"+language+"-"+(int)(scale*100)+".png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
+            window.Close();
+        }
     }
 
     internal static void TestLibrary(string output)
     {
+        Theme.UseScreenScale();
         if(Environment.GetEnvironmentVariable("VIDBRICKS_PREVIEW")=="1") {
             using(var english=new Library(new Preferences {language="en",recent=new List<string>(),entries=new Dictionary<string,string>()})) {
                 english.Show();
@@ -223,6 +263,11 @@ internal sealed partial class Library
             Require(toolsChecked,"Missing plugin or update controls");
             window.Close();
         }
+        try {
+            CheckScaledLayout(output,1.25f,"en");
+            CheckScaledLayout(output,1.5f,"zh");
+            CheckScaledLayout(output,2f,"en");
+        } finally { Theme.UseScreenScale(); }
     }
 }
 

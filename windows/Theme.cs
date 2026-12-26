@@ -6,12 +6,14 @@ using System.Windows.Forms;
 // All dimensions are logical pixels at 96 DPI. Only the project list scrolls.
 internal static class Theme
 {
-    internal static readonly Color Paper = Color.FromArgb(246, 248, 251);
-    internal static readonly Color Row = Color.FromArgb(255,255,255);
-    internal static readonly Color Ink = Color.FromArgb(30, 38, 51);
-    internal static readonly Color Muted = Color.FromArgb(88, 100, 119);
-    internal static readonly Color Blue = Color.FromArgb(55, 95, 226);
-    internal static readonly Color Line = Color.FromArgb(218, 224, 232);
+    internal static readonly Color Paper = Color.White;
+    internal static readonly Color Row = Color.FromArgb(246, 247, 249);
+    internal static readonly Color Ink = Color.FromArgb(34, 38, 45);
+    internal static readonly Color Muted = Color.FromArgb(91, 100, 115);
+    internal static readonly Color Blue = Color.FromArgb(53, 93, 229);
+    internal static readonly Color Line = Color.FromArgb(225, 228, 234);
+    static readonly Color Soft = Color.FromArgb(241, 242, 245);
+    static readonly Color Hover = Color.FromArgb(231, 237, 255);
     // A Windows installation without the Simplified Chinese language pack
     // may silently substitute a font that cannot display project names.
     internal static readonly string BodyFamily=ChooseBodyFamily();
@@ -27,6 +29,10 @@ internal static class Theme
         return SystemFonts.MessageBoxFont.Name;
     }
     internal static float Scale = 1;
+    internal static void UseScreenScale()
+    {
+        using(var g=Graphics.FromHwnd(IntPtr.Zero)) Scale=g.DpiX/96f;
+    }
     internal static int Px(int value) { return (int)Math.Round(value * Scale); }
     internal static Rectangle Box(int x, int y, int w, int h)
     {
@@ -37,7 +43,7 @@ internal static class Theme
     {
         g.ScaleTransform(Scale, Scale);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
     }
 
     static GraphicsPath Round(float x, float y, float w, float h, float r)
@@ -101,37 +107,39 @@ internal static class Theme
 
     internal static void Header(Graphics g, int width, Image logo)
     {
-        if(logo!=null) g.DrawImage(logo,new Rectangle(24,23,48,48));
-        Text(g,"VidBricks",23,Ink,82,21,width-404,31,true);
-        Text(g,Language.T("拖入工程文件夹或工程清单", "Drop a folder or manifest"),13,Muted,83,51,width-530,21);
+        g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+        if(logo!=null) g.DrawImage(logo,new Rectangle(24,25,44,44));
+        Text(g,"VidBricks",22,Ink,80,21,width-460,30,true);
+        Text(g,Language.T("拖入工程文件夹或工程清单", "Drop a folder or manifest"),13,Muted,81,50,width-460,22);
         using (var pen = new Pen(Line)) g.DrawLine(pen,0,95,width,95);
-        Text(g,Language.T("最近使用", "Recent projects"),14,Ink,23,108,220,24,true);
+        Text(g,Language.T("最近使用", "Recent projects"),14,Ink,23,108,200,24,true);
     }
 
     internal static void Empty(Graphics g, int w, int h)
     {
-        int y=h/2-10;
-        Folder(g,w/2-17,y-40,1.4f,Blue,false);
-        using(var pen=new Pen(Blue,1.8f)) {
-            g.DrawLine(pen,w/2-5,y-23,w/2+5,y-23);
-            g.DrawLine(pen,w/2,y-28,w/2,y-18);
+        int y=h/2-6;
+        Folder(g,w/2-18,y-47,1.38f,Blue,false);
+        g.FillEllipse(Brushes.White,w/2+2,y-48,19,19);
+        using(var brush=new SolidBrush(Blue))
+        using(var pen=new Pen(Color.White,1.6f)) {
+            g.FillEllipse(brush,w/2+4,y-46,15,15);
+            g.DrawLine(pen,w/2+8,y-38.5f,w/2+15,y-38.5f);
+            g.DrawLine(pen,w/2+11.5f,y-42,w/2+11.5f,y-35);
         }
         Text(g,Language.T("开始制作第一条视频", "Create your first video"),15,Ink,0,y,w,26,true,StringAlignment.Center);
-        Text(g,Language.T("点「新建工程」从空白画布开始，或打开已有的工程文件夹。", "Click New to start with a blank canvas or open an existing project folder."),13,Muted,0,y+30,w,24,false,StringAlignment.Center);
+        Text(g,Language.T("点「新建工程」从空白画布开始，或打开已有的工程文件夹。", "Click New to start with a blank canvas or open an existing project folder."),13,Muted,0,y+32,w,24,false,StringAlignment.Center);
     }
 
     internal static void Card(Graphics g, int width, string name, string path, bool live)
     {
         Fill(g,Row,0,0,width,66,12);
-        using(var outline=Round(0.5f,0.5f,width-1,65,12))
-        using(var edge=new Pen(Line)) g.DrawPath(edge,outline);
         if (live) {
             using (var b = new SolidBrush(Color.FromArgb(29,158,79))) g.FillEllipse(b,18,21,24,24);
             Play(g,26,26.5f,Color.White);
         } else Folder(g,18,23,1,Blue,true);
-        int space=width-(live ? 219 : 178);
+        int space=width-(live ? 228 : 184);
         Text(g,name,14,Ink,56,11,space,23,true);
-        Text(g,path,11.5f,Muted,56,34,space,20,false,StringAlignment.Near,true);
+        Text(g,path,12,Muted,56,34,space,20,false,StringAlignment.Near,true);
     }
 
     internal static void Footer(Graphics g,int width,bool failed,bool busy)
@@ -155,50 +163,82 @@ internal static class Theme
 
     internal static void Switch(Graphics g,bool enabled)
     {
-        using (var pen=new Pen(enabled?Color.FromArgb(0,119,246):Color.DarkGray,21)) {
-            pen.StartCap=pen.EndCap=LineCap.Round;
-            g.DrawLine(pen,12,14,28,14);
-        }
+        Fill(g,enabled?Blue:Color.FromArgb(172,178,188),1,3,38,22,11);
         g.FillEllipse(Brushes.White,enabled?19:3,5,18,18);
+    }
+
+    internal static void LanguageField(Graphics g,string text,int w,int h,bool focus,bool enabled)
+    {
+        Fill(g,focus?Hover:Soft,1,1,w-2,h-2,(h-2)/2f);
+        Text(g,text,13,enabled?Ink:Muted,13,0,w-42,h);
+        using(var pen=new Pen(focus?Blue:Muted,1.5f)) {
+            g.DrawLines(pen,new[]{new Point(w-23,h/2-2),new Point(w-19,h/2+2),new Point(w-15,h/2-2)});
+            if(focus) using(var path=Round(1,1,w-2,h-2,(h-2)/2f)) g.DrawPath(pen,path);
+        }
     }
 
     internal static void Button(Graphics g,string text,int w,int h,string style,bool hover,bool pressed,bool enabled)
     {
         bool primary=style=="open" || style=="primary";
+        bool large=style=="open" || style=="new";
         var fg=!enabled ? Color.Gray : primary ? Color.White : Ink;
         if (style=="more") {
-            if (hover) Fill(g,Line,1,1,w-2,h-2,6);
-            using (var pen=new Pen(fg,1.25f))
+            if (hover || pressed) Fill(g,pressed?Line:Hover,1,1,w-2,h-2,8);
+            using (var pen=new Pen(hover?Blue:Muted,1.25f))
             using (var brush=new SolidBrush(fg)) {
-                g.DrawEllipse(pen,4,h/2-6,12,12);
-                for (int i=6;i<=12;i+=3) g.FillEllipse(brush,i,h/2-1,1.7f,1.7f);
-                g.DrawLines(pen,new[]{new Point(21,h/2-1),new Point(24,h/2+2),new Point(27,h/2-1)});
+                g.DrawEllipse(pen,w/2-8,h/2-8,16,16);
+                for(int i=-4;i<=4;i+=4) g.FillEllipse(brush,w/2+i-1,h/2-1,2,2);
             }
             return;
         }
-        using (var outline=Round(1,1,w-2,h-3,6))
-        using (var p=new Pen(hover?Blue:Color.FromArgb(205,205,205),0.8f)) {
-            Fill(g,Color.FromArgb(28,0,0,0),1,2,w-2,h-2,6);
-            if (primary && enabled) {
-                using (var b=new SolidBrush(pressed?Color.FromArgb(30,62,166):hover?Color.FromArgb(43,79,206):Blue)) g.FillPath(b,outline);
-            } else {
-                g.FillPath(pressed ? Brushes.Gainsboro : hover ? Brushes.AliceBlue : Brushes.White,outline);
-                g.DrawPath(p,outline);
-            }
-        }
-        if (style=="open") Folder(g,11,h/2-6,0.58f,fg,false);
+        var fill=primary && enabled ? (pressed?Color.FromArgb(30,62,166):hover?Color.FromArgb(43,79,206):Blue)
+            : (pressed?Line:hover&&enabled?Hover:style=="row"?Paper:Soft);
+        Fill(g,fill,1,1,w-2,h-2,large?(h-2)/2f:7);
+        if (style=="open") Folder(g,14,h/2-6,0.6f,fg,false);
         if (style=="new") using (var p=new Pen(fg,1.2f)) {
-            g.DrawLine(p,11,h/2-1,21,h/2-1);
-            g.DrawLine(p,16,h/2-6,16,h/2+4);
+            g.DrawLine(p,14,h/2,25,h/2);
+            g.DrawLine(p,19.5f,h/2-5.5f,19.5f,h/2+5.5f);
         }
-        int left=style=="open"?24:style=="new"?21:0;
-        Text(g,text,13,fg,left,0,w-left,h-2,false,StringAlignment.Center);
+        int left=large?22:0;
+        Text(g,text,13,fg,left,0,w-left,h,false,StringAlignment.Center);
     }
 }
 
 internal sealed class Surface : Panel
 {
     internal Surface() { DoubleBuffered=true; ResizeRedraw=true; }
+}
+
+// Keep the native drop-down list, keyboard navigation and accessibility
+// object. Paint the collapsed value ourselves, including in window previews.
+internal sealed class LanguagePicker : ComboBox
+{
+    internal LanguagePicker()
+    {
+        DropDownStyle=ComboBoxStyle.DropDownList;
+        DrawMode=DrawMode.OwnerDrawFixed;
+        ItemHeight=Theme.Px(24);
+        FlatStyle=FlatStyle.Flat;
+        SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);
+    }
+    protected override void OnSelectedIndexChanged(EventArgs e) { base.OnSelectedIndexChanged(e); Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Theme.Paper);
+        Theme.Prepare(e.Graphics);
+        Theme.LanguageField(e.Graphics,GetItemText(SelectedItem),(int)Math.Round(Width/Theme.Scale),
+            (int)Math.Round(Height/Theme.Scale),Focused,Enabled);
+    }
+    protected override void OnDrawItem(DrawItemEventArgs e)
+    {
+        e.DrawBackground();
+        if(e.Index>=0 && e.Index<Items.Count)
+            TextRenderer.DrawText(e.Graphics,GetItemText(Items[e.Index]),Font,Rectangle.Inflate(e.Bounds,-Theme.Px(6),0),
+                e.ForeColor,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+        e.DrawFocusRectangle();
+    }
 }
 
 internal sealed class ProgressStrip : Control
@@ -255,8 +295,11 @@ internal sealed class ActionButton : Button
     }
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover=true; Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover=pressed=false; Invalidate(); }
-    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); pressed=true; Invalidate(); }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); pressed=e.Button==MouseButtons.Left; Invalidate(); }
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); pressed=false; Invalidate(); }
+    protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if(e.KeyCode==Keys.Space) { pressed=true; Invalidate(); } }
+    protected override void OnKeyUp(KeyEventArgs e) { base.OnKeyUp(e); pressed=false; Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); pressed=false; Invalidate(); }
     protected override void OnPaint(PaintEventArgs e)
     {
         // ButtonBase can skip background painting. Initialize every buffered pixel,
