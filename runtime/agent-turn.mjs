@@ -53,7 +53,7 @@ function checkpoint(directory,file,base,body,snapshot){
   const {next,scope,changes,affected,sources,metrics,plan,checked,output}=snapshot;
   const sounds=[...draftSounds(directory,next,plan?.sounds)].map(([p,b])=>[p,b.toString('base64')]);
   saveJson(target,{base,issue:snapshot.issue,coverage:snapshot.coverage,scopeNote:snapshot.scopeNote,frame:body.frame??0,action:body.action,requested:body.scope,next,scope,changes,affected,checked,output,
-    warnings:plan?.deferred,metrics,sources:sources&&[...sources],sounds},0);
+    revalidated:snapshot.revalidated,warnings:plan?.deferred,metrics,sources:sources&&[...sources],sounds},0);
   if(!snapshot.issue)fs.rmSync(file+'.pending',{force:true});
 }
 export async function recoverAgentDraft(ctx,body){

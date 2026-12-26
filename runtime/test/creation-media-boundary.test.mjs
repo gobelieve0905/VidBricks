@@ -14,6 +14,9 @@ import {taskMedia} from '../../src/task-media.mjs';
 import {readJson,saveJson} from '../../src/files.mjs';
 import {shiftSelection} from '../../src/layers.mjs';
 import {schema} from '../src/schema.mjs';
+import {proposal} from '../src/guard.mjs';
+import {agentTurn,mergeIndependent,recoverAgentDraft,verifyAgentDraft} from '../agent-turn.mjs';
+import {linkAgent} from '../../src/agent-catalog.mjs';
 import {validateProject} from '../src/contract.mjs';
 import {replaceMedia} from '../src/editor/library-model.mjs';
 import {renderExport} from '../host.mjs';
@@ -27,6 +30,122 @@ async function open(t,options){
   t.after(()=>draft.close());
   return {draft,root,doc};
 }
+
+const guided=[{kind:'audio',id:'track',path:'hit.wav',from:0,to:24},
+  {kind:'text',id:'heading',text:'Observatory',size:[240,50],pivot:[190,90]}];
+const cover={...picture(),paths:['gel-0.svg','gel-1.svg','gel-2.svg']};
+async function refinement(t,objects,options){
+  const {draft,root}=await open(t,{prompt:'准备素材',settings:{width:640,height:360,fps:24,seconds:1}});
+  await write(draft,...objects);
+  const {next:doc,issue}=draft.snapshot();
+  assert.equal(issue,undefined);
+  const id=doc.manifest.compositions[0].id,registry=schema(doc.manifest);
+  const start=async opts=>{
+    const result=await createAgentDraft({root,doc,id,signal:t.signal,...options,...opts});
+    t.after(()=>result.close());
+    return result;
+  };
+  const edit=(op,value,target=options.scope.ids[0])=>proposal(registry,doc,id,0,options.scope,[{id:target,op,value}]).next;
+  return {root,doc,id,registry,start,edit};
+}
+
+for(const [prompt,objects,target,op,value,source] of [
+  ['平移封面插画',[cover],'cover','position',[13,14],'gel-0.svg'],
+  ['修正导览字幕，保留原声',guided,'heading','text','Planetarium','hit.wav']
+])test('原生文件与工具对同一选区和素材用途给出等价候选 · '+prompt,async t=>{
+  const scope={kind:'selection',ids:[target]};
+  const {doc,registry,start,edit}=await refinement(t,objects,{scope,prompt});
+  const original=structuredClone(doc),next=edit(op,value);
+  for(const options of [{},{references:['gel-1.svg']},{required:[source]},{referenceOnly:['gel-1.svg'],excluded:['gel-2.svg']}]){
+    const task=await start(options);
+    const candidate=task.fromFiles(structuredClone(next),registry);
+    assert.ok(!candidate.previewOnly,candidate.issue+JSON.stringify(options));
+    assert.equal(candidate.issue,undefined);
+    assert.equal(candidate.revalidated,true);
+    assert.equal(candidate.checked,false);
+    assert.equal(task.snapshot().next,undefined);
+    await task.execute('studio_preview',{revision:task.context.revision,operations:[{id:target,op,value}]});
+    const tool=task.snapshot();
+    assert.equal(tool.issue,undefined);
+    assert.deepEqual(candidate.next,tool.next);
+    assert.deepEqual(candidate.affected,tool.affected);
+    assert.deepEqual(candidate.changes,tool.changes);
+    assert.deepEqual(doc,original);
+  }
+});
+
+test('原生换源、隐藏与独立合并复核最终值，保留原工具稿但不沿用旧验收',async t=>{
+  const scope={kind:'selection',ids:['cover']};
+  const {id,registry,start,edit}=await refinement(t,[cover],{scope,prompt:'调整书封'});
+  const missing=await start({required:['gel-0.svg']});
+  const moved=missing.fromFiles(edit('position',[900,600]),registry);
+  assert.ok(!moved.checked&&(moved.revalidated||moved.previewOnly));
+  const injected=edit('layer',{opacity:68});
+  injected.values.layers[id].components={other:{unknown:0}};
+  assert.ok(missing.fromFiles(injected,registry).previewOnly);
+  const locked=edit('layer',{opacity:68});
+  locked.values.layers[id].edits.cover.locked=true;
+  const guarded=await start({doc:locked,required:['gel-0.svg']});
+  const changed=structuredClone(locked);
+  changed.values.positions.cover=[4,6];
+  const blocked=guarded.fromFiles(changed,registry);
+  assert.ok(blocked.previewOnly);
+  assert.match(blocked.issue,/锁定/);
+  for(const next of [edit('asset','gel-1.svg'),edit('layer',{opacity:0})]){
+    const pending=missing.fromFiles(next,registry);
+    assert.ok(pending.previewOnly&&!pending.checked);
+    assert.match(pending.issue,/未使用指定素材/);
+    assert.deepEqual(pending.next,next);
+  }
+  const task=await start({referenceOnly:['gel-1.svg'],excluded:['gel-2.svg']});
+  await task.execute('studio_preview',{revision:task.context.revision,operations:[{id:'cover',op:'position',value:[8,6]}]});
+  assert.ok(!(await task.execute('video_verify',{})).isError);
+  const before=task.snapshot();
+  assert.ok(before.checked&&before.output);
+  for(const [path,issue] of [['gel-1.svg',/仅参考/],['gel-2.svg',/排除/]]){
+    const pending=task.fromFiles(edit('asset',path),registry,mergeIndependent);
+    assert.ok(pending.previewOnly&&!pending.checked&&!pending.output);
+    assert.match(pending.issue,issue);
+  }
+  const combined=task.fromFiles(edit('scale',120),registry,mergeIndependent);
+  assert.ok(combined.revalidated&&!combined.previewOnly&&!combined.checked,combined.issue);
+  assert.equal(combined.output,undefined);
+  assert.equal(combined.coverage,undefined);
+  assert.notEqual(combined.revision,before.revision);
+  assert.deepEqual(combined.next.values.positions.cover,[8,6]);
+  assert.equal(combined.next.values.scales.cover,120);
+  assert.ok(task.fromFiles(edit('position',[6,7]),registry,mergeIndependent).previewOnly);
+  assert.deepEqual(task.snapshot().next,before.next);
+  assert.equal(task.snapshot().output,before.output);
+});
+
+test('原生客户端的工作副本可回收和重开，仍要人工核对，素材变化使应用凭据失效',async t=>{
+  const scope={kind:'selection',ids:['cover']},prompt='平移插画';
+  const {root,doc,id,registry,edit}=await refinement(t,[cover],{scope,prompt});
+  const refine=path.join(root,'vidbricks-refine.json');
+  saveJson(path.join(root,'vidbricks-project.json'),doc.manifest);
+  saveJson(refine,doc.values);
+  const log=path.join(process.env.VIDBRICKS_HOME,'copy.jsonl'),agent='local-copy';
+  linkAgent({id:agent,protocol:'codex',command:process.execPath,
+    args:[path.resolve(import.meta.dirname,'../../test/native-client-fixture.mjs'),'codex',log,'--edit-copy']});
+  const ctx={directory:root,state:{job:doc,registry},signal:t.signal,record(){},brief:()=>prompt};
+  const body={action:'refine',id,doc,scope,prompt,agent,session:'illustration',files:['gel-0.svg']};
+  const next=edit('position',[15,-10]);
+  saveJson(log+'.refine',next.values);
+  const result=await agentTurn(ctx,body);
+  const verify=candidate=>verifyAgentDraft(ctx,{id,next:candidate.next,proof:candidate.proof});
+  assert.ok(result.workspaceChanges.some(row=>row.path==='vidbricks-refine.json'));
+  assert.deepEqual(readJson(refine),doc.values);
+  assert.ok(result.revalidated&&!result.previewOnly&&!result.checked,result.summary);
+  const recovered=await recoverAgentDraft(ctx,body);
+  for(const proposal of [result,recovered]){
+    assert.deepEqual(proposal.next,next);
+    assert.ok(proposal.revalidated&&!proposal.previewOnly&&!proposal.checked);
+    assert.ok((await verify(proposal)).verified);
+  }
+  fs.appendFileSync(path.join(root,'public','gel-0.svg'),'\n');
+  await assert.rejects(verify(recovered),/素材/);
+});
 
 test('书封的仅参考图可查看，排除和仅参考不能作为新图层交付，修正来源可继续',async t=>{
   const [required,reference,excluded]=['gel-0.svg','gel-1.svg','gel-2.svg'];

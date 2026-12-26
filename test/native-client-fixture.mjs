@@ -23,6 +23,11 @@ function launcherFrom(text){
 }
 function perform(prompt){
   write({prompt,active});
+  if(flags.includes('--edit-copy')){
+    if(!path.dirname(process.cwd()).endsWith('.native'))throw Error('Expected isolated working copy');
+    fs.copyFileSync(log+'.refine','vidbricks-refine.json');
+    return '已修改工作副本';
+  }
   if(flags.includes('--capture-only')||!prompt.includes('VidBricks · '))return '本地响应';
   const row=prompt.split('\n').findLast(s=>s.includes("vb.mjs' list"));
   const file=row?.slice(0,row.indexOf("' list")).split(" '").at(-1).replaceAll("'\\''","'").replaceAll("''","'");

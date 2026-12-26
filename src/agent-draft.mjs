@@ -4,6 +4,7 @@ import {taskMediaBindings} from './task-media.mjs';
 import {adDirection} from './video-guide.mjs';
 import {deliveryIssue,designInfo} from './design-review.mjs';
 import {differences} from './changes.mjs';
+import {editLayers} from './layers.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';
@@ -107,24 +108,28 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   };
   const observe=observations(report,counts);
   const current=base;
+  function review(next,plan,revision,verified){
+    if(!next)return {checked:false,scopeNote:''};
+    let issue=readOnly?'当前仅供查看。':waitingForChoice?'等待用户选择方案。':deliveryIssue(task,plan,revision,{manual:true});
+    if(!issue){
+      try{checkTaskMedia(task,next.manifest.compositions.find(s=>s.id===id),next.values);}
+      catch(error){issue=error.message;}
+    }
+    const notice=!issue&&deliveryIssue(task,plan,revision);
+    const delivery=task.delivery?.revision===revision?task.delivery:undefined;
+    return {issue,checked:!issue&&!notice&&!!revision&&verified===revision,coverage:delivery?.coverage,output:delivery?.output,
+      scopeNote:[notice,delivery?.scopeNote].filter(Boolean).join(' ')};
+  }
   function snapshot(){
     const {plan,metrics,partial}=draftState(w,id);
     const precision=w.proposal;
     const next=precision?.next??(w.stage?{manifest:w.stage.manifest,values:w.stage.values??snap.values}:undefined);
     const revision=precision?.candidate??w.stage?.revision;
-    let issue=next&&(readOnly?'当前仅供查看。':waitingForChoice?'等待用户选择方案。':deliveryIssue(task,plan,revision,{manual:true}));
-    if(next&&!issue){
-      try{checkTaskMedia(task,next.manifest.compositions.find(s=>s.id===id),next.values);}
-      catch(error){issue=error.message;}
-    }
-    const notice=!issue&&next&&deliveryIssue(task,plan,revision);
-    const delivery=task.delivery?.revision===revision?task.delivery:undefined;
-    return {next,metrics,partial,plan,revision,issue,
+    return {next,metrics,partial,plan,revision,...review(next,plan,revision,(precision??w.stage)?.verified),
       ...(next&&(waitingForChoice||readOnly)?{previewOnly:true}:{}),
-      coverage:delivery?.coverage,scopeNote:[notice,delivery?.scopeNote].filter(Boolean).join(' '),design:designInfo(task),output:delivery?.output,
+      design:designInfo(task),
       scope:precision?.scope??pinned,changes:precision?.changes,affected:precision?.affected,
-      sources:precision?.sources??plan?.sources??w.stage?.sources??sources,drawing:precision?.drawing,
-      checked:!issue&&!notice&&!!(precision||w.stage)&&(precision??w.stage).verified===(precision?.candidate??w.stage?.revision)};
+      sources:precision?.sources??plan?.sources??w.stage?.sources??sources,drawing:precision?.drawing};
   }
   const defaults={
     width:current.canvas.width,height:current.canvas.height,fps:current.canvas.fps,
@@ -292,18 +297,32 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
   // along with an otherwise authorized edit.
   function fromFiles(next,registry,merge){
     const base=snapshot();
-    const pending=issue=>({...base,next,previewOnly:true,checked:false,issue});
+    const pending=issue=>({...base,next,previewOnly:true,checked:false,issue,
+      changes:undefined,affected:undefined,revision:undefined,output:undefined,coverage:undefined,scopeNote:undefined});
     if(waitingForChoice)return pending('等待用户选择方案，仅供查看。');
-    const reason=deliveryIssue(task,null,hash(JSON.stringify(next)));
-    if(reason||readOnly||base.partial||base.next&&!merge||task.required?.length||task.references?.length||
-       !registry||!isDeepStrictEqual(doc.manifest,next.manifest))
-      return pending(reason??'原生文件修改需复核素材、范围或依赖，仅可预览。');
+    if(readOnly)return pending('当前仅供查看。');
+    if(base.partial)return pending('工作稿尚未写完，请补齐文件后重新预览。');
+    if(base.next&&!merge)return pending('当前入口无法合并两份提案，原生文件另存待核对。');
+    if(!registry||!isDeepStrictEqual(doc.manifest,next.manifest))
+      return pending('原生文件中的工程结构或组件依赖无法独立验证，仅可预览。可保留源码并从工作稿继续编辑。');
+    function recovered(candidate){
+      // Replaying the operations proves editability, not visibility, sound
+      // or approval. Review the final document, including independent edits.
+      const revision=hash(JSON.stringify(candidate.next));
+      const inspected=review(candidate.next,base.plan,revision);
+      if(inspected.issue)return pending(inspected.issue);
+      return {...base,...candidate,...inspected,revision,revalidated:true};
+    }
     const ops=[],layer=new Map();
     const field=(target,key,value)=>{
       if(!layer.has(target))layer.set(target,{});
       layer.get(target)[key]=value;
     };
-    for(const {path:[group,key,property,target,attr,...rest],value,remove} of differences(doc.values,next.values)){
+    // A first per-layer edit also creates the empty component overrides.
+    // Normalize that container for the diff only. Replay still starts at
+    // the untouched original and must reproduce every field.
+    const before=next.values?.layers?.[id]&&!doc.values.layers?.[id]?editLayers(scene,doc.values,{}):doc.values;
+    for(const {path:[group,key,property,target,attr,...rest],value,remove} of differences(before,next.values)){
       if(group==='positions'&&!property)ops.push({op:'position',id:key,value:remove?[0,0]:value});
       else if(group==='scales'&&!property)ops.push({op:'scale',id:key,value:remove?100:value});
       else if(['scalesX','scalesY'].includes(group)&&!property&&!remove){
@@ -316,21 +335,23 @@ export async function createAgentDraft({root,id,doc,frame=0,scope={kind:'all'},s
         ops.push({op:property,id:key,value:remove?null:value});
       else if(group==='layers'&&key===id&&property==='edits'&&target&&attr&&!rest.length&&!remove&&
         !['locked','protect','deleted','parentId','source','__proto__','constructor','prototype'].includes(attr))field(target,attr,value);
-      else return pending('原生文件中含未能独立验证的字段，仅可预览。');
+      else return pending('原生文件中含未能独立验证的字段，仅可预览。可在工作副本中调整后重试。');
     }
     for(const [id,value] of layer)ops.push({op:'layer',id,value});
     try{
       const checked=proposal(registry,doc,id,frame,pinned,ops);
+      if(checked.conflicts?.length)return pending(checked.conflicts.join('、')+'，仅可预览。');
+      if(checked.outside?.length)return pending('以下图层超出授权范围，仅可预览。'+checked.outside.join('、'));
       if(!checked.next||!isDeepStrictEqual(checked.next,next))
         return pending('原生修改与授权范围或编辑器的实际结果不一致，仅可预览。');
       if(base.next){
         const combined=merge(id,doc,base.next,next);
         const replay=proposal(registry,base.next,id,frame,pinned,ops);
         if(!isDeepStrictEqual(combined,replay.next))return pending('两份提案不能独立重放，原生文件另存待核对。');
-        return {...base,next:combined,output:undefined,revision:hash(JSON.stringify(combined)),checked:false,revalidated:true,
-          changes:[...base.changes??[],...replay.changes],affected:base.affected&&[...new Set([...base.affected,...replay.affected])]};
+        return recovered({next:combined,changes:[...base.changes??[],...replay.changes],
+          affected:base.affected&&[...new Set([...base.affected,...replay.affected])]});
       }
-      return {...base,...checked,checked:false,revalidated:true};
+      return recovered(checked);
     }catch(error){return pending(error.message);}
   }
   const connectCopy=copy=>connectWorkspace({owner:task,root,workspaceFile},copy,report);
