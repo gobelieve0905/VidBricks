@@ -78,6 +78,13 @@ try {
       assert.equal(expanded.changes,1);
       assert(expanded.height>short.height&&expanded.width===short.width);
       assert.equal(expanded.resize,'vertical');
+      const stable=await page.$eval('#aiPrompt',(n,text)=>{
+        const rows=document.querySelector('.briefRows'),observer=new MutationObserver(()=>{});
+        observer.observe(rows,{childList:true,subtree:true});
+        n.value=text;n.dispatchEvent(new Event('input'));
+        return observer.takeRecords().length;
+      },lines);
+      assert.equal(stable,0);
       const long=await measure('Roadmap '.repeat(400));
       assert(long.height<=810*.24+1&&long.width===short.width);
       assert(await page.$eval('#aiPrompt',n=>n.scrollHeight>n.clientHeight&&n.value.length===3200));

@@ -34,6 +34,7 @@ export function taskSummary({prompt,read,scene,writePrompt,target}){
   const clauses=el('div','briefRows');
   task.append(taskTitle,taskBody,clauses);
   let removed;
+  let clausesText,clausesOpen,clausesRemoved;
   function restore(event){
     if(!event.currentTarget.isConnected||!removed||removed.after!==prompt.value||prompt.disabled)return;
     const {text,selection}=removed;
@@ -59,9 +60,16 @@ export function taskSummary({prompt,read,scene,writePrompt,target}){
   }
   function showClauses(){
     if(removed?.after!==prompt.value)removed=undefined;
+    const open=task.open,text=prompt.value;
+    if(!open){
+      if(clauses.childElementCount)clauses.replaceChildren();
+      clausesText=text;clausesOpen=open;clausesRemoved=removed;
+      return;
+    }
+    if(clausesText===text&&clausesOpen===open&&clausesRemoved===removed)return;
     clauses.replaceChildren();
-    if(!task.open)return;
-    const text=prompt.value,rows=briefRows(text);
+    clausesText=text;clausesOpen=open;clausesRemoved=removed;
+    const rows=briefRows(text);
     if(removed)clauses.append(button(ui('撤销移除','Undo removal'),restore,'undoBriefRemoval'));
     if(rows.length<2)return;
     for(const [index,row] of rows.entries()){
