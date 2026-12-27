@@ -75,6 +75,13 @@ try{
       assert.equal(await page.$eval('#aiAccept',el=>el.hidden||el.disabled),!preview);
     };
     const headline=()=>page.$eval('[data-demo-title]',e=>e.textContent);
+    const compose=async text=>{
+      await page.$eval('#aiPrompt',(n,text)=>{
+        n.value=text;n.dispatchEvent(new Event('input'));n.setSelectionRange(2,6,'backward');
+      },text);
+      return [text,2,6,'backward'];
+    };
+    const draftState=()=>page.$eval('#aiPrompt',n=>[n.value,n.selectionStart,n.selectionEnd,n.selectionDirection]);
     const warning=()=>page.$eval('.aiConflict',e=>!e.hidden);
     try{
       await open();
@@ -146,9 +153,12 @@ try{
       await page.evaluate(()=>window.vidbricks.pause());
       assert.equal(await headline(),'上新');
       await page.evaluate(()=>window.vidbricks.seek(26));
+      const unsent=await compose('  下一条要求\n  调整镜头时长，保持字号。  ');
       await page.click('#aiBack');assert.equal(await headline(),'春日上新');
+      assert.deepEqual(await draftState(),unsent);
       await page.click('#aiAccept');assert.equal(await page.evaluate(()=>window.confirmations.length),1);
       await page.click('#aiDiscard');assert.equal(await headline(),'春季新品展厅');
+      assert.deepEqual(await draftState(),unsent);
       await page.click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
       await open();
       await send('标题能再短一点吗？');assert.equal(await warning(),true);
@@ -160,7 +170,10 @@ try{
       assert.equal(await headline(),'上新');
       await send('改回长一点');assert.equal(await warning(),false);
       await page.click('#aiDiscard');
+      assert.equal((await draftState())[0],'改回长一点');
+      const independent=await compose('留着这段旁白\n   不调整字幕');
       await page.click('#aiBack');assert.equal(await headline(),'春季新品展厅');
+      assert.deepEqual(await draftState(),independent);
       await send('再短一点');assert.equal(await warning(),true);
       await page.click('#aiNewChat');assert.equal(await headline(),'春季新品展厅');
       await page.click('#aiMore');await page.click('#aiAttachFrame');

@@ -453,14 +453,20 @@ export function mountAssistant(ctx) {
       render();main.scrollTop=0;prompt.focus();
     }),'primary');
     accept.id='aiAccept';
-    function back(){
+    function hasDraft(){
+      return !!(prompt.value||store.whole||store.range||store.attachment||store.chatImages?.length||
+        creation.required().length||creation.importing()||draftSelection);
+    }
+    function back({submitted=false}={}){
       if(controller||occupied())return;
+      const refill=submitted||!hasDraft();
       if(steps.length){
         const last=steps.pop();
         if(latest())selectVersion(steps);
-        writePrompt(last.turn?.prompt??last.result.progress?.prompt??'');
+        if(refill)writePrompt(last.turn?.prompt??last.result.progress?.prompt??'');
       }else if(lastApply?.master===read().master&&ctx.canUndo()){
-        ctx.undo();writePrompt('');
+        ctx.undo();
+        if(submitted)writePrompt('');
       }else throw Error(ui('没有可撤回的 AI 修改','No AI edit to undo'));
       warn('');render();prompt.focus();
     }
@@ -469,7 +475,7 @@ export function mountAssistant(ctx) {
       const last=latest();
       if(last?.result.native)releaseDraft();
       clear();warn('');
-      if(!prompt.value&&last?.turn)writePrompt(last.turn.prompt);
+      if(!hasDraft()&&last?.turn)writePrompt(last.turn.prompt);
       render();main.scrollTop=0;
     }));
     discard.id='aiDiscard';
@@ -526,7 +532,7 @@ export function mountAssistant(ctx) {
     }
     function restoreFailed(entry){
       // Never mix a failed turn's private attachments with a new message.
-      if(prompt.value||store.whole||store.range||store.attachment||store.chatImages?.length||creation.required().length||draftSelection){
+      if(hasDraft()){
         store.queue.unshift({...entry,failed:true});
         queue.draw();return;
       }
@@ -600,8 +606,11 @@ export function mountAssistant(ctx) {
         }
         if(action==='previous'||action==='undo'){
           entry.handled=entry.completed=true;
-          if(steps.length>1&&action==='previous'){writePrompt('');return selectVersion(steps.slice(0,-1));}
-          return back();
+          if(steps.length>1&&action==='previous'){
+            if(!entry.preserve)writePrompt('');
+            return selectVersion(steps.slice(0,-1));
+          }
+          return back({submitted:!entry.preserve});
         }
         if(action!==mode.value){
           if(action==='restore'){entry.handled=entry.completed=true;openHistory();return;}

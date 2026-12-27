@@ -161,7 +161,21 @@ try {
       await page.click('#redo');
       await page.click('#save');
       await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+      await page.$eval('#aiPrompt',n=>{
+        n.value='';n.dispatchEvent(new Event('input'));
+        const transfer=new DataTransfer(),canvas=document.createElement('canvas');
+        canvas.width=160;canvas.height=90;
+        transfer.items.add(new File([Uint8Array.from(atob(canvas.toDataURL().split(',')[1]),c=>c.charCodeAt(0))],
+          '下一条.png',{type:'image/png'}));
+        n.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
+      });
+      await page.waitForSelector('.chatImages img');
+      await page.click('.aiChips [data-inline-image]');
       await page.click('#aiDiscard');
+      assert.equal(await value('#aiPrompt'),'');
+      assert.equal(await page.$eval('.chatImages img',n=>n.alt),'下一条.png');
+      assert.equal(await page.$eval('.aiChips [data-inline-image]',n=>n.ariaPressed),'true');
+      await page.click('.chatImages [data-remove-image]');
       await place('left');
       await page.focus('#aiPanel .divider');
       await page.keyboard.press('ArrowRight');
