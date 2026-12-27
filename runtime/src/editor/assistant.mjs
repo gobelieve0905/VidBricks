@@ -80,9 +80,11 @@ export function mountAssistant(ctx) {
   function draftRow(store,text,running=false){
     if(!store.id||store.deleted)return;
     const reply=store.unsavedTurns?.at(-1),returned=store.returnedUpdates?.length;
-    const title=text?.trim()||store.queue?.[0]?.text||
-      (store.attachment||store.chatImages?.length||store.files?.length||store.queue?.length?ui('附件草稿','Attachments'):store.range?ui('时段草稿','Time range'):'')||
-      (reply&&(reply.prompt.trim()||ui('图片消息','Image message')))||(returned&&ui('待核对的补充','Check updates'));
+    const title=text?.trim()||store.queue?.[0]?.text?.trim()||
+      (store.attachment||store.chatImages?.length||store.files?.length||store.queue?.length?ui('附件草稿','Attachments'):'')||
+      (store.whole&&ui('整片草稿','Whole video'))||(store.range&&ui('时段草稿','Time range'))||
+      (reply&&(reply.prompt.trim()||ui('图片消息','Image message')))||(returned&&ui('待核对的补充','Check updates'))||
+      (text&&ui('未发送的草稿','Unsent draft'));
     if(title)return {composition:scene.id,session:store.id,title:chatTitle(title),draft:true,temporary:!!(reply||returned),running,at:store.touched};
   }
   const jump=new URL(location.href).searchParams.get('chat');
@@ -208,6 +210,15 @@ export function mountAssistant(ctx) {
     };
     const prompt=el('textarea');prompt.id='aiPrompt';prompt.value=store.text??'';
     prompt.ariaLabel=ui('消息，可粘贴或拖入图片','Message, paste or drop images');
+    function restoreCursor(focus=true){
+      const cursor=store.cursor;
+      delete store.cursor;
+      if(focus)prompt.focus({preventScroll:true});
+      if(cursor&&cursor.text===prompt.value){
+        prompt.setSelectionRange(...cursor.selection);
+        prompt.scrollTop=cursor.scrollTop;
+      }
+    }
     const refs=referencePicker(ctx,prompt,tokens);
     let draftSelection=store.draftSelection??false,inFlight;
     const latestScope=()=>latest()?.result.nextScope??latest()?.scope;
@@ -235,18 +246,19 @@ export function mountAssistant(ctx) {
     let shownShot=ideaShot();
     function drawIdeas(){
       ideas.replaceChildren();
-      ideas.hidden=!!(prompt.value.trim()||store.chatImages?.length||latest()||busy()||chat.recorded()||mode.value==='restore');
+      ideas.hidden=!!(prompt.value||store.chatImages?.length||latest()||busy()||chat.recorded()||mode.value==='restore');
       if(ideas.hidden)return;
       const state=read();
       const rows=explicitScope?[]:selected.map(id=>state.bound.graph.nodes.get(id)).filter(Boolean);
       const shot=shownShot=ideaShot();
       const suggestions=taskIdeas(rows,{master:!Object.keys(state.choice).length,files:creation.required().length,shot});
       showSuggestions(ideas,suggestions,text=>{
-        if(prompt.value.trim()||busy())return;
+        if(prompt.value||busy())return;
         filled=text;writePrompt(text);prompt.focus();
       });
     }
     prompt.addEventListener('input',()=>{
+      delete store.cursor;
       if(prompt.value!==filled)filled=undefined;
       drawChips();
     });
@@ -456,7 +468,7 @@ export function mountAssistant(ctx) {
           const first=current.result.next.manifest.compositions.find(c=>c.id===scene.id)?.shots?.[0];
           void studio.seek(first?Math.min(Math.floor(first.to/2),Math.round(scene.fps*.75)):0);
         }
-        if(!prompt.value.trim()&&![...pages.values()].some(p=>p.busy()))close();else render();return;
+        if(!hasDraft()&&![...pages.values()].some(p=>p.busy()))close();else render();return;
       }
       if(!draftSelection&&current.scope?.kind==='selection'&&!sameSelection(current.scope.ids)){
         ctx.select(current.scope.ids);
@@ -466,10 +478,11 @@ export function mountAssistant(ctx) {
       render();main.scrollTop=0;prompt.focus();
     }),'primary');
     accept.id='aiAccept';
-    function hasDraft(){
+    function hasInput(){
       return !!(prompt.value||store.whole||store.range||store.attachment||store.chatImages?.length||
-        creation.required().length||creation.importing()||draftSelection);
+        creation.required().length||creation.importing());
     }
+    const hasDraft=()=>hasInput()||draftSelection;
     function back(){
       if(controller||occupied())return;
       const refill=!hasDraft();
@@ -1007,14 +1020,18 @@ export function mountAssistant(ctx) {
           started:ticket.started,files:[],preserve:true};
         return execute(entry,{...ticket},read(),ticket);
       }),
-      retain:()=>!!(store.queue?.length||prompt.value||store.attachment||store.chatImages?.length||store.range||creation.required().length||steps.length||lastApply||controller||chat.recorded()),
-      hide(){creation.hideStage();chat.pause();store.touched=Date.now();compareBar.remove();previewProposal(null);},
+      retain:()=>!!(store.queue?.length||hasInput()||steps.length||lastApply||controller||chat.recorded()),
+      hide(){
+        if(prompt.value)store.cursor={text:prompt.value,scrollTop:prompt.scrollTop,
+          selection:[prompt.selectionStart,prompt.selectionEnd,prompt.selectionDirection]};
+        creation.hideStage();chat.pause();store.touched=Date.now();compareBar.remove();previewProposal(null);
+      },
       show(){
         unread=false;
         observed=[...studio.selection()];
         attach();creation.showStage();get('studio').append(compareBar);
         chat.resume();refresh();if(latest())render();
-        if(!chat.revealQuestion())prompt.focus({preventScroll:true});
+        restoreCursor(!chat.revealQuestion());
       },
       busy:()=>!!controller,
       pending:()=>!!(controller||preparing||store.queue?.length||creation.importing()||chat.busy()||chat.awaitingReceipt()),
@@ -1029,7 +1046,7 @@ export function mountAssistant(ctx) {
         return row;
       },
       update};
-    prompt.focus({preventScroll:true});
+    restoreCursor();
     function update(){
       const state=read();
       if(state.master!==lastDoc){

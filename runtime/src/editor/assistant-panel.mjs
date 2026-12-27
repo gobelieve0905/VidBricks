@@ -50,10 +50,11 @@ export function assistantPanel({get,reserveAssistant},onCollapse) {
     if(shell.hidden)return;
     const focused=shell.contains(document.activeElement);
     detachBar();
+    // The active textarea loses its scroll position once detached.
+    onCollapse();
     shell.hidden=true;
     shell.replaceChildren(head);
     toggle.setAttribute('aria-expanded','false');
-    onCollapse();
     layout();
     if(focused)toggle.focus({preventScroll:true});
   }
