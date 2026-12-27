@@ -60,8 +60,13 @@ internal sealed partial class Library : Form
         BackColor=Theme.Paper;
         ForeColor=Theme.Ink;
         StartPosition=FormStartPosition.CenterScreen;
-        ClientSize=Theme.Box(0,0,720,452).Size;
-        MinimumSize=SizeFromClientSize(Theme.Box(0,0,600,390).Size);
+        // Fit the entire frame, including the system title bar, above the
+        // taskbar. A constrained top-level window can be smaller than the
+        // value assigned to ClientSize, even after the handle is created.
+        var area=Screen.FromPoint(Cursor.Position).WorkingArea;
+        var preferred=SizeFromClientSize(Theme.Box(0,0,720,452).Size);
+        MinimumSize=SizeFromClientSize(Theme.Box(0,0,480,310).Size);
+        Size=new Size(Math.Min(area.Width,preferred.Width),Math.Min(area.Height,preferred.Height));
         DoubleBuffered=true;
         var logoPath=Path.Combine(Workspace.Root,"Studio.png");
         var logo=File.Exists(logoPath)?Image.FromFile(logoPath):Icon.ToBitmap();
@@ -74,7 +79,8 @@ internal sealed partial class Library : Form
         var openButton=new ActionButton("",Choose,"open");
         newButton.TabIndex=1;openButton.TabIndex=2;toolsButton.TabIndex=3;
         list.AutoScroll=true;
-        list.Bounds=Theme.Box(24,144,672,252);
+        int inset=Theme.Px(24), foot=Theme.Px(56);
+        list.SetBounds(inset,header.Height,ClientSize.Width-2*inset,ClientSize.Height-header.Height-foot);
         list.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
         list.Paint+=(s,e)=>{
             if(settings.recent.Count==0) {
@@ -83,7 +89,7 @@ internal sealed partial class Library : Form
             }
         };
         list.Resize+=(s,e)=>SizeRows();
-        footer.Bounds=Theme.Box(0,396,720,56);
+        footer.SetBounds(0,ClientSize.Height-foot,ClientSize.Width,foot);
         footer.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
         footer.Paint+=(s,e)=>{
             Theme.Prepare(e.Graphics);

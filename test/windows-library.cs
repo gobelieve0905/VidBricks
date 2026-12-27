@@ -99,10 +99,19 @@ internal sealed partial class Library
 
     void CheckHeaderLayout()
     {
+        Require(header.ClientSize.Width==ClientSize.Width && footer.ClientSize.Width==ClientSize.Width && footer.Bottom==ClientSize.Height &&
+            header.Bottom==list.Top && list.Bottom==footer.Top && list.Height>=Theme.Px(66) &&
+            list.Left==Theme.Px(24) && list.Right==ClientSize.Width-list.Left,
+            "Inconsistent library bounds at scale "+Theme.Scale+", window "+ClientSize+", header "+header.Bounds+
+            ", list "+list.Bounds+", footer "+footer.Bounds);
+        CheckHeaderControls();
+    }
+
+    void CheckHeaderControls()
+    {
         var controls=header.Controls.Cast<Control>().ToArray();
         var geometry=" at scale "+Theme.Scale+", window "+ClientSize+", header "+header.ClientRectangle+
             ", controls "+String.Join(", ",controls.Select(c=>c.TabIndex+" "+c.Text+" "+c.Bounds));
-        Require(header.ClientSize.Width==ClientSize.Width,"Header width differs from the window"+geometry);
         for(int i=0;i<controls.Length;i++) {
             var item=controls[i];
             Require(item.Visible && header.ClientRectangle.Contains(item.Bounds),"Header control clipped: "+item.Text+geometry);
@@ -110,7 +119,7 @@ internal sealed partial class Library
                 Require(!item.Bounds.IntersectsWith(other.Bounds),"Header controls overlap: "+item.Text+" / "+other.Text+geometry);
         }
         var language=controls.OfType<ComboBox>().Single();
-        var layout=new Theme.HeaderLayout(LogicalWidth);
+        var layout=new Theme.HeaderLayout((int)Math.Round(header.ClientSize.Width/Theme.Scale));
         var subtitle=Theme.Box(81,layout.LogoTop+23,layout.TextWidth,22);
         var brand=Theme.Box(80,layout.LogoTop-4,layout.TextWidth,30);
         Require(header.ClientRectangle.Contains(brand) && header.ClientRectangle.Contains(subtitle) &&
@@ -212,6 +221,10 @@ internal sealed partial class Library
         using(var window=new Library(preferences)) {
             window.Show();
             Application.DoEvents();
+            var area=Screen.FromControl(window).WorkingArea;
+            Require(window.Width<=Math.Max(area.Width,window.MinimumSize.Width) &&
+                window.Height<=Math.Max(area.Height,window.MinimumSize.Height),
+                "Initial window exceeds the working area: "+window.Bounds+" / "+area);
             window.CheckHeaderLayout();
             Require(window.list.Controls.Count==2,"Scaled recent projects missing");
             foreach(Control row in window.list.Controls) {
@@ -233,12 +246,16 @@ internal sealed partial class Library
             using(var worker=new Workspace()) {
                 window.Busy(worker);
                 window.ProjectProgress(new Reply {progress=Language.T("正在准备工程\n检查所需文件","Preparing project\nChecking files"),percent=42});
-                foreach(int width in new[]{600,649,650,720,649,651,601}) {
-                    window.ClientSize=Theme.Box(0,0,width,420).Size;
+                foreach(int width in new[]{480,600,649,650,720,649,651,601,480}) {
+                    // Resize the outer frame as a user would. WinForms can cache
+                    // a requested ClientSize larger than the OS tracking limit.
+                    var requested=window.SizeFromClientSize(Theme.Box(0,0,width,width==480?310:420).Size);
+                    window.Size=requested;
                     Application.DoEvents();
+                    Require(window.Width==Math.Min(requested.Width,SystemInformation.MaxWindowTrackSize.Width) &&
+                        window.Height==Math.Min(requested.Height,SystemInformation.MaxWindowTrackSize.Height),
+                        "Unexpected resized frame: "+window.Size+" for "+requested);
                     window.CheckHeaderLayout();
-                    Require(window.header.Bottom<=window.list.Top+1 && window.list.Bottom<=window.footer.Top+1,
-                        "Resizing changed the list boundaries");
                     window.checking=true;
                     window.UpdateStatus(Language.T("有可用更新","Update available"),true);
                     window.CheckUpdateLayout();
@@ -248,12 +265,30 @@ internal sealed partial class Library
                     window.CheckUpdateLayout();
                     Require(window.install.Enabled && window.install.Visible && window.details.Visible && window.cancel.Visible &&
                         window.preparation.Percent==42 && !window.downloadBar.Visible,"Update displaced project controls");
-                    if(width==600 && scale>=2)using(var image=new Bitmap(window.Width,window.Height)) {
+                    if((width==600 || width==480) && scale>=2)using(var image=new Bitmap(window.Width,window.Height)) {
                         window.DrawToBitmap(image,new Rectangle(Point.Empty,window.Size));
-                        image.Save(Path.Combine(output,"windows-library-available-"+language+".png"),System.Drawing.Imaging.ImageFormat.Png);
+                        var state=width==600?"available":"compact";
+                        image.Save(Path.Combine(output,"windows-library-"+state+"-"+language+".png"),System.Drawing.Imaging.ImageFormat.Png);
                     }
                 }
                 window.Busy(null);
+            }
+            window.settings.recent.Clear();
+            window.RefreshRows();
+            window.CheckHeaderLayout();
+            Require(window.list.Controls.Count==0 && !window.list.HorizontalScroll.Visible,"Empty list still scrolls horizontally");
+            using(var image=new Bitmap(window.Width,window.Height)) {
+                window.DrawToBitmap(image,new Rectangle(Point.Empty,window.Size));
+                image.Save(Path.Combine(output,"windows-library-empty-"+(int)(scale*100)+".png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
+            // A child panel is not subject to the desktop track limit. Exercise
+            // both sides of the breakpoint at full scale even on small desktops.
+            window.header.Dock=DockStyle.None;
+            foreach(int width in new[]{649,650,720,480}) {
+                window.header.Width=Theme.Px(width);
+                Application.DoEvents();
+                Require(window.header.Width==Theme.Px(width),"Header size limited by the desktop");
+                window.CheckHeaderControls();
             }
             window.Close();
         }

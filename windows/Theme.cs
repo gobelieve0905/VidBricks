@@ -141,17 +141,20 @@ internal static class Theme
 
     internal static void Empty(Graphics g, int w, int h)
     {
-        int y=h/2-6;
-        Folder(g,w/2-18,y-47,1.38f,Blue,false);
-        g.FillEllipse(Brushes.White,w/2+2,y-48,19,19);
-        using(var brush=new SolidBrush(Blue))
-        using(var pen=new Pen(Color.White,1.6f)) {
-            g.FillEllipse(brush,w/2+4,y-46,15,15);
-            g.DrawLine(pen,w/2+8,y-38.5f,w/2+15,y-38.5f);
-            g.DrawLine(pen,w/2+11.5f,y-42,w/2+11.5f,y-35);
+        int y=h/2-28;
+        if(h>=114) {
+            y=h/2-6;
+            Folder(g,w/2-18,y-47,1.38f,Blue,false);
+            g.FillEllipse(Brushes.White,w/2+2,y-48,19,19);
+            using(var brush=new SolidBrush(Blue))
+            using(var pen=new Pen(Color.White,1.6f)) {
+                g.FillEllipse(brush,w/2+4,y-46,15,15);
+                g.DrawLine(pen,w/2+8,y-38.5f,w/2+15,y-38.5f);
+                g.DrawLine(pen,w/2+11.5f,y-42,w/2+11.5f,y-35);
+            }
         }
         Text(g,Language.T("开始制作第一条视频", "Create your first video"),15,Ink,0,y,w,26,true,StringAlignment.Center);
-        Text(g,Language.T("点「新建工程」从空白画布开始，或打开已有的工程文件夹。", "Click New to start with a blank canvas or open an existing project folder."),13,Muted,0,y+32,w,24,false,StringAlignment.Center);
+        Text(g,Language.T("点「新建工程」从空白画布开始，或打开已有的工程文件夹。", "Click New for a blank canvas or Open for a project folder."),13,Muted,0,y+32,w,24,false,StringAlignment.Center);
     }
 
     internal static void Card(Graphics g, int width, string name, string path, bool live)
