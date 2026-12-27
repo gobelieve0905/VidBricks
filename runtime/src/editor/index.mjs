@@ -525,7 +525,7 @@ window.addEventListener('keydown',e=>{
   if ((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s') {
     e.preventDefault();target.blur?.();void save();return;
   }
-  if (target.matches?.('input,select,textarea,[contenteditable=true]')) return;
+  if (target.matches?.('input,select,textarea,[contenteditable=true]')||target.closest?.('.chatImages,.replyGrid')) return;
   if(target.closest?.('.point')&&e.key.startsWith('Arrow'))return;
   if (!occupied()&&e.altKey&&e.code==='KeyK'){
     e.preventDefault();if(!e.repeat)openCurves();return;

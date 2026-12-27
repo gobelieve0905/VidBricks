@@ -112,7 +112,8 @@ try {
  assert.equal(await page.$$eval('.queueRow',rows=>rows.length),2);
  assert.deepEqual(errors,[]);
  await start();
- const firstImage=await paste(120);
+ const firstImage=await paste(120),otherImage=await paste(240);
+ await page.focus('.chatImages select');await page.select('.chatImages select','2');
  await page.click('.aiChips [data-inline-image]');await page.click('#aiQueueSend');
  const nextImage=await paste(360);
  await fill('比较另一张表格');
@@ -129,7 +130,7 @@ try {
  await done(2);
  await page.waitForSelector('.aiQueue>button',{visible:true});
  const imageTurn=(await queries())[1];
- assert.equal(imageTurn.chatImages[0].data,firstImage);
+ assert.deepEqual(imageTurn.chatImages.map(image=>image.data),[otherImage,firstImage]);
  assert.equal(imageTurn.prompt,'');
  assert.equal(imageTurn.requireInline,true);
  assert.deepEqual(imageTurn.scope,range);

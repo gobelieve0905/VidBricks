@@ -3,6 +3,7 @@ import {aiRequestBytes} from '../../../src/project-size.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,el,modal} from './forms.mjs';
 import {imageZoom} from './zoom.mjs';
+import {imageOrder} from './chat-image-order.mjs';
 
 const suffixes={'image/png':['.png'],'image/jpeg':['.jpg','.jpeg'],'image/webp':['.webp']};
 const formats=Object.keys(suffixes),extensions=[...Object.values(suffixes).flat(),'.jfif','.jpe'];
@@ -189,6 +190,13 @@ export function chatImages({store,prompt,composer,warn,change,importReferences,l
   picker.type='file';picker.accept=[...formats,...extensions].join(',');picker.multiple=true;picker.hidden=true;
   picker.id='chatImageFiles';
   let current;
+  const order=imageOrder(list,composer,lifetime,(from,to)=>{
+    if(!current||current!==store.chatImages)return;
+    const rows=current.slice();
+    rows.splice(to,0,...rows.splice(from,1));
+    store.chatImages=current=rows;
+    return rows;
+  });
   function removeRow(row){
     if(!store.chatImages?.includes(row))return;
     store.chatImages=store.chatImages.filter(item=>item!==row);
@@ -206,17 +214,17 @@ export function chatImages({store,prompt,composer,warn,change,importReferences,l
     const rows=store.chatImages;
     list.hidden=!rows?.length;
     if(rows===current)return;
-    current=rows;list.replaceChildren();
-    for(const [i,row] of (rows??[]).entries()){
+    order.reset();current=rows;list.replaceChildren();
+    for(const row of rows??[]){
       const item=el('li'),img=el('img');
-      img.alt=row.name;img.width=60;img.height=52;
-      const view=button('',()=>preview(rows,i,importImage));
-      view.ariaLabel=view.title=ui('预览 ','Preview ')+(i+1)+' · '+row.name;
+      img.alt=row.name;img.width=60;img.height=52;img.draggable=false;
+      const view=button('',()=>preview(current,current.indexOf(row),importImage));
       view.append(img);
       const remove=button('×',()=>removeRow(row));
-      remove.ariaLabel=remove.title=ui('移除 ','Remove ')+(i+1)+' · '+row.name;
       remove.dataset.removeImage='';
-      item.append(view,remove);list.append(item);
+      item.append(view);
+      if(rows.length>1)order.enable(item,view);
+      item.append(remove);list.append(item);
       void row.ready.then(value=>{
         if(value)img.src=value.src;
         else{
@@ -226,6 +234,7 @@ export function chatImages({store,prompt,composer,warn,change,importReferences,l
         }
       });
     }
+    if(rows)order.number(rows);
   }
   function add(files){
     if(!files.length)return;
