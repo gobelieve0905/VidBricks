@@ -14,7 +14,7 @@ import {chatImages,imagePayload} from './chat-images.mjs';
 import {creationTools} from './creation.mjs';
 import {ui} from '../../../src/language.mjs';
 import {scopeFor,assertFresh} from '../guard.mjs';
-import {button,dropdown,el,field} from './forms.mjs';
+import {button,dropdown,el,field,imeKey,submitKey} from './forms.mjs';
 import {aiService,modelPicker,recoverJobs} from './assistant-service.mjs';
 import {editionKey,editionTitle} from '../editions.mjs';
 import {conflictText,renderReview,renderThread} from './assistant-review.mjs';
@@ -856,7 +856,7 @@ export function mountAssistant(ctx) {
     },{signal:lifetime});
     prompt.addEventListener('focus',closeMenu);
     page.addEventListener('keydown',e=>{
-      if(e.key!=='Escape'||e.defaultPrevented)return;
+      if(e.key!=='Escape'||e.defaultPrevented||imeKey(e))return;
       if(!options.hidden){e.preventDefault();closeMenu();prompt.focus();}
     });
     function auto(){
@@ -932,7 +932,7 @@ export function mountAssistant(ctx) {
     footer.prepend(composer);
     briefField.firstChild.remove();
     prompt.onkeydown=e=>{
-      if(!e.defaultPrevented&&refs.menu.hidden&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.repeat){
+      if(refs.menu.hidden&&!e.shiftKey&&submitKey(e)){
         e.preventDefault();
         if(busy())queue.enqueue.click();
         else run.click();

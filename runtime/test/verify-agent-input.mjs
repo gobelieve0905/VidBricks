@@ -1,5 +1,6 @@
 // Full editor with isolated local protocol peers. No account or model required.
 import assert from 'node:assert/strict';
+import {checkImeKeys} from './ime-keys.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -85,6 +86,7 @@ try{
         assert.equal(await page.$eval('#aiPrompt',n=>n.value),blank);
         const offset=fs.readFileSync(log,'utf8').length;
         await fill(text);
+        await checkImeKeys(page,'#aiPrompt');
         assert.equal(await page.$eval('#aiSend',n=>n.textContent),agent==='codex'?'追加到本轮':'追加到会话');
         await snap(agent+'-add');
         await page.click('#aiSend');await done();

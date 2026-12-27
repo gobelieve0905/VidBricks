@@ -1,7 +1,7 @@
 import {aiMessage} from './ai-message.mjs';
 import {ui} from '../../../src/language.mjs';
 import {setupPanelLayout} from '../../../src/panel-layout.mjs';
-import {button,dropdown,el} from './forms.mjs';
+import {button,dropdown,el,imeKey} from './forms.mjs';
 import {icon} from './icons.mjs';
 
 export function assistantPanel({get,reserveAssistant},onCollapse) {
@@ -58,7 +58,7 @@ export function assistantPanel({get,reserveAssistant},onCollapse) {
     if(focused)toggle.focus({preventScroll:true});
   }
   shell.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&!e.defaultPrevented&&!e.isComposing){e.preventDefault();close();}
+    if(e.key==='Escape'&&!e.defaultPrevented&&!imeKey(e)){e.preventDefault();close();}
   });
   function open(){
     const view=new AbortController();

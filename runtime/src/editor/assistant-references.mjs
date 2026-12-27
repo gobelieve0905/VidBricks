@@ -1,6 +1,6 @@
 import {readResources,resourceType} from './insert.mjs';
 import {ui} from '../../../src/language.mjs';
-import {button,el} from './forms.mjs';
+import {button,el,imeKey} from './forms.mjs';
 import {lengthOf,shotAt} from '../insert.mjs';
 
 // Capture only what accompanied the candidate. The composer can already
@@ -201,7 +201,7 @@ export function referencePicker(ctx,prompt,tokens){
     }
   }
   prompt.addEventListener('keydown',e=>{
-    if(menu.hidden||e.isComposing||e.metaKey||e.ctrlKey)return;
+    if(menu.hidden||imeKey(e)||e.defaultPrevented||e.metaKey||e.ctrlKey)return;
     if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;
     if(e.shiftKey&&e.key!=='Escape'){hide();return;}
     e.preventDefault();

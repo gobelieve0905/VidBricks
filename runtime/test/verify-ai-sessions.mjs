@@ -1,6 +1,7 @@
 // Exercise actual protocol steering, approval-safe reconnect, queue and chat isolation.
 import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
+import {checkImeKeys} from './ime-keys.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -117,7 +118,9 @@ try{
       if(process.env.VB_SCREENSHOTS)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,'chat-updates.png')});
       await page.waitForFunction(()=>!document.querySelector('#aiManage').disabled);
       await page.click('#aiManage');await page.click('#aiRename');
-      await fill('#aiChatTitle','夏日主题广告');await page.keyboard.press('Enter');
+      await fill('#aiChatTitle','夏日主题广告');
+      await checkImeKeys(page,'#aiChatTitle',['Enter','Escape']);
+      await page.keyboard.press('Enter');
       await page.waitForFunction(()=>document.querySelector('#aiSession').title==='夏日主题广告');
       await send('失败测试');await wait();await history('离线故障测试');
       assert.equal(seen().length,2,'Errors must not trigger automatic model retries');

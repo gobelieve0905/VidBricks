@@ -3,7 +3,7 @@ import {aiMessage} from './ai-message.mjs';
 import {chatTitle} from './intent.mjs';
 import {chatSidebar} from './chat-sidebar.mjs';
 import {ui} from '../../../src/language.mjs';
-import {button,dropdown,el,field} from './forms.mjs';
+import {button,dropdown,el,field,imeKey,submitKey} from './forms.mjs';
 import {decorate} from './icons.mjs';
 import {prose,exchange,questionRecord,appendActivity,snapshotActivity,pastActivity} from './agent-timeline.mjs';
 import {designMessage,interaction} from './agent-controls.mjs';
@@ -388,7 +388,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       const field=el('input'),save=button(ui('保存','Save'),()=>update('renameSession',field.value));
       field.maxLength=80;field.id='aiChatTitle';field.setAttribute('aria-label',ui('会话标题','Chat title'));
       field.value=list()[0]?.sessionTitle||picker.title.slice(0,80);
-      field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();save.click();}};
+      field.onkeydown=e=>{if(submitKey(e)){e.preventDefault();save.click();}};
       row.append(field,save,cancel);
     }else{
       tools.append(el('p','',ui('将本地消息和工作稿移入回收文件？原生会话、工程和素材保留。','Recycle this local chat and its draft? The native session and project remain intact.')));
@@ -399,7 +399,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     const input=row.querySelector('input');
     if(input){input.focus();input.select();}else if(view==='delete')cancel.focus();
   }
-  tools.onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing){e.preventDefault();menu('');manage.focus();}};
+  tools.onkeydown=e=>{if(e.key==='Escape'&&!imeKey(e)){e.preventDefault();menu('');manage.focus();}};
   menu('');
   async function update(action,title,enabled,session=store.id){
     if(saving||active)return;

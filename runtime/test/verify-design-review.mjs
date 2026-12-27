@@ -1,6 +1,7 @@
 // Exercise the real job poller, conversation and browser decoder. No model,
 // network, live editor, user profile or project media are involved.
 import assert from 'node:assert/strict';
+import {checkImeKeys} from './ime-keys.mjs';
 import path from 'node:path';
 import {launch} from 'puppeteer-core';
 import {build} from 'esbuild';
@@ -98,6 +99,7 @@ try{
     await page.click('.designReview:last-child .designGallery button');
     await page.waitForSelector('.designGallery .expanded');
     await page.type('.designFeedback','More contrast');
+    await checkImeKeys(page,'.designFeedback');
     assert(await page.$eval(approve,n=>n.disabled));
     await page.click('.designDecline');
     await page.waitForSelector(approve+':enabled');
@@ -141,6 +143,7 @@ try{
     await page.click('.agentReplyActions .primary');
     await page.waitForSelector('.agentExchange textarea');
     await page.type('.agentExchange textarea','Opening credits');
+    await checkImeKeys(page,'.agentExchange textarea');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.agentExchange + .aiTrace[open]:last-child');
     await page.evaluate(()=>{

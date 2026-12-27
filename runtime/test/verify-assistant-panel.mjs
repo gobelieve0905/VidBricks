@@ -1,4 +1,5 @@
 import {copyStarter} from '../../test/starter-fixture.mjs';
+import {checkImeKeys} from './ime-keys.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -83,7 +84,7 @@ try {
       assert.equal((await measure('第一段')).height,short.height);
       await page.keyboard.down('Shift');await page.keyboard.press('Enter');await page.keyboard.up('Shift');
       await page.keyboard.sendCharacter('第二段');
-      await page.$eval('#aiPrompt',n=>n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,isComposing:true})));
+      await checkImeKeys(page,'#aiPrompt',['Enter','Escape']);
       assert.equal(await value('#aiPrompt'),'第一段\n第二段');
       assert.equal(await page.evaluate(()=>queries.length),0);
       // A selection can move before the browser delivers selectionchange.
@@ -106,6 +107,11 @@ try {
       }
       await measure('画面说明 @');
       await page.waitForSelector('#aiMentions [role=option]',{visible:true});
+      const active=()=>page.$eval('#aiPrompt',n=>n.getAttribute('aria-activedescendant'));
+      const first=await active();
+      assert(first);
+      await checkImeKeys(page,'#aiPrompt',['ArrowDown','ArrowUp','Enter','Escape']);
+      assert.equal(await active(),first);
       await page.keyboard.down('Shift');await page.keyboard.press('Enter');await page.keyboard.up('Shift');
       assert.equal(await value('#aiPrompt'),'画面说明 @\n');
       assert.equal(await page.evaluate(()=>queries.length),0);
