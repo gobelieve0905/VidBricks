@@ -107,6 +107,19 @@ internal sealed partial class Library
                 Require(!item.Bounds.IntersectsWith(other.Bounds),"Header controls overlap: "+item.Text+" / "+other.Text);
         }
         var language=controls.OfType<ComboBox>().Single();
+        var layout=new Theme.HeaderLayout(LogicalWidth);
+        var subtitle=Theme.Box(81,layout.LogoTop+23,layout.TextWidth,22);
+        var brand=Theme.Box(80,layout.LogoTop-4,layout.TextWidth,30);
+        Require(header.ClientRectangle.Contains(brand) && header.ClientRectangle.Contains(subtitle) &&
+            controls.All(c=>!c.Bounds.IntersectsWith(brand) && !c.Bounds.IntersectsWith(subtitle)),
+            "Header actions cover the brand or drop hint");
+        using(var graphics=header.CreateGraphics())
+        using(var titleFont=new Font("Segoe UI",22,FontStyle.Bold,GraphicsUnit.Pixel))
+        using(var hintFont=new Font(Theme.BodyFamily,13,GraphicsUnit.Pixel)) {
+            Require(graphics.MeasureString("VidBricks",titleFont).Width<=layout.TextWidth &&
+                graphics.MeasureString(Language.T("拖入工程文件夹或工程清单","Drop a folder or manifest"),hintFont).Width<=layout.TextWidth,
+                "Insufficient width for the full brand and drop hint");
+        }
         Require(language.DropDownStyle==ComboBoxStyle.DropDownList && language.Text==(Language.English?"English":"简体中文"),
             "Language picker does not show the selected language");
         Require(controls.OrderBy(c=>c.TabIndex).Select(c=>c.Text).SequenceEqual(new[]{
@@ -193,6 +206,13 @@ internal sealed partial class Library
             window.Status("Check project folder.\nDirectory unavailable.",true);
             Require(window.details.Text==Language.T("详情","Details") && window.status.Right<window.details.Left &&
                 window.details.Right<window.install.Left && window.install.Right<window.automatic.Left,"Scaled details overlap");
+            foreach(int width in new[]{600,649,650,720}) {
+                window.ClientSize=Theme.Box(0,0,width,420).Size;
+                Application.DoEvents();
+                window.CheckHeaderLayout();
+                Require(window.header.Bottom<=window.list.Top+1 && window.list.Bottom<=window.footer.Top+1,
+                    "Resizing changed the list boundaries");
+            }
             window.Close();
         }
     }

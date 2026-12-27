@@ -61,7 +61,7 @@ internal sealed partial class Library : Form
         ForeColor=Theme.Ink;
         StartPosition=FormStartPosition.CenterScreen;
         ClientSize=Theme.Box(0,0,720,452).Size;
-        MinimumSize=SizeFromClientSize(Theme.Box(0,0,710,390).Size);
+        MinimumSize=SizeFromClientSize(Theme.Box(0,0,600,390).Size);
         DoubleBuffered=true;
         var logoPath=Path.Combine(Workspace.Root,"Studio.png");
         var logo=File.Exists(logoPath)?Image.FromFile(logoPath):Icon.ToBitmap();
@@ -69,7 +69,6 @@ internal sealed partial class Library : Form
         header.Bounds=Theme.Box(0,0,720,144);
         header.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
         header.Paint+=(s,e)=>{Theme.Prepare(e.Graphics); Theme.Header(e.Graphics,LogicalWidth,logo);};
-        header.Resize+=(s,e)=>header.Invalidate();
         var toolsButton=AddButton(header,"",Tools,600,105,96,30);
         var newButton=AddButton(header,"",Create,476,30,105,35,"new");
         var openButton=AddButton(header,"",Choose,590,30,106,35,"open");
@@ -135,13 +134,20 @@ internal sealed partial class Library : Form
         tray.ContextMenuStrip.Items.Add(Language.T("显示工程库", "Show library"),null,(s,e)=>Restore());
         tray.ContextMenuStrip.Items.Add(Language.T("退出", "Quit"),null,(s,e)=>Quit());
         var language=new LanguagePicker {
-            AccessibleName="Language / 语言", TabIndex=0,
-            Width=Theme.Px(112),Left=Theme.Px(354),Anchor=AnchorStyles.Top|AnchorStyles.Right
+            AccessibleName="Language / 语言", TabIndex=0,Width=Theme.Px(112)
         };
         language.Items.AddRange(new object[]{"简体中文","English"});
         language.SelectedIndex=Language.English?1:0;
         header.Controls.Add(language);
-        language.Top=newButton.Top+(newButton.Height-language.Height)/2;
+        Action arrangeHeader=()=>{
+            var layout=new Theme.HeaderLayout(LogicalWidth);
+            newButton.Top=openButton.Top=Theme.Px(layout.ActionsTop);
+            language.Left=Theme.Px(layout.LanguageLeft);
+            language.Top=newButton.Top+(newButton.Height-language.Height)/2;
+            header.Invalidate();
+        };
+        header.Resize+=(s,e)=>arrangeHeader();
+        arrangeHeader();
         Action refreshLanguage=()=>{
             toolsButton.Text=toolsButton.AccessibleName=Language.T("插件与工具", "Tools");
             newButton.Text=newButton.AccessibleName=Language.T("新建工程", "New");

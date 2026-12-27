@@ -105,12 +105,28 @@ internal static class Theme
         g.Restore(state);
     }
 
+    // Below the width needed for the longest drop hint, use a second row.
+    // The header height stays fixed so the list and progress area never jump.
+    internal struct HeaderLayout
+    {
+        internal readonly int LanguageLeft,ActionsTop,LogoTop,TextWidth;
+        internal HeaderLayout(int width)
+        {
+            bool stacked=width<650;
+            LanguageLeft=stacked?24:width-366;
+            ActionsTop=stacked?56:30;
+            LogoTop=stacked?6:25;
+            TextWidth=(stacked?width-24:LanguageLeft-12)-81;
+        }
+    }
+
     internal static void Header(Graphics g, int width, Image logo)
     {
+        var layout=new HeaderLayout(width);
         g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-        if(logo!=null) g.DrawImage(logo,new Rectangle(24,25,44,44));
-        Text(g,"VidBricks",22,Ink,80,21,width-460,30,true);
-        Text(g,Language.T("拖入工程文件夹或工程清单", "Drop a folder or manifest"),13,Muted,81,50,width-460,22);
+        if(logo!=null) g.DrawImage(logo,new Rectangle(24,layout.LogoTop,44,44));
+        Text(g,"VidBricks",22,Ink,80,layout.LogoTop-4,layout.TextWidth,30,true);
+        Text(g,Language.T("拖入工程文件夹或工程清单", "Drop a folder or manifest"),13,Muted,81,layout.LogoTop+23,layout.TextWidth,22);
         using (var pen = new Pen(Line)) g.DrawLine(pen,0,95,width,95);
         Text(g,Language.T("最近使用", "Recent projects"),14,Ink,23,108,200,24,true);
     }
