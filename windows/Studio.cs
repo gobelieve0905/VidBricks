@@ -103,16 +103,16 @@ internal sealed partial class Library : Form
 
         footer.Controls.Add(automatic);
         check=AddButton(footer,"",()=>CheckUpdate(false),626,15,71,26);
-        install=AddButton(footer,"",()=>CheckUpdate(true,true),453,15,113,26);
+        install=AddButton(footer,"",()=>CheckUpdate(true,true),583,54,113,26);
         cancel=AddButton(footer,"",Cancel,645,15,52,26);
         details=AddButton(footer,"",()=>ShowProjectDetails(Clipboard.SetText),24,15,68,26);
         install.Visible=cancel.Visible=details.Visible=false;
         status.TabIndex=0;
         details.TabIndex=1;
         cancel.TabIndex=2;
-        install.TabIndex=3;
-        automatic.TabIndex=4;
-        check.TabIndex=5;
+        automatic.TabIndex=3;
+        check.TabIndex=4;
+        install.TabIndex=5;
         Controls.AddRange(new Control[]{header,list,footer});
         AllowDrop=true;
         DragEnter+=(s,e)=>{
@@ -224,9 +224,11 @@ internal sealed partial class Library : Form
         int switchWidth=Language.English?124:102;
         automatic.Bounds=Theme.Box(right-81-switchWidth,14,switchWidth,28);
         right-=93+switchWidth;
-        if(install.Visible) { install.Left=Theme.Px(right-113); right-=121; }
-        // Keep the project and update messages on independent rows.
-        updateText.Bounds=Theme.Box(24,49,LogicalWidth-48,checking?22:36);
+        // The install action belongs to the update row. A project can still
+        // need space for progress, details and cancellation at the same time.
+        install.Bounds=Theme.Box(LogicalWidth-137,checking?45:54,113,26);
+        install.Enabled=!checking;
+        updateText.Bounds=Theme.Box(24,49,LogicalWidth-48-(install.Visible?121:0),checking?22:36);
         downloadBar.Bounds=Theme.Box(24,73,LogicalWidth-48,6);
         if(busy) { cancel.Left=Theme.Px(right-52); right-=62; }
         if(busy) preparation.Bounds=Theme.Box(24,35,right-24,6);

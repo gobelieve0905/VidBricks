@@ -181,6 +181,18 @@ internal sealed partial class Library
         Require(details.Visible && status.Text=="已连接","Multiple lines need details without an error");
     }
 
+    void CheckUpdateLayout()
+    {
+        var controls=footer.Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+        foreach(var item in controls) {
+            Require(footer.ClientRectangle.Contains(item.Bounds),"Footer control clipped: "+item.AccessibleName);
+            Require(controls.All(other=>other==item || !item.Bounds.IntersectsWith(other.Bounds)),
+                "Overlapping footer control: "+item.AccessibleName);
+        }
+        Require(status.Width>=Theme.Px(64) && updateText.Right<install.Left &&
+            install.Top>check.Bottom && install.TabIndex>check.TabIndex,"Update action obscures project status");
+    }
+
     static void CheckScaledLayout(string output,float scale,string language)
     {
         Theme.Scale=scale;
@@ -204,14 +216,33 @@ internal sealed partial class Library
             }
             window.UpdateStatus("Available",true);
             window.Status("Check project folder.\nDirectory unavailable.",true);
-            Require(window.details.Text==Language.T("详情","Details") && window.status.Right<window.details.Left &&
-                window.details.Right<window.install.Left && window.install.Right<window.automatic.Left,"Scaled details overlap");
-            foreach(int width in new[]{600,649,650,720}) {
-                window.ClientSize=Theme.Box(0,0,width,420).Size;
-                Application.DoEvents();
-                window.CheckHeaderLayout();
-                Require(window.header.Bottom<=window.list.Top+1 && window.list.Bottom<=window.footer.Top+1,
-                    "Resizing changed the list boundaries");
+            Require(window.details.Text==Language.T("详情","Details") && window.details.Visible &&
+                window.status.Right<window.details.Left,"Scaled details overlap");
+            window.CheckUpdateLayout();
+            using(var worker=new Workspace()) {
+                window.Busy(worker);
+                window.ProjectProgress(new Reply {progress=Language.T("正在准备工程\n检查所需文件","Preparing project\nChecking files"),percent=42});
+                foreach(int width in new[]{600,649,650,720}) {
+                    window.ClientSize=Theme.Box(0,0,width,420).Size;
+                    Application.DoEvents();
+                    window.CheckHeaderLayout();
+                    Require(window.header.Bottom<=window.list.Top+1 && window.list.Bottom<=window.footer.Top+1,
+                        "Resizing changed the list boundaries");
+                    window.checking=true;
+                    window.UpdateStatus(Language.T("有可用更新","Update available"),true);
+                    window.CheckUpdateLayout();
+                    Require(!window.install.Enabled && window.downloadBar.Visible,"Pending check allows duplicate actions");
+                    window.checking=false;
+                    window.UpdateStatus(Language.T("有可用更新","Update available"),true);
+                    window.CheckUpdateLayout();
+                    Require(window.install.Enabled && window.install.Visible && window.details.Visible && window.cancel.Visible &&
+                        window.preparation.Percent==42 && !window.downloadBar.Visible,"Update displaced project controls");
+                    if(width==600 && scale>=2)using(var image=new Bitmap(window.Width,window.Height)) {
+                        window.DrawToBitmap(image,new Rectangle(Point.Empty,window.Size));
+                        image.Save(Path.Combine(output,"windows-library-available-"+language+".png"),System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+                window.Busy(null);
             }
             window.Close();
         }
