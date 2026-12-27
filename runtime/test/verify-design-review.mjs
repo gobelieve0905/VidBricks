@@ -83,7 +83,7 @@ try{
       void api({session:store.id,action:'plan'},controller.signal,chat.report,undefined,chat.questions).then(result=>{
         turns.push({session:store.id,composition:'clip',prompt:title,at:Date.now(),native:true,...result});
         left.inert=false;
-        chat.end(true,true);
+        chat.end(true);
       });
     },{title,language});
     const approve='#aiSheet .designApprove';

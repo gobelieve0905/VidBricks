@@ -162,10 +162,10 @@ export function mountAssistant(ctx) {
 
     const compareBar=el('div','aiCompare');
     compareBar.hidden=true;get('studio').append(compareBar);
-    let steps=store.steps??[],accepted=store.accepted??[],refresh,lastApply=store.lastApply;
+    let steps=store.steps??[],accepted=store.acceptedCount??0,refresh,lastApply=store.lastApply;
     let versions=store.versions??[],versionNumber=store.versionNumber??0;
-    // Associate accepted turns with the same immutable documents as Undo/Redo.
-    // Manual edits inherit context, but never become the target of Undo AI.
+    // Native clients own their transcripts. Undo/Redo needs only the turn
+    // count and the last applied document, never a copy of a reply.
     let log=new WeakMap(),lastDoc=read().master;
     function rememberTurns(){
       lastDoc=read().master;
@@ -353,7 +353,7 @@ export function mountAssistant(ctx) {
       if(prompt.value!==value){prompt.value=value;prompt.dispatchEvent(new Event('input'));}
       else drawChips();
     }
-    const conversation=()=>[...accepted,...steps.filter(s=>s.turn).map(s=>s.turn)].slice(-8);
+    const turnCount=()=>accepted+steps.filter(s=>s.turn).length;
     function togglePreview(on){
       if(!visible())return;
       if(on)assertFresh(latest(),read());
@@ -364,9 +364,9 @@ export function mountAssistant(ctx) {
     const after=button(ui('AI 预览','AI preview'),safe(()=>togglePreview(true)));
     before.id='aiBefore';after.id='aiAfter';compareBar.replaceChildren(before,after);
     lifetime.addEventListener('abort',()=>{
-      Object.assign(store,{steps,versions,versionNumber,accepted,text:prompt.value,lastApply,selection:selected,explicitScope,draftSelection,
+      Object.assign(store,{steps,versions,versionNumber,acceptedCount:accepted,text:prompt.value,lastApply,selection:selected,explicitScope,draftSelection,
         taskOpen:task.open,...creation.selection()});
-      if(store.id&&!store.deleted&&(draftRow(store,store.text)||steps.length||lastApply||accepted.length||store.exchangeHistory?.size))cache.set(store.id,store);
+      if(store.id&&!store.deleted&&(draftRow(store,store.text)||steps.length||lastApply||accepted||store.replyFiles?.size||store.exchangeHistory?.size))cache.set(store.id,store);
       controller?.abort();compareBar.remove();refresh=undefined;
       if(page.isConnected)previewProposal(null);
     });
@@ -428,7 +428,7 @@ export function mountAssistant(ctx) {
         if(!visible()||current!==latest()||occupied()||controller||read().editingField)return;
         assertFresh(prior,read());
       }
-      const history=conversation();
+      const total=turnCount();
       togglePreview(false);
       change(current.result.next,'ai',current.action==='restore'?current.result:undefined);
       if(current.result.native){
@@ -437,7 +437,7 @@ export function mountAssistant(ctx) {
       }
       clear();warn('');
       if(!current.turn){
-        accepted=[];lastApply=null;rememberTurns();
+        accepted=0;lastApply=null;rememberTurns();
         if(current.action==='generate'){
           studio.clear();
           const first=current.result.next.manifest.compositions.find(c=>c.id===scene.id)?.shots?.[0];
@@ -448,7 +448,7 @@ export function mountAssistant(ctx) {
       if(!draftSelection&&current.scope?.kind==='selection'&&!sameSelection(current.scope.ids)){
         ctx.select(current.scope.ids);
       }
-      accepted=history.map(t=>({...t,status:'accepted'}));
+      accepted=total;
       lastApply=read().generation!==current.generation?{master:read().master}:null;rememberTurns();
       render();main.scrollTop=0;prompt.focus();
     }),'primary');
@@ -484,7 +484,7 @@ export function mountAssistant(ctx) {
         .concat(Array.from(cache.values(),s=>draftRow(s,s.text)),
           store.unsavedTurns?.length&&draftRow(store,prompt.value,!!controller)).filter(Boolean),
       change:()=>{
-        accepted=[];lastApply=null;log=new WeakMap();rememberTurns();clear();tokens.clear();warn('');return true;
+        accepted=0;lastApply=null;log=new WeakMap();rememberTurns();clear();tokens.clear();warn('');return true;
       },
       reuse:text=>{writePrompt(text);prompt.focus();}
     });
@@ -627,7 +627,7 @@ export function mountAssistant(ctx) {
       const doc=latest()?.result.previewOnly?base.current:latest()?.result.next??base.current;
       const params={action:creation.enabled()?'plan':mode.value,prompt:text,model:model.value,preserve:true,snapshot:snapshots.value,
         files:entry.files,choice:read().choice,previewBase:latest()?.result.previewBase,
-        id:scene.id,frame:entry.frame,doc,references,...chat.params(),conversation:chat.context(conversation())};
+        id:scene.id,frame:entry.frame,doc,references,...chat.params()};
       if(!restore){
         if(entry.attachment)params.attachment={...entry.attachment,requireInline:entry.requireInline};
         if(entry.chatImages?.length)params.requireInline=entry.requireInline;
@@ -674,7 +674,7 @@ export function mountAssistant(ctx) {
         if(result.images?.length)ctx.updateLibrary.add(result.images);
         if(!result.native&&result.sounds?.length)ctx.updateLibrary.add(result.sounds);
         if(result.answer&&!result.next){
-          accepted.push({prompt:params.prompt,result:result.answer.slice(0,1800),status:'accepted'});
+          accepted++;rememberTurns();
           completed=true;return;
         }
         if(!result.next&&latest()){
@@ -697,7 +697,7 @@ export function mountAssistant(ctx) {
         accept.disabled=!fresh()&&!canRefresh(latest());
         sendLabel();
         if(!restore&&!completed&&!entry.preserve)restoreFailed(entry);
-        if(!restore)chat.end(creation.enabled(),completed);
+        if(!restore)chat.end(completed);
         unread=!visible();
         activity();
         drawChips();
@@ -721,8 +721,7 @@ export function mountAssistant(ctx) {
       const follow=!controller||chat.following();
       // A follow-up refinement can still carry an unapplied scene replacement.
       if(params?.doc===latest()?.result.next&&latest()?.result.replacesScene)result.replacesScene=true;
-      const turn=result.next&&editing()?{prompt:params.prompt,status:'preview',
-        result:JSON.stringify(result.changes?.slice(0,12)??[]).slice(0,1800)}:undefined;
+      const turn=result.next&&editing()?{prompt:params.prompt}:undefined;
       if(latest()&&!fresh())clear();
       const pinned=params?.scope?.kind==='shot'&&result.scope?
         {kind:'range',from:result.scope.from,to:result.scope.to,targets:params.scope.targets}:params?.scope;
@@ -755,8 +754,8 @@ export function mountAssistant(ctx) {
       accept.textContent=!live&&canRefresh(current)?ui('重新核对预览','Refresh preview'):ui('应用到草稿','Apply to draft');discard.hidden=!result;
       if(!controller)sendLabel();
       right.replaceChildren();card.replaceChildren();card.hidden=!result?.next;
-      drawChips();renderThread({thread,conversation,editing,steps,safe,back,lastApply,read});
-      if(editing())prompt.placeholder=conversation().length?
+      drawChips();renderThread({thread,turnCount,editing,steps,safe,back,lastApply,read});
+      if(editing())prompt.placeholder=turnCount()?
         ui('继续描述，例如“再快一点，保留上一版的颜色”','Continue, e.g. “A little faster, keep the color.”'):
         ui('输入修改要求，键入 @ 引用图层、素材、组件或镜头','Describe an edit. Type @ to reference a layer, asset, component or shot.');
       let review;
@@ -776,9 +775,7 @@ export function mountAssistant(ctx) {
           ui('已按勾选内容生成新预览，请核对后应用。','Selected changes previewed. Review before applying.');
         togglePreview(false);
         // Keep the complete version. Its review evidence belongs only to it.
-        const changes=propertyChanges(prior.current,checked.next,scene.id);
-        const turn={prompt:current.turn?.prompt||current.brief,status:'preview',
-          result:JSON.stringify(changes.slice(0,12).map(({layer,path,from,to,value})=>({layer,path,from,to,value}))).slice(0,1800)};
+        const turn={prompt:current.turn?.prompt??current.brief};
         steps=[...steps.slice(0,-1),{...current,number:++versionNumber,assessment:[],turn,brief:summary,request:undefined,
           result:{...result,...checked,checked:false,revalidated:true,changes:[],summary,
             previewBase:undefined,progress:undefined,coverage:undefined,drawings:undefined,
@@ -805,7 +802,7 @@ export function mountAssistant(ctx) {
           void versionPanel({api,read,snapshots,right,run,safe,signal:lifetime}).catch(warn);
           return;
         }
-        if(creation.enabled()||conversation().length)return;
+        if(creation.enabled()||turnCount())return;
         if(mode.value==='rebuild')right.append(el('h3','',ui('重构前将保留快照','A snapshot will be kept')));
         return;
       }
@@ -951,7 +948,7 @@ export function mountAssistant(ctx) {
       // Navigating the editor must not discard the preview or abort the active turn.
       if(edited&&latest()){
         if(!controller)render();
-      }else if(edited)renderThread({thread,conversation,editing,steps,safe,back,lastApply,read});
+      }else if(edited)renderThread({thread,turnCount,editing,steps,safe,back,lastApply,read});
     };
     task.open=!!store.taskOpen;
     setup();refresh();
@@ -980,7 +977,7 @@ export function mountAssistant(ctx) {
         setup(false);
         const entry={text:ticket.prompt||ui('继续生成','Continue video'),scope:ticket.scope,
           started:ticket.started,files:[],preserve:true};
-        return execute(entry,{...ticket,conversation:[]},read(),ticket);
+        return execute(entry,{...ticket},read(),ticket);
       }),
       retain:()=>!!(store.queue?.length||prompt.value||store.attachment||store.chatImages?.length||store.range||creation.required().length||steps.length||lastApply||controller||chat.recorded()),
       hide(){creation.hideStage();chat.pause();store.touched=Date.now();compareBar.remove();previewProposal(null);},

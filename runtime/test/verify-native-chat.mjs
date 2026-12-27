@@ -42,7 +42,8 @@ try{
       window.fetch=(url,options)=>{
         if(url==='/ai'){
           const {prompt,conversation,session,nativeSession}=JSON.parse(options.body);
-          if(prompt)window.sent.push({conversation,session,nativeSession});
+          if(prompt)window.sent.push({turns:conversation?.length,session,nativeSession,
+            bytes:new TextEncoder().encode(options.body).byteLength});
         }
         return fetch(url,options);
       };
@@ -91,7 +92,7 @@ try{
       const sent=await page.evaluate(()=>window.sent);
       assert.equal(sent.length,1);
       assert.equal(sent[0].session,branch);
-      assert.deepEqual(sent[0].conversation,[]);
+      assert(!sent[0].turns);
       assert(!sent[0].nativeSession);
       const wire=fs.readFileSync(log,'utf8');
       assert.match(wire,/查看当前画面的留白/);
@@ -172,6 +173,33 @@ try{
       assert(!history(folder).some(t=>t.prompt.includes('只分析标题')));
       assert.equal(await page.$('.aiUnsaved'),null);
       assert.equal(fs.readFileSync(raw,'utf8'),source);
+      // The editor can display long transcripts without echoing old prompts
+      // to the service. The native client continues its own bound session.
+      await page.click('#aiNewChat');
+      await page.waitForSelector('#agentPicker:enabled option[value=inline]');
+      await page.select('#agentPicker','inline');
+      await page.waitForFunction(()=>document.querySelector('#agentPicker:enabled')?.value==='inline'&&!document.querySelector('#aiModel[aria-busy=true]'));
+      const brief=Array.from({length:1200},(_,i)=>'第 '+i+' 段访谈 · 注意停顿，保留原声与时间标记。').join('\n');
+      const prompts=[brief,'第二段需要多长的停顿？','Where should the captions start?'];
+      for(const [i,text] of prompts.entries()){
+        if(i===2){await page.click('#aiSheet .close');await page.click('#assistant');}
+        await page.$eval('#aiPrompt',(n,text)=>{n.value=text;n.dispatchEvent(new Event('input'));},text);
+        await page.click('#aiRequest');
+        await page.waitForFunction((selector,n)=>document.querySelectorAll(selector+' .aiAnswer').length===n&&
+          !document.querySelector('#aiMode').disabled,{},local,i+1);
+      }
+      const recent=await page.evaluate(()=>window.sent.slice(-3));
+      console.log('Browser request bytes',recent.map(r=>r.bytes),'previous turns',recent.map(r=>r.turns??0));
+      const records=history(folder).filter(row=>row.session===recent[0].session);
+      assert.equal(records.length,3);
+      assert.ok(records[0].nativeSession&&records.every(t=>t.nativeSession===records[0].nativeSession));
+      const delivered=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse)
+        .filter(row=>row.method==='user').slice(-3).map(row=>row.params.message.content[0].text);
+      for(const [i,text] of prompts.entries()){
+        assert.ok(records[i].prompt===text&&delivered[i].startsWith(text));
+        if(i)assert(!delivered[i].includes('第 870 段访谈'));
+      }
+      assert(recent.every(r=>!r.turns));
       assert.deepEqual(errors,[]);
       console.log('PASS · isolated native transcript, duplicate timestamps, local and paged branches, fresh client input, recycle and cancel');
     }catch(error){

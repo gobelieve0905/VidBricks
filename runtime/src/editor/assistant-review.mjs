@@ -218,13 +218,13 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
   }
 }
 
-export function renderThread({thread,conversation,editing,steps,safe,back,lastApply,read}){
-  const list=conversation();
-  thread.hidden=!editing()||!list.length;
+export function renderThread({thread,turnCount,editing,steps,safe,back,lastApply,read}){
+  const total=turnCount();
+  thread.hidden=!editing()||!total;
   thread.replaceChildren();
   if(thread.hidden)return;
   const bar=el('div','aiThreadBar');
-  bar.append(el('strong','',ui('本次对话','Conversation')+' · '+list.length));
+  bar.append(el('strong','',ui('本次对话','Conversation')+' · '+total));
   const rollback=button(steps.length?ui('撤回上轮','Undo turn'):ui('撤回应用','Undo apply'),safe(back));
   rollback.id='aiBack';
   rollback.hidden=!steps.length&&lastApply?.master!==read().master;

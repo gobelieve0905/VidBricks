@@ -491,24 +491,8 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     }catch(error){warn(error);}
     if(!lifetime.aborted&&seq===token)display();
   }
-  const context=run=>{
-    // A new preview can branch from an older version. Keep the transcript
-    // intact, but omit skipped versions when building the model context.
-    const rows=list(),branch=[];
-    const end=run?rows.findIndex(t=>t.run===run):-1;
-    for(let i=end<0?rows.length-1:end;i>=0;){
-      const t=rows[i--];
-      if(t.running||t.status||t.branchCopy)continue;
-      branch.unshift({prompt:t.prompt,result:summary(t),status:'preview'});
-      if(t.sourceRun){
-        const parent=rows.findIndex(p=>p.run===t.sourceRun);
-        i=parent<=i?parent:-1;
-      }
-    }
-    return branch;
-  };
   if(store.id)picker.value=store.id;
-  const loaded=reload().then(()=>{store.baseline??=context();});
+  const loaded=reload();
   const live=el('div','aiActivity'),status=el('summary'),meta=el('small');
   const trace=el('details','aiTrace'),events=el('div');
   const streaming=el('div','aiComment agentStreaming');
@@ -600,7 +584,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     menu('');task=null;mode='turn';sent.textContent='';start=entry.started??Date.now();actual=model.title;attempt='';
     report({phase:entry.started?ui('正在恢复任务进度','Restoring task progress'):text});timer=setInterval(tick,1000);
   }
-  function end(generated=false,completed=false){
+  function end(completed=false){
     prompt.placeholder=placeholder;
     const run=footer.querySelector('#aiRequest');
     run.textContent='↑';run.title=run.ariaLabel=ui('发送','Send');
@@ -617,7 +601,6 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       sidebar.update(key);
       void reload().then(()=>{
         if(lifetime.aborted||active||key!==store.id)return;
-        if(generated)store.baseline=context();
         onFinish(completed);
       });
     }
@@ -627,6 +610,5 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     keepUnsaved,recorded:()=>!!(temporary.length||list().length),waiting:()=>!!waiting,revealQuestion,updateList:sidebar.render,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
     session:()=>store.id,params:()=>({session:store.id,thinking:thinking.value||undefined,
-      includeReplyImages:true,language:document.documentElement.lang}),
-    fromVersion:context,context:local=>local?[...store.baseline,...local].slice(-8):context()};
+      includeReplyImages:true,language:document.documentElement.lang})};
 }

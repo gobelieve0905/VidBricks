@@ -116,7 +116,8 @@ try{
       await page.waitForFunction(()=>!document.querySelector('#aiMode').disabled);
       assert(await page.$eval('#aiAccept',n=>!n.hidden&&!n.disabled));
       assert.equal(await page.$eval('#aiPrompt',n=>n.value),draft);
-      assert.equal(payloads.at(-1).conversation.at(-1).status,'accepted');
+      assert.deepEqual(payloads.at(-1).conversation,[]);
+      assert.match(await page.$eval('.aiThreadBar strong',n=>n.textContent),/· 2$/);
       await page.$eval('#aiPrompt',n=>{n.value='';n.dispatchEvent(new Event('input'));});
       assert.equal(await headline(),'春日上新');
       assert.equal(await warning(),true);
@@ -131,7 +132,8 @@ try{
       assert.equal(await headline(),'上新');
       assert.deepEqual(payloads.at(-1).scope.ids,[title]);
       assert.equal(payloads.at(-1).objects[0].content.text,'春日上新');
-      assert.equal(payloads.at(-1).conversation.at(-1).status,'preview');
+      assert.deepEqual(payloads.at(-1).conversation,[]);
+      assert.match(await page.$eval('.aiThreadBar strong',n=>n.textContent),/· 3$/);
       const versions='.versionList button';
       assert.equal(await page.$$eval(versions,nodes=>nodes.length),2);
       await page.click(versions+':first-child');
