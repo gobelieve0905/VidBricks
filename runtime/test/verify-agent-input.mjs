@@ -74,8 +74,100 @@ try{
         assert.equal(saved.prompt,request+'\n'+text);
         await page.waitForFunction(t=>[...document.querySelectorAll('.aiLog .aiAnswer')].some(n=>n.innerText.includes(t)),{},text.trim().split('\n')[0]);
         assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
+        assert.equal(await page.$('.aiReturned textarea'),null);
         await fresh();
       }
+      // Lose a native receipt or the local HTTP acknowledgement while a
+      // user is already working on a different draft in the same composer.
+      for(const [agent,request,update,next] of [
+        ['codex','stream-wrong','  原样保留：\n    drawSky()  \n','新的片头草稿'],
+        ['claude','stream-split','\n\t讲解时留出停顿\n','']
+      ]){
+        await choose(agent);await send(request);
+        await page.waitForSelector('#aiSend:enabled',{visible:true});
+        const session=await page.$eval('#aiSession',n=>n.value);
+        const offset=fs.readFileSync(log,'utf8').length;
+        await page.evaluate(drop=>{
+          const fetch=window.fetch;
+          window.fetch=async(url,options)=>{
+            if(url!=='/ai'||JSON.parse(options.body).action!=='steer')return fetch(url,options);
+            window.fetch=fetch;
+            await new Promise(resolve=>window.releaseUpdate=resolve);
+            const response=await fetch(url,options);
+            if(drop)throw new TypeError('Acknowledgement lost');
+            return response;
+          };
+        },!next);
+        await fill(update);await page.click('#aiSend');
+        await page.waitForFunction(()=>!!window.releaseUpdate);
+        if(next)await fill(next);
+        else{
+          await page.click('#aiMore');
+          await page.evaluate(()=>[...document.querySelectorAll('.aiQuick button')].find(b=>b.textContent.includes('附加当前帧')).click());
+        }
+        await page.evaluate(()=>{window.releaseUpdate();delete window.releaseUpdate;});
+        await done();
+        assert.equal(await page.$eval('#aiPrompt',n=>n.value),next);
+        const card='.aiReturned .aiUnsaved';
+        await page.waitForSelector(card+' textarea',{visible:true});
+        assert.equal(await page.$eval(card+' textarea',n=>n.value),update);
+        assert.equal(await page.$('.queueRow'),null);
+        assert.match(await page.$eval(card,n=>n.textContent),/未确认/);
+        await page.click(card+' .restoreUpdate');
+        assert.equal(await page.$eval('#aiPrompt',n=>n.value),next);
+        assert.equal(await page.$eval(card+' textarea',n=>n.value),update);
+        if(!next)assert(await page.$('.aiChips [data-inline-image]'));
+        assert(await page.$eval(card,n=>n.clientWidth>=200&&n.scrollWidth<=n.clientWidth+1));
+        if(process.env.VB_SCREENSHOTS)await (await page.$('#aiPanel')).screenshot({path:path.join(process.env.VB_SCREENSHOTS,agent+'-unconfirmed.png')});
+        await fresh();
+        assert.equal(await page.$(card),null);
+        assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
+        await page.locator('.chatRow[data-session="'+session+'"]').click();
+        await page.waitForSelector(card+' textarea',{visible:true});
+        await page.click('#aiSheet .close');await page.click('#assistant');
+        await page.waitForSelector(card+' textarea',{visible:true});
+        assert.equal(await page.$eval(card+' textarea',n=>n.value),update);
+        await page.evaluate(deny=>Object.defineProperty(navigator,'clipboard',{configurable:true,
+          value:{writeText:async text=>{if(deny)throw Error('clipboard blocked');window.copied=text;}}}),!next);
+        await page.focus(card+' button');await page.keyboard.press('Enter');
+        if(next){
+          await page.waitForFunction(()=>window.copied);
+          assert.equal(await page.evaluate(()=>window.copied),update);
+          await fill('');await page.click(card+' .restoreUpdate');
+          assert.equal(await page.$eval('#aiPrompt',n=>n.value),update);
+        }else{
+          await page.waitForFunction(()=>document.activeElement===document.querySelector('.aiReturned textarea'));
+          assert(await page.$eval(card+' textarea',n=>n.selectionStart===0&&n.selectionEnd===n.value.length));
+          page.once('dialog',d=>d.accept());
+          await page.click(card+' .dismissUpdate');
+          assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
+          assert(await page.$('.aiChips [data-inline-image]'));
+        }
+        assert.equal(await page.$(card),null);
+        const submissions=fs.readFileSync(log,'utf8').slice(offset).trim().split('\n').map(JSON.parse)
+          .filter(e=>['user','turn/steer','turn/start','session/prompt'].includes(e.method));
+        assert.equal(submissions.length,1);
+        await fresh();
+      }
+      await choose('codex');await send('stream-ok');
+      await page.waitForSelector('#aiSend:enabled',{visible:true});
+      const before=fs.readFileSync(log,'utf8').length;
+      await page.evaluate(()=>{
+        const fetch=window.fetch;
+        window.fetch=(url,options)=>{
+          if(url!=='/ai'||JSON.parse(options.body).action!=='steer')return fetch(url,options);
+          window.fetch=fetch;
+          return Promise.resolve(Response.json({settled:true}));
+        };
+      });
+      await fill('留足片尾');await page.click('#aiSend');
+      await page.waitForSelector('.aiReturned textarea',{visible:true});
+      assert.match(await page.$eval('.aiReturned',n=>n.textContent),/补充未发送/);
+      assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
+      await page.click('#aiRequest');await done();
+      assert.equal(await page.$eval('.aiReturned textarea',n=>n.value),'留足片尾');
+      assert(!fs.readFileSync(log,'utf8').slice(before).includes('留足片尾'));
+      await fresh();
       await choose('acp');
       const countRequests=()=>fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse)
         .filter(row=>row.method==='session/prompt').length;

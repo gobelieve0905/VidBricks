@@ -193,30 +193,38 @@ function response(t,reviews=[],showReplyImages){
 }
 
 function unsavedNotice(turn){
-  const note=el('div','aiUnsaved');
   const reason=turn.reason==='limit'?ui('会话记录已达上限。','Chat storage is full. '):
     turn.reason==='disk'?ui('磁盘空间不足。','Disk space is low. '):ui('无法保存会话记录。','Could not save the chat. ');
-  const label=el('span','',reason+ui('此回复仅在本窗口显示，刷新或关闭网页前请复制。','Copy this reply before reloading or closing this tab.'));
+  return localTextNotice(reason+ui('此回复仅在本窗口显示，刷新或关闭网页前请复制。','Copy this reply before reloading or closing this tab.'),
+    turn.answer,ui('复制回复','Copy reply'),ui('回复原文','Original reply')).note;
+}
+
+function localTextNotice(message,value,action,description,preview=false){
+  const note=el('div','aiUnsaved'),label=el('span','',message);
   label.role='status';
   const status=el('span');status.role='status';
-  const copy=button(ui('复制回复','Copy reply'),async()=>{
+  function show(){
+    const text=note.querySelector('textarea')??el('textarea');
+    text.readOnly=true;text.value=value;text.rows=3;text.ariaLabel=description;
+    label.after(text);
+    return text;
+  }
+  const copy=button(action,async()=>{
     try{
-      await navigator.clipboard.writeText(turn.answer);
-      note.querySelector('textarea')?.remove();
+      await navigator.clipboard.writeText(value);
+      if(!preview)note.querySelector('textarea')?.remove();
       status.textContent=ui('已复制','Copied');
     }catch{
-      const text=note.querySelector('textarea')??el('textarea');
-      text.readOnly=true;text.value=turn.answer;text.rows=3;
-      text.ariaLabel=ui('回复原文','Original reply');
-      note.append(text);text.focus();text.select();
+      const text=show();text.focus();text.select();
       status.textContent=ui('已选中，请手动复制','Selected. Copy manually.');
     }
   });
   note.append(label,copy,status);
-  return note;
+  if(preview)show();
+  return {note,status};
 }
 
-export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,clearDraft,onFinish,onActivity,onHistory,showReplyImages}){
+export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,restoreUpdate,clearDraft,onFinish,onActivity,onHistory,showReplyImages}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
   picker.id='aiSession';picker.setAttribute('aria-label',ui('历史会话','Chat history'));
@@ -514,31 +522,55 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   live.hidden=true;status.setAttribute('role','status');
   const sent=el('div','aiSent');
   live.append(sent);footer.prepend(live);
-  function recover(text){
-    if(!text||lifetime.aborted)return;
-    prompt.value=[text,prompt.value].filter(Boolean).join('\n');
-    prompt.dispatchEvent(new Event('input'));
+  // No receipt means the native client may already have acted. Keep the
+  // original separate from the next turn, even if the composer is empty.
+  const recovery=el('div','aiReturned'),returned=store.returnedUpdates??=[];
+  function showUpdate(item){
+    const reason=item.unsent?ui('任务已结束，补充未发送。','Task ended. Update not sent. '):
+      ui('收件未确认，请核对会话。','No receipt. Check the native chat first. ');
+    const {note,status}=localTextNotice(reason+ui('刷新后此处清空。','This copy clears on reload.'),
+      item.text,ui('复制','Copy'),ui('补充原文','Original update'),true);
+    function remove(){
+      const index=returned.indexOf(item);
+      if(index<0)return;
+      returned.splice(index,1);
+      note.remove();sidebar.render();onHistory?.();prompt.focus();
+    }
+    status.before(button(ui('放回输入框','Move to input'),()=>{
+      if(restoreUpdate(item.text))remove();
+      else status.textContent=ui('请先处理输入框里的草稿或附件。','Finish your current draft or remove its attachments first.');
+    },'restoreUpdate'),button(ui('移除','Dismiss'),()=>{
+      if(window.confirm(ui('从本窗口移除这条补充？','Discard this local copy?')))remove();
+    },'dismissUpdate'));
+    recovery.append(note);
+  }
+  returned.forEach(showUpdate);
+  function recover(text,unsent=false){
+    const follow=following(),item={text,unsent};
+    returned.push(item);showUpdate(item);sidebar.render();onActivity?.();
+    if(follow)body.scrollTop=body.scrollHeight;
   }
   async function steer(text){
     if(!active||lifetime.aborted||!text.trim())return;
     if(!canSteer()){warn(ui('当前无法立即补充，请排队发送。','Queue this message instead.'));return;}
-    const token=task;
+    const token=task,origin=round;
     task=null;
     if(prompt.value===text){prompt.value='';prompt.dispatchEvent(new Event('input'));}
     prompt.focus();warn('');
     sent.textContent=ui('等待客户端确认 · ','Awaiting client acknowledgement · ')+text;
     syncSteer?.();
     sending=api({action:'steer',id,session:store.id,task:token,message:text},lifetime).then(response=>{
-      if(!response.accepted)throw Error(ui('任务已结束，消息已放回输入框。','Task finished. Message restored.'));
-      if(active&&!lifetime.aborted)userMessage(text);
-      sent.textContent='';
-    }).catch(error=>{
       if(lifetime.aborted)return;
-      recover(text);sent.textContent=ui('未收到确认，请核对会话','No acknowledgement. Check the conversation.');warn(error);
-    }).finally(()=>{sending=null;syncSteer?.();});
+      if(!response?.accepted)recover(text,response?.settled===true);
+      else if(active&&origin===round)userMessage(text);
+    },error=>{
+      if(lifetime.aborted)return;
+      recover(text);
+      if(origin===round)warn(error);
+    }).finally(()=>{sending=null;sent.textContent='';syncSteer?.();});
     return sending;
   }
-  let task,sending,mode='turn';
+  let task,sending,mode='turn',round=0;
   function canSteer(){return !!(active&&task&&!waiting&&!sending);}
   // Never turn a late update into a second model call without user intent.
   async function follow(result){
@@ -576,6 +608,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   }
   let placeholder;
   function begin(text,entry){
+    round++;
     waiting=null;reasoning=false;
     events.replaceChildren();streaming.textContent='';phase='';trace.hidden=false;trace.open=true;
     const run=footer.querySelector('#aiRequest');
@@ -615,8 +648,8 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     }
   }
   lifetime.addEventListener('abort',()=>clearInterval(timer));
-  return {box,history,current,trace,designs,questions,level,report,loaded,begin,end,follow,following,steer,canSteer,steerMode:()=>task&&mode,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
-    keepUnsaved,recorded:()=>!!(temporary.length||list().length),waiting:()=>!!waiting,revealQuestion,updateList:sidebar.render,
+  return {box,history,current,trace,designs,recovery,questions,level,report,loaded,begin,end,follow,following,steer,canSteer,steerMode:()=>task&&mode,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
+    keepUnsaved,recorded:()=>!!(temporary.length||returned.length||list().length),awaitingReceipt:()=>!!sending,waiting:()=>!!waiting,revealQuestion,updateList:sidebar.render,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
     session:()=>store.id,params:()=>({session:store.id,thinking:thinking.value||undefined,
       includeReplyImages:true,language:document.documentElement.lang})};

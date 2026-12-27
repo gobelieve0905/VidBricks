@@ -79,11 +79,11 @@ export function mountAssistant(ctx) {
   }
   function draftRow(store,text,running=false){
     if(!store.id||store.deleted)return;
-    const reply=store.unsavedTurns?.at(-1);
+    const reply=store.unsavedTurns?.at(-1),returned=store.returnedUpdates?.length;
     const title=text?.trim()||store.queue?.[0]?.text||
       (store.attachment||store.chatImages?.length||store.files?.length||store.queue?.length?ui('附件草稿','Attachments'):store.range?ui('时段草稿','Time range'):'')||
-      (reply&&(reply.prompt.trim()||ui('图片消息','Image message')));
-    if(title)return {composition:scene.id,session:store.id,title:chatTitle(title),draft:true,temporary:!!reply,running,at:store.touched};
+      (reply&&(reply.prompt.trim()||ui('图片消息','Image message')))||(returned&&ui('待核对的补充','Check updates'));
+    if(title)return {composition:scene.id,session:store.id,title:chatTitle(title),draft:true,temporary:!!(reply||returned),running,at:store.touched};
   }
   const jump=new URL(location.href).searchParams.get('chat');
   let initial=/^(legacy|[a-f0-9-]{36})$/.test(jump)?jump:undefined;
@@ -475,6 +475,10 @@ export function mountAssistant(ctx) {
     discard.id='aiDiscard';
     const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,onHistory:drawIdeas,
       showReplyImages:meta=>photos.gallery(meta),
+      restoreUpdate(text){
+        if(prompt.value||store.attachment||store.chatImages?.length||creation.required().length||creation.importing()||mode.value==='restore')return false;
+        writePrompt(text);return true;
+      },
       syncSteer:()=>queue.sync(),clearDraft,onFinish:ok=>queue.finish(ok),
       forget,onActivity(){
         activity();
@@ -482,7 +486,7 @@ export function mountAssistant(ctx) {
       },
       drafts:()=>Array.from(pages.values(),p=>p.draft())
         .concat(Array.from(cache.values(),s=>draftRow(s,s.text)),
-          store.unsavedTurns?.length&&draftRow(store,prompt.value,!!controller)).filter(Boolean),
+          (store.unsavedTurns?.length||store.returnedUpdates?.length)&&draftRow(store,prompt.value,!!controller)).filter(Boolean),
       change:()=>{
         accepted=0;lastApply=null;log=new WeakMap();rememberTurns();clear();tokens.clear();warn('');return true;
       },
@@ -899,7 +903,7 @@ export function mountAssistant(ctx) {
     // Editing controls become inert during a run. Keep the conversation
     // interactive so tool details, questions and replies remain accessible.
     const messageStream=el('div','aiConversation');
-    messageStream.append(chat.history,chat.current,chat.trace,chat.designs);
+    messageStream.append(chat.history,chat.current,chat.trace,chat.designs,chat.recovery);
     left.after(messageStream);
     footer.prepend(card,queue.list,composer);
     briefField.firstChild.remove();
@@ -989,7 +993,7 @@ export function mountAssistant(ctx) {
         if(!chat.revealQuestion())prompt.focus({preventScroll:true});
       },
       busy:()=>!!controller,
-      pending:()=>!!(controller||preparing||store.queue?.length||creation.importing()||chat.busy()),
+      pending:()=>!!(controller||preparing||store.queue?.length||creation.importing()||chat.busy()||chat.awaitingReceipt()),
       waiting:()=>!!controller&&chat.waiting(),
       unread:()=>unread,
       updateList:chat.updateList,
