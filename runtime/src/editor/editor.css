@@ -1028,8 +1028,9 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .taskScope{font-size:12px;color:#c9c9d2;overflow-wrap:anywhere}
 .taskScope summary,.briefReview summary{cursor:pointer}
 .taskScope:not([open]) summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.briefRows>div{display:flex;gap:4px;margin-top:4px}
-#aiSheet .briefRows button:first-child{flex:1;min-width:0;white-space:pre-wrap;height:auto;text-align:left;overflow-wrap:anywhere}
+.briefRows>div{display:flex;gap:4px;margin-top:4px;align-items:baseline}
+#aiSheet .briefRows>div button:first-child{flex:1;min-width:0;white-space:pre-wrap;height:auto;text-align:left;overflow-wrap:anywhere}
+#aiSheet .undoBriefRemoval{display:block;color:#ffb482;background:none;padding:0;font-size:12px}
 .briefReview{overflow-wrap:anywhere}
 .briefReview p{white-space:pre-wrap}
 .briefReview details{margin:4px 0 8px;padding-inline-start:12px}

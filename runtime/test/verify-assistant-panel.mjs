@@ -124,7 +124,28 @@ try {
       await page.click('.briefRows>div:nth-child(2) button:first-child');
       assert.equal(await page.$eval('#aiPrompt',n=>n.value.slice(n.selectionStart,n.selectionEnd)),'保留价格');
       await page.click('.briefRows>div:last-child button:last-child');
-      assert.doesNotMatch(await value('#aiPrompt'),/停一下/);
+      assert.equal(await value('#aiPrompt'),'只改标题；保留价格');
+      await page.click('.undoBriefRemoval');
+      assert.equal(await value('#aiPrompt'),'只改标题；保留价格；最后停一下');
+      const source='  图表 (1, 2)；删除此段\n\n  🎬 收尾  ';
+      await page.$eval('#aiPrompt',(n,text)=>{
+        n.value=text;n.dispatchEvent(new Event('input'));n.focus();
+        n.setSelectionRange(text.indexOf('🎬'),text.length-2,'backward');
+      },source);
+      const selected=()=>page.$eval('#aiPrompt',n=>[n.value,n.value.slice(n.selectionStart,n.selectionEnd),n.selectionDirection]);
+      await page.click('.briefRows>div:nth-child(2) button:last-child');
+      assert.deepEqual(await selected(),['  图表 (1, 2)\n\n  🎬 收尾  ','🎬 收尾','backward']);
+      await page.click('.undoBriefRemoval');
+      assert.deepEqual(await selected(),[source,'🎬 收尾','backward']);
+      await page.click('.briefRows>div:first-child button:last-child');
+      await page.$eval('#aiPrompt',n=>{
+        const undo=document.querySelector('.undoBriefRemoval');
+        n.value='新要求';n.dispatchEvent(new Event('input'));
+        undo.click();
+      });
+      assert.equal(await value('#aiPrompt'),'新要求');
+      assert.equal(await page.$('.undoBriefRemoval'),null);
+      assert.equal(await page.evaluate(()=>queries.length),0);
       await page.click('.taskScope summary');
       await page.$eval('#aiPrompt',n=>{n.value='';n.dispatchEvent(new Event('input'));n.focus();});
       const text='保持原来的版式';

@@ -37,19 +37,42 @@ export function taskIdeas(rows,{master=true,files=0,shot=0}={}){
   return ideas;
 }
 
-// Keep punctuation inside quoted copy and reference tokens intact.
+// Only split for display. Offsets stay in the textarea's UTF-16 coordinates.
+const brackets={'(':')','（':'）','[':']','{':'}','《':'》','「':'」','『':'』'};
+const quotes={'“':'”','‘':'’','"':'"',"'":"'",'【':'】'};
 export function briefRows(text){
-  const rows=[];
-  let start=0,close='';
-  const pairs={'“':'”','「':'」','"':'"','【':'】','‘':'’','`':'`'};
+  const rows=[],stack=[];
+  let start=0,quote='',ticks=0;
   for(let i=0;i<=text.length;i++){
     const c=text[i];
-    if(close&&c){if(c===close)close='';continue;}
-    if(Object.hasOwn(pairs,c)){close=pairs[c];continue;}
-    if(c&&!/[，,；;。\n]/.test(c))continue;
-    const value=text.slice(start,i).trim();
+    if(c){
+      if(!quote&&c==='`'){
+        const begin=i;
+        while(text[i+1]===c)i++;
+        const count=i+1-begin;
+        if(!ticks)ticks=count;
+        else if(count===ticks)ticks=0;
+        continue;
+      }
+      if(ticks)continue;
+      if(c==='\\'&&quote!=='】'&&i+1<text.length){i++;continue;}
+      if(quote){
+        if(c!==quote)continue;
+        if((c==="'"||c==='’')&&/[a-z]/i.test(text[i-1])&&/[a-z]/i.test(text[i+1]??''))continue;
+        quote='';
+        continue;
+      }
+      if(c==="'"&&/[a-z0-9]/i.test(text[i-1]??''))continue;
+      if(quotes[c]){quote=quotes[c];continue;}
+      if(brackets[c]){stack.push(brackets[c]);continue;}
+      if(stack.at(-1)===c){stack.pop();continue;}
+      if(stack.length||!/[，,；;。\r\n]/.test(c))continue;
+      if(c===','&&/\d/.test(text[i-1])&&/\d/.test(text[i+1]))continue;
+    }
+    const part=text.slice(start,i),value=part.trim();
     if(value){
-      rows.push({number:rows.length+1,value,start:start+text.slice(start,i).indexOf(value),end:i});
+      const from=start+part.indexOf(value);
+      rows.push({number:rows.length+1,value,start:from,end:from+value.length});
     }
     start=i+1;
   }

@@ -71,6 +71,24 @@ test('T9.4 一次融合与长期规则的影响不同，查看不写回',()=>{
 
 import {briefRows,reviewBrief} from '../src/editor/assistant-ideas.mjs';
 import {adCases} from './ad-cases.mjs';
+test('分项索引对应原话，保护数字、坐标、代码、嵌套引语、转义符和引用',()=>{
+  const groups=[
+    [' 🎬 坐标 (180, 90)，标题《河流，山川》 ；\n  保留 1,250.5 米  ',['🎬 坐标 (180, 90)','标题《河流，山川》','保留 1,250.5 米']],
+    ['Don\'t rotate; display "she said \\"go, now\\""; keep 1,5 s',["Don't rotate",'display "she said \\"go, now\\""','keep 1,5 s']],
+    ['在 @【素材 · 树(春，晨】 下加字（用「北，南」）；保留 [a, {k: 3, v: 2}]',['在 @【素材 · 树(春，晨】 下加字（用「北，南」）','保留 [a, {k: 3, v: 2}]']],
+    ['注释；```js\nconst a = `x,y`;\n```\n保留空行',['注释','```js\nconst a = `x,y`;\n```','保留空行']],
+    ['未写完 (a, b；c',['未写完 (a, b；c']],
+    ["写 ‘we’re close, now’；位置 [0,1]",["写 ‘we’re close, now’","位置 [0,1]"]],
+    ["It's a map; say 'don't worry, go ahead'; end",["It's a map","say 'don't worry, go ahead'","end"]],
+    ['\n， ;\n',[]]
+  ];
+  for(const [text,expected] of groups){
+    const rows=briefRows(text);
+    assert.deepEqual(rows.map(row=>row.value),expected);
+    assert.deepEqual(rows.map(row=>text.slice(row.start,row.end)),expected);
+  }
+});
+
 test('分项保留原话和标号，不从否定、引语、问句或同名对象推断修改意图',()=>{
   for(const spec of adCases){
     const rows=briefRows(spec.revision+'；保持'+spec.keep+'；最后停一下');

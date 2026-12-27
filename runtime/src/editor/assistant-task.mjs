@@ -33,23 +33,46 @@ export function taskSummary({prompt,read,scene,writePrompt,target}){
   const taskTitle=el('summary'),taskBody=el('small');
   const clauses=el('div','briefRows');
   task.append(taskTitle,taskBody,clauses);
+  let removed;
+  function restore(event){
+    if(!event.currentTarget.isConnected||!removed||removed.after!==prompt.value||prompt.disabled)return;
+    const {text,selection}=removed;
+    removed=undefined;
+    writePrompt(text);
+    prompt.focus();prompt.setSelectionRange(...selection);
+  }
+  function removeRow(text,rows,index){
+    if(text!==prompt.value||prompt.disabled)return;
+    const row=rows[index],prev=rows[index-1],next=rows[index+1];
+    // Keep paragraph breaks over an adjacent comma. For the final item
+    // remove the separator before it, keeping any final punctuation.
+    let from=row.start,to=next?.start;
+    if(prev&&(!next||/[\r\n]/.test(text.slice(row.end,next.start)))){
+      from=prev.end;to=row.end;
+      if(text[from]==='。'&&text[to]!=='。')from++;
+    }
+    const selection=[prompt.selectionStart,prompt.selectionEnd,prompt.selectionDirection];
+    const shift=p=>Math.min(p,from)+Math.max(0,p-to);
+    removed={text,selection,after:text.slice(0,from)+text.slice(to)};
+    writePrompt(removed.after);
+    prompt.focus();prompt.setSelectionRange(shift(selection[0]),shift(selection[1]),selection[2]);
+  }
   function showClauses(){
+    if(removed?.after!==prompt.value)removed=undefined;
     clauses.replaceChildren();
     if(!task.open)return;
     const text=prompt.value,rows=briefRows(text);
+    if(removed)clauses.append(button(ui('撤销移除','Undo removal'),restore,'undoBriefRemoval'));
     if(rows.length<2)return;
-    for(const row of rows){
+    for(const [index,row] of rows.entries()){
       const line=el('div');
       const change=button('#'+row.number+' · '+row.value,()=>{
-        if(text!==prompt.value)return;
+        if(text!==prompt.value||!line.isConnected)return;
         prompt.focus();prompt.setSelectionRange(row.start,row.end);
       });
       change.title=ui('在输入框中修改对象或范围','Edit target or range in the brief');
-      const remove=button(ui('撤回','Remove'),()=>{
-        if(text!==prompt.value)return;
-        writePrompt(text.slice(0,row.start)+text.slice(row.end+1));
-        prompt.focus();
-      });
+      const remove=button(ui('移除','Remove'),()=>{if(line.isConnected)removeRow(text,rows,index);});
+      remove.ariaLabel=ui('移除第 '+row.number+' 项','Remove item '+row.number);
       line.append(change,remove);clauses.append(line);
     }
   }
