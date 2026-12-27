@@ -3,7 +3,8 @@ import {contentValue} from '../src/content.mjs';
 import {same} from '../src/changes.mjs';
 import {readVersion} from './version-store.mjs';
 import {withVersion} from './version-files.mjs';
-import {prepare,still} from './host.mjs';
+import {prepare} from './host.mjs';
+import {withStillBatch} from './delivery.mjs';
 
 function changed(a,b){
   return [...new Set([...a.keys(),...b.keys()])].filter(id=>!same(a.get(id),b.get(id)));
@@ -60,7 +61,8 @@ function describeEdits(a,b){
 
 export async function compareVersions(root,{left,right,id,frame,fps},signal){
   if(!Number.isSafeInteger(frame)||frame<0||!Number.isFinite(fps)||fps<=0)throw Error('比较时间无效');
-  async function inspect(key){
+  async function inspect(key,capture){
+    signal?.throwIfAborted();
     const record=readVersion(root,key);
     if(record.status==='document')return {...snapshot(record.doc,id,record),missing:['仅文档']};
     if(record.status!=='complete')return {objects:new Map(),files:new Map(),missing:record.missing};
@@ -71,13 +73,16 @@ export async function compareVersions(root,{left,right,id,frame,fps},signal){
       const at=Math.round(frame*scene.fps/fps);
       if(at>=(scene.duration??scene.timing.duration))return {...data,missing:['已超出版本时长']};
       const shot=await prepare({directory:folder,id,mode:'preview'});
-      const png=await still(shot,at);
+      const png=await capture(shot,at);
       signal?.throwIfAborted();
       return {...data,image:{frame:at,fps:scene.fps,width:scene.width,height:scene.height,
         src:'data:image/png;base64,'+png.toString('base64')}};
     });
   }
-  const a=await inspect(left),b=left===right?a:await inspect(right);
+  const [a,b]=await withStillBatch(async capture=>{
+    const first=await inspect(left,capture);
+    return [first,left===right?first:await inspect(right,capture)];
+  },signal);
   const items=[a,b].map(({image,missing})=>({image,missing}));
   const files=changed(a.files,b.files);
   return {items,edits:describeEdits(a,b),objects:changed(a.objects,b.objects),media:files.filter(k=>k.startsWith('media/')),

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {ChildProcess,execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {PNG} from 'pngjs';
-import {still,withDeliverySession} from '../runtime/delivery.mjs';
+import {still,withDeliverySession,withStillBatch} from '../runtime/delivery.mjs';
 import {observeSnapshot} from '../runtime/observations.mjs';
 import {observe} from '../src/agent-observe.mjs';
 import {liveProduction} from '../src/live-production.mjs';
@@ -61,6 +61,37 @@ test('一批内置静帧只复用进程，隔离页面、替换脚本及已取�
     });
     assert(!entries[0].browser.connected);
   });
+});
+
+test('成批取图按需启动，换工程和换脚本不串画面，取消后释放进程',async t=>{
+  const {withProject}=await import('../runtime/test/corpus/suite.mjs');
+  const {projects}=await import('../runtime/test/corpus/projects.mjs');
+  const {prepare}=await import('../runtime/host.mjs');
+  const load=project=>withProject(project,({dir})=>prepare({directory:dir}));
+  const a=await load(projects[0]),b=await load(projects[2]);
+  const expected=await still(b,8);
+  const spawn=t.mock.method(ChildProcess.prototype,'spawn');
+  const browsers=()=>spawn.mock.calls.filter(call=>call.arguments[0].args?.includes('--remote-debugging-pipe'));
+  await withStillBatch(()=>{});
+  assert.equal(browsers().length,0);
+  const controller=new AbortController();
+  await assert.rejects(withStillBatch(async capture=>{
+    const first=await capture(a,3);
+    assert((await capture(b,8)).equals(expected));
+    assert(!(first.equals(expected)));
+    assert.equal(browsers().length,1);
+    const custom={...a,script:counter().script};
+    for(const frame of [6,10]){
+      const image=PNG.sync.read(await capture(custom,frame));
+      assert.deepEqual([...image.data.subarray(0,2)],[1,frame]);
+    }
+    assert((await capture(a,3)).equals(first));
+    assert.equal(browsers().length,3);
+    controller.abort();
+    await capture(b,4);
+  },controller.signal),{name:'AbortError'});
+  assert.equal(browsers().length,3);
+  for(const {this:child} of browsers())assert(child.exitCode!=null||child.signalCode!=null);
 });
 
 test('静帧、局部观察和透明图层保留原始像素，单次取图只执行一次工程脚本',async t=>{

@@ -17,12 +17,27 @@ export async function withDeliverySession(run,resources=renderResources()){
   try{return await run(session);}finally{await session.close();}
 }
 
-export async function still(snapshot,frame,{signal,session}={}) {
+// Start only on the first built-in image. Comparing unavailable versions
+// must still work when the offline renderer has not been prepared.
+export async function withStillBatch(run,signal){
+  let session;
+  const acquire=create=>session??=create();
+  const capture=(snapshot,frame)=>renderStill(snapshot,frame,signal,acquire);
+  signal?.throwIfAborted();
+  try{return await run(capture);}finally{await session?.close();}
+}
+
+export function still(snapshot,frame,{signal,session}={}){
+  return renderStill(snapshot,frame,signal,()=>session);
+}
+
+async function renderStill(snapshot,frame,signal,acquire){
   signal?.throwIfAborted();
   audit('scripts/render');
-  const {withPage}=await import('../scripts/render/browser.mjs');
+  const {withPage,renderSession}=await import('../scripts/render/browser.mjs');
+  signal?.throwIfAborted();
   let image;
-  const pool=session&&isBuiltinSnapshot(snapshot)?session:undefined;
+  const pool=isBuiltinSnapshot(snapshot)?acquire(renderSession):undefined;
   await withPage({...snapshot,session:pool},async({page})=>{
     const omitBackground=snapshot.job.mode==='check'||!!snapshot.job.componentExport?.transparent;
     image=Buffer.from(await captureStill(page,frame,{signal,omitBackground,optimizeForSpeed:false}));

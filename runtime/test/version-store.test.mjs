@@ -175,6 +175,7 @@ test('T3.4 依照同一秒数对照版本，短片、旧快照与不同合成不
   const left=(await captureVersion(root,doc)).id;
   const right=(await captureVersion(root,make(24,2,'日落'))).id;
   const check=options=>compareVersions(root,{left,right,id:body.id,frame:30,fps:30,...options});
+  await assert.rejects(compareVersions(root,{left,right,id:body.id,frame:30,fps:30},AbortSignal.abort()),{name:'AbortError'});
   const pair=await check();
   assert.deepEqual(pair.items.map(n=>n.image.frame),[30,24]);
   assert.deepEqual(pair.objects,['vb-title']);
