@@ -101,7 +101,7 @@ internal sealed partial class Library
     {
         var controls=header.Controls.Cast<Control>().ToArray();
         var geometry=" at scale "+Theme.Scale+", window "+ClientSize+", header "+header.ClientRectangle+
-            ", controls "+String.Join(", ",controls.Select(c=>c.Text+" "+c.Bounds));
+            ", controls "+String.Join(", ",controls.Select(c=>c.TabIndex+" "+c.Text+" "+c.Bounds));
         Require(header.ClientSize.Width==ClientSize.Width,"Header width differs from the window"+geometry);
         for(int i=0;i<controls.Length;i++) {
             var item=controls[i];
@@ -130,9 +130,12 @@ internal sealed partial class Library
         }
         Require(language.DropDownStyle==ComboBoxStyle.DropDownList && language.Text==(Language.English?"English":"简体中文"),
             "Language picker does not show the selected language");
-        Require(controls.OrderBy(c=>c.TabIndex).Select(c=>c.Text).SequenceEqual(new[]{
-            language.Text,Language.T("新建工程","New"),Language.T("打开工程","Open"),Language.T("插件与工具","Tools")}),
-            "Header keyboard order does not match the layout");
+        // WinForms enumerates controls in z-order. Check the labels against
+        // the same keyboard order as the visual bounds in both arrangements.
+        var expected=Language.English?new[]{"English","New","Open","Tools"}:new[]{"简体中文","新建工程","打开工程","插件与工具"};
+        Require(controls.OrderBy(c=>c.TabIndex).Select(c=>c.Text).SequenceEqual(expected) &&
+            controls.OfType<Button>().All(b=>b.TabStop && b.Text==b.AccessibleName),
+            "Header labels or keyboard order do not match the layout"+geometry);
         using(var image=new Bitmap(language.Width,language.Height)) {
             language.DrawToBitmap(image,language.ClientRectangle);
             int ink=0;
@@ -263,13 +266,12 @@ internal sealed partial class Library
             using(var english=new Library(new Preferences {language="en",recent=new List<string>(),entries=new Dictionary<string,string>()})) {
                 english.Show();
                 Application.DoEvents();
-                english.CheckHeaderLayout();
-                Require(english.Text=="Project library" && english.header.Controls.OfType<ComboBox>().Single().Text=="English","English preference missing");
-                Require(english.header.Controls.OfType<Button>().Select(b=>b.Text).SequenceEqual(new[]{"Tools","New","Open"}),"English actions missing");
                 using(var image=new Bitmap(english.Width,english.Height)) {
                     english.DrawToBitmap(image,new Rectangle(Point.Empty,english.Size));
                     image.Save(Path.Combine(output,"windows-library-en.png"),System.Drawing.Imaging.ImageFormat.Png);
                 }
+                Require(english.Text=="Project library" && Language.English,"English preference missing");
+                english.CheckHeaderLayout();
                 english.Close();
             }
         }
@@ -278,13 +280,14 @@ internal sealed partial class Library
             window.Show();
             Application.DoEvents();
             Require(window.AllowDrop && !window.AutoScroll,"Only the recent list should scroll");
-            var actions=window.header.Controls.OfType<Button>().ToArray();
-            Require(actions.Select(b=>b.Text).SequenceEqual(new[]{"插件与工具","新建工程","打开工程"}),"Unexpected library actions");
             Require(window.list.Controls.Count==0 && !window.cancel.Visible,"Invalid empty state");
             using(var firstLaunch=new Bitmap(window.Width,window.Height)) {
                 window.DrawToBitmap(firstLaunch,new Rectangle(Point.Empty,window.Size));
                 firstLaunch.Save(Path.Combine(output,"windows-library.png"),System.Drawing.Imaging.ImageFormat.Png);
             }
+            Require(!Language.English && window.Text=="工程库","Default language missing");
+            window.CheckHeaderLayout();
+            var actions=window.header.Controls.OfType<Button>().ToArray();
             foreach(var action in actions) CheckCorners(action,Theme.Paper);
             CheckCorners(window.automatic,Theme.Paper);
             CheckCorners(window.check,Theme.Paper);
@@ -304,7 +307,8 @@ internal sealed partial class Library
                 window.CheckHeaderLayout();
                 Require(window.list.Bottom<=window.footer.Top+1 && window.status.Right<window.automatic.Left,"Footer overlaps");
                 var row=window.list.Controls[0];
-                Require(row.Controls[0].Text=="打开" && row.ContextMenuStrip.Items[1].Text=="从列表移除","Recent menu missing");
+                Require(row.Controls.OfType<Button>().OrderBy(b=>b.Left).Select(b=>b.Text).SequenceEqual(new[]{"打开","更多操作"}) &&
+                    row.ContextMenuStrip.Items[1].Text=="从列表移除","Recent actions or menu missing");
             }
             using(var image=new Bitmap(window.Width,window.Height)) {
                 window.DrawToBitmap(image,new Rectangle(Point.Empty,window.Size));
@@ -375,7 +379,7 @@ internal sealed partial class Library
                 }
                 dialog.Close();
             }));
-            actions[0].PerformClick();
+            actions.Single(b=>b.AccessibleName=="插件与工具").PerformClick();
             Require(toolsChecked,"Missing plugin or update controls");
             window.Close();
         }
