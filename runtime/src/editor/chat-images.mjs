@@ -4,8 +4,25 @@ import {ui} from '../../../src/language.mjs';
 import {button,el,modal} from './forms.mjs';
 import {imageZoom} from './zoom.mjs';
 
-const formats=['image/png','image/jpeg','image/webp'];
-const canAttach=file=>formats.includes(file.type)||!file.type&&/\.(png|jpe?g|webp)$/i.test(file.name);
+const suffixes={'image/png':['.png'],'image/jpeg':['.jpg','.jpeg'],'image/webp':['.webp']};
+const formats=Object.keys(suffixes),extensions=[...Object.values(suffixes).flat(),'.jfif','.jpe'];
+function suffix(name){
+  const i=name.lastIndexOf('.');
+  return i<0?'':name.slice(i).toLowerCase();
+}
+// OS file associations and clipboard MIME hints vary. Keep candidate images
+// private to the message until the user explicitly imports the decoded file.
+function canAttach({type,name}){
+  const ext=suffix(name);
+  return formats.includes(type)||extensions.includes(ext)||/^image\/(x-png|jpg|pjpeg|x-webp)$/.test(type)||
+    !ext&&(!type||type==='application/octet-stream');
+}
+function importName({name,mimeType}){
+  const ext=suffix(name),valid=suffixes[mimeType];
+  if(valid.includes(ext))return name;
+  const base=extensions.includes(ext)?name.slice(0,-ext.length):name;
+  return (base||'image')+valid[0];
+}
 const tooLarge=()=>ui('图片超出本次请求容量，请分次发送或导入工程素材。','Images exceed the request size. Send separately or import as project media.');
 
 // Capture the bytes once, in input order. A late read may finish after a
@@ -169,7 +186,7 @@ function replies(store,lifetime,attach,importReferences){
 export function chatImages({store,prompt,composer,warn,change,importReferences,lifetime}){
   const picker=el('input'),list=el('ol','chatImages');
   list.ariaLabel=ui('本次附图，不加入工程','Chat images, not imported into the project');
-  picker.type='file';picker.accept=formats.join(',');picker.multiple=true;picker.hidden=true;
+  picker.type='file';picker.accept=[...formats,...extensions].join(',');picker.multiple=true;picker.hidden=true;
   picker.id='chatImageFiles';
   let current;
   function removeRow(row){
@@ -181,8 +198,8 @@ export function chatImages({store,prompt,composer,warn,change,importReferences,l
   async function importImage(row){
     const value=await row.ready;
     if(!value||!store.chatImages?.includes(row))return;
-    const {data,mimeType,name}=value.block;
-    const file=new File([decodeBytes(data)],name||'image.'+mimeType.split('/')[1],{type:mimeType});
+    const {data,mimeType}=value.block;
+    const file=new File([decodeBytes(data)],importName(value.block),{type:mimeType});
     if(await importReferences([file]))removeRow(row);
   }
   function draw(){
@@ -212,10 +229,6 @@ export function chatImages({store,prompt,composer,warn,change,importReferences,l
   }
   function add(files){
     if(!files.length)return;
-    if(!files.every(canAttach)){
-      warn(ui('请附加 PNG、JPEG 或 WebP 图片，其他文件可导入工程。','Attach PNG, JPEG or WebP images. Import other files as project media.'));
-      return;
-    }
     const rows=store.chatImages??[];
     const bytes=rows.reduce((n,row)=>n+row.bytes,0)+files.reduce((n,file)=>n+4*Math.ceil(file.size/3),0);
     if(bytes>aiRequestBytes){warn(tooLarge());return;}

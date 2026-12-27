@@ -6,6 +6,7 @@ import path from 'node:path';
 import {startEditor} from '../editor.mjs';
 import {history} from '../assistant.mjs';
 import {withPage} from '../../scripts/render/browser.mjs';
+import {wave} from '../../scripts/render/pcm.mjs';
 import {linkAgent} from '../../src/agent-catalog.mjs';
 
 const root=process.env.VIDBRICKS_HOME,directory=path.join(root,'fixture'),log=path.join(root,'events');
@@ -38,9 +39,10 @@ try{
     const fill=text=>page.$eval('#aiPrompt',(n,t)=>{n.value=t;n.dispatchEvent(new Event('input'));},text);
     const done=n=>page.waitForFunction(n=>document.querySelectorAll('.aiLog article').length===n&&
       !document.querySelector('#aiMode').disabled,{},n);
-    const attach=(event,types)=>page.evaluate(({event,types})=>{
+    const attach=(event,types,extra=[])=>page.evaluate(({event,types,extra})=>{
       const node=document.querySelector('#aiPrompt'),transfer=new DataTransfer();
-      const urls=types.map((type,i)=>{
+      const urls=types.map((source,i)=>{
+        const {type,name='图稿.'+type.split('/')[1],hint=type}=typeof source==='string'?{type:source}:source;
         const canvas=document.createElement('canvas');
         canvas.width=100+i*30;canvas.height=60;
         const ctx=canvas.getContext('2d');
@@ -49,19 +51,22 @@ try{
         if(type==='image/jpeg')ctx.fillRect(20,12,34,35);
         else{ctx.beginPath();ctx.arc(60,30,18,0,2*Math.PI);ctx.fill();}
         const data=canvas.toDataURL(type).split(',')[1];
-        transfer.items.add(new File([Uint8Array.from(atob(data),s=>s.charCodeAt(0))],'图稿.'+type.split('/')[1],{type}));
+        transfer.items.add(new File([Uint8Array.from(atob(data),s=>s.charCodeAt(0))],name,{type:hint}));
         return data;
       });
+      for(const {data,name,type} of extra)transfer.items.add(new File([Uint8Array.from(atob(data),s=>s.charCodeAt(0))],name,{type}));
       const options={bubbles:true,cancelable:true};
       node.dispatchEvent(event==='paste'?new ClipboardEvent(event,{...options,clipboardData:transfer}):
         new DragEvent(event,{...options,dataTransfer:transfer}));
       return urls;
-    },{event,types});
+    },{event,types,extra});
     try{
       await choose('inline');
       const request='只分析两张封面的标题留白，别改项目。';
       await fill(request);
-      const pasted=await attach('paste',['image/png','image/jpeg']);
+      const pasted=await attach('paste',[
+        {type:'image/png',name:'圆.jpg',hint:'image/jpeg'},{type:'image/jpeg',name:'square',hint:'image/jpg'}
+      ]);
       assert.equal(await count(),2);
       await page.waitForFunction(()=>[...document.querySelectorAll('.chatImages img')].every(img=>img.naturalWidth));
       assert.equal(await page.$eval('#aiPrompt',n=>n.value),request);
@@ -93,6 +98,7 @@ try{
       await page.click('#aiRequest');await done(1);
       const first=entries().find(r=>r.method==='user').params.message.content;
       assert.deepEqual(first.slice(1).map(b=>b.source.data),pasted);
+      assert.deepEqual(first.slice(1).map(b=>b.source.media_type),['image/png','image/jpeg']);
       assert.ok(first[0].text.startsWith(request));
       assert.ok(!first[0].text.includes(pasted[0]));
       assert.equal(await count(),0);
@@ -100,7 +106,8 @@ try{
       assert.ok(!JSON.stringify(history(directory)).includes(pasted[0]));
       await page.click('#aiNewChat');await choose('tool');
       await page.click('#hits [data-hit="scene:title"]:not(.outline)');
-      const dropped=await attach('drop',['image/png','image/webp']);
+      const dropped=await attach('drop',['image/png',{type:'image/webp',name:'展板.WEBP',hint:'application/octet-stream'}]);
+      assert.equal(await count(),2);
       await page.click('.chatImages [data-remove-image]');
       assert.equal(await count(),1);
       await page.click('#aiMore');await page.click('#aiAttachFrame');
@@ -153,7 +160,12 @@ try{
       await page.click('.chatImages [data-remove-image]');
       await fill('');
       const session=await page.$eval('#aiSession',n=>n.value);
-      const [retained]=await attach('paste',['image/png']);
+      const [retained]=await attach('paste',[{type:'image/png',name:'clipboard',hint:'image/x-png'}],[
+        {name:'partial.gif',type:'image/gif',data:Buffer.from('GIF89a').toString('base64')}
+      ]);
+      await page.waitForSelector('.chatImages .invalid');
+      assert.equal(await count(),1);
+      await page.click('.chatImages .invalid [data-remove-image]');
       await page.click('#aiNewChat');
       assert.equal(await count(),0);
       const savedChat='.chatRow[data-session="'+session+'"]';
@@ -165,8 +177,16 @@ try{
       await page.click('#chatImportImage');
       await page.waitForFunction(()=>document.querySelector('#aiPrompt').value.includes('@【')&&!document.querySelector('.chatImages img'));
       const imported=media().find(p=>p.endsWith('.png')&&!original.includes(p));
-      assert.ok(imported);
+      assert.equal(path.basename(imported),'clipboard.png');
       assert.equal(fs.readFileSync(path.join(directory,'public',imported)).toString('base64'),retained);
+      const sound=wave(new Float32Array(9600)).toString('base64');
+      await attach('drop',[{type:'image/jpeg',name:'photo.JFIF',hint:''}],[
+        {data:sound,name:'录音.wav',type:'application/octet-stream'}
+      ]);
+      await page.waitForFunction(()=>document.querySelector('#aiPrompt').value.includes('录音.wav'));
+      assert.equal(await count(),1);
+      assert.deepEqual(media().filter(file=>!original.includes(file)&&file!==imported&&path.extname(file)),[path.join('Media','录音.wav')]);
+      assert.equal(fs.readFileSync(path.join(directory,'public','Media','录音.wav')).toString('base64'),sound);
       assert.equal(entries().filter(r=>r.method==='user').length,2);
       assert.deepEqual(errors,[]);
       console.log('PASS · chat image paste, drop, preview, file picker, original bytes, frame, retry and task CLI');
