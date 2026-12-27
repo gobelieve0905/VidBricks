@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import {shellPath,shellIdentity} from './prepare.mjs';
 import path from 'node:path';
 import http from 'node:http';
+import {setTimeout as delay} from 'node:timers/promises';
 import puppeteer from 'puppeteer-core';
 import {assertRendererIdentity,assertUsableRendererIdentity} from './renderer-contract.mjs';
 
@@ -25,7 +26,7 @@ export function checkedRenderer(job) {
 // can add its stricter network and memory flags while retaining the same
 // browser executable, color profile and headless mode as the renderer.
 export function rendererLaunchOptions({shell,width,height,offlineFrames=false,isolatedProxy,networkBlocked=false,
-  protocolTimeout,pipe=false,extraArgs=[]}={}) {
+  protocolTimeout,pipe=true,extraArgs=[]}={}) {
   if(typeof shell!=='string'||!/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell)))
     throw Error('无效的离线渲染器');
   const args=['--force-color-profile=srgb'];
@@ -66,11 +67,25 @@ async function serve(script,job,assets,receive) {
 // The entry module must implement async seekFrame(frame) and set body.dataset.frame.
 export async function openPage(browser,url,viewport){
   const page=await browser.newPage();
-  if(viewport&&(page.viewport()?.width!==viewport.width||page.viewport()?.height!==viewport.height))
-    await page.setViewport({width:viewport.width,height:viewport.height,deviceScaleFactor:1});
-  await page.goto(url);
-  await page.waitForFunction(()=>typeof window.seekFrame==='function',{timeout:15000});
-  return page;
+  try{
+    if(viewport&&(page.viewport()?.width!==viewport.width||page.viewport()?.height!==viewport.height))
+      await page.setViewport({width:viewport.width,height:viewport.height,deviceScaleFactor:1});
+    // A transient socket allocation failure can precede the first GET.
+    // Retry only this local navigation, never the entry module or a frame.
+    for(let backoff=100;;backoff*=4){
+      try{await page.goto(url);break;}
+      catch(error){
+        if(backoff>400||!/^http:\/\/127\.0\.0\.1:\d+\/?$/.test(url)||
+          error.message!=='net::ERR_NO_BUFFER_SPACE at '+url)throw error;
+        await delay(backoff);
+      }
+    }
+    await page.waitForFunction(()=>typeof window.seekFrame==='function',{timeout:15000});
+    return page;
+  }catch(error){
+    await page.close().catch(()=>{});
+    throw error;
+  }
 }
 
 // Serial batch, one warm process. Never retain a page, server, origin or

@@ -254,12 +254,37 @@ test('native subregions and binary cutouts preserve screenshot pixels, without r
     assert(record.timings.frames[0].uploadMs>=0&&record.timings.frames[3].screenshotMs>=0);
   });
 
+test('local render navigation recovers before startup and never replays project execution',async()=>{
+  const {openPage}=await import('./browser.mjs');
+  const base='http://127.0.0.1:53104';
+  async function tryPage(url,failures,{init=false,reason='ERR_NO_BUFFER_SPACE'}={}){
+    let attempts=0,starts=0,closed=0;
+    const error=Error('net::'+reason+' at '+url);
+    const page={
+      async goto(target){assert.equal(target,url);if(++attempts<=failures)throw error;},
+      async waitForFunction(){starts++;if(init)throw error;},
+      async close(){closed++;}
+    };
+    const result=await openPage({newPage:async()=>page},url).catch(e=>e);
+    if(result!==page)assert.equal(result,error);
+    return [attempts,starts,closed];
+  }
+  assert.deepEqual(await tryPage(base,1),[2,1,0]);
+  assert.deepEqual(await tryPage(base+'/',2),[3,1,0]);
+  assert.deepEqual(await tryPage(base,4),[3,0,1]);
+  assert.deepEqual(await tryPage(base,0,{init:true}),[1,1,1]);
+  assert.deepEqual(await tryPage(base,1,{reason:'ERR_CONNECTION_REFUSED'}),[1,0,1]);
+  assert.deepEqual(await tryPage(base+'/other',1),[1,0,1]);
+  assert.deepEqual(await tryPage('https://example.invalid',1),[1,0,1]);
+});
+
 test('batch owns one warm process, not its pages, storage, viewport or isolation profile',async t=>{
   const {renderSession,withPage}=await import('./browser.mjs');
   const session=renderSession({maxJobs:2});
   t.after(()=>session.close());
   const run=(width,check,extra={})=>withPage({job:{mode:'export',scene:{width,height:180},...extra},session,
     script:'window.seekFrame=()=>{}'},async({page,info})=>{
+    assert(page.browser().process().spawnargs.includes('--remote-debugging-pipe'));
     assert.equal(await page.evaluate(()=>innerWidth),width);
     await check(page,info.reused);
   });
