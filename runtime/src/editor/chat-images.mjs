@@ -41,14 +41,14 @@ async function capture(file,retain){
     src=URL.createObjectURL(copy);image.src=src;
     await image.decode();
     if(retain(src))src=undefined;
-    return {file:copy,block:signal=>encode(copy,name,signal)};
+    return {file:copy,block:signal=>encode(copy,name,signal,bytes)};
   }catch{return;}
   finally{if(src)URL.revokeObjectURL(src);}
 }
 
-async function encode(file,name,signal){
+async function encode(file,name,signal,bytes){
   if(Uint8Array.prototype.toBase64){
-    const bytes=new Uint8Array(await file.arrayBuffer());
+    bytes??=new Uint8Array(await file.arrayBuffer());
     signal.throwIfAborted();
     return {name,mimeType:file.type,data:bytes.toBase64()};
   }
