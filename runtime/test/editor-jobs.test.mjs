@@ -14,8 +14,9 @@ function create(t){
 
 test('分镜预览唤醒等待请求，同一游标可重读，完成结果只由原窗口释放',async t=>{
   const jobs=create(t),finish=Promise.withResolvers();
-  let send;
-  const {job}=jobs.launch({...request,chatImages:['private'],doc:{private:true}},async(signal,report)=>{
+  let send,record;
+  const {job,turnRef}=jobs.launch({...request,chatImages:['private'],doc:{private:true}},async(signal,report,ctx)=>{
+    record=ctx.turnRef;
     send=report;
     return finish.promise;
   });
@@ -23,6 +24,10 @@ test('分镜预览唤醒等待请求，同一游标可重读，完成结果只�
   assert(jobs.busy);
   const [ticket]=jobs.pending('tab','scene');
   assert.equal(ticket.job,job);
+  assert.ok(turnRef&&turnRef!==job&&turnRef!==request.viewer);
+  assert.equal(ticket.turnRef,turnRef);
+  assert.equal(record,turnRef);
+  assert.equal(await jobs.poll({job:turnRef,viewer:request.viewer}),undefined);
   assert.equal(ticket.prompt,request.prompt);
   assert(!('doc' in ticket||'chatImages' in ticket));
   assert.deepEqual(jobs.pending('another','scene'),[]);
@@ -95,7 +100,7 @@ test('跨版恢复只续租同一窗口和合成，状态不含提问、原话�
 test('恢复前检查分版，错版不取回问题、不发送请求也不释放旧结果',async t=>{
   const state={version:2,revision:1,dirty:false,choice:{locale:'fr',size:'portrait'}};
   const api=aiService(()=>state,'tab'),actions=[];
-  const ticket={job:'active',...state,draftKey:''};
+  const ticket={job:'active',turnRef:'same-record',...state,draftKey:''};
   t.mock.method(globalThis,'fetch',async(url,{body})=>{
     assert.equal(url,'/ai-job');
     actions.push(JSON.parse(body).command);
@@ -105,8 +110,10 @@ test('恢复前检查分版，错版不取回问题、不发送请求也不释�
     await assert.rejects(api({},t.signal,()=>{},{...ticket,choice}),/版本|edition/);
     assert.deepEqual(actions,[]);
   }
-  const response=await api({},t.signal,()=>{},{...ticket,choice:{size:'portrait',locale:'fr'}});
+  let connected;
+  const response=await api({},t.signal,()=>{},{...ticket,choice:{size:'portrait',locale:'fr'}},{bindTurn:ref=>connected=ref});
   assert.equal(response,'ready');
+  assert.equal(connected,ticket.turnRef);
   assert.deepEqual(actions,[undefined,'release']);
 });
 

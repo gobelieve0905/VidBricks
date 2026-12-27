@@ -180,7 +180,7 @@ test('同毫秒的分支按版本和序号定位，保留展示记录并隔离�
     for(const [composition,questions] of [['Voice',['选旁白','选旁白','比对音量']],['Route',['调整起点','更换终点','给路线标注','添加图注']]]){
       const session=randomUUID();
       for(const [i,prompt] of questions.entries())remember(folder,{session,composition,prompt,at:99,
-        run:randomUUID(),sourceRun:'prior',piEntry:'entry'+i,result:prompt,native:true,
+        run:randomUUID(),turnRef:randomUUID(),sourceRun:'prior',piEntry:'entry'+i,result:prompt,native:true,
         nativeSession:'other-client',nativePermissions:'approve',taskChannel:'native',pinned:true});
       const selection={project:chats.list().groups.find(g=>g.current).project,session,composition};
       const read=()=>chats.request({selection,skip:0});
@@ -194,7 +194,7 @@ test('同毫秒的分支按版本和序号定位，保留展示记录并隔离�
       const rows=chats.list({...selection,session:copied.session}).messages;
       assert.deepEqual(rows.map(t=>t.prompt),questions.slice(0,index+1));
       assert(rows.every(t=>t.branchCopy&&t.native&&!t.pinned&&!t.archived));
-      for(const key of ['run','sourceRun','piEntry','nativeSession','nativePermissions','taskChannel'])
+      for(const key of ['run','sourceRun','piEntry','nativeSession','nativePermissions','taskChannel','turnRef'])
         assert(rows.every(t=>!(key in t)),key);
       assert.deepEqual(await read(),before);
       remember(folder,{session,composition,prompt:'更新',at:99,piEntry:'new'});
@@ -486,7 +486,7 @@ test('展示历史写入失败不重发已完成的原生任务，不掩盖真�
     const body={action,session,id,prompt};
     const proposal=action==='refine'?{next:{version:7},proof:'review'}:{answer};
     let calls=0;
-    const ctx={directory,signal:new AbortController().signal,dispatch:async context=>{
+    const ctx={directory,signal:new AbortController().signal,turnRef:randomUUID(),dispatch:async context=>{
       calls++;
       context.record(directory,{action,native:true,composition:id,session,prompt,answer,result:answer,
         nativeSession:'private',nativePermissions:'private',taskChannel:'private'});
@@ -502,6 +502,7 @@ test('展示历史写入失败不重发已完成的原生任务，不掩盖真�
       assert(result.historyUnavailable);
       assert.equal(result.unsavedTurn.prompt,prompt);
       assert.equal(result.unsavedTurn.answer,answer);
+      assert.equal(result.unsavedTurn.turnRef,ctx.turnRef);
       assert.equal(result.unsavedTurn.reason,code==='ENOSPC'?'disk':'limit');
       assert(!JSON.stringify(result.unsavedTurn).includes('private'));
       for(const [key,value] of Object.entries(proposal))assert.deepEqual(result[key],value);
@@ -509,9 +510,11 @@ test('展示历史写入失败不重发已完成的原生任务，不掩盖真�
       assert.deepEqual(history(directory),[]);
       await assert.rejects(assistant({...ctx,dispatch:async()=>{throw Error('原生任务失败');}},body),/原生任务失败/);
     }finally{fs.renameSync=rename;}
-    const ok=await assistant(ctx,body);
+    const ref=randomUUID();
+    const ok=await assistant({...ctx,turnRef:ref},{...body,turnRef:'untrusted'});
     assert(!ok.historyUnavailable&&!ok.unsavedTurn);
     assert.equal(history(directory).length,1);
+    assert.equal(history(directory)[0].turnRef,ref);
     assert.equal(calls,2);
   }
 });

@@ -242,7 +242,7 @@ export function openChats(directory,port){
       }
       if(index<0)throw Error('会话记录有变化或时间重复，请重新选择分支起点');
       const key=randomUUID();
-      const branch=rows.slice(0,index+1).map(({run,sourceRun,nativeSession,nativePermissions,taskChannel,piEntry,...t})=>({
+      const branch=rows.slice(0,index+1).map(({run,sourceRun,nativeSession,nativePermissions,taskChannel,piEntry,turnRef,...t})=>({
         ...t,session:key,branchCopy:true,pinned:false,archived:false,sessionTitle:'分支 · '+chat.title.slice(0,70)}));
       saveLocal(file,[...turns,...branch]);
       return {session:key};

@@ -63,8 +63,11 @@ export function editorJobs(){
         question:question&&seenQuestion===question.id?{id:question.id}:question,...(watch?{watch:true}:{})};
     }
     // Discovery must not retain the draft, image samples or attachments.
-    if(typeof viewer==='string'&&typeof session==='string'){
-      poll.ticket={viewer,job,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,
+    // A history row needs an identifier independent of both access keys.
+    // Neither the job nor the viewer belongs in the project.
+    const turnRef=typeof viewer==='string'&&typeof session==='string'?randomUUID():undefined;
+    if(turnRef){
+      poll.ticket={viewer,job,turnRef,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,
         choice:Object.fromEntries(axes.filter(k=>typeof choice?.[k]==='string').map(k=>[k,choice[k]])),
         version,revision,draftKey,started:Date.now()};
     }
@@ -83,7 +86,7 @@ export function editorJobs(){
     expire();
     active++;
     void (async()=>{
-      try{terminal={result:await work(controller.signal,report,prompts)};}
+      try{terminal={result:await work(controller.signal,report,{...prompts,turnRef})};}
       catch(error){terminal={error:error?.message||String(error)};}
       finally{
         prompts.close();
@@ -92,7 +95,7 @@ export function editorJobs(){
         if(jobs.has(job))expire();
       }
     })();
-    return {job};
+    return turnRef?{job,turnRef}:{job};
   }
   return {
     launch,get busy(){return active>0;},

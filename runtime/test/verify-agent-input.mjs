@@ -48,6 +48,29 @@ try{
     const send=async text=>{await fill(text);await page.click('#aiRequest');await page.waitForSelector('#aiMode:disabled');};
     const done=async()=>page.waitForSelector('#aiMode:enabled');
     const fresh=async()=>{await page.click('#aiNewChat');await page.waitForSelector('#agentPicker:enabled');};
+    const historyScenario=options=>page.evaluate(({tie,delay,legacy})=>{
+      window.restoreHistory?.();
+      const original=window.fetch,session=document.querySelector('#aiSession').value;
+      window.restoreHistory=()=>{window.fetch=original;};
+      window.savedReads=0;
+      window.fetch=async(url,options)=>{
+        const response=await original(url,options);
+        if(url!=='/ai'||!response.ok)return response;
+        const request=JSON.parse(options.body);
+        if(request.session!==session||request.action!=='history'&&!(legacy&&request.live))return response;
+        const data=await response.json();
+        if(legacy)delete data.turnRef;
+        if(data.turns?.some(t=>!t.running)){
+          if(delay&&!window.savedReads++)return Response.json({historyUnavailable:true,turns:[]});
+          for(const turn of data.turns){
+            if(legacy)delete turn.turnRef;
+            if(tie)turn.at=data.turns[0].at;
+            if(delay)turn.at=0;
+          }
+        }
+        return Response.json(data);
+      };
+    },options);
     try{
       await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);await page.click('#assistant');
       for(const [agent,request,text] of [
@@ -200,13 +223,21 @@ try{
       await page.click('#assistant');
       assert.equal(await page.$eval('.questionForm input',n=>n.value),'3');
       assert.equal(countRequests(),pending);
+      // Two successive replies can share a timestamp. Only the originating
+      // turn may display the local form, including after we switch chats.
+      await historyScenario({tie:true});
       await fill('observe');await page.click('#aiQueueSend');
       await page.waitForSelector('.queueRow');
       await page.click('.agentReplyActions .primary');
       await page.waitForFunction(()=>document.querySelectorAll('.aiLog article').length>=2&&!document.querySelector('#aiMode').disabled);
+      const replies=()=>page.$$eval('.aiLog article',rows=>rows.map(row=>row.querySelectorAll('.agentExchange').length));
+      assert.deepEqual(await replies(),[1,0]);
       const events=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
       const last=events.filter(e=>e.method==='session/prompt').slice(-2);
       assert.equal(last.length,2);
+      const pair=history(directory).slice(-2);
+      assert.ok(pair.every(t=>t.turnRef&&!JSON.stringify(last).includes(t.turnRef)));
+      assert.notEqual(pair[0].turnRef,pair[1].turnRef);
       assert.equal(last[0].params.sessionId,last[1].params.sessionId);
       assert.match(last[1].params.prompt[0].text,/^observe/);
       const previous=await page.$eval('#aiSession',n=>n.value);
@@ -225,6 +256,8 @@ try{
       assert.ok(!submitted.includes(unsent)&&!submitted.includes('product-form')&&!submitted.includes(last[0].params.sessionId));
       await page.click('.chatRow[data-session="'+previous+'"]');
       await page.waitForFunction(value=>document.querySelector('#aiPrompt')?.value===value,{},unsent);
+      await page.waitForSelector('.aiLog article:nth-of-type(2)');
+      assert.deepEqual(await replies(),[1,0]);
       await fresh();
       await choose('codex');await send('native-network');
       await page.click('#assistant');
@@ -246,18 +279,28 @@ try{
       assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
       await snap('codex-permission');
       await page.click('.permissionDecisions button:first-child');await done();await fresh();
-      await choose('claude');await send('claude-permission');
+      await choose('claude');await historyScenario({legacy:true});await send('claude-permission');
       await page.waitForSelector('.permissionDecisions');
       assert.match(await page.$eval('.permissionDecisions',n=>n.innerText),/guide.md/);
       await snap('claude-permission');
-      await page.click('.permissionDecisions button:last-child');await done();await fresh();
+      await page.click('.permissionDecisions button:last-child');await done();
+      await page.waitForSelector('.aiLog article .agentExchange');
+      assert.deepEqual(await replies(),[1]);
+      await fresh();
       await choose('claude');await send('choose-shots');
       await page.waitForSelector('.questionChoices input[type=radio]');
       await page.click('.questionChoices label');await page.click('.agentReplyActions .primary');
       await page.waitForSelector('.questionChoices input[type=checkbox]');
       await page.click('.questionChoices label');await page.click('.questionChoices label:nth-of-type(2)');
       await snap('claude-multi');await page.click('.agentReplyActions .primary');
+      // A delayed or older clock is not evidence of a different conversation.
+      // Lose the first post-turn read as well, then recover without resending.
+      await historyScenario({delay:true});
       await page.waitForSelector('.questionReview');await page.click('.agentReplyActions .primary');await done();
+      await page.waitForSelector('.aiLog article .agentExchange');
+      assert.deepEqual(await replies(),[1]);
+      assert.ok(await page.evaluate(()=>window.savedReads>=2));
+      await page.evaluate(()=>window.restoreHistory());
       // Reload on a different edition while the native peer awaits a real
       // response. Only the original edition may surface the controls.
       const edition=async key=>{
@@ -300,6 +343,8 @@ try{
         }else await page.click('.permissionDecisions button:last-child');
         await done();
         assert.equal(requestCount(),count);
+        await page.waitForSelector('.aiLog article .agentExchange');
+        assert.deepEqual(await replies(),[1]);
         await edition(other);await page.click('#assistant');
         assert.equal(await page.$eval('#aiPrompt',n=>n.value),'当前版本的草稿');
         if(other!=='master'){await edition('master');await page.click('#assistant');}

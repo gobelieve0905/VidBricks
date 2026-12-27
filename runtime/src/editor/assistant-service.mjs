@@ -73,7 +73,8 @@ export function aiService(read,viewer=crypto.randomUUID()) {
     node.scrollIntoView({block:'nearest'});
     return answer.finally(()=>node.remove());
   }
-  async function watch(job,signal,onEvent,resuming,questions){
+  async function watch({job,turnRef},signal,onEvent,resuming,questions){
+    questions?.bindTurn?.(turnRef);
     let after=0,disconnectedAt,question,waiting;
     const poll=(command,extra,interrupt)=>fetch('/ai-job',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({job,after,command,viewer,seenQuestion:question?.id,...extra}),
@@ -158,7 +159,7 @@ export function aiService(read,viewer=crypto.randomUUID()) {
     if(reconnect){
       if(reconnect.choice&&editionKey(state.choice)!==editionKey(reconnect.choice))
         throw Error(ui('请切回发起任务的版本后继续。','Return to the original edition to resume this task.'));
-      const result=await watch(reconnect.job,signal,onEvent,true,questions);
+      const result=await watch(reconnect,signal,onEvent,true,questions);
       if(version!==reconnect.version||revision!==reconnect.revision||await draftKey(state)!==reconnect.draftKey)
         throw Error(ui('工程已变化，未加载旧任务的结果。','Project changed. Previous result not loaded.'));
       return result;
@@ -176,7 +177,7 @@ export function aiService(read,viewer=crypto.randomUUID()) {
     if(!res.ok)throw Error(await res.text());
     if(!res.headers.get('content-type')?.includes('application/x-ndjson')){
       const data=await res.json();
-      return onEvent&&data.job?watch(data.job,signal,onEvent,false,questions):data;
+      return onEvent&&data.job?watch(data,signal,onEvent,false,questions):data;
     }
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();
     let partial='';

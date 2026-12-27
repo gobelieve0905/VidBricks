@@ -253,6 +253,8 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   const current=el('div','aiPending');current.hidden=true;
   const designs=el('div','aiDesigns'),pendingExchanges=[];
   const exchangeHistory=store.exchangeHistory??=new Map();
+  let turnRef,priorRows=0;
+  const exchangeKey=(turn,index)=>turn.turnRef??('local:'+index+':'+turn.at);
   function continueAfter(record,node){
     record.before=snapshotActivity(events);
     if(record.before.length)node.before(pastActivity(record.before));
@@ -311,7 +313,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     (field??waiting).focus({preventScroll:true});
     return true;
   }
-  const questions={reviewDesign:presentQuestion,interaction:presentQuestion};
+  const questions={reviewDesign:presentQuestion,interaction:presentQuestion,bindTurn:ref=>{turnRef=ref;}};
   const history=el('section','aiLog'),rows=el('div');
   const historyWarning=el('output','warning',ui('暂时无法读取会话记录。已保存的预览不受影响。','Chat history unavailable. Saved previews are unaffected.'));
   historyWarning.hidden=true;
@@ -463,14 +465,15 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     const grip=footer.closest('#aiSheet')?.querySelector('header strong');
     if(grip)grip.textContent=picker.title;
     sidebar.update();
-    // Keep question cards local to this chat, never in the brief, project or
-    // shared history. One job can include several successive revisions.
+    // Older services provide no turn reference. Only match new rows, and
+    // distinguish separate entries even if their timestamps are identical.
     if(!active&&pendingExchanges.length){
       for(const record of pendingExchanges.splice(0)){
-        const turn=messages.find(t=>!t.running&&t.at>=record.shown);
-        if(!turn)continue;
-        if(!exchangeHistory.has(turn.at))exchangeHistory.set(turn.at,[]);
-        exchangeHistory.get(turn.at).push(record);
+        const index=messages.findIndex((t,i)=>i>=priorRows&&!t.running&&t.at>=record.shown);
+        if(index<0)continue;
+        const key=exchangeKey(messages[index],index);
+        if(!exchangeHistory.has(key))exchangeHistory.set(key,[]);
+        exchangeHistory.get(key).push(record);
       }
       designs.replaceChildren();
     }
@@ -480,8 +483,8 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     history.ariaLabel=ui('会话消息','Messages');
     const previous=rendered,ordered=[];
     rendered=new Map();
-    for(const t of messages){
-      const exchanges=exchangeHistory.get(t.at);
+    for(const [index,t] of messages.entries()){
+      const exchanges=exchangeHistory.get(exchangeKey(t,index));
       const {sessionTitle,pinned,archived,...message}=t;
       const key=JSON.stringify([message,exchanges?.length]);
       const row=previous.get(key)?.shift()??messageRow(t,exchanges);
@@ -638,6 +641,8 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   let placeholder;
   function begin(text,entry){
     round++;
+    turnRef=undefined;
+    priorRows=list().filter(t=>!t.running).length+temporary.length;
     waiting=null;reasoning=false;
     events.replaceChildren();streaming.textContent='';phase='';trace.hidden=false;trace.open=true;
     const run=footer.querySelector('#aiRequest');
@@ -663,6 +668,12 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     if(trace.parentNode===designs){
       pendingExchanges.at(-1).after=snapshotActivity(events);
       current.after(trace);
+    }
+    // Save cards only in the originating chat's memory, before attempting
+    // to reload history. A delayed read must not move them to the next turn.
+    if(turnRef&&pendingExchanges.length){
+      exchangeHistory.set(turnRef,pendingExchanges.splice(0));
+      designs.replaceChildren();
     }
     trace.open=false;trace.hidden=true;
     task=null;
