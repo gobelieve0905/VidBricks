@@ -195,6 +195,17 @@ try{
       assert.equal(await headline(),'春季新品展厅');
       assert.equal(await page.$eval('#aiAccept',n=>n.hidden),true);
       assert.equal(payloads.at(-1).attachedFrame,26);
+      await page.focus('#aiPrompt');await page.keyboard.sendCharacter('@展示台标题');
+      await page.waitForSelector('#aiMentions button',{visible:true});
+      await page.keyboard.press('Enter');
+      const layer=await page.$eval('#aiPrompt',n=>n.value.trim());
+      assert.match(layer,/^@【/);
+      const before='  标题\n',after='\t\n旁白\n  ';
+      await compose(before+layer+after);
+      await page.$eval('#aiPrompt',(n,i)=>n.setSelectionRange(i,i),before.length+1);
+      await page.click('.aiChips [data-mention-role] + button');
+      assert.deepEqual((await draftState()).slice(0,3),[before+after,before.length,before.length]);
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'aiPrompt');
       assert.deepEqual(errors,[]);
       console.log('PASS multi-turn, references, rendered A/B, conflict-only confirmation, persistence, undo');
     }catch(err){

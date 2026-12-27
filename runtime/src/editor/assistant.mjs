@@ -336,7 +336,7 @@ export function mountAssistant(ctx) {
           chips.append(role);
         }
         const duplicate=ref.type==='asset'&&nameCounts.get(ref.name)>1;
-        add(duplicate?ref.path:ref.name,()=>writePrompt(prompt.value.replaceAll(ref.token,'').trim()));
+        add(duplicate?ref.path:ref.name,()=>refs.remove(ref.token));
         if(ref.type==='asset')chips.lastChild.title+=' · '+ref.path;
       }
       if(required.length){

@@ -159,9 +159,30 @@ try {
  assert.equal(revision.references[0].path,other);
  assert.equal(await page.$eval('#aiPrompt',n=>n.value),'另一个任务，保留草稿。');
  assert.equal(await page.$('#historyDialog'),null);
+ const use=path=>'.aiChips [data-media-purpose="'+path+'"]';
+ // Removing a repeated mention changes only its spans. The two endpoints
+ // may straddle several instances, including one partially selected token.
+ await fill('');await attach(other);await attach(asset);
+ const [remove,keep]=await page.$eval('#aiPrompt',n=>n.value.match(/@【[^】]*】/g));
+ const prefix='  🌅 场景一\n\t',middle='  依照时间码剪辑  \n',suffix='\t\n ';
+ await fill(prefix+remove+middle+remove+keep+suffix);
+ await page.select(use(asset),'reference-only');
+ const attached=await paste(11);
+ await page.$eval('#aiPrompt',(n,start)=>n.setSelectionRange(start,n.value.length-1,'backward'),prefix.length+2);
+ await page.click(use(other)+' + button');
+ const preserved=prefix+middle+keep+suffix;
+ assert.deepEqual(await page.$eval('#aiPrompt',n=>[n.value,n.selectionStart,n.selectionEnd,n.selectionDirection]),
+   [preserved,prefix.length,preserved.length-1,'backward']);
+ assert.equal(await page.$(use(other)),null);
+ assert.equal(await page.$eval(use(asset),n=>n.value),'reference-only');
+ await page.click('#aiRequest');await done(3);
+ const reduced=(await queries())[2];
+ assert.equal(reduced.prompt,preserved);
+ assert.deepEqual(reduced.references.map(r=>r.path),[asset]);
+ assert.equal(reduced.chatImages[0].data,attached);
+ assert.deepEqual(reduced.scope,range);
  // A later draft must not overwrite media choices already queued.
  await start();
- const use=path=>'.aiChips [data-media-purpose="'+path+'"]';
  await fill('用两份素材做对照');
  await attach(asset);await attach(other);
  await page.select(use(asset),'reference-only');

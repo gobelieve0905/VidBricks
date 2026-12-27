@@ -97,6 +97,23 @@ export function referencePicker(ctx,prompt,tokens){
   menu.setAttribute('role','listbox');
   prompt.setAttribute('aria-controls',menu.id);
   const refs=(text=prompt.value)=>[...tokens].filter(([token])=>text.includes(token)).map(([token,r])=>({...r,token}));
+  function remove(token){
+    const {value,selectionStart,selectionEnd,selectionDirection}=prompt;
+    let from=selectionStart,to=selectionEnd;
+    // Each chip covers all occurrences. Count only the removed characters
+    // before each endpoint, even when it falls inside a mention.
+    const before=distance=>Math.min(token.length,Math.max(0,distance));
+    const next=value.replaceAll(token,(_,index)=>{
+      from-=before(selectionStart-index);
+      to-=before(selectionEnd-index);
+      return '';
+    });
+    if(next===value)return;
+    prompt.value=next;
+    prompt.setSelectionRange(from,to,selectionDirection);
+    prompt.focus();
+    prompt.dispatchEvent(new Event('input'));
+  }
   let start,index=0,options=[],matches=[];
   function hide(){menu.hidden=true;prompt.removeAttribute('aria-activedescendant');}
   function highlight(){
@@ -187,5 +204,5 @@ export function referencePicker(ctx,prompt,tokens){
       throw Error(ui('请从列表重新选择引用','Select references from the list'));
     return chosen;
   }
-  return {menu,refs,valid,hide};
+  return {menu,refs,valid,hide,remove};
 }
