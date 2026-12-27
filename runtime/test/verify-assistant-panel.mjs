@@ -86,6 +86,29 @@ try {
       await page.$eval('#aiPrompt',n=>n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,isComposing:true})));
       assert.equal(await value('#aiPrompt'),'第一段\n第二段');
       assert.equal(await page.evaluate(()=>queries.length),0);
+      // A selection can move before the browser delivers selectionchange.
+      // A stale pointer or Enter must not replace that text or send it.
+      const interview='先放旁白 @\n保留受访者的停顿';
+      for(const activate of ['pointer','Enter']){
+        const state=await page.$eval('#aiPrompt',(n,{text,activate})=>{
+          n.value=text;
+          const at=text.indexOf('@')+1;
+          n.setSelectionRange(at,at);
+          n.dispatchEvent(new Event('input'));
+          const list=document.querySelector('#aiMentions');
+          if(list.hidden)throw Error('mention list missing');
+          n.setSelectionRange(2,text.length,'backward');
+          if(activate==='pointer')list.querySelector('[role=option]').click();
+          else n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+          return [n.value,n.selectionStart,n.selectionEnd,n.selectionDirection,list.hidden];
+        },{text:interview,activate});
+        assert.deepEqual(state,[interview,2,interview.length,'backward',true]);
+      }
+      await measure('画面说明 @');
+      await page.waitForSelector('#aiMentions [role=option]',{visible:true});
+      await page.keyboard.down('Shift');await page.keyboard.press('Enter');await page.keyboard.up('Shift');
+      assert.equal(await value('#aiPrompt'),'画面说明 @\n');
+      assert.equal(await page.evaluate(()=>queries.length),0);
       await page.$eval('#aiPrompt',n=>{n.value='';n.dispatchEvent(new Event('input'));n.focus();});
       await page.keyboard.sendCharacter('只改标题；保留价格；最后停一下');
       await page.click('.taskScope summary');

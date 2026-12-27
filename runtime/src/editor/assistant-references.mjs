@@ -95,6 +95,8 @@ export function referencePicker(ctx,prompt,tokens){
   const menu=el('div','aiMentions');
   menu.id='aiMentions';menu.hidden=true;
   menu.setAttribute('role','listbox');
+  menu.ariaLabel=ui('可用引用','Available references');
+  prompt.setAttribute('aria-autocomplete','list');
   prompt.setAttribute('aria-controls',menu.id);
   const refs=(text=prompt.value)=>[...tokens].filter(([token])=>text.includes(token)).map(([token,r])=>({...r,token}));
   function remove(token){
@@ -114,8 +116,20 @@ export function referencePicker(ctx,prompt,tokens){
     prompt.focus();
     prompt.dispatchEvent(new Event('input'));
   }
-  let start,index=0,options=[],matches=[];
-  function hide(){menu.hidden=true;prompt.removeAttribute('aria-activedescendant');}
+  let query,index=0,options=[],matches=[];
+  function hide(){
+    if(!query)return;
+    query=undefined;matches=[];options=[];
+    menu.hidden=true;menu.replaceChildren();
+    prompt.removeAttribute('aria-activedescendant');
+  }
+  // Moving a caret need not fire input, and selectionchange may arrive after
+  // the next click. Check again before using the old replacement range.
+  function current(){
+    return query&&!prompt.disabled&&prompt.selectionStart===query.end&&prompt.selectionEnd===query.end&&
+      prompt.value===query.text;
+  }
+  function moved(){if(query&&!current())hide();}
   function highlight(){
     [...menu.children].forEach((n,i)=>n.setAttribute('aria-selected',i===index));
     const item=menu.children[index];
@@ -124,7 +138,7 @@ export function referencePicker(ctx,prompt,tokens){
       item.scrollIntoView({block:'nearest'});
     }
   }
-  function choose(r){
+  function choose(r,start=prompt.selectionStart){
     const name=r.name.replace(/[【】\n]/g,' ');
     let token='@【'+labels[r.type]+' · '+name+'】';
     if(tokens.has(token)&&tokens.get(token).detail!==r.detail)token=token.slice(0,-1)+' · '+r.detail+'】';
@@ -139,7 +153,7 @@ export function referencePicker(ctx,prompt,tokens){
     const available=catalog(ctx);
     for(const item of items){
       const r=available.find(t=>t.type===item.type&&t.detail===item.key);
-      if(r){start=prompt.selectionStart;choose(r);}
+      if(r)choose(r);
     }
   }
   prompt.addEventListener('resources',e=>insert(e.detail));
@@ -152,29 +166,36 @@ export function referencePicker(ctx,prompt,tokens){
   function search(){
     const prefix=prompt.value.slice(0,prompt.selectionStart);
     const match=prefix.match(/@([^@\n【】]*)$/);
-    if(!match||prompt.disabled){hide();return;}
-    start=prefix.length-match[0].length;
+    if(!match||prompt.disabled||prompt.selectionEnd!==prefix.length){hide();return;}
+    query={text:prompt.value,start:prefix.length-match[0].length,end:prefix.length};
     const q=match[1].trim().toLowerCase();
     matches=catalog(ctx).filter(r=>
       [labels[r.type],r.name,r.detail].some(t=>t.toLowerCase().includes(q)));
     options=[];index=0;menu.replaceChildren();
     showMore();
-    menu.hidden=!options.length;
-    if(!menu.hidden)highlight();
+    if(!options.length)return hide();
+    menu.hidden=false;highlight();
   }
   function showMore(){
+    const origin=query;
     menu.querySelector('[data-more]')?.remove();
     const page=matches.slice(options.length,options.length+40);
     options.push(...page);
     for(const r of page){
-      const item=button('',()=>choose(r));
+      const item=button('',()=>{
+        if(query!==origin)return;
+        if(!current())return hide();
+        choose(r,origin.start);
+      });
       item.id='aiMention'+menu.childElementCount;item.setAttribute('role','option');
       item.append(el('span','',labels[r.type]),el('strong','',r.name),el('small','',r.detail));
       item.onmousedown=e=>e.preventDefault();
       menu.append(item);
     }
     if(options.length<matches.length){
-      const more=button(ui('显示更多','Show more')+' · '+options.length+'/'+matches.length,showMore);
+      const more=button(ui('显示更多','Show more')+' · '+options.length+'/'+matches.length,()=>{
+        if(origin===query&&current())showMore();
+      });
       more.dataset.more='';more.onmousedown=e=>e.preventDefault();
       menu.append(more);
     }
@@ -182,14 +203,17 @@ export function referencePicker(ctx,prompt,tokens){
   prompt.addEventListener('keydown',e=>{
     if(menu.hidden||e.isComposing||e.metaKey||e.ctrlKey)return;
     if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;
+    if(e.shiftKey&&e.key!=='Escape'){hide();return;}
     e.preventDefault();
-    if(e.key==='Escape')hide();
-    else if(e.key==='Enter')choose(options[index]);
+    if(e.key==='Escape'||!current())hide();
+    else if(e.key==='Enter')choose(options[index],query.start);
     else {
       if(e.key==='ArrowDown'&&index===options.length-1&&options.length<matches.length)showMore();
       index=(index+(e.key==='ArrowDown'?1:-1)+options.length)%options.length;highlight();}
   });
-  prompt.addEventListener('blur',()=>{hide();});
+  for(const event of ['selectionchange','keyup','pointerup'])prompt.addEventListener(event,moved);
+  prompt.addEventListener('blur',hide);
+  prompt.addEventListener('compositionstart',hide);
   prompt.addEventListener('compositionend',search);
   prompt.addEventListener('input',e=>{if(!e.isComposing)search();});
   function valid(text=prompt.value){

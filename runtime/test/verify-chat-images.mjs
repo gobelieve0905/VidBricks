@@ -272,6 +272,12 @@ try{
       assert.deepEqual(await controls(),[]);
       await page.keyboard.press('Escape');
       await page.waitForSelector('#aiMentions',{hidden:true});
+      await fill(notes+'@');
+      await page.waitForSelector('#aiMentions [aria-selected=true]',{visible:true});
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForSelector('#aiMentions',{hidden:true});
+      assert.equal(await page.$eval('#aiPrompt',n=>n.value),notes+'@');
+      assert.equal(await count(),12);
       await fill(notes);
       await page.click('#aiSheet .agentConnection summary');
       await page.waitForSelector('#aiSheet .agentConnection[open]');
