@@ -200,6 +200,9 @@ export function mountAssistant(ctx) {
     if(Object.keys(read().choice).length)for(const option of mode.options)
       if(['generate','restore'].includes(option.value)){option.disabled=true;option.textContent+=ui('（切回母版）',' (master only)');}
     const model=modelPicker(api,warn,true,{id:scene.id,session:store.id},store);
+    // A new chat has no session ID yet. Probe the available native agents in
+    // parallel with history loading, then bind the discovered chat below.
+    if(!store.id)void model.linkChat(undefined);
     const snapshots=dropdown([]);snapshots.id='snapshots';
     const editing=()=>!creation.enabled()&&mode.value!=='restore';
     function sameSelection(ids){return ids.length===observed.length&&ids.every((v,i)=>v===observed[i]);}
