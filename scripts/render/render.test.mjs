@@ -575,6 +575,33 @@ test('stateful painters keep executing across partial updates, repeats and trans
   assert.notEqual(expected[5],expected[6]);
 });
 
+// A seek may reuse the visible decoder or promote a preloaded one. Sample
+// the paint marker in the same browser task, before another CDP round trip.
+async function checkVideoPaint(snapshot){
+  const {withPage}=await import('./browser.mjs');
+  const {seekAndCapture}=await import('./surface.mjs');
+  await withPage({...snapshot,offlineFrames:true},async({page})=>{
+    await page.evaluate('window.capture = '+seekAndCapture.toString());
+    const frames=[0,1,2,3,9,7,4];
+    const painted=await page.evaluate(async frames=>{
+      const seek=window.seekFrame,seen=[];
+      let painted;
+      window.seekFrame=async f=>{
+        const result=await seek(f);
+        requestAnimationFrame(()=>{painted=f;});
+        return result;
+      };
+      for(const [index,f] of frames.entries()){
+        const options=index<4?{mode:'screen',hasVideo:true,reuseScreen:true}:{};
+        await window.capture({f,...options});
+        seen.push(painted);
+      }
+      return seen;
+    },frames);
+    assert.deepEqual(painted,frames);
+  });
+}
+
 test('video cache skips unchanged source frames, resumes after hits and invalidates on same-name replacement',
   {skip:!['darwin','win32'].includes(process.platform)},async t=>{
   const {project}=await import('../../runtime/test/media-demo.mjs');
@@ -605,6 +632,7 @@ test('video cache skips unchanged source frames, resumes after hits and invalida
       return {record,hashes:JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json')))};
     };
     const original=await load();
+    await checkVideoPaint(original);
     const a=await run('first',original);
     assert(!a.record.browser.cached);
     assert.equal(new Set(a.hashes).size,12);
@@ -644,7 +672,9 @@ test('video cache skips unchanged source frames, resumes after hits and invalida
     const b=await run('edited',edited);
     assert(!b.record.browser.cached);
     assert.equal(b.record.cachedFrames,8);
-    assert.deepEqual(b.hashes,(await run('sequential',edited,false)).hashes);
+    const sequential=await run('sequential',edited,false);
+    assert.deepEqual(b.hashes,sequential.hashes);
+    assert.equal(b.record.audioSha256,sequential.record.audioSha256);
     assert.notEqual(a.hashes[3],b.hashes[3]);
     assert.equal(a.record.audioSha256,b.record.audioSha256);
     await source(2);

@@ -32,8 +32,8 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
   const done=route=>profile?{route,metrics}:route;
   async function screen(){
     metrics.routeMs=performance.now()-ready;
-    if(!reuseScreen&&!hasVideo)return done('screen');
     const stage=document.getElementById('stage');
+    if(!reuseScreen&&!hasVideo&&!stage?.querySelector('video'))return done('screen');
     // Stretch and hold can map adjacent output frames to the same media
     // sample. Markup alone cannot distinguish changing video pixels.
     const videos=[...stage.querySelectorAll('video')].filter(v=>!v.parentElement.matches('[data-vb-ahead],[data-vb-held]'));
@@ -44,22 +44,24 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
     // A preloaded element with the same URL has its own first texture.
     // Track actual decoder nodes, including those behind custom overlays.
     const seen=window.seekFrame.visibleSources??=new WeakMap();
-    const prime=hasVideo&&videos.some(v=>v.currentSrc&&seen.get(v)!==v.currentSrc);
+    const first=videos.some(v=>v.currentSrc&&seen.get(v)!==v.currentSrc);
     for(const v of videos)seen.set(v,v.currentSrc);
-    const repeat=!prime&&key!==null&&key===window.seekFrame.lastMarkup;
+    const repeat=!first&&key!==null&&key===window.seekFrame.lastMarkup;
     window.seekFrame.lastMarkup=key;
     const active=videos[0];
     // A paused decoder can be ready before the compositor has submitted
     // its first texture. The first visible frame after a cut or cache hit
     // must cross a paint boundary, even without a spare decoder.
-    if(prime||active&&(!window.seekFrame.lastVideo||active.currentSrc!==window.seekFrame.lastSource)){
+    if(first||active&&(!window.seekFrame.lastVideo||active.currentSrc!==window.seekFrame.lastSource)){
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    }else if(!repeat&&active&&active!==window.seekFrame.lastVideo&&stage.querySelector('[data-vb-ahead],[data-vb-held]')){
+    }else if(!repeat&&active){
+      // A seek on the same element can finish before its new frame is
+      // submitted, including a direct observation without a preload slot.
       await new Promise(resolve=>requestAnimationFrame(resolve));
     }
     window.seekFrame.lastVideo=active;
     window.seekFrame.lastSource=active?.currentSrc;
-    if(prime)return {route:'screen',prime:true,...(profile?{metrics}:{})};
+    if(hasVideo&&first)return {route:'screen',prime:true,...(profile?{metrics}:{})};
     return done(repeat?'repeat':'screen');
   }
   if(mode!=='opaque-canvas'&&!autoCanvas)return screen();
