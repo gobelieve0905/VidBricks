@@ -108,6 +108,13 @@ try{
       // Cancelling a request to revise must keep both the preview and draft.
       const another=await compose('   拍下一场\n先不改配乐  ');
       await page.click('.briefReview>summary');
+      await page.click('.briefReview details>summary');
+      await page.waitForSelector('.briefReview details small',{visible:true});
+      assert.ok(await page.$eval('.briefReview',n=>n.scrollHeight<=n.clientHeight+1&&n.scrollWidth<=n.clientWidth+1));
+      assert.doesNotMatch(await page.$eval('.briefReview',n=>n.textContent),/保留项冲突|需要确认|未核实落实情况/);
+      assert.match(await page.$eval('.briefReview',n=>n.textContent),/只改颜色.*scene:title.*不要改动其他元素/s);
+      await page.click('.briefReview .allChanges');
+      assert.ok(await page.$eval('.aiImpact',n=>n.open&&n.firstElementChild===document.activeElement));
       await page.click('.briefReview button');
       await page.waitForSelector('#aiDraftReuse[open]');
       await page.keyboard.press('Escape');

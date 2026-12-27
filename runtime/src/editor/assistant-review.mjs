@@ -133,7 +133,8 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
     }
 
   }
-  if(review)right.append(impactPanel({current,review,split,studio,togglePreview,safe}));
+  const impact=review&&impactPanel({current,review,split,studio,togglePreview,safe});
+  if(impact)right.append(impact);
   if(result.previewOnly&&!result.conflict)right.append(el('p','',ui('独立方案，仅预览。原稿保持不变。','Independent preview. Your draft is unchanged.')));
   if(result.conflict){
     conflict.hidden=false;
@@ -148,17 +149,28 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
   const details=el('details','aiDiff');
   details.append(el('summary','',changes.length?ui('查看修改','Changes')+' · '+changes.length:ui('查看对比与检查记录','Compare and review')));
   if(current.assessment?.length){
-    const review=el('details','briefReview');
-    review.append(el('summary','',ui('逐条核对','Review requirements')));
-    const states={changed:ui('有变化，待核对','Changed · check'),conflict:ui('保留项冲突','Conflict'),
-      unverified:ui('未核实落实情况','Unverified'),review:ui('需要确认','Confirm')};
+    const list=el('details','briefReview');
+    list.append(el('summary','',ui('逐条核对','Review requirements')+' · '+current.assessment.length));
+    if(current.assessment[0].unavailable)list.append(el('small','warning',
+      ui('无法对比本轮图层，请核对原稿与预览。','Layer comparison unavailable. Check the draft and preview.')));
     for(const row of current.assessment){
-      review.append(el('p','', '#'+row.number+' · '+row.value+' · '+states[row.state]));
-      for(const c of row.actual.slice(0,8))review.append(el('small','',c.layer+' · '+c.path.join('.')+' · '+c.from+'–'+(c.to-1)+'f'));
+      list.append(el('p','', '#'+row.number+' · '+row.value));
+      if(!row.actual.length)continue;
+      const evidence=el('details');
+      evidence.append(el('summary','',ui('本轮引用图层的修改','Changes to mentioned layers this turn')+' · '+row.actual.length));
+      evidence.ontoggle=()=>{
+        if(!evidence.open||evidence.childElementCount>1)return;
+        for(const c of row.actual)evidence.append(el('small','',c.layer+' · '+property(c.path)+' · '+span(c)));
+      };
+      list.append(evidence);
     }
-    review.append(button(ui('修订要求并放弃旧预览','Revise and discard preview'),()=>
+    list.append(button(ui('修订要求并放弃旧预览','Revise and discard preview'),()=>
       reuse(current.brief,()=>{reset();task.open=true;})));
-    right.append(review);
+    if(impact)list.append(button(ui('查看整份预览的修改','See all preview changes'),()=>{
+      impact.open=true;
+      impact.firstElementChild.focus();
+    },'allChanges'));
+    right.append(list);
   }
   const validation=result.progress?.report?.validation;
   if(validation){

@@ -119,7 +119,10 @@ try {
       await page.keyboard.sendCharacter('只改标题；保留价格；最后停一下');
       await page.click('.taskScope summary');
       await page.waitForSelector('.briefRows button',{visible:true});
-      assert.match(await page.$eval('.briefRows',n=>n.innerText),/准备修改.*保持不变.*需要确认/s);
+      assert.deepEqual(await page.$$eval('.briefRows>div button:first-child',buttons=>buttons.map(b=>b.textContent)),
+        ['#1 · 只改标题','#2 · 保留价格','#3 · 最后停一下']);
+      await page.click('.briefRows>div:nth-child(2) button:first-child');
+      assert.equal(await page.$eval('#aiPrompt',n=>n.value.slice(n.selectionStart,n.selectionEnd)),'保留价格');
       await page.click('.briefRows>div:last-child button:last-child');
       assert.doesNotMatch(await value('#aiPrompt'),/停一下/);
       await page.click('.taskScope summary');

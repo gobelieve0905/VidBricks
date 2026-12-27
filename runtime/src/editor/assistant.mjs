@@ -743,11 +743,11 @@ export function mountAssistant(ctx) {
       const pinned=params?.scope?.kind==='shot'&&result.scope?
         {kind:'range',from:result.scope.from,to:result.scope.to,targets:params.scope.targets}:params?.scope;
       const brief=params?.prompt??result.progress?.prompt??'';
-      const rows=briefRows(brief);
+      const rows=result.next?briefRows(brief):[];
       let assessment=[];
-      if(result.next&&rows.length>1){
-        try{assessment=reviewBrief(rows,propertyChanges(params?.doc??base.current,result.next,scene.id));}
-        catch{assessment=reviewBrief(rows,[]);}
+      if(rows.length>1){
+        try{assessment=reviewBrief(rows,params?.references??[],()=>propertyChanges(params?.doc??base.current,result.next,scene.id));}
+        catch{assessment=rows.map(row=>({...row,actual:[],unavailable:true}));}
       }
       steps.push({brief,request:result.next?candidateBrief(params):undefined,assessment,base:base.current,number:++versionNumber,action:mode.value,scope:pinned,result,turn,
         generation:base.generation,version:base.version,revision:base.revision,choice:base.choice});

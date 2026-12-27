@@ -1026,10 +1026,14 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .taskIdeas button{font-size:11px;height:26px;border-radius:12px;padding:0 9px}
 #aiSheet .taskIdeas summary{font-size:11px;cursor:pointer;color:#c9c9d2}
 .taskScope{font-size:12px;color:#c9c9d2;overflow-wrap:anywhere}
-.taskScope summary{cursor:pointer}
-.briefRows,.briefReview{max-height:22vh;overflow:auto}
+.taskScope summary,.briefReview summary{cursor:pointer}
+.taskScope:not([open]) summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .briefRows>div{display:flex;gap:4px;margin-top:4px}
-#aiSheet .briefRows button:first-child{flex:1;min-width:0;white-space:normal;height:auto;text-align:left;overflow-wrap:anywhere}
+#aiSheet .briefRows button:first-child{flex:1;min-width:0;white-space:pre-wrap;height:auto;text-align:left;overflow-wrap:anywhere}
+.briefReview{overflow-wrap:anywhere}
+.briefReview p{white-space:pre-wrap}
+.briefReview details{margin:4px 0 8px;padding-inline-start:12px}
+.briefReview>button{margin:4px 4px 0 0;max-width:calc(100% - 4px);white-space:normal;min-height:30px;height:auto}
 .briefReview small{display:block;overflow-wrap:anywhere}
 .agentConnection{font-size:11px;color:#c9c9d2}
 .nativeThread{color:#ffac73;font-size:12px;text-underline-offset:3px}
@@ -1142,7 +1146,6 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #library #filters svg{display:none}
 #library #customRail{margin:0;width:26px;height:27px;padding:0}
 #library #unfold{display:none}
-.taskScope summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .notePanel>select{background:var(--well);padding:5px;width:auto}
 .notePanel>button{display:inline-flex;margin:4px 3px}
 .notePanel.inlineNote>button{display:none}

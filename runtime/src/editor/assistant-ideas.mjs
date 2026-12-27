@@ -49,22 +49,35 @@ export function briefRows(text){
     if(c&&!/[，,；;。\n]/.test(c))continue;
     const value=text.slice(start,i).trim();
     if(value){
-      const kind=/^(?:请)?(?:保持|保留|不改|禁止|不要|keep\b|preserve\b)|不变$/i.test(value)?'keep':
-        /几个|一会|稍微|一下|越来越|待确认|[?？]/.test(value)?'confirm':'edit';
-      rows.push({number:rows.length+1,value,kind,start:start+text.slice(start,i).indexOf(value),end:i});
+      rows.push({number:rows.length+1,value,start:start+text.slice(start,i).indexOf(value),end:i});
     }
     start=i+1;
   }
   return rows;
 }
 
-export function reviewBrief(rows,changes){
-  return rows.map(row=>{
-    const field=/价格|文字|标题|文案|text|price/i.test(row.value)?'text':
-      /换图|素材|image/i.test(row.value)?'asset':/光晕|蒸汽|glow|steam/i.test(row.value)?'effects':null;
-    const actual=changes.filter(c=>c.layer&&(row.value.includes(c.layer)||c.name&&row.value.includes(c.name))&&
-      (!field||c.path.includes(field)));
-    const state=actual.length?(row.kind==='keep'?'conflict':'changed'):row.kind==='edit'?'unverified':'review';
-    return {...row,actual,state};
+// A mention identifies a layer, not the user's intention for that layer.
+// Only link changes from this turn, using the bindings sent with the request.
+export function reviewBrief(rows,references,readChanges){
+  const layers=new Map();
+  const review=rows.map(row=>{
+    const actual=[];
+    for(const r of references){
+      if(!r.token||!row.value.includes(r.token))continue;
+      const ids=r.type==='layer'?[r.id]:r.type==='component'?r.ids??[]:[];
+      for(const id of ids){
+        if(!id)continue;
+        if(!layers.has(id))layers.set(id,new Set());
+        layers.get(id).add(actual);
+      }
+    }
+    return {...row,actual};
   });
+  if(layers.size)for(const {layer,name,path,from,to} of readChanges()){
+    const lists=layers.get(layer);
+    if(!lists)continue;
+    const evidence={layer,name,path,from,to};
+    for(const list of lists)list.push(evidence);
+  }
+  return review;
 }

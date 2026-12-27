@@ -71,19 +71,33 @@ test('T9.4 一次融合与长期规则的影响不同，查看不写回',()=>{
 
 import {briefRows,reviewBrief} from '../src/editor/assistant-ideas.mjs';
 import {adCases} from './ad-cases.mjs';
-test('T9.5 五类第三轮意见，保留引号、标号和不确定项，不猜测已完成',()=>{
-  const start=performance.now();
+test('分项保留原话和标号，不从否定、引语、问句或同名对象推断修改意图',()=>{
   for(const spec of adCases){
     const rows=briefRows(spec.revision+'；保持'+spec.keep+'；最后停一下');
-    assert.ok(rows.some(r=>r.kind==='keep'));
-    assert.equal(rows.at(-1).kind,'confirm');
-    assert.equal(reviewBrief(rows,[])[0].state,'unverified');
+    assert.equal(rows.at(-1).value,'最后停一下');
+    assert.deepEqual(rows.map(row=>row.number),rows.map((_,i)=>i+1));
+    assert.ok(rows.every(row=>!('kind' in row)));
   }
-  const rows=briefRows('改标题为“清新，夏天”；保留价格；只改第 2 镜头');
+  const rows=briefRows('改标题为“清新，夏天”；不要保留旧价格；Keep the line “Is this a change?”');
   assert.deepEqual(rows.map(r=>r.number),[1,2,3]);
-  const actual=reviewBrief(rows,[{layer:'price',name:'价格',path:['text'],from:10,to:30}]);
-  assert.deepEqual(actual.map(r=>r.state),['unverified','conflict','unverified']);
-  console.log('本地分项核对耗时 ms',performance.now()-start);
+  const review=reviewBrief(rows,[],()=>assert.fail('无明确引用，无需重复比较整份工程'));
+  assert.ok(review.every(row=>!('state' in row)&&!row.actual.length));
+});
+
+test('逐项核对只按实际引用的图层和组件实例列出变更，不猜字段、立场或省略后续修改',()=>{
+  const layer='@【图层 · 说明】',part='@【组件 · 节拍，标记】';
+  const refs=[{type:'layer',token:layer,id:'caption',referenceOnly:true},
+    {type:'component',token:part,ids:['pulse','tick']},{type:'asset',token:'@【素材 · 样本】',id:'other'}];
+  const rows=briefRows('保留标题 '+layer+' 的动效？；'+part+' and '+layer+'；说明；@【素材 · 样本】');
+  const changes=['other','pulse','tick',...Array(10).fill('caption')].map((layer,i)=>
+    ({layer,name:'说明',path:['keys',i,'opacity'],from:0,to:90}));
+  let reads=0;
+  const result=reviewBrief(rows,refs,()=>{reads++;return changes;});
+  assert.equal(reads,1);
+  assert.deepEqual(result.map(r=>r.actual.length),[10,12,0,0]);
+  assert.deepEqual(result[0].actual.at(-1),changes.at(-1));
+  assert.ok(result.every(row=>!('state' in row)));
+  assert.deepEqual(reviewBrief(rows,refs,()=>[]).map(r=>r.actual.length),[0,0,0,0]);
 });
 
 test('明确移动绕过模型但保留锁定校验、实际前后画面和草稿隔离',async t=>{

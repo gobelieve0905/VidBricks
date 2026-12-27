@@ -1,6 +1,5 @@
 import {directives} from '../turn-directives.mjs';
 import {briefRows} from './assistant-ideas.mjs';
-import {requestScope} from '../creation-impact.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,el,modal} from './forms.mjs';
 
@@ -34,7 +33,6 @@ export function taskSummary({prompt,read,scene,writePrompt,target}){
   const taskTitle=el('summary'),taskBody=el('small');
   const clauses=el('div','briefRows');
   task.append(taskTitle,taskBody,clauses);
-  const kinds={edit:ui('准备修改','Change'),keep:ui('保持不变','Preserve'),confirm:ui('需要确认','Confirm')};
   function showClauses(){
     clauses.replaceChildren();
     if(!task.open)return;
@@ -42,7 +40,8 @@ export function taskSummary({prompt,read,scene,writePrompt,target}){
     if(rows.length<2)return;
     for(const row of rows){
       const line=el('div');
-      const change=button('#'+row.number+' · '+kinds[row.kind]+' · '+row.value,()=>{
+      const change=button('#'+row.number+' · '+row.value,()=>{
+        if(text!==prompt.value)return;
         prompt.focus();prompt.setSelectionRange(row.start,row.end);
       });
       change.title=ui('在输入框中修改对象或范围','Edit target or range in the brief');
@@ -61,13 +60,6 @@ export function taskSummary({prompt,read,scene,writePrompt,target}){
     if(!text){task.open=false;taskTitle.textContent=taskTitle.title=taskBody.textContent='';return;}
 
     let scope=ids.map(id=>state.bound.graph.nodes.get(id)?.name??id).join(', ')||ui('当前合成','Composition');
-    if(task.open){
-      try{
-        const impact=requestScope(scene,{prompt:text,selection:ids,frame:state.frame},state.current.values);
-        if(impact.kind==='rule')scope+=' · '+ui('长期规则 · 检查后续关卡与锁定副本','Rule · check subsequent levels and locked copies');
-        if(impact.kind==='operation')scope+=' · '+ui('仅本次操作 · ','Single operation · ')+impact.event;
-      }catch(error){scope+=' · '+error.message;}
-    }
     if(actual.kind==='range')scope+=ui(' · 第 '+actual.from+'–'+(actual.to-1)+' 帧',' · Frames '+actual.from+'–'+(actual.to-1));
     const gate=directives(text);
     if(gate.readOnly)scope=ui('仅咨询','Read only')+' · '+scope;
