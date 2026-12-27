@@ -1,7 +1,7 @@
 import {recycleChat} from './chat-store.mjs';
 import path from 'node:path';
 import {activeChats,creationLocks,localFolder,readLocal,saveLocal,checkDocument,sampleDocument} from './trial.mjs';
-import {publicText} from '../src/agent-connection.mjs';
+import {publicText} from '../src/agent-progress.mjs';
 export {publicText};
 
 // Display records only. Never feed these back into the agent or replace a

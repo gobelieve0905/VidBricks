@@ -7,7 +7,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {readJson} from './files.mjs';
 import {agentCatalog,preferAgent,setProjectExternalLauncher,clearProjectExternalLauncher} from './agent-catalog.mjs';
 import {bind,binding} from './agent-sessions.mjs';
-import {publicText} from './agent-connection.mjs';
+import {publicText} from './agent-progress.mjs';
 import {acpClient} from './agent-acp.mjs';
 import {claudeClient} from './agent-claude.mjs';
 import {codexClient} from './agent-codex.mjs';

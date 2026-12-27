@@ -5,7 +5,7 @@ import {projectBytes} from './project-size.mjs';
 import {clientPath} from './agents.mjs';
 import {taskCommandGuard} from './task-command.mjs';
 import {createInvitation} from './studio-task.mjs';
-import {publicText} from './agent-connection.mjs';
+import {publicText} from './agent-progress.mjs';
 import {assertSkillManifest,skillIdentity} from './skill-manifest.mjs';
 
 // The bridge works with a native terminal (including WSL) without network
