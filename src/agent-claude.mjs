@@ -130,6 +130,11 @@ export function claudeClient(entry,ctx){
       }
       if(e.type==='assistant'){
         for(const b of e.message?.content??[]){
+          if(ctx.replyImages&&!e.parent_tool_use_id&&!e.isReplay&&session&&e.session_id===session&&
+            e.message?.role==='assistant'&&b.type==='image'){
+            const source=b.source?.type==='base64'?b.source:undefined;
+            ctx.replyImages.add([{type:'image',data:source?.data,mimeType:source?.media_type,annotations:b.annotations}]);
+          }
           if(b.type==='tool_use')activity(ctx,b.name,b.id);
           if(b.type==='thinking'||b.type==='redacted_thinking')think(ctx,0);
           if(b.type==='text'&&e.message?.stop_reason!=='end_turn')say(ctx,b.text);

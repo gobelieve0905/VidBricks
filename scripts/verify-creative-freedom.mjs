@@ -23,7 +23,7 @@ else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作�
       'test/agent-design-interactions.test.mjs','runtime/test/editor-jobs.test.mjs','test/agent-frame-efficiency.test.mjs','test/runtime-handoff.test.mjs',
       'test/native-agents.test.mjs','test/author-js.test.mjs','test/author-parity.test.mjs','test/author-experiments.test.mjs','test/author-media-context.test.mjs',
       'runtime/test/requirement-evidence.test.mjs','runtime/test/selection-author.test.mjs','runtime/test/chat-intent.test.mjs',
-      'test/scene-compute.test.mjs',
+      'test/scene-compute.test.mjs','test/agent-reply-images.test.mjs',
       'runtime/test/production-session.test.mjs','runtime/test/production-resources.test.mjs',
       'runtime/test/pi-history.test.mjs','runtime/test/pi-branch.test.mjs',
       'test/skill.test.mjs','test/layers.test.mjs','test/transform.test.mjs','test/context-budget.test.mjs',
