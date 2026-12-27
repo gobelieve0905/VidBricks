@@ -125,6 +125,9 @@ export function openChats(directory,port){
           rows.get(key).push(t);
         }
         if(rows.size!==chats.size)throw Error('工程记录已变化');
+        for(const {composition,session,revision} of group.chats){
+          if(chatRevision(rows.get(JSON.stringify([composition,session])))!==revision)throw Error('工程记录已变化');
+        }
         const undo=[];
         try{
           for(const [key,{session,composition}] of chats){

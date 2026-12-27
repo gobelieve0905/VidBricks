@@ -94,6 +94,33 @@ test('跨工程和跨合成从尾部分页，版本变化不得错拼历史或�
     }
   }finally{remote.close();chats.close();}
 });
+test('回收前正文刚被替换，即便会话键未变也不清空新记录',async()=>{
+  const local=path.join(home,'Study'),peer=path.join(home,'Audio');
+  for(const root of [local,peer])fs.mkdirSync(root);
+  registerProject(peer,[]);
+  const api=openChats(local,32345),read=fs.readFileSync;
+  try{
+    for(const [root,composition,prompt,action] of [[local,'Graph','检查图例','clearHistory'],[peer,'Voice','补录旁白','deleteFolder']]){
+      remember(root,{composition,session:randomUUID(),prompt,result:'old'});
+      const file=path.join(root,'.vidbricks','conversation','history.json');
+      const updated=read(file,'utf8').replace('"old"','"new"');
+      const {project,version}=api.list().groups.find(g=>g.name===path.basename(root));
+      let reads=0;
+      fs.readFileSync=(src,...args)=>{
+        const result=read(src,...args);
+        if(src===file&&++reads===1)fs.writeFileSync(file,updated);
+        return result;
+      };
+      await assert.rejects(api.request({selection:{project},action,value:version}),/变化|更新/);
+      fs.readFileSync=read;
+      assert.equal(read(file,'utf8'),updated);
+      const next=api.list().groups.find(g=>g.project===project);
+      assert.equal((await api.request({selection:{project},action,value:next.version})).deleted,1);
+      assert.deepEqual(history(root),[]);
+    }
+  }finally{fs.readFileSync=read;api.close();}
+});
+
 test('同毫秒的分支按版本和序号定位，保留展示记录并隔离原生绑定和权限',async()=>{
   const folder=path.join(home,'Branches');
   fs.mkdirSync(folder);
