@@ -54,6 +54,23 @@ function announce(info) {
   return info;
 }
 
+// Windows can briefly deny access to a directory while another handle to
+// the same startup lock is closing. Retry only the contested filesystem work.
+const sharingError=error=>['EPERM','EACCES','EBUSY'].includes(error.code);
+async function releaseLock(lock,owner) {
+  for(const remove of [()=>fs.unlinkSync(path.join(lock,owner)),()=>fs.rmdirSync(lock)]){
+    for(let attempt=0;;attempt++){
+      try { remove(); break; }
+      catch(error){
+        // A concurrent cleaner may have freed the old lock. Never touch a replacement.
+        if(['ENOENT','ENOTEMPTY','EEXIST'].includes(error.code))return;
+        if(!sharingError(error)||attempt>=5)throw error;
+        await delay(50);
+      }
+    }
+  }
+}
+
 // Serialize first launch per data directory. Two apps racing for the preferred
 // port must not both recover jobs and publish different fallback addresses.
 async function connect() {
@@ -69,14 +86,10 @@ async function connect() {
   try {
     fs.writeFileSync(path.join(pending,owner),'',{flag:'wx'});
     for (;;) {
-      const stat=fs.lstatSync(lock,{throwIfNoEntry:false});
-      if(!stat){
-        try { fs.renameSync(pending,lock); break; }
-        catch(error){
-          if(!['EEXIST','ENOTEMPTY','EPERM','EACCES'].includes(error.code))throw error;
-        }
-      }else if(stat.isDirectory()&&Date.now()-stat.mtimeMs>30000){
-        try{
+      try{
+        const stat=fs.lstatSync(lock,{throwIfNoEntry:false});
+        if(!stat){ fs.renameSync(pending,lock); break; }
+        if(stat.isDirectory()&&Date.now()-stat.mtimeMs>30000){
           const names=fs.readdirSync(lock);
           if(names.length===1&&/^owner-[a-f0-9-]{36}$/.test(names[0])){
             const marker=path.join(lock,names[0]);
@@ -84,15 +97,17 @@ async function connect() {
           }
           fs.rmdirSync(lock);
           continue;
-        }catch(error){
-          if(!['ENOENT','ENOTEMPTY','EEXIST'].includes(error.code))throw error;
         }
+      }catch(error){
+        if(sharingError(error)){
+          if(Date.now()>deadline)throw error;
+        }else if(!['ENOENT','ENOTEMPTY','EEXIST'].includes(error.code))throw error;
       }
       if(Date.now()>deadline)throw failure('后台正在启动，请稍后重试。','The local service is starting. Retry shortly.');
       await delay(100);
     }
   }catch(error){
-    fs.rmSync(pending,{recursive:true,force:true});
+    fs.rmSync(pending,{recursive:true,force:true,maxRetries:3});
     throw error;
   }
   try {
@@ -117,8 +132,7 @@ async function connect() {
       'Could not bind the preferred or fallback port. Check local network permissions.\n'+logFile);
     throw failure('本机后台启动失败，请查看日志。\n'+logFile,'Local service failed to start. Check the log.\n'+logFile);
   } finally {
-    fs.unlinkSync(path.join(lock,owner));
-    fs.rmdirSync(lock);
+    await releaseLock(lock,owner);
   }
 }
 
@@ -126,7 +140,8 @@ export async function daemon() {
   try { return await connect(); }
   catch (e) {
     if (e.startup) throw e;
-    throw failure('无法启动本机后台，请检查数据目录及读写权限。\n'+stateDir,
-      'Cannot start local service. Check the data folder and permissions.\n'+stateDir);
+    const detail=e.code?' ('+[e.syscall,e.code].filter(Boolean).join(' ')+')':'';
+    throw failure('无法启动本机后台，请检查数据目录及读写权限。'+detail+'\n'+stateDir,
+      'Cannot start local service. Check the data folder and permissions.'+detail+'\n'+stateDir);
   }
 }
