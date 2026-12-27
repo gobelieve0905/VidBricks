@@ -55,9 +55,10 @@ function decodeBytes(data){
   return bytes;
 }
 
-function preview(rows,index,importImage){
-  const box=modal('chatImagePreview',ui('本次附图','Attached images'),'image');
-  box.dialog.ariaLabel=ui('预览附图','Preview attachments');
+function preview(rows,index,importImage,attach){
+  const title=attach?ui('回复图片','Reply images'):ui('本次附图','Attached images');
+  const box=modal('chatImagePreview',title,'image');
+  box.dialog.ariaLabel=attach?title:ui('预览附图','Preview attachments');
   const image=el('img'),caption=el('span');
   const prev=button(ui('上一张','Previous'),()=>show(index-1));
   const next=button(ui('下一张','Next'),()=>show(index+1));
@@ -65,22 +66,43 @@ function preview(rows,index,importImage){
     box.dialog.close();void importImage(rows[index]);
   });
   save.id='chatImportImage';
+  const download=button(ui('下载原图','Download original'),()=>{
+    const link=el('a');
+    link.download=rows[index].name;link.href=image.src;
+    link.click();
+  });
+  const use=button(ui('附到下一条','Attach to draft'),()=>{
+    box.dialog.close();attach(rows[index]);
+  });
+  download.id='chatDownloadImage';use.id='chatAttachReply';
   async function show(i){
     if(i<0||i>=rows.length)return;
     index=i;
     const row=rows[i];
     prev.disabled=i===0;next.disabled=i===rows.length-1;
     caption.textContent=(i+1)+' / '+rows.length+' · '+row.name;
-    image.alt=row.name;image.removeAttribute('src');box.warn('');save.disabled=true;
+    image.alt=row.name;image.removeAttribute('src');box.warn('');
+    save.disabled=download.disabled=use.disabled=true;
     const value=await row.ready;
     if(i!==index)return;
-    if(value){image.src=value.src;save.disabled=false;}
-    else box.warn(ui('图片无法读取','Cannot read image'));
+    if(value){
+      image.src=value.src;
+      try{
+        await image.decode();
+        if(i===index)save.disabled=download.disabled=use.disabled=false;
+        return;
+      }catch{if(i!==index)return;}
+    }
+    box.warn(ui('图片无法读取','Cannot read image'));
   }
   box.main.append(image);
   box.footer.append(caption);
   if(rows.length>1)box.footer.append(prev,next);
-  box.footer.append(save);
+  if(attach){
+    const actions=el('div','replyActions');
+    actions.append(download,use,save);
+    box.footer.append(actions);
+  }else box.footer.append(save);
   box.dialog.addEventListener('keydown',event=>{
     if(event.key==='ArrowRight'||event.key==='ArrowLeft'){
       event.preventDefault();void show(index+(event.key==='ArrowRight'?1:-1));
@@ -89,7 +111,52 @@ function preview(rows,index,importImage){
   void show(index);box.show();
 }
 
-export function chatImages({store,prompt,composer,warn,change,importReferences}){
+// Keep received files in this chat's memory only. Views get temporary URLs
+// that are released on disposal, even if the user keeps the chat draft.
+function replies(store,lifetime,attach,importReferences){
+  const files=store.replyFiles??=new Map(),urls=new Map();
+  lifetime.addEventListener('abort',()=>{
+    for(const url of urls.values())URL.revokeObjectURL(url);
+    urls.clear();
+  },{once:true});
+  function receive({id,items}){
+    if(typeof id!=='string'||!Array.isArray(items))return;
+    files.set(id,items.map(({data,mimeType,issue},i)=>{
+      if(issue||!formats.includes(mimeType)||typeof data!=='string')return {issue:issue||'format'};
+      const name='VidBricks-'+id.slice(0,8)+'-'+(i+1)+'.'+mimeType.split('/')[1];
+      try{return {file:new File([decodeBytes(data)],name,{type:mimeType})};}
+      catch{return {issue:'format'};}
+    }));
+  }
+  function gallery({id,count}){
+    const images=files.get(id);
+    if(!images||images.length!==count)return;
+    const figure=el('figure','chatReplyImages'),grid=el('div','replyGrid'),rows=[];
+    for(const [i,{file,issue}] of images.entries()){
+      const error=el('span','replyInfo',(i+1)+' · '+(issue==='size'?
+        ui('超出单次回图容量，请在原生客户端查看。','Too large to display. Check the native client.'):
+        issue==='unavailable'?ui('未收到图片数据，请在原生客户端查看。','No image data received. Check the native client.'):
+          ui('图片格式不支持或文件损坏。','Damaged or unsupported image.')));
+      if(!file){grid.append(error);continue;}
+      if(!urls.has(file))urls.set(file,URL.createObjectURL(file));
+      const src=urls.get(file),index=rows.length;
+      rows.push({file,name:file.name,ready:Promise.resolve({src})});
+      const img=el('img'),view=button('',()=>preview(rows,index,row=>importReferences([row.file]),row=>attach([row.file])));
+      img.loading='lazy';img.decoding='async';
+      img.onerror=()=>view.replaceWith(error);
+      img.alt=ui('回复图片 ','Reply image ')+(i+1);
+      view.title=view.ariaLabel=ui('预览、下载或引用图片 ','Preview, download or use image ')+(i+1);
+      img.src=src;view.append(img);grid.append(view);
+    }
+    figure.append(grid);
+    if(rows.length)figure.append(el('figcaption','replyInfo',
+      ui('图片仅保留在此页面。点击预览，刷新前请下载或导入。','Kept in this tab. Open to preview. Download or import before reloading.')));
+    return figure;
+  }
+  return {receive,gallery};
+}
+
+export function chatImages({store,prompt,composer,warn,change,importReferences,lifetime}){
   const picker=el('input'),list=el('ol','chatImages');
   list.ariaLabel=ui('本次附图，不加入工程','Chat images, not imported into the project');
   picker.type='file';picker.accept=formats.join(',');picker.multiple=true;picker.hidden=true;
@@ -171,5 +238,5 @@ export function chatImages({store,prompt,composer,warn,change,importReferences})
     const media=files.filter(file=>!canAttach(file));
     if(media.length)void importReferences(media);
   });
-  return {picker,list,draw,choose:()=>picker.click()};
+  return {picker,list,draw,choose:()=>picker.click(),...replies(store,lifetime,add,importReferences)};
 }

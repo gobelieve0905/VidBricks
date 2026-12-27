@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import {agentOptions} from '../src/agents.mjs';
 import {imageBlock} from '../src/agent-delivery.mjs';
+import {replyImages} from '../src/agent-reply-images.mjs';
 import {rasterType} from '../src/image-type.mjs';
 import {createWithAgent} from '../src/agent-task.mjs';
 import {checkDraftOutput} from '../src/design-review.mjs';
@@ -306,6 +307,7 @@ export async function agentTurn(ctx,body){
   const options={...agentOptions(ctx,body),confirmDesign:ctx.confirm,composition:id,projectId,chat:body.privateNotes?undefined:session,nativeSession:body.nativeSession,
     ...(loop?{turnLoop:loop}:{}),prompt,
     onBound:ctx.onBound};
+  if(body.includeReplyImages===true&&!body.privateNotes)options.replyImages=replyImages();
   const images=chatImageBlocks(body.chatImages);
   const requireInline=body.requireInline===true||body.attachment?.requireInline===true;
   for(const [i,{mimeType}] of images.entries()){
@@ -347,8 +349,14 @@ export async function agentTurn(ctx,body){
   signal.throwIfAborted();
   const {answer,draft,turns,turnLoop}=result;
   const response=draft.next?await present(ctx,body,draft):{native:true,answer,agentEvidence:draft.metrics};
+  // Only the task response contains bytes. Saved transcripts can identify a
+  // reply in this tab, but cannot retrieve its files or forward them.
+  const items=options.replyImages?.values();
+  const imageReply=items?.length?{id:crypto.randomUUID(),count:items.length}:undefined;
+  if(imageReply)response.replyImages={id:imageReply.id,items};
   if(draft.previewOnly)Object.assign(response,{previewOnly:true,checked:false,summary:draft.issue,warnings:[draft.issue]});
-  if(!draft.next&&!answer)response.answer=draft.partial?'已收到部分文件，尚未生成可预览的工作稿。':'会话已结束，未收到修改提案。';
+  if(!draft.next&&!answer)response.answer=draft.partial?'已收到部分文件，尚未生成可预览的工作稿。':
+    imageReply?(body.language==='en'?'Image reply':'图片回复'):'会话已结束，未收到修改提案。';
   if(result.workspaceChanges?.length){
     response.workspaceChanges=result.workspaceChanges;
     const extra=result.workspaceChanges.filter(f=>!['vidbricks-refine.json','vidbricks-project.json'].includes(f.path));
@@ -361,7 +369,7 @@ export async function agentTurn(ctx,body){
   if(draft.nativeIssue)response.warnings=[...response.warnings??[],draft.nativeIssue];
   if(draft.next)response.summary=[answer,draft.nativeIssue,response.summary].filter(Boolean).join('\n');
   const text=[answer||response.answer||'已收到工作稿',draft.scopeNote].filter(Boolean).join('\n');
-  ctx.record(directory,{action,composition:id,prompt:ctx.brief(),native:true,agent:result.agent??'external',
+  ctx.record(directory,{action,composition:id,prompt:ctx.brief(),native:true,agent:result.agent??'external',imageReply,
     nativeSession:result.session,nativePermissions:result.capability?.nativePermissions,taskChannel:result.capability?.taskChannel,scope:body.scope?.kind,answer:text,result:text,coverage:draft.coverage,agentEvidence:draft.metrics,
     ...(turns?{turns}:{ }),...(turnLoop?{turnLoop}:{ }),
     ...(result.usage?{nativeUsage:result.usage}:{}),hasProposal:!!draft.next||body.previewBase===base});

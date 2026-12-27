@@ -450,6 +450,7 @@ export function mountAssistant(ctx) {
     }));
     discard.id='aiDiscard';
     const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,onHistory:drawIdeas,
+      showReplyImages:meta=>photos.gallery(meta),
       syncSteer:()=>queue.sync(),confirmUpdate:text=>text,clearDraft,onFinish:ok=>queue.finish(ok),
       forget,onActivity(){
         activity();
@@ -628,6 +629,10 @@ export function mountAssistant(ctx) {
         }
         let result=await api(params,controller.signal,restore?undefined:creation.report,ticket,chat.questions);
         if(!restore)result=await chat.follow(result);
+        if(result.replyImages){
+          photos.receive(result.replyImages);
+          delete result.replyImages;
+        }
         if(result.unsavedTurn)chat.keepUnsaved(result.unsavedTurn);
         if(result.updatedBrief)params.prompt=result.updatedBrief;
         controller.signal.throwIfAborted();
@@ -782,7 +787,7 @@ export function mountAssistant(ctx) {
     const modelField=field('model',ui('模型','Model'),model),briefField=field('prompt',ui('创作要求','Brief'),prompt);
     let automaticMode=true;
     const composer=el('div','chatComposer'),options=el('div','chatOptions');
-    const photos=chatImages({store,prompt,composer,warn,change:drawChips,importReferences:creation.importReferences});
+    const photos=chatImages({store,prompt,composer,warn,lifetime,change:drawChips,importReferences:creation.importReferences});
     const queue=chatQueue({store,prompt,lifetime,snapshot,clear:clearDraft,send:sendTurn,steer:chat.steer,canSteer:chat.canSteer,steerMode:chat.steerMode,busy,warn,
       waiting:()=>false,
       rebase:entry=>{

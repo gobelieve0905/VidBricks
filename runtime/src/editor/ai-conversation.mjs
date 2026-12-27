@@ -118,7 +118,7 @@ function eventLabel(e){
 function appendEvent(container,e){
   appendActivity(container,e,eventLabel(e));
 }
-function response(t,reviews=[]){
+function response(t,reviews=[],showReplyImages){
 
   const content=document.createDocumentFragment();
   for(const review of reviews){
@@ -143,6 +143,11 @@ function response(t,reviews=[]){
   }else if(!t.status&&t.action==='consult')answer=result;
   else if(!t.native&&!t.status&&t.action==='plan')answer=(t.interrupted||/^生成中断/.test(result)?ui('已保留方案，等待继续。','Plan saved. Resume when ready.'):ui('已生成整片方案。','Video ready.'))+'\n'+result;
   content.append(t.status==='failed'?el('div','failed',answer):prose(el('div','aiAnswer'),answer));
+  if(typeof t.imageReply?.id==='string'&&Number.isSafeInteger(t.imageReply.count)&&t.imageReply.count>0){
+    const count=t.imageReply.count;
+    content.append((!t.branchCopy&&showReplyImages?.(t.imageReply))||el('span','replyInfo',
+      ui('本条回复有 '+count+' 张图片，仅在原会话的接收页面保留。','Images in this reply ('+count+') were kept only in the original tab and chat.')));
+  }
   if(t.branchCopy)content.append(el('small','aiUsage',ui('分支副本 · 仅供查看，未带入原生会话','Local copy · not included in the native session')));
   for(const delivery of t.deliveries??[]){
     if(delivery.attachments||delivery.status!=='acknowledged')
@@ -211,7 +216,7 @@ function unsavedNotice(turn){
   return note;
 }
 
-export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,confirmUpdate,clearDraft,onFinish,onActivity,onHistory}){
+export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,confirmUpdate,clearDraft,onFinish,onActivity,onHistory,showReplyImages}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
   picker.id='aiSession';picker.setAttribute('aria-label',ui('历史会话','Chat history'));
@@ -398,7 +403,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     use.title=use.disabled?ui('图片未保存到聊天记录','Images are not saved in chat history'):ui('点击复用文字要求','Reuse text');
     const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
       !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
-    row.append(el('small','',details.filter(Boolean).join(' · ')),use,response(t,exchanges));
+    row.append(el('small','',details.filter(Boolean).join(' · ')),use,response(t,exchanges,showReplyImages));
     if(t.temporary){
       row.dataset.temporary='';
       row.append(unsavedNotice(t));
@@ -621,6 +626,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   return {box,history,current,trace,designs,questions,level,report,loaded,begin,end,follow,following,steer,canSteer,steerMode:()=>task&&mode,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
     keepUnsaved,recorded:()=>!!(temporary.length||list().length),waiting:()=>!!waiting,revealQuestion,updateList:sidebar.render,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
-    session:()=>store.id,params:()=>({session:store.id,thinking:thinking.value||undefined}),
+    session:()=>store.id,params:()=>({session:store.id,thinking:thinking.value||undefined,
+      includeReplyImages:true,language:document.documentElement.lang}),
     fromVersion:context,context:local=>local?[...store.baseline,...local].slice(-8):context()};
 }

@@ -124,7 +124,7 @@ export async function assistant(ctx,body) {
       if(tracked&&turn.native&&!turn.status&&!body.privateNotes){
         const reason=error.code==='VIDBRICKS_RECORD_LIMIT'?'limit':['ENOSPC','EDQUOT'].includes(error.code)?'disk':'write';
         unsavedTurn={action,session:meta.session,composition:id,at:Date.now(),reason,
-          prompt:updates.length?brief():turn.prompt,answer:turn.answer,model:meta.model,
+          prompt:updates.length?brief():turn.prompt,answer:turn.answer,model:meta.model,imageReply:turn.imageReply,
           durationMs:Date.now()-started,activity:log.rows};
       }else if(!turn.status&&action!=='plan'&&action!=='createShot')throw error;
       historyUnavailable=true;

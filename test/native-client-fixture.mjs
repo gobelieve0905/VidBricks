@@ -24,6 +24,7 @@ function launcherFrom(text){
 }
 function perform(prompt){
   write({prompt,active});
+  if(flags.includes('--images-only'))return '';
   if(flags.includes('--edit-copy')){
     if(!path.dirname(process.cwd()).endsWith('.native'))throw Error('Expected isolated working copy');
     fs.copyFileSync(log+'.refine','vidbricks-refine.json');
