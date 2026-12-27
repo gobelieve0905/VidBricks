@@ -894,7 +894,10 @@ export function mountAssistant(ctx) {
       describeFork();
       if(!latest())recover.hidden=!(model.hasAgentDraft||store.hasAgentDraft);
     });
-    composer.append(refs.menu,ideas,task,photos.picker,photos.list,chips,briefField,strip,connection);
+    const summary=el('div','chatSummary'),contextArea=el('div','chatContext');
+    summary.append(task,connection);
+    contextArea.append(refs.menu,summary,card,queue.list,ideas,photos.picker,photos.list,chips);
+    composer.append(contextArea,briefField,strip);
     main.before(chat.box);
     attach();
     main.after(options);
@@ -905,7 +908,7 @@ export function mountAssistant(ctx) {
     const messageStream=el('div','aiConversation');
     messageStream.append(chat.history,chat.current,chat.trace,chat.designs,chat.recovery);
     left.after(messageStream);
-    footer.prepend(card,queue.list,composer);
+    footer.prepend(composer);
     briefField.firstChild.remove();
     prompt.onkeydown=e=>{
       if(!e.defaultPrevented&&refs.menu.hidden&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!e.repeat){

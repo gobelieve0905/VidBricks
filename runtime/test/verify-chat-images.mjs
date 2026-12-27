@@ -247,6 +247,46 @@ try{
         return item.querySelector('select')===document.activeElement&&r.left>=list.left&&r.right<=list.right;
       }));
       await snap('chat-image-order-compact');
+      const controls=()=>page.evaluate(()=>{
+        const footer=document.querySelector('#aiSheet footer').getBoundingClientRect();
+        const clipped=['#aiPrompt','#aiMore','#aiRequest'].filter(selector=>{
+          const node=document.querySelector(selector),r=node.getBoundingClientRect();
+          return r.top<footer.top||r.bottom>footer.bottom||r.left<footer.left||r.right>footer.right||
+            !node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        });
+        if(!clipped.length)return [];
+        return [...clipped,...['.chatPage','#aiSheet footer','.chatComposer','.chatContext','#aiPrompt','.chatSelectors','.agentConnection'].map(key=>{
+          const el=document.querySelector(key),r=el.getBoundingClientRect();
+          return [key,r.y,r.height,el.scrollHeight,el.scrollTop,getComputedStyle(el).gridTemplateRows];
+        })];
+      });
+      assert.deepEqual(await controls(),[]);
+      const notes=await page.$eval('#aiPrompt',node=>node.value)+'\n'+('调整背景亮度，保留前景层和音视频原件。\n'.repeat(20));
+      await fill(notes+'@');await page.focus('#aiPrompt');
+      await page.waitForSelector('#aiMentions [aria-selected=true]',{visible:true});
+      await page.keyboard.press('ArrowDown');
+      assert(await page.$eval('#aiMentions [aria-selected=true]',n=>{
+        const r=n.getBoundingClientRect();
+        return n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      }));
+      assert.deepEqual(await controls(),[]);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#aiMentions',{hidden:true});
+      await fill(notes);
+      await page.click('#aiSheet .agentConnection summary');
+      await page.waitForSelector('#aiSheet .agentConnection[open]');
+      assert.deepEqual(await controls(),[]);
+      await page.focus('#agentPicker');
+      assert(await page.$eval('#agentPicker',node=>{
+        const r=node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      }));
+      await page.click('#aiSheet .agentConnection summary');
+      assert.deepEqual(await controls(),[]);
+      await page.focus('#aiSheet [data-media-purpose]');
+      assert.deepEqual(await controls(),[]);
+      assert.equal(await page.$eval('#aiPrompt',node=>node.value),notes);
+      await snap('chat-long-compact');
       assert.equal(entries().filter(r=>r.method==='user').length,2);
       assert.deepEqual(errors,[]);
       console.log('PASS · chat image paste, drop, reorder, preview, file picker, original bytes, frame, retry and task CLI');
