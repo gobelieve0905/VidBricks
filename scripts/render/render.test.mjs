@@ -582,22 +582,31 @@ async function checkVideoPaint(snapshot){
   const {seekAndCapture}=await import('./surface.mjs');
   await withPage({...snapshot,offlineFrames:true},async({page})=>{
     await page.evaluate('window.capture = '+seekAndCapture.toString());
-    const frames=[0,1,2,3,9,7,4];
-    const painted=await page.evaluate(async frames=>{
+    const frames=[0,1,2,3,4,5,6,9,7,4];
+    const {painted,returns}=await page.evaluate(async frames=>{
       const seek=window.seekFrame,seen=[];
-      let painted;
+      const clips=new Set();
+      let previous,painted,returns=0;
       window.seekFrame=async f=>{
         const result=await seek(f);
-        requestAnimationFrame(()=>{painted=f;});
+        const clip=[...document.querySelectorAll('#stage video')].find(v=>!v.parentElement.matches('[data-vb-ahead],[data-vb-held]'));
+        // A preloaded decoder can be ready while its visible layer has
+        // not painted yet. Track a complete paint on every promotion.
+        const promoted=previous!==clip;
+        if(promoted&&clips.has(clip))returns++;
+        const ready=()=>{painted=f;};
+        requestAnimationFrame(promoted?()=>requestAnimationFrame(ready):ready);
+        clips.add(clip);previous=clip;
         return result;
       };
       for(const [index,f] of frames.entries()){
-        const options=index<4?{mode:'screen',hasVideo:true,reuseScreen:true}:{};
+        const options=index<7?{mode:'screen',hasVideo:true,reuseScreen:true}:{};
         await window.capture({f,...options});
         seen.push(painted);
       }
-      return seen;
+      return {painted:seen,returns};
     },frames);
+    assert(returns>0,'The same decoder must return from preload');
     assert.deepEqual(painted,frames);
   });
 }
@@ -639,9 +648,13 @@ test('video cache skips unchanged source frames, resumes after hits and invalida
     assert(!a.record.browser.cached);
     assert.equal(new Set(a.hashes).size,12);
     assert.equal(a.record.primedFrames,3);
-    const index=scene.objects[1].from;
-    const pixels=screenshotPixels(await still(original,index),scene.width,scene.height);
-    assert.equal(createHash('sha256').update(pixels).digest('hex'),a.hashes[index]);
+    const overlay=scene.objects[1];
+    for(const index of [overlay.from,overlay.to,0,scene.duration-1]){
+      const pixels=screenshotPixels(await still(original,index),scene.width,scene.height);
+      const digest=createHash('sha256').update(pixels).digest('hex');
+      assert.equal(digest,a.hashes[index],
+        'Still differs from export at '+index+', matched frame '+a.hashes.indexOf(digest)+', corner '+pixels.subarray(0,4).join(','));
+    }
     const replay=await run('replay',original);
     assert.equal(replay.record.browser.cached,true);
     assert.deepEqual(replay.record.browser.renderer,a.record.browser.renderer);

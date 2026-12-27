@@ -1,9 +1,10 @@
 // Serialized by Puppeteer. Recheck the whole surface on every frame.
 // The private handle holds only the last successful dense canvas transport.
 export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false,profile=false,dependencies=false,resume=false,hasVideo=false,upcoming,trial},transport){
+  const previousVideos=window.seekFrame.lastVideos;
+  if(previousVideos)window.seekFrame.lastVideos=undefined;
   if(resume){
     window.seekFrame.lastMarkup=null;
-    window.seekFrame.lastVideo=null;
     window.seekFrame.visibleSources=undefined;
   }
   const base=transport?.words;
@@ -47,21 +48,22 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
     const seen=window.seekFrame.visibleSources??=new WeakMap();
     const first=videos.some(v=>v.currentSrc&&seen.get(v)!==v.currentSrc);
     for(const v of videos)seen.set(v,v.currentSrc);
-    const repeat=!first&&key!==null&&key===window.seekFrame.lastMarkup;
+    // A warm decoder can return from a hidden preload slot with the same
+    // URL as the outgoing one. Its visible layer still needs a full paint.
+    const promoted=videos.some((v,i)=>v!==previousVideos?.[i]);
+    const repeat=!first&&!promoted&&key!==null&&key===window.seekFrame.lastMarkup;
     window.seekFrame.lastMarkup=key;
-    const active=videos[0];
     // A paused decoder can be ready before the compositor has submitted
     // its first texture. The first visible frame after a cut or cache hit
     // must cross a paint boundary, even without a spare decoder.
-    if(first||active&&(!window.seekFrame.lastVideo||active.currentSrc!==window.seekFrame.lastSource)){
+    if(first||promoted){
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    }else if(!repeat&&active){
+    }else if(!repeat&&videos.length){
       // A seek on the same element can finish before its new frame is
       // submitted, including a direct observation without a preload slot.
       await new Promise(resolve=>requestAnimationFrame(resolve));
     }
-    window.seekFrame.lastVideo=active;
-    window.seekFrame.lastSource=active?.currentSrc;
+    if(videos.length)window.seekFrame.lastVideos=videos;
     if(hasVideo&&first)return {route:'screen',prime:true,...(profile?{metrics}:{})};
     return done(repeat?'repeat':'screen');
   }
