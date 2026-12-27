@@ -1252,6 +1252,9 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .chatReader .aiLog .chatEarlier,#aiSheet .chatNotice .chatReload{display:block;margin:0 auto;padding:6px 12px;background:var(--well);border-radius:12px;color:var(--accent)}
 #aiSheet .chatReader .chatEarlier:disabled{opacity:.55;cursor:wait}
 #aiSheet .aiLog button.chatFork{font-size:11px;color:var(--muted);justify-self:end}
+#aiSheet .aiLog .chatTurnActions{display:flex;align-self:end;justify-content:end;flex-wrap:wrap;gap:4px}
+#aiSheet .aiLog .chatTurnActions button{font-size:11px;padding:5px 8px;border-radius:7px;background:var(--well)}
+#aiSheet .aiLog .chatTurnActions .chatReuseAll{color:var(--accent)}
 #aiSheet .aiReturned{display:grid;gap:8px;min-width:0}
 #aiSheet .aiReturned:empty{display:none}
 #aiSheet :is(.aiLog,.aiReturned) .aiUnsaved{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;box-sizing:border-box;width:100%;min-width:0;border-left:2px solid var(--accent);background:var(--well);border-radius:3px 8px 8px 3px;padding:8px 10px;font-size:12px;line-height:1.55;white-space:normal}
@@ -1393,7 +1396,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet #aiLatest{gap:5px;padding-inline:12px;height:29px;border-radius:18px;border:1px solid #565662;background:#34343e;color:var(--ink);font-size:12px}
 #aiSheet #aiLatest:hover{background:#454551;border-color:#747481}
 #aiSheet #aiLatest:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#aiSheet .chatPage:has(.aiActivity:not([hidden])) .aiLog .chatFork{visibility:hidden}
+#aiSheet .chatPage:has(.aiActivity:not([hidden])) .aiLog :is(.chatFork,.chatTurnActions){visibility:hidden}
 
 #agentQuestion header{height:auto;flex:none}
 #agentQuestion header strong{min-width:0;overflow-wrap:anywhere}

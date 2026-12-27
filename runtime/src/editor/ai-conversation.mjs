@@ -118,12 +118,13 @@ function eventLabel(e){
 function appendEvent(container,e){
   appendActivity(container,e,eventLabel(e));
 }
-function response(t,reviews=[],showReplyImages){
+function response(t,reviews=[],showReplyImages,updateButton){
 
   const content=document.createDocumentFragment();
   for(const review of reviews){
     if(review.before?.length)content.append(pastActivity(review.before));
-    content.append((review.kind?exchange:designMessage)(review).node);
+    if(review.kind==='message'&&updateButton)content.append(updateButton(review.reply));
+    else content.append((review.kind?exchange:designMessage)(review).node);
   }
   const tail=reviews.at(-1)?.after;
   if(tail?.length)content.append(pastActivity(tail));
@@ -222,6 +223,20 @@ function localTextNotice(message,value,action,description,preview=false){
   note.append(label,copy,status);
   if(preview)show();
   return {note,status};
+}
+
+// The stored brief joins the initial message and acknowledged updates with
+// one newline. Only split it when all available records agree byte for byte.
+function requestParts({prompt,updates,temporary},exchanges){
+  const whole={original:prompt,updates:[],inline:false};
+  if(!updates&&!temporary)return whole;
+  const live=exchanges.filter(r=>r.kind==='message');
+  if(temporary&&updates==null)updates=live.map(r=>r.reply);
+  if(!Array.isArray(updates)||!updates.length||updates.some(t=>typeof t!=='string'||!t.trim()))return whole;
+  if(live.length&&(live.length!==updates.length||live.some((r,i)=>r.reply!==updates[i])))return whole;
+  const suffix='\n'+updates.join('\n');
+  if(!prompt.endsWith(suffix))return whole;
+  return {original:prompt.slice(0,-suffix.length),updates,inline:!!live.length};
 }
 
 export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,restoreUpdate,clearDraft,onFinish,onActivity,onHistory,showReplyImages}){
@@ -402,20 +417,34 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     }catch(error){if(!lifetime.aborted)warn(error);}
     finally{saving=false;box.inert=active;}
   }
-  function messageRow(t,exchanges){
+  const copy=text=>{if(!active)reuse(text);};
+  function message(text,update=false){
+    const empty=!text.trim();
+    const use=button(empty?ui('图片消息','Image message'):text,()=>copy(text),update?'chatUpdate':'');
+    use.disabled=empty;
+    use.title=empty?ui('图片未保存到聊天记录','Images are not saved in chat history'):
+      update?ui('复用这条补充','Reuse this update'):ui('点击复用文字要求','Reuse text');
+    return use;
+  }
+  const updateButton=text=>message(text,true);
+  function messageRow(t,exchanges=[]){
     const row=el('article'),stamp=new Date(t.at).toLocaleString();
-    const suffix=t.updates?.length&&exchanges?.some(r=>r.kind==='message')?'\n'+t.updates.join('\n'):'';
-    const display=suffix&&t.prompt.endsWith(suffix)?t.prompt.slice(0,-suffix.length):t.prompt;
-    const use=button(display.trim()?display:ui('图片消息','Image message'),()=>{if(!active)reuse(t.prompt);});
-    use.disabled=!display.trim();
-    use.title=use.disabled?ui('图片未保存到聊天记录','Images are not saved in chat history'):ui('点击复用文字要求','Reuse text');
+    const {original,updates,inline}=requestParts(t,exchanges);
     const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
       !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
-    row.append(el('small','',details.filter(Boolean).join(' · ')),use,response(t,exchanges,showReplyImages));
+    row.append(el('small','',details.filter(Boolean).join(' · ')),message(original));
+    if(!inline)for(const text of updates)row.append(updateButton(text));
+    row.append(response(t,exchanges,showReplyImages,inline?updateButton:undefined));
+    let actions=row;
+    if(updates.length){
+      actions=el('div','chatTurnActions');
+      actions.append(button(ui('复用本轮全部文字','Reuse full request'),()=>copy(t.prompt),'chatReuseAll'));
+      row.append(actions);
+    }
     if(t.temporary){
       row.dataset.temporary='';
       row.append(unsavedNotice(t));
-    }else if(t.at!=null&&!t.running)row.append(button(ui('从这里分支','Branch here'),()=>{
+    }else if(t.at!=null&&!t.running)actions.append(button(ui('从这里分支','Branch here'),()=>{
       if(!active)return sidebar.fork(list(),[...rows.children].filter(n=>!n.hasAttribute('data-temporary')).indexOf(row));
     },'chatFork'));
     return row;

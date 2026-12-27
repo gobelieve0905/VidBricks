@@ -99,6 +99,22 @@ try{
       const turn=readHistory(directory).at(-1);
       assert.deepEqual(turn.updates,updates);
       assert.equal(turn.prompt,['做一个夏日主题动画',...updates].join('\n'));
+      const item='.aiLog article:first-of-type';
+      await page.waitForSelector(item+' > button',{visible:true});
+      await page.click(item+' > button');
+      assert.equal(await value('#aiPrompt'),'做一个夏日主题动画');
+      assert.deepEqual(await page.$$eval(item+' .chatUpdate',nodes=>nodes.map(n=>n.textContent)),updates);
+      for(const [index,text] of updates.entries()){
+        await fill('#aiPrompt','');
+        await page.$$eval(item+' .chatUpdate',(nodes,i)=>nodes[i].click(),index);
+        assert.equal(await value('#aiPrompt'),text);
+      }
+      await fill('#aiPrompt','');
+      await page.click(item+' .chatReuseAll');
+      assert.equal(await value('#aiPrompt'),turn.prompt);
+      assert.equal(seen().length,1);
+      await fill('#aiPrompt','');
+      if(process.env.VB_SCREENSHOTS)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,'chat-updates.png')});
       await page.waitForFunction(()=>!document.querySelector('#aiManage').disabled);
       await page.click('#aiManage');await page.click('#aiRename');
       await fill('#aiChatTitle','夏日主题广告');await page.keyboard.press('Enter');

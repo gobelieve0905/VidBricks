@@ -23,8 +23,11 @@ fs.writeFileSync(raw,source);
 registerProject(other,[]);
 for(let i=0;i<65;i++)remember(other,{composition,session,at:20,piEntry:String(i),
   native:true,nativeSession:'old-client',prompt:'访谈旁白 '+i,result:'录音 '+i});
-for(const [i,prompt] of ['旧稿的私密备注','旧稿的私密备注','第三条'].entries())
-  remember(folder,{composition,session:'legacy',at:10,piEntry:String(i),prompt,result:'画廊布局',
+const gallery='  右栏放竖画\n图注在下方  ',additions=['\n两侧保持留白  ','\n两侧保持留白  '];
+const requests=[{prompt:'旧稿的私密备注',updates:['未包含的补充']},{prompt:'旧稿的私密备注'},
+  {prompt:[gallery,...additions].join('\n'),updates:additions}];
+for(const [i,request] of requests.entries())
+  remember(folder,{composition,session:'legacy',at:10,piEntry:String(i),...request,result:'画廊布局',
     native:true,nativeSession:'external-id',nativePermissions:'old-approval',taskChannel:'old-task'});
 linkAgent({id:'inline',name:'Inline',protocol:'claude',command:process.execPath,
   args:[path.resolve(import.meta.dirname,'../../test/native-client-fixture.mjs'),'claude',log,'--capture-input','--capture-only']});
@@ -55,6 +58,18 @@ try{
     try{
       await count(2);
       assert(!await page.$eval('.chatTree',n=>n.innerText.includes('private-native-history')));
+      await page.waitForSelector(local+' article:nth-of-type(3)');
+      const restored=local+' article:last-of-type';
+      assert(!await page.$eval(local,n=>n.textContent.includes('未包含的补充')));
+      assert.equal(await page.$(local+' article:first-of-type .chatReuseAll'),null);
+      assert.deepEqual(await page.$$eval(restored+' .chatUpdate',nodes=>nodes.map(n=>n.textContent)),additions);
+      await page.click(restored+' > button:first-of-type');
+      assert.equal(await page.$eval('#aiPrompt',n=>n.value),gallery);
+      await page.click(restored+' .chatReuseAll');
+      await page.click('#aiDraftReuse .replace');
+      await page.waitForFunction(text=>document.querySelector('#aiPrompt').value===text,{},requests[2].prompt);
+      assert.deepEqual(await page.evaluate(()=>window.sent),[]);
+      await page.$eval('#aiPrompt',n=>{n.value='';n.dispatchEvent(new Event('input'));});
       await page.type('#aiPrompt','未发送的草稿');
       await page.click('#aiMore');await page.click('#aiAttachFrame');
       await page.$eval('#aiPrompt',node=>node.dispatchEvent(new CustomEvent('resources',{
