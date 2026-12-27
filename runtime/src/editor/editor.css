@@ -774,11 +774,19 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .impactRow button{flex:none;font-size:11px}
 #aiSheet .aiTrace>div{max-height:100px;overflow:auto;line-height:1.75;color:var(--muted);font-size:12px}
 #aiSheet .aiForm .aiTrace{color:var(--muted)}
-#aiSheet .chatOptions{display:grid;gap:9px;overflow:auto;flex:none;margin-inline:14px;border-radius:12px;border:1px solid #404049;background:#242429;box-shadow:0 5px 14px #0002;padding:8px;max-height:46%}
+#aiSheet .chatOptions{display:grid;gap:9px;overflow:auto;overscroll-behavior:contain;margin-inline:14px;border-radius:12px;border:1px solid #404049;background:#242429;box-shadow:0 5px 14px #0002;padding:8px;max-height:46%}
 #aiSheet .chatOptions button{font-size:12px;padding:0 8px}
 #aiSheet .aiQuick{display:grid;gap:2px}
+#aiSheet .aiQuick hr{width:100%;margin:4px 0;border:0;border-top:1px solid var(--line)}
 #aiSheet .aiQuick button{justify-content:flex-start;gap:9px;height:34px;background:transparent;text-align:left}
 #aiSheet .aiQuick button:hover{background:#38383f;color:var(--accent)}
+@container (height < 540px){
+  #aiSheet .dialogBody:has(+.chatOptions:not([hidden])){padding-block:0}
+  #aiSheet .chatOptions{padding:5px}
+  #aiSheet .aiQuick{grid-template-columns:repeat(auto-fit,minmax(min(166px,100%),1fr))}
+  #aiSheet .aiQuick hr{grid-column:1/-1;margin:2px 0}
+  #aiSheet .aiQuick button{height:30px;line-height:1.18;white-space:normal}
+}
 #aiSheet .chatMedia{display:grid;gap:7px;font-size:12px;min-width:0}
 #aiSheet .chatMedia :is(small,.withImages){color:var(--muted);margin:0;font-size:12px}
 #aiSheet .chatMedia input[type=search]{width:100%}

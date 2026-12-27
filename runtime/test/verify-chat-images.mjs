@@ -288,6 +288,25 @@ try{
       assert.equal(await page.$eval('#aiPrompt',node=>node.value),notes);
       await snap('chat-long-compact');
       assert.equal(entries().filter(r=>r.method==='user').length,2);
+      await page.click('#aiNewChat');await choose('inline');
+      const [instruction]=await attach('paste',['image/jpeg']);
+      await fill('undo');
+      await page.focus('#aiMore');await page.keyboard.press('Space');
+      assert.equal(await page.evaluate(()=>document.activeElement?.id),'aiAttachImage');
+      await snap('chat-local-actions');
+      assert.deepEqual(await controls(),[]);
+      await page.focus('#aiLocalHistory');await page.keyboard.press('Space');
+      await page.waitForSelector('#historyDialog[open]');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#historyDialog',{hidden:true});
+      assert.equal(entries().filter(r=>r.method==='user').length,2);
+      assert.equal(await page.$eval('#aiPrompt',node=>node.value),'undo');
+      assert.equal(await count(),1);
+      await page.click('#aiRequest');await done(1);
+      const final=entries().filter(r=>r.method==='user');
+      assert.equal(final.length,3);
+      assert(final[2].params.message.content[0].text.startsWith('undo'));
+      assert.equal(final[2].params.message.content[1].source.data,instruction);
       assert.deepEqual(errors,[]);
       console.log('PASS · chat image paste, drop, reorder, preview, file picker, original bytes, frame, retry and task CLI');
     }catch(error){

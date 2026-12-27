@@ -47,7 +47,7 @@ test('从咨询或仅有手调的工程新开对话不沿用历史，含私密�
   assert.throws(()=>forkCandidate({result:{native:true,previewOnly:true,next:{}}},selection),/草稿|draft/);
 });
 
-test('automatic actions respect selection, read-only requests and version history',()=>{
+test('automatic actions respect selection and read-only requests',()=>{
   assert.equal(intent('参考@【素材 · demo.mp4】做一个竖屏视频'),'generate');
   assert.equal(intent('调整一下轨道颜色',{video:true}),'generate');
   assert.equal(intent('帮我优化动画',{selected:true,video:true}),'refine');
@@ -56,17 +56,23 @@ test('automatic actions respect selection, read-only requests and version histor
   assert.equal(intent('不要修改，只分析其他图层',{selected:true}),'consult');
   assert.equal(intent('给我一些优化建议，不要修改',{video:true}),'consult');
   assert.equal(intent('第二个镜头重新设计一下'),'rebuild');
-  assert.equal(intent('回到上一版',{preview:true}),'previous');
-  assert.equal(intent('回到上一版'),'restore');
   assert.equal(intent('制作视频',{master:false}),'refine');
   assert.equal(intent('调整@【图层 · 视频标题】的位置'),'refine');
   assert.equal(intent('先给我看看分镜'),'generate');
-  assert.equal(intent('查看版本历史'),'restore');
   assert.equal(intent('再大一点',{video:true}),'refine');
   assert.equal(intent('让它弹出来',{selected:true}),'refine');
   assert.equal(intent('为什么这个动画不够流畅',{selected:true}),'consult');
   assert.equal(intent('修改标题动画'),'refine');
   assert.equal(intent('只改第二个镜头的标题',{video:true}),'refine');
+});
+
+test('message text cannot operate the editor history, with or without references and live previews',()=>{
+  for(const text of ['undo','撤销上一步','恢复快照','previous version','回到上一版','查看版本历史',
+    '回到上一版 @【图层 · 报价】','@【素材 · opening.png】 restore previous','“撤回上轮”写在画面里，不要撤回']){
+    for(const context of [{},{selected:true,preview:true},{master:false},{video:true}]){
+      assert(!['undo','previous','restore'].includes(messageAction(text,context)),text);
+    }
+  }
 });
 
 test('shot numbers target exact frame intervals and missing shots never expand the scope',()=>{

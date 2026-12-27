@@ -139,12 +139,28 @@ try {
  assert.equal(await page.$eval('#aiPrompt',n=>n.value),'比较另一张表格');
  await page.click('#aiRequest');await done(4);
  assert.equal((await queries())[3].chatImages[0].data,nextImage);
- // A later draft must not overwrite media choices already queued.
- await start();
  const attach=async path=>page.$eval('#aiPrompt',(node,key)=>{
    node.dispatchEvent(new CustomEvent('resources',{detail:[{type:'asset',key}]}));
  },path);
  const asset='artwork/sunrise.svg',other='artwork/night.svg';
+ // Queued words are never a command to switch versions, undo a turn or
+ // replace the next draft. Preserve the actual media binding as well.
+ await start();
+ await fill('回到上一版 ');
+ await attach(other);
+ const scoped=await page.$eval('#aiPrompt',n=>n.value);
+ assert.match(scoped,/@【/);
+ await page.click('#aiQueueSend');
+ await fill('另一个任务，保留草稿。');
+ await release();await done(2);
+ const revision=(await queries())[1];
+ assert.equal(revision.prompt,scoped);
+ assert.deepEqual(revision.scope,range);
+ assert.equal(revision.references[0].path,other);
+ assert.equal(await page.$eval('#aiPrompt',n=>n.value),'另一个任务，保留草稿。');
+ assert.equal(await page.$('#historyDialog'),null);
+ // A later draft must not overwrite media choices already queued.
+ await start();
  const use=path=>'.aiChips [data-media-purpose="'+path+'"]';
  await fill('用两份素材做对照');
  await attach(asset);await attach(other);

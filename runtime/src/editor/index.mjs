@@ -558,7 +558,7 @@ window.addEventListener('keydown',e=>{
     const action={KeyV:'select',KeyH:'hand',KeyF:'focus',KeyL:'loop',Home:'start',End:'end'}[e.code];
     if(action){e.preventDefault();if(!e.repeat)get(action).click();return;}
   }
-  if (e.code==='Space'&&target.closest?.('summary,.tick'))return;
+  if (e.code==='Space'&&target.closest?.('summary,.tick,#aiSheet button'))return;
   if (e.code==='Space') { e.preventDefault();playing?pause():play(); }
   else if (e.key==='ArrowLeft'||e.key==='ArrowRight') {
     if (target.closest?.('#head,.divider,[role=separator]')) return;

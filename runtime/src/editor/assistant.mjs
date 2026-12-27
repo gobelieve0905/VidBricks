@@ -457,16 +457,16 @@ export function mountAssistant(ctx) {
       return !!(prompt.value||store.whole||store.range||store.attachment||store.chatImages?.length||
         creation.required().length||creation.importing()||draftSelection);
     }
-    function back({submitted=false}={}){
+    function back(){
       if(controller||occupied())return;
-      const refill=submitted||!hasDraft();
+      const refill=!hasDraft();
       if(steps.length){
-        const last=steps.pop();
-        if(latest())selectVersion(steps);
+        const last=latest();
+        if(steps.length>1)selectVersion(steps.slice(0,-1));
+        else steps=[];
         if(refill)writePrompt(last.turn?.prompt??last.result.progress?.prompt??'');
       }else if(lastApply?.master===read().master&&ctx.canUndo()){
         ctx.undo();
-        if(submitted)writePrompt('');
       }else throw Error(ui('没有可撤回的 AI 修改','No AI edit to undo'));
       warn('');render();prompt.focus();
     }
@@ -600,20 +600,11 @@ export function mountAssistant(ctx) {
       }
       if(!entry.action&&mode.value!=='restore'){
         let action=messageAction(text,{master:!Object.keys(read().choice).length,selected:!!(entry.scope.targets??entry.scope.ids)?.length,
-          video:latest()?.action==='generate'||!latest()&&chat.hasVideo(),preview:!!steps.length,empty:!scene.objects?.length});
+          video:latest()?.action==='generate'||!latest()&&chat.hasVideo(),empty:!scene.objects?.length});
         if(entry.scope.kind==='range'||entry.scope.ids?.length){
           if(action==='generate')action='refine';
         }
-        if(action==='previous'||action==='undo'){
-          entry.handled=entry.completed=true;
-          if(steps.length>1&&action==='previous'){
-            if(!entry.preserve)writePrompt('');
-            return selectVersion(steps.slice(0,-1));
-          }
-          return back({submitted:!entry.preserve});
-        }
         if(action!==mode.value){
-          if(action==='restore'){entry.handled=entry.completed=true;openHistory();return;}
           mode.value=action;setup(false);
         }
       }
@@ -838,9 +829,13 @@ export function mountAssistant(ctx) {
     const more=button('＋',()=>{
       if(!options.hidden)return closeMenu();
       refs.hide();tools.hidden=false;creation.media.hidden=true;
+      undo.hidden=busy()||!steps.length&&!(lastApply?.master===read().master&&ctx.canUndo());
+      undo.textContent=steps.length?ui('撤回上轮','Undo turn'):ui('撤回应用','Undo apply');
+      decorate(undo,'undo');
       options.hidden=false;more.ariaExpanded='true';
+      photo.focus();
     });
-    more.id='aiMore';more.ariaLabel=more.title=ui('添加附件','Add attachment');
+    more.id='aiMore';more.ariaLabel=more.title=ui('添加附件或操作版本','Attachments and versions');
     function closeMenu(){options.hidden=true;more.ariaExpanded='false';}
     closeMenu();
     document.addEventListener('pointerdown',e=>{
@@ -866,7 +861,11 @@ export function mountAssistant(ctx) {
     const capture=button(ui('附加当前帧','Attach current frame'),()=>{store.attachment=ctx.captureFrame();closeMenu();drawChips();prompt.focus();});
     capture.id='aiAttachFrame';library.id='aiAttachMedia';
     decorate(photo,'image');decorate(upload,'folder');decorate(library,'library');decorate(capture,'frame');
-    tools.append(photo,library,upload,capture);
+    const history=button(ui('版本历史','Version history'),()=>{closeMenu();more.focus();openHistory();});
+    const undo=button('',safe(()=>{closeMenu();back();}));
+    history.id='aiLocalHistory';undo.id='aiLocalUndo';
+    decorate(history,'clock');
+    tools.append(photo,library,upload,capture,el('hr'),history,undo);
     options.append(tools,creation.media);
     const strip=el('div','chatSelectors');
     strip.append(more,modelField,chat.level,queue.actions,run);

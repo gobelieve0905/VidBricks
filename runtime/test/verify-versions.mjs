@@ -227,15 +227,17 @@ try{
       assert.equal(await page.evaluate(name),'历史窗景');
       await page.click('#assistant');
       await page.waitForSelector('#aiPrompt',{visible:true});
-      // Empty agent discovery expands the connection panel and moves the send button.
+      // Version actions stay local even with an unsent request in the composer.
       await page.waitForSelector('#aiSheet .aiLog[aria-label]');
       await page.waitForSelector('#agentPicker option');
       await page.type('#aiPrompt','恢复快照');
       assert.equal(await page.$eval('#aiPrompt',el=>el.value),'恢复快照');
-      await page.locator('#aiRequest').click();
+      await page.locator('#aiMore').click();
+      await page.locator('#aiLocalHistory').click();
       await page.waitForSelector('#historyDialog .versionRows article',{visible:true});
       await page.keyboard.press('Escape');
       await page.waitForSelector('#historyDialog',{hidden:true});
+      assert.equal(await page.$eval('#aiPrompt',el=>el.value),'恢复快照');
       assert.deepEqual(errors,[]);
       console.log('PASS history list, create, rename, pin, filter, compare, restore, undo, redo, save, reopen');
     }catch(e){

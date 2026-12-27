@@ -172,7 +172,10 @@ try{
       await page.click('#aiDiscard');
       assert.equal((await draftState())[0],'改回长一点');
       const independent=await compose('留着这段旁白\n   不调整字幕');
-      await page.click('#aiBack');assert.equal(await headline(),'春季新品展厅');
+      const prior=payloads.length;
+      await page.click('#aiMore');await page.click('#aiLocalUndo');
+      assert.equal(await headline(),'春季新品展厅');
+      assert.equal(payloads.length,prior);
       assert.deepEqual(await draftState(),independent);
       await send('再短一点');assert.equal(await warning(),true);
       await page.click('#aiNewChat');assert.equal(await headline(),'春季新品展厅');
