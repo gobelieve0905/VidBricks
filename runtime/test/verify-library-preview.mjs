@@ -43,10 +43,12 @@ try{
       await page.waitForFunction(()=>!document.querySelector('#preview[open],#media>*'));
     };
     const picture=async()=>{
-      await page.waitForFunction(()=>document.querySelector('#preview[open] #media img')?.naturalWidth);
+      // PNG dimensions may be available before the load event enables zoom.
+      await page.waitForSelector('#preview[open] [data-zoom="actual"]:enabled');
       return page.$eval('#media img',img=>{
         const r=img.getBoundingClientRect();
-        return {width:r.width,height:r.height,native:[img.naturalWidth,img.naturalHeight],ratio:img.naturalWidth/img.naturalHeight};
+        return {width:r.width,height:r.height,native:[img.naturalWidth,img.naturalHeight],ratio:img.naturalWidth/img.naturalHeight,
+          zoom:document.querySelector('#preview .imageZoom output').textContent};
       });
     };
     await page.focus(photo);await page.keyboard.press('Space');
@@ -89,14 +91,18 @@ try{
     assert.equal(await page.$$eval('#preview .imageZoom',nodes=>nodes.length),1);
     await close();
     assert.equal(await count(),before);
-    await page.click(photo,{count:2});await picture();
+    await page.click(photo,{count:2});
+    const reopened=await picture();
+    assert.deepEqual(reopened,natural);
     await page.keyboard.press('=');
-    assert(Math.abs((await picture()).width/natural.width-1.5)<.01);
+    const enlarged=await picture();
+    assert(Math.abs(enlarged.width/natural.width-1.5)<.01,JSON.stringify({natural,enlarged}));
     await page.$eval('#media img',img=>{
       const {x,y}=img.getBoundingClientRect();
       img.dispatchEvent(new WheelEvent('wheel',{clientX:x+80,clientY:y+220,ctrlKey:true,deltaY:-20,cancelable:true,bubbles:true}));
     });
-    assert(Math.abs((await picture()).width/natural.width-1.5*Math.exp(.2))<.01);
+    const pinched=await picture();
+    assert(Math.abs(pinched.width/natural.width-1.5*Math.exp(.2))<.01,JSON.stringify({natural,enlarged,pinched}));
     await page.click('#addAsset');
     await page.waitForFunction(n=>window.vidbricks.sequences().filter(row=>!row.removed).length===n,{},before+1);
     await page.click('#undo');
