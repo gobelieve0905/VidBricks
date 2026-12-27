@@ -69,6 +69,7 @@ try{
       ]);
       assert.equal(await count(),2);
       await page.waitForFunction(()=>[...document.querySelectorAll('.chatImages img')].every(img=>img.naturalWidth));
+      assert.equal(await page.$$eval('.chatImages img',images=>images.every(img=>img.src.startsWith('blob:'))),true);
       assert.equal(await page.$eval('#aiPrompt',n=>n.value),request);
       await snap('chat-images');
       const size=()=>page.$eval('#aiPrompt',n=>n.offsetHeight);
@@ -182,6 +183,7 @@ try{
       const [chooser]=await Promise.all([page.waitForFileChooser(),page.click('#aiAttachImage')]);
       await chooser.accept([file]);
       await page.waitForSelector('.chatImages img');
+      fs.writeFileSync(file,'changed after attach');
       await page.focus('#aiPrompt');await page.keyboard.press('Enter');await done(1);
       assert.equal(entries().filter(r=>r.method==='user').length,2);
       assert.equal(entries().filter(r=>r.method==='user').at(-1).params.message.content[1].source.data,pasted[0]);

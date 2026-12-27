@@ -28,34 +28,50 @@ const tooLarge=()=>ui('图片超出本次请求容量，请分次发送或导入
 
 // Capture the bytes once, in input order. A late read may finish after a
 // queue, removal or chat switch. It must never attach to the next draft.
-function prepare(file){
-  const name=file.name;
-  const ready=new Promise(resolve=>{
+async function capture(file,retain){
+  let src;
+  try{
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    const name=file.name,mimeType=rasterType(bytes);
+    if(!mimeType)return;
+    // A filesystem File can change while a draft waits. Preview, import and
+    // transport must all use the same in-memory snapshot, with its real type.
+    const copy=new File([bytes],importName({name,mimeType}),{type:mimeType});
+    const image=new Image();
+    src=URL.createObjectURL(copy);image.src=src;
+    await image.decode();
+    if(retain(src))src=undefined;
+    return {file:copy,block:signal=>encode(copy,name,signal)};
+  }catch{return;}
+  finally{if(src)URL.revokeObjectURL(src);}
+}
+
+async function encode(file,name,signal){
+  if(Uint8Array.prototype.toBase64){
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    signal.throwIfAborted();
+    return {name,mimeType:file.type,data:bytes.toBase64()};
+  }
+  return new Promise((resolve,reject)=>{
     const reader=new FileReader();
-    reader.onerror=reader.onabort=()=>resolve();
-    reader.onload=async()=>{
-      try{
-        const data=reader.result.slice(reader.result.indexOf(',')+1);
-        const mimeType=rasterType(Uint8Array.from(atob(data.slice(0,24)),c=>c.charCodeAt(0)));
-        if(!mimeType)return resolve();
-        const src='data:'+mimeType+';base64,'+data;
-        const image=new Image();
-        image.src=src;
-        await image.decode();
-        resolve({src,block:{name,mimeType,data}});
-      }catch{resolve();}
-    };
-    try{reader.readAsDataURL(file);}catch{resolve();}
+    const abort=()=>reader.abort();
+    if(signal.aborted){abort();return;}
+    reader.onload=()=>resolve({name,mimeType:file.type,data:reader.result.slice(reader.result.indexOf(',')+1)});
+    reader.onerror=()=>reject(reader.error);
+    reader.onabort=()=>reject(signal.reason);
+    reader.onloadend=()=>signal.removeEventListener('abort',abort);
+    reader.readAsDataURL(file);
+    signal.addEventListener('abort',abort,{once:true});
   });
-  return {name,bytes:4*Math.ceil(file.size/3),ready};
 }
 
 export async function imagePayload(rows,signal){
   signal.throwIfAborted();
   const images=Promise.all(rows.map(async row=>{
     const value=await row.ready;
+    signal.throwIfAborted();
     if(!value)throw Error(ui('图片无法读取，请移除后重新添加 · ','Cannot read image. Remove it and attach again · ')+row.name);
-    return value.block;
+    return typeof value.block==='function'?value.block(signal):value.block;
   }));
   // Stop waiting immediately but keep the original bytes for an explicit retry.
   let onAbort;
@@ -74,7 +90,7 @@ function decodeBytes(data){
   return bytes;
 }
 
-function preview(rows,index,importImage,attach){
+function preview(rows,index,source,importImage,attach){
   const title=attach?ui('回复图片','Reply images'):ui('本次附图','Attached images');
   const box=modal('chatImagePreview',title,'image');
   box.dialog.ariaLabel=attach?title:ui('预览附图','Preview attachments');
@@ -107,10 +123,10 @@ function preview(rows,index,importImage,attach){
     setReady(false);
     image.alt=row.name;image.removeAttribute('src');box.warn('');
     save.disabled=download.disabled=use.disabled=true;
-    const value=await row.ready;
+    const src=await source(row);
     if(ticket!==generation||!box.dialog.open)return;
-    if(value){
-      image.src=value.src;
+    if(src){
+      image.src=src;
       try{
         await image.decode();
         if(ticket!==generation||!box.dialog.open)return;
@@ -168,8 +184,8 @@ function replies(store,lifetime,attach,importReferences){
       if(!file){grid.append(error);continue;}
       if(!urls.has(file))urls.set(file,URL.createObjectURL(file));
       const src=urls.get(file),index=rows.length;
-      rows.push({file,name:file.name,ready:Promise.resolve({src})});
-      const img=el('img'),view=button('',()=>preview(rows,index,row=>importReferences([row.file]),row=>attach([row.file])));
+      rows.push({file,name:file.name,src});
+      const img=el('img'),view=button('',()=>preview(rows,index,row=>row.src,row=>importReferences([row.file]),row=>attach([row.file])));
       img.loading='lazy';img.decoding='async';
       img.onerror=()=>view.replaceWith(error);
       img.alt=ui('回复图片 ','Reply image ')+(i+1);
@@ -190,6 +206,30 @@ export function chatImages({store,prompt,composer,warn,change,importReferences,l
   picker.type='file';picker.accept=[...formats,...extensions].join(',');picker.multiple=true;picker.hidden=true;
   picker.id='chatImageFiles';
   let current;
+  let visible=new Set();
+  const urls=new Map();
+  function release(keep){
+    for(const [row,src] of urls)if(!keep?.has(row)){
+      URL.revokeObjectURL(src);urls.delete(row);
+    }
+  }
+  lifetime.addEventListener('abort',()=>release(),{once:true});
+  function active(row){return !lifetime.aborted&&visible.has(row);}
+  function prepare(file){
+    const row={name:file.name,bytes:4*Math.ceil(file.size/3)};
+    row.ready=capture(file,src=>{
+      if(lifetime.aborted)return false;
+      urls.set(row,src);return true;
+    });
+    return row;
+  }
+  async function source(row){
+    const value=await row.ready;
+    if(!value||!active(row))return;
+    if(!urls.has(row))urls.set(row,URL.createObjectURL(value.file));
+    return urls.get(row);
+  }
+
   const order=imageOrder(list,composer,lifetime,(from,to)=>{
     if(!current||current!==store.chatImages)return;
     const rows=current.slice();
@@ -206,27 +246,28 @@ export function chatImages({store,prompt,composer,warn,change,importReferences,l
   async function importImage(row){
     const value=await row.ready;
     if(!value||!store.chatImages?.includes(row))return;
-    const {data,mimeType}=value.block;
-    const file=new File([decodeBytes(data)],importName(value.block),{type:mimeType});
-    if(await importReferences([file]))removeRow(row);
+    if(await importReferences([value.file]))removeRow(row);
   }
   function draw(){
+    if(lifetime.aborted)return;
     const rows=store.chatImages;
     list.hidden=!rows?.length;
     if(rows===current)return;
     order.reset();current=rows;list.replaceChildren();
+    visible=new Set(rows);release(visible);
     for(const row of rows??[]){
       const item=el('li'),img=el('img');
       img.alt=row.name;img.width=60;img.height=52;img.draggable=false;
-      const view=button('',()=>preview(current,current.indexOf(row),importImage));
+      const view=button('',()=>preview(current,current.indexOf(row),source,importImage));
       view.append(img);
       const remove=button('×',()=>removeRow(row));
       remove.dataset.removeImage='';
       item.append(view);
       if(rows.length>1)order.enable(item,view);
       item.append(remove);list.append(item);
-      void row.ready.then(value=>{
-        if(value)img.src=value.src;
+      void source(row).then(src=>{
+        if(lifetime.aborted||!list.contains(item))return;
+        if(src)img.src=src;
         else{
           view.textContent=ui('无效图片','Invalid');
           view.ariaLabel=view.title=ui('无法读取 · ','Cannot read · ')+row.name;
