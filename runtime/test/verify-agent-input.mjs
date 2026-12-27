@@ -10,6 +10,7 @@ process.env.VIDBRICKS_HOME=home;
 delete process.env.VIDBRICKS_AGENT;
 delete process.env.VIDBRICKS_PI;
 const {startEditor}=await import('../editor.mjs');
+const {history}=await import('../assistant.mjs');
 const {withPage}=await import('../../scripts/render/browser.mjs');
 const {linkAgent}=await import('../../src/agent-catalog.mjs');
 const fixture=fileURLToPath(new URL('../../test/native-client-fixture.mjs',import.meta.url));
@@ -18,7 +19,7 @@ let editor;
 try{
   for(const [protocol,extra] of [['claude'],['codex'],['acp'],['acp','--v2']]){
     const id='local-'+protocol+(extra?'2':'');
-    linkAgent({id,name:id,protocol,command:process.execPath,args:[fixture,protocol,log,...extra?[extra]:[]]});
+    linkAgent({id,name:id,protocol,command:process.execPath,args:[fixture,protocol,log,'--capture-input',...extra?[extra]:[]]});
   }
   const directory=path.join(home,'editor');
   fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true,filter:x=>path.basename(x)!=='.vidbricks'});
@@ -49,15 +50,29 @@ try{
     const fresh=async()=>{await page.click('#aiNewChat');await page.waitForSelector('#agentPicker:enabled');};
     try{
       await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);await page.click('#assistant');
-      for(const [agent,request] of [['codex','stream-ok'],['claude','stream-split'],['acp2','stream-lesson']]){
+      for(const [agent,request,text] of [
+        ['codex','stream-ok','    drawHeading()\n    drawDetails()  \n'],
+        ['claude','stream-split','\n\t不要把“静音”做成操作\n  这行是字幕  '],
+        ['acp2','stream-lesson','  Keep the last cue\n\tLeave a pause\n\n']
+      ]){
         await choose(agent);await send(request);
         await page.waitForSelector('#aiSend:enabled',{visible:true});
-        const text='补充要求 · '+agent;
+        const blank=' \t\n';
+        await fill(blank);await page.click('#aiSend');
+        assert.equal(await page.$eval('#aiPrompt',n=>n.value),blank);
+        const offset=fs.readFileSync(log,'utf8').length;
         await fill(text);
         assert.equal(await page.$eval('#aiSend',n=>n.textContent),agent==='codex'?'追加到本轮':'追加到会话');
         await snap(agent+'-add');
         await page.click('#aiSend');await done();
-        await page.waitForFunction(t=>[...document.querySelectorAll('.aiLog .aiAnswer')].some(n=>n.innerText.includes(t)),{},text);
+        const rows=fs.readFileSync(log,'utf8').slice(offset).trim().split('\n').map(JSON.parse);
+        const updates=rows.filter(e=>['turn/steer','user','session/prompt'].includes(e.method)).map(({params:p})=>
+          (p.input??p.message?.content??p.prompt)[0].text);
+        assert.deepEqual(updates,[text]);
+        const saved=history(directory).at(-1);
+        assert.deepEqual(saved.updates,[text]);
+        assert.equal(saved.prompt,request+'\n'+text);
+        await page.waitForFunction(t=>[...document.querySelectorAll('.aiLog .aiAnswer')].some(n=>n.innerText.includes(t)),{},text.trim().split('\n')[0]);
         assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
         await fresh();
       }

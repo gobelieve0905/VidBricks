@@ -216,7 +216,7 @@ function unsavedNotice(turn){
   return note;
 }
 
-export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,confirmUpdate,clearDraft,onFinish,onActivity,onHistory,showReplyImages}){
+export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,clearDraft,onFinish,onActivity,onHistory,showReplyImages}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
   picker.id='aiSession';picker.setAttribute('aria-label',ui('历史会话','Chat history'));
@@ -519,17 +519,12 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     prompt.value=[text,prompt.value].filter(Boolean).join('\n');
     prompt.dispatchEvent(new Event('input'));
   }
-  async function steer(value){
-    const original=prompt.value;
-    let text=value.trim();
-    if(!active||!text)return;
+  async function steer(text){
+    if(!active||lifetime.aborted||!text.trim())return;
     if(!canSteer()){warn(ui('当前无法立即补充，请排队发送。','Queue this message instead.'));return;}
-    try{text=await confirmUpdate(text);}catch(error){warn(error);return;}
-    if(!active||!text||lifetime.aborted)return;
-    if(!canSteer())return;
     const token=task;
     task=null;
-    if(prompt.value===original){prompt.value='';prompt.dispatchEvent(new Event('input'));}
+    if(prompt.value===text){prompt.value='';prompt.dispatchEvent(new Event('input'));}
     prompt.focus();warn('');
     sent.textContent=ui('等待客户端确认 · ','Awaiting client acknowledgement · ')+text;
     syncSteer?.();
@@ -588,7 +583,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     // Keep an immutable submitted brief and reserve the normal composer for the next turn.
     entry.handled=true;placeholder=prompt.placeholder;
     const count=(entry.chatImages?.length??0)+(entry.attachment?1:0);
-    current.textContent=[entry.text.trim(),count&&ui(count+' 张附图',count+' attached image(s)')].filter(Boolean).join('\n')||text;
+    current.textContent=[entry.text,count&&ui(count+' 张附图',count+' attached image(s)')].filter(Boolean).join('\n')||text;
     current.hidden=false;
     prompt.disabled=false;
     prompt.placeholder=ui('输入下一条消息，回车排队…','Enter to queue a follow-up…');

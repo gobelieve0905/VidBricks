@@ -475,7 +475,7 @@ export function mountAssistant(ctx) {
     discard.id='aiDiscard';
     const chat=aiConversation({api,id:scene.id,store,switchChat,model,prompt,footer,lifetime,warn,onHistory:drawIdeas,
       showReplyImages:meta=>photos.gallery(meta),
-      syncSteer:()=>queue.sync(),confirmUpdate:text=>text,clearDraft,onFinish:ok=>queue.finish(ok),
+      syncSteer:()=>queue.sync(),clearDraft,onFinish:ok=>queue.finish(ok),
       forget,onActivity(){
         activity();
         if(!visible()&&group===shown)group.current?.updateList();

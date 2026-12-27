@@ -170,7 +170,7 @@ test('工程 MCP 在同一个动作演示候选上切换专项，保留静音、
 
 test('离线原生协议收取默认 Skill、显式专项、改题材原话和最新上下文，未开启或关闭时不注入专项',async()=>{
   const direction=adDirection('',{active:true});
-  const turn='切换任务，制作木工课程';
+  const turn='  切换任务，制作木工课程\n\t请保留现场教学环节  \n';
   for(const [prompt,reviewProfile,enabled] of [
     ['启用游戏广告专项，制作游戏广告',undefined,true],
     ['关闭游戏广告专项，制作科技讲座','game-ad',false],

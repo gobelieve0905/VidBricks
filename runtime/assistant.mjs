@@ -56,8 +56,8 @@ export async function assistant(ctx,body) {
     if(!task)return {settled:true};
     if(task.token!==body.task)throw Error('任务已切换，消息未发送');
     if(!task.send)return {settled:true};
-    const message=typeof body.message==='string'?body.message.trim():'';
-    if(!message)throw Error('补充消息为空');
+    const {message}=body;
+    if(typeof message!=='string'||!message.trim())throw Error('补充消息为空');
     const send=task.send;
     task.send=null;
     try{
