@@ -100,11 +100,14 @@ internal sealed partial class Library
     void CheckHeaderLayout()
     {
         var controls=header.Controls.Cast<Control>().ToArray();
+        var geometry=" at scale "+Theme.Scale+", window "+ClientSize+", header "+header.ClientRectangle+
+            ", controls "+String.Join(", ",controls.Select(c=>c.Text+" "+c.Bounds));
+        Require(header.ClientSize.Width==ClientSize.Width,"Header width differs from the window"+geometry);
         for(int i=0;i<controls.Length;i++) {
             var item=controls[i];
-            Require(item.Visible && header.ClientRectangle.Contains(item.Bounds),"Header control clipped: "+item.Text);
+            Require(item.Visible && header.ClientRectangle.Contains(item.Bounds),"Header control clipped: "+item.Text+geometry);
             foreach(var other in controls.Skip(i+1))
-                Require(!item.Bounds.IntersectsWith(other.Bounds),"Header controls overlap: "+item.Text+" / "+other.Text);
+                Require(!item.Bounds.IntersectsWith(other.Bounds),"Header controls overlap: "+item.Text+" / "+other.Text+geometry);
         }
         var language=controls.OfType<ComboBox>().Single();
         var layout=new Theme.HeaderLayout(LogicalWidth);
@@ -112,7 +115,12 @@ internal sealed partial class Library
         var brand=Theme.Box(80,layout.LogoTop-4,layout.TextWidth,30);
         Require(header.ClientRectangle.Contains(brand) && header.ClientRectangle.Contains(subtitle) &&
             controls.All(c=>!c.Bounds.IntersectsWith(brand) && !c.Bounds.IntersectsWith(subtitle)),
-            "Header actions cover the brand or drop hint");
+            "Header actions cover the brand "+brand+" or drop hint "+subtitle+geometry);
+        var actions=controls.OfType<ActionButton>().OrderBy(button=>button.TabIndex).Select(button=>button.Bounds);
+        Require(actions.SequenceEqual(new[]{layout.CreateBounds,layout.OpenBounds,layout.ToolsBounds}) &&
+            language.Location==layout.LanguageLocation(language.Height),"Stale header positions"+geometry);
+        Require(language.Right<layout.CreateBounds.Left && layout.CreateBounds.Right<layout.OpenBounds.Left &&
+            layout.ToolsBounds.Top>layout.OpenBounds.Bottom,"Header action order"+geometry);
         using(var graphics=header.CreateGraphics())
         using(var titleFont=new Font("Segoe UI",22,FontStyle.Bold,GraphicsUnit.Pixel))
         using(var hintFont=new Font(Theme.BodyFamily,13,GraphicsUnit.Pixel)) {
@@ -222,7 +230,7 @@ internal sealed partial class Library
             using(var worker=new Workspace()) {
                 window.Busy(worker);
                 window.ProjectProgress(new Reply {progress=Language.T("正在准备工程\n检查所需文件","Preparing project\nChecking files"),percent=42});
-                foreach(int width in new[]{600,649,650,720}) {
+                foreach(int width in new[]{600,649,650,720,649,651,601}) {
                     window.ClientSize=Theme.Box(0,0,width,420).Size;
                     Application.DoEvents();
                     window.CheckHeaderLayout();

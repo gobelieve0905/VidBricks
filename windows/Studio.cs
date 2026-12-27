@@ -66,12 +66,12 @@ internal sealed partial class Library : Form
         var logoPath=Path.Combine(Workspace.Root,"Studio.png");
         var logo=File.Exists(logoPath)?Image.FromFile(logoPath):Icon.ToBitmap();
         header.Disposed+=(s,e)=>logo.Dispose();
-        header.Bounds=Theme.Box(0,0,720,144);
-        header.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-        header.Paint+=(s,e)=>{Theme.Prepare(e.Graphics); Theme.Header(e.Graphics,LogicalWidth,logo);};
-        var toolsButton=AddButton(header,"",Tools,600,105,96,30);
-        var newButton=AddButton(header,"",Create,476,30,105,35,"new");
-        var openButton=AddButton(header,"",Choose,590,30,106,35,"open");
+        header.Height=Theme.Px(144);
+        header.Dock=DockStyle.Top;
+        header.Paint+=(s,e)=>{Theme.Prepare(e.Graphics); Theme.Header(e.Graphics,HeaderWidth,logo);};
+        var toolsButton=new ActionButton("",Tools);
+        var newButton=new ActionButton("",Create,"new");
+        var openButton=new ActionButton("",Choose,"open");
         newButton.TabIndex=1;openButton.TabIndex=2;toolsButton.TabIndex=3;
         list.AutoScroll=true;
         list.Bounds=Theme.Box(24,144,672,252);
@@ -138,16 +138,16 @@ internal sealed partial class Library : Form
         };
         language.Items.AddRange(new object[]{"简体中文","English"});
         language.SelectedIndex=Language.English?1:0;
-        header.Controls.Add(language);
-        Action arrangeHeader=()=>{
-            var layout=new Theme.HeaderLayout(LogicalWidth);
-            newButton.Top=openButton.Top=Theme.Px(layout.ActionsTop);
-            language.Left=Theme.Px(layout.LanguageLeft);
-            language.Top=newButton.Top+(newButton.Height-language.Height)/2;
-            header.Invalidate();
+        // A resize can move the actions between rows. Position both axes in
+        // one layout pass instead of mixing right anchors with manual offsets.
+        header.Layout+=(s,e)=>{
+            var layout=new Theme.HeaderLayout(HeaderWidth);
+            newButton.Bounds=layout.CreateBounds;
+            openButton.Bounds=layout.OpenBounds;
+            toolsButton.Bounds=layout.ToolsBounds;
+            language.Location=layout.LanguageLocation(language.Height);
         };
-        header.Resize+=(s,e)=>arrangeHeader();
-        arrangeHeader();
+        header.Controls.AddRange(new Control[]{language,newButton,openButton,toolsButton});
         Action refreshLanguage=()=>{
             toolsButton.Text=toolsButton.AccessibleName=Language.T("插件与工具", "Tools");
             newButton.Text=newButton.AccessibleName=Language.T("新建工程", "New");
@@ -199,6 +199,7 @@ internal sealed partial class Library : Form
     }
 
     int LogicalWidth { get { return (int)Math.Round(ClientSize.Width/Theme.Scale); } }
+    int HeaderWidth { get { return (int)Math.Round(header.ClientSize.Width/Theme.Scale); } }
 
     internal static ActionButton AddButton(Control parent,string text,Action action,int x,int y,int w,int h,string style="")
     {

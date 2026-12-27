@@ -110,6 +110,7 @@ internal static class Theme
     internal struct HeaderLayout
     {
         internal readonly int LanguageLeft,ActionsTop,LogoTop,TextWidth;
+        internal readonly Rectangle CreateBounds,OpenBounds,ToolsBounds;
         internal HeaderLayout(int width)
         {
             bool stacked=width<650;
@@ -117,6 +118,13 @@ internal static class Theme
             ActionsTop=stacked?56:30;
             LogoTop=stacked?6:25;
             TextWidth=(stacked?width-24:LanguageLeft-12)-81;
+            CreateBounds=Box(width-244,ActionsTop,105,35);
+            OpenBounds=Box(width-130,ActionsTop,106,35);
+            ToolsBounds=Box(width-120,105,96,30);
+        }
+        internal Point LanguageLocation(int height)
+        {
+            return new Point(Px(LanguageLeft),CreateBounds.Top+(CreateBounds.Height-height)/2);
         }
     }
 
