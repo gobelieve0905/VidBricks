@@ -209,24 +209,26 @@ export function mountAssistant(ctx) {
     const prompt=el('textarea');prompt.id='aiPrompt';prompt.value=store.text??'';
     prompt.ariaLabel=ui('消息，可粘贴或拖入图片','Message, paste or drop images');
     const refs=referencePicker(ctx,prompt,tokens);
-    let draftSelection=false,inFlight;
+    let draftSelection=store.draftSelection??false,inFlight;
     const latestScope=()=>latest()?.result.nextScope??latest()?.scope;
-    function targetOf(text,mentions){
-      const explicit=!!(store.range||explicitScope||draftSelection||mentions.some(r=>r.type!=='asset'&&!r.referenceOnly));
-      // Only switch away from an inherited target. A new explicit selection wins.
-      const whole=!explicit&&!selected.length&&/^(?:请|这次|改为|改成|现在|直接|帮我|对|\s)*(?:(?:修改|调整|重做|重剪|重新制作|重新生成|优化)(?:整个视频|整片|全片)|(?:整片|全片|整个视频)(?:重做|重剪|重新制作|重新生成)|(?:edit|redo|rebuild) (?:the )?(?:whole|entire) video)(?=$|[，,。.!！\s])/i.test(text);
+    // Scope follows the controls and the latest working copy. Wording may
+    // quote an earlier request and is never permission to widen a target.
+    function targetOf(mentions){
+      if(store.whole)return {scope:{kind:'all'}};
       const prior=inFlight&&(store.queue?.findLast(item=>item.outcome.edit)?.outcome??inFlight);
-      const parent=!explicit&&!whole&&prior?.edit?prior:undefined;
-      const inherited=!explicit&&!whole&&(parent?.scope??inFlight?.scope??latestScope());
-      return {scope:whole?{kind:'all'}:inherited||baseScope(),parent,explicit:explicit||whole};
+      const previous=prior?.scope??latestScope();
+      if(store.range||explicitScope||draftSelection)return {scope:baseScope(),previous};
+      const retarget=mentions.some(r=>r.type!=='asset'&&!r.referenceOnly);
+      return {scope:previous??baseScope(),parent:prior?.edit&&!retarget?prior:undefined};
     }
     prompt.addEventListener('referencerange',e=>{
+      delete store.whole;
       store.range=e.detail;draftSelection=true;drawChips();prompt.focus();
     });
     const chips=el('div','aiChips'),ideas=el('div','taskIdeas');
     const {task,describeTask}=taskSummary({prompt,read,scene,writePrompt,target:()=>{
-      const scope=targetOf(prompt.value,refs.refs()).scope;
-      try{return referenceScope(scope,refs.refs(),ctx);}catch{return scope;}
+      const mentions=refs.refs(),scope=targetOf(mentions).scope;
+      try{return referenceScope(scope,mentions,ctx);}catch{return scope;}
     }});
     let filled,ideaContext;
     const ideaShot=()=> (scene.shots??[]).findIndex(s=>s.from<=read().frame&&s.to>read().frame)+1;
@@ -245,7 +247,6 @@ export function mountAssistant(ctx) {
       });
     }
     prompt.addEventListener('input',()=>{
-      if(!prompt.value.trim()&&!store.range)draftSelection=false;
       if(prompt.value!==filled)filled=undefined;
       drawChips();
     });
@@ -261,20 +262,43 @@ export function mountAssistant(ctx) {
         const chip=button(label+' ×',fn);
         chip.title=ui('移除 ','Remove ')+label;chips.append(chip);
       };
-      const target=targetOf(prompt.value,refs.refs());
+      const media=refs.refs(),mentioned=media.some(r=>r.type!=='asset');
+      if(mentioned)delete store.whole;
+      const target=targetOf(media);
       const targets=target.scope.ids??target.scope.targets??[];
-      if(targets.length&&mode.value!=='restore'&&!refs.refs().some(ref=>!ref.referenceOnly&&(ref.type==='layer'||ref.type==='component'))){
+      if(targets.length&&mode.value!=='restore'&&!media.some(ref=>!ref.referenceOnly&&(ref.type==='layer'||ref.type==='component'))){
         const name=read().bound.graph.nodes.get(targets[0])?.name||targets[0];
         add(name+(targets.length>1?' +'+(targets.length-1):''),()=>{
           if(target.scope.kind==='range')store.range={from:target.scope.from,to:target.scope.to};
           explicitScope=true;drawChips();
         });
       }
-      if(store.range||target.scope.kind==='range'){
-        const {from,to}=store.range??target.scope;
+      if(target.scope.kind==='range'&&!media.some(r=>r.type==='shot')){
+        const {from,to}=target.scope;
         add((from/scene.fps).toFixed(2)+'–'+(to/scene.fps).toFixed(2)+' s',()=>{
           delete store.range;draftSelection=true;selected=targets.slice();drawChips();
         });
+      }
+      if(!mentioned&&mode.value!=='restore'&&(store.whole||target.scope.kind!=='all')){
+        const whole=button(store.whole?ui('整片 ×','Whole video ×'):ui('改为整片','Use whole video'),()=>{
+          store.whole=!store.whole;
+          drawChips();prompt.focus();
+        });
+        whole.dataset.wholeScope='';
+        whole.ariaLabel=ui('整片','Whole video');
+        whole.ariaPressed=String(!!store.whole);
+        whole.title=store.whole?ui('恢复原范围','Restore previous scope'):
+          ui('这条消息的目标改为当前合成的全部图层和时段','Target all layers and frames in this composition for this message');
+        chips.append(whole);
+      }
+      if(!mentioned&&mode.value!=='restore'&&target.previous&&target.previous.kind!=='all'&&
+         JSON.stringify(target.previous)!==JSON.stringify(target.scope)){
+        const resume=button(ui('沿用前稿范围','Use previous scope'),()=>{
+          draftSelection=explicitScope=false;
+          delete store.range;drawChips();prompt.focus();
+        });
+        resume.dataset.previousScope='';
+        chips.append(resume);
       }
       photos.draw();
       if(store.attachment)add(ui('附加帧 ','Frame ')+store.attachment.at,()=>{
@@ -284,7 +308,7 @@ export function mountAssistant(ctx) {
       });
       if(store.attachment||store.chatImages?.length)chips.append(inlineImageOption(store,drawChips));
       const required=creation.required();
-      const media=refs.refs(),nameCounts=new Map();
+      const nameCounts=new Map();
       for(const ref of media)if(ref.type==='asset')
         nameCounts.set(ref.name,(nameCounts.get(ref.name)??0)+1);
       for(const ref of media){
@@ -340,7 +364,7 @@ export function mountAssistant(ctx) {
     const after=button(ui('AI 预览','AI preview'),safe(()=>togglePreview(true)));
     before.id='aiBefore';after.id='aiAfter';compareBar.replaceChildren(before,after);
     lifetime.addEventListener('abort',()=>{
-      Object.assign(store,{steps,versions,versionNumber,accepted,text:prompt.value,lastApply,selection:selected,explicitScope,
+      Object.assign(store,{steps,versions,versionNumber,accepted,text:prompt.value,lastApply,selection:selected,explicitScope,draftSelection,
         taskOpen:task.open,...creation.selection()});
       if(store.id&&!store.deleted&&(draftRow(store,store.text)||steps.length||lastApply||accepted.length||store.exchangeHistory?.size))cache.set(store.id,store);
       controller?.abort();compareBar.remove();refresh=undefined;
@@ -473,36 +497,38 @@ export function mountAssistant(ctx) {
       warn('');setup(false);prompt.focus();
     }
     const busy=()=>!!controller;
+    function draftTargets(){
+      const mentions=refs.refs(),files=creation.required();
+      const {scope,parent}=targetOf(mentions);
+      return {scope:referenceScope(scope,mentions,ctx),parent,files,action:automaticMode?undefined:mode.value,
+        mediaPurposes:mentions.filter(r=>r.type==='asset').map(r=>({path:r.path,
+          purpose:files.includes(r.path)?'required':r.purpose??'reference'})),
+        referenceOnly:mentions.filter(r=>r.referenceOnly).map(r=>r.token)};
+    }
     function snapshot(){
       if(creation.importing())throw Error(ui('素材还在导入，请稍后发送。','Media import in progress. Send when it finishes.'));
-      const mentions=refs.refs();
-      const {scope,parent,explicit}=targetOf(prompt.value,mentions);
-      const effective=referenceScope(scope,mentions,ctx);
+      const options=draftTargets(),{scope,parent}=options;
       const {generation,version,revision,choice}=read();
       const consult=automaticMode?messageAction(prompt.value,{selected:scope.kind!=='all'})==='consult':mode.value==='consult';
-      const action=automaticMode?undefined:mode.value;
-      return {text:prompt.value,scope:effective,parent:consult?undefined:parent,action,base:{generation,version,revision,choice},
-        targetChanged:explicit&&!!inFlight&&JSON.stringify(scope)!==JSON.stringify(inFlight.scope),
-        outcome:{edit:!consult,scope:effective},frame:studio.playback().frame,attachment:store.attachment,
-        chatImages:store.chatImages,requireInline:store.requireInline,
-        mediaPurposes:mentions.filter(r=>r.type==='asset').map(r=>({path:r.path,
-          purpose:creation.required().includes(r.path)?'required':r.purpose??'reference'})),
-        referenceOnly:mentions.filter(r=>r.referenceOnly).map(r=>r.token),...creation.selection()};
+      return {...options,text:prompt.value,parent:consult?undefined:parent,base:{generation,version,revision,choice},
+        targetChanged:!!inFlight&&JSON.stringify(scope)!==JSON.stringify(inFlight.scope),
+        outcome:{edit:!consult,scope},frame:studio.playback().frame,attachment:store.attachment,
+        chatImages:store.chatImages,requireInline:store.requireInline};
     }
     function clearDraft(){
-      draftSelection=false;
+      draftSelection=false;delete store.whole;
       delete store.range;delete store.attachment;delete store.chatImages;delete store.requireInline;
       creation.setFiles([]);writePrompt('');
     }
     function restoreFailed(entry){
       // Never mix a failed turn's private attachments with a new message.
-      if(prompt.value||store.range||store.attachment||store.chatImages?.length||creation.required().length||draftSelection){
+      if(prompt.value||store.whole||store.range||store.attachment||store.chatImages?.length||creation.required().length||draftSelection){
         store.queue.unshift({...entry,failed:true});
         queue.draw();return;
       }
       const {kind,from,to,targets,ids}=entry.scope;
       if(kind==='range')store.range={from,to};
-      selected=[...(targets??ids??[])];
+      selected=[...(targets??ids??[])];explicitScope=false;
       draftSelection=true;
       store.attachment=entry.attachment;store.chatImages=entry.chatImages;store.requireInline=entry.requireInline;
       for(const {path,purpose} of entry.mediaPurposes??[])setAssetPurpose(path,purpose);
@@ -541,8 +567,13 @@ export function mountAssistant(ctx) {
       if(lifetime.aborted||controller||chat.busy())return;
       if(!text.trim()&&!entry.attachment&&!entry.chatImages?.length&&mode.value!=='restore')
         throw Error(ui('请输入消息或附加图片','Enter a message or attach an image'));
-      if(!entry.preserve&&(creation.importing()||prompt.value!==text||store.chatImages!==entry.chatImages||store.attachment!==entry.attachment||
-        store.requireInline!==entry.requireInline))throw Error(ui('消息已变更，请核对后发送','Message changed. Review before sending.'));
+      if(!entry.preserve){
+        if(creation.importing()||prompt.value!==text||store.chatImages!==entry.chatImages||store.attachment!==entry.attachment||
+          store.requireInline!==entry.requireInline)throw Error(ui('消息已变更，请核对后发送','Message changed. Review before sending.'));
+        const current=draftTargets();
+        if(['scope','files','action','mediaPurposes','referenceOnly'].some(key=>JSON.stringify(current[key])!==JSON.stringify(entry[key])))
+          throw Error(ui('任务范围已变化，请核对目标和素材后发送','Task changed. Review targets and media before sending.'));
+      }
       if(entry.preserve){
         try{assertFresh(entry.base,sent);}catch(error){entry.stale=true;throw error;}
         if(entry.parent?.ready){
@@ -602,7 +633,7 @@ export function mountAssistant(ctx) {
         if(entry.chatImages?.length)params.requireInline=entry.requireInline;
         const target=doc.manifest.compositions.find(s=>s.id===scene.id);
         params.scope=referenceScope(entry.scope,references,ctx);
-        if(entry.preserve&&JSON.stringify(entry.scope)!==JSON.stringify(params.scope))
+        if(JSON.stringify(entry.scope)!==JSON.stringify(params.scope))
           throw Error(ui('引用的范围已变化，请重新核对目标','Referenced scope changed. Review targets.'));
         const scope=scopeFor(target,doc.values,params.scope,entry.frame);
         if(references.some(r=>r.referenceOnly))checkReferences(references,scope,layerGraph(target,doc.values));
@@ -909,7 +940,7 @@ export function mountAssistant(ctx) {
       if(changed)observed=selected=[...ids];generation=state.generation;revision=state.revision;
       if(changed){
         if(filled&&prompt.value===filled)writePrompt('');
-        explicitScope=false;
+        explicitScope=false;delete store.whole;
         draftSelection=!!selected.length;
       }
       if(changed&&selected.length&&automaticMode&&creation.enabled()&&!creation.required().length&&!mode.disabled&&!latest()){

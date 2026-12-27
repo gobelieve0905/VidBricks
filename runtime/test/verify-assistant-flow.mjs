@@ -122,8 +122,14 @@ try{
       assert.equal(await warning(),true);
       await page.click('#aiBefore');assert.equal(await headline(),'春季新品展厅');
       await page.click('#aiAfter');assert.equal(await headline(),'春日上新');
+      // Clearing the draft leaves the new selection intact. Switching back
+      // to the preview's title is an explicit choice.
+      assert.match(await page.$eval('.aiChips',n=>n.textContent),/金色卡片/);
+      await page.click('.aiChips [data-previous-scope]');
+      assert.match(await page.$eval('.aiChips',n=>n.textContent),/展示台标题/);
       await send('再短一点');
       assert.equal(await headline(),'上新');
+      assert.deepEqual(payloads.at(-1).scope.ids,[title]);
       assert.equal(payloads.at(-1).objects[0].content.text,'春日上新');
       assert.equal(payloads.at(-1).conversation.at(-1).status,'preview');
       const versions='.versionList button';

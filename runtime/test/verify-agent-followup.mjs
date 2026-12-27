@@ -1,5 +1,7 @@
 import './offline-environment.mjs';
 import {startEditor} from '../editor.mjs';
+import {fixture} from './creation-case.mjs';
+import {installAuthor} from './offline-author.mjs';
 import {addEdition} from '../src/editions.mjs';
 import {withPage} from '../../scripts/render/browser.mjs';
 import assert from 'node:assert/strict';
@@ -25,7 +27,13 @@ try {
      const {action,scope,doc,prompt,frame,attachment,references,files,chatImages,requireInline}=JSON.parse(options.body);
      if(action==='agents'||action==='chooseAgent')return Response.json({agents:[{id:'fixture',protocol:'acp',name:'Offline',available:true,identity:'fixture'}],preferred:'fixture',apps:[]});
      if(action==='inspectAgent'||action==='models')return Response.json({status:'ready',models:[]});
-     if(action==='history')return Response.json({turns:[],snapshots:[]});
+     if(action==='history'){
+       if(sessionStorage.getItem('holdHistory')){
+         sessionStorage.removeItem('holdHistory');
+         await new Promise(resolve=>window.releaseHistory=resolve);
+       }
+       return Response.json({turns:[],snapshots:[]});
+     }
      if(action==='resumeCreation')return Response.json({});
      const index=window.queries.push({action,scope,prompt,frame,references,files,chatImages,requireInline,attachment:attachment?.at,inline:attachment?.requireInline});
      if(index===1)await new Promise(resolve=>window.release=resolve);
@@ -192,8 +200,63 @@ try {
  await release();await done(1);
  await send('再慢一点');await done(2);
  assert.deepEqual((await queries()).map(q=>q.scope),[range,range]);
- await send('重做整片');await done(3);
- assert.deepEqual((await queries())[2].scope,{kind:'all'});
+ // Quoting a request, changing language or editing a draft never discards
+ // an inherited interval. Only an explicit control may widen it.
+ const quoted='重做整片，是旧意见。现在只调这段的展览标题。';
+ await send(quoted);await done(3);
+ assert.equal((await queries())[2].prompt,quoted);
+ assert.deepEqual((await queries())[2].scope,range);
+ const whole='.aiChips [data-whole-scope]';
+ const toggle=async state=>{
+   await page.click(whole);
+   assert.equal(await page.$eval(whole,n=>n.ariaPressed),String(state));
+ };
+ await fill('重做整片');
+ assert.match(await page.$eval('.taskScope summary',n=>n.textContent),/18–36/);
+ if(process.env.VB_SCREENSHOTS)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,'scope-range.png')});
+ await toggle(true);
+ assert.doesNotMatch(await page.$eval('.taskScope summary',n=>n.textContent),/18–36/);
+ if(process.env.VB_SCREENSHOTS)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,'scope-whole.png')});
+ await page.click('#aiSheet .close');await page.click('#assistant');
+ await toggle(false);
+ assert.match(await page.$eval('.taskScope summary',n=>n.textContent),/18–36/);
+ assert.equal(await page.$eval('#aiPrompt',n=>n.value),'重做整片');
+ await toggle(true);await page.click('#aiRequest');await done(4);
+ assert.deepEqual((await queries())[3].scope,{kind:'all'});
+ await start();
+ const mixed='Redo the whole video, they said. Can you instead adjust only the chart in these frames?';
+ await queue(mixed);
+ await fill('为所有章节统一色板');
+ await toggle(true);await page.click('#aiQueueSend');
+ await page.click('#hits [data-hit="scene:title"]:not(.outline)');
+ await fill('只改标题');
+ await release();await done(3);
+ assert.deepEqual((await queries()).map(q=>q.scope),[range,range,{kind:'all'}]);
+ assert.equal((await queries())[1].prompt,mixed);
+ assert.equal(await page.$eval('#aiPrompt',n=>n.value),'只改标题');
+ await page.click('#aiRequest');await done(4);
+ assert.deepEqual((await queries())[3].scope,{kind:'selection',ids:['scene:title']});
+ // A change while waiting for the connection must invalidate the unsent
+ // snapshot. No fallback to a previous, broader target.
+ await page.evaluate(()=>sessionStorage.setItem('holdHistory','1'));
+ await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);
+ await page.evaluate(()=>window.vidbricks.seek(26));
+ await page.click('#hits [data-hit="scene:title"]:not(.outline)');
+ await page.click('#assistant');await page.waitForFunction(()=>!!window.releaseHistory);
+ await fill('修改展厅名称');await toggle(true);
+ await page.click('#aiRequest');await toggle(false);
+ await page.evaluate(()=>window.releaseHistory());
+ await page.waitForFunction(()=>queries.length||document.querySelector('#aiSheet footer .warning')?.textContent.includes('范围已变化'));
+ assert.equal((await queries()).length,0);
+ assert.equal(await page.$eval('#aiPrompt',n=>n.value),'修改展厅名称');
+ await page.click('#aiRequest');await page.waitForFunction(()=>!!window.release);
+ await release();await done(1);
+ assert.deepEqual((await queries())[0].scope,{kind:'selection',ids:['scene:title']});
+ await start();await release();await done(1);
+ await fill('只改标题 ');
+ await page.$eval('#aiPrompt',n=>n.dispatchEvent(new CustomEvent('resources',{detail:[{type:'layer',key:'scene:title'}]})));
+ await page.click('#aiRequest');await done(2);
+ assert.deepEqual((await queries())[1].scope,{...range,targets:['scene:title']});
  await start();
  await page.evaluate(()=>{window.failAt=1;});
  await page.focus('#aiPrompt');await page.keyboard.press('Escape');
@@ -268,3 +331,46 @@ try {
  console.log('PASS · direct and queued ranges, retry, independent questions and missing drafts');
  });
 } finally {await editor.close();}
+
+// Cross the native protocol and its task CLI in a different project.
+const root=process.env.VIDBRICKS_HOME,game=path.join(root,'play'),executable=path.join(root,'scope-peer.mjs');
+const {doc}=fixture(game,true);
+const layer=doc.manifest.compositions[0].objects.find(o=>o.component==='Shape').id;
+installAuthor(executable,async({call,prompt})=>{
+  const reply=await call('studio_selection');
+  assert(!reply.isError,reply.content[0].text);
+  const tool=JSON.parse(reply.content[0].text);
+  const {context}=JSON.parse(prompt.split('\n').find(line=>line.startsWith('{"schema":"vidbricks.reference.')));
+  fs.appendFileSync(import.meta.filename+'.requests',JSON.stringify({text:prompt.split('\n')[0],
+    scope:context.scope,selection:context.selection,tool:tool.scope})+'\n');
+  return '已核对';
+});
+const server=await startEditor({directory:game,executable,hotfixes:{current:()=>undefined}});
+try{
+ await withPage({script:'window.seekFrame=async()=>{}',job:{scene:{width:1280,height:800}}},async({page})=>{
+   page.setDefaultTimeout(20000);
+   await page.goto(server.url);await page.waitForFunction(()=>window.vidbricks);
+   await page.click('#hits [data-hit="'+layer+'"]:not(.outline)');
+   await page.click('#assistant');
+   await page.waitForFunction(()=>document.querySelector('#agentPicker')?.value==='pi');
+   const send=async(text,full,n)=>{
+     await page.$eval('#aiPrompt',(node,value)=>{
+       node.dispatchEvent(new CustomEvent('referencerange',{detail:{from:7,to:29}}));
+       node.value=value;node.dispatchEvent(new Event('input'));
+     },text);
+     if(full)await page.click('[data-whole-scope]');
+     await page.click('#aiRequest');
+     await page.waitForFunction(n=>document.querySelectorAll('.aiLog .aiAnswer').length===n&&
+       !document.querySelector('#aiMode').disabled,{},n);
+   };
+   const first='Edit the whole video, or just this interval? Check the launcher first.';
+   const second='核对所有关卡的碰撞位置。';
+   await send(first,false,1);await send(second,true,2);
+   const requests=fs.readFileSync(executable+'.requests','utf8').trim().split('\n').map(JSON.parse);
+   assert.deepEqual(requests.map(r=>r.text),[first,second]);
+   assert.deepEqual(requests.map(r=>r.selection),[[layer],[]]);
+   assert.deepEqual(requests.map(r=>r.scope),[{kind:'range',from:7,to:29,targets:[layer]},{kind:'all'}]);
+   for(const r of requests)assert.deepEqual(r.tool,r.scope);
+   console.log('PASS · native scope, exact request and studio_selection');
+ });
+}finally{await server.close();}
