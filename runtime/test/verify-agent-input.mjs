@@ -49,16 +49,18 @@ try{
     const send=async text=>{await fill(text);await page.click('#aiRequest');await page.waitForSelector('#aiMode:disabled');};
     const done=async()=>page.waitForSelector('#aiMode:enabled');
     const fresh=async()=>{await page.click('#aiNewChat');await page.waitForSelector('#agentPicker:enabled');};
-    const historyScenario=options=>page.evaluate(({tie,delay,legacy})=>{
+    const historyScenario=options=>page.evaluate(({tie,delay,legacy,hold})=>{
       window.restoreHistory?.();
       const original=window.fetch,session=document.querySelector('#aiSession').value;
       window.restoreHistory=()=>{window.fetch=original;};
       window.savedReads=0;
+      const paused=hold&&new Promise(resolve=>window.resumeHistory=resolve);
       window.fetch=async(url,options)=>{
         const response=await original(url,options);
         if(url!=='/ai'||!response.ok)return response;
         const request=JSON.parse(options.body);
         if(request.session!==session||request.action!=='history'&&!(legacy&&request.live))return response;
+        if(paused)await paused;
         const data=await response.json();
         if(legacy)delete data.turnRef;
         if(data.turns?.some(t=>!t.running)){
@@ -149,24 +151,45 @@ try{
         assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
         await page.locator('.chatRow[data-session="'+session+'"]').click();
         await page.waitForSelector(card+' textarea',{visible:true});
+        await page.waitForSelector('.aiLog article');
+        await historyScenario({hold:true});
+        if(!next)await page.setViewport({width:1080,height:690});
         await page.click('#aiSheet .close');await page.click('#assistant');
         await page.waitForSelector(card+' textarea',{visible:true});
         assert.equal(await page.$eval(card+' textarea',n=>n.value),update);
         await page.evaluate(deny=>Object.defineProperty(navigator,'clipboard',{configurable:true,
           value:{writeText:async text=>{if(deny)throw Error('clipboard blocked');window.copied=text;}}}),!next);
         await page.focus(card+' button');await page.keyboard.press('Enter');
+        if(next)await page.waitForFunction(()=>window.copied);
+        else await page.waitForFunction(()=>document.activeElement===document.querySelector('.aiReturned textarea'));
+        const dismiss=card+' .dismissUpdate';
+        const point=await page.$eval(dismiss,n=>{
+          const box=n.getBoundingClientRect();
+          return [box.left+box.width/2,box.top+box.height/2];
+        });
+        await page.mouse.move(...point);
+        assert.equal(await page.$('.aiLog article'),null);
+        await page.evaluate(()=>{window.resumeHistory();window.restoreHistory();});
+        await page.waitForSelector('.aiLog article');
+        assert(await page.$eval(dismiss,(n,p)=>document.elementFromPoint(...p)===n,point),
+          'Loading history moved the action under the pointer');
         if(next){
-          await page.waitForFunction(()=>window.copied);
           assert.equal(await page.evaluate(()=>window.copied),update);
           await fill('');await page.click(card+' .restoreUpdate');
           assert.equal(await page.$eval('#aiPrompt',n=>n.value),update);
         }else{
-          await page.waitForFunction(()=>document.activeElement===document.querySelector('.aiReturned textarea'));
           assert(await page.$eval(card+' textarea',n=>n.selectionStart===0&&n.selectionEnd===n.value.length));
-          page.once('dialog',d=>d.accept());
-          await page.click(card+' .dismissUpdate');
+          for(const confirm of [false,true]){
+            let asked=false;
+            page.once('dialog',d=>{asked=true;return confirm?d.accept():d.dismiss();});
+            await page.mouse.click(...point);
+            if(!confirm)assert.equal(await page.$eval(card+' textarea',n=>n.value),update);
+            else await page.waitForSelector(card,{hidden:true});
+            assert(asked,'Removing an unconfirmed update must prompt first');
+          }
           assert.equal(await page.$eval('#aiPrompt',n=>n.value),'');
           assert(await page.$('.aiChips [data-inline-image]'));
+          await page.setViewport({width:1480,height:960});
         }
         assert.equal(await page.$(card),null);
         const submissions=fs.readFileSync(log,'utf8').slice(offset).trim().split('\n').map(JSON.parse)
