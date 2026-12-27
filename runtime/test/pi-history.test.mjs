@@ -398,6 +398,45 @@ test('长任务只合并连续计数，保留开头的画布参数和最新工�
   assert.ok(Buffer.byteLength(JSON.stringify(rows))<=12000);
 });
 
+test('展示历史写入失败不重发已完成的原生任务，不掩盖真正的执行错误',async()=>{
+  const {assistant}=await import('../assistant.mjs');
+  const rename=fs.renameSync;
+  for(const [id,action,code] of [['Lecture','consult','ENOSPC'],['Diagram','refine','VIDBRICKS_RECORD_LIMIT']]){
+    const directory=fs.mkdtempSync(path.join(home,'retry-')),session=randomUUID();
+    const prompt=action==='consult'?'复核旁白断句':'调整坐标轴标题';
+    const answer='已核对\n'+prompt;
+    const body={action,session,id,prompt};
+    const proposal=action==='refine'?{next:{version:7},proof:'review'}:{answer};
+    let calls=0;
+    const ctx={directory,signal:new AbortController().signal,dispatch:async context=>{
+      calls++;
+      context.record(directory,{action,native:true,composition:id,session,prompt,answer,result:answer,
+        nativeSession:'private',nativePermissions:'private',taskChannel:'private'});
+      return {...proposal,native:true};
+    }};
+    try{
+      fs.renameSync=(from,to)=>{
+        if(to===path.join(directory,'.vidbricks','conversation','history.json'))
+          throw Object.assign(Error('private local path'),{code});
+        return rename(from,to);
+      };
+      const result=await assistant(ctx,body);
+      assert(result.historyUnavailable);
+      assert.equal(result.unsavedTurn.prompt,prompt);
+      assert.equal(result.unsavedTurn.answer,answer);
+      assert.equal(result.unsavedTurn.reason,code==='ENOSPC'?'disk':'limit');
+      assert(!JSON.stringify(result.unsavedTurn).includes('private'));
+      for(const [key,value] of Object.entries(proposal))assert.deepEqual(result[key],value);
+      assert.equal(calls,1);
+      assert.deepEqual(history(directory),[]);
+      await assert.rejects(assistant({...ctx,dispatch:async()=>{throw Error('原生任务失败');}},body),/原生任务失败/);
+    }finally{fs.renameSync=rename;}
+    const ok=await assistant(ctx,body);
+    assert(!ok.historyUnavailable&&!ok.unsavedTurn);
+    assert.equal(history(directory).length,1);
+    assert.equal(calls,2);
+  }
+});
 test('历史查询合并运行中的会话快照',async()=>{
   const live=path.join(home,'history-live');
   fs.mkdirSync(live);

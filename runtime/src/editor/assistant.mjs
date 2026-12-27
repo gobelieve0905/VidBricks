@@ -79,9 +79,11 @@ export function mountAssistant(ctx) {
   }
   function draftRow(store,text,running=false){
     if(!store.id||store.deleted)return;
+    const reply=store.unsavedTurns?.at(-1);
     const title=text?.trim()||store.queue?.[0]?.text||
-      (store.attachment||store.chatImages?.length||store.files?.length||store.queue?.length?ui('附件草稿','Attachments'):store.range?ui('时段草稿','Time range'):'');
-    if(title)return {composition:scene.id,session:store.id,title:chatTitle(title),draft:true,running,at:store.touched};
+      (store.attachment||store.chatImages?.length||store.files?.length||store.queue?.length?ui('附件草稿','Attachments'):store.range?ui('时段草稿','Time range'):'')||
+      (reply&&(reply.prompt.trim()||ui('图片消息','Image message')));
+    if(title)return {composition:scene.id,session:store.id,title:chatTitle(title),draft:true,temporary:!!reply,running,at:store.touched};
   }
   const jump=new URL(location.href).searchParams.get('chat');
   let initial=/^(legacy|[a-f0-9-]{36})$/.test(jump)?jump:undefined;
@@ -454,7 +456,8 @@ export function mountAssistant(ctx) {
         if(!visible()&&group===shown)group.current?.updateList();
       },
       drafts:()=>Array.from(pages.values(),p=>p.draft())
-        .concat(Array.from(cache.values(),s=>draftRow(s,s.text))).filter(Boolean),
+        .concat(Array.from(cache.values(),s=>draftRow(s,s.text)),
+          store.unsavedTurns?.length&&draftRow(store,prompt.value,!!controller)).filter(Boolean),
       change:()=>{
         accepted=[];lastApply=null;log=new WeakMap();rememberTurns();clear();tokens.clear();warn('');return true;
       },
@@ -625,6 +628,7 @@ export function mountAssistant(ctx) {
         }
         let result=await api(params,controller.signal,restore?undefined:creation.report,ticket,chat.questions);
         if(!restore)result=await chat.follow(result);
+        if(result.unsavedTurn)chat.keepUnsaved(result.unsavedTurn);
         if(result.updatedBrief)params.prompt=result.updatedBrief;
         controller.signal.throwIfAborted();
         // A late result can be inspected against its original draft. It must

@@ -1180,6 +1180,12 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .chatReader .aiLog .chatEarlier,#aiSheet .chatNotice .chatReload{display:block;margin:0 auto;padding:6px 12px;background:var(--well);border-radius:12px;color:var(--accent)}
 #aiSheet .chatReader .chatEarlier:disabled{opacity:.55;cursor:wait}
 #aiSheet .aiLog button.chatFork{font-size:11px;color:var(--muted);justify-self:end}
+#aiSheet .aiLog .aiUnsaved{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;box-sizing:border-box;width:100%;border-left:2px solid var(--accent);background:var(--well);border-radius:3px 8px 8px 3px;padding:8px 10px;font-size:12px;line-height:1.55;white-space:normal}
+#aiSheet .aiUnsaved>span:first-child{flex:1 1 100%}
+#aiSheet .aiUnsaved>span:empty{display:none}
+#aiSheet .aiLog article .aiUnsaved button{align-self:center;min-height:28px;padding:3px 10px;border-radius:6px;color:var(--accent);font-size:12px}
+#aiSheet .aiUnsaved textarea{width:100%;min-width:0;box-sizing:border-box}
+@media(pointer:coarse){#aiSheet .aiLog article .aiUnsaved button{min-height:44px}}
 #aiSheet .chatNotice{color:var(--accent);overflow-wrap:anywhere}
 #aiSheet .chatLine .chatDelete{width:24px;flex:none;padding:0;justify-content:center;color:var(--muted)}
 #aiSheet .chatLine .chatDelete:is(:hover,:focus-visible){color:#ff857a;background:#ff857a18}

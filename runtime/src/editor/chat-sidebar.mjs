@@ -80,10 +80,15 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
     button(ui('删除会话','Delete chat'),()=>confirmDelete(t),'danger'));
   }
   function confirmDelete(t,local=false){
-    const reason=t.draft?ui('丢弃未发送的草稿？','Discard unsent draft?'):
+    const reason=t.temporary?ui('丢弃本窗口中未保存的回复和草稿？','Discard the unsaved replies and drafts in this tab?'):
+      t.draft?ui('丢弃未发送的草稿？','Discard unsent draft?'):
       ui('本地消息和工作稿将移入回收文件。原生会话、工程和素材保留。','Recycle the local chat and working draft. Native sessions and projects remain intact.');
     if(!window.confirm(ui('删除「','Delete “')+t.title+ui('」？','”?')+'\n'+reason))return;
-    if(t.draft){forget(t.session);render();return;}
+    if(t.draft){
+      if(local&&t.session===store.id){store.deleted=true;choose(crypto.randomUUID(),true);}
+      else{forget(t.session);render();}
+      return;
+    }
     if(local){remove(t.session);return;}
     void operate(remote&&remote.project===t.project&&remote.session===t.session&&remote.composition===t.composition?remote:t,'deleteSession');
   }
@@ -266,7 +271,7 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
         if((selected&&!c.running&&last!==String(c.at))||last===null)localStorage.setItem(key,String(c.running?0:c.at));
         if(!selected&&!c.running&&last!==null&&Number(last)<c.at)row.classList.add('unread');
         if(c.waiting)row.dataset.waiting='';
-        const state=c.waiting?ui('待回复','Reply'):c.running?ui('进行中','Live'):c.draft?ui('草稿','Draft'):
+        const state=c.waiting?ui('待回复','Reply'):c.running?ui('进行中','Live'):c.temporary?ui('未保存','Unsaved'):c.draft?ui('草稿','Draft'):
           new Date(c.at).toLocaleDateString(undefined,{month:'numeric',day:'numeric'});
         row.append(el('span','',(c.archived?'▤ ':c.pinned?'↑ ':'')+c.title),el('small',c.running?'running':'',state));
         const line=el('div','chatLine');
@@ -285,7 +290,8 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
             confirmDelete({...c,project:g.project},local);
           },'chatDelete');
           del.innerHTML=icon('trash',14);
-          del.title=del.ariaLabel=(c.draft?ui('丢弃草稿','Discard draft'):ui('删除会话','Delete chat'))+' · '+c.title;
+          del.title=del.ariaLabel=(c.temporary?ui('丢弃未保存的回复和草稿','Discard unsaved replies and drafts'):
+            c.draft?ui('丢弃草稿','Discard draft'):ui('删除会话','Delete chat'))+' · '+c.title;
           line.append(del);
         }
         add(line,'chat',g.project,c.composition,c.session);

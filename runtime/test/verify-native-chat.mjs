@@ -123,6 +123,54 @@ try{
       await page.waitForFunction(()=>document.querySelectorAll('.chatFolder').length===1&&document.querySelector('.chatEmpty'));
       assert.equal(history(other).length,0);
       for(const dir of [folder,other])assert(fs.existsSync(path.join(dir,'vidbricks-project.json')));
+      // The client succeeds but the final history rename fails. There must
+      // be one submission and a readable reply, even after switching chats.
+      await page.click('#aiNewChat');
+      await page.waitForSelector('#agentPicker:enabled option[value=inline]');
+      await page.select('#agentPicker','inline');
+      await page.waitForFunction(()=>document.querySelector('#agentPicker:enabled')?.value==='inline'&&!document.querySelector('#aiModel[aria-busy=true]'));
+      const temporary=await page.$eval('#aiSession',n=>n.value);
+      const rename=fs.renameSync;
+      try{
+        fs.renameSync=(src,dst)=>{
+          if(dst===path.join(folder,'.vidbricks','conversation','history.json'))throw Object.assign(Error('no space'),{code:'ENOSPC'});
+          return rename(src,dst);
+        };
+        await page.type('#aiPrompt','只分析标题的对比度');
+        await page.click('#aiRequest');
+        await page.waitForSelector('.aiUnsaved button',{visible:true});
+      }finally{fs.renameSync=rename;}
+      assert.equal(history(folder).length,0);
+      assert.match(await page.$eval('.aiUnsaved',n=>n.textContent),/磁盘空间不足/);
+      await page.waitForFunction(()=>document.querySelector('.chatRow[aria-current=true]')?.textContent.includes('未保存'));
+      assert.match(await page.$eval(local+' .aiAnswer',n=>n.textContent),/本地响应/);
+      assert.equal(await page.$(local+' .chatFork'),null);
+      await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,
+        value:{writeText:async text=>{window.copied=text;}}}));
+      await page.focus('.aiUnsaved button');await page.keyboard.press('Enter');
+      assert.equal(await page.evaluate(()=>window.copied),'本地响应');
+      if(process.env.VB_SCREENSHOTS)await (await page.$('#aiPanel')).screenshot({path:path.join(process.env.VB_SCREENSHOTS,'unsaved.png')});
+      await page.click('#aiNewChat');
+      assert.equal(await page.$('.aiUnsaved'),null);
+      await page.locator('.chatRow[data-session="'+temporary+'"]').click();
+      await page.waitForSelector('.aiUnsaved button',{visible:true});
+      await page.click('#aiSheet .close');await page.click('#assistant');
+      await page.waitForSelector('.aiUnsaved button',{visible:true});
+      await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('blocked');};});
+      await page.click('.aiUnsaved button');
+      await page.waitForSelector('.aiUnsaved textarea',{visible:true});
+      assert(await page.$eval('.aiUnsaved textarea',n=>n.value==='本地响应'&&n.selectionStart===0&&n.selectionEnd===n.value.length));
+      assert.equal(await page.evaluate(()=>window.sent.length),2);
+      await page.type('#aiPrompt','说明一次可以采用的改动');
+      await page.click('#aiRequest');
+      await page.waitForSelector(local+' .chatFork',{visible:true});
+      assert.equal(await page.$$eval(local+' article',a=>a.length),2);
+      assert.equal(history(folder).length,1);
+      await page.click(local+' .chatFork');
+      await page.waitForFunction(id=>document.querySelector('#aiSession').value!==id,{},temporary);
+      assert.equal(history(folder).length,2);
+      assert(!history(folder).some(t=>t.prompt.includes('只分析标题')));
+      assert.equal(await page.$('.aiUnsaved'),null);
       assert.equal(fs.readFileSync(raw,'utf8'),source);
       assert.deepEqual(errors,[]);
       console.log('PASS · isolated native transcript, duplicate timestamps, local and paged branches, fresh client input, recycle and cancel');

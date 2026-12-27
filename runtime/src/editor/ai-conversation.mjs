@@ -187,6 +187,30 @@ function response(t,reviews=[]){
   return content;
 }
 
+function unsavedNotice(turn){
+  const note=el('div','aiUnsaved');
+  const reason=turn.reason==='limit'?ui('会话记录已达上限。','Chat storage is full. '):
+    turn.reason==='disk'?ui('磁盘空间不足。','Disk space is low. '):ui('无法保存会话记录。','Could not save the chat. ');
+  const label=el('span','',reason+ui('此回复仅在本窗口显示，刷新或关闭网页前请复制。','Copy this reply before reloading or closing this tab.'));
+  label.role='status';
+  const status=el('span');status.role='status';
+  const copy=button(ui('复制回复','Copy reply'),async()=>{
+    try{
+      await navigator.clipboard.writeText(turn.answer);
+      note.querySelector('textarea')?.remove();
+      status.textContent=ui('已复制','Copied');
+    }catch{
+      const text=note.querySelector('textarea')??el('textarea');
+      text.readOnly=true;text.value=turn.answer;text.rows=3;
+      text.ariaLabel=ui('回复原文','Original reply');
+      note.append(text);text.focus();text.select();
+      status.textContent=ui('已选中，请手动复制','Selected. Copy manually.');
+    }
+  });
+  note.append(label,copy,status);
+  return note;
+}
+
 export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,confirmUpdate,clearDraft,onFinish,onActivity,onHistory}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
@@ -306,6 +330,13 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   const level=field('thinking',ui('推理强度','Reasoning effort'),thinking);
   let turns=[],seq=0,active=false;
   const list=()=>turns.filter(t=>group(t)===store.id);
+  // Display temporary replies in order without including them in persisted
+  // branch cursors, chat management or reconstructed native input.
+  const temporary=store.unsavedTurns??=[];
+  function keepUnsaved(turn){
+    if(!turn||turn.session!==store.id||turn.composition!==id||typeof turn.answer!=='string'||typeof turn.prompt!=='string')return;
+    temporary.push({...turn,native:true,result:turn.answer,temporary:true,position:list().filter(t=>!t.running).length+temporary.length});
+  }
   let saving=false;
   function menu(view){
     tools.replaceChildren();tools.hidden=!view;
@@ -366,8 +397,11 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
       !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
     row.append(el('small','',details.filter(Boolean).join(' · ')),use,response(t,exchanges));
-    if(t.at!=null&&!t.running)row.append(button(ui('从这里分支','Branch here'),()=>{
-      if(!active)return sidebar.fork(list(),Array.prototype.indexOf.call(rows.children,row));
+    if(t.temporary){
+      row.dataset.temporary='';
+      row.append(unsavedNotice(t));
+    }else if(t.at!=null&&!t.running)row.append(button(ui('从这里分支','Branch here'),()=>{
+      if(!active)return sidebar.fork(list(),[...rows.children].filter(n=>!n.hasAttribute('data-temporary')).indexOf(row));
     },'chatFork'));
     return row;
   }
@@ -378,12 +412,13 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     const follow=following();
     const latest=turns.findLast(t=>!t.archived);
     picker.value=store.id??=latest?group(latest):crypto.randomUUID();
-    const first=list()[0];
+    const messages=list(),saved=messages.length;
+    for(const t of temporary)messages.splice(t.position,0,t);
+    const first=messages[0];
     picker.textContent=picker.title=first?.sessionTitle||(first?chatTitle(first.prompt)||ui('图片消息','Image message'):ui('新会话','New chat'));
     const grip=footer.closest('#aiSheet')?.querySelector('header strong');
     if(grip)grip.textContent=picker.title;
     sidebar.update();
-    const messages=list();
     // Keep question cards local to this chat, never in the brief, project or
     // shared history. One job can include several successive revisions.
     if(!active&&pendingExchanges.length){
@@ -397,7 +432,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     }
     if(Boolean(messages.length)!==Boolean(rendered.size))onHistory?.();
     history.hidden=!messages.length;manage.disabled=active;
-    manage.title=manage.ariaLabel=messages.length?ui('管理会话','Manage chat'):ui('查找和管理历史会话','Find and manage chats');
+    manage.title=manage.ariaLabel=saved?ui('管理会话','Manage chat'):ui('查找和管理历史会话','Find and manage chats');
     history.ariaLabel=ui('会话消息','Messages');
     const previous=rendered,ordered=[];
     rendered=new Map();
@@ -445,9 +480,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       store.hasAgentDraft=!!data.hasAgentDraft;
       if(data.historyUnavailable){
         warn(ui('会话记录暂不可用，已保存的生成预览不受影响。','Chat history unavailable. Saved previews are unaffected.'));
-        return;
-      }
-      turns=data.turns.filter(t=>t.composition===id&&typeof t.prompt==='string');
+      }else turns=data.turns.filter(t=>t.composition===id&&typeof t.prompt==='string');
     }catch(error){warn(error);}
     if(!lifetime.aborted&&seq===token)display();
   }
@@ -584,7 +617,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   }
   lifetime.addEventListener('abort',()=>clearInterval(timer));
   return {box,history,current,trace,designs,questions,level,report,loaded,begin,end,follow,following,steer,canSteer,steerMode:()=>task&&mode,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
-    recorded:()=>!!list().length,waiting:()=>!!waiting,revealQuestion,updateList:sidebar.render,
+    keepUnsaved,recorded:()=>!!(temporary.length||list().length),waiting:()=>!!waiting,revealQuestion,updateList:sidebar.render,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
     session:()=>store.id,params:()=>({session:store.id,thinking:thinking.value||undefined}),
     fromVersion:context,context:local=>local?[...store.baseline,...local].slice(-8):context()};

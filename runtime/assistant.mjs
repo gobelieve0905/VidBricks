@@ -112,15 +112,21 @@ export async function assistant(ctx,body) {
       report({phase:'interactive',task:task.token,mode});
     }else if(previous)report({phase:'interactive',task:null,mode});
   }:undefined;
-  let historyUnavailable=false;
+  let historyUnavailable=false,unsavedTurn;
   const record=(directory,turn)=>{
     if(body.privateNotes&&action==='refine')return;
     try{
       return remember(directory,action==='createShot'?{session:meta.session,durationMs:Date.now()-started,...turn}:
         {...meta,activity:log.rows,metrics:meter.snapshot(),durationMs:Date.now()-started,...turn,...(updates.length?{prompt:brief(),updates}:{})});
     }catch(error){
-      // History is secondary to a persisted preview or the original failure.
-      if(!turn.status&&action!=='plan'&&action!=='createShot')throw error;
+      // Reporting a completed native turn as failed can cause a duplicate
+      // submission. Return only its display fields to the originating tab.
+      if(tracked&&turn.native&&!turn.status&&!body.privateNotes){
+        const reason=error.code==='VIDBRICKS_RECORD_LIMIT'?'limit':['ENOSPC','EDQUOT'].includes(error.code)?'disk':'write';
+        unsavedTurn={action,session:meta.session,composition:id,at:Date.now(),reason,
+          prompt:updates.length?brief():turn.prompt,answer:turn.answer,model:meta.model,
+          durationMs:Date.now()-started,activity:log.rows};
+      }else if(!turn.status&&action!=='plan'&&action!=='createShot')throw error;
       historyUnavailable=true;
     }
   };
@@ -138,6 +144,7 @@ export async function assistant(ctx,body) {
     const result=ctx.dispatch?await ctx.dispatch(service,body,meter):
       tracked?await agentTurn(context,body):await execute(service,body);
     if(historyUnavailable)result.historyUnavailable=true;
+    if(unsavedTurn)result.unsavedTurn=unsavedTurn;
     return updates.length?{...result,updatedBrief:brief()}:result;
   } catch(error) {
     if(tracked && typeof id==='string' && id.length<=180){
