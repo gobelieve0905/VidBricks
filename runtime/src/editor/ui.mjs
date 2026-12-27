@@ -86,8 +86,14 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
       <p id="noCommands" hidden>${ui('没有匹配的可用命令','No matching commands available')}</p>
     </dialog>
     <dialog id="shortcuts"><header>${icon('keys',20)}${shortcut}<form method="dialog"><button aria-label="${ui('关闭','Close')}">${icon('close')}</button></form></header><dl>${rows}</dl></dialog>
-    <dialog id="preview"><header>${icon('image',18)}<span id="filename"></span><form method="dialog"><button aria-label="${ui('关闭','Close')}">${icon('close')}</button></form></header>
-      <div id="media"></div><button id="addAsset">${ui('添加到播放头','Add at playhead')}</button><div id="replace">${ui('替换图层','Replace in')}<select id="targets"></select><button id="apply">${ui('应用素材','Apply asset')}</button></div>
+    <dialog id="preview" class="studioDialog" aria-labelledby="filename">
+      <header>${icon('image',18)}<strong id="filename"></strong><form method="dialog"><button aria-label="${ui('关闭','Close')}">${icon('close')}</button></form></header>
+      <div id="media" class="dialogBody"></div>
+      <footer>
+        <button id="addAsset">${ui('添加到播放头','Add at playhead')}</button>
+        <div id="replace"><label for="targets">${ui('替换图层','Replace in')}</label>
+          <select id="targets"></select><button id="apply">${ui('应用素材','Apply asset')}</button></div>
+      </footer>
     </dialog>`);
   workspace.innerHTML=`
     <div id="bench">

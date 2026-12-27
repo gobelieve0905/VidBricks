@@ -225,9 +225,12 @@ dialog::backdrop{background:#030309a3;backdrop-filter:blur(4px)}
 dialog header{border-bottom:1px solid var(--line);font-size:14px}
 dialog dl{padding:22px 23px 4px}
 kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2e2e35;padding:2px 7px;margin-left:4px}
-#media{display:grid;place-items:center;padding:18px;background:#16161a}
-#media>*{max-height:50vh;max-width:100%;width:100%;border-radius:7px}
-#replace{padding:16px;gap:10px}
+#media:not(.imageViewport){display:grid;place-items:center;background:#16161a}
+#media :is(video,audio){width:100%;max-height:60vh;min-width:0;object-fit:contain}
+#preview:has(audio){width:min(640px,92vw)}
+#preview footer{flex:none;flex-wrap:wrap}
+#replace{flex:1 1 300px;max-width:500px;min-width:0;gap:10px}
+#replace label{white-space:nowrap}
 #bench[data-library=closed] #library,.focus :is(#timeline,#expand,#rail),#unfold{display:none}
 #bench[data-library=closed] #unfold{display:flex}
 @container workspace (max-width:820px){
@@ -391,7 +394,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 @media(max-width:1130px){#tools #export{padding:0 6px}#export span{display:none}#export[data-task]:not([data-task=""]) svg{display:none}#export[data-task]:not([data-task=""]) span{display:inline}}
 @media(max-width:520px){#tools #launcher{display:none}}
 #importStatus{font-size:11px;color:var(--muted);margin:6px 15px 0;overflow-wrap:anywhere}
-#addAsset{margin:10px auto 3px;padding:0 14px}
+#preview #addAsset{margin-right:auto;height:33px}
 #assets button[draggable]{cursor:grab}
 #assets img{pointer-events:none}
 .drop-target{outline:2px dashed var(--accent);outline-offset:-3px}
@@ -807,10 +810,10 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .chatImages button:hover{border-color:var(--accent)}
 #aiSheet .chatImages button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #aiSheet .chatImages .invalid button:first-child{border-color:#fa9784;color:#ffbeaf;font-size:11px}
-#chatImagePreview{width:min(900px,92vw);max-width:92vw;overscroll-behavior:contain}
-#chatImagePreview::backdrop{overflow:hidden;overscroll-behavior:contain}
-#chatImagePreview header strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#chatImagePreview header .close{margin-left:6px}
+:is(#preview,#chatImagePreview){width:min(900px,92vw);max-width:92vw;overscroll-behavior:contain}
+:is(#preview,#chatImagePreview)::backdrop{overflow:hidden;overscroll-behavior:contain}
+:is(#preview,#chatImagePreview) header strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is(#preview,#chatImagePreview) header .imageZoom+*{margin-left:6px}
 .imageZoom{display:flex;align-items:center;gap:3px;margin-left:auto;font-size:13px;font-weight:500}
 .imageZoom output{min-width:54px;text-align:center;font-variant-numeric:tabular-nums}
 .imageZoom button[data-zoom]{padding:0 7px;background:none}
@@ -823,9 +826,9 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .imageViewport.canPan img{cursor:grab}
 .imageViewport.canPan img:active{cursor:grabbing}
 @media(max-width:520px){
-  #chatImagePreview header{padding-inline:10px;gap:4px}
-  #chatImagePreview header>svg{display:none}
-  #chatImagePreview .imageZoom{gap:1px}
+  :is(#preview,#chatImagePreview) header{padding-inline:10px;gap:4px}
+  :is(#preview,#chatImagePreview) header>svg{display:none}
+  .imageZoom{gap:1px}
 }
 #chatImagePreview .warning:empty{display:none}
 #chatImagePreview footer span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

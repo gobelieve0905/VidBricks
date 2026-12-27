@@ -196,6 +196,14 @@ try{
         await (await page.$('#importFiles')).uploadFile(clip);
         const video='#assets [data-path$="swap.webm"]';
         await page.waitForSelector(video);
+        await page.click(video,{count:2});
+        await page.waitForFunction(()=>document.querySelector('#media video[controls]')?.readyState>=2);
+        const playing=await page.$('#media video');
+        await playing.evaluate(n=>n.play());
+        await click('#preview form button');
+        await page.waitForFunction(()=>!document.querySelector('#preview[open],#media video'));
+        assert(await playing.evaluate(n=>n.paused&&!n.hasAttribute('src')));
+        await playing.dispose();
         await page.evaluate(selector=>{
           const dataTransfer=new DataTransfer();
           const send=(node,type)=>node.dispatchEvent(new DragEvent(type,{dataTransfer,bubbles:true,cancelable:true,composed:true}));

@@ -61,7 +61,8 @@ function preview(rows,index,importImage,attach){
   const box=modal('chatImagePreview',title,'image');
   box.dialog.ariaLabel=attach?title:ui('预览附图','Preview attachments');
   const image=el('img'),caption=el('span');
-  const setReady=imageZoom(box,image);
+  const {setReady,dispose}=imageZoom(box,image);
+  box.dialog.addEventListener('close',dispose,{once:true});
   const prev=button(ui('上一张','Previous'),()=>show(index-1));
   const next=button(ui('下一张','Next'),()=>show(index+1));
   const save=button(ui('转为工程素材引用','Import and reference'),()=>{
