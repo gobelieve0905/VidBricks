@@ -3,8 +3,48 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {encoderInput} from './encoder.mjs';
 import {expandRuns,renderStream} from './frame-pipeline.mjs';
 import {wave} from './pcm.mjs';
+
+function inputFixture(t,source,signal=t.signal){
+  const child=spawn(process.execPath,['-e',source],{windowsHide:true,stdio:['pipe','ignore','pipe']});
+  const input=encoderInput(child,'fixture',signal);
+  t.after(()=>input.close());
+  return input;
+}
+
+test('encoder pipe reports an early rejection and a late mux error with their original diagnostics',{timeout:15000},async t=>{
+  const early=inputFixture(t,`process.stderr.write('video track unavailable',()=>process.exit(3))`);
+  await assert.rejects(early.write(8,Buffer.alloc(8*1024*1024),Buffer.of(0)),/第 8 帧.*3.*video track unavailable/);
+  const late=inputFixture(t,`
+    process.stdin.resume();
+    process.stdin.on('end',()=>{process.stderr.write('audio trailer failed');process.exitCode=4});
+  `);
+  await late.write(0,Buffer.alloc(4096));
+  await assert.rejects(late.finish(),/封装.*4.*audio trailer failed/);
+});
+
+test('encoder input preserves tagged bytes, caller cancellation and progress failures',{timeout:15000},async t=>{
+  const input=inputFixture(t,`
+    const chunks=[];
+    process.stdin.on('data',data=>chunks.push(data));
+    process.stdin.on('end',()=>{if(Buffer.concat(chunks).toString('hex')!=='00ff0080ff01')process.exitCode=2;});
+  `);
+  await input.write(0,Buffer.from([255,0,128,255]),Buffer.of(0));
+  await input.write(1,Buffer.of(1));
+  await input.finish();
+  const controller=new AbortController();
+  const blocked=inputFixture(t,'setInterval(()=>{},5000)',controller.signal);
+  const pending=blocked.write(0,Buffer.alloc(8*1024*1024));
+  const reason=Error('停止本次导出');
+  controller.abort(reason);
+  await assert.rejects(pending,e=>e===reason);
+  const interrupted=inputFixture(t,'setInterval(()=>{},5000)');
+  await assert.rejects(interrupted.progress(()=>{throw Error('interrupted');}),/interrupted/);
+  await interrupted.close();
+});
 
 test('interleaved 48 kHz PCM clamps at the signed 16-bit limits',()=>{
   const data=wave([-40000,40000,-1,1],2);

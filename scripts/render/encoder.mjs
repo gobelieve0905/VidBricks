@@ -47,6 +47,71 @@ export function encoderIdentity() {
 
 const inspect=promisify(execFile);
 
+// A pipe failure often arrives before the encoder's diagnostic and exit code.
+// Always drain stderr before reporting it. Only the encoder spawned for this
+// job is owned here. A cancel must keep its original reason.
+export function encoderInput(child,name,signal){
+  let stderr='',failed,deadline,exited=false;
+  const stop=()=>{
+    child.stdin?.destroy();
+    if(!exited&&!child.killed)child.kill();
+  };
+  const watch=()=>{
+    clearTimeout(deadline);
+    deadline=setTimeout(()=>{failed=Error('编码器长时间无响应');stop();},360000);
+    deadline.unref();
+  };
+  const fail=error=>{failed??=error;};
+  child.stdin?.on('error',fail);
+  child.on('error',fail);
+  child.stderr?.on('error',fail).setEncoding('utf8').on('data',part=>{stderr=(stderr+part).slice(-16384);});
+  const closed=new Promise(resolve=>child.once('close',(code,reason)=>{
+    exited=true;
+    clearTimeout(deadline);
+    resolve({code,reason});
+  }));
+  signal?.addEventListener('abort',stop,{once:true});
+  if(signal?.aborted)stop();
+  else watch();
+  async function check(stage,error){
+    if(error)child.stdin?.destroy();
+    const {code,reason}=await closed;
+    signal?.throwIfAborted();
+    if(!error&&!failed&&code===0)return;
+    const cause=failed??error;
+    const detail=stderr.trim()||cause?.message||reason||'进程提前退出';
+    throw Error(name+' '+stage+'失败（'+(reason??code)+'） '+detail,{cause});
+  }
+  return {
+    async write(index,bytes,tag){
+      signal?.throwIfAborted();
+      try{
+        if(failed)throw failed;
+        if(tag)child.stdin.write(tag);
+        await new Promise((ok,bad)=>child.stdin.write(bytes,e=>e?bad(e):ok()));
+      }catch(error){await check('写入第 '+index+' 帧',error);}
+    },
+    async progress(callback,...args){
+      // Exclude user pauses from the encoder stall deadline.
+      clearTimeout(deadline);
+      await callback(...args);
+      signal?.throwIfAborted();
+      if(!exited)watch();
+    },
+    async finish(){
+      signal?.throwIfAborted();
+      child.stdin?.end();
+      await check('封装视频');
+    },
+    async close(){
+      signal?.removeEventListener('abort',stop);
+      clearTimeout(deadline);
+      stop();
+      await closed;
+    }
+  };
+}
+
 // Both backends consume tightly packed RGBA frames and the exact same PCM mix.
 // The Windows backend is an external process. Never search a project's PATH.
 export function streamEncoder({raw,temp,width,height,count,fps,channels,tagged=false,expectedIdentity}) {
