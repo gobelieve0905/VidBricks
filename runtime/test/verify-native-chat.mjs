@@ -200,6 +200,27 @@ try{
         if(i)assert(!delivered[i].includes('第 870 段访谈'));
       }
       assert(recent.every(r=>!r.turns));
+      const first=local+' article:first-of-type > button:first-of-type',last=local+' article:last-of-type > button:first-of-type';
+      const draftText=()=>page.$eval('#aiPrompt',n=>n.value);
+      await page.$eval(first,n=>n.click());
+      assert.equal(await draftText(),brief);
+      assert.equal(await page.$('#aiDraftReuse'),null);
+      await page.click(last);
+      assert.equal(await draftText(),brief);
+      await page.click('#aiDraftReuse .replace');
+      await page.waitForFunction(text=>document.querySelector('#aiPrompt').value===text,{},prompts[2]);
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'aiPrompt');
+      await page.click(last);
+      assert.equal(await page.$('#aiDraftReuse'),null);
+      const setDraft=text=>page.$eval('#aiPrompt',(n,t)=>{n.value=t;n.dispatchEvent(new Event('input'));},text);
+      await setDraft('  \n ');
+      await page.click(last);
+      await page.waitForSelector('#aiDraftReuse[open]');
+      await setDraft('刚恢复的另一份草稿');
+      await page.click('#aiDraftReuse .replace');
+      await page.waitForFunction(()=>!document.querySelector('#aiDraftReuse'));
+      assert.equal(await draftText(),'刚恢复的另一份草稿');
+      assert.deepEqual(await page.evaluate(()=>window.sent.slice(-3)),recent);
       assert.deepEqual(errors,[]);
       console.log('PASS · isolated native transcript, duplicate timestamps, local and paged branches, fresh client input, recycle and cancel');
     }catch(error){

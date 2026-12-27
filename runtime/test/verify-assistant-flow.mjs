@@ -105,6 +105,16 @@ try{
       assert.equal(payloads.at(-1).references[0].id,title);
       assert.deepEqual(payloads.at(-1).scope.ids,[title]);
       assert.equal(await warning(),false);
+      // Cancelling a request to revise must keep both the preview and draft.
+      const another=await compose('   拍下一场\n先不改配乐  ');
+      await page.click('.briefReview>summary');
+      await page.click('.briefReview button');
+      await page.waitForSelector('#aiDraftReuse[open]');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#aiDraftReuse',{hidden:true});
+      assert.deepEqual(await draftState(),another);
+      assert.equal(await page.$eval('#aiAccept',n=>n.disabled||n.hidden),false);
+      await compose('');
       await page.click('#aiAccept');
       assert.deepEqual(await page.evaluate(()=>window.confirmations),[]);
       await page.evaluate(()=>{window.holdRequest=true;});

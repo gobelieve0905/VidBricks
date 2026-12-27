@@ -2,7 +2,32 @@ import {directives} from '../turn-directives.mjs';
 import {briefRows} from './assistant-ideas.mjs';
 import {requestScope} from '../creation-impact.mjs';
 import {ui} from '../../../src/language.mjs';
-import {button,el} from './forms.mjs';
+import {button,el,modal} from './forms.mjs';
+
+// Preserve both texts verbatim. Only add a line break when neither side
+// already supplies one. Never interpret a selection as consent to replace it.
+export function offerText(draft,text,lifetime,apply){
+  if(!draft||draft===text)return apply(text);
+  const label=ui('复用文字','Reuse text');
+  const {dialog,main,footer,show}=modal('aiDraftReuse',label,'text');
+  dialog.ariaLabel=label;
+  main.append(el('strong','',ui('当前草稿','Current draft')),el('div','',draft),
+    el('strong','',ui('要复用的文字','Text to reuse')),el('div','',text));
+  const close=()=>dialog.close();
+  const cancel=button(ui('取消','Cancel'),close);
+  cancel.autofocus=true;
+  footer.append(cancel,
+    button(ui('替换文字','Replace text'),()=>dialog.close('replace'),'replace'),
+    button(ui('追加到末尾','Append'),()=>dialog.close('append'),'primary append'));
+  lifetime.addEventListener('abort',close,{once:true});
+  dialog.addEventListener('close',()=>{
+    lifetime.removeEventListener('abort',close);
+    if(lifetime.aborted)return;
+    if(dialog.returnValue==='replace')apply(text);
+    if(dialog.returnValue==='append')apply(draft+(draft.endsWith('\n')||text.startsWith('\n')?'':'\n')+text);
+  },{once:true});
+  show();
+}
 
 export function taskSummary({prompt,read,scene,writePrompt,target}){
   const task=el('details','taskScope');

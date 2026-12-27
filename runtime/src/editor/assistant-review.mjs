@@ -114,7 +114,7 @@ function impactPanel({current,review,split,studio,togglePreview,safe}){
 }
 
 export function renderReview({current,live,scene,studio,read,versions,card,right,conflict,prompt,task,review,split,
-  safe,busy,selectVersion,togglePreview,writePrompt,reset}){
+  safe,selectVersion,togglePreview,reuse,reset}){
   const {result}=current;
   const {changes=[],outside=[],conflicts=[],affected=[],compare}=result;
   if(result.next){
@@ -138,11 +138,8 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
   if(result.conflict){
     conflict.hidden=false;
     conflict.append(el('p','',result.conflict.reason));
-    for(const option of result.conflict.options)conflict.append(button(option.label,()=>{
-      togglePreview(false);
-      writePrompt(option.prompt);
-      prompt.focus();
-    }));
+    for(const option of result.conflict.options)conflict.append(button(option.label,()=>
+      reuse(option.prompt,()=>togglePreview(false))));
   }
   if(result.progress?.report?.reuseNotice)right.append(el('p','warning',result.progress.report.reuseNotice));
   if(result.summary)right.append(el('p','',result.summary));
@@ -159,10 +156,8 @@ export function renderReview({current,live,scene,studio,read,versions,card,right
       review.append(el('p','', '#'+row.number+' · '+row.value+' · '+states[row.state]));
       for(const c of row.actual.slice(0,8))review.append(el('small','',c.layer+' · '+c.path.join('.')+' · '+c.from+'–'+(c.to-1)+'f'));
     }
-    review.append(button(ui('修订要求并放弃旧预览','Revise and discard preview'),()=>{
-      if(busy()||prompt.value.trim()&&prompt.value!==current.brief&&!confirm(ui('替换输入框中的要求？','Replace the current brief?')))return;
-      reset();writePrompt(current.brief);task.open=true;prompt.focus();
-    }));
+    review.append(button(ui('修订要求并放弃旧预览','Revise and discard preview'),()=>
+      reuse(current.brief,()=>{reset();task.open=true;})));
     right.append(review);
   }
   const validation=result.progress?.report?.validation;

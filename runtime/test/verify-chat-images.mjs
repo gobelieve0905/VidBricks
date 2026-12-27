@@ -307,6 +307,23 @@ try{
       assert.equal(final.length,3);
       assert(final[2].params.message.content[0].text.startsWith('undo'));
       assert.equal(final[2].params.message.content[1].source.data,instruction);
+      // Reusing text must not overwrite an unrelated draft or restore old photos.
+      const draft='  继续做下一张\n把窗外换成清晨  ';
+      await fill(draft);await attach('paste',['image/png']);
+      const selection=()=>page.$eval('#aiPrompt',n=>[n.value,n.selectionStart,n.selectionEnd,n.selectionDirection]);
+      await page.$eval('#aiPrompt',n=>n.setSelectionRange(2,7,'backward'));
+      const previous='.aiLog article > button:first-of-type';
+      await page.click(previous);
+      assert.deepEqual(await selection(),[draft,2,7,'backward']);
+      await page.waitForSelector('#aiDraftReuse[open]');
+      await snap('chat-reuse');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#aiDraftReuse',{hidden:true});
+      assert.deepEqual(await selection(),[draft,2,7,'backward']);
+      await page.click(previous);await page.click('#aiDraftReuse .append');
+      await page.waitForFunction(text=>document.querySelector('#aiPrompt').value===text,{},draft+'\nundo');
+      assert.equal(await count(),1);
+      assert.equal(entries().filter(r=>r.method==='user').length,3);
       assert.deepEqual(errors,[]);
       console.log('PASS · chat image paste, drop, reorder, preview, file picker, original bytes, frame, retry and task CLI');
     }catch(error){

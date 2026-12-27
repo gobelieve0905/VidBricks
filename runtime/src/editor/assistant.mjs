@@ -1,4 +1,4 @@
-import {taskSummary,showSuggestions} from './assistant-task.mjs';
+import {taskSummary,showSuggestions,offerText} from './assistant-task.mjs';
 import {aiMessage,scopeMessage} from './ai-message.mjs';
 import {propertyChanges} from '../manual-edits.mjs';
 import {taskIdeas,briefRows,reviewBrief} from './assistant-ideas.mjs';
@@ -353,6 +353,19 @@ export function mountAssistant(ctx) {
       if(prompt.value!==value){prompt.value=value;prompt.dispatchEvent(new Event('input'));}
       else drawChips();
     }
+    function reuse(text,prepare){
+      if(busy()||chat.busy())return;
+      const draft=prompt.value,step=latest();
+      offerText(draft,text,lifetime,value=>{
+        if(!visible())return;
+        if(busy()||chat.busy()||latest()!==step||prompt.value!==draft){
+          warn(ui('草稿或会话已更新，请重新选择。','Draft or chat changed. Select the text again.'));
+          return;
+        }
+        prepare?.();
+        writePrompt(value);prompt.focus();
+      });
+    }
     const turnCount=()=>accepted+steps.filter(s=>s.turn).length;
     function togglePreview(on){
       if(!visible())return;
@@ -496,7 +509,7 @@ export function mountAssistant(ctx) {
       change:()=>{
         accepted=0;lastApply=null;log=new WeakMap();rememberTurns();clear();tokens.clear();warn('');return true;
       },
-      reuse:text=>{writePrompt(text);prompt.focus();}
+      reuse
     });
     function selectVersion(branch){
       if(controller)return;
@@ -811,7 +824,7 @@ export function mountAssistant(ctx) {
         return;
       }
       renderReview({current,live,scene,studio,read,versions,card,right,conflict,prompt,task,review,split,
-        safe,busy,selectVersion,togglePreview,writePrompt,reset});
+        safe,selectVersion,togglePreview,reuse,reset});
     }
     function reset(){clear();warn('');render();}
     snapshots.onchange=()=>{if(latest())reset();};
