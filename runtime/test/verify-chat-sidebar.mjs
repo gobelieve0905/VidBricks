@@ -41,8 +41,30 @@ try{
       });
       // A write from another window reloads history while reading an older reply.
       const append=prompt=>remember(path.join(root,projects[i]),{composition:'LayeredScene',session:'legacy',prompt,result:'已核对'});
+      // The sidebar has already observed the new revision. A transient
+      // failure of the history endpoint must not require another write.
+      await page.evaluate(network=>{
+        const fetch=window.fetch;
+        window.historyReads=0;
+        window.fetch=async(url,options)=>{
+          if(url==='/chats'&&window.listOffline)return new Response('offline',{status:503});
+          const res=await fetch(url,options);
+          if(url==='/ai'&&JSON.parse(options.body).action==='history'&&
+            (await res.clone().json()).turns.some(turn=>turn.prompt==='复查首帧')){
+            window.historyReads++;
+            if(window.historyReads===1){
+              if(network)throw new TypeError('History connection dropped');
+              return Response.json({historyUnavailable:true,turns:[]});
+            }
+          }
+          return res;
+        };
+      },i===1);
       append('复查首帧');
-      await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('复查首帧'));
+      await page.waitForFunction(()=>window.historyReads>0);
+      await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('复查首帧'),{timeout:10000});
+      assert.equal(await page.evaluate(()=>window.historyReads),2);
+      assert(await page.$eval('.aiSessions>output.warning',n=>n.hidden));
       assert.deepEqual(await page.$eval(body,main=>[main.scrollTop,window.firstTrace.isConnected,window.firstTrace.open,
         document.activeElement===window.firstTrace.querySelector('summary'),getSelection().toString()===window.selectedReply]),[0,true,true,true,true]);
       const latest='#aiLatest';
@@ -52,7 +74,14 @@ try{
       await page.waitForSelector(latest,{hidden:true});
       assert(await page.$eval(body,n=>n.contains(document.activeElement)&&n.scrollHeight-n.clientHeight-n.scrollTop<2));
       await page.focus('.chatRow[aria-current=true]');
+      await page.evaluate(()=>{window.listOffline=true;});
+      await page.waitForSelector('.chatListStatus',{visible:true});
+      assert(await page.$eval('.chatRow[aria-current=true]',n=>document.activeElement===n));
+      assert(await page.$eval('.chatListStatus',n=>n.scrollWidth<=n.clientWidth&&n.clientHeight<36));
+      if(process.env.VB_SCREENSHOTS)await (await page.$('#aiPanel')).screenshot({path:path.join(process.env.VB_SCREENSHOTS,'list-offline.png')});
       append('再看末帧');
+      await page.evaluate(()=>{window.listOffline=false;});
+      await page.waitForSelector('.chatListStatus',{hidden:true});
       await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('再看末帧'));
       assert(await page.$eval(body,n=>n.scrollHeight-n.clientHeight-n.scrollTop<2));
       assert(await page.$eval('.chatRow[aria-current=true]',n=>document.activeElement===n));

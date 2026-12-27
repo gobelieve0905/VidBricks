@@ -869,6 +869,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .chatNavHead{height:49px;display:flex;align-items:center;justify-content:space-between;padding-left:7px}
 #aiSheet .chatNavHead button{font-size:21px}
 #aiSheet .chatNav input{height:31px;background:var(--well);padding:0 9px;font-size:12px;width:100%}
+#aiSheet .chatListStatus{padding:6px 4px 0;color:var(--accent);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 #aiSheet .chatTree{overflow:auto;flex:1;padding:5px 0 18px}
 #aiSheet .chatTree button{width:100%;justify-content:start;font-size:12px;text-align:left;height:33px;gap:6px}
 #aiSheet .chatFolder{color:var(--ink);font-weight:600}

@@ -4,6 +4,8 @@ import {icon} from './icons.mjs';
 
 export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetFolder,forget,locked,busy,format,preferences,sync}){
   const nav=el('nav','chatNav'),tree=el('div','chatTree'),search=el('input');
+  const listStatus=el('output','chatListStatus',ui('列表更新失败，重试中','Retrying chat list…'));
+  listStatus.hidden=true;
   const reader=el('section','chatReader'),body=el('div','aiLog'),caption=el('strong');
   const toggle=button('',()=>show(nav.hidden),'chatToggle');
   toggle.innerHTML=icon('folder',16);
@@ -15,7 +17,7 @@ export function chatSidebar({shell,lifetime,id,store,drafts,choose,remove,resetF
   const collapse=button('‹',()=>show(false));
   collapse.ariaLabel=ui('收起会话列表','Hide chats');
   head.append(el('strong','',nav.ariaLabel),collapse);
-  nav.append(head,search,tree);
+  nav.append(head,search,listStatus,tree);
   const back=button(ui('← 返回当前会话','← Back to chat'),()=>read(null));
   const jump=el('a','chatJump',ui('前往所属工程继续 ↗','Continue in project ↗'));
   jump.target='_blank';jump.rel='noopener noreferrer';
@@ -306,17 +308,19 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
   }
   async function refresh(){
     if(pending){again=true;return;}
-    if(!shell.isConnected||document.hidden||(nav.hidden&&!remote))return;
+    if(!shell.isConnected||document.hidden)return;
+    if(nav.hidden&&!remote){sync(false);return;}
     pending=true;
     const before=revision;
     try{
       const data=await query(),key=JSON.stringify(data.groups);
       if(lifetime.aborted||before!==revision)return;
+      listStatus.hidden=true;
       if(stamp!==key){
         const current=items=>items.find(g=>g.current)?.chats.find(c=>c.session===store.id&&c.composition===id);
         const changed=stamp&&JSON.stringify(current(groups))!==JSON.stringify(current(data.groups));
         groups=data.groups;stamp=key;render();
-        if(changed)sync();
+        sync(!!changed);
         if(remote){
           const owner=groups.find(g=>g.project===remote.project);
           open.hidden=!!owner?.port;
@@ -334,8 +338,14 @@ Saved messages, checkpoints and local drafts move to recovery files. Drafts are 
             else await messages(remote);
           }
         }
+      }else sync(false);
+    }catch{
+      // Retain focus and the previous revision for the next comparison.
+      if(!lifetime.aborted&&before===revision){
+        listStatus.hidden=false;
+        sync(false);
       }
-    }catch{stamp='';tree.textContent=ui('无法加载会话，正在重试','Retrying chat list');}
+    }
     finally{pending=false;if(again){again=false;void refresh();}}
   }
   document.addEventListener('visibilitychange',refresh,{signal:lifetime});

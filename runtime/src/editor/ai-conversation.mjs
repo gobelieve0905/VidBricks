@@ -474,13 +474,19 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     turns=[];switchChat(crypto.randomUUID());
     return true;
   }
+  // The chat index and the transcript are independent reads. The index
+  // may already be current when the transcript temporarily fails.
+  let retryAt=0,retryDelay=1000;
   const sidebar=chatSidebar({resetFolder,shell:footer.parentElement,lifetime,id,store,drafts,choose,remove:key=>update('deleteSession',undefined,undefined,key),forget,locked:()=>active||saving,busy:()=>saving,
-    sync:()=>{if(!active&&!saving)void reload();},preferences:()=>({model:model.value,thinking:thinking.value}),
+    sync:changed=>{
+      if(!active&&!saving&&(changed||retryAt&&performance.now()>=retryAt))void reload();
+    },preferences:()=>({model:model.value,thinking:thinking.value}),
     format:t=>response({...t,images:undefined})});
   bar.prepend(sidebar.toggle);
   sidebar.place(fresh);
   async function reload(){
     const token=++seq;
+    retryAt=0;
     try{
       const data=await api({action:'history',id,session:store.id});
       if(lifetime.aborted||seq!==token)return;
@@ -488,8 +494,16 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       const rows=data.turns.filter(t=>t.composition===id&&typeof t.prompt==='string');
       historyWarning.hidden=!data.historyUnavailable;
       turns=data.historyUnavailable?[...turns.filter(t=>!t.running),...rows.filter(t=>t.running)]:rows;
-    }catch(error){warn(error);}
-    if(!lifetime.aborted&&seq===token)display();
+    }catch{
+      if(lifetime.aborted||seq!==token)return;
+      historyWarning.hidden=false;
+    }
+    if(historyWarning.hidden)retryDelay=1000;
+    else{
+      retryAt=performance.now()+retryDelay;
+      retryDelay=Math.min(retryDelay*2,30000);
+    }
+    display();
   }
   if(store.id)picker.value=store.id;
   const loaded=reload();
