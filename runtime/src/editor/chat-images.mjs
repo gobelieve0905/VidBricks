@@ -2,6 +2,7 @@ import {rasterType} from '../../../src/image-type.mjs';
 import {aiRequestBytes} from '../../../src/project-size.mjs';
 import {ui} from '../../../src/language.mjs';
 import {button,el,modal} from './forms.mjs';
+import {imageZoom} from './zoom.mjs';
 
 const formats=['image/png','image/jpeg','image/webp'];
 const canAttach=file=>formats.includes(file.type)||!file.type&&/\.(png|jpe?g|webp)$/i.test(file.name);
@@ -60,6 +61,7 @@ function preview(rows,index,importImage,attach){
   const box=modal('chatImagePreview',title,'image');
   box.dialog.ariaLabel=attach?title:ui('预览附图','Preview attachments');
   const image=el('img'),caption=el('span');
+  const setReady=imageZoom(box,image);
   const prev=button(ui('上一张','Previous'),()=>show(index-1));
   const next=button(ui('下一张','Next'),()=>show(index+1));
   const save=button(ui('转为工程素材引用','Import and reference'),()=>{
@@ -75,23 +77,29 @@ function preview(rows,index,importImage,attach){
     box.dialog.close();attach(rows[index]);
   });
   download.id='chatDownloadImage';use.id='chatAttachReply';
+  let generation=0;
   async function show(i){
     if(i<0||i>=rows.length)return;
+    const ticket=++generation;
     index=i;
     const row=rows[i];
     prev.disabled=i===0;next.disabled=i===rows.length-1;
-    caption.textContent=(i+1)+' / '+rows.length+' · '+row.name;
+    caption.title=caption.textContent=(i+1)+' / '+rows.length+' · '+row.name;
+    setReady(false);
     image.alt=row.name;image.removeAttribute('src');box.warn('');
     save.disabled=download.disabled=use.disabled=true;
     const value=await row.ready;
-    if(i!==index)return;
+    if(ticket!==generation||!box.dialog.open)return;
     if(value){
       image.src=value.src;
       try{
         await image.decode();
-        if(i===index)save.disabled=download.disabled=use.disabled=false;
+        if(ticket!==generation||!box.dialog.open)return;
+        setReady(true);
+        caption.title+=' · '+image.naturalWidth+' × '+image.naturalHeight;
+        save.disabled=download.disabled=use.disabled=false;
         return;
-      }catch{if(i!==index)return;}
+      }catch{if(ticket!==generation||!box.dialog.open)return;}
     }
     box.warn(ui('图片无法读取','Cannot read image'));
   }
@@ -104,6 +112,7 @@ function preview(rows,index,importImage,attach){
     box.footer.append(actions);
   }else box.footer.append(save);
   box.dialog.addEventListener('keydown',event=>{
+    if(event.defaultPrevented||event.shiftKey||event.altKey||event.metaKey||event.ctrlKey||event.isComposing)return;
     if(event.key==='ArrowRight'||event.key==='ArrowLeft'){
       event.preventDefault();void show(index+(event.key==='ArrowRight'?1:-1));
     }

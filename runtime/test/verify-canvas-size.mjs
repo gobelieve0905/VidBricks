@@ -43,6 +43,18 @@ try{
     try{
       await load();
       assert.deepEqual(await dims(),[640,360,640,360]);
+      await page.select('#zoom','100');
+      const gesture=await page.$eval('#surface',surface=>{
+        const before=surface.getBoundingClientRect(),clientX=Math.round(before.x+160),clientY=Math.round(before.y+90);
+        const wheel=metaKey=>surface.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,metaKey,
+          clientX,clientY,deltaY:-1,deltaMode:1}));
+        const scroll=wheel(false),zoom=wheel(true),after=surface.getBoundingClientRect();
+        return {scroll,zoom,increased:after.width>before.width,
+          x:after.x+after.width*.25-clientX,y:after.y+after.height*.25-clientY};
+      });
+      assert(gesture.scroll&&!gesture.zoom&&gesture.increased);
+      assert(Math.abs(gesture.x)<1&&Math.abs(gesture.y)<1);
+      await page.select('#zoom','fit');
       await open();
       await page.select('[data-field=canvasPreset]','1080x1920');
       if(process.argv[2])await page.screenshot({path:path.join(process.argv[2],'canvas.png')});

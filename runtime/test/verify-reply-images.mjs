@@ -98,11 +98,64 @@ try{
       await page.waitForFunction(()=>document.querySelector('#chatImagePreview img')?.naturalHeight===960&&
         document.querySelector('#chatDownloadImage:enabled'));
       await snap('reply-preview');
+      await page.setViewport({width:380,height:560,deviceScaleFactor:2});
+      await snap('reply-narrow');
+      assert(await page.$eval('#chatImagePreview',box=>[box,box.querySelector('header'),box.querySelector('footer')]
+        .every(n=>n.scrollWidth===n.clientWidth)&&box.querySelector('img').height>100));
       await page.setViewport({width:640,height:480});
       await snap('reply-compact');
       const bounded=await page.$eval('#chatImagePreview',box=>[box,box.querySelector('footer'),box.querySelector('.dialogBody')]
         .map(n=>[n.scrollWidth-n.clientWidth,n.scrollHeight-n.clientHeight]));
       assert.deepEqual(bounded,[[0,0],[0,0],[0,0]]);
+      const view=()=>page.$eval('#chatImagePreview .dialogBody',region=>{
+        const bounds=region.getBoundingClientRect(),image=region.querySelector('img').getBoundingClientRect();
+        return {width:image.width,height:image.height,x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2,
+          left:region.scrollLeft,top:region.scrollTop,visible:image.width<=bounds.width&&image.height<=bounds.height};
+      });
+      assert((await view()).visible);
+      await page.keyboard.press('1');
+      const actual=await view();
+      assert.equal(actual.height,960);
+      assert.equal(actual.width,540);
+      assert(actual.top>0);
+      await page.click('#chatImagePreview [data-zoom="in"]');
+      const zoomed=await view();
+      assert(zoomed.width>actual.width&&zoomed.left>0);
+      await page.mouse.move(zoomed.x,zoomed.y);
+      await page.mouse.down();
+      await page.mouse.move(zoomed.x+48,zoomed.y-39,{steps:4});
+      await page.mouse.up();
+      const dragged=await view();
+      assert(Math.abs(zoomed.left-dragged.left-48)<2&&Math.abs(dragged.top-zoomed.top-39)<2);
+      await snap('reply-zoomed');
+      await page.keyboard.down('Shift');await page.keyboard.press('ArrowRight');await page.keyboard.up('Shift');
+      assert((await view()).left>dragged.left);
+      const anchor=await page.$eval('#chatImagePreview img',img=>{
+        const r=img.parentNode.getBoundingClientRect(),clientX=Math.round(r.x+r.width*.59),clientY=Math.round(r.y+r.height*.3);
+        const wheel=ctrlKey=>img.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey,clientX,clientY,deltaY:-20}));
+        const point=()=>{
+          const rect=img.getBoundingClientRect();
+          return [(clientX-rect.x)/rect.width*img.naturalWidth,(clientY-rect.y)/rect.height*img.naturalHeight];
+        };
+        return {before:point(),scroll:wheel(false),zoom:wheel(true),after:point()};
+      });
+      assert(anchor.scroll&&!anchor.zoom);
+      assert((await view()).width>zoomed.width);
+      assert(anchor.before.every((value,index)=>Math.abs(value-anchor.after[index])<1));
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForSelector('#chatDownloadImage:enabled');
+      assert((await view()).visible);
+      assert.equal((await view()).left,0);
+      await page.click('#chatImagePreview [data-zoom="actual"]');
+      assert.equal((await view()).width,960);
+      await page.keyboard.press('ArrowRight');
+      await page.waitForSelector('#chatDownloadImage:enabled');
+      assert((await view()).visible);
+      await page.$eval('#chatImagePreview',box=>{
+        for(const key of ['ArrowLeft','ArrowRight'])box.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+      });
+      await page.waitForSelector('#chatDownloadImage:enabled');
+      assert.equal(await page.$eval('#chatImagePreview img',img=>img.naturalHeight),960);
       await page.setViewport({width:1440,height:900});
       await page.click('#chatDownloadImage');
       const file=()=>fs.readdirSync(downloads).find(name=>name.endsWith('.webp'));

@@ -25,6 +25,8 @@ try{
     const snap=async name=>{
       if(process.env.VB_SCREENSHOTS)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,name+'.png')});
     };
+    const english=process.env.VB_TEST_LANGUAGE==='en';
+    if(english)await page.evaluateOnNewDocument(()=>sessionStorage.setItem('vidbricks.language.editor','en'));
     await page.goto(editor.url);await page.waitForFunction(()=>window.vidbricks);await page.click('#assistant');
     async function choose(id){
       await page.waitForSelector('#agentPicker:enabled option[value="'+id+'"]');
@@ -73,7 +75,18 @@ try{
       await fill(request);
       assert.equal(await size(),short);
       await page.focus('.chatImages button');await page.keyboard.press('Enter');
-      await page.waitForSelector('#chatImagePreview[open]');
+      await page.waitForSelector('#chatImagePreview[open] #chatImportImage:enabled');
+      const width=()=>page.$eval('#chatImagePreview img',img=>img.getBoundingClientRect().width);
+      assert.equal(await width(),100);
+      await page.keyboard.press('=');
+      assert(await width()>100);
+      await page.keyboard.press('0');
+      assert.equal(await width(),100);
+      await page.click('#chatImagePreview img',{count:2});
+      assert(await width()>100);
+      await page.keyboard.press('ArrowRight');
+      await page.waitForSelector('#chatImportImage:enabled');
+      assert.equal(await width(),130);
       await page.keyboard.press('Escape');
       await page.waitForSelector('#chatImagePreview',{hidden:true});
       assert.ok(await page.$eval('.chatImages button',n=>n===document.activeElement));
@@ -120,15 +133,21 @@ try{
       assert.equal(entries().filter(r=>r.method==='user').length,2);
       assert.equal(entries().filter(r=>r.method==='user').at(-1).params.message.content[1].source.data,pasted[0]);
       assert.equal(history(directory).at(-1).prompt,'');
-      await page.waitForFunction(()=>document.querySelector('#aiSession')?.textContent==='图片消息'&&
-        [...document.querySelectorAll('.chatRow span')].some(n=>n.textContent==='图片消息'));
+      await page.waitForFunction(title=>document.querySelector('#aiSession')?.textContent===title&&
+        [...document.querySelectorAll('.chatRow span')].some(n=>n.textContent===title),{},english?'Image message':'图片消息');
       assert.deepEqual(media(),original);
       // No automatic import, even if a file happens to have an image suffix.
       fs.writeFileSync(file,'invalid');
       await (await page.$('#chatImageFiles')).uploadFile(file);
       await page.waitForSelector('.chatImages .invalid');
+      await page.click('.chatImages .invalid button');
+      await page.waitForSelector('#chatImagePreview .warning:not(:empty)');
+      assert.equal(await page.$('#chatImagePreview .imageZoom button:enabled'),null);
+      assert.equal(await page.$('#chatImportImage:enabled'),null);
+      await page.keyboard.press('Escape');await page.waitForSelector('#chatImagePreview',{hidden:true});
       await fill('只查看图表，不改配色');await page.click('#aiRequest');
-      await page.waitForFunction(()=>document.querySelector('#aiSheet footer .warning')?.textContent.includes('图片无法读取'));
+      await page.waitForFunction(message=>document.querySelector('#aiSheet footer .warning')?.textContent.includes(message),
+        {},english?'Cannot read image':'图片无法读取');
       assert.equal(entries().filter(r=>r.method==='user').length,2);
       assert.equal(await page.$eval('#aiPrompt',n=>n.value),'只查看图表，不改配色');
       await page.click('.chatImages [data-remove-image]');

@@ -10,6 +10,7 @@ import {editProject} from '../edit.mjs';
 import {icon,kind,decorate} from './icons.mjs';
 import {splitter} from './splitter.mjs';
 import {shortcutText} from './commands.mjs';
+import {wheelZoom} from './zoom.mjs';
 
 const tool=(id,glyph,title,key='')=>{
   const hint=shortcutText(key);
@@ -260,25 +261,19 @@ export function createUI(job,scene,language,displayScene=()=>scene) {
     const maxY=Math.max(0,(viewport.clientHeight+get('bounds').offsetHeight)/2-45);
     dx=Math.min(maxX,Math.max(-maxX,x));dy=Math.min(maxY,Math.max(-maxY,y));translate();
   }
-  // Chromium sends trackpad pinches as Ctrl+wheel. Cancel page magnification
-  // only over the canvas and keep the point beneath the pointer stationary.
-  viewport.addEventListener('wheel',e=>{
-    if(!e.ctrlKey&&!e.metaKey)return;
-    e.preventDefault();
-    if(!e.deltaY||pan||e.buttons)return;
+  wheelZoom(viewport,(factor,e)=>{
+    if(pan)return;
     const rect=surface.getBoundingClientRect();
     if(!rect.width)return;
     const {width,height}=displayScene();
-    const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1);
     const scale=rect.width/width;
-    const factor=Math.exp(-Math.max(-70,Math.min(70,delta))/100);
     const percent=Math.max(1,Math.min(400,Math.round(scale*factor*1000)/10));
     setZoom(percent);
     resize(width,height,percent/100);
     const next=surface.getBoundingClientRect(),ratio=next.width/rect.width;
     move(dx+e.clientX-next.left-(e.clientX-rect.left)*ratio,
       dy+e.clientY-next.top-(e.clientY-rect.top)*ratio);
-  },{passive:false});
+  });
   new ResizeObserver(fit).observe(viewport);
   zoom.onchange=fit;
   zoom.title=ui('捏合或 Ctrl / ⌘ + 滚轮缩放画布，按 0 适应窗口','Pinch or Ctrl / ⌘ + wheel to zoom, 0 to fit');
