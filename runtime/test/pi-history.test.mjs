@@ -124,6 +124,61 @@ test('同毫秒的分支按版本和序号定位，保留展示记录并隔离�
     }
   }finally{chats.close();}
 });
+test('长会话分支后可重开、管理和无损取回；超限拒绝写入且旧档可读',async()=>{
+  const {checkpointBytes,readLocal}=await import('../trial.mjs');
+  const folder=path.join(home,'Long interview');
+  fs.mkdirSync(folder);
+  const api=openChats(folder,32345),session=randomUUID(),composition='Interview';
+  try{
+    const text='camera line\n'.repeat(700_000);
+    remember(folder,{session,composition,prompt:'保留镜头记录',result:text});
+    const {project}=api.list().groups.find(g=>g.current);
+    const selection={project,session,composition};
+    const source=await api.request({selection,skip:0});
+    const fork=await api.request({selection,action:'fork',value:{at:source.messages[0].at,index:0,revision:source.revision}});
+    const file=path.join(folder,'.vidbricks','conversation','history.json');
+    assert(fs.statSync(file).size>16_000_000);
+    assert.equal(history(folder).length,2);
+    const copy={...selection,session:fork.session};
+    await api.request({selection:copy,action:'renameSession',value:'剪辑日志'});
+    await api.request({selection,action:'pinSession',value:true});
+    assert(history(folder).every(t=>t.result===text&&(t.session===session?t.pinned:t.sessionTitle==='剪辑日志')));
+    const before=fs.statSync(file).size;
+    const chunk='曲'.repeat(1_000_000);
+    assert.throws(()=>remember(folder,{session,composition,prompt:'新增',result:Array(Math.ceil(checkpointBytes/3e6)).fill(chunk)}),
+      /上限.*保留/);
+    assert.equal(fs.statSync(file).size,before);
+    assert.equal(history(folder).length,2);
+    await api.request({selection:copy,action:'deleteSession'});
+    const rows=history(folder);
+    assert(rows.length===1&&rows[0].session===session&&rows[0].result===text);
+    const unrelated=path.join(folder,'history.json');
+    fs.writeFileSync(unrelated,'[]');
+    fs.truncateSync(unrelated,16_000_001);
+    assert.throws(()=>readLocal(unrelated),/无效/);
+  }finally{api.close();}
+});
+test('已有大文件沿用原 JSON 数据，改写时按实际 UTF-8 字节计量',async()=>{
+  const {saveJson}=await import('../../src/files.mjs');
+  const folder=path.join(home,'Titles'),dir=path.join(folder,'.vidbricks','conversation');
+  fs.mkdirSync(dir,{recursive:true});
+  const file=path.join(dir,'history.json');
+  const original={composition:'Credits',prompt:'留出片尾字幕区',result:'三行\n🌐',at:12};
+  fs.writeFileSync(file,' '.repeat(16_000_001)+JSON.stringify([original],null,2));
+  assert.deepEqual(history(folder),[original]);
+  remember(folder,{composition:'Credits',prompt:'换字体',result:'已预览'});
+  const data=history(folder);
+  assert.deepEqual(data[0],original);
+  assert.equal(data[1].prompt,'换字体');
+  const bytes=Buffer.byteLength(JSON.stringify(data));
+  assert.equal(fs.statSync(file).size,bytes);
+  saveJson(file,data,0,bytes);
+  for(const [indent,capacity] of [[0,bytes-1],[2,bytes]]){
+    assert.throws(()=>saveJson(file,data,indent,capacity),{code:'VIDBRICKS_RECORD_LIMIT'});
+    assert.deepEqual(history(folder),data);
+    assert.deepEqual(fs.readdirSync(dir),['history.json']);
+  }
+});
 test('本地模拟 RPC 通过 --session 续写原文件，仅向原工作目录发送用户输入',async()=>{
   const exe=path.join(home,'fixture.mjs');
   fs.writeFileSync(exe,`

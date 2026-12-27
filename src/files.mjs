@@ -12,11 +12,16 @@ export function projectText(data,end='\n'){
   if(Buffer.byteLength(text)>projectBytes)throw Error('单个工程数据文件超过 '+projectBytes/1e6+' MB');
   return text;
 }
-export function saveJson(file, data, indent=2) {
+export function saveJson(file, data, indent=2, maxBytes=Infinity) {
+  const text=isProjectData(path.basename(file))?projectText(data,''):JSON.stringify(data,null,indent);
+  if(maxBytes!==Infinity&&Buffer.byteLength(text)>maxBytes){
+    const error=new RangeError('超过本地记录上限（'+maxBytes/1e6+' MB），原记录已保留');
+    error.code='VIDBRICKS_RECORD_LIMIT';
+    throw error;
+  }
   fs.mkdirSync(path.dirname(file), {recursive: true, mode: 0o700});
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
-    const text=isProjectData(path.basename(file))?projectText(data,''):JSON.stringify(data,null,indent);
     fs.writeFileSync(temp, text, {flag: 'wx', mode: 0o600});
     fs.renameSync(temp, file);
   } finally { fs.rmSync(temp, {force: true}); }

@@ -5,9 +5,8 @@ import {randomUUID} from 'node:crypto';
 import {hash,saveJson} from '../src/files.mjs';
 import {recycleChat} from './chat-store.mjs';
 import {activityLog,manageSession} from './assistant-history.mjs';
-import {activeChats,creationLocks,creationFile} from './trial.mjs';
+import {activeChats,creationLocks,creationFile,readLocal,saveLocal} from './trial.mjs';
 import {stateDir,projects as registry,daemonEndpoint,liveDaemon,daemonFile} from '../src/state.mjs';
-import {readLocal} from './trial.mjs';
 
 const pageSize=30;
 const chatRevision=messages=>hash(JSON.stringify(messages));
@@ -135,7 +134,7 @@ export function openChats(directory,port){
           }
           if(turns.length){
             if(JSON.stringify(readLocal(file))!==JSON.stringify(turns))throw Error('会话记录已更新，请重新确认');
-            saveJson(file,[]);
+            saveLocal(file,[]);
           }
         }catch(error){
           for(const rollback of undo.reverse())rollback();
@@ -187,7 +186,7 @@ export function openChats(directory,port){
       const key=randomUUID();
       const branch=rows.slice(0,index+1).map(({run,sourceRun,nativeSession,nativePermissions,taskChannel,piEntry,...t})=>({
         ...t,session:key,branchCopy:true,pinned:false,archived:false,sessionTitle:'分支 · '+chat.title.slice(0,70)}));
-      saveJson(file,[...turns,...branch]);
+      saveLocal(file,[...turns,...branch]);
       return {session:key};
     }
     if(!['renameSession','pinSession','archiveSession','deleteSession'].includes(action))throw Error('未知操作');

@@ -1,7 +1,6 @@
 import {recycleChat} from './chat-store.mjs';
 import path from 'node:path';
-import {saveJson} from '../src/files.mjs';
-import {activeChats,creationLocks,localFolder,readLocal,checkDocument,sampleDocument} from './trial.mjs';
+import {activeChats,creationLocks,localFolder,readLocal,saveLocal,checkDocument,sampleDocument} from './trial.mjs';
 import {publicText} from '../src/agent-connection.mjs';
 export {publicText};
 
@@ -63,21 +62,21 @@ export function manageSession(directory,body,file){
   if(action==='pinSession'||action==='archiveSession'){
     const prop=action==='pinSession'?'pinned':'archived';
     for(const turn of turns)if(matches(turn))turn[prop]=body.enabled===true;
-    saveJson(logFile(directory),turns);
+    saveLocal(logFile(directory),turns);
     return {ok:true};
   }
   if(action==='renameSession'){
     const title=typeof body.title==='string'?body.title.trim():'';
     if(!title||title.length>80||/[\x00-\x1F]/.test(title))throw Error('会话标题应为 1 到 80 个字符');
     for(const turn of turns)if(matches(turn))turn.sessionTitle=title;
-    saveJson(logFile(directory),turns);
+    saveLocal(logFile(directory),turns);
     return {title};
   }
   // Only the private checkpoint belongs to this chat. Shared project files
   // and independent restore snapshots may still be in use after an edit.
   if(action!=='deleteSession')throw Error('未知操作');
   const bytes=recycleChat(directory,id,session,file,turns.filter(matches),
-    ()=>saveJson(logFile(directory),turns.filter(t=>!matches(t))));
+    ()=>saveLocal(logFile(directory),turns.filter(t=>!matches(t))));
   const next=turns.findLast(t=>t.composition===id&&!matches(t)&&!t.archived);
   return {deleted:true,checkpointBytes:bytes,nextSession:next?(next.session??'legacy'):undefined};
 }
@@ -96,7 +95,7 @@ export function remember(directory,turn) {
     turns.push({...prior,...record});
   }
   else turns.push(record);
-  saveJson(logFile(directory),turns);
+  saveLocal(logFile(directory),turns);
 }
 
 export async function versionAction(ctx,body){
