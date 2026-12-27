@@ -277,6 +277,10 @@ try{
         return item.querySelector('select')===document.activeElement&&r.left>=list.left&&r.right<=list.right;
       }));
       await snap('chat-image-order-compact');
+      // Image decoding and the flex layout may settle on different browser
+      // frames, especially on macOS runners after a viewport change. Flush
+      // two frames before checking that the composer is still usable.
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const controls=()=>page.evaluate(()=>{
         const footer=document.querySelector('#aiSheet footer').getBoundingClientRect();
         const clipped=['#aiPrompt','#aiMore','#aiRequest'].filter(selector=>{
