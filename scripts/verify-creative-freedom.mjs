@@ -47,6 +47,8 @@ else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作�
       if(type==='test:pass'&&!data.skip&&!data.todo&&data.file&&data.name!==path.relative(process.cwd(),data.file))
         missing.delete(path.resolve(data.file));
       if(type==='test:fail'||data.skip||data.todo)console.error(data.file,data.name,data.details?.error??data.skip??data.todo);
+      if((type==='test:pass'||type==='test:fail')&&data.details?.duration_ms>=20_000)
+        console.log('耗时较长',Math.round(data.details.duration_ms)+' ms',path.relative(process.cwd(),data.file??''),data.name);
       if(type==='test:stderr')process.stderr.write(data.message);
       if(type==='test:summary'){
         if(data.file)console.log(path.relative(process.cwd(),data.file),data.counts.passed+'/'+data.counts.tests);
