@@ -10,7 +10,7 @@ import {waveBlocks,rate} from './pcm.mjs';
 import {encoderInput,streamEncoder} from './encoder.mjs';
 import {independentPlan} from '../../runtime/render-cache.mjs';
 import {plannedFrames} from './planned-frames.mjs';
-import {seekAndCapture} from './surface.mjs';
+import {primeVideo,seekAndCapture} from './surface.mjs';
 import {defaultCodeVideoPipeline,codeVideoAudio} from '../../src/code-video-pipeline.mjs';
 
 const save=(file,value)=>fs.writeFileSync(file,JSON.stringify(value,null,2)+'\n');
@@ -267,11 +267,8 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
           if(profile){const m=timings.frames[i];m.screenshotMs=(m.screenshotMs??0)+performance.now()-start;}
           return bytes;
         };
-        // The first readback flushes the compositor for each newly visible
-        // decoder. Never cache or encode that potentially empty surface.
         if(measured?.prime){
-          timings.pngBytes+=(await capture()).byteLength;
-          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+          timings.pngBytes+=await primeVideo(page,capture);
           signal?.throwIfAborted();
           record.primedFrames=(record.primedFrames??0)+1;
         }

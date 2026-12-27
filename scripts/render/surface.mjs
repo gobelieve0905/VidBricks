@@ -1,6 +1,6 @@
 // Serialized by Puppeteer. Recheck the whole surface on every frame.
 // The private handle holds only the last successful dense canvas transport.
-export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false,profile=false,dependencies=false,resume=false,hasVideo=false,upcoming},transport){
+export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false,profile=false,dependencies=false,resume=false,hasVideo=false,upcoming,trial},transport){
   if(resume){
     window.seekFrame.lastMarkup=null;
     window.seekFrame.lastVideo=null;
@@ -9,7 +9,8 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
   const base=transport?.words;
   if(transport)transport.words=undefined;
   const start=performance.now();
-  const result=await (upcoming?window.seekFrame(f,undefined,undefined,undefined,undefined,upcoming):window.seekFrame(f));
+  const result=await (trial||upcoming?
+    window.seekFrame(f,trial?.subject,trial?.move,trial?.operation,trial?.pass,upcoming):window.seekFrame(f));
   const sought=performance.now();
   await document.fonts.ready;
   await Promise.all([...document.images].map(image=>image.decode()));
@@ -207,4 +208,25 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
   if(!response.ok)throw Error(await response.text());
   metrics.uploadMs=performance.now()-upload;
   return done('canvas');
+}
+
+// Flush the first texture of a newly visible decoder without re-running
+// the project's seek. Never cache or encode this initial readback.
+export async function primeVideo(page,capture){
+  const bytes=(await capture()).byteLength;
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  return bytes;
+}
+
+export async function captureStill(page,f,{trial,signal,inspect,...options}={}){
+  signal?.throwIfAborted();
+  const result=await page.evaluate(seekAndCapture,{f,trial,hasVideo:true});
+  if(inspect)await inspect();
+  signal?.throwIfAborted();
+  const capture=()=>page.screenshot({type:'png',optimizeForSpeed:true,...options});
+  if(result?.prime){
+    await primeVideo(page,capture);
+    signal?.throwIfAborted();
+  }
+  return capture();
 }

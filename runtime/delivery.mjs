@@ -5,6 +5,7 @@ import path from 'node:path';
 import {audit} from './rights.mjs';
 import {renderPlan,renderResources} from './render-cache.mjs';
 import {mixChunks} from './audio.mjs';
+import {captureStill} from '../scripts/render/surface.mjs';
 
 // A queue owns its session. Single exports and injected renderers need no
 // resident browser, and all exits (including cancel/error) release the pool.
@@ -21,8 +22,8 @@ export async function still(snapshot,frame) {
   const {withPage}=await import('../scripts/render/browser.mjs');
   let image;
   await withPage(snapshot,async({page})=>{
-    await page.evaluate(f=>window.seekFrame(f),frame);
-    image=Buffer.from(await page.screenshot({omitBackground:snapshot.job.mode==='check'||!!snapshot.job.componentExport?.transparent}));
+    const omitBackground=snapshot.job.mode==='check'||!!snapshot.job.componentExport?.transparent;
+    image=Buffer.from(await captureStill(page,frame,{omitBackground,optimizeForSpeed:false}));
   });
   return image;
 }

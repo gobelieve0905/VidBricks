@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {PNG} from 'pngjs';
+import {still} from '../runtime/delivery.mjs';
 import {observeSnapshot} from '../runtime/observations.mjs';
 import {observe} from '../src/agent-observe.mjs';
 import {liveProduction} from '../src/live-production.mjs';
@@ -25,6 +26,35 @@ function counter(){
 }
 const samples=result=>result.content.slice(1).map(block=>
   [...PNG.sync.read(Buffer.from(block.data,'base64')).data.subarray(0,2)]);
+
+test('静帧导出与观察都拒绝误停在其他帧的页面',async t=>{
+  const sample=counter();
+  sample.script=sample.script.replace('dataset.frame=f','dataset.frame=f+1');
+  await assert.rejects(still(sample,7),/wrong frame 7/);
+  await assert.rejects(observeSnapshot(sample,'video_frames',{frames:[7]},t.signal),/wrong frame 7/);
+});
+
+test('静帧、局部观察和透明图层保留原始像素，单次取图只执行一次工程脚本',async t=>{
+  const sample=counter();
+  const image=PNG.sync.read(await still(sample,15));
+  assert.deepEqual([...image.data.subarray(0,4)],[1,15,0,255]);
+  const crop={x:4,y:8,width:16,height:8};
+  const result=await observeSnapshot(sample,'video_frames',{frames:[15],crop},t.signal);
+  const part=PNG.sync.read(Buffer.from(result.content[1].data,'base64'));
+  assert.deepEqual([part.width,part.height],[16,8]);
+  const expected=new PNG({width:16,height:8});
+  PNG.bitblt(image,expected,4,8,16,8,0,0);
+  assert.deepEqual(part.data,expected.data);
+  sample.job.mode='check';
+  sample.script=`window.seekFrame=f=>{
+    document.getElementById('stage').style.cssText='margin:8px;width:4px;height:4px;background:#eeaff2';
+    document.body.dataset.frame=f;
+  }`;
+  const layer=PNG.sync.read(await still(sample,6));
+  const inside=(9*32+9)*4;
+  assert.equal(layer.data[3],0);
+  assert.deepEqual([...layer.data.subarray(inside,inside+4)],[238,175,242,255]);
+});
 
 test('按当前页实际时刻取图，逆序、重复、同帧秒数和翻页结果均与请求一一对应',async t=>{
   const get=q=>observeSnapshot(counter(),'video_frames',q,t.signal);

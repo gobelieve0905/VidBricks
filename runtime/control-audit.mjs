@@ -2,6 +2,7 @@ import {hash} from '../src/files.mjs';
 import {quantizeSample} from '../scripts/render/pcm.mjs';
 import {PNG} from 'pngjs';
 import {withPage} from '../scripts/render/browser.mjs';
+import {captureStill} from '../scripts/render/surface.mjs';
 import {validateProject} from './src/contract.mjs';
 import {editProject} from './src/edit.mjs';
 import {mixChunks,sessionDecoder} from './audio.mjs';
@@ -100,9 +101,8 @@ function withAuditPage(snapshot,run){
   return withPage({...snapshot,job:{...snapshot.job,mode:'check',controlAudit:true}},({page})=>run(page));
 }
 async function captureFrame(page,f,id,op,pass,signal){
-  signal?.throwIfAborted();
-  await page.evaluate(({f,id,op,pass})=>window.seekFrame(f,id,false,op,pass),{f,id,op,pass});
-  return PNG.sync.read(await page.screenshot({type:'png',omitBackground:true,optimizeForSpeed:true})).data;
+  const trial={subject:id,move:false,operation:op,pass};
+  return PNG.sync.read(await captureStill(page,f,{signal,omitBackground:true,trial})).data;
 }
 
 // Reproduce the exact failed edit in the export pass. Keep comparison
@@ -116,9 +116,8 @@ export async function trialImages(snapshot,issue,signal){
   const blocks=[];
   await withAuditPage(snapshot,async page=>{
     for(const edit of [undefined,op]){
-      signal?.throwIfAborted();
-      await page.evaluate(({f,edit})=>window.seekFrame(f,undefined,false,edit,'export'),{f,edit});
-      const png=await page.screenshot({type:'png',clip:{x:0,y:0,width,height,scale},optimizeForSpeed:true});
+      const trial={move:false,operation:edit,pass:'export'};
+      const png=await captureStill(page,f,{signal,trial,clip:{x:0,y:0,width,height,scale}});
       blocks.push({type:'image',mimeType:'image/png',data:Buffer.from(png).toString('base64')});
     }
   });

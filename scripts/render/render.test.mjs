@@ -604,9 +604,11 @@ async function checkVideoPaint(snapshot){
 
 test('video cache skips unchanged source frames, resumes after hits and invalidates on same-name replacement',
   {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+  const {createHash}=await import('node:crypto');
+  const {screenshotPixels}=await import('./screenshot.mjs');
   const {project}=await import('../../runtime/test/media-demo.mjs');
   const {prepare}=await import('../../runtime/host.mjs');
-  const {renderSnapshot,withDeliverySession}=await import('../../runtime/delivery.mjs');
+  const {renderSnapshot,still,withDeliverySession}=await import('../../runtime/delivery.mjs');
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'vb-movie-'));
   t.after(()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:3}));
   const scene={id:'Product',width:320,height:180,fps:30,duration:12,layerVersion:1,animationVersion:1,objects:[
@@ -637,6 +639,9 @@ test('video cache skips unchanged source frames, resumes after hits and invalida
     assert(!a.record.browser.cached);
     assert.equal(new Set(a.hashes).size,12);
     assert.equal(a.record.primedFrames,3);
+    const index=scene.objects[1].from;
+    const pixels=screenshotPixels(await still(original,index),scene.width,scene.height);
+    assert.equal(createHash('sha256').update(pixels).digest('hex'),a.hashes[index]);
     const replay=await run('replay',original);
     assert.equal(replay.record.browser.cached,true);
     assert.deepEqual(replay.record.browser.renderer,a.record.browser.renderer);
