@@ -34,8 +34,13 @@ export function editorJobs(){
       if(owner!==viewer)throw Error('只能从发起任务的窗口访问');
       if(command==='answer')prompts.answer(request,value);
       if(command==='stop')stop();
-      if(command==='release'&&terminal)release();
-      else expire();
+      // The submitting tab already received the result. Do not serialize the
+      // full draft, pictures and event history again just to acknowledge it.
+      if(command==='release'&&terminal){
+        release();
+        return {released:true};
+      }
+      expire();
       // Leave HTTP connections for replies, saves and media. Extra chats
       // keep the original short polling cadence until a slot is available.
       const watch=wait===true&&!wake&&waiting<3&&!controller.signal.aborted;

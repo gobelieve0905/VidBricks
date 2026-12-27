@@ -39,8 +39,31 @@ test('分镜预览唤醒等待请求，同一游标可重读，完成结果只�
   finish.resolve({answer:'已留草稿'});
   assert.equal((await pending).terminal.result.answer,'已留草稿');
   assert(!jobs.busy);
-  await poll({command:'release'});
+  assert.deepEqual(await poll({command:'release'}),{released:true});
   assert.equal(await poll(),undefined);
+});
+
+test('任务结果可无损重读，释放只回确认，不重传图片、工作稿和进度',async t=>{
+  const jobs=create(t);
+  for(const result of [{answer:'路线示意图',replyImages:[{data:'A'.repeat(200000)}]},
+    {next:{captions:Array.from({length:300},(_,i)=>({text:'采访第 '+i+' 句',at:i*200}))}}]){
+    const finish=Promise.withResolvers();
+    const {job}=jobs.launch(request,async(signal,report)=>{
+      report({phase:'stagePreview',src:'local-preview'});
+      return finish.promise;
+    });
+    const poll=(command,viewer=request.viewer)=>jobs.poll({job,viewer,command});
+    assert(!(await poll('release')).released);
+    assert(jobs.busy);
+    finish.resolve(result);
+    await tick();
+    await assert.rejects(poll('release','other'),/发起任务的窗口/);
+    const first=await poll();
+    assert.deepEqual(first.terminal.result,result);
+    assert.deepEqual(await poll(),first);
+    assert.deepEqual(await poll('release'),{released:true});
+    assert.equal(await poll(),undefined);
+  }
 });
 
 test('跨版恢复只续租同一窗口和合成，状态不含提问、原话、结果或图片',async t=>{
