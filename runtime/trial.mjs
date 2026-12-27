@@ -59,11 +59,15 @@ function localLimit(file){
 export function saveLocal(file,data){
   saveJson(file,data,0,localLimit(file));
 }
-export function readLocal(file,fallback) {
+export function readLocalFile(file,encoding) {
   const stat=fs.lstatSync(file,{throwIfNoEntry:false});
-  if(!stat)return fallback;
+  if(!stat)return;
   if(!stat.isFile()||stat.size>localLimit(file))throw Error('本地记录无效');
-  return JSON.parse(fs.readFileSync(file,'utf8'));
+  return fs.readFileSync(file,encoding);
+}
+export function readLocal(file,fallback) {
+  const text=readLocalFile(file,'utf8');
+  return text===undefined?fallback:JSON.parse(text);
 }
 export function checkDocument(directory,state,doc,id) {
   const {manifest,values}=doc;

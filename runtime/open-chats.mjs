@@ -5,16 +5,49 @@ import {randomUUID} from 'node:crypto';
 import {hash,saveJson} from '../src/files.mjs';
 import {recycleChat} from './chat-store.mjs';
 import {activityLog,manageSession} from './assistant-history.mjs';
-import {activeChats,creationLocks,creationFile,readLocal,saveLocal} from './trial.mjs';
+import {activeChats,creationLocks,creationFile,readLocal,readLocalFile,saveLocal} from './trial.mjs';
 import {stateDir,projects as registry,daemonEndpoint,liveDaemon,daemonFile} from '../src/state.mjs';
 
 const pageSize=30;
 const chatRevision=messages=>hash(JSON.stringify(messages));
+const chatKey=(composition,session)=>JSON.stringify([composition,session]);
+
+// Check every byte, even after an in-place replacement with the same timestamp.
+// Only the sidebar keeps an index. Opening or managing a chat reads the source.
+function savedChats(folder,selected,previous){
+  const local=path.join(folder,'.vidbricks','conversation');
+  const empty={chats:new Map(),messages:[]};
+  try{
+    if(fs.realpathSync(local)!==local)return empty;
+    const bytes=readLocalFile(path.join(local,'history.json'));
+    if(!bytes)return empty;
+    const digest=selected?undefined:hash(bytes);
+    if(digest&&previous?.digest===digest)return previous;
+    const turns=JSON.parse(bytes.toString('utf8'));
+    if(!Array.isArray(turns))return empty;
+    const rows=new Map();
+    for(const t of turns){
+      if(typeof t?.prompt!=='string'||typeof t.composition!=='string')continue;
+      const key=chatKey(t.composition,t.session??'legacy');
+      if(selected&&key!==selected)continue;
+      if(!rows.has(key))rows.set(key,[]);
+      rows.get(key).push(t);
+    }
+    const chats=new Map();
+    for(const [key,messages] of rows){
+      const last=messages.at(-1),title=messages.findLast(t=>t.sessionTitle)?.sessionTitle||chatTitle(messages[0].prompt);
+      chats.set(key,{composition:last.composition,session:last.session??'legacy',title,
+        pinned:!!last.pinned,archived:!!last.archived,at:last.at,running:!!last.running,revision:chatRevision(messages)});
+    }
+    // Detach short titles that may otherwise retain an entire long prompt.
+    return selected?{chats,messages:rows.get(selected)??[]}:{digest,chats:structuredClone(chats)};
+  }catch{return empty;}
+}
 
 // Editors may run in separate processes and on different ports. Only live
 // editors register roots. Never resolve a path supplied by the browser.
 export function openChats(directory,port){
-  const bindings=new Map();
+  let indexes=new Map();
   const dir=path.join(stateDir,'open-chats');
   const root=fs.realpathSync(directory),file=path.join(dir,randomUUID()+'.json');
   const tasks=new Map();
@@ -27,6 +60,7 @@ export function openChats(directory,port){
   publish();
   function close(){
     closed=true;
+    indexes.clear();
     process.off('exit',close);
     try{fs.rmSync(file,{force:true});}catch{/* Expired entries are ignored. */}
   }
@@ -50,7 +84,7 @@ export function openChats(directory,port){
     };
     return finish;
   }
-  function list(selection){
+  function scan(selection){
     const ports=new Map([[root,port]]);
     const projects=new Map([[root,[]]]);
     let names=[];
@@ -72,44 +106,48 @@ export function openChats(directory,port){
       try{return /^[a-f0-9]{64}$/.test(t.id)&&fs.realpathSync(t.root)===t.root;}catch{return false;}
     });
     for(const p of registered)if(!projects.has(p.root))projects.set(p.root,[]);
-    const groups=[];
-    bindings.clear();
+    const groups=[],bindings=new Map(),next=new Map();
+    const selected=selection&&chatKey(selection.composition,selection.session);
     for(const [folder,running] of projects){
       const project=hash(folder),current=folder===root;
       if(selection&&selection.project!==project)continue;
-      let turns=[];
-      try{
-        const local=path.join(folder,'.vidbricks','conversation');
-        if(fs.realpathSync(local)===local)turns=readLocal(path.join(local,'history.json'),[]);
-      }catch{/* No saved messages yet. */}
-      const chats=new Map();
-      for(const t of [...(Array.isArray(turns)?turns:[]),...running]){
+      const saved=savedChats(folder,selected,indexes.get(folder));
+      if(!selection&&saved.digest)next.set(folder,saved);
+      const {messages}=saved,chats=new Map(saved.chats);
+      for(const t of running){
         if(typeof t?.prompt!=='string'||typeof t.composition!=='string')continue;
         const session=t.session??'legacy',composition=t.composition;
-        const key=JSON.stringify([composition,session]);
-        const chat=chats.get(key)??{composition,session,title:chatTitle(t.prompt),messages:[]};
-        chat.title=t.sessionTitle||chat.title;
-        if(!t.running){chat.pinned=!!t.pinned;chat.archived=!!t.archived;}
-        chat.at=t.at;chat.running=!!t.running;
-        chat.messages.push(t);
-        chats.set(key,chat);
+        const key=chatKey(composition,session),prior=chats.get(key);
+        if(selection&&key!==selected)continue;
+        if(selection)messages.push(t);
+        // Live progress changes independently of the saved transcript.
+        chats.set(key,{...prior,composition,session,title:prior?.title??chatTitle(t.prompt),
+          at:t.at,running:true,revision:hash(JSON.stringify([prior?.revision,t]))});
       }
       if(!current&&!chats.size&&!opened.has(folder))continue;
-      bindings.set(project,{folder,registered:registered.find(p=>p.root===folder),chats});
-      if(selection)return {messages:chats.get(JSON.stringify([selection.composition,selection.session]))?.messages??[]};
-      const summaries=[...chats.values()].map(({messages,...chat})=>({...chat,revision:chatRevision(messages)}));
+      const owner={folder,registered:registered.find(p=>p.root===folder),chats};
+      if(selection)return {messages,owner,chat:chats.get(selected)};
+      bindings.set(project,owner);
+      const summaries=[...chats.values()].map(chat=>({...chat}));
       groups.push({project,current,open:opened.has(folder),port:ports.get(folder),name:path.basename(folder),chats:summaries.sort((a,b)=>b.at-a.at)});
     }
     for(const group of groups){
       group.version=hash(JSON.stringify(group.chats));
     }
-    return selection?{messages:[]}:{groups};
+    if(selection)return {messages:[]};
+    indexes=next;
+    return {groups,bindings};
+  }
+  function list(selection){
+    const {messages,groups}=scan(selection);
+    return selection?{messages}:{groups};
   }
   async function request(body,signal){
     const {selection,action,value}=body;
     if(!selection)return list();
     if(action==='deleteFolder'||action==='clearHistory'){
-      const group=list().groups.find(g=>g.project===selection.project);
+      const {groups,bindings}=scan();
+      const group=groups.find(g=>g.project===selection.project);
       if(!group||group.version!==value)throw Error('会话列表有变化，请刷新后重新确认');
       if(group.open&&action==='deleteFolder')throw Error('已打开的工程禁止删除文件夹，请使用清空历史');
       if(!group.open&&action==='clearHistory')throw Error('工程已关闭，请刷新会话列表');
@@ -119,15 +157,13 @@ export function openChats(directory,port){
         const file=path.join(folder,'.vidbricks','conversation','history.json');
         const turns=readLocal(file,[]),rows=new Map();
         for(const t of turns){
-          const key=JSON.stringify([t.composition,t.session??'legacy']);
+          const key=chatKey(t.composition,t.session??'legacy');
           if(!chats.has(key))throw Error('工程记录已变化');
           if(!rows.has(key))rows.set(key,[]);
           rows.get(key).push(t);
         }
         if(rows.size!==chats.size)throw Error('工程记录已变化');
-        for(const {composition,session,revision} of group.chats){
-          if(chatRevision(rows.get(JSON.stringify([composition,session])))!==revision)throw Error('工程记录已变化');
-        }
+        for(const [key,{revision}] of chats)if(chatRevision(rows.get(key))!==revision)throw Error('工程记录已变化');
         const undo=[];
         try{
           for(const [key,{session,composition}] of chats){
@@ -147,20 +183,18 @@ export function openChats(directory,port){
       return {deleted:group.chats.length};
     }
     if(selection.native)throw Error('请通过所选 Agent 的原生会话入口管理记录');
-    const data=list(selection);
+    const {messages,owner,chat}=scan(selection);
     if(!action){
-      if(body.skip===undefined)return data;
-      const {skip}=body,{messages}=data;
+      if(body.skip===undefined)return {messages};
+      const {skip}=body;
       if(!Number.isSafeInteger(skip)||skip<0)throw Error('分页位置无效');
-      const revision=chatRevision(messages);
+      const revision=chat?.revision??chatRevision([]);
       if(body.revision!==undefined&&body.revision!==revision)return {changed:true,messages:[]};
       const end=Math.max(0,messages.length-skip),start=Math.max(0,end-pageSize);
       return {messages:messages.slice(start,end),start,more:start>0,revision};
     }
     const {composition:id,session}=selection;
-    const owner=bindings.get(selection.project);
-    const chat=owner?.chats.get(JSON.stringify([id,session]));
-    if(!chat||!data.messages.length||chat.running||!/^(legacy|[a-f0-9-]{36})$/.test(session))throw Error('会话不可用或正在运行');
+    if(!chat||!messages.length||chat.running||!/^(legacy|[a-f0-9-]{36})$/.test(session))throw Error('会话不可用或正在运行');
     if(action==='open'){
       const info=liveDaemon(daemonFile);
       if(!info||!owner.registered)throw Error('请从工程库打开原工程');

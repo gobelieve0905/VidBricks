@@ -94,6 +94,57 @@ test('跨工程和跨合成从尾部分页，版本变化不得错拼历史或�
     }
   }finally{remote.close();chats.close();}
 });
+test('侧栏复用摘要仍能识别等长覆盖、活动进度、记录损坏和移除',async()=>{
+  const local=path.join(home,'Atlas'),peer=path.join(home,'Concert');
+  for(const root of [local,peer])fs.mkdirSync(root);
+  registerProject(peer,[]);
+  const api=openChats(local,32345),session=randomUUID();
+  try{
+    for(const [root,composition,prompt] of [[local,'Map','标记路线'],[peer,'Captions','逐句对齐演唱时间']]){
+      remember(root,{composition,session,prompt,at:5,result:'alpha',pinned:true});
+      const file=path.join(root,'.vidbricks','conversation','history.json');
+      const group=()=>api.list().groups.find(g=>g.name===path.basename(root));
+      const first=group(),selection={project:first.project,composition,session};
+      const page=()=>api.request({selection,skip:0});
+      assert.deepEqual(Object.keys(await api.request({})),['groups']);
+      assert.deepEqual(Object.keys(api.list(selection)),['messages']);
+      assert.equal(first.chats[0].messages,undefined);
+      first.chats[0].title='mutated';
+      assert.equal(group().chats[0].title,prompt);
+      const before=fs.statSync(file),original=fs.readFileSync(file,'utf8');
+      fs.writeFileSync(file,original.replace('alpha','bravo'));
+      fs.utimesSync(file,before.atime,before.mtime);
+      const saved=group();
+      assert.notEqual(saved.version,first.version);
+      assert.equal((await page()).messages[0].result,'bravo');
+      assert.equal((await page()).revision,saved.chats[0].revision);
+      const editor=openChats(root,32346);
+      try{
+        const finish=editor.track({action:'consult',id:composition,session,prompt:'进展'});
+        const active=group();
+        assert(active.chats[0].running&&active.chats[0].pinned);
+        finish.update({phase:'commentary',text:'rechecking'});
+        assert.notEqual(active.version,group().version);
+        assert.equal((await page()).revision,group().chats[0].revision);
+        assert.equal((await page()).messages.at(-1).activity.at(-1).text,'rechecking');
+        finish();
+        assert.equal(group().version,saved.version);
+        fs.writeFileSync(file,'{');
+        assert.deepEqual(group().chats,[]);
+        assert.deepEqual((await page()).messages,[]);
+        fs.writeFileSync(file,original);
+        assert.equal(group().version,first.version);
+        fs.unlinkSync(file);
+        assert.deepEqual(group().chats,[]);
+        fs.mkdirSync(file);
+        assert.deepEqual(group().chats,[]);
+        fs.rmdirSync(file);
+      }finally{editor.close();}
+      if(root===peer)assert.equal(group(),undefined);
+    }
+  }finally{api.close();}
+});
+
 test('回收前正文刚被替换，即便会话键未变也不清空新记录',async()=>{
   const local=path.join(home,'Study'),peer=path.join(home,'Audio');
   for(const root of [local,peer])fs.mkdirSync(root);
