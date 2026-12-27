@@ -123,11 +123,11 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
   let browser,context,entry,partner,completed=false;
   const isolated=job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-');
   // Restricted jobs pin their own ephemeral proxy origin on the command line.
-  const pool=job.mode==='export'&&!isolated?session:undefined;
+  const pool=!isolated&&['export','preview','check'].includes(job.mode)?session:undefined;
   const start=performance.now();
   try{
     // Avoid duplicating large pixel uploads in DevTools network events.
-    const key=JSON.stringify([shell,shellInfo.sha256,offlineFrames]);
+    const key=JSON.stringify([shell,shellInfo.sha256,offlineFrames,job.mode]);
     // Each process owns its compositor. Sharing the GPU service can queue
     // screenshots even for pages in separate browser contexts.
     if(secondPage&&secondPage!=='video'&&!isolated&&offlineFrames){

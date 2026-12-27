@@ -19,7 +19,8 @@ import {validateProject} from './src/contract.mjs';
 import {selectScene} from './src/scene.mjs';
 import {projectArt} from './project-art.mjs';
 import {bundle} from './build.mjs';
-import {prepare,still} from './host.mjs';
+import {prepare} from './host.mjs';
+import {still,withDeliverySession} from './delivery.mjs';
 
 // Survive module upgrades while a creation request is in flight.
 export const creationLocks=new Set();
@@ -153,13 +154,16 @@ export async function sampleDocument(directory,doc,id,at,signal,{check=false,sou
     }
     const snapshot=await prepare({directory:folder,id});
     signal?.throwIfAborted();
-    const results=[];
-    for(const f of Array.isArray(at)?at:[at]){
-      signal?.throwIfAborted();
-      const frame=Math.min(snapshot.job.scene.duration-1,f);
-      const image=await still(snapshot,frame);
-      results.push({frame,src:'data:image/png;base64,'+image.toString('base64')});
+    const frames=Array.isArray(at)?at:[at];
+    async function capture(session){
+      const results=[];
+      for(const f of frames){
+        const frame=Math.min(snapshot.job.scene.duration-1,f);
+        const image=await still(snapshot,frame,{signal,session});
+        results.push({frame,src:'data:image/png;base64,'+image.toString('base64')});
+      }
+      return Array.isArray(at)?results:results[0];
     }
-    return Array.isArray(at)?results:results[0];
+    return frames.length>1?withDeliverySession(capture):capture();
   },[],sources);
 }

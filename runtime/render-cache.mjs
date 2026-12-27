@@ -18,6 +18,10 @@ export function registerBuiltin(snapshot){
   return snapshot;
 }
 
+export function isBuiltinSnapshot({registry,script,job}){
+  return builtins.has(registry)&&builtins.get(registry)===script&&!job.manifest.art&&!job.manifest.components?.length;
+}
+
 export function pageCount({pixels,frames,moving,video=false},cpu=os.availableParallelism(),
     memory=process.availableMemory(),load=os.loadavg()[0]){
   // Video pages spend part of each frame waiting for the decoder, but
@@ -81,8 +85,7 @@ export function independentPlan(plan,job,assets,script){
 export function renderPlan(snapshot,resources,count,parallelVideo=true){
   const {job,registry,script,assets}=snapshot;
   const {width,height,fps,id}=job.scene;
-  if(!builtins.has(registry)||builtins.get(registry)!==script||!job.pipeline?.renderer?.identity?.shell||
-     job.manifest.art||job.manifest.components?.length||
+  if(!isBuiltinSnapshot(snapshot)||!job.pipeline?.renderer?.identity?.shell||
      job.manifest.background!==undefined&&!/^#[a-f0-9]{6}$/i.test(job.manifest.background)||
      job.componentExport||job.isolated||job.controlAudit||job.only||job.mode!=='export'||
      process.env.VIDBRICKS_RENDER_PACING==='display')return;
