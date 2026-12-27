@@ -142,7 +142,11 @@ try{
     await page.select('#aiMode','generate');
     await page.click('#aiMore');
     assert.equal(await page.$('#aiSettings'),null);
-    assert.equal(await page.$$eval('.aiQuick button',ns=>ns.length),4);
+    assert.deepEqual(await page.$$eval('.aiQuick button',buttons=>buttons
+      .filter(b=>b.getClientRects().length&&!b.disabled).map(b=>b.ariaLabel)),
+      ['附加图片到消息','从素材库添加','导入工程素材','附加当前帧','版本历史']);
+    assert.equal(await page.$eval('#aiAttachImage',b=>b===document.activeElement),true);
+    assert.equal(await page.$eval('#aiLocalUndo',b=>b.hidden),true,'初次打开时没有可撤回的操作');
     await page.click('#aiAttachMedia');
     await page.type('.chatMedia input[type=search]','sunrise');
     const selected='.briefMedia input[value="artwork/sunrise.svg"]';

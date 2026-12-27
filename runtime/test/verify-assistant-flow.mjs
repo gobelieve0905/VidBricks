@@ -190,7 +190,10 @@ try{
       assert.equal((await draftState())[0],'改回长一点');
       const independent=await compose('留着这段旁白\n   不调整字幕');
       const prior=payloads.length;
-      await page.click('#aiMore');await page.click('#aiLocalUndo');
+      await page.click('#aiMore');
+      assert.deepEqual(await page.$eval('#aiLocalUndo',b=>[b.ariaLabel,!!b.getClientRects().length,b.disabled]),
+        ['撤回应用',true,false]);
+      await page.click('#aiLocalUndo');
       assert.equal(await headline(),'春季新品展厅');
       assert.equal(payloads.length,prior);
       assert.deepEqual(await draftState(),independent);
