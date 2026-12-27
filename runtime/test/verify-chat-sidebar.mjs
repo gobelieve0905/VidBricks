@@ -6,6 +6,7 @@ import {withPage} from '../../scripts/render/browser.mjs';
 import {copyStarter} from '../../test/starter-fixture.mjs';
 import {startEditor} from '../editor.mjs';
 import {remember} from '../assistant.mjs';
+import {openChats} from '../open-chats.mjs';
 
 const root=fs.realpathSync(process.env.VIDBRICKS_HOME);
 const editors=[];
@@ -55,6 +56,27 @@ try{
       await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('再看末帧'));
       assert(await page.$eval(body,n=>n.scrollHeight-n.clientHeight-n.scrollTop<2));
       assert(await page.$eval('.chatRow[aria-current=true]',n=>document.activeElement===n));
+      // A failed transcript read must not hide work in another editor or
+      // clear the messages that the reader already has on screen.
+      const directory=path.join(root,projects[i]);
+      const file=path.join(directory,'.vidbricks','conversation','history.json');
+      const original=fs.readFileSync(file);
+      const sibling=openChats(directory,Number(new URL(editors[i].url).port));
+      try{
+        fs.writeFileSync(file,'{');
+        const finish=sibling.track({action:'consult',id:'LayeredScene',session:'legacy',prompt:'进度查询'});
+        finish.update({phase:'commentary',text:'仍在检查这次修改'});
+        await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('仍在检查这次修改'));
+        assert(await page.$eval('.aiLog',n=>n.innerText.includes('再看末帧')));
+        assert(await page.$eval('.aiSessions>output.warning',n=>!n.hidden));
+        finish();
+      }finally{
+        fs.writeFileSync(file,original);
+        sibling.close();
+      }
+      await page.waitForFunction(()=>document.querySelector('.aiSessions>output.warning').hidden&&
+        !document.querySelector('.aiLog').innerText.includes('仍在检查这次修改'));
+      assert(await page.$eval('.aiLog',n=>n.innerText.includes('再看末帧')));
       const checkLabels=()=>page.$$eval('.chatTree .chatLine',lines=>lines.every(line=>{
         const label=line.querySelector('span').getBoundingClientRect(),name=line.querySelector('button'),
           status=name.querySelector('small').getBoundingClientRect(),box=line.getBoundingClientRect();

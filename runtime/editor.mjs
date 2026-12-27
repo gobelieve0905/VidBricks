@@ -375,11 +375,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const {assistant}=(await business())['assistant.mjs']??await import('./assistant.mjs');
-        const liveHistory=(composition,session)=>{
-          if(typeof composition!=='string'||typeof session!=='string')return [];
-          try{return chats.list({project:hash(directory),composition,session}).messages??[];}
-          catch{return [];} // A transient history read must not break the request.
-        };
+        const {liveHistory}=chats;
         if((res.destroyed||controller.signal.aborted)&&!(body.live===true&&body.detached===true))return;
         if(state!==current)throw Error('工程已变化，请重新预览');
         if(body.live===true&&body.detached===true){

@@ -167,11 +167,15 @@ async function execute(ctx,body) {
   if(action==='history'){
     const result={turns:[],snapshots:[]};
     try{
-      const rows=history(directory).filter(t=>(!id||t.composition===id)&&
+      result.turns=history(directory).filter(t=>(!id||t.composition===id)&&
         (!body.session||(t.session??'legacy')===body.session));
+    }catch{result.historyUnavailable=true;}
+    try{
       const live=ctx.liveHistory?.(id,body.session)??[];
-      const seen=new Set(rows.map(t=>JSON.stringify([t.run,t.at,t.prompt,t.session??'legacy'])));
-      result.turns=[...rows,...live.filter(t=>!seen.has(JSON.stringify([t.run,t.at,t.prompt,t.session??'legacy'])))];
+      // Older editors may also return saved messages. Only replay active tasks.
+      for(const t of live)if(t?.running===true&&t.composition===id&&(t.session??'legacy')===body.session)result.turns.push(t);
+    }catch{/* Keep the saved transcript when a progress record is unavailable. */}
+    try{
       if(hasAgentDraft(directory,id,body.session))result.hasAgentDraft=true;
     }catch{result.historyUnavailable=true;}
     try{result.snapshots=snapshots(directory);}catch{result.snapshotsUnavailable=true;}

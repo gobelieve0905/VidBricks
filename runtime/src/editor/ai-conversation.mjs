@@ -285,7 +285,9 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   }
   const questions={reviewDesign:presentQuestion,interaction:presentQuestion};
   const history=el('section','aiLog'),rows=el('div');
-  history.append(rows);box.append(bar,tools,history);
+  const historyWarning=el('output','warning',ui('暂时无法读取会话记录。已保存的预览不受影响。','Chat history unavailable. Saved previews are unaffected.'));
+  historyWarning.hidden=true;
+  history.append(rows);box.append(bar,tools,history,historyWarning);
   const body=footer.parentElement.querySelector('.dialogBody');
   const following=()=>body.scrollHeight-body.clientHeight-body.scrollTop<80;
   const jump=el('div','aiJump'),endMarker=el('div','aiLogEnd');
@@ -478,9 +480,9 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       const data=await api({action:'history',id,session:store.id});
       if(lifetime.aborted||seq!==token)return;
       store.hasAgentDraft=!!data.hasAgentDraft;
-      if(data.historyUnavailable){
-        warn(ui('会话记录暂不可用，已保存的生成预览不受影响。','Chat history unavailable. Saved previews are unaffected.'));
-      }else turns=data.turns.filter(t=>t.composition===id&&typeof t.prompt==='string');
+      const rows=data.turns.filter(t=>t.composition===id&&typeof t.prompt==='string');
+      historyWarning.hidden=!data.historyUnavailable;
+      turns=data.historyUnavailable?[...turns.filter(t=>!t.running),...rows.filter(t=>t.running)]:rows;
     }catch(error){warn(error);}
     if(!lifetime.aborted&&seq===token)display();
   }
@@ -491,7 +493,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     const end=run?rows.findIndex(t=>t.run===run):-1;
     for(let i=end<0?rows.length-1:end;i>=0;){
       const t=rows[i--];
-      if(t.status||t.branchCopy)continue;
+      if(t.running||t.status||t.branchCopy)continue;
       branch.unshift({prompt:t.prompt,result:summary(t),status:'preview'});
       if(t.sourceRun){
         const parent=rows.findIndex(p=>p.run===t.sourceRun);

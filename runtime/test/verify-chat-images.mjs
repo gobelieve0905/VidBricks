@@ -128,7 +128,7 @@ try{
       await (await page.$('#chatImageFiles')).uploadFile(file);
       await page.waitForSelector('.chatImages .invalid');
       await fill('只查看图表，不改配色');await page.click('#aiRequest');
-      await page.waitForFunction(()=>document.querySelector('#aiSheet .warning')?.textContent.includes('图片无法读取'));
+      await page.waitForFunction(()=>document.querySelector('#aiSheet footer .warning')?.textContent.includes('图片无法读取'));
       assert.equal(entries().filter(r=>r.method==='user').length,2);
       assert.equal(await page.$eval('#aiPrompt',n=>n.value),'只查看图表，不改配色');
       await page.click('.chatImages [data-remove-image]');

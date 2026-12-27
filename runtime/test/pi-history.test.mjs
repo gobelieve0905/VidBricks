@@ -528,6 +528,48 @@ test('历史查询合并运行中的会话快照',async()=>{
   assert.equal(result.turns.at(-1).activity[0].tool,'video_frames');
 });
 
+test('刷新时只读一次存档，同毫秒的同题任务与跨窗口活动按归属分开显示',async()=>{
+  const {assistant}=await import('../assistant.mjs');
+  const roots=['Titles','Rhythm'].map(name=>fs.mkdtempSync(path.join(home,name+'-')));
+  const editors=roots.map((root,i)=>openChats(root,32450+i)),session=randomUUID();
+  const read=fs.readFileSync;
+  try{
+    for(const [index,id,prompt] of [[0,'Typography','对齐各级标题'],[1,'Beats','标出每段重音']]){
+      const directory=roots[index],editor=editors[index],sibling=openChats(directory,32460+index);
+      try{
+        const track=(api,scope)=>api.track({action:'consult',id,session,prompt,...scope});
+        track(editors[1-index],{prompt:'其他工程'});
+        track(sibling,{session:randomUUID(),prompt:'其他会话'});
+        track(sibling,{id:'Elsewhere',prompt:'其他合成'});
+        const finish=track(sibling);
+        finish.update({phase:'commentary',text:'reading'});
+        const {project}=editor.list().groups.find(g=>g.current);
+        const [{at}]=editor.list({project,composition:id,session}).messages;
+        remember(directory,{composition:id,session,piEntry:'saved',at,prompt,result:'previous'});
+        const file=path.join(directory,'.vidbricks','conversation','history.json');
+        let reads=0;
+        fs.readFileSync=(src,...args)=>{
+          if(src===file)reads++;
+          return read(src,...args);
+        };
+        const load=()=>assistant({directory,signal:new AbortController().signal,liveHistory:editor.liveHistory},
+          {action:'history',id,session});
+        const result=await load();
+        assert.equal(reads,1);
+        assert.deepEqual(result.turns.map(t=>[t.prompt,t.at,!!t.running]),[[prompt,at,false],[prompt,at,true]]);
+        assert.equal(result.turns[1].activity[0].text,'reading');
+        assert.deepEqual(editor.liveHistory(id,undefined),[]);
+        fs.writeFileSync(file,'{');
+        const damaged=await load();
+        assert(damaged.historyUnavailable);
+        assert.deepEqual(damaged.turns,[result.turns[1]]);
+        finish();
+        assert.deepEqual((await load()).turns,[]);
+      }finally{fs.readFileSync=read;sibling.close();}
+    }
+  }finally{editors.forEach(editor=>editor.close());}
+});
+
 test('分析中断只恢复同任务的帧回执，切换 brief 不泄露，完成后删除检查点',async()=>{
   const cwd=fs.mkdtempSync(path.join(home,'research-'));
   fs.writeFileSync(path.join(cwd,'.studio.json'),JSON.stringify({files:[{path:'sku.png'}]}));

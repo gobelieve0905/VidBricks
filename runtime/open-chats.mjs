@@ -84,22 +84,43 @@ export function openChats(directory,port){
     };
     return finish;
   }
-  function scan(selection){
-    const ports=new Map([[root,port]]);
-    const projects=new Map([[root,[]]]);
+  function* editors(){
+    // The current window can still report progress under a read-only profile.
+    if(!closed)yield {root,port,tasks:structuredClone([...tasks.values()])};
     let names=[];
     try{names=fs.readdirSync(dir);}catch{/* Local history still works. */}
     for(const name of names){
       if(!/^[a-f0-9-]{36}\.json$/.test(name))continue;
       const record=path.join(dir,name);
+      if(record===file)continue;
       try{
         const data=readLocal(record);
-        if(!Number.isSafeInteger(data.pid)||data.pid<=0||!path.isAbsolute(data.root))continue;
+        if(!Number.isSafeInteger(data.pid)||data.pid<=0||!path.isAbsolute(data.root)||!Array.isArray(data.tasks))continue;
         process.kill(data.pid,0);
-        if(Number.isInteger(data.port)&&data.port>=1024&&data.port<=65535)ports.set(data.root,data.port);
-        if(!projects.has(data.root))projects.set(data.root,[]);
-        projects.get(data.root).push(...data.tasks);
-      }catch(e){if(e.code==='ESRCH')fs.rmSync(record,{force:true});}
+        yield data;
+      }catch(e){
+        if(e.code==='ESRCH')try{fs.rmSync(record,{force:true});}catch{/* Read-only profile. */}
+      }
+    }
+  }
+  function liveHistory(composition,session){
+    if(typeof composition!=='string'||typeof session!=='string')return [];
+    const live=[];
+    for(const data of editors()){
+      if(data.root!==root)continue;
+      for(const t of data.tasks){
+        if(t?.running===true&&t.composition===composition&&(t.session??'legacy')===session&&typeof t.prompt==='string')live.push(t);
+      }
+    }
+    return live;
+  }
+  function scan(selection){
+    const ports=new Map([[root,port]]);
+    const projects=new Map([[root,[]]]);
+    for(const data of editors()){
+      if(Number.isInteger(data.port)&&data.port>=1024&&data.port<=65535)ports.set(data.root,data.port);
+      if(!projects.has(data.root))projects.set(data.root,[]);
+      for(const t of data.tasks)if(t?.running===true)projects.get(data.root).push(t);
     }
     const opened=new Set(projects.keys());
     const registered=Object.values(registry()).filter(t=>{
@@ -229,5 +250,5 @@ export function openChats(directory,port){
     if(!['renameSession','pinSession','archiveSession','deleteSession'].includes(action))throw Error('未知操作');
     return manageSession(owner.folder,{id,session,action,title:value,enabled:value},creationFile(owner.folder,id,session));
   }
-  return {close,track,list,request};
+  return {close,track,list,request,liveHistory};
 }
