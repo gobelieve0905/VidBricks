@@ -24,7 +24,7 @@ try {
     .filter(entry=>entry.isFile()&&entry.name.endsWith('.mjs')).map(entry=>dir+'/'+entry.name));
   for (const file of ['package.json','assets/vidbricks-icon.svg','runtime/src','runtime/licenses','runtime/public','runtime/test/verify-stage.mjs',
     ...['audio.test','fixtures','media-demo','verify-media','verify-sync','verify-recovery','verify-delivery'].map(n=>'runtime/test/'+n+'.mjs'),
-    'runtime/test/runtime.test.mjs','runtime/test/editor-gestures.test.mjs','runtime/test/types.tsx','runtime/test/verify-editor.mjs','runtime/tsconfig.json',
+    'runtime/test/runtime.test.mjs','runtime/test/editor-gestures.test.mjs','runtime/test/types.tsx','runtime/test/verify-editor.mjs','runtime/test/ime-keys.mjs','runtime/tsconfig.json',
     'runtime/package.json','runtime/package-lock.json','runtime/vidbricks-project.json','runtime/vidbricks-refine.json','scripts/render',...modules]) {
     fs.cpSync(path.join(repo,file),path.join(tmp,file),{recursive:true,
       filter:source=>!['.cache','node_modules'].includes(path.basename(source))});

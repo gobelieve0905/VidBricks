@@ -1,14 +1,7 @@
 import {ui} from '../../../src/language.mjs';
 import {icon} from './icons.mjs';
 
-// The first or last IME key can arrive outside compositionstart/end.
-export function imeKey(event) {
-  return event.isComposing||event.keyCode===229;
-}
-
-export function submitKey(event) {
-  return event.key==='Enter'&&!event.defaultPrevented&&!event.repeat&&!imeKey(event);
-}
+export {imeKey,submitKey,onEnter} from '../../../src/keyboard.mjs';
 
 export function el(tag,cls='',text) {
   const node=document.createElement(tag);

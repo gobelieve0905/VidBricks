@@ -1,3 +1,5 @@
+import {imeKey,submitKey} from '../../../src/keyboard.mjs';
+
 const mac=/Mac|iPhone|iPad/.test(navigator.platform);
 export const shortcutText=key=>mac?key:key.replaceAll('⇧⌘','Ctrl+Shift+').replace(/⌘(?=[A-Z0-9])/g,'Ctrl+').replaceAll('⌘','Ctrl');
 
@@ -44,15 +46,15 @@ export function mountCommands(get,controls,occupied){
   get('launcher').onclick=open;
   input.oninput=search;
   input.onkeydown=e=>{
-    if(e.isComposing)return;
+    if(imeKey(e)||e.defaultPrevented)return;
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){
       e.preventDefault();highlight(index+(e.key==='ArrowDown'?1:-1));
-    }else if(e.key==='Enter'&&matches.length){
+    }else if(submitKey(e)&&matches.length){
       e.preventDefault();run(matches[index]);
     }
   };
   window.addEventListener('keydown',e=>{
-    if(!e.isComposing&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!e.altKey){
+    if(!imeKey(e)&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!e.altKey){
       e.preventDefault();
       if(dialog.open)dialog.close();
       else if(!e.repeat&&!occupied()&&!document.querySelector('dialog[open]')){e.composedPath()[0].blur?.();open();}

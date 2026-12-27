@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {checkImeKeys} from './ime-keys.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -123,6 +124,7 @@ try{
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>!document.querySelector('#historyDialog')&&document.activeElement.id==='versionHistory');
     await page.click('#launcher');await page.type('#query','版本历史');
+    await checkImeKeys(page,'#query',['ArrowDown','ArrowUp','Enter']);
     await page.keyboard.press('Enter');
     const panel='.versionPanel';
     const click=label=>page.evaluate(label=>{
@@ -134,11 +136,13 @@ try{
     try{
       await page.waitForSelector('.versionRows article',{visible:true});
       await page.type(panel+' > .versionControls input','Draft');
+      await checkImeKeys(page,panel+' > .versionControls input');
       await page.keyboard.press('Enter');
       await page.waitForFunction(()=>document.querySelectorAll('.versionRows article').length===2);
       assert.ok(await page.evaluate(()=>window.actionLog.every(action=>['versions','checkpoint'].includes(action))));
       await click('重命名');
       await page.type('.versionRows article input','Final');
+      await checkImeKeys(page,'.versionRows article input',['Escape','Enter']);
       await click('确定');
       await page.waitForFunction(()=>document.querySelector('.versionRows').innerText.includes('Final'));
       await click('固定版本');

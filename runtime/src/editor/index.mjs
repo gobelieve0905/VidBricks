@@ -10,6 +10,7 @@ import {insertTools} from './insert.mjs';
 import {connectEditor} from '../../../src/live-editor.mjs';
 import {canvasSize} from './canvas-size.mjs';
 import {mountLayers} from '../../../src/layer-panel.mjs';
+import {imeKey,onEnter} from '../../../src/keyboard.mjs';
 import {initializeLanguage,ui} from '../../../src/language.mjs';
 import {createStage} from '../Stage.tsx';
 import {extendCatalog} from '../catalog.mjs';
@@ -400,7 +401,7 @@ const studio={
   clear:()=>plane.selection([])
 };
 window.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&!occupied()&&get('workspace').classList.contains('focus')&&!document.querySelector('dialog[open],:popover-open')){
+  if(e.key==='Escape'&&!imeKey(e)&&!occupied()&&get('workspace').classList.contains('focus')&&!document.querySelector('dialog[open],:popover-open')){
     e.preventDefault();e.stopImmediatePropagation();get('focus').click();
   }
 },true);
@@ -517,9 +518,9 @@ controls.frame.onchange=e=>{
   }
   error(null);transportSeek(at);
 };
-controls.frame.onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
+onEnter(controls.frame,()=>controls.frame.blur());
 window.addEventListener('keydown',e=>{
-  if (e.isComposing || e.defaultPrevented || document.querySelector('dialog[open],:popover-open') ||
+  if (imeKey(e) || e.defaultPrevented || document.querySelector('dialog[open],:popover-open') ||
       get('agent-layers').shadowRoot.querySelector(':popover-open')) return;
   const target=e.composedPath()[0];
   if ((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s') {

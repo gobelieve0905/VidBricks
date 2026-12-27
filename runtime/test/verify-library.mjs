@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {checkImeKeys} from './ime-keys.mjs';
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
@@ -84,6 +85,7 @@ try{
         assert.match(await value('#aiPrompt'),/@【素材 · 日出插画】/);
         await click('#assistant');await click('#joinParts');await click('[data-filter=assets]');
         await page.type('#find','晨曦');
+        await checkImeKeys(page,'#find',['Escape']);
         assert.equal(await count('#assets button'),1);
         await page.keyboard.press('Escape');await page.keyboard.press('Escape');
         await click('#assets button:nth-child(2)');

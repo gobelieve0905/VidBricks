@@ -1,4 +1,4 @@
-import {button,dropdown,el,field,input} from './forms.mjs';
+import {button,dropdown,el,field,input,onEnter} from './forms.mjs';
 import {icon} from './icons.mjs';
 import {ui} from '../../../src/language.mjs';
 
@@ -66,7 +66,7 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal,onL
   title.placeholder=ui('版本名称','Version name');
   title.maxLength=120;
   title.ariaLabel=title.placeholder;
-  title.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter')create.click();};
+  onEnter(title,()=>create.click());
   const heading=el('h3','',ui('版本历史','Version history')),count=el('span');
   heading.append(count);
   const list=el('div','versionRows'),output=el('div','versionComparison');
@@ -135,11 +135,7 @@ export async function versionPanel({api,read,snapshots,right,run,safe,signal,onL
           const cancel=button(ui('取消','Cancel'),()=>{row.replaceChildren(show,draft);rename.focus();});
           row.replaceChildren(name,button(ui('确定','OK'),safe(()=>edit({name:name.value.trim()}))),cancel);
           name.focus();name.select();
-          name.onkeydown=e=>{
-            if(e.isComposing)return;
-            if(e.key==='Enter')row.querySelector('button').click();
-            if(e.key==='Escape'){e.preventDefault();cancel.click();}
-          };
+          onEnter(name,()=>row.querySelector('button').click(),()=>cancel.click());
         });
         card.append(manage);
         if(!item.pinned)actions.append(button(ui('删除版本','Delete version'),safe(async()=>{

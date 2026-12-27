@@ -1,5 +1,6 @@
 // Exercise the editor and the export renderer using an isolated, blank project.
 import assert from 'node:assert/strict';
+import {checkImeKeys} from './ime-keys.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,6 +43,10 @@ try{
     },[w,h]);
     try{
       await load();
+      await page.focus('#currentFrame');
+      await checkImeKeys(page,'#currentFrame');
+      await page.keyboard.press('Enter');
+      assert.equal(await page.$eval('#currentFrame',n=>n.matches(':focus')),false);
       assert.deepEqual(await dims(),[640,360,640,360]);
       await page.select('#zoom','100');
       const gesture=await page.$eval('#surface',surface=>{
@@ -71,7 +76,10 @@ try{
         assert.deepEqual(await dims(),[640,360,640,360]);
       }
       await set(432,768);
-      await page.click('#applyCanvasSize');
+      await page.focus('[data-field=canvasHeight]');
+      await checkImeKeys(page,'[data-field=canvasHeight]');
+      assert.deepEqual(await dims(),[640,360,640,360]);
+      await page.keyboard.press('Enter');
       assert.deepEqual(await dims(),[432,768,432,768]);
       assert.equal(readJson(file).compositions[0].width,640);
       if(process.argv[2])await page.screenshot({path:path.join(process.argv[2],'resized.png')});

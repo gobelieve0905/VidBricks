@@ -8,7 +8,7 @@ import {ui} from '../../../src/language.mjs';
 import {editLayers} from '../../../src/layers.mjs';
 import {effects} from '../../../src/animation.mjs';
 import {icon,kind} from './icons.mjs';
-import {button,el,input,dropdown} from './forms.mjs';
+import {button,el,input,dropdown,imeKey} from './forms.mjs';
 import {indexLibrary} from './library-model.mjs';
 import {libraryLayout} from './library-layout.mjs';
 import {resourceActions} from './library-actions.mjs';
@@ -169,7 +169,7 @@ export function library(ctx){
   for(const field of [search,parts]){
     field.oninput=()=>{render();get(field===parts?'partScroll':'resources').scrollTop=0;};
     field.onkeydown=e=>{
-      if(e.key!=='Escape')return;
+      if(e.key!=='Escape'||imeKey(e))return;
       e.preventDefault();if(field.value){field.value='';field.oninput();}else field.blur();
     };
   }

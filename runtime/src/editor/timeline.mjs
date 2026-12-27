@@ -1,5 +1,6 @@
 import {icon,kind,decorate} from './icons.mjs';
 import {ui} from '../../../src/language.mjs';
+import {imeKey} from '../../../src/keyboard.mjs';
 import {shortcutText} from './commands.mjs';
 import {splitter} from './splitter.mjs';
 import {trackEdit} from './track-edit.mjs';
@@ -136,7 +137,7 @@ export function timelineUI(scene,transport,{preview,preseek,snapping,toggleSnap,
       if(searching){title.hidden=true;search.hidden=false;search.focus();}
       else {search.value='';search.oninput();search.hidden=true;title.hidden=false;}
     });
-    search.onkeydown=e=>{if(e.key==='Escape')find.click();};
+    search.onkeydown=e=>{if(e.key==='Escape'&&!imeKey(e))find.click();};
     title.hidden=searching;search.hidden=!searching;
     head.append(title,search,find,item(ui('展开或收起所有组','Expand or collapse all groups'),'collapse',()=>{
       if(expanded.size)expanded.clear();

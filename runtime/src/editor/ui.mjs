@@ -1,4 +1,5 @@
 import {checkMedia} from './media-check.mjs';
+import {imeKey} from '../../../src/keyboard.mjs';
 import {textEditor} from './typography.mjs';
 import {overflows} from '../text-fit.mjs';
 import {reflow} from '../../../src/typography.mjs';
@@ -577,7 +578,7 @@ export function editFields(ctx,row,info,apply,safe) {
     if(editor.tagName==='TEXTAREA'){
       editor.oninput=()=>ctx.textInput(editor.value===value?undefined:editor);
       editor.onkeydown=e=>{
-        if(e.key==='Escape'&&!e.isComposing){
+        if(e.key==='Escape'&&!imeKey(e)){
           editor.value=value;ctx.textInput();e.preventDefault();editor.blur();
         }
       };
