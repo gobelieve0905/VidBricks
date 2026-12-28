@@ -279,8 +279,12 @@ try{
       await snap('chat-image-order-compact');
       // Image decoding and the flex layout may settle on different browser
       // frames, especially on macOS runners after a viewport change. Flush
-      // two frames before checking that the composer is still usable.
-      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      // fonts and two frames before checking that the composer is still usable.
+      await page.waitForFunction(()=>innerWidth===640&&innerHeight===480);
+      await page.evaluate(async()=>{
+        await document.fonts?.ready;
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      });
       const controls=()=>page.evaluate(()=>{
         const footer=document.querySelector('#aiSheet footer').getBoundingClientRect();
         const clipped=['#aiPrompt','#aiMore','#aiRequest'].filter(selector=>{
@@ -294,6 +298,14 @@ try{
           return [key,r.y,r.height,el.scrollHeight,el.scrollTop,getComputedStyle(el).gridTemplateRows];
         })];
       });
+      await page.waitForFunction(()=>{
+        const footer=document.querySelector('#aiSheet footer').getBoundingClientRect();
+        return ['#aiPrompt','#aiMore','#aiRequest'].every(selector=>{
+          const node=document.querySelector(selector),r=node.getBoundingClientRect();
+          return r.top>=footer.top&&r.bottom<=footer.bottom&&r.left>=footer.left&&r.right<=footer.right&&
+            node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        });
+      },{timeout:12000});
       assert.deepEqual(await controls(),[]);
       const notes=await page.$eval('#aiPrompt',node=>node.value)+'\n'+('调整背景亮度，保留前景层和音视频原件。\n'.repeat(20));
       await fill(notes+'@');await page.focus('#aiPrompt');
