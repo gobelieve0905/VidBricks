@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 async function createProject(...args) {return (await import('./src/scaffold.mjs')).createProject(...args);}
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -65,8 +66,8 @@ async function studio(input) {
   }
 }
 
-async function run(command, args, cwd, env = process.env) {
-  const child = spawn(command, args, {cwd, env, stdio: 'inherit'});
+async function run(command, args, cwd, env = process.env, {stdio='inherit'}={}) {
+  const child = spawn(command, args, {cwd, env, stdio});
   const interrupt = () => child.kill();
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', interrupt);
@@ -81,14 +82,19 @@ async function run(command, args, cwd, env = process.env) {
 
 function npm(args, cwd, env = process.env) {
   // Even an offline local pack can trigger npm's separate version check.
-  // Limit the setting to this subprocess, never the user's npm config.
-  env={...env,npm_config_update_notifier:'false'};
+  // Limit the settings to this subprocess, never the user's npm config. The
+  // temporary cache keeps a sandboxed run away from a possibly root-owned or
+  // non-writable ~/.npm directory.
+  const cache=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-npm-cache-'));
+  env={...env,npm_config_update_notifier:'false',npm_config_cache:cache};
+  const cleanup=promise=>promise.finally(()=>fs.rmSync(cache,{recursive:true,force:true}));
+  const stdio=args[0]==='pack'?['ignore','ignore','inherit']:'inherit';
   if (process.env.npm_execpath && fs.existsSync(process.env.npm_execpath)) {
-    return run(process.execPath, [process.env.npm_execpath, ...args], cwd, env);
+    return cleanup(run(process.execPath, [process.env.npm_execpath, ...args], cwd, env, {stdio}));
   }
   // Callers supply only constant arguments. Paths are passed through cwd or env.
-  if (process.platform === 'win32') return run('cmd.exe', ['/d', '/c', 'npm.cmd', ...args], cwd, env);
-  return run('npm', args, cwd, env);
+  if (process.platform === 'win32') return cleanup(run('cmd.exe', ['/d', '/c', 'npm.cmd', ...args], cwd, env, {stdio}));
+  return cleanup(run('npm', args, cwd, env, {stdio}));
 }
 
 function diagnostics(result,rendering=false) {
@@ -133,6 +139,20 @@ async function initProject(args) {
   const root = path.resolve(args[0]);
   await createProject(root,{release,npm});
   console.log(`${root} · 接下来运行 npm ci --ignore-scripts、npm run check、npm run studio`);
+}
+
+const decomposeUsage = 'vidbricks decompose <源视频> <新目录> [--mode exact|reconstruct|hybrid] [--layer-level L0|L1|L2|L3] [--package <发行包.tgz>] [--probe <ffprobe>]';
+async function decomposeProject(args) {
+  const mode=take(args,'--mode')??'hybrid';
+  const layerLevel=take(args,'--layer-level')??'L3';
+  const release=take(args,'--package');
+  const probe=take(args,'--probe')??'ffprobe';
+  if(args.length!==2)throw Error('用法：'+decomposeUsage);
+  const source=path.resolve(args[0]);
+  const root=path.resolve(args[1]);
+  const {prepareDecomposition}=await import('./src/decomposition.mjs');
+  const result=await prepareDecomposition({root,source,release,npm,mode,layerLevel,probe});
+  console.log(JSON.stringify({root:result.root,manifest:result.decomposition,delivery:result.delivery},null,2));
 }
 
 const generateUsage = 'vidbricks generate <新目录> [--agent <id>] [--session <id>] [--model <id>] [--thinking <档位>] (--prompt "视频需求" | --brief <文件>) [--asset <文件>]… [--group-by type|object|auto] [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
@@ -269,6 +289,7 @@ try {
     console.log(dest);
   }else if (command === 'studio') await studio(args);
   else if (command === 'init') await initProject(args);
+  else if (command === 'decompose') await decomposeProject(args);
   else if (command === 'generate') await generateProject(args);
   else if(['agents','setup'].includes(command)){
     const {agentCommand}=await import('./src/agent-cli.mjs');
@@ -327,7 +348,7 @@ try {
     const service = await probe(true);
     if (service) await stage(service, 'stop');
     console.log('VidBricks 本地后台已停止');
-  } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks hotfix status | diagnose | check | update | install <file> | rollback\nvidbricks studio [--composition 合成] [--port 端口] [--agent <id>]\nvidbricks pick \'{"source":"draft","frames":[0,30]}\' | frames \'{"frames":[0,30]}\' | audio \'{"from":0,"to":30}\'\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成] [--fps 帧率]\nvidbricks agents [list | use <id> | clear | check <id> | sessions <id> | link <id> --protocol acp|claude|codex|pi --path <绝对路径> | unlink <id>]\n' + generateUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--port 43924]\nvidbricks app tools | app help <工具名> | app <工具名> - | app projects | app selection | app layers - | app preview - | app apply - （窗口草稿，- 从标准输入读取 JSON）\nvidbricks layers list | layers - [--apply] （磁盘工程，默认预览，可传 scope、frames、maxEdge）\nvidbricks assets [--offset 0] [--limit 30]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
+  } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks hotfix status | diagnose | check | update | install <file> | rollback\nvidbricks studio [--composition 合成] [--port 端口] [--agent <id>]\nvidbricks pick \'{"source":"draft","frames":[0,30]}\' | frames \'{"frames":[0,30]}\' | audio \'{"from":0,"to":30}\'\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成] [--fps 帧率]\nvidbricks agents [list | use <id> | clear | check <id> | sessions <id> | link <id> --protocol acp|claude|codex|pi --path <绝对路径> | unlink <id>]\n' + generateUsage + '\n' + decomposeUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--port 43924]\nvidbricks app tools | app help <工具名> | app <工具名> - | app projects | app selection | app layers - | app preview - | app apply - （窗口草稿，- 从标准输入读取 JSON）\nvidbricks layers list | layers - [--apply] （磁盘工程，默认预览，可传 scope、frames、maxEdge）\nvidbricks assets [--offset 0] [--limit 30]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
 } catch (error) {
   if (error.startup && process.connected) process.send({startupError:error.message},()=>{});
   else console.error(error.message);

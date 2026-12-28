@@ -30,7 +30,7 @@ export function readPcm(data) {
 }
 
 // The isolated page receives only one immutable media resource. Binary PCM
-// travels over loopback instead of expanding a long soundtrack into JSON.
+// travels through the render transport instead of expanding a long soundtrack into JSON.
 async function readTrack({video,rate,limit}) {
   const context=new OfflineAudioContext(2,1,rate);
   let decoded;
@@ -70,9 +70,19 @@ async function readTrack({video,rate,limit}) {
     output[i*2]=b?a[i]:a[i]*Math.SQRT1_2;
     output[i*2+1]=b?b[i]:output[i*2];
   }
-  const result=await fetch('/pcm',{method:'POST',body:output});
+  const headers={};
+  let payload=output;
+  if(window.__vidbricksMemoryPipe){
+    const bytes=new Uint8Array(output.buffer,output.byteOffset,output.byteLength);
+    let binary='';
+    for(let at=0;at<bytes.length;at+=0x8000)
+      binary+=String.fromCharCode(...bytes.subarray(at,Math.min(at+0x8000,bytes.length)));
+    payload=btoa(binary);
+    headers['X-VB-Memory-Base64']='1';
+  }
+  const result=await fetch('/pcm',{method:'POST',body:payload,headers});
   if(!result.ok)throw Error('音频解码传输失败');
-  return count;
+  return {frames:count};
 }
 
 export async function browserAudio(data,signal,type) {
@@ -98,9 +108,12 @@ export async function browserAudio(data,signal,type) {
     const timeout=setTimeout(stop,90000);
     signal?.addEventListener('abort',stop,{once:true});
     try {
-      const frames=await page.evaluate(readTrack,{video:type.startsWith('video/'),rate,limit});
-      if(frames==='silent')pcm=null;
-      else if(pcm?.length!==frames*2)throw Error('音频采样数不匹配');
+      const result=await page.evaluate(readTrack,{video:type.startsWith('video/'),rate,limit});
+      if(result==='silent')pcm=null;
+      else {
+        if(!Number.isSafeInteger(result?.frames)||pcm?.length!==result.frames*2)
+          throw Error('音频采样数不匹配');
+      }
     } finally {clearTimeout(timeout);signal?.removeEventListener('abort',stop);signal?.throwIfAborted();}
   });
   return pcm;

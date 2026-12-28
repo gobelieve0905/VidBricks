@@ -372,9 +372,9 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     const offlineFrames=mode==='screen'&&job.mode==='export'&&process.env.VIDBRICKS_RENDER_PACING!=='display';
     const input=profile||lookahead?{...job,profile,lookahead}:job;
     const secondPage=plan&&workers===2?(videoPlan?'video':'independent'):false;
-    async function encode({page,info,peer}){
+    async function encode({page,info,peer,openPage}){
       signal?.throwIfAborted();
-      const newPage=()=>openPage(page.browserContext(),page.url(),job.scene);
+      const newPage=()=>page&&openPage?.(page.browserContext(),job.scene);
       const pages=[page];
       renderer=info.renderer.shell;
       if(plan){
@@ -430,6 +430,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
         if(target&&checksum!==target){
           // Confirm a history-sensitive render on an independent page. Never substitute old pixels.
           const retry=await newPage();
+          if(!retry)throw Error('无法为重试创建渲染页面');
           try{
             const fresh=await render(retry,i);
             if(fresh.error)throw fresh.error;

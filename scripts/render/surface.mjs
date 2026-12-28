@@ -205,8 +205,17 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
   if(reuseScreen)window.seekFrame.lastMarkup=null;
   const upload=performance.now();
   metrics.readbackMs=upload-checked;
-  const response=await fetch('/'+index,{method:'POST',body,signal:AbortSignal.timeout(20000),
-    headers:packed?{'X-VB-Runs':'1'}:{}});
+  const headers=packed?{'X-VB-Runs':'1'}:{};
+  let payload=body;
+  if(window.__vidbricksMemoryPipe){
+    let binary='';
+    const bytes=new Uint8Array(body.buffer,body.byteOffset,body.byteLength);
+    for(let at=0;at<bytes.length;at+=0x8000)
+      binary+=String.fromCharCode(...bytes.subarray(at,Math.min(at+0x8000,bytes.length)));
+    payload=btoa(binary);
+    headers['X-VB-Memory-Base64']='1';
+  }
+  const response=await fetch('/'+index,{method:'POST',body:payload,signal:AbortSignal.timeout(20000),headers});
   if(!response.ok)throw Error(await response.text());
   metrics.uploadMs=performance.now()-upload;
   return done('canvas');

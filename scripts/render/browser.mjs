@@ -8,6 +8,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import puppeteer from 'puppeteer-core';
 import {assertRendererIdentity,assertUsableRendererIdentity} from './renderer-contract.mjs';
 
+const memoryOrigin='https://vidbricks.invalid';
+
 export function resolveRendererShell(message='请在工程库的「插件与工具」里准备离线渲染，或运行 vidbricks prepare') {
   const shell=shellPath();
   if(!shell||!/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell))||!fs.statSync(shell,{throwIfNoEntry:false})?.isFile())
@@ -26,7 +28,7 @@ export function checkedRenderer(job) {
 // can add its stricter network and memory flags while retaining the same
 // browser executable, color profile and headless mode as the renderer.
 export function rendererLaunchOptions({shell,width,height,offlineFrames=false,isolatedProxy,networkBlocked=false,
-  protocolTimeout,pipe=true,extraArgs=[]}={}) {
+  protocolTimeout,pipe=true,extraArgs=[],networkEnabled=false}={}) {
   if(typeof shell!=='string'||!/^chrome-headless-shell(\.exe)?$/.test(path.basename(shell)))
     throw Error('无效的离线渲染器');
   const args=['--force-color-profile=srgb'];
@@ -35,13 +37,23 @@ export function rendererLaunchOptions({shell,width,height,offlineFrames=false,is
     '--host-resolver-rules=MAP * ~NOTFOUND','--disable-background-networking');
   else if(isolatedProxy)args.push('--proxy-server=http://127.0.0.1:0','--proxy-bypass-list=<-loopback>;'+isolatedProxy);
   args.push(...extraArgs);
-  return {...(protocolTimeout?{protocolTimeout}:{}),executablePath:shell,headless:'shell',networkEnabled:false,
+  return {...(protocolTimeout?{protocolTimeout}:{}),executablePath:shell,headless:'shell',networkEnabled,
     ...(pipe?{pipe:true}:{}),...(Number.isSafeInteger(width)&&Number.isSafeInteger(height)?
       {defaultViewport:{width,height,deviceScaleFactor:1}}:{}),args};
 }
 
-// Serve only the explicit in-memory input and assets.
-async function serve(script,job,assets,receive) {
+function pageDocument() {
+  return '<!doctype html><meta charset="utf-8"><style>body{margin:0;overflow:hidden}</style>'+
+    '<div id="stage"></div><script type="module" src="/app.js"></script>';
+}
+
+function routeData(pathname,script,job,assets) {
+  return (pathname==='/'||pathname==='/index.html')?['text/html',pageDocument()]:
+    pathname==='/app.js'?['text/javascript',script]:pathname==='/input.json'?['application/json',JSON.stringify(job)]:assets.get(pathname);
+}
+
+// Serve only the explicit in-memory input and assets over the legacy loopback path.
+async function serveLoopback(script,job,assets,receive) {
   const html='<!doctype html><meta charset="utf-8"><style>body{margin:0;overflow:hidden}</style>'+
     '<div id="stage"></div><script type="module" src="/app.js"></script>';
   const server=http.createServer((req,res)=>{
@@ -59,15 +71,81 @@ async function serve(script,job,assets,receive) {
     respond(req,res,data);
   });
   await new Promise((ok,bad)=>server.on('error',bad).listen(0,'127.0.0.1',ok));
-  return {url:'http://127.0.0.1:'+server.address().port,stop(){
+  return {kind:'loopback-http',url:'http://127.0.0.1:'+server.address().port,attach:async()=>{},stop(){
     server.close();server.closeAllConnections();
   }};
 }
 
+function memoryRequest(request,url,body) {
+  const headers=Object.fromEntries(Object.entries(request.headers()).map(([key,value])=>[key.toLowerCase(),value]));
+  if(body)headers['content-length']=String(body.length);
+  return {method:request.method(),url:url.pathname+url.search,headers,
+    async *[Symbol.asyncIterator](){if(body?.length)yield body;}};
+}
+
+function memoryResponse() {
+  let status=200,headers={},body=Buffer.alloc(0);
+  return {writeHead(code,extra={}){status=code;headers={...headers,...extra};},end(value=''){body=Buffer.isBuffer(value)?value:Buffer.from(value);},
+    result(){return {status,headers,body};}};
+}
+
+// A browser page still sees ordinary same-origin URLs, while Puppeteer answers
+// every request in memory. No TCP listener or external network is involved.
+async function serveMemory(script,job,assets,receive) {
+  const cleanups=new Set();
+  return {kind:'memory-pipe',url:memoryOrigin+'/',async attach(page){
+    await page.evaluateOnNewDocument(()=>{window.__vidbricksMemoryPipe=true;});
+    await page.setRequestInterception(true);
+    const handler=async request=>{
+      const url=new URL(request.url());
+      if(url.origin!==memoryOrigin){await request.abort('blockedbyclient').catch(()=>{});return;}
+      try {
+        const encoded=request.headers()['x-vb-memory-base64']==='1';
+        const posted=request.postData();
+        const body=posted===undefined?undefined:encoded?Buffer.from(posted,'base64'):Buffer.from(posted,'binary');
+        const req=memoryRequest(request,url,body);
+        const isPost=request.method()==='POST';
+        if(isPost&&receive){
+          const response=memoryResponse();
+          await receive(req,response);
+          const result=response.result();
+          await request.respond({status:result.status,headers:result.headers,body:result.body});
+          return;
+        }
+        const response=memoryResponse();
+        const data=routeData(url.pathname,script,job,assets);
+        if(!data){response.writeHead(404);response.end();}
+        else {
+          if(data[0]==='text/html'&&(job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-')))
+            response.writeHead(200,{'Content-Security-Policy':"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data: blob:; base-uri 'none'; form-action 'none'"});
+          respond(req,response,data);
+        }
+        const result=response.result();
+        await request.respond({status:result.status,headers:result.headers,body:result.body});
+      } catch(error) {
+        await request.respond({status:500,headers:{'content-type':'text/plain'},body:String(error?.message??error)}).catch(()=>{});
+      }
+    };
+    page.on('request',handler);
+    const detach=()=>page.off('request',handler);
+    cleanups.add(detach);
+    return detach;
+  },stop(){for(const clean of cleanups)clean();cleanups.clear();}};
+}
+
+export async function createRenderTransport({script,job,assets=new Map(),receive,transport}={}) {
+  const requested=transport??process.env.VIDBRICKS_RENDER_TRANSPORT??'memory-pipe';
+  if(requested==='memory-pipe')return serveMemory(script,job,assets,receive);
+  if(requested==='loopback-http')return serveLoopback(script,job,assets,receive);
+  throw Error('未知渲染传输模式 '+requested);
+}
+
 // The entry module must implement async seekFrame(frame) and set body.dataset.frame.
-export async function openPage(browser,url,viewport){
+export async function openPage(browser,url,viewport,transport){
   const page=await browser.newPage();
+  let detach;
   try{
+    detach=await transport?.attach(page);
     if(viewport&&(page.viewport()?.width!==viewport.width||page.viewport()?.height!==viewport.height))
       await page.setViewport({width:viewport.width,height:viewport.height,deviceScaleFactor:1});
     // A transient socket allocation failure can precede the first GET.
@@ -83,6 +161,7 @@ export async function openPage(browser,url,viewport){
     await page.waitForFunction(()=>typeof window.seekFrame==='function',{timeout:15000});
     return page;
   }catch(error){
+    detach?.();
     await page.close().catch(()=>{});
     throw error;
   }
@@ -116,10 +195,10 @@ export function renderSession({idleMs=15000,maxJobs=24}={}){
   };
 }
 
-export async function withPage({script,job,assets=new Map(),receive,offlineFrames=false,session,secondPage=false},run){
+export async function withPage({script,job,assets=new Map(),receive,offlineFrames=false,session,secondPage=false,transport:requestedTransport},run){
   const {shell,shellInfo}=checkedRenderer(job);
   const {width,height}=job.scene;
-  const server=await serve(script,job,assets,receive);
+  const server=await createRenderTransport({script,job,assets,receive,transport:requestedTransport});
   let browser,context,entry,partner,completed=false;
   const isolated=job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-');
   // Restricted jobs pin their own ephemeral proxy origin on the command line.
@@ -132,8 +211,9 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
     // screenshots even for pages in separate browser contexts.
     if(secondPage&&secondPage!=='video'&&!isolated&&offlineFrames){
       partner=(async()=>{
-        const peer=await puppeteer.launch(rendererLaunchOptions({shell,width,height,offlineFrames}));
-        try{return {browser:peer,page:await openPage(peer,server.url),version:await peer.version()};}
+        const peer=await puppeteer.launch(rendererLaunchOptions({shell,width,height,offlineFrames,
+          networkEnabled:server.kind==='memory-pipe'}));
+        try{return {browser:peer,page:await openPage(peer,server.url,undefined,server),version:await peer.version()};}
         catch{await peer.close();}
       })().catch(()=>undefined);
     }
@@ -148,12 +228,13 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
       }
     }
     browser??=await puppeteer.launch(rendererLaunchOptions({shell,width,height,offlineFrames,
-      protocolTimeout:isolated?30000:undefined,isolatedProxy:isolated?server.url:undefined}));
+      protocolTimeout:isolated?30000:undefined,isolatedProxy:isolated&&server.kind==='loopback-http'?server.url:undefined,
+      networkEnabled:server.kind==='memory-pipe'}));
     if(pool&&!context)context=await browser.createBrowserContext();
     // A built-in video export can overlap two independent source clocks
     // without starting another browser or GPU service. Both pages belong
     // to the per-job context, which is discarded even for a warm session.
-    const open=()=>openPage(context??browser,server.url,pool?job.scene:undefined);
+    const open=(target,viewport=pool?job.scene:undefined)=>openPage(target??context??browser,server.url,viewport,server);
     const [page,videoPeer]=await Promise.all([open(),
       secondPage==='video'&&!isolated&&offlineFrames?open().catch(()=>undefined):undefined]);
     const browserVersion=await browser.version();
@@ -162,7 +243,7 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
       throw Error('浏览器版本已变化 '+shellInfo.version+' / '+browserVersionNumber);
     const info={browser:browserVersion,reused:!!entry,renderer:{shell:{...shellInfo,browserVersion}},readyMs:Math.round(performance.now()-start)};
     const other=await partner;
-    await run({page,info,peer:videoPeer??(other?.version===browserVersion?other.page:undefined)});
+    await run({page,info:{...info,transport:server.kind},peer:videoPeer??(other?.version===browserVersion?other.page:undefined),openPage:open});
     await context?.close();
     completed=true;
     entry={browser,key,jobs:(entry?.jobs??0)+1};
