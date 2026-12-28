@@ -9,7 +9,7 @@ export function referencePacket({request='',context={},link,images=[],catalog={}
     mode:freeCreation===true?'free-creation':'vidbricks-project',
     decomposition,
     context:{...context},
-    channel:link?{ticket:link.ticket,command:link.command,transport:'VidBricks task channel'}:undefined,
+    channel:link?{ticket:link.ticket,command:link.command,transport:freeCreation===true?'agent task channel':'VidBricks task channel'}:undefined,
     bridgeTools:Object.keys(catalog).sort(),
     skill:typeof skill==='string'&&skill.trim()?skill:undefined,
     profile,
@@ -77,12 +77,12 @@ export function referenceMessages(packet){
   const freeCreation=packet.mode==='free-creation';
   return ({resume=false,profile=packet.profile,includeSkill=true}={})=>[
     packet.request,
-    '【VidBricks 用户选择与批注上下文】',
+    freeCreation?'【用户选择与批注上下文】':'【VidBricks 用户选择与批注上下文】',
     wire,
     !resume&&profile&&`【VidBricks 能力档案】\n${JSON.stringify(profile)}`,
     profile?.workspace?.projectCli?.status==='different'&&'工程附带的 CLI 与当前宿主实现不同。当前任务的工具以邀请通道 list 和 help 为准，旧 CLI 可用于复现原版工程。',
     !freeCreation&&includeSkill&&packet.skill&&`【VidBricks 默认 Skill】\n${packet.skill}`,
-    freeCreation&&'【自由创作模式】当前任务不加载 VidBricks 工程 Skill。请以用户的创作要求为主，自主选择合适的图片、视频、代码和原生工具。除基础安全、权限和媒体传输要求外，不预设 scene.json、图层等级、关键帧或工程验收流程。',
+    freeCreation&&'【自由创作模式】当前任务不加载 VidBricks 工程 Skill。请以用户的创作要求为主，自主选择合适的图片、视频、代码和原生工具。除基础安全、权限和媒体传输要求外，不预设项目结构、分层方式、时间轴实现或工程验收流程。',
     packet.decomposition&&`【已确认的拆解选择】\n${JSON.stringify(packet.decomposition)}`,
     !freeCreation&&!resume&&packet.bridgeTools.includes('studio_selection')&&'当前草稿和素材可直接用本轮 VidBricks MCP（如 video_pick、video_verify），工具可延迟发现。只读终端优先用可用的 MCP，无需提权写文件。任务 CLI 可用 probe 实测队列，工具名前加 --files 返回单份 JSON 和按请求顺序的媒体路径、帧号、版本，--collect 自动续取。按返回索引查看，勿按目录时间推测。原生工具的参考观察可直接在 video_verify.references 补交。',
     !freeCreation&&`【VidBricks 工程资源视图】\nVidBricks · ${packet.channel?.command??''} list。${resume?'工具目录未变，按需用 list 或 help 查看':'可用工具名：'+packet.bridgeTools.join(', ')}。原生工具、已授权工程目录和任务工具均可自主使用。project_* 查看磁盘资源，video_* 和 studio_selection 读取编辑器当前草稿。资源不可见时必须返回诊断，不能凭空重建或静默替代。`,

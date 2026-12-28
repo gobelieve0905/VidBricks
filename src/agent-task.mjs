@@ -23,6 +23,7 @@ const handsOff=entry=>entry.protocol==='external'&&(!entry.launcherProtocol||ent
 export async function withAgentTools(options,tools,entry=resolveAgent(options)){
   const externalHandoff=handsOff(entry);
   const freeCreation=options.freeCreation===true;
+  const standalone=freeCreation&&options.standaloneCreation===true;
   const controller=new AbortController();
   const signal=AbortSignal.any([options.signal??new AbortController().signal,controller.signal]);
   let currentRequest=options.prompt;
@@ -48,9 +49,11 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
   const skill=freeCreation?'':videoGuide('skill');
   const catalog={...(invitation?.catalog??tools.catalog),...contextTools};
   const legacyProject=Object.hasOwn(tools.catalog,'project_replace');
-  if(!legacyProject)for(const [name,spec] of Object.entries(describeProjectViewTools()))
+  // A raw free-creation task is a normal workspace. It must not acquire the
+  // project resource view merely because the host happens to be VidBricks.
+  if(!standalone&&!legacyProject)for(const [name,spec] of Object.entries(describeProjectViewTools()))
     if(!Object.hasOwn(catalog,name))catalog[name]=spec;
-  const projectViewEnabled=!legacyProject&&Object.hasOwn(catalog,'project_context');
+  const projectViewEnabled=!standalone&&!legacyProject&&Object.hasOwn(catalog,'project_context');
   let projectView;
   let profile;
   const transports=new Set();
@@ -81,13 +84,19 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
   };
   let link;
   try{
-    link=await taskChannel({...tools,entry,signal,root:options.cwd,context,skill,catalog,execute,report:options.report});
-    projectView=createProjectWorkspaceView({root:options.cwd,composition:context?.composition,taskScratchpad:link.folder,agentCwd:options.cwd});
+    link=await taskChannel({...tools,entry,signal,root:options.cwd,context,skill,catalog,execute,report:options.report,
+      ...(standalone?{storage:'temp'}:{})});
+    if(!standalone)projectView=createProjectWorkspaceView({root:options.cwd,composition:context?.composition,taskScratchpad:link.folder,agentCwd:options.cwd});
     // The Host already hashed this exact fresh mount. Do not read every
     // original a second time just to identify the initial workspace.
-    const {status,different}=runtimeDiagnostic(options.bindingRoot??options.cwd).projectCli;
-    const workspace={...projectView.boundaries,projectCli:{status,different},mountHash:ownsAgentHost?agentHost.baseVersion.workspace.hash:
-      hash(JSON.stringify(projectView.manifest()))};
+    const {status,different}=standalone?{status:'unavailable',different:false}:
+      runtimeDiagnostic(options.bindingRoot??options.cwd).projectCli;
+    const workspace=standalone
+      ?{projectRoot:options.cwd,taskScratchpad:link.folder,agentCwd:options.cwd,
+        projectCli:{status:'unavailable',different:false},mountHash:agentHost.baseVersion.workspace.hash,
+        freeCreation:true}
+      :{...projectView.boundaries,projectCli:{status,different},mountHash:ownsAgentHost?agentHost.baseVersion.workspace.hash:
+        hash(JSON.stringify(projectView.manifest()))};
     const decomposition=Object.fromEntries(Object.entries({level:options.decompositionLevel,sourceMode:options.decompositionSourceMode,codeSource:options.codeSource})
       .filter(([,value])=>value!==undefined&&value!==null&&value!==''));
     const basePacket=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill,freeCreation,
@@ -117,8 +126,8 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
         return receipt;
       }),mode)),ticket:link.ticket,draftTicket:invitation?link.ticket:undefined,taskFolder:link.folder,taskCommand:link.command,target,agentHost,
       ...(skill?{developerInstructions:skill}:{}),agentProfile:profile,taskTransports:transports,allowsTaskCommand:invitation?link.allowsTaskCommand:undefined,
-      capabilityDetails:{...options.capabilityDetails,tools:Object.keys(catalog),codeVideoRuntime:'vidbricks-task-v1',
-        codeVideoPipelineFingerprint:projectView.codeVideoPipeline?.fingerprint,
+      capabilityDetails:{...options.capabilityDetails,tools:Object.keys(catalog),codeVideoRuntime:standalone?'native-workspace':'vidbricks-task-v1',
+        codeVideoPipelineFingerprint:standalone?undefined:projectView.codeVideoPipeline?.fingerprint,
         skillHash:profile.skill.hash,skillBundleHash:profile.skill.bundleHash,
         toolCatalogHash:profile.toolCatalogHash}};
     const turnLoop=normalizeTurnLoop(options.turnLoop);
@@ -143,7 +152,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
       if(prior?.updates&&result.usage?.updates)result={...result,usage:combineUsage(prior,result.usage)};
       turns++;
     }
-    if(options.bindingRoot&&result.projectVersion){
+    if(result.projectVersion){
       const initial=new Map(agentHost.baseVersion.workspace.files.map(row=>[row.path,row]));
       const changes=[];
       for(const file of result.projectVersion.workspace.files){
@@ -161,6 +170,41 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
     if(ownsAgentHost)await agentHost.close();
   }
 }
+
+/**
+ * Build the smallest shared task surface for a raw creative run. It carries
+ * the user request and attachments while leaving the Agent free to choose
+ * files, scripts, media tools and their order. Native and external entries
+ * use the same catalog and Host workspace.
+ */
+export function createFreeCreationTools({prompt='',references=[],attachments=[],permissionProfile='controlled-authoring',context={}}={}){
+  const turnContext=createTurnContext({
+    ...context,projectId:context.projectId??'free-creation',mode:'free-creation',
+    permissionProfile, references, attachments
+  });
+  const catalog={};
+  return {
+    context:turnContext,
+    catalog,
+    currentContext:()=>turnContext,
+    snapshot:()=>({mode:'free-creation',prompt:String(prompt??''),references:[...references]}),
+    async execute(name){throw Error('自由创作模式未注册工具 '+name);}
+  };
+}
+
+/** Run an Agent directly in a normal workspace, without a project document. */
+export async function runFreeCreation(options,request={}){
+  const entry=resolveAgent(options);
+  const references=Array.isArray(request.references)?request.references.filter(value=>typeof value==='string'&&value):[];
+  const tools=createFreeCreationTools({prompt:options.prompt,references,attachments:options.images,
+    permissionProfile:options.permissionProfile,context:request.context});
+  const result=await withAgentTools({...options,freeCreation:true,standaloneCreation:true},tools,entry);
+  const files=result.projectVersion?.workspace?.files??[];
+  return {...result,freeCreation:true,draft:{standalone:true,source:'workspace',previewOnly:false,checked:false,
+    answer:result.answer,workspace:result.projectVersion?.workspace??null,files,
+    workspaceChanges:result.workspaceChanges??[]}};
+}
+
 export async function createWithAgent(options,request){
   const intake=decompositionIntake({prompt:options.prompt,level:options.decompositionLevel,
     sourceMode:options.decompositionSourceMode,codeSourceAvailable:options.codeSourceAvailable});
@@ -173,6 +217,11 @@ export async function createWithAgent(options,request){
     if(intake.sourceMode)options.decompositionSourceMode=intake.sourceMode;
     if(!intake.sourceMode&&options.codeSourceAvailable===false)options.decompositionSourceMode='pixel-only';
   }
+  // `standalone` is intentionally explicit for callers that may also supply
+  // a normal VidBricks document. A missing doc is accepted for the CLI raw
+  // path, while existing project turns continue through createAgentDraft.
+  if(options.freeCreation===true&&(request.standalone===true||!request.doc))
+    return runFreeCreation(options,{...request,context:request.context});
   const entry=resolveAgent(options);
   // During manual handoff the host is already awaiting a reply. That
   // conversation presents the pictures and relays the user's decision.

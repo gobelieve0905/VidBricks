@@ -11,6 +11,7 @@ import {checkPositionProject} from './position-check.mjs';
 import {checkDesktopProject} from './migration.mjs';
 import {analyzeVideoObjects} from './local-video-analysis.mjs';
 import {decompositionSourcePlan} from './decomposition-request.mjs';
+import {reconstructCodeSource,snapshotCodeSource,codeSourceReconstructionProvider} from './code-source-reconstruction.mjs';
 
 export const decompositionModes=Object.freeze(['exact','reconstruct','hybrid']);
 export const decompositionLayerLevels=Object.freeze(['L0','L1','L2','L3']);
@@ -19,6 +20,7 @@ export const representationKinds=Object.freeze(['source-backed','reconstructed',
 export const editabilityStatuses=Object.freeze(['verified','partial','unverified','not-editable']);
 export const recognitionStatuses=Object.freeze(['observed','inferred','unknown']);
 export {decompositionLevelOptions,decompositionSourceOptions,decompositionIntake,decompositionQuestionText,isDecompositionRequest,parseDecompositionChoices,resolveDecompositionChoices} from './decomposition-request.mjs';
+export {reconstructCodeSource,snapshotCodeSource,codeSourceReconstructionProvider} from './code-source-reconstruction.mjs';
 
 function oneOf(value,values,label) {
   if(!values.includes(value))throw Error(`${label}无效：${value}`);
@@ -242,7 +244,7 @@ export function readDecompositionChecks(root) {
   return checks;
 }
 
-export async function rebuildDecomposition({root,recognition,mode='hybrid'}={}) {
+export async function rebuildDecomposition({root,recognition,mode='hybrid',keepSourceVideo=false}={}) {
   oneOf(mode,decompositionModes,'拆解模式');
   const manifest=readDecompositionManifest(root);
   if(!manifest)throw Error('缺少拆解清单');
@@ -252,12 +254,13 @@ export async function rebuildDecomposition({root,recognition,mode='hybrid'}={}) 
   const frameCount=scene.timing?.duration??scene.duration;
   const source=scene.objects.find(row=>row.id==='source-video');
   if(!source)throw Error('工程缺少保真基底');
-  // A baked MP4 must never remain visible underneath reconstructed layers.
-  // Keep it in the project as a reference anchor that a user can explicitly
-  // unhide, while the editable composition renders only rebuilt elements.
+  // Code-aware reconstruction can hide the baked MP4 under editable layers.
+  // Hybrid mode deliberately keeps it visible as the fidelity fallback while
+  // the source-backed anchor remains available for inspection and replacement.
   const rebuildLayers=mode!=='exact';
-  source.hidden=rebuildLayers;
-  source.role=rebuildLayers?'reference':'source';
+  const preserveSource=rebuildLayers&&keepSourceVideo===true;
+  source.hidden=rebuildLayers&&!preserveSource;
+  source.role=rebuildLayers&&!preserveSource?'reference':'source';
   const oldIds=new Set((recognition?.elements??[]).map(row=>row.id));
   scene.objects=scene.objects.filter(row=>row.id==='source-video'||!oldIds.has(row.id));
   const knownParents=new Set(scene.objects.map(row=>row.id));
@@ -309,7 +312,7 @@ export async function rebuildDecomposition({root,recognition,mode='hybrid'}={}) 
   fs.writeFileSync(path.join(root,'vidbricks-project.json'),JSON.stringify(project,null,2)+'\n');
   const persistedRecognition={...recognition,elements:elements.map(row=>({...row}))};
   const next={...manifest,status:issues.length?'partial':'draft',elements:[manifest.elements.find(row=>row.id==='source-video'),...elements],
-    recognition:persistedRecognition,reconstruction:{status:issues.length?'partial':'draft',mode,anchorVisibility:rebuildLayers?'hidden':'visible',elementIds:elements.map(row=>row.id)},
+    recognition:persistedRecognition,reconstruction:{status:issues.length?'partial':'draft',mode,anchorVisibility:preserveSource?'visible':rebuildLayers?'hidden':'visible',elementIds:elements.map(row=>row.id)},
     editability:{status:'unverified',verifiedIds:[],pendingIds:elements.map(row=>row.id)},
     issues:[...manifest.issues.filter(row=>!['DECOMPOSITION_PENDING','RECONSTRUCTION_MISSING_ASSET','RECONSTRUCTION_FAILED'].includes(row.code)),...issues]};
   writeDecompositionManifest(root,next);
@@ -523,20 +526,62 @@ export async function prepareDecomposition({root,source,release,npm,mode='hybrid
       }],
       issues:decompositionIssues
     });
+    // Read generated scene code before falling back to pixel analysis. The
+    // parser is literal-only, so a broken or dynamic source is reported as a
+    // warning and never executed as part of import.
+    let codeReconstruction;
+    let codeSnapshot;
+    if(sourcePlan.mode!=='pixel-only'&&codeSourcePath&&codeSourceExists) {
+      codeReconstruction=reconstructCodeSource({source:codeSourcePath,frameCount,width:info.width,height:info.height});
+      codeSnapshot=snapshotCodeSource(root,codeSourcePath);
+      decomposition.source.code={...sourcePlan,
+        reconstruction:{provider:codeSourceReconstructionProvider,status:codeReconstruction.status,
+          sourceDigest:codeReconstruction.sourceDigest??null,files:codeReconstruction.files,
+          elements:codeReconstruction.elements.length,editableCandidates:codeReconstruction.elements.filter(row=>row.representation==='reconstructed').length,
+          warnings:codeReconstruction.warnings},
+        ...(codeSnapshot?{snapshot:codeSnapshot}:{} )};
+      writeDecompositionManifest(root,decomposition);
+    }
     writeDecompositionManifest(root,decomposition);
     let result={root,project:project.compositions[0],decomposition,delivery:decompositionDelivery(decomposition)};
     if(localAnalysis&&analysis)throw Error('--local-analyze 不能与 --analysis 同时使用');
     if(localAnalysis)analysis=analyzeVideoObjects(source,{sourceDigest:decomposition.source.digest,ffprobe:probe});
-    if(analysis){
-      const recognition=recognizeDecompositionObjects({analysis,sourceDigest:decomposition.source.digest,
+    let recognition;
+    if(codeReconstruction?.elements?.length) {
+      const codeAnalysis={provider:codeSourceReconstructionProvider,sourceDigest:decomposition.source.digest,
+        elements:codeReconstruction.elements,frames:[]};
+      recognition=recognizeDecompositionObjects({analysis:codeAnalysis,sourceDigest:decomposition.source.digest,
+        frameCount,width:info.width,height:info.height,assetBase:codeReconstruction.sourceRoot});
+      // Hybrid mode may add observations from the video analyzer. A source
+      // object keeps its code identity while pixel evidence contributes
+      // tracking and a measured box when both sides use the same ID.
+      if(analysis&&sourcePlan.mode==='hybrid') {
+        const pixel=recognizeDecompositionObjects({analysis,sourceDigest:decomposition.source.digest,
+          frameCount,width:info.width,height:info.height,assetBase:analysisBase});
+        const byId=new Map(pixel.elements.map(row=>[row.id,row]));
+        const codeIds=new Set(recognition.elements.map(row=>row.id));
+        const merged=recognition.elements.map(row=>{
+          const extra=byId.get(row.id);
+          return extra?{...row,bbox:extra.bbox??row.bbox,sourceFrameRange:extra.sourceFrameRange??row.sourceFrameRange,
+            evidence:extra.evidence??row.evidence,tracking:extra.tracking??row.tracking,confidence:extra.confidence??row.confidence}:row;
+        });
+        // Keep video-only objects that have no corresponding source layer.
+        // They remain candidates until independent edit verification, just
+        // like all other reconstructed elements.
+        recognition={...recognition,elements:[...merged,...pixel.elements.filter(row=>!codeIds.has(row.id))]};
+      }
+    } else if(analysis){
+      recognition=recognizeDecompositionObjects({analysis,sourceDigest:decomposition.source.digest,
         frameCount,width:info.width,height:info.height,assetBase:analysisBase});
-      result=await rebuildDecomposition({root,recognition,mode});
+    }
+    if(recognition){
+      result=await rebuildDecomposition({root,recognition,mode,keepSourceVideo:sourcePlan.keepSourceVideo});
       result.root=root;
       if(verify) {
         const checked=await verifyDecompositionElements({root});
         result={...result,...checked,root};
       }
-    } else if(rebuild||verify)throw Error('--rebuild/--verify 需要 --analysis <识别结果.json> 或 --local-analyze');
+    } else if(rebuild||verify)throw Error('--rebuild/--verify 需要可解析的代码源、--analysis <识别结果.json> 或 --local-analyze');
     return result;
   } catch(error) {
     fs.rmSync(root,{recursive:true,force:true});

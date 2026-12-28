@@ -93,7 +93,10 @@ export function decompositionSourcePlan({sourceMode='auto',codeSource,codeSource
     mode:sourceMode,
     codeSource:typeof codeSource==='string'&&codeSource.trim()?codeSource.trim():undefined,
     available,
-    keepSourceVideo:sourceMode!=='code-aware',
+    // Only an explicit hybrid choice keeps the baked video visible beneath
+    // rebuilt layers. Auto preserves the historical reconstruct behavior and
+    // lets the selected source strategy decide whether the anchor is hidden.
+    keepSourceVideo:sourceMode==='hybrid',
     ...(sourceMode==='code-aware'?{fallback:'hybrid'}:{}),
     action:sourceMode==='pixel-only'?'pixel-analysis':sourceMode==='code-aware'?'code-reconstruction':sourceMode==='hybrid'?'code-and-video':'auto'
   };

@@ -300,6 +300,23 @@ export function chatImageBlocks(images=[]){
 export async function agentTurn(ctx,body){
   const {directory,state,signal}=ctx;
   const {action,doc,id,prompt,session='legacy',frame=0}=body;
+  // The editor can also hand off a plain workspace when no VidBricks document
+  // exists yet. Keep this branch explicit so ordinary project turns retain
+  // their draft/compare/apply contract.
+  if(body.freeCreation===true&&body.standaloneCreation===true&&!doc){
+    const options={...agentOptions(ctx,body),prompt,freeCreation:true,standaloneCreation:true};
+    if(body.includeReplyImages===true&&!body.privateNotes)options.replyImages=replyImages();
+    const images=chatImageBlocks(body.chatImages);
+    if(images.length)options.images=images;
+    const references=(Array.isArray(body.references)?body.references:[]).map(value=>
+      typeof value==='string'?value:value?.path).filter(value=>typeof value==='string'&&value);
+    const result=await createWithAgent(options,{standalone:true,references});
+    signal.throwIfAborted();
+    const imageItems=options.replyImages?.values?.();
+    return {...result,freeCreation:true,standalone:true,
+      ...(imageItems?.length?{replyImages:{id:crypto.randomUUID(),count:imageItems.length,items:imageItems}}:{}),
+      ...(result.draft?{draft:{...result.draft,standalone:true}}:{})};
+  }
   checkDocument(directory,state,doc,id);
   const projectId=body.projectId??ctx.projectId??ctx.project?.id;
   const attachments=[...(Array.isArray(body.attachments)?body.attachments:[])];

@@ -420,6 +420,7 @@ export function createAgentHost({root,selection={},bridge={}}={}){
   };
   const prepareRuntime=async({entry=null,ctx={},model,thinking,surface='internal'}={})=>{
     ensureOpen();
+    const freeCreation=ctx.freeCreation===true;
     const runId=randomUUID();
     const bridgeTransport=await openSecureBridge(host,runId);
     let runSpec;
@@ -437,8 +438,15 @@ export function createAgentHost({root,selection={},bridge={}}={}){
         runtime:{id:entry?.id??'agent-host',protocol:entry?.protocol??'exec',identity:entry?.identity??null,
           version:entry?.version??null,command:entry?.command??null,args:entry?.prefix??[]},
         model:model??null,thinking:thinking??null,
-        skill:{hash:ctx.agentProfile?.skill?.hash??null,bundleHash:ctx.agentProfile?.skill?.bundleHash??null,
-          source:'VidBricks default Skill'},
+        mode:freeCreation?'free-creation':'vidbricks-project',
+        // A raw free-creation run has no VidBricks project Skill. Keep the
+        // explicit mode in the Host RunSpec so native and external clients
+        // receive the same capability claim instead of a misleading default
+        // Skill identity.
+        skill:freeCreation
+          ?{hash:null,bundleHash:null,source:'none'}
+          :{hash:ctx.agentProfile?.skill?.hash??null,bundleHash:ctx.agentProfile?.skill?.bundleHash??null,
+            source:'VidBricks default Skill'},
         environment:{path:inheritedEnvironment.PATH??inheritedEnvironment.Path??'',
           cwd:ctx.cwd??workspaceRoot,hostCwd:ctx.hostCwd??workspaceRoot,
           inheritedKeys:Object.keys(inheritedEnvironment).sort(),injectedKeys:Object.keys(injectedEnvironment).sort(),

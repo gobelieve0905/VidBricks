@@ -259,6 +259,7 @@ export function agentOptions(ctx,body){
     confirm:ctx.confirm,report:ctx.report,onSteer:ctx.onSteer,handoff:ctx.handoff,
     ...(body.turnLoop?{turnLoop:body.turnLoop}: {}),
     ...(body.freeCreation===true?{freeCreation:true}: {}),
+    ...(body.standaloneCreation===true?{standaloneCreation:true}: {}),
     ...(body.decompositionLevel?{decompositionLevel:body.decompositionLevel}: {}),
     ...(body.decompositionSourceMode?{decompositionSourceMode:body.decompositionSourceMode}: {}),
     ...(body.codeSource?{codeSource:body.codeSource}: {}),

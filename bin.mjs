@@ -193,7 +193,7 @@ async function generateProject(args) {
   if (args.length !== 1 || Boolean(prompt) === Boolean(brief)) throw Error('用法：' + generateUsage);
   const instruction = prompt ?? fs.readFileSync(brief, 'utf8');
   if(!instruction.trim())throw Error('请填写视频需求');
-  const message=userBrief(instruction,{level,overrides,groupBy});
+  const message=freeCreation?instruction:userBrief(instruction,{level,overrides,groupBy});
   const selected=agentCatalog({cwd:process.cwd(),agent,executable}).resolve();
   if(selected.id==='external'&&!process.stdin.isTTY)throw Error('外部交接需要交互终端');
   const root = path.resolve(args[0]);
@@ -209,34 +209,52 @@ async function generateProject(args) {
     const scenes=readJson(path.join(root,'vidbricks-project.json')).compositions;
     if(scenes.some(s=>s.animationVersion!==1))throw Error('新工程需要 animationVersion:1 以启用可编辑动画');
   }
-  await createProject(root,{release,npm});
+  // Free creation uses a plain workspace. There is intentionally no
+  // vidbricks-project.json, runtime scaffold or npm dependency tree.
+  if(freeCreation)fs.mkdirSync(root,{recursive:true,mode:0o700});
+  else await createProject(root,{release,npm});
   const items=[];
   try {
     if(assets.length){
-      const {importMedia}=await import('./runtime/media-library.mjs');
-      const manifest=readJson(path.join(root,'vidbricks-project.json'));
-      for(const file of assets){
-        const stream=fs.createReadStream(file);
-        try{
-          const item=await importMedia(root,manifest,path.basename(file),stream);
-          items.push(item.path);
-        }finally{stream.destroy()}
+      if(freeCreation){
+        const inputDir=path.join(root,'inputs');
+        fs.mkdirSync(inputDir,{recursive:true,mode:0o700});
+        for(const [index,file] of assets.entries()){
+          const parsed=path.parse(path.basename(file));
+          const base=parsed.base||`asset-${index+1}`;
+          let name=base,suffix=2;
+          while(fs.existsSync(path.join(inputDir,name)))name=`${parsed.name}-${suffix++}${parsed.ext}`;
+          fs.copyFileSync(file,path.join(inputDir,name),fs.constants.COPYFILE_EXCL);
+          items.push(path.posix.join('inputs',name));
+        }
+      }else{
+        const {importMedia}=await import('./runtime/media-library.mjs');
+        const manifest=readJson(path.join(root,'vidbricks-project.json'));
+        for(const file of assets){
+          const stream=fs.createReadStream(file);
+          try{
+            const item=await importMedia(root,manifest,path.basename(file),stream);
+            items.push(item.path);
+          }finally{stream.destroy()}
+        }
       }
     }
     const result=await generateWithAgent({cwd:root,executable,agent:selected.id,agentIdentity:selected.identity,model,freeCreation,
       thinking,nativeSession,prompt:message,signal:controller.signal,
       report:event=>{if(event.tool)console.log('制作进度 · '+event.tool);}},items);
     if(result.session)console.log('原生会话 '+result.session);
-    validateGenerated();
+    if(!freeCreation)validateGenerated();
   } catch (error) {
     throw Error(`生成未完成，已写入文件保留在 ${root}，可以继续编辑。${error.message}`);
   } finally {
     process.off('SIGINT', cancel);
     process.off('SIGTERM', cancel);
   }
-  try { await npm(['ci','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=1'],root); }
-  catch { throw Error(`工程源码已保留在 ${root}，依赖安装未完成，可在该目录重试 npm ci --ignore-scripts。`); }
-  console.log(`可精修工程已生成到 ${root}。进入工程运行 npm run studio 或 npm run render。依赖安装未执行 lifecycle scripts。`);
+  if(!freeCreation){
+    try { await npm(['ci','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=1'],root); }
+    catch { throw Error(`工程源码已保留在 ${root}，依赖安装未完成，可在该目录重试 npm ci --ignore-scripts。`); }
+    console.log(`可精修工程已生成到 ${root}。进入工程运行 npm run studio 或 npm run render。依赖安装未执行 lifecycle scripts。`);
+  }else console.log(`自由创作工作区已生成到 ${root}。源码、图片和视频素材按原样保留，可直接继续编辑或交给拆解流程。`);
 }
 
 const [command, ...args] = process.argv.slice(2);

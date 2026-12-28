@@ -106,6 +106,10 @@ export async function projectTask(options,file,context){
   const root=options.cwd;
   const projectId=context?.projectId??options.projectId;
   const source=readWorkspace(root,projectFile);
+  if(context?.freeCreation===true&&(!source||JSON.parse(source).runtimeVersion!==1))
+    return createWithAgent({...options,projectId,freeCreation:true,standaloneCreation:true},
+      {standalone:true,context,references:(context.references??[]).map(value=>
+        typeof value==='string'?value:value?.path).filter(value=>typeof value==='string'&&value)});
   if(!source||JSON.parse(source).runtimeVersion!==1)
     return withAgentTools({...options,composition:'source',projectId},legacySources(root,file,
       createTurnContext({...context,projectId,composition:'source'})));

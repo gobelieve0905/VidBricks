@@ -30,9 +30,14 @@ function envelope(folder,result){
   }).filter(Boolean);
   return {content,details:result?.details,isError:!!result?.isError};
 }
-export async function taskChannel({catalog,execute,signal,entry,root,report,context={},onContextChange,skill=''}){
+export async function taskChannel({catalog,execute,signal,entry,root,report,context={},onContextChange,skill='',storage}){
   signal.throwIfAborted();
-  const {ticket,folder,forget}=root?createInvitation(root,{storage:entry.protocol==='external'?'temp':'project'}):
+  // Raw free-creation runs still need a short-lived task channel, but must not
+  // create a VidBricks project-local .vidbricks turn directory. Callers can
+  // explicitly choose the temporary location while keeping the same channel
+  // protocol for native and external Agents.
+  const channelStorage=storage??(entry.protocol==='external'?'temp':'project');
+  const {ticket,folder,forget}=root?createInvitation(root,{storage:channelStorage}):
     createInvitation(process.cwd(),{storage:'temp'});
   const initial=fs.lstatSync(folder);
   function own(){
