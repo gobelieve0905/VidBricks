@@ -1,16 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {createProject} from './scaffold.mjs';
 import {importMedia} from '../runtime/media-library.mjs';
 import {readJson} from './files.mjs';
+import {isAssetPath} from './content.mjs';
+import {checkPositionProject} from './position-check.mjs';
+import {checkDesktopProject} from './migration.mjs';
 
 export const decompositionModes=Object.freeze(['exact','reconstruct','hybrid']);
 export const decompositionLayerLevels=Object.freeze(['L0','L1','L2','L3']);
 export const decompositionStatuses=Object.freeze(['pending','analyzing','draft','partial','verified','blocked']);
 export const representationKinds=Object.freeze(['source-backed','reconstructed','structural-only']);
 export const editabilityStatuses=Object.freeze(['verified','partial','unverified','not-editable']);
+export const recognitionStatuses=Object.freeze(['observed','inferred','unknown']);
 
 function oneOf(value,values,label) {
   if(!values.includes(value))throw Error(`${label}无效：${value}`);
@@ -28,6 +33,84 @@ export function classifyDecompositionElement({representation='structural-only',e
     throw Error('structural-only 元素不能标记为已验证');
   if(representation==='source-backed'&&!bakedReason) bakedReason='原视频已经合成，未提供可分离原件';
   return {representation,editability,confidence,bakedReason};
+}
+
+function finiteBox(value) {
+  const box=Array.isArray(value)?value:{x:value?.x,y:value?.y,width:value?.width,height:value?.height};
+  if(!Array.isArray(box)&&!value)return;
+  const [x,y,width,height]=Array.isArray(box)?box:[box.x,box.y,box.width,box.height];
+  if(![x,y,width,height].every(Number.isFinite)||width<=0||height<=0||x<0||y<0)
+    throw Error('识别元素的边界框无效');
+  return {x,y,width,height};
+}
+
+function frameRange(element,frameCount) {
+  const raw=element.sourceFrameRange??[element.from??0,element.to??frameCount];
+  if(!Array.isArray(raw)||raw.length!==2||!raw.every(Number.isSafeInteger)||raw[0]<0||raw[1]<=raw[0]||raw[1]>frameCount)
+    throw Error('识别元素的帧范围无效');
+  return [raw[0],raw[1]];
+}
+
+function aggregateRecognition(analysis) {
+  if(Array.isArray(analysis.elements))return analysis.elements;
+  const rows=new Map();
+  for(const observation of analysis.observations??[]) {
+    if(!Number.isSafeInteger(observation.frame)||!Array.isArray(observation.elements))continue;
+    for(const item of observation.elements) {
+      if(!item?.id)continue;
+      const row=rows.get(item.id)??{...item,evidence:[]};
+      const bbox=finiteBox(item.bbox??item.bounds);
+      if(bbox&&!row.bbox)row.bbox=bbox;
+      row.evidence.push({frame:observation.frame,...bbox?{bbox}:{},...(item.visible===undefined?{}:{visible:!!item.visible})});
+      rows.set(item.id,row);
+    }
+  }
+  return [...rows.values()];
+}
+
+function normalizeAnalysisAsset(value) {
+  if(typeof value!=='string'||path.isAbsolute(value)||/^[A-Za-z]:[\\/]/.test(value))return value;
+  return value.replaceAll('\\','/');
+}
+
+// Recognition is deliberately an adapter boundary. A model, a human labeler,
+// or a local detector may produce the same evidence-shaped JSON. This function
+// validates and normalizes that evidence without claiming that a baked pixel
+// region is independently editable.
+export function recognizeDecompositionObjects({analysis,sourceDigest,frameCount,width,height,assetBase}={}) {
+  if(!analysis||typeof analysis!=='object')throw Error('缺少对象识别结果');
+  if(analysis.sourceDigest&&sourceDigest&&analysis.sourceDigest!==sourceDigest)
+    throw Error('对象识别结果与源视频版本不一致');
+  const elements=aggregateRecognition(analysis);
+  if(!elements.length)throw Error('对象识别结果没有元素');
+  const ids=new Set();
+  const normalized=elements.map((item,index)=>{
+    const id=String(item.id??'').trim();
+    if(!id||ids.has(id))throw Error('识别结果含重复或空元素 ID '+id);
+    if(id==='source-video')throw Error('识别结果不能占用保真基底 ID');
+    ids.add(id);
+    const range=frameRange(item,frameCount);
+    const bbox=finiteBox(item.bbox??item.bounds);
+    if(bbox&&(bbox.x+bbox.width>width||bbox.y+bbox.height>height))throw Error('识别元素超出画布 '+id);
+    const status=item.recognitionStatus??item.status??'observed';
+    oneOf(status,recognitionStatuses,'识别状态');
+    const confidence=item.confidence===undefined?null:Number(item.confidence);
+    if(confidence!==null&&(!Number.isFinite(confidence)||confidence<0||confidence>1))throw Error('识别置信度无效 '+id);
+    const asset=normalizeAnalysisAsset(typeof item.asset==='object'?item.asset?.path:item.asset);
+    const kind=item.kind??(item.text!==undefined?'text':asset&&/\.(mp4|m4v|webm|mov)$/i.test(asset)?'video':asset?'image':'unknown');
+    const representation=item.representation??(asset||item.text!==undefined||kind==='shape'?'reconstructed':'structural-only');
+    const editability=item.editability??'unverified';
+    const evidence=Array.isArray(item.evidence)?item.evidence.map(row=>({
+      frame:row.frame,bbox:row.bbox?finiteBox(row.bbox):undefined,source:row.source??analysis.provider??'analysis'
+    })):[];
+    return {id,name:item.name??id,kind,component:item.component??null,parentId:item.parentId??null,
+      bbox,sourceFrameRange:range,confidence,recognitionStatus:status,representation,editability,
+      asset,assetBase:item.assetBase??assetBase,text:item.text,color:item.color,props:item.props,
+      evidence,controls:item.controls??[],tracking:item.tracking??null};
+  });
+  return {schemaVersion:1,provider:analysis.provider??'external-analysis',sourceDigest:sourceDigest??analysis.sourceDigest??null,
+    frames:analysis.frames??normalized.flatMap(row=>row.evidence.map(e=>e.frame)).filter(Number.isSafeInteger),
+    status:'observed',elements:normalized};
 }
 
 export function createDecompositionManifest({source,sourceDigest,width,height,fps,duration,mode='hybrid',layerLevel='L3',status='pending',elements=[],issues=[]}={}) {
@@ -72,6 +155,195 @@ export function decompositionDelivery(manifest) {
   };
 }
 
+function projectAsset(root,manifest,relative) {
+  if(!relative||!isAssetPath(relative))return;
+  const location=path.join(root,manifest.publicDir??'public',relative);
+  return fs.lstatSync(location,{throwIfNoEntry:false})?.isFile()?relative:undefined;
+}
+
+async function materializeReconstructionAsset(root,manifest,element) {
+  if(!element.asset||element.kind==='text'||element.kind==='shape')return;
+  const existing=projectAsset(root,manifest,element.asset);
+  if(existing)return existing;
+  const base=element.assetBase&&path.resolve(element.assetBase);
+  const source=path.isAbsolute(element.asset)?element.asset:path.resolve(base??root,element.asset);
+  if(!fs.lstatSync(source,{throwIfNoEntry:false})?.isFile())throw Error('找不到重建素材 '+element.asset);
+  const item=await importMedia(root,manifest,path.basename(source),fs.createReadStream(source));
+  return item.path;
+}
+
+function reconstructedObject(element,asset,frameCount) {
+  const [from,to]=element.sourceFrameRange;
+  const box=element.bbox;
+  const pivot=box?[box.x+box.width/2,box.y+box.height/2]:[0,0];
+  const size=box?[box.width,box.height]:undefined;
+  const component=element.component??(element.kind==='video'?'Video':element.kind==='text'?'Title':element.kind==='shape'?'Shape':'Artwork');
+  if(!['Artwork','Video','Title','Shape'].includes(component))throw Error('重建组件未注册 '+component);
+  const object={id:element.id,name:element.name,component,parentId:element.parentId??undefined,pivot,scalable:true,
+    ...(size?{size}:{}),from,to:Math.min(frameCount,to)};
+  if(element.kind==='text')object.content={text:String(element.text??''),color:element.color??'#FFFFFF'};
+  else if(element.kind==='shape')object.props={...(element.props??{}),...(element.color?{tint:element.color}:{})};
+  else if(asset)object.content={asset:{kind:element.kind==='video'?'video':'image',default:asset,options:[{name:element.name,path:asset}]}};
+  return object;
+}
+
+export function writeDecompositionChecks(root,checks) {
+  if(!checks||checks.task!=='video-decomposition-checks')throw Error('无效的拆解验证清单');
+  const project=readJson(path.join(root,'vidbricks-project.json'));
+  const composition=project.compositions?.[0]?.id;
+  if(!composition)throw Error('拆解验证缺少合成');
+  const actions=checks.elements.map(row=>({composition,id:row.id,op:'move',value:row.edit?.delta??[1,0],frame:row.frame}));
+  const actionFile=path.join(root,'vidbricks-checks.json');
+  if(actions.length)fs.writeFileSync(actionFile,JSON.stringify(actions,null,2)+'\n');
+  else if(fs.existsSync(actionFile))fs.rmSync(actionFile);
+  fs.writeFileSync(path.join(root,'vidbricks-decomposition-checks.json'),JSON.stringify({...checks,composition},null,2)+'\n');
+}
+
+export function readDecompositionChecks(root) {
+  const file=path.join(root,'vidbricks-decomposition-checks.json');
+  if(!fs.existsSync(file))return null;
+  const checks=readJson(file);
+  if(checks?.task!=='video-decomposition-checks'||checks.schemaVersion!==1)throw Error('不支持的拆解验证清单版本');
+  return checks;
+}
+
+export async function rebuildDecomposition({root,recognition,mode='hybrid'}={}) {
+  oneOf(mode,decompositionModes,'拆解模式');
+  const manifest=readDecompositionManifest(root);
+  if(!manifest)throw Error('缺少拆解清单');
+  const project=readJson(path.join(root,'vidbricks-project.json'));
+  const scene=project.compositions?.[0];
+  if(!scene)throw Error('工程缺少合成');
+  const frameCount=scene.timing?.duration??scene.duration;
+  const source=scene.objects.find(row=>row.id==='source-video');
+  if(!source)throw Error('工程缺少保真基底');
+  // A baked MP4 must never remain visible underneath reconstructed layers.
+  // Keep it in the project as a reference anchor that a user can explicitly
+  // unhide, while the editable composition renders only rebuilt elements.
+  const rebuildLayers=mode!=='exact';
+  source.hidden=rebuildLayers;
+  source.role=rebuildLayers?'reference':'source';
+  const oldIds=new Set((recognition?.elements??[]).map(row=>row.id));
+  scene.objects=scene.objects.filter(row=>row.id==='source-video'||!oldIds.has(row.id));
+  const knownParents=new Set(scene.objects.map(row=>row.id));
+  for(const row of recognition?.elements??[])knownParents.add(row.id);
+  const elements=[];
+  const issues=[];
+  for(const candidate of recognition?.elements??[]) {
+    const element={...candidate};
+    if(!rebuildLayers) {
+      element.representation='source-backed';
+      element.editability='not-editable';
+      element.bakedReason='exact 模式保留原视频，不生成独立重建图层';
+      const {assetBase,...portable}=element;
+      if(portable.asset&&(path.isAbsolute(portable.asset)||/^[A-Za-z]:[\\/]/.test(portable.asset)))delete portable.asset;
+      elements.push(portable);
+      continue;
+    }
+    try {
+      if(element.parentId==='source-video')throw Error('重建元素不能挂在保真基底下');
+      if(element.parentId&&!knownParents.has(element.parentId))throw Error('找不到重建元素父级 '+element.parentId);
+      const asset=await materializeReconstructionAsset(root,manifest,element);
+      element.asset=asset??element.asset;
+      const object=reconstructedObject(element,asset,frameCount);
+      if(object.content||object.props||element.kind==='shape') {
+        scene.objects.push(object);
+        element.representation='reconstructed';
+      } else {
+        element.representation='structural-only';
+        element.editability='unverified';
+        element.bakedReason='识别到了对象边界，但没有可重建的独立素材或文字参数';
+        issues.push({code:'RECONSTRUCTION_MISSING_ASSET',elementId:element.id,message:element.bakedReason});
+      }
+    } catch(error) {
+      element.representation='structural-only';
+      element.editability='unverified';
+      element.bakedReason=error.message;
+      issues.push({code:'RECONSTRUCTION_FAILED',elementId:element.id,message:error.message});
+    }
+    const {assetBase,...portable}=element;
+    if(portable.asset&&(path.isAbsolute(portable.asset)||/^[A-Za-z]:[\\/]/.test(portable.asset)))delete portable.asset;
+    elements.push(portable);
+  }
+  for(const row of elements)classifyDecompositionElement(row);
+  project.componentVersions={...(project.componentVersions??{}),Artwork:1,Video:1,Title:1,Shape:1};
+  fs.writeFileSync(path.join(root,'vidbricks-project.json'),JSON.stringify(project,null,2)+'\n');
+  const persistedRecognition={...recognition,elements:elements.map(row=>({...row}))};
+  const next={...manifest,status:issues.length?'partial':'draft',elements:[manifest.elements.find(row=>row.id==='source-video'),...elements],
+    recognition:persistedRecognition,reconstruction:{status:issues.length?'partial':'draft',mode,anchorVisibility:rebuildLayers?'hidden':'visible',elementIds:elements.map(row=>row.id)},
+    editability:{status:'unverified',verifiedIds:[],pendingIds:elements.map(row=>row.id)},
+    issues:[...manifest.issues.filter(row=>!['DECOMPOSITION_PENDING','RECONSTRUCTION_MISSING_ASSET','RECONSTRUCTION_FAILED'].includes(row.code)),...issues]};
+  writeDecompositionManifest(root,next);
+  return {project,manifest:next,delivery:decompositionDelivery(next)};
+}
+
+function sha256(value) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function mutateElement(root,id,edit) {
+  const file=path.join(root,'vidbricks-project.json');
+  const project=readJson(file),row=project.compositions?.[0]?.objects?.find(item=>item.id===id);
+  if(!row)throw Error('找不到重建图层 '+id);
+  if(edit==='hide')row.hidden=true;
+  else {
+    const pivot=Array.isArray(row.pivot)?row.pivot:[0,0];
+    row.pivot=[pivot[0]+1,pivot[1]];
+  }
+  fs.writeFileSync(file,JSON.stringify(project,null,2)+'\n');
+}
+
+async function renderDecompositionFrame(directory,frame) {
+  const {prepare,still}=await import('../runtime/host.mjs');
+  const snapshot=await prepare({directory,mode:'check'});
+  return still({...snapshot,transport:'memory-pipe'},frame);
+}
+
+async function temporaryProject(root,mutate,run) {
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-decomposition-check-'));
+  try {
+    fs.cpSync(root,directory,{recursive:true});
+    for(const item of mutate?(Array.isArray(mutate)?mutate:[mutate]):[])mutateElement(directory,item.id,item.edit);
+    return await run(directory);
+  } finally {fs.rmSync(directory,{recursive:true,force:true});}
+}
+
+export async function verifyDecompositionElements({root,render=renderDecompositionFrame,frame}={}) {
+  const manifest=readDecompositionManifest(root);
+  if(!manifest)throw Error('缺少拆解清单');
+  const project=readJson(path.join(root,'vidbricks-project.json'));
+  const scene=project.compositions?.[0];
+  const candidates=manifest.elements.filter(row=>row.id!=='source-video'&&row.representation==='reconstructed');
+  const checks=[];
+  for(const element of candidates) {
+    const lastFrame=Math.max(0,(scene.timing?.duration??1)-1);
+    const at=Math.min(lastFrame,Math.max(0,frame??element.sourceFrameRange?.[0]??0));
+    const before=await temporaryProject(root,null,directory=>render(directory,at));
+    const edited=await temporaryProject(root,{id:element.id,edit:'move'},directory=>render(directory,at));
+    const hiddenBefore=await temporaryProject(root,{id:element.id,edit:'hide'},directory=>render(directory,at));
+    const hiddenEdited=await temporaryProject(root,[{id:element.id,edit:'move'},{id:element.id,edit:'hide'}],directory=>render(directory,at));
+    const beforeDigest=sha256(before),editedDigest=sha256(edited),backgroundBeforeDigest=sha256(hiddenBefore),backgroundEditedDigest=sha256(hiddenEdited);
+    const changed=beforeDigest!==editedDigest,unchanged=backgroundBeforeDigest===backgroundEditedDigest;
+    const status=changed&&unchanged?'verified':changed?'partial':'unverified';
+    checks.push({id:element.id,frame:at,edit:{kind:'move',delta:[1,0]},beforeDigest,editedDigest,
+      backgroundBeforeDigest,backgroundEditedDigest,changed,unchanged,status});
+  }
+  const verifiedIds=checks.filter(row=>row.status==='verified').map(row=>row.id);
+  const pendingIds=[...new Set([
+    ...checks.filter(row=>row.status!=='verified').map(row=>row.id),
+    ...manifest.elements.filter(row=>row.id!=='source-video'&&row.representation!=='reconstructed').map(row=>row.id)
+  ])];
+  const next={...manifest,elements:manifest.elements.map(element=>{
+    const check=checks.find(row=>row.id===element.id);
+    return check?{...element,editability:check.status,evidence:[...(element.evidence??[]),{kind:'edit-response',...check}]}:element;
+  }),editability:{status:pendingIds.length?'partial':'verified',verifiedIds,pendingIds},
+    status:pendingIds.length?'partial':'verified',issues:manifest.issues.filter(row=>row.code!=='DECOMPOSITION_PENDING')};
+  const result={schemaVersion:1,task:'video-decomposition-checks',sourceDigest:manifest.source.digest,
+    status:pendingIds.length?'partial':'verified',elements:checks};
+  writeDecompositionManifest(root,next);writeDecompositionChecks(root,result);
+  return {manifest:next,checks:result,delivery:decompositionDelivery(next)};
+}
+
 export function writeDecompositionManifest(root,manifest) {
   if(!manifest||manifest.task!=='video-decomposition')throw Error('无效的拆解清单');
   fs.writeFileSync(path.join(root,'vidbricks-decomposition.json'),JSON.stringify(manifest,null,2)+'\n');
@@ -83,6 +355,46 @@ export function readDecompositionManifest(root) {
   const manifest=readJson(file);
   if(manifest?.task!=='video-decomposition'||manifest.schemaVersion!==1)throw Error('不支持的拆解清单版本');
   return manifest;
+}
+
+export function checkDecompositionProject(root,{edits=true}={}) {
+  const manifest=readDecompositionManifest(root);
+  if(!manifest)throw Error('缺少拆解清单');
+  const project=readJson(path.join(root,'vidbricks-project.json'));
+  const scene=project.compositions?.[0];
+  if(!scene)throw Error('工程缺少合成');
+  const source=scene.objects?.find(row=>row.id==='source-video');
+  if(!source)throw Error('工程缺少保真基底');
+  if(source.content?.asset?.default!==manifest.source.path)throw Error('工程保真基底未绑定拆解源素材');
+  const sourceFile=path.join(root,manifest.publicDir??'public',manifest.source.path);
+  if(!fs.lstatSync(sourceFile,{throwIfNoEntry:false})?.isFile())throw Error('工程缺少已导入源视频 '+manifest.source.path);
+  const sourceDigest=digest(sourceFile);
+  if(manifest.source.digest&&sourceDigest!==manifest.source.digest)throw Error('工程源视频摘要与拆解清单不一致');
+  const sceneIds=new Set(scene.objects.map(row=>row.id));
+  const manifestIds=new Set();
+  for(const element of manifest.elements??[]) {
+    if(!element?.id||manifestIds.has(element.id))throw Error('拆解清单含重复元素 ID '+element?.id);
+    manifestIds.add(element.id);
+    if(element.id==='source-video')continue;
+    if(element.representation==='reconstructed'&&!sceneIds.has(element.id))throw Error('重建元素未写入工程 '+element.id);
+  }
+  const receipt=readDecompositionChecks(root);
+  if(receipt?.sourceDigest&&manifest.source.digest&&receipt.sourceDigest!==manifest.source.digest)
+    throw Error('拆解验证回执与工程源版本不一致');
+  const report=checkPositionProject(root,{requireLayers:true,edits,acceptance:edits});
+  const desktop=checkDesktopProject(root);
+  return {root,project,manifest,receipt,sourceDigest,report,desktop,delivery:decompositionDelivery(manifest)};
+}
+
+export function reopenDecompositionProject(root,options={}) {
+  const beforeProject=fs.readFileSync(path.join(root,'vidbricks-project.json'));
+  const beforeManifest=fs.readFileSync(path.join(root,'vidbricks-decomposition.json'));
+  const checked=checkDecompositionProject(root,options);
+  const reopenedProject=readJson(path.join(root,'vidbricks-project.json'));
+  const reopenedManifest=readDecompositionManifest(root);
+  return {...checked,project:reopenedProject,manifest:reopenedManifest,
+    stable:JSON.stringify(JSON.parse(beforeProject))===JSON.stringify(reopenedProject)&&
+      JSON.stringify(JSON.parse(beforeManifest))===JSON.stringify(reopenedManifest)};
 }
 
 function digest(file) {
@@ -103,7 +415,7 @@ export function probeDecompositionSource(file,{probe='ffprobe'}={}) {
   return {width:Number(video.width),height:Number(video.height),fps,duration};
 }
 
-export async function prepareDecomposition({root,source,release,npm,mode='hybrid',layerLevel='L3',probe='ffprobe',metadata}={}) {
+export async function prepareDecomposition({root,source,release,npm,mode='hybrid',layerLevel='L3',probe='ffprobe',metadata,analysis,analysisBase,rebuild=false,verify=false}={}) {
   if(typeof source!=='string'||!source)throw Error('拆解需要源视频');
   if(!path.isAbsolute(source))source=path.resolve(source);
   if(!fs.lstatSync(source,{throwIfNoEntry:false})?.isFile())throw Error('找不到源视频 '+source);
@@ -136,7 +448,18 @@ export async function prepareDecomposition({root,source,release,npm,mode='hybrid
       issues:[{code:'DECOMPOSITION_PENDING',message:'尚未执行对象识别和独立编辑验证'}]
     });
     writeDecompositionManifest(root,decomposition);
-    return {root,project:project.compositions[0],decomposition,delivery:decompositionDelivery(decomposition)};
+    let result={root,project:project.compositions[0],decomposition,delivery:decompositionDelivery(decomposition)};
+    if(analysis){
+      const recognition=recognizeDecompositionObjects({analysis,sourceDigest:decomposition.source.digest,
+        frameCount,width:info.width,height:info.height,assetBase:analysisBase});
+      result=await rebuildDecomposition({root,recognition,mode});
+      result.root=root;
+      if(verify) {
+        const checked=await verifyDecompositionElements({root});
+        result={...result,...checked,root};
+      }
+    } else if(rebuild||verify)throw Error('--rebuild/--verify 需要 --analysis <识别结果.json>');
+    return result;
   } catch(error) {
     fs.rmSync(root,{recursive:true,force:true});
     throw error;

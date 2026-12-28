@@ -7,5 +7,5 @@ export const aiRequestBytes=projectBytes*3+100_000;
 export function fitsUtf8(text,limit){
   return text.length<=limit/3||text.length<=limit&&new Blob([text]).size<=limit;
 }
-export const isProjectData=name=>name==='vidbricks-project.json'||name==='vidbricks-refine.json'||name==='scene.json'||name==='previous.json'||name==='vidbricks-checks.json';
+export const isProjectData=name=>name==='vidbricks-project.json'||name==='vidbricks-refine.json'||name==='scene.json'||name==='previous.json'||name==='vidbricks-checks.json'||name==='vidbricks-decomposition.json'||name==='vidbricks-decomposition-checks.json';
 export const checkpointBytes=2*projectBytes+16_000_000;
