@@ -55,6 +55,8 @@ jobs:
           node bin.mjs prepare
       - run: npm --prefix runtime run typecheck
       - run: npm run test:freedom
+      - name: 双端完整场景矩阵
+        run: node scripts/desktop/cross-platform-scenarios.mjs
       - name: 对照视频与自绘导出耗时及逐帧结果
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && steps.prepare.outcome == 'success' }}
         run: node scripts/render/motion-benchmark.mjs

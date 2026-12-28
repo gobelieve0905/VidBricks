@@ -94,7 +94,15 @@ try{
     await page.click(photo,{count:2});
     const reopened=await picture();
     assert.deepEqual(reopened,natural);
+    // The asset list retains focus differently across Chromium runners after
+    // reopening the dialog. Focus the preview surface before sending a zoom
+    // key so the dialog's native keyboard handler receives it everywhere.
+    await page.focus('#media');
     await page.keyboard.press('=');
+    await page.waitForFunction(expected=>{
+      const image=document.querySelector('#media img');
+      return image&&Math.abs(image.getBoundingClientRect().width-expected)<.5;
+    },{},reopened.width*1.5);
     const enlarged=await picture();
     assert(Math.abs(enlarged.width/natural.width-1.5)<.01,JSON.stringify({natural,enlarged}));
     await page.$eval('#media img',img=>{
