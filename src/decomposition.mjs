@@ -9,6 +9,7 @@ import {readJson} from './files.mjs';
 import {isAssetPath} from './content.mjs';
 import {checkPositionProject} from './position-check.mjs';
 import {checkDesktopProject} from './migration.mjs';
+import {analyzeVideoObjects} from './local-video-analysis.mjs';
 
 export const decompositionModes=Object.freeze(['exact','reconstruct','hybrid']);
 export const decompositionLayerLevels=Object.freeze(['L0','L1','L2','L3']);
@@ -73,6 +74,25 @@ function normalizeAnalysisAsset(value) {
   return value.replaceAll('\\','/');
 }
 
+function normalizeTracking(value,range,width,height) {
+  if(!value)return;
+  const rows=value.observations??value.frames;
+  if(!Array.isArray(rows)||rows.length<2)return;
+  const observations=rows.map(row=>{
+    const frame=Number.isSafeInteger(row?.frame)?row.frame:row?.f;
+    const bbox=finiteBox(row?.bbox??row?.bounds);
+    if(!Number.isSafeInteger(frame)||frame<range[0]||frame>=range[1]||!bbox||bbox.x+bbox.width>width||bbox.y+bbox.height>height)
+      throw Error('识别元素的跟踪观测无效');
+    const confidence=row.confidence===undefined||row.confidence===null?null:Number(row.confidence);
+    if(confidence!==null&&(!Number.isFinite(confidence)||confidence<0||confidence>1))throw Error('识别元素的跟踪置信度无效');
+    return {frame,bbox,visible:row.visible!==false,confidence};
+  });
+  for(let i=1;i<observations.length;i++)if(observations[i].frame<=observations[i-1].frame)throw Error('识别元素的跟踪帧必须递增');
+  const layer=Number.isSafeInteger(value.layer?.zIndex)?{zIndex:value.layer.zIndex,
+    role:value.layer.role??'tracked-object',parentId:value.layer.parentId??null}:undefined;
+  return {provider:value.provider??'local-tracker',status:value.status??'tracked',method:value.method??'observations',observations,...layer?{layer}:{}};
+}
+
 // Recognition is deliberately an adapter boundary. A model, a human labeler,
 // or a local detector may produce the same evidence-shaped JSON. This function
 // validates and normalizes that evidence without claiming that a baked pixel
@@ -82,7 +102,7 @@ export function recognizeDecompositionObjects({analysis,sourceDigest,frameCount,
   if(analysis.sourceDigest&&sourceDigest&&analysis.sourceDigest!==sourceDigest)
     throw Error('对象识别结果与源视频版本不一致');
   const elements=aggregateRecognition(analysis);
-  if(!elements.length)throw Error('对象识别结果没有元素');
+  if(!elements.length&&analysis.provider!=='local-frame-difference')throw Error('对象识别结果没有元素');
   const ids=new Set();
   const normalized=elements.map((item,index)=>{
     const id=String(item.id??'').trim();
@@ -103,10 +123,11 @@ export function recognizeDecompositionObjects({analysis,sourceDigest,frameCount,
     const evidence=Array.isArray(item.evidence)?item.evidence.map(row=>({
       frame:row.frame,bbox:row.bbox?finiteBox(row.bbox):undefined,source:row.source??analysis.provider??'analysis'
     })):[];
+    const tracking=normalizeTracking(item.tracking,range,width,height);
     return {id,name:item.name??id,kind,component:item.component??null,parentId:item.parentId??null,
       bbox,sourceFrameRange:range,confidence,recognitionStatus:status,representation,editability,
       asset,assetBase:item.assetBase??assetBase,text:item.text,color:item.color,props:item.props,
-      evidence,controls:item.controls??[],tracking:item.tracking??null};
+      evidence,controls:item.controls??[],tracking};
   });
   return {schemaVersion:1,provider:analysis.provider??'external-analysis',sourceDigest:sourceDigest??analysis.sourceDigest??null,
     frames:analysis.frames??normalized.flatMap(row=>row.evidence.map(e=>e.frame)).filter(Number.isSafeInteger),
@@ -181,6 +202,11 @@ function reconstructedObject(element,asset,frameCount) {
   if(!['Artwork','Video','Title','Shape'].includes(component))throw Error('重建组件未注册 '+component);
   const object={id:element.id,name:element.name,component,parentId:element.parentId??undefined,pivot,scalable:true,
     ...(size?{size}:{}),from,to:Math.min(frameCount,to)};
+  const observations=element.tracking?.observations??[];
+  if(observations.length>1)object.keys=observations.map(row=>({f:row.frame,
+    x:row.bbox.x+row.bbox.width/2-pivot[0],y:row.bbox.y+row.bbox.height/2-pivot[1],
+    scaleX:box?row.bbox.width/box.width*100:100,scaleY:box?row.bbox.height/box.height*100:100,
+    opacity:row.visible===false?0:100,ease:'linear'}));
   if(element.kind==='text')object.content={text:String(element.text??''),color:element.color??'#FFFFFF'};
   else if(element.kind==='shape')object.props={...(element.props??{}),...(element.color?{tint:element.color}:{})};
   else if(asset)object.content={asset:{kind:element.kind==='video'?'video':'image',default:asset,options:[{name:element.name,path:asset}]}};
@@ -192,7 +218,8 @@ export function writeDecompositionChecks(root,checks) {
   const project=readJson(path.join(root,'vidbricks-project.json'));
   const composition=project.compositions?.[0]?.id;
   if(!composition)throw Error('拆解验证缺少合成');
-  const actions=checks.elements.map(row=>({composition,id:row.id,op:'move',value:row.edit?.delta??[1,0],frame:row.frame}));
+  const actions=checks.elements.filter(row=>Number.isSafeInteger(row.frame))
+    .map(row=>({composition,id:row.id,op:'move',value:row.edit?.delta??[1,0],frame:row.frame}));
   const actionFile=path.join(root,'vidbricks-checks.json');
   if(actions.length)fs.writeFileSync(actionFile,JSON.stringify(actions,null,2)+'\n');
   else if(fs.existsSync(actionFile))fs.rmSync(actionFile);
@@ -229,6 +256,8 @@ export async function rebuildDecomposition({root,recognition,mode='hybrid'}={}) 
   for(const row of recognition?.elements??[])knownParents.add(row.id);
   const elements=[];
   const issues=[];
+  const trackedIds=[];
+  if(!(recognition?.elements?.length))issues.push({code:'NO_TRACKED_OBJECTS',message:'本地分析没有检测到跨帧变化对象，保留可导入基底并等待补充识别结果'});
   for(const candidate of recognition?.elements??[]) {
     const element={...candidate};
     if(!rebuildLayers) {
@@ -246,8 +275,9 @@ export async function rebuildDecomposition({root,recognition,mode='hybrid'}={}) 
       const asset=await materializeReconstructionAsset(root,manifest,element);
       element.asset=asset??element.asset;
       const object=reconstructedObject(element,asset,frameCount);
-      if(object.content||object.props||element.kind==='shape') {
+      if(element.representation!=='structural-only'&&(object.content||object.props||element.kind==='shape')) {
         scene.objects.push(object);
+        if(element.tracking?.observations?.length>1)trackedIds.push(element.id);
         element.representation='reconstructed';
       } else {
         element.representation='structural-only';
@@ -265,6 +295,7 @@ export async function rebuildDecomposition({root,recognition,mode='hybrid'}={}) 
     if(portable.asset&&(path.isAbsolute(portable.asset)||/^[A-Za-z]:[\\/]/.test(portable.asset)))delete portable.asset;
     elements.push(portable);
   }
+  scene.trackIds=[...new Set(trackedIds.filter(id=>scene.objects.some(row=>row.id===id)))];
   for(const row of elements)classifyDecompositionElement(row);
   project.componentVersions={...(project.componentVersions??{}),Artwork:1,Video:1,Title:1,Shape:1};
   fs.writeFileSync(path.join(root,'vidbricks-project.json'),JSON.stringify(project,null,2)+'\n');
@@ -308,7 +339,28 @@ async function temporaryProject(root,mutate,run) {
   } finally {fs.rmSync(directory,{recursive:true,force:true});}
 }
 
-export async function verifyDecompositionElements({root,render=renderDecompositionFrame,frame}={}) {
+function verificationFrames(element,scene,{frame,frames}={}) {
+  const duration=Math.max(1,scene.timing?.duration??scene.duration??1);
+  const [from,to]=element.sourceFrameRange??[0,duration];
+  const end=Math.min(duration,Math.max(from+1,to));
+  let candidates;
+  if(Array.isArray(frames)&&frames.length)candidates=frames;
+  else if(Number.isSafeInteger(frame))candidates=[frame];
+  else if(element.tracking?.observations?.length) {
+    const tracked=element.tracking.observations.map(row=>row.frame);
+    const limit=12;
+    candidates=tracked.length<=limit?tracked:Array.from({length:limit},(_,index)=>tracked[Math.round(index*(tracked.length-1)/(limit-1))]);
+  }
+  else {
+    const last=end-1;
+    candidates=[from,from+Math.floor((last-from)/2),last];
+  }
+  const visible=new Map((element.tracking?.observations??[]).map(row=>[row.frame,row.visible!==false]));
+  return [...new Set(candidates.filter(Number.isSafeInteger).map(value=>Math.min(end-1,Math.max(from,value))))]
+    .filter(value=>visible.get(value)!==false);
+}
+
+export async function verifyDecompositionElements({root,render=renderDecompositionFrame,frame,frames}={}) {
   const manifest=readDecompositionManifest(root);
   if(!manifest)throw Error('缺少拆解清单');
   const project=readJson(path.join(root,'vidbricks-project.json'));
@@ -316,17 +368,27 @@ export async function verifyDecompositionElements({root,render=renderDecompositi
   const candidates=manifest.elements.filter(row=>row.id!=='source-video'&&row.representation==='reconstructed');
   const checks=[];
   for(const element of candidates) {
-    const lastFrame=Math.max(0,(scene.timing?.duration??1)-1);
-    const at=Math.min(lastFrame,Math.max(0,frame??element.sourceFrameRange?.[0]??0));
-    const before=await temporaryProject(root,null,directory=>render(directory,at));
-    const edited=await temporaryProject(root,{id:element.id,edit:'move'},directory=>render(directory,at));
-    const hiddenBefore=await temporaryProject(root,{id:element.id,edit:'hide'},directory=>render(directory,at));
-    const hiddenEdited=await temporaryProject(root,[{id:element.id,edit:'move'},{id:element.id,edit:'hide'}],directory=>render(directory,at));
-    const beforeDigest=sha256(before),editedDigest=sha256(edited),backgroundBeforeDigest=sha256(hiddenBefore),backgroundEditedDigest=sha256(hiddenEdited);
-    const changed=beforeDigest!==editedDigest,unchanged=backgroundBeforeDigest===backgroundEditedDigest;
-    const status=changed&&unchanged?'verified':changed?'partial':'unverified';
-    checks.push({id:element.id,frame:at,edit:{kind:'move',delta:[1,0]},beforeDigest,editedDigest,
-      backgroundBeforeDigest,backgroundEditedDigest,changed,unchanged,status});
+    const verifyFrames=verificationFrames(element,scene,{frame,frames});
+    const frameChecks=[];
+    for(const at of verifyFrames) {
+      const before=await temporaryProject(root,null,directory=>render(directory,at));
+      const edited=await temporaryProject(root,{id:element.id,edit:'move'},directory=>render(directory,at));
+      const hiddenBefore=await temporaryProject(root,{id:element.id,edit:'hide'},directory=>render(directory,at));
+      const hiddenEdited=await temporaryProject(root,[{id:element.id,edit:'move'},{id:element.id,edit:'hide'}],directory=>render(directory,at));
+      const beforeDigest=sha256(before),editedDigest=sha256(edited),backgroundBeforeDigest=sha256(hiddenBefore),backgroundEditedDigest=sha256(hiddenEdited);
+      const changed=beforeDigest!==editedDigest,unchanged=backgroundBeforeDigest===backgroundEditedDigest;
+      const status=changed&&unchanged?'verified':changed?'partial':'unverified';
+      frameChecks.push({frame:at,edit:{kind:'move',delta:[1,0]},beforeDigest,editedDigest,
+        backgroundBeforeDigest,backgroundEditedDigest,changed,unchanged,status});
+    }
+    const first=frameChecks[0];
+    const verified=frameChecks.length>0&&frameChecks.every(row=>row.status==='verified');
+    const status=verified?'verified':frameChecks.some(row=>row.status==='verified'||row.status==='partial')?'partial':'unverified';
+    checks.push({id:element.id,frame:first?.frame??null,frames:frameChecks,verifiedFrames:frameChecks.filter(row=>row.status==='verified').map(row=>row.frame),
+      failedFrames:frameChecks.filter(row=>row.status!=='verified').map(row=>row.frame),trackingStatus:element.tracking?.status??null,
+      edit:first?.edit??{kind:'move',delta:[1,0]},beforeDigest:first?.beforeDigest??null,editedDigest:first?.editedDigest??null,
+      backgroundBeforeDigest:first?.backgroundBeforeDigest??null,backgroundEditedDigest:first?.backgroundEditedDigest??null,
+      changed:frameChecks.length>0&&frameChecks.every(row=>row.changed),unchanged:frameChecks.length>0&&frameChecks.every(row=>row.unchanged),status});
   }
   const verifiedIds=checks.filter(row=>row.status==='verified').map(row=>row.id);
   const pendingIds=[...new Set([
@@ -415,7 +477,7 @@ export function probeDecompositionSource(file,{probe='ffprobe'}={}) {
   return {width:Number(video.width),height:Number(video.height),fps,duration};
 }
 
-export async function prepareDecomposition({root,source,release,npm,mode='hybrid',layerLevel='L3',probe='ffprobe',metadata,analysis,analysisBase,rebuild=false,verify=false}={}) {
+export async function prepareDecomposition({root,source,release,npm,mode='hybrid',layerLevel='L3',probe='ffprobe',metadata,analysis,analysisBase,localAnalysis=false,rebuild=false,verify=false}={}) {
   if(typeof source!=='string'||!source)throw Error('拆解需要源视频');
   if(!path.isAbsolute(source))source=path.resolve(source);
   if(!fs.lstatSync(source,{throwIfNoEntry:false})?.isFile())throw Error('找不到源视频 '+source);
@@ -449,6 +511,8 @@ export async function prepareDecomposition({root,source,release,npm,mode='hybrid
     });
     writeDecompositionManifest(root,decomposition);
     let result={root,project:project.compositions[0],decomposition,delivery:decompositionDelivery(decomposition)};
+    if(localAnalysis&&analysis)throw Error('--local-analyze 不能与 --analysis 同时使用');
+    if(localAnalysis)analysis=analyzeVideoObjects(source,{sourceDigest:decomposition.source.digest,ffprobe:probe});
     if(analysis){
       const recognition=recognizeDecompositionObjects({analysis,sourceDigest:decomposition.source.digest,
         frameCount,width:info.width,height:info.height,assetBase:analysisBase});
@@ -458,7 +522,7 @@ export async function prepareDecomposition({root,source,release,npm,mode='hybrid
         const checked=await verifyDecompositionElements({root});
         result={...result,...checked,root};
       }
-    } else if(rebuild||verify)throw Error('--rebuild/--verify 需要 --analysis <识别结果.json>');
+    } else if(rebuild||verify)throw Error('--rebuild/--verify 需要 --analysis <识别结果.json> 或 --local-analyze');
     return result;
   } catch(error) {
     fs.rmSync(root,{recursive:true,force:true});

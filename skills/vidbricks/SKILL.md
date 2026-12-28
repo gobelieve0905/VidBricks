@@ -36,6 +36,24 @@ scene.json 用 {"objects":[...]}，素材用 path。video_workspace 管文件和
 - 默认 L1，按可独立修改的对象分层，使用稳定 ID。可共享代码或合批，实例保留单选、移动与替换。尊重指定合层范围。自绘参数接入实际绘制，条件参数给出验收帧。
 - 导入混音保持整轨。生成的配乐各声部、旁白、音效分别保留音源和独立音轨。动作声跟随对象，跨镜配乐可独立。见 [motion](references/motion.md)。
 
+## 视频拆解
+
+需要把已有视频转成可继续编辑的工程时，先保留 `source-video` 作为保真基底，再按识别结果重建独立图层。可用 `vidbricks decompose` 创建工程。
+
+- `--mode exact` 只保留原视频，识别结果作为来源记录。
+- `--mode reconstruct` 隐藏原视频基底，写入可重建元素。
+- `--mode hybrid` 同时保留原视频引用和可重建元素，交付前查看清单中的保真状态。
+- `--local-analyze` 使用本机 `ffprobe` 和 `ffmpeg` 做帧差分、连通域和跨帧跟踪，不访问 localhost 或真实模型。未知像素候选会保留为结构性结果，不标成独立可编辑素材。
+- `--verify` 对重建图层做移动、独显和跨帧响应检查。`vidbricks-decomposition-checks.json` 会记录每个检查帧，`vidbricks-checks.json` 保留工程标准动作清单。
+
+本地分析示例
+
+```bash
+vidbricks decompose input.mp4 decomposed --mode reconstruct --local-analyze --verify
+```
+
+被重建为可编辑图层且带 `tracking.observations` 的元素会写入原生 `keys` 和 `trackIds`。跟踪结果只证明边界和时间对应关系，不能替代独立素材或文字参数。
+
 ## 核对成片
 
 video_pick 用 source（draft 或素材）和 frames。video_frames 按帧、秒、区间或事件取帧，可加 crop、layer、maxEdge、limit。保留原参数，以 offset=next、ifRevision=revision 续取。外部观察可直接补交 video_verify.references，nativeFrames 用原件和 RGBA 摘要核实像素。video_audio 查混音或单轨，用 from=next 续取，summary:true 汇总。测量不代表试听。

@@ -116,6 +116,9 @@ test('对象识别适配器保留稳定 ID、证据、帧范围和素材来源',
   assert.throws(()=>recognizeDecompositionObjects({sourceDigest:'other',frameCount:60,width:320,height:180,analysis:{sourceDigest:'digest-1',elements:[{id:'x',bbox:[0,0,1,1]}]}}),/版本不一致/);
   assert.throws(()=>recognizeDecompositionObjects({sourceDigest:'digest-1',frameCount:60,width:320,height:180,analysis:{elements:[{id:'x',bbox:[0,0,1,1]},{id:'x',bbox:[0,0,1,1]}]}}),/重复/);
   assert.throws(()=>recognizeDecompositionObjects({sourceDigest:'digest-1',frameCount:60,width:320,height:180,analysis:{elements:[{id:'source-video',bbox:[0,0,1,1]}]}}),/保真基底/);
+  const emptyLocal=recognizeDecompositionObjects({sourceDigest:'digest-1',frameCount:60,width:320,height:180,
+    analysis:{provider:'local-frame-difference',sourceDigest:'digest-1',elements:[]}});
+  assert.deepEqual(emptyLocal.elements,[]);
 });
 
 test('元素重建隐藏原片基底，并通过逐元素移动与独显验证',async()=>{
@@ -150,6 +153,41 @@ test('元素重建隐藏原片基底，并通过逐元素移动与独显验证',
     assert.doesNotThrow(()=>checkEditability(root,savedProject,{positions:{},scales:{},scalesX:{},scalesY:{},content:{}}));
     assert.equal(readDecompositionChecks(root).status,'verified');
     assert.deepEqual(readDecompositionManifest(root).elements.find(row=>row.id==='title').editability,'verified');
+  } finally {fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('跟踪图层写入跨帧关键帧，并逐帧验证移动与独显',async()=>{
+  const root=makeDecompositionFixture();
+  try {
+    const recognition=recognizeDecompositionObjects({sourceDigest:'digest-1',frameCount:60,width:320,height:180,analysis:{
+      provider:'local-frame-difference',sourceDigest:'digest-1',frames:[0,20,40],elements:[{
+        id:'tracked-card',name:'跟踪卡片',kind:'shape',component:'Shape',props:{tint:'#35a'},
+        bbox:[10,20,40,24],sourceFrameRange:[0,60],representation:'reconstructed',confidence:.8,
+        tracking:{provider:'local-frame-difference',method:'frame-difference-iou',status:'tracked',layer:{zIndex:0,role:'tracked-object'},observations:[
+          {frame:0,bbox:[10,20,40,24]},
+          {frame:20,bbox:[26,24,40,24]},
+          {frame:40,bbox:[44,28,40,24]}
+        ]}
+      }]
+    }});
+    assert.equal(recognition.elements[0].tracking.observations.length,3);
+    assert.equal(recognition.elements[0].tracking.layer.role,'tracked-object');
+    const rebuilt=await rebuildDecomposition({root,recognition,mode:'reconstruct'});
+    const object=JSON.parse(fs.readFileSync(path.join(root,'vidbricks-project.json'),'utf8')).compositions[0].objects.find(row=>row.id==='tracked-card');
+    assert.equal(object.keys.length,3);
+    assert.deepEqual(object.keys.map(row=>row.f),[0,20,40]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'vidbricks-project.json'),'utf8')).compositions[0].trackIds,['tracked-card']);
+    const render=async directory=>{
+      const current=JSON.parse(fs.readFileSync(path.join(directory,'vidbricks-project.json'),'utf8')).compositions[0];
+      return Buffer.from(JSON.stringify(current.objects.filter(row=>!row.hidden).map(row=>({id:row.id,pivot:row.pivot,keys:row.keys,props:row.props}))));
+    };
+    const checked=await verifyDecompositionElements({root,render});
+    const receipt=checked.checks.elements[0];
+    assert.deepEqual(receipt.frames.map(row=>row.frame),[0,20,40]);
+    assert.deepEqual(receipt.verifiedFrames,[0,20,40]);
+    assert.equal(receipt.failedFrames.length,0);
+    assert.equal(receipt.status,'verified');
+    assert.equal(rebuilt.manifest.elements.find(row=>row.id==='tracked-card').representation,'reconstructed');
   } finally {fs.rmSync(root,{recursive:true,force:true});}
 });
 

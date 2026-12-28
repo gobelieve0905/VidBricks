@@ -141,11 +141,14 @@ async function initProject(args) {
   console.log(`${root} · 接下来运行 npm ci --ignore-scripts、npm run check、npm run studio`);
 }
 
-const decomposeUsage = 'vidbricks decompose <源视频> <新目录> [--mode exact|reconstruct|hybrid] [--layer-level L0|L1|L2|L3] [--analysis <识别结果.json>] [--rebuild] [--verify] [--package <发行包.tgz>] [--probe <ffprobe>]';
+const decomposeUsage = 'vidbricks decompose <源视频> <新目录> [--mode exact|reconstruct|hybrid] [--layer-level L0|L1|L2|L3] [--analysis <识别结果.json> | --local-analyze] [--rebuild] [--verify] [--package <发行包.tgz>] [--probe <ffprobe>]';
 async function decomposeProject(args) {
   const mode=take(args,'--mode')??'hybrid';
   const layerLevel=take(args,'--layer-level')??'L3';
   const analysisFile=take(args,'--analysis');
+  const localAnalysis=args.includes('--local-analyze');
+  if(localAnalysis)args.splice(args.indexOf('--local-analyze'),1);
+  if(analysisFile&&localAnalysis)throw Error('--analysis 与 --local-analyze 只能二选一');
   const rebuild=args.includes('--rebuild');
   if(rebuild)args.splice(args.indexOf('--rebuild'),1);
   const verify=args.includes('--verify');
@@ -157,7 +160,7 @@ async function decomposeProject(args) {
   const root=path.resolve(args[1]);
   const analysis=analysisFile?JSON.parse(fs.readFileSync(path.resolve(analysisFile),'utf8')):undefined;
   const {prepareDecomposition}=await import('./src/decomposition.mjs');
-  const result=await prepareDecomposition({root,source,release,npm,mode,layerLevel,probe,analysis,
+  const result=await prepareDecomposition({root,source,release,npm,mode,layerLevel,probe,analysis,localAnalysis,
     analysisBase:analysisFile?path.dirname(path.resolve(analysisFile)):undefined,rebuild,verify});
   console.log(JSON.stringify({root:result.root,manifest:result.manifest??result.decomposition,delivery:result.delivery,checks:result.checks},null,2));
 }

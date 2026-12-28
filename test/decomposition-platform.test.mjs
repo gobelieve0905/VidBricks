@@ -76,3 +76,20 @@ test('Windows 风格工程根路径不会污染可移植素材引用',()=>{
   assert.equal(path.isAbsolute(portable),false);
   assert.equal(portable.includes('\\'),false);
 });
+
+test('本地分析把真实视频的帧差分结果保存为跟踪清单，不伪造独立素材',async t=>{
+  if(!fs.existsSync(source))return t.skip('缺少真实视频 fixture');
+  const parent=fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks P3 本地识别 '));
+  t.after(()=>fs.rmSync(parent,{recursive:true,force:true}));
+  const root=path.join(parent,'工程副本');
+  const result=await prepareDecomposition({root,source,metadata:probeDecompositionSource(source),npm:packStub,mode:'reconstruct',localAnalysis:true});
+  assert.equal(result.manifest.recognition.provider,'local-frame-difference');
+  assert.ok(result.manifest.recognition.elements.length>0);
+  assert.ok(result.manifest.recognition.elements.every(row=>row.tracking?.observations?.length>1));
+  assert.equal(result.manifest.elements.some(row=>row.representation==='reconstructed'),false);
+  assert.equal(result.manifest.status,'partial');
+  const project=JSON.parse(fs.readFileSync(path.join(root,'vidbricks-project.json'),'utf8'));
+  assert.deepEqual(project.compositions[0].trackIds,[]);
+  assert.equal(checkDesktopProject(root,{edits:true}).count,1);
+  assert.ok(result.manifest.issues.some(row=>row.code==='RECONSTRUCTION_MISSING_ASSET'));
+});
