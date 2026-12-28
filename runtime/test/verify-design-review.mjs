@@ -17,7 +17,11 @@ const bundle=await build({stdin:{resolveDir:source,contents:`
   export {exchange,prose} from './agent-timeline.mjs';
   export {interaction,designMessage} from './agent-controls.mjs';
 `},bundle:true,write:false,globalName:'testUI',platform:'browser',format:'iife'});
-const browser=await launch({executablePath,headless:'shell',pipe:true});
+// macOS fallback runners can spend longer in a large DOM evaluation while the
+// browser is still healthy. Keep the page interaction timeout unchanged, but
+// give the CDP call enough time to finish instead of treating the slow runner
+// as a browser failure.
+const browser=await launch({executablePath,headless:'shell',pipe:true,protocolTimeout:120000});
 try{
   for(const [title,width,count,mimeType,language] of [
     ['单幅邀请函',640,1,'image/webp','zh'],['风景组照',800,2,'image/jpeg','zh'],['Animated title',360,3,'image/png','en']
