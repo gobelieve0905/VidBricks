@@ -141,10 +141,12 @@ async function initProject(args) {
   console.log(`${root} · 接下来运行 npm ci --ignore-scripts、npm run check、npm run studio`);
 }
 
-const decomposeUsage = 'vidbricks decompose <源视频> <新目录> [--mode exact|reconstruct|hybrid] [--layer-level L0|L1|L2|L3] [--analysis <识别结果.json> | --local-analyze] [--rebuild] [--verify] [--package <发行包.tgz>] [--probe <ffprobe>]';
+const decomposeUsage = 'vidbricks decompose <源视频> <新目录> [--mode exact|reconstruct|hybrid] [--layer-level L0|L1|L2|L3] [--source-mode auto|code-aware|hybrid|pixel-only] [--code-source <源码文件或目录>] [--analysis <识别结果.json> | --local-analyze] [--rebuild] [--verify] [--package <发行包.tgz>] [--probe <ffprobe>]';
 async function decomposeProject(args) {
   const mode=take(args,'--mode')??'hybrid';
   const layerLevel=take(args,'--layer-level')??'L3';
+  const sourceMode=take(args,'--source-mode')??'auto';
+  const codeSource=take(args,'--code-source');
   const analysisFile=take(args,'--analysis');
   const localAnalysis=args.includes('--local-analyze');
   if(localAnalysis)args.splice(args.indexOf('--local-analyze'),1);
@@ -160,12 +162,12 @@ async function decomposeProject(args) {
   const root=path.resolve(args[1]);
   const analysis=analysisFile?JSON.parse(fs.readFileSync(path.resolve(analysisFile),'utf8')):undefined;
   const {prepareDecomposition}=await import('./src/decomposition.mjs');
-  const result=await prepareDecomposition({root,source,release,npm,mode,layerLevel,probe,analysis,localAnalysis,
+  const result=await prepareDecomposition({root,source,release,npm,mode,layerLevel,sourceMode,codeSource,probe,analysis,localAnalysis,
     analysisBase:analysisFile?path.dirname(path.resolve(analysisFile)):undefined,rebuild,verify});
   console.log(JSON.stringify({root:result.root,manifest:result.manifest??result.decomposition,delivery:result.delivery,checks:result.checks},null,2));
 }
 
-const generateUsage = 'vidbricks generate <新目录> [--agent <id>] [--session <id>] [--model <id>] [--thinking <档位>] (--prompt "视频需求" | --brief <文件>) [--asset <文件>]… [--group-by type|object|auto] [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
+const generateUsage = 'vidbricks generate <新目录> [--agent <id>] [--session <id>] [--model <id>] [--thinking <档位>] [--free-creation] (--prompt "视频需求" | --brief <文件>) [--asset <文件>]… [--group-by type|object|auto] [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
 async function generateProject(args) {
   const {generateWithAgent}=await import('./src/agent-cli.mjs');
   const {agentCatalog}=await import('./src/agent-catalog.mjs');
@@ -186,6 +188,8 @@ async function generateProject(args) {
   const model = take(args, '--model');
   const release = take(args, '--package');
   const executable = take(args, '--pi');
+  const freeCreation=args.includes('--free-creation');
+  if(freeCreation)args.splice(args.indexOf('--free-creation'),1);
   if (args.length !== 1 || Boolean(prompt) === Boolean(brief)) throw Error('用法：' + generateUsage);
   const instruction = prompt ?? fs.readFileSync(brief, 'utf8');
   if(!instruction.trim())throw Error('请填写视频需求');
@@ -219,7 +223,7 @@ async function generateProject(args) {
         }finally{stream.destroy()}
       }
     }
-    const result=await generateWithAgent({cwd:root,executable,agent:selected.id,agentIdentity:selected.identity,model,
+    const result=await generateWithAgent({cwd:root,executable,agent:selected.id,agentIdentity:selected.identity,model,freeCreation,
       thinking,nativeSession,prompt:message,signal:controller.signal,
       report:event=>{if(event.tool)console.log('制作进度 · '+event.tool);}},items);
     if(result.session)console.log('原生会话 '+result.session);

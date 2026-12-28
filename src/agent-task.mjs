@@ -15,12 +15,14 @@ import {hash} from './files.mjs';
 import {normalizeTurnLoop,nextTurn} from './agent-turn-loop.mjs';
 import {createAgentHost} from './agent-host.mjs';
 import {checkDraftOutput} from './design-review.mjs';
+import {decompositionIntake,decompositionQuestionText} from './decomposition-request.mjs';
 
 // One user request uses one native turn by default. An explicit turnLoop can
 // reuse this channel and native session for bounded observation and revision.
 const handsOff=entry=>entry.protocol==='external'&&(!entry.launcherProtocol||entry.launcherProtocol==='terminal');
 export async function withAgentTools(options,tools,entry=resolveAgent(options)){
   const externalHandoff=handsOff(entry);
+  const freeCreation=options.freeCreation===true;
   const controller=new AbortController();
   const signal=AbortSignal.any([options.signal??new AbortController().signal,controller.signal]);
   let currentRequest=options.prompt;
@@ -31,9 +33,9 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
   const ownsAgentHost=!options.agentHost;
   const contextTools={
     context:{description:'Read the canonical VidBricks context for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
-    skill:{description:'Read the default VidBricks Skill loaded for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
     profile:{description:'Read the effective prompt, Skill, context and tool catalog hashes for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}}
   };
+  if(!freeCreation)contextTools.skill={description:'Read the default VidBricks Skill loaded for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}};
   const invitation=tools.catalog.studio_selection&&{
     catalog:{...tools.catalog,request:{description:'Read the original user request, active selection, references, attached images and frame.',
       inputSchema:{type:'object',properties:{},additionalProperties:false}}},
@@ -43,7 +45,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
       return {content:[{type:'text',text:currentRequest},{type:'text',text:JSON.stringify(tools.currentContext?.()??context)},...(options.images??[]).filter(imageBlock).map(b=>({...b,type:'image'}))]};
     }
   };
-  const skill=videoGuide('skill');
+  const skill=freeCreation?'':videoGuide('skill');
   const catalog={...(invitation?.catalog??tools.catalog),...contextTools};
   const legacyProject=Object.hasOwn(tools.catalog,'project_replace');
   if(!legacyProject)for(const [name,spec] of Object.entries(describeProjectViewTools()))
@@ -86,16 +88,19 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
     const {status,different}=runtimeDiagnostic(options.bindingRoot??options.cwd).projectCli;
     const workspace={...projectView.boundaries,projectCli:{status,different},mountHash:ownsAgentHost?agentHost.baseVersion.workspace.hash:
       hash(JSON.stringify(projectView.manifest()))};
-    const basePacket=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill});
+    const decomposition=Object.fromEntries(Object.entries({level:options.decompositionLevel,sourceMode:options.decompositionSourceMode,codeSource:options.codeSource})
+      .filter(([,value])=>value!==undefined&&value!==null&&value!==''));
+    const basePacket=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill,freeCreation,
+      decomposition:Object.keys(decomposition).length?decomposition:undefined});
     const message=referenceMessages(basePacket);
     const basePrompt=message();
     profile=createAgentProfile({request:options.prompt,effectivePrompt:basePrompt,context,catalog,skill,entry,
       model:options.model,thinking:options.thinking,permissionProfile:context.permissionProfile,workspace,
-      injectionLayer:externalHandoff?'userPrompt':'negotiated'});
+      injectionLayer:externalHandoff?'userPrompt':'negotiated',mode:freeCreation?'free-creation':'vidbricks-project'});
     options.report?.({phase:'agentProfile',profile});
     const packet={...basePacket,profile};
     link.writeContext(packet);
-    const prompt=message({profile});
+    const prompt=message({profile,includeSkill:!freeCreation});
     const target=externalHandoff&&context&&{composition:context.composition,frame:context.frame,
       names:context.selectedLayers?.map(row=>row.name||row.id),requestedModel:options.model,
       requestedThinking:options.thinking,profile};
@@ -111,7 +116,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
         if(!tools.onContextChange)link.writeContext({...packet,request:currentRequest,context:tools.currentContext?.()??context});
         return receipt;
       }),mode)),ticket:link.ticket,draftTicket:invitation?link.ticket:undefined,taskFolder:link.folder,taskCommand:link.command,target,agentHost,
-      developerInstructions:skill,agentProfile:profile,taskTransports:transports,allowsTaskCommand:invitation?link.allowsTaskCommand:undefined,
+      ...(skill?{developerInstructions:skill}:{}),agentProfile:profile,taskTransports:transports,allowsTaskCommand:invitation?link.allowsTaskCommand:undefined,
       capabilityDetails:{...options.capabilityDetails,tools:Object.keys(catalog),codeVideoRuntime:'vidbricks-task-v1',
         codeVideoPipelineFingerprint:projectView.codeVideoPipeline?.fingerprint,
         skillHash:profile.skill.hash,skillBundleHash:profile.skill.bundleHash,
@@ -128,7 +133,8 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
       // canonical packet so a follow-up turn keeps the Skill, project resource
       // view and task-channel link instead of receiving an isolated sentence.
       const nextPrompt=externalHandoff
-        ?referencePrompt(referencePacket({request:decision.prompt,context:tools.currentContext?.()??context,link,images:options.images,catalog,skill,profile}))
+        ?referencePrompt(referencePacket({request:decision.prompt,context:tools.currentContext?.()??context,link,images:options.images,catalog,skill,profile,freeCreation,
+          decomposition:Object.keys(decomposition).length?decomposition:undefined}))
         :decision.prompt;
       const nextOptions={...runOptions,prompt:nextPrompt,promptWithoutSkill:undefined,
         ...(result?.session?{nativeSession:result.session}: {})};
@@ -156,6 +162,17 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
   }
 }
 export async function createWithAgent(options,request){
+  const intake=decompositionIntake({prompt:options.prompt,level:options.decompositionLevel,
+    sourceMode:options.decompositionSourceMode,codeSourceAvailable:options.codeSourceAvailable});
+  if(intake.needsQuestion){
+    const issue=decompositionQuestionText(intake);
+    return {answer:issue,decompositionIntake:intake,agent:options.agent??'external',draft:{previewOnly:true,checked:false,issue}};
+  }
+  if(intake.requested){
+    if(intake.level)options.decompositionLevel=intake.level;
+    if(intake.sourceMode)options.decompositionSourceMode=intake.sourceMode;
+    if(!intake.sourceMode&&options.codeSourceAvailable===false)options.decompositionSourceMode='pixel-only';
+  }
   const entry=resolveAgent(options);
   // During manual handoff the host is already awaiting a reply. That
   // conversation presents the pictures and relays the user's decision.

@@ -1,11 +1,13 @@
 import {isDeepStrictEqual} from 'node:util';
 
 // The only host-owned payload shared by every Agent entry point. It contains
-// user references and transport metadata, never a workflow or a tool order.
-export function referencePacket({request='',context={},link,images=[],catalog={},skill='',profile}={}){
+// user references, explicit task mode and transport metadata, never a tool order.
+export function referencePacket({request='',context={},link,images=[],catalog={},skill='',profile,freeCreation=false,decomposition}={}){
   return {
     schema:'vidbricks.reference.v1',
     request:String(request??''),
+    mode:freeCreation===true?'free-creation':'vidbricks-project',
+    decomposition,
     context:{...context},
     channel:link?{ticket:link.ticket,command:link.command,transport:'VidBricks task channel'}:undefined,
     bridgeTools:Object.keys(catalog).sort(),
@@ -72,16 +74,19 @@ export function promptContext(context,request){
 // All variants for this turn use one snapshot. Never reuse it on a later turn.
 export function referenceMessages(packet){
   const wire=JSON.stringify({schema:packet.schema,context:promptContext(packet.context,packet.request),channel:packet.channel,attachments:packet.attachments});
+  const freeCreation=packet.mode==='free-creation';
   return ({resume=false,profile=packet.profile,includeSkill=true}={})=>[
     packet.request,
     '【VidBricks 用户选择与批注上下文】',
     wire,
     !resume&&profile&&`【VidBricks 能力档案】\n${JSON.stringify(profile)}`,
     profile?.workspace?.projectCli?.status==='different'&&'工程附带的 CLI 与当前宿主实现不同。当前任务的工具以邀请通道 list 和 help 为准，旧 CLI 可用于复现原版工程。',
-    includeSkill&&packet.skill&&`【VidBricks 默认 Skill】\n${packet.skill}`,
-    !resume&&packet.bridgeTools.includes('studio_selection')&&'当前草稿和素材可直接用本轮 VidBricks MCP（如 video_pick、video_verify），工具可延迟发现。只读终端优先用可用的 MCP，无需提权写文件。任务 CLI 可用 probe 实测队列，工具名前加 --files 返回单份 JSON 和按请求顺序的媒体路径、帧号、版本，--collect 自动续取。按返回索引查看，勿按目录时间推测。原生工具的参考观察可直接在 video_verify.references 补交。',
-    `【VidBricks 工程资源视图】\nVidBricks · ${packet.channel?.command??''} list。${resume?'工具目录未变，按需用 list 或 help 查看':'可用工具名：'+packet.bridgeTools.join(', ')}。原生工具、已授权工程目录和任务工具均可自主使用。project_* 查看磁盘资源，video_* 和 studio_selection 读取编辑器当前草稿。资源不可见时必须返回诊断，不能凭空重建或静默替代。`,
-    packet.bridgeTools.includes('studio_selection')&&'编辑器任务直接返回候选，由用户在编辑器应用。续改以当前草稿为准。仅确认应用时保留原候选，找不到时说明情况，勿重新创作。'
+    !freeCreation&&includeSkill&&packet.skill&&`【VidBricks 默认 Skill】\n${packet.skill}`,
+    freeCreation&&'【自由创作模式】当前任务不加载 VidBricks 工程 Skill。请以用户的创作要求为主，自主选择合适的图片、视频、代码和原生工具。除基础安全、权限和媒体传输要求外，不预设 scene.json、图层等级、关键帧或工程验收流程。',
+    packet.decomposition&&`【已确认的拆解选择】\n${JSON.stringify(packet.decomposition)}`,
+    !freeCreation&&!resume&&packet.bridgeTools.includes('studio_selection')&&'当前草稿和素材可直接用本轮 VidBricks MCP（如 video_pick、video_verify），工具可延迟发现。只读终端优先用可用的 MCP，无需提权写文件。任务 CLI 可用 probe 实测队列，工具名前加 --files 返回单份 JSON 和按请求顺序的媒体路径、帧号、版本，--collect 自动续取。按返回索引查看，勿按目录时间推测。原生工具的参考观察可直接在 video_verify.references 补交。',
+    !freeCreation&&`【VidBricks 工程资源视图】\nVidBricks · ${packet.channel?.command??''} list。${resume?'工具目录未变，按需用 list 或 help 查看':'可用工具名：'+packet.bridgeTools.join(', ')}。原生工具、已授权工程目录和任务工具均可自主使用。project_* 查看磁盘资源，video_* 和 studio_selection 读取编辑器当前草稿。资源不可见时必须返回诊断，不能凭空重建或静默替代。`,
+    !freeCreation&&packet.bridgeTools.includes('studio_selection')&&'编辑器任务直接返回候选，由用户在编辑器应用。续改以当前草稿为准。仅确认应用时保留原候选，找不到时说明情况，勿重新创作。'
   ].filter(Boolean).join('\n\n');
 }
 

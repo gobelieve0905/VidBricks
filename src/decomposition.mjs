@@ -10,6 +10,7 @@ import {isAssetPath} from './content.mjs';
 import {checkPositionProject} from './position-check.mjs';
 import {checkDesktopProject} from './migration.mjs';
 import {analyzeVideoObjects} from './local-video-analysis.mjs';
+import {decompositionSourcePlan} from './decomposition-request.mjs';
 
 export const decompositionModes=Object.freeze(['exact','reconstruct','hybrid']);
 export const decompositionLayerLevels=Object.freeze(['L0','L1','L2','L3']);
@@ -17,6 +18,7 @@ export const decompositionStatuses=Object.freeze(['pending','analyzing','draft',
 export const representationKinds=Object.freeze(['source-backed','reconstructed','structural-only']);
 export const editabilityStatuses=Object.freeze(['verified','partial','unverified','not-editable']);
 export const recognitionStatuses=Object.freeze(['observed','inferred','unknown']);
+export {decompositionLevelOptions,decompositionSourceOptions,decompositionIntake,decompositionQuestionText,isDecompositionRequest,parseDecompositionChoices,resolveDecompositionChoices} from './decomposition-request.mjs';
 
 function oneOf(value,values,label) {
   if(!values.includes(value))throw Error(`${label}无效：${value}`);
@@ -134,10 +136,11 @@ export function recognizeDecompositionObjects({analysis,sourceDigest,frameCount,
     status:'observed',elements:normalized};
 }
 
-export function createDecompositionManifest({source,sourceDigest,width,height,fps,duration,mode='hybrid',layerLevel='L3',status='pending',elements=[],issues=[]}={}) {
+export function createDecompositionManifest({source,sourceDigest,width,height,fps,duration,mode='hybrid',layerLevel='L3',sourceMode='auto',codeSource,status='pending',elements=[],issues=[]}={}) {
   oneOf(mode,decompositionModes,'拆解模式');
   oneOf(layerLevel,decompositionLayerLevels,'拆解层级');
   oneOf(status,decompositionStatuses,'拆解状态');
+  const sourcePlan=decompositionSourcePlan({sourceMode,codeSource,codeSourceAvailable:codeSource===undefined?false:true});
   if(!source||typeof source!=='string')throw Error('拆解清单缺少源素材');
   if(![width,height,fps,duration].every(Number.isFinite)||width<=0||height<=0||fps<=0||duration<=0)
     throw Error('拆解清单缺少有效的合成规格');
@@ -148,7 +151,10 @@ export function createDecompositionManifest({source,sourceDigest,width,height,fp
     status,
     mode,
     layerLevel,
-    source:{path:source,digest:sourceDigest??null,width,height,fps,duration},
+    sourceMode:sourcePlan.mode,
+    sourceStrategy:sourcePlan.action,
+    source:{path:source,digest:sourceDigest??null,width,height,fps,duration,
+      ...(sourcePlan.codeSource||sourcePlan.available!==undefined?{code:sourcePlan}:{} )},
     elements:elements.map(element=>({
       id:element.id,name:element.name??element.id,sourceFrameRange:element.sourceFrameRange??null,
       parentId:element.parentId??null,component:element.component??null,
@@ -171,6 +177,8 @@ export function decompositionDelivery(manifest) {
     importable:manifest.status!=='blocked',
     editable:editable>0,
     fidelity:manifest.fidelity?.status==='verified',
+    sourceMode:manifest.sourceMode??'auto',
+    sourceStrategy:manifest.sourceStrategy??'auto',
     counts:{elements:elements.length,editable,pending},
     status:manifest.status
   };
@@ -477,11 +485,14 @@ export function probeDecompositionSource(file,{probe='ffprobe'}={}) {
   return {width:Number(video.width),height:Number(video.height),fps,duration};
 }
 
-export async function prepareDecomposition({root,source,release,npm,mode='hybrid',layerLevel='L3',probe='ffprobe',metadata,analysis,analysisBase,localAnalysis=false,rebuild=false,verify=false}={}) {
+export async function prepareDecomposition({root,source,release,npm,mode='hybrid',layerLevel='L3',sourceMode='auto',codeSource,probe='ffprobe',metadata,analysis,analysisBase,localAnalysis=false,rebuild=false,verify=false}={}) {
   if(typeof source!=='string'||!source)throw Error('拆解需要源视频');
   if(!path.isAbsolute(source))source=path.resolve(source);
   if(!fs.lstatSync(source,{throwIfNoEntry:false})?.isFile())throw Error('找不到源视频 '+source);
   if(typeof root!=='string'||!root||fs.existsSync(root))throw Error('请选择尚不存在的工程目录');
+  const codeSourcePath=typeof codeSource==='string'&&codeSource.trim()?path.resolve(codeSource):undefined;
+  const codeSourceExists=codeSourcePath?fs.existsSync(codeSourcePath):false;
+  const sourcePlan=decompositionSourcePlan({sourceMode,codeSource:codeSourcePath,codeSourceAvailable:codeSourceExists});
   const info=metadata??probeDecompositionSource(source,{probe});
   const frameCount=Math.max(1,Math.round(info.duration*info.fps));
   await createProject(root,{release,npm});
@@ -500,14 +511,17 @@ export async function prepareDecomposition({root,source,release,npm,mode='hybrid
     }];
     project.componentVersions={...(project.componentVersions??{}),Video:1};
     fs.writeFileSync(path.join(root,'vidbricks-project.json'),JSON.stringify(project,null,2)+'\n');
+    const decompositionIssues=[{code:'DECOMPOSITION_PENDING',message:'尚未执行对象识别和独立编辑验证'}];
+    if(sourceMode==='code-aware'&&sourcePlan.mode==='pixel-only')
+      decompositionIssues.push({code:'CODE_SOURCE_UNAVAILABLE',message:'未找到可用代码源，已回退到视频画面分析，不声明代码级可编辑性'});
     const decomposition=createDecompositionManifest({
-      source:item.path,sourceDigest:digest(source),...info,duration:info.duration,mode,layerLevel,
+      source:item.path,sourceDigest:digest(source),...info,duration:info.duration,mode,layerLevel,sourceMode:sourcePlan.mode,codeSource:sourcePlan.codeSource,
       status:'pending',elements:[{
         id:'source-video',name:'原视频来源（保真基底）',component:'Video',representation:'source-backed',
         editability:'not-editable',sourceFrameRange:[0,frameCount],confidence:1,
         bakedReason:'输入是已经合成的视频，等待拆解 Agent 提供可分离元素'
       }],
-      issues:[{code:'DECOMPOSITION_PENDING',message:'尚未执行对象识别和独立编辑验证'}]
+      issues:decompositionIssues
     });
     writeDecompositionManifest(root,decomposition);
     let result={root,project:project.compositions[0],decomposition,delivery:decompositionDelivery(decomposition)};

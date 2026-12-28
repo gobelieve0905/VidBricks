@@ -78,7 +78,8 @@ test('拆解清单区分可导入基底、待验证元素和保真状态',()=>{
   assert.equal(manifest.editability.status,'unverified');
   assert.throws(()=>createDecompositionManifest({source:'x.mp4',width:1,height:1,fps:1,duration:1,layerLevel:'L4'}),/拆解层级/);
   assert.deepEqual(decompositionDelivery(manifest),{
-    importable:true,editable:false,fidelity:false,counts:{elements:1,editable:0,pending:1},status:'pending'
+    importable:true,editable:false,fidelity:false,sourceMode:'auto',sourceStrategy:'auto',
+    counts:{elements:1,editable:0,pending:1},status:'pending'
   });
 });
 

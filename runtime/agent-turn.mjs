@@ -347,6 +347,9 @@ export async function agentTurn(ctx,body){
       catch{stale=true;ctx.report?.({phase:'checkpointUnavailable'});}
     }});
   signal.throwIfAborted();
+  if(result.decompositionIntake){
+    return {answer:result.answer,decompositionIntake:result.decompositionIntake,requiresUserChoice:true,previewOnly:true,checked:false};
+  }
   const {answer,draft,turns,turnLoop}=result;
   const response=draft.next?await present(ctx,body,draft):{native:true,answer,agentEvidence:draft.metrics};
   // Only the task response contains bytes. Saved transcripts can identify a

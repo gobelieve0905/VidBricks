@@ -257,7 +257,12 @@ export function agentOptions(ctx,body){
     agentIdentity:body.agentIdentity,signal:ctx.signal,model:body.model,thinking:body.thinking,
     codexAccess:body.codexAccess,permissionProfile:body.permissionProfile,capabilityRequirements:body.capabilityRequirements,
     confirm:ctx.confirm,report:ctx.report,onSteer:ctx.onSteer,handoff:ctx.handoff,
-    ...(body.turnLoop?{turnLoop:body.turnLoop}: {})};
+    ...(body.turnLoop?{turnLoop:body.turnLoop}: {}),
+    ...(body.freeCreation===true?{freeCreation:true}: {}),
+    ...(body.decompositionLevel?{decompositionLevel:body.decompositionLevel}: {}),
+    ...(body.decompositionSourceMode?{decompositionSourceMode:body.decompositionSourceMode}: {}),
+    ...(body.codeSource?{codeSource:body.codeSource}: {}),
+    ...(body.codeSourceAvailable!==undefined?{codeSourceAvailable:body.codeSourceAvailable}: {})};
 }
 // Listing is filesystem-only. Start a client's handshake exclusively on an
 // explicit request. No login, package manager, provider test or model call.

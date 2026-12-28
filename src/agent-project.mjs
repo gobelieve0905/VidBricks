@@ -116,7 +116,10 @@ export async function projectTask(options,file,context){
     workspaceFile:options.chat?bindingPath(root,id,options.chat)+'.work':undefined,
     scope,selection:context.selection,frame:context.frame,mentions:context.mentions,
     references:context.references,required:context.required,excluded:context.excluded,referenceOnly:context.referenceOnly,settings:context.settings,reviewProfile:context.reviewProfile,
-    readOnly:context.mode==='consult',permissionProfile:context.permissionProfile,autoSound:context.autoSound});
+    readOnly:context.mode==='consult',permissionProfile:context.permissionProfile,autoSound:context.autoSound,
+    freeCreation:context.freeCreation===true,decompositionLevel:context.decompositionLevel,
+    decompositionSourceMode:context.decompositionSourceMode,codeSource:context.codeSource,
+    codeSourceAvailable:context.codeSourceAvailable});
   await stageProjectDraft(root,file,base,result.draft,options.signal);
   return result;
 }
