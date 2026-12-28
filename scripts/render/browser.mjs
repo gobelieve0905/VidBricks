@@ -134,7 +134,9 @@ async function serveMemory(script,job,assets,receive) {
 }
 
 export async function createRenderTransport({script,job,assets=new Map(),receive,transport}={}) {
-  const requested=transport??process.env.VIDBRICKS_RENDER_TRANSPORT??'memory-pipe';
+  // Keep existing callers on the loopback transport. The in-memory transport
+  // is opt-in until every caller has supplied a matching page origin.
+  const requested=transport??process.env.VIDBRICKS_RENDER_TRANSPORT??'loopback-http';
   if(requested==='memory-pipe')return serveMemory(script,job,assets,receive);
   if(requested==='loopback-http')return serveLoopback(script,job,assets,receive);
   throw Error('未知渲染传输模式 '+requested);
