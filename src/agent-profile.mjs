@@ -25,9 +25,9 @@ export function createAgentProfile({request='',effectivePrompt='',context={},cat
   model,thinking,permissionProfile,workspace,injectionLayer='userPrompt',mode='vidbricks-project'}={}){
   const skillText=String(skill??'');
   const promptText=String(effectivePrompt??'');
-  const freeCreation=mode==='free-creation';
-  const skillInfo=freeCreation?undefined:skillIdentity(skillText);
-  const skillRecord=freeCreation
+  const noSkill=!skillText.trim();
+  const skillInfo=noSkill?undefined:skillIdentity(skillText);
+  const skillRecord=noSkill
     ?{path:null,hash:digest(''),bytes:0,source:'none',consistent:true}
     :{path:skillInfo.primary.path,hash:digest(skillText),bytes:Buffer.byteLength(skillText),
       bundleHash:skillInfo.bundleHash,source:skillInfo.source,consistent:skillInfo.consistent};

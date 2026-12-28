@@ -1,8 +1,10 @@
 import {maxLayers,maxMotionKeys,maxSeconds} from '../runtime/src/creation-limits.mjs';
 import {projectBytes} from './project-size.mjs';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {directives,requestedProfile} from '../runtime/src/turn-directives.mjs';
-import {readSkillDocument} from './skill-manifest.mjs';
+import {readSkillDocument,skillRoot} from './skill-manifest.mjs';
 
 export const director='casual-game-creative-director';
 const topics=['creative-strategy','gameplay-design','art-direction','directing-editing','animation-physics',
@@ -42,6 +44,64 @@ export function videoGuide(document) {
     return fs.readFileSync(new URL('../'+relative,import.meta.url),'utf8');
   }
   catch(error){throw Error('无法读取离线制作文档 '+guides[document]+'，请检查安装是否完整',{cause:error});}
+}
+
+// Skills are opt-in for ordinary Agent turns. A user can mention one of the
+// packaged guides explicitly with @skill-name, @skill:skill-name, or the
+// VidBricks shorthand @vidbricks/workspace. Unknown mentions stay in the user
+// request and are never resolved as local files.
+const skillAliases=new Map([
+  ['vidbricks','skill'],
+  ['vidbricks/skill','skill'],
+  ['skill/vidbricks','skill']
+]);
+function normalizeSkillMention(value){
+  const key=String(value??'').trim().toLowerCase();
+  if(key.startsWith('vidbricks/'))return key.slice('vidbricks/'.length);
+  return skillAliases.get(key)??key;
+}
+function managedSkillRoots(){
+  const roots=[
+    skillRoot(),
+    process.env.VIDBRICKS_EXTRA_SKILL_ROOT,
+    process.env.CC_SWITCH_SKILL_ROOT,
+    path.join(os.homedir(),'.cc-switch','skills')
+  ].filter(Boolean).map(value=>path.resolve(value));
+  return [...new Set(roots)];
+}
+function readManagedSkill(name){
+  const relative=String(name??'').trim();
+  if(!/^[a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)*$/i.test(relative))return;
+  for(const root of managedSkillRoots()){
+    const file=path.resolve(root,relative,'SKILL.md');
+    if(file!==root&&!file.startsWith(root+path.sep))continue;
+    try{
+      const stat=fs.lstatSync(file);
+      if(!stat.isFile()||stat.isSymbolicLink())continue;
+      return fs.readFileSync(file,'utf8');
+    }catch(error){
+      if(error?.code!=='ENOENT')continue;
+    }
+  }
+}
+function resolveSkill(name){
+  if(Object.hasOwn(guides,name))return videoGuide(name);
+  return readManagedSkill(name);
+}
+export function skillMentions(prompt=''){
+  const names=[];
+  const seen=new Set();
+  for(const match of String(prompt??'').matchAll(/@(?:skill[:/])?([a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)*)/ig)){
+    const before=String(prompt??'')[Math.max(0,match.index-1)];
+    if(match.index>0&&/[a-z0-9_.-]/i.test(before))continue;
+    const name=normalizeSkillMention(match[1]);
+    if(seen.has(name)||!resolveSkill(name))continue;
+    seen.add(name);names.push(name);
+  }
+  return names;
+}
+export function mentionedSkills(prompt=''){
+  return skillMentions(prompt).map(name=>({name,text:resolveSkill(name)}));
 }
 
 // Report the actual storage boundary, including cases where a client only

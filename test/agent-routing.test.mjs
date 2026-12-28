@@ -76,3 +76,13 @@ test('已确认拆解程度时停止原生创作并交给 VidBricks 拆解入口
   assert.equal(result.decompositionIntake.level,'L3');
   assert.equal(result.draft.previewOnly,true);
 });
+
+test('已有工程明确拆解时也先询问 L0-L3，不启动普通精修',async()=>{
+  const {createWithAgent}=await import('../src/agent-task.mjs');
+  const result=await createWithAgent({cwd:'/tmp',agent:'external',prompt:'拆解这个视频',codeSourceAvailable:false},
+    {id:'LayeredScene',doc:{manifest:{},values:{}}});
+  assert.equal(result.decompositionRequested,true);
+  assert.equal(result.decompositionIntake.needsQuestion,true);
+  assert.equal(result.decompositionIntake.questions[0].id,'level');
+  assert.match(result.answer,/L3/);
+});

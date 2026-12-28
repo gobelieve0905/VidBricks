@@ -6,7 +6,7 @@ import {resolveAgent,runAgent} from './agents.mjs';
 import {taskChannel} from './agent-channel.mjs';
 import {createAgentDraft} from './agent-draft.mjs';
 import {referencePacket,referencePrompt,referenceMessages} from './agent-reference.mjs';
-import {videoGuide} from './video-guide.mjs';
+import {videoGuide,mentionedSkills} from './video-guide.mjs';
 import {createTurnContext} from './turn-context.mjs';
 import {createProjectWorkspaceView,projectViewDefinitions,describeProjectViewTools} from './agent-workspace-view.mjs';
 import {combineUsage} from './native-usage.mjs';
@@ -24,6 +24,9 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
   const externalHandoff=handsOff(entry);
   const freeCreation=options.freeCreation===true;
   const standalone=freeCreation&&options.standaloneCreation===true;
+  // Existing project turns can use the native Agent without the default Skill.
+  // Keep their project resource view and studio_selection context in prompts.
+  const promptFreeCreation=standalone;
   const controller=new AbortController();
   const signal=AbortSignal.any([options.signal??new AbortController().signal,controller.signal]);
   let currentRequest=options.prompt;
@@ -36,7 +39,8 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
     context:{description:'Read the canonical VidBricks context for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
     profile:{description:'Read the effective prompt, Skill, context and tool catalog hashes for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}}
   };
-  if(!freeCreation)contextTools.skill={description:'Read the default VidBricks Skill loaded for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}};
+  const requestedSkills=mentionedSkills(options.prompt);
+  const requestedSkillText=requestedSkills.map(row=>row.text).join('\n\n');
   const invitation=tools.catalog.studio_selection&&{
     catalog:{...tools.catalog,request:{description:'Read the original user request, active selection, references, attached images and frame.',
       inputSchema:{type:'object',properties:{},additionalProperties:false}}},
@@ -46,7 +50,11 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
       return {content:[{type:'text',text:currentRequest},{type:'text',text:JSON.stringify(tools.currentContext?.()??context)},...(options.images??[]).filter(imageBlock).map(b=>({...b,type:'image'}))]};
     }
   };
-  const skill=freeCreation?'':videoGuide('skill');
+  const shouldLoadDefaultSkill=options.decompositionMode==='decompose'||resolveAgentRequestMode(options.prompt,{level:options.decompositionLevel,
+    sourceMode:options.decompositionSourceMode,codeSourceAvailable:options.codeSourceAvailable}).mode==='decompose';
+  const skill=shouldLoadDefaultSkill?videoGuide('skill'):'';
+  const effectiveSkill=[skill,requestedSkillText].filter(Boolean).join('\n\n');
+  if(effectiveSkill)contextTools.skill={description:freeCreation?'Read the Skill explicitly requested with @ for this turn.':'Read the VidBricks Skill loaded for this turn.',inputSchema:{type:'object',properties:{},additionalProperties:false}};
   const catalog={...(invitation?.catalog??tools.catalog),...contextTools};
   const legacyProject=Object.hasOwn(tools.catalog,'project_replace');
   // A raw free-creation task is a normal workspace. It must not acquire the
@@ -59,7 +67,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
   const transports=new Set();
   const execute=async(name,args,stop)=>{
     if(name==='context')return {content:[{type:'text',text:JSON.stringify(tools.currentContext?.()??context)}]};
-    if(name==='skill')return {content:[{type:'text',text:skill}]};
+    if(name==='skill')return {content:[{type:'text',text:effectiveSkill}]};
     if(name==='profile'){
       if(['stdio','cli'].includes(args?.probe)){
         transports.add(args.probe);
@@ -99,13 +107,13 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
         hash(JSON.stringify(projectView.manifest()))};
     const decomposition=Object.fromEntries(Object.entries({level:options.decompositionLevel,sourceMode:options.decompositionSourceMode,codeSource:options.codeSource})
       .filter(([,value])=>value!==undefined&&value!==null&&value!==''));
-    const basePacket=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill,freeCreation,
+    const basePacket=referencePacket({request:options.prompt,context,link,images:options.images,catalog,skill,freeCreation:promptFreeCreation,requestedSkills,
       decomposition:Object.keys(decomposition).length?decomposition:undefined});
     const message=referenceMessages(basePacket);
     const basePrompt=message();
-    profile=createAgentProfile({request:options.prompt,effectivePrompt:basePrompt,context,catalog,skill,entry,
+    profile=createAgentProfile({request:options.prompt,effectivePrompt:basePrompt,context,catalog,skill:effectiveSkill,entry,
       model:options.model,thinking:options.thinking,permissionProfile:context.permissionProfile,workspace,
-      injectionLayer:externalHandoff?'userPrompt':'negotiated',mode:freeCreation?'free-creation':'vidbricks-project'});
+      injectionLayer:externalHandoff?'userPrompt':'negotiated',mode:promptFreeCreation?'free-creation':'vidbricks-project'});
     options.report?.({phase:'agentProfile',profile});
     const packet={...basePacket,profile};
     link.writeContext(packet);
@@ -125,7 +133,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
         if(!tools.onContextChange)link.writeContext({...packet,request:currentRequest,context:tools.currentContext?.()??context});
         return receipt;
       }),mode)),ticket:link.ticket,draftTicket:invitation?link.ticket:undefined,taskFolder:link.folder,taskCommand:link.command,target,agentHost,
-      ...(skill?{developerInstructions:skill}:{}),agentProfile:profile,taskTransports:transports,allowsTaskCommand:invitation?link.allowsTaskCommand:undefined,
+      ...(effectiveSkill?{developerInstructions:effectiveSkill}:{}),agentProfile:profile,taskTransports:transports,allowsTaskCommand:invitation?link.allowsTaskCommand:undefined,
       capabilityDetails:{...options.capabilityDetails,tools:Object.keys(catalog),codeVideoRuntime:standalone?'native-workspace':'vidbricks-task-v1',
         codeVideoPipelineFingerprint:standalone?undefined:projectView.codeVideoPipeline?.fingerprint,
         skillHash:profile.skill.hash,skillBundleHash:profile.skill.bundleHash,
@@ -142,7 +150,7 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
       // canonical packet so a follow-up turn keeps the Skill, project resource
       // view and task-channel link instead of receiving an isolated sentence.
       const nextPrompt=externalHandoff
-        ?referencePrompt(referencePacket({request:decision.prompt,context:tools.currentContext?.()??context,link,images:options.images,catalog,skill,profile,freeCreation,
+        ?referencePrompt(referencePacket({request:decision.prompt,context:tools.currentContext?.()??context,link,images:options.images,catalog,skill,profile,freeCreation:promptFreeCreation,requestedSkills,
           decomposition:Object.keys(decomposition).length?decomposition:undefined}))
         :decision.prompt;
       const nextOptions={...runOptions,prompt:nextPrompt,promptWithoutSkill:undefined,
@@ -215,11 +223,12 @@ export async function createWithAgent(options,request={}){
     const issue=decompositionQuestionText(intake);
     return {answer:issue,decompositionIntake:intake,decompositionRequested:true,agent:options.agent??'external',draft:{previewOnly:true,checked:false,issue}};
   }
-  // The route is user-facing policy. A new ordinary request always runs as a
-  // native workspace. Existing project drafts retain their project editing
-  // contract until a decomposition request explicitly changes the route.
+  // The route is user-facing policy. Every ordinary request uses the native
+  // Agent contract, including turns that already have a VidBricks document.
+  // `freeCreation` here means no default VidBricks Skill injection. The
+  // existing document and its editing tools remain available to the Agent.
   if(route.mode==='decompose')options.freeCreation=false;
-  else if(!request.doc)options.freeCreation=true;
+  else options.freeCreation=true;
   if(intake.requested){
     if(intake.level)options.decompositionLevel=intake.level;
     if(intake.sourceMode)options.decompositionSourceMode=intake.sourceMode;

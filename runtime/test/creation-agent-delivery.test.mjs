@@ -92,7 +92,7 @@ test('明确缺失或未确认的能力不发正文，不把宿主权限当成�
   assert.equal(invoked,0);
 });
 
-test('可选附件不能内联时，保留原话与 Skill，任务 CLI 可取同一份原图',async t=>{
+test('可选附件不能内联时，保留原话与工程上下文，任务 CLI 可取同一份原图',async t=>{
   for(const old of [false,true]){
     const {doc,id,entry,options,requests,rows,events}=peer(t,'acp',['--read-attachments'],old);
     const draft=await createAgentDraft({root:options.cwd,id,doc,prompt:options.prompt,signal:t.signal,
@@ -104,7 +104,8 @@ test('可选附件不能内联时，保留原话与 Skill，任务 CLI 可取同
     const blocks=requests()[0].params.prompt;
     assert.deepEqual(blocks.map(b=>b.type),['text']);
     assert.equal(blocks[0].text.split('\n')[0],options.prompt);
-    assert.match(blocks[0].text,/默认 Skill/);
+    assert.doesNotMatch(blocks[0].text,/默认 Skill/);
+    assert.match(blocks[0].text,/VidBricks 工程资源视图/);
     assert.match(blocks[0].text,/request 工具取回原附件/);
     assert.deepEqual(rows().find(r=>r.originals).originals,images.map(b=>b.data));
     assert.equal(result.delivery.attachments.inline,0);

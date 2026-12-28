@@ -219,8 +219,18 @@ test('Codex 编辑器新建和续接时绑定各自的临时任务，原生沙�
     const prompt=requests().findLast(row=>row.prompt).prompt;
     assert(prompt.includes(ticket));
     assert(!prompt.includes('【VidBricks 默认 Skill】'));
-    if(method==='thread/start')assert(params.developerInstructions.includes('VidBricks'));
+    if(method==='thread/start')assert.equal(params.developerInstructions,undefined);
   }
+});
+test('已有工程普通创作和精修在内外 Agent 都不加载默认 VidBricks Skill',async()=>{
+  const chat=randomUUID();
+  await createWithAgent(options('codex',{chat,composition,prompt:'ordinary-project-edit'}),{id:composition,doc,frame:25,scope});
+  const start=requests().findLast(row=>row.method==='thread/start');
+  assert.equal(start.params.developerInstructions,undefined);
+  await createWithAgent({agent:'external',cwd:root,prompt:'ordinary-project-edit',handoff:async message=>{
+    assert.doesNotMatch(message,/【VidBricks 默认 Skill】/);
+    return {answer:'外部原生回复'};
+  }},{id:composition,doc,frame:25,scope});
 });
 test('同一套任务工具可读取实际候选帧，重复修改选区，回收临时权限',async()=>{
   const result=await createWithAgent(options('acp',{prompt:'selection render'}),{id:composition,doc,frame:25,scope});
