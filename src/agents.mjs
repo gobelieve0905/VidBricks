@@ -262,6 +262,7 @@ export function agentOptions(ctx,body){
     ...(body.standaloneCreation===true?{standaloneCreation:true}: {}),
     ...(body.decompositionLevel?{decompositionLevel:body.decompositionLevel}: {}),
     ...(body.decompositionSourceMode?{decompositionSourceMode:body.decompositionSourceMode}: {}),
+    ...(body.decompositionRequested===true?{decompositionRequested:true}: {}),
     ...(body.codeSource?{codeSource:body.codeSource}: {}),
     ...(body.codeSourceAvailable!==undefined?{codeSourceAvailable:body.codeSourceAvailable}: {})};
 }

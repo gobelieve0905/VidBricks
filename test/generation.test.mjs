@@ -85,7 +85,7 @@ test('generation rejects invalid levels, empty paths and duplicate local choices
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const root=path.join(dir,'sample');
   const cli=fileURLToPath(new URL('../bin.mjs',import.meta.url));
-  const result=spawnSync(process.execPath,[cli,'generate',root,'--prompt','预览','--layer-level=L1',
+  const result=spawnSync(process.execPath,[cli,'generate',root,'--vidbricks-project','--prompt','预览','--layer-level=L1',
     '--layer-override','镜头 / 杯子=L3','--layer-override=镜头/杯子=L0'],{encoding:'utf8'});
   assert.equal(result.status,1);
   assert.match(result.stderr,/重复的局部分层范围/);

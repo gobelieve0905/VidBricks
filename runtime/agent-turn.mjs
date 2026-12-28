@@ -4,6 +4,7 @@ import {imageBlock} from '../src/agent-delivery.mjs';
 import {replyImages} from '../src/agent-reply-images.mjs';
 import {rasterType} from '../src/image-type.mjs';
 import {createWithAgent} from '../src/agent-task.mjs';
+import {resolveAgentRequestMode} from '../src/decomposition-request.mjs';
 import {checkDraftOutput} from '../src/design-review.mjs';
 import {bindingPath} from '../src/agent-sessions.mjs';
 import {hash,readJson,saveJson} from '../src/files.mjs';
@@ -300,22 +301,41 @@ export function chatImageBlocks(images=[]){
 export async function agentTurn(ctx,body){
   const {directory,state,signal}=ctx;
   const {action,doc,id,prompt,session='legacy',frame=0}=body;
-  // The editor can also hand off a plain workspace when no VidBricks document
-  // exists yet. Keep this branch explicit so ordinary project turns retain
-  // their draft/compare/apply contract.
-  if(body.freeCreation===true&&body.standaloneCreation===true&&!doc){
+  // A plain workspace is the default for ordinary creation. Decomposition is
+  // the only user-facing route that remains in the VidBricks workflow.
+  const route=resolveAgentRequestMode(prompt,{codeSourceAvailable:body.codeSourceAvailable});
+  if(!doc&&route.mode==='native'){
     const options={...agentOptions(ctx,body),prompt,freeCreation:true,standaloneCreation:true};
     if(body.includeReplyImages===true&&!body.privateNotes)options.replyImages=replyImages();
     const images=chatImageBlocks(body.chatImages);
     if(images.length)options.images=images;
     const references=(Array.isArray(body.references)?body.references:[]).map(value=>
       typeof value==='string'?value:value?.path).filter(value=>typeof value==='string'&&value);
-    const result=await createWithAgent(options,{standalone:true,references});
+    const visualContext={
+      mode:'free-creation',
+      frame:body.frame??frame,
+      selection:body.selection,
+      selectedLayers:body.selectedLayers,
+      scope:body.scope,
+      references:body.references,
+      attachments:body.attachments,
+      canvas:body.settings
+    };
+    const result=await createWithAgent(options,{standalone:true,references,context:visualContext});
     signal.throwIfAborted();
     const imageItems=options.replyImages?.values?.();
     return {...result,freeCreation:true,standalone:true,
       ...(imageItems?.length?{replyImages:{id:crypto.randomUUID(),count:imageItems.length,items:imageItems}}:{}),
       ...(result.draft?{draft:{...result.draft,standalone:true}}:{})};
+  }
+  if(!doc&&route.mode==='decompose'){
+    const options={...agentOptions(ctx,body),prompt,freeCreation:false,standaloneCreation:false};
+    const references=(Array.isArray(body.references)?body.references:[]).map(value=>
+      typeof value==='string'?value:value?.path).filter(value=>typeof value==='string'&&value);
+    const result=await createWithAgent(options,{standalone:true,references,context:{mode:'decomposition',...body}});
+    if(result.decompositionIntake)
+      return {answer:result.answer,decompositionIntake:result.decompositionIntake,decompositionRequested:true,requiresUserChoice:true,previewOnly:true,checked:false};
+    return {...result,decompositionRoute:true,requiresVidBricksProject:true};
   }
   checkDocument(directory,state,doc,id);
   const projectId=body.projectId??ctx.projectId??ctx.project?.id;
@@ -365,7 +385,7 @@ export async function agentTurn(ctx,body){
     }});
   signal.throwIfAborted();
   if(result.decompositionIntake){
-    return {answer:result.answer,decompositionIntake:result.decompositionIntake,requiresUserChoice:true,previewOnly:true,checked:false};
+    return {answer:result.answer,decompositionIntake:result.decompositionIntake,decompositionRequested:true,requiresUserChoice:true,previewOnly:true,checked:false};
   }
   const {answer,draft,turns,turnLoop}=result;
   const response=draft.next?await present(ctx,body,draft):{native:true,answer,agentEvidence:draft.metrics};

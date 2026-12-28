@@ -15,7 +15,12 @@ test('拆解请求识别保留用户的创作请求边界',()=>{
   assert.equal(isDecompositionRequest(request),true);
   assert.equal(isDecompositionRequest('请生成一个赛博朋克城市视频'),false);
   assert.equal(isDecompositionRequest('不要拆解，先继续创作'),false);
+  assert.equal(isDecompositionRequest('请把这张图片拆分成可编辑图层'),true);
+  assert.equal(isDecompositionRequest('不要拆分，先继续创作'),false);
   assert.equal(isDecompositionRequest('按 L3 拆解，代码源和视频都保留'),true);
+  assert.equal(isDecompositionRequest('请拆解一下这个问题'),false);
+  assert.equal(isDecompositionRequest('把这段代码拆分成几个模块'),false);
+  assert.equal(isDecompositionRequest('decompose this problem'),false);
 });
 
 test('未指定拆解程度时主动询问层级和代码源处理方式',()=>{
@@ -41,6 +46,13 @@ test('用户已经明确层级和代码源时不重复询问',()=>{
   assert.equal(intake.level,'L3');
   assert.equal(intake.sourceMode,'code-aware');
   assert.deepEqual(intake.questions,[]);
+});
+
+test('已进入拆解询问后只回复层级仍保持拆解路由',()=>{
+  const intake=decompositionIntake({prompt:'L3',decompositionRequested:true,codeSourceAvailable:false});
+  assert.equal(intake.requested,true);
+  assert.equal(intake.level,'L3');
+  assert.equal(intake.needsQuestion,false);
 });
 
 test('自然语言中的拆解选择可传入同一套协议',()=>{

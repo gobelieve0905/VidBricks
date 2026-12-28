@@ -33,9 +33,26 @@ const sourceMatchers=[
 
 export function isDecompositionRequest(prompt='') {
   const text=String(prompt??'').normalize('NFKC');
-  if(/(?:不要|无需|不用|禁止|别)\s*(?:拆解|分解)/i.test(text))return false;
+  if(/(?:不要|无需|不用|禁止|别|不做)\s*(?:拆解|分解|拆分)/i.test(text))return false;
+  const productRoute=/(?:转(?:成|为)\s*(?:Vid\s*Bricks|VidBricks)?\s*(?:工程|项目)|导入\s*(?:到|进)?\s*Vid\s*Bricks|make\s+.*editable\s+project)/i.test(text);
+  if(productRoute)return true;
+  const media=/视频|图片|图像|照片|画面|帧|媒体|代码视频|\b(?:video|image|picture|media)\b/i.test(text);
+  if(!media)return false;
+  if(/\bdecompose\b/i.test(text))return true;
   if(/\bL[0-3]\b/i.test(text)&&/(?:代码源|像素|code-aware|hybrid|pixel-only)/i.test(text))return true;
-  return /拆解|分解|转(?:成|为)\s*(?:Vid\s*Bricks|VidBricks)?\s*(?:工程|项目)|导入\s*(?:到|进)?\s*Vid\s*Bricks|decompose|make\s+.*editable\s+project/i.test(text);
+  return /拆解|分解|拆分/i.test(text);
+}
+
+// User-facing routing is transport independent. Ordinary work stays with the
+// native Agent, while explicit media decomposition enters the VidBricks path.
+export function resolveAgentRequestMode(prompt='',{level,sourceMode,codeSourceAvailable,decompositionRequested=false}={}) {
+  const requested=decompositionRequested===true||isDecompositionRequest(prompt);
+  if(!requested)return {mode:'native',freeCreation:true,requested:false,needsQuestion:false};
+  const intake=decompositionIntake({prompt,level,sourceMode,codeSourceAvailable,decompositionRequested:true});
+  return {mode:'decompose',freeCreation:false,requested:true,needsQuestion:intake.needsQuestion,
+    ...(intake.level===undefined?{}:{level:intake.level}),
+    ...(intake.sourceMode===undefined?{}:{sourceMode:intake.sourceMode}),
+    questions:intake.questions};
 }
 
 function firstMatch(matchers,text) {
@@ -54,8 +71,8 @@ function optionQuestion({id,title,question,options}) {
 // codeSourceAvailable is tri-state. Undefined means the workspace has not
 // been inspected yet and the Agent must ask before choosing a source mode.
 // False means inspection established that no source code is available.
-export function decompositionIntake({prompt='',level,sourceMode,codeSourceAvailable}={}) {
-  const requested=isDecompositionRequest(prompt);
+export function decompositionIntake({prompt='',level,sourceMode,codeSourceAvailable,decompositionRequested=false}={}) {
+  const requested=decompositionRequested===true||isDecompositionRequest(prompt);
   if(!requested)return {requested:false,needsQuestion:false,level,sourceMode,questions:[]};
   const parsed=parseDecompositionChoices(prompt);
   const resolvedLevel=level??parsed.level;
@@ -63,7 +80,7 @@ export function decompositionIntake({prompt='',level,sourceMode,codeSourceAvaila
   if(resolvedLevel!==undefined&&!levelValues.has(resolvedLevel))throw Error('拆解层级应为 L0、L1、L2 或 L3');
   if(resolvedSourceMode!==undefined&&!sourceValues.has(resolvedSourceMode))throw Error('代码源处理方式无效');
   const questions=[];
-  if(!resolvedLevel)questions.push(optionQuestion({id:'level',title:'拆解程度',question:'你希望把这个视频拆解到什么程度？',options:decompositionLevelOptions}));
+  if(!resolvedLevel)questions.push(optionQuestion({id:'level',title:'拆解程度',question:'你希望把这个视频或图片拆解到什么程度？',options:decompositionLevelOptions}));
   if(!resolvedSourceMode&&codeSourceAvailable!==false){
     questions.push(optionQuestion({id:'sourceMode',title:'代码源处理',question:codeSourceAvailable===true?'生成源代码可用。你希望如何处理它？':'是否保留并使用生成这个视频的代码源？',options:decompositionSourceOptions}));
   }

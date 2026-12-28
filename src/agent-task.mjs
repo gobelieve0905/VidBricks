@@ -15,7 +15,7 @@ import {hash} from './files.mjs';
 import {normalizeTurnLoop,nextTurn} from './agent-turn-loop.mjs';
 import {createAgentHost} from './agent-host.mjs';
 import {checkDraftOutput} from './design-review.mjs';
-import {decompositionIntake,decompositionQuestionText} from './decomposition-request.mjs';
+import {decompositionIntake,decompositionQuestionText,resolveAgentRequestMode} from './decomposition-request.mjs';
 
 // One user request uses one native turn by default. An explicit turnLoop can
 // reuse this channel and native session for bounded observation and revision.
@@ -205,17 +205,30 @@ export async function runFreeCreation(options,request={}){
     workspaceChanges:result.workspaceChanges??[]}};
 }
 
-export async function createWithAgent(options,request){
+export async function createWithAgent(options,request={}){
+  const decompositionRequested=options.decompositionRequested===true||request.decompositionRequested===true;
+  const route=resolveAgentRequestMode(options.prompt,{level:options.decompositionLevel,
+    sourceMode:options.decompositionSourceMode,codeSourceAvailable:options.codeSourceAvailable,decompositionRequested});
   const intake=decompositionIntake({prompt:options.prompt,level:options.decompositionLevel,
-    sourceMode:options.decompositionSourceMode,codeSourceAvailable:options.codeSourceAvailable});
+    sourceMode:options.decompositionSourceMode,codeSourceAvailable:options.codeSourceAvailable,decompositionRequested});
   if(intake.needsQuestion){
     const issue=decompositionQuestionText(intake);
-    return {answer:issue,decompositionIntake:intake,agent:options.agent??'external',draft:{previewOnly:true,checked:false,issue}};
+    return {answer:issue,decompositionIntake:intake,decompositionRequested:true,agent:options.agent??'external',draft:{previewOnly:true,checked:false,issue}};
   }
+  // The route is user-facing policy. A new ordinary request always runs as a
+  // native workspace. Existing project drafts retain their project editing
+  // contract until a decomposition request explicitly changes the route.
+  if(route.mode==='decompose')options.freeCreation=false;
+  else if(!request.doc)options.freeCreation=true;
   if(intake.requested){
     if(intake.level)options.decompositionLevel=intake.level;
     if(intake.sourceMode)options.decompositionSourceMode=intake.sourceMode;
     if(!intake.sourceMode&&options.codeSourceAvailable===false)options.decompositionSourceMode='pixel-only';
+  }
+  if(route.mode==='decompose'&&!request.doc){
+    return {answer:'已确认拆解程度。请进入 VidBricks 拆解流程继续生成工程。',
+      decompositionIntake:{...intake,needsQuestion:false},decompositionRequested:true,decompositionRoute:true,
+      requiresVidBricksSkill:true,draft:{previewOnly:true,checked:false,issue:'等待 VidBricks 拆解工程入口'}};
   }
   // `standalone` is intentionally explicit for callers that may also supply
   // a normal VidBricks document. A missing doc is accepted for the CLI raw

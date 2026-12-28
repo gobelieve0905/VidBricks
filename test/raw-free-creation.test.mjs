@@ -68,6 +68,19 @@ test('内外 Agent 的自由创作提示和工具边界保持一致',()=>{
   assert.doesNotMatch(internal,/【VidBricks 默认 Skill】|【VidBricks 工程资源视图】|project_context/);
 });
 
+test('自由创作仍把用户选区、帧和附件作为可视化上下文交给 Agent',()=>{
+  const context={mode:'free-creation',frame:42,selection:['title'],selectedLayers:[{id:'title',name:'标题',kind:'text'}],
+    attachments:[{kind:'frame',frame:42,mimeType:'image/png'}]};
+  const tools=createFreeCreationTools({prompt:'继续创作',context});
+  const prompt=referencePrompt(referencePacket({request:'继续创作',context:tools.currentContext(),catalog:tools.catalog,skill:'',freeCreation:true}));
+  assert.equal(tools.currentContext().frame,42);
+  assert.deepEqual(tools.currentContext().selection,['title']);
+  assert.equal(tools.currentContext().selectedLayers[0].name,'标题');
+  assert.match(prompt,/title/);
+  assert.match(prompt,/42/);
+  assert.doesNotMatch(prompt,/【VidBricks 默认 Skill】|【VidBricks 工程资源视图】/);
+});
+
 test('code-aware 拆解保存源码快照并重建图层，源码缺失明确回退',async t=>{
   const parent=fs.mkdtempSync(path.join(os.tmpdir(),'vb-code-decompose-'));
   t.after(()=>fs.rmSync(parent,{recursive:true,force:true}));

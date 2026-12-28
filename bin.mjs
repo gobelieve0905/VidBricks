@@ -167,7 +167,7 @@ async function decomposeProject(args) {
   console.log(JSON.stringify({root:result.root,manifest:result.manifest??result.decomposition,delivery:result.delivery,checks:result.checks},null,2));
 }
 
-const generateUsage = 'vidbricks generate <新目录> [--agent <id>] [--session <id>] [--model <id>] [--thinking <档位>] [--free-creation] (--prompt "视频需求" | --brief <文件>) [--asset <文件>]… [--group-by type|object|auto] [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
+const generateUsage = 'vidbricks generate <新目录> [--agent <id>] [--session <id>] [--model <id>] [--thinking <档位>] [--free-creation|--vidbricks-project] (--prompt "视频需求" | --brief <文件>) [--asset <文件>]… [--group-by type|object|auto] [--layer-level L0|L1|L2|L3] [--layer-override "范围=等级"]…';
 async function generateProject(args) {
   const {generateWithAgent}=await import('./src/agent-cli.mjs');
   const {agentCatalog}=await import('./src/agent-catalog.mjs');
@@ -188,12 +188,19 @@ async function generateProject(args) {
   const model = take(args, '--model');
   const release = take(args, '--package');
   const executable = take(args, '--pi');
-  const freeCreation=args.includes('--free-creation');
-  if(freeCreation)args.splice(args.indexOf('--free-creation'),1);
+  const projectMode=args.includes('--vidbricks-project');
+  const freeCreation=!projectMode;
+  for(const flag of ['--free-creation','--vidbricks-project']){
+    const index=args.indexOf(flag);
+    if(index>=0)args.splice(index,1);
+  }
   if (args.length !== 1 || Boolean(prompt) === Boolean(brief)) throw Error('用法：' + generateUsage);
   const instruction = prompt ?? fs.readFileSync(brief, 'utf8');
   if(!instruction.trim())throw Error('请填写视频需求');
-  const message=freeCreation?instruction:userBrief(instruction,{level,overrides,groupBy});
+  // Validate optional preferences for both routes, but only add them to the
+  // prompt when the user explicitly requested the VidBricks project workflow.
+  const projectBrief=userBrief(instruction,{level,overrides,groupBy});
+  const message=freeCreation?instruction:projectBrief;
   const selected=agentCatalog({cwd:process.cwd(),agent,executable}).resolve();
   if(selected.id==='external'&&!process.stdin.isTTY)throw Error('外部交接需要交互终端');
   const root = path.resolve(args[0]);
