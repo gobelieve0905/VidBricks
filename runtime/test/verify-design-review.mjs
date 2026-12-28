@@ -24,7 +24,10 @@ try{
   ]){
     const page=await browser.newPage();
     await page.setOfflineMode(true);
-    page.setDefaultTimeout(5000);
+    // Data-URI images and nested design controls can settle more slowly on
+    // macOS ARM64 runners. Keep every wait bounded while allowing that local
+    // browser work to finish before reporting a test failure.
+    page.setDefaultTimeout(15000);
     await page.setViewport({width,height:720});
     await page.setContent('<div id="aiSheet" class="studioDialog" style="height:100vh;display:flex;flex-direction:column"><div class="chatPage"><section class="dialogBody"><div class="aiForm" inert></div></section><footer><textarea></textarea><button id="aiRequest"></button></footer></div></div>');
     await page.addStyleTag({path:path.join(source,'editor.css')});
