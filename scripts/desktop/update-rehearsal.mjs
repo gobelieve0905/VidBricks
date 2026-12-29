@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
@@ -34,9 +35,13 @@ gh('release','download',previous,'--pattern',oldName,'--dir',root);
 delete process.env.GH_TOKEN;
 assert.equal(digest(archive),asset.digest);
 console.log('Verified previous release:',oldName,asset.digest);
+const originalHome=process.env.HOME||os.homedir();
+const rendererCache=process.env.VIDBRICKS_TOOL_CACHE||path.join(win
+  ?(process.env.LOCALAPPDATA||path.join(originalHome,'AppData','Local'))
+  :path.join(originalHome,'Library','Caches'),'VidBricks','tools');
 const env={...process.env,HOME:root,USERPROFILE:root,APPDATA:path.join(root,'AppData'),
   LOCALAPPDATA:path.join(root,'LocalAppData'),VIDBRICKS_HOME:path.join(root,'state'),
-  VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'};
+  VIDBRICKS_TOOL_CACHE:rendererCache,VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'};
 const version=()=>JSON.parse(fs.readFileSync(path.join(resources,'agent/package.json'))).version;
 const portable=path.join(RUNNER_TEMP,'解压 测试',win?'VidBricks.exe':'VidBricks.app/Contents/MacOS/VidBricks');
 
