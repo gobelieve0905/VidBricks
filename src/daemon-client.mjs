@@ -80,6 +80,7 @@ export async function acquireDaemonLease(info) {
       if(!transientConnection(error)||attempt>=2)throw error;
       await sleep(100*(attempt+1));
       current=await daemon();
+      Object.assign(info,current);
     }
   }
   if(!/^[a-f0-9]{64}$/.test(result?.token??''))throw Error('后台租约响应无效');
