@@ -246,6 +246,7 @@ try{
   console.log('PASS Codex ZIP, Claude MCPB and manual setup without client changes',stats);
 }finally{
   try{execFileSync(node,[agent,'stop'],{cwd:r,env,stdio:'ignore',timeout:10000});}
+  catch(error){console.error('本地后台停止失败：'+error.message);}
   finally{
     server.close();
     try {await fs.promises.rm(temp,{recursive:true,force:true,maxRetries:10,retryDelay:300});}
