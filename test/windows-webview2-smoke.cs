@@ -78,7 +78,7 @@ internal static class WebView2Smoke
             detail+=" (initialized="+host.Initialized+", closed="+host.IsClosed+", error="+(host.LastError??"")+")";
             if(host.Initialized) {
                 try {
-                    var state=await host.Evaluate("JSON.stringify((()=>{const c=document.querySelector('#vidbricks-file-connect');const w=document.querySelector('#workspace');return {readyState:document.readyState,webview:!!(window.chrome&&window.chrome.webview),connect:!!c,hidden:c?c.hidden:null,workspace:w?w.childElementCount:null,title:document.title};})())");
+                    var state=await host.Evaluate("JSON.stringify((()=>{const c=document.querySelector('#vidbricks-file-connect');const w=document.querySelector('#workspace');const e=document.querySelector('#vidbricks-file-error');return {readyState:document.readyState,webview:!!(window.chrome&&window.chrome.webview),connect:!!c,hidden:c?c.hidden:null,workspace:w?w.childElementCount:null,error:e?e.textContent:null,title:document.title};})())");
                     detail+=" state="+state;
                 } catch(Exception error) { detail+=" evaluate="+error.Message; }
             }

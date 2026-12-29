@@ -290,8 +290,16 @@ internal sealed class WebView2Host : IDisposable
     void Post(object result)
     {
         if(IsClosed || core==null) return;
-        try { Call(core,"PostWebMessageAsJson",Json.Serialize(result)); }
-        catch(Exception) { /* The window may have closed between the check and the call. */ }
+        try {
+            Call(core,"PostWebMessageAsJson",Json.Serialize(result));
+            if(Environment.GetEnvironmentVariable("VIDBRICKS_WEBVIEW2_VERBOSE")=="1")
+                try { Console.Error.WriteLine("WebView2 response posted"); } catch { }
+        }
+        catch(Exception error) {
+            if(Environment.GetEnvironmentVariable("VIDBRICKS_WEBVIEW2_VERBOSE")=="1")
+                try { Console.Error.WriteLine("WebView2 response post failed: "+error.Message); } catch { }
+            /* The window may have closed between the check and the call. */
+        }
     }
 
     internal void Focus()
