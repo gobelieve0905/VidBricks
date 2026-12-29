@@ -32,6 +32,7 @@ test('便携包回归可显式使用回环传输完成导出对照',()=>{
   const smoke=readFileSync(new URL('../macos/smoke.mjs',import.meta.url),'utf8');
   assert.match(smoke,/VIDBRICKS_WORKSPACE_TRANSPORT:'loopback'/);
   assert.match(smoke,/job\.endpoint==='\/__vidbricks_agent__'/);
+  assert.match(smoke,/job\.endpoint\.startsWith\('\/'\)\?u\.origin\+job\.endpoint/);
 });
 
 test('macOS WKWebView 自定义地址自动进入内存通道',()=>{

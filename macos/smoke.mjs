@@ -90,8 +90,9 @@ async function open(mode,folder=root,source='',seed=false){
       assert.equal(job.language,language);assert.equal(job.manifest.runtimeVersion,1);
       const launch={mode,folder:path.basename(folder),language,ms:Math.round(performance.now()-start),layers:job.manifest.compositions[0].objects.length};
       const token=new URLSearchParams(u.hash.slice(1)).get('vidbricks');
+      const endpoint=job.endpoint.startsWith('/')?u.origin+job.endpoint:job.endpoint;
       async function post(route,body={}){
-        const res=await fetch(job.endpoint+'/refine/'+route,{
+        const res=await fetch(endpoint+'/refine/'+route,{
           method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(15000),
           headers:{'content-type':'application/json',origin:u.origin,authorization:'Bearer '+token}});
         const data=await res.json();
