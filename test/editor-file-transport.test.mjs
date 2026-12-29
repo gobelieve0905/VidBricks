@@ -5,6 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {startEditor} from '../runtime/editor.mjs';
+import {requestMemoryHttp} from '../src/file-http-bridge.mjs';
 
 test('编辑器在回环监听被拒绝时使用文件通道完成 GET、POST 和二进制读取',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-editor-file-'));
@@ -70,4 +71,30 @@ test('桌面编辑器使用内存消息通道而不创建请求响应目录',asy
   assert.equal(response.status,200);
   await editor.close();
   assert.equal(fs.existsSync(editor.browserPage),false);
+});
+
+test('桌面编辑器保留 Agent 内部同步入口和令牌',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-editor-agent-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.cpSync(new URL('../starter',import.meta.url),root,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
+  const calls=[];
+  const editor=await startEditor({directory:root,transport:'desktop',agentToken:'b'.repeat(64),
+    agentRequest:async(route,body)=>{calls.push({route,body});return {id:'sync-1'};},hotfixes:{current:()=>undefined}});
+  t.after(()=>editor.close());
+  assert.match(editor.browserUrl,/#vidbricks=b{64}$/);
+  const job=await editor.request({url:'/job'}).then(response=>response.json());
+  assert.equal(job.endpoint,'/__vidbricks_agent__');
+  const session=await editor.request({url:'/editor-session'});
+  const response=await editor.request({method:'POST',url:'/__vidbricks_agent__/refine/sync',headers:{Authorization:'Bearer '+'b'.repeat(64),'Content-Type':'application/json','x-editor-session':session.headers['x-editor-session']},body:JSON.stringify({windowId:'00000000-0000-4000-8000-000000000000',composition:'LayeredScene'})});
+  assert.equal(response.status,200);
+  assert.deepEqual(calls[0],{route:'/refine/sync',body:{windowId:'00000000-0000-4000-8000-000000000000',composition:'LayeredScene'}});
+});
+
+test('内存消息通道的取消会关闭正在处理的请求',async()=>{
+  const controller=new AbortController();
+  let closed=false;
+  const pending=requestMemoryHttp(async(req,res)=>await new Promise(resolve=>res.once('close',()=>{closed=true;resolve();})),{signal:controller.signal});
+  controller.abort();
+  await pending;
+  assert.equal(closed,true);
 });

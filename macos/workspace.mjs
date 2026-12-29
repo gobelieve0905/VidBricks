@@ -103,6 +103,10 @@ export async function createFromTemplate(folder,spec,template=base){
       fs.writeFileSync(file,JSON.stringify(manifest,null,2)+'\n');
     }
   } catch (error) {
+    if(created){
+      try { await fs.promises.rm(folder,{recursive:true,force:true}); }
+      catch { /* Keep the original creation error visible. */ }
+    }
     if (!created && error.code==='EEXIST') fail(ui('这个名称已被使用，请换个名字。不会覆盖原文件。', 'Name already in use. Choose another name. Existing files are unchanged.'));
     fail(ui(`创建工程失败：${error.message}`, `Cannot create project: ${error.message}`));
   }

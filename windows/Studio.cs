@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -568,6 +569,10 @@ internal sealed partial class Library : Form
                 else worker.WebView=WebView2Host.Open(this,worker,worker.Url);
                 Status(Language.T("编辑器已在 VidBricks 内置窗口打开。", "The editor opened in the embedded VidBricks window."));
             } catch(Exception error) {
+                worker.Stop();
+                var failedPaths=sessions.Where(item=>Object.ReferenceEquals(item.Value,worker)).Select(item=>item.Key).ToArray();
+                foreach(var path in failedPaths) sessions.Remove(path);
+                RefreshRows();
                 Status(error.Message,true);
             }
             return;
@@ -592,7 +597,7 @@ internal sealed partial class Library : Form
     void Stop(string dir)
     {
         Workspace worker;
-        if(!sessions.TryGetValue(dir,out worker) || !Confirm(Language.T("停止此工程的编辑器？", "Stop the editor for this project?"),Language.T("请先在浏览器中保存改动。未保存的草稿可能丢失。", "Save changes in your browser first. Unsaved drafts may be lost."),Language.T("停止", "Stop"))) return;
+        if(!sessions.TryGetValue(dir,out worker) || !Confirm(Language.T("停止此工程的编辑器？", "Stop the editor for this project?"),Language.T("请先在编辑器中保存改动。未保存的草稿可能丢失。", "Save changes in the editor first. Unsaved drafts may be lost."),Language.T("停止", "Stop"))) return;
         sessions.Remove(dir);
         worker.Stop();
         RefreshRows();

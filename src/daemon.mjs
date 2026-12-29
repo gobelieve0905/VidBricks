@@ -47,8 +47,15 @@ function studioInfo(binding, composition, session) {
 
 async function openProject(project, composition, session) {
   if (session && !history(project.id).some(item => item.id === session)) throw Error('找不到原会话');
-  const existing = [...studios.values()].find(studio => studio.project.id === project.id && studio.ready);
-  if (existing) return studioInfo(existing, composition, session);
+  const existing = [...studios.values()].find(studio => studio.project.id === project.id && studio.ready && (!studio.internal || studio.browserUrl));
+  if (existing) {
+    if(existing.internal&&existing.browserUrl){
+      const url=new URL(existing.browserUrl);
+      if(typeof composition==='string'&&/^[\w-]{1,160}$/.test(composition))url.searchParams.set('composition',composition);
+      return {url:url.href,internal:true,transport:'file-bearer'};
+    }
+    return studioInfo(existing, composition, session);
+  }
   if (!starting.has(project.id)) {
     const child = spawn(process.execPath, [entry, 'studio', ...project.args, '--no-open'], {cwd: project.root, stdio: 'ignore', windowsHide: true});
     const ready = new Promise((resolve, reject) => {
@@ -110,18 +117,26 @@ const handleRequest = async (req, res) => {
       }
       if (req.url === '/admin/ping') return send(200, {protocol, pid: process.pid});
       if (req.url === '/admin/register') {
-        if (!Number.isInteger(body.port) || body.port < 1024 || body.port > 65535 || !Array.isArray(body.args) || !body.args.every(arg => typeof arg === 'string')) throw Error('VidBricks 注册参数无效');
+        const internal=body.internal===true;
+        if (!Number.isInteger(body.port) || (internal?body.port!==0:body.port<1024||body.port>65535) || !Array.isArray(body.args) || !body.args.every(arg => typeof arg === 'string')) throw Error('VidBricks 注册参数无效');
         const project = registerProject(body.root, body.args);
         const studioToken = randomBytes(32).toString('hex');
         studios.set(studioToken, {token: studioToken, project, port: body.port, executable: body.executable, agent:body.agent,
-          lease:typeof body.lease==='string'&&leases.has(body.lease)?body.lease:undefined, ready: false});
+          internal,lease:typeof body.lease==='string'&&leases.has(body.lease)?body.lease:undefined, ready: false});
         return send(200, studioInfo(studios.get(studioToken)));
       }
       if (req.url === '/admin/ready') {
         const binding = studios.get(body.token);
         if (!binding) throw Error('VidBricks 连接已过期');
         binding.ready = true;
+        if(typeof body.browserUrl==='string')binding.browserUrl=body.browserUrl;
         return send(200, {ok: true});
+      }
+      if (req.url === '/admin/agent-sync') {
+        if(typeof body.studioToken!=='string'||!body.body||typeof body.body!=='object')throw Error('VidBricks 内部编辑器请求无效');
+        const binding=studios.get(body.studioToken);
+        if(!binding||!binding.internal)throw Error('VidBricks 内部编辑器连接已过期');
+        return send(200,hub.poll(binding,body.body));
       }
       if (req.url === '/admin/unregister') {
         jobs.disconnect(studios.get(body.token));
@@ -147,6 +162,7 @@ const handleRequest = async (req, res) => {
       }
       if (req.url === '/admin/stop') {
         if (jobs.tasks(projects()).length) throw Error('还有任务正在运行');
+        if(leases.size||[...studios.values()].some(binding=>binding.lease))throw Error('还有编辑器正在运行，请先关闭编辑器');
         send(200, {ok: true});
         shutdownDaemon();
         return;

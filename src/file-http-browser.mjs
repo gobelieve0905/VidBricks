@@ -44,7 +44,11 @@ const nativeRequest=async(input,options={})=>{
   const bytes=body===undefined?undefined:new Uint8Array(await new Response(body).arrayBuffer());
   const id=crypto.randomUUID(),signal=options.signal;
   const result=await new Promise((resolve,reject)=>{
-    const abort=()=>{pending.delete(id);reject(signal.reason??Error('文件 HTTP 请求已取消'));};
+    const abort=()=>{
+      pending.delete(id);
+      try{webview.postMessage(JSON.stringify({type:'cancel',id,token}));}catch{}
+      reject(signal.reason??Error('文件 HTTP 请求已取消'));
+    };
     signal?.addEventListener('abort',abort,{once:true});
     pending.set(id,value=>{signal?.removeEventListener('abort',abort);resolve(value)});
     try{webview.postMessage(JSON.stringify({type:'fetch',id,token,method,url:url.pathname+url.search,headers,...(bytes?{body:base64(bytes),bodyEncoding:'base64'}:{})}));}
@@ -115,6 +119,21 @@ async function connectEmbedded(){
     window.fetch=nativeRequest;
     const probe=await nativeRequest('/version');
     if(!probe.ok)throw Error(${JSON.stringify(language==='en'?'The embedded editor did not return a valid response.':'内置编辑器没有返回有效的编辑器响应。')});
+    const assetCache=new Map();
+    const materialize=async value=>{
+      if(typeof value!=='string'||!value.startsWith('/assets/'))return value;
+      if(!assetCache.has(value))assetCache.set(value,nativeRequest(value).then(response=>{if(!response.ok)throw Error('素材读取失败');return response.blob();}).then(blob=>URL.createObjectURL(blob)));
+      return assetCache.get(value);
+    };
+    globalThis.__vidbricksAssetBlob=value=>materialize(value);
+    const patchSource=(prototype,property)=>{
+      const descriptor=Object.getOwnPropertyDescriptor(prototype,property);if(!descriptor?.set)return;
+      Object.defineProperty(prototype,property,{configurable:true,get:descriptor.get,set(value){
+        if(typeof value!=='string'||!value.startsWith('/assets/'))return descriptor.set.call(this,value);
+        const target=this;descriptor.set.call(target,'');void materialize(value).then(url=>descriptor.set.call(target,url)).catch(()=>{});
+      }});
+    };
+    patchSource(HTMLImageElement.prototype,'src');patchSource(HTMLMediaElement.prototype,'src');
     connect.hidden=true;
     if(await (${claim})()){
       const blob=URL.createObjectURL(new Blob([editorCode],{type:'text/javascript'}));

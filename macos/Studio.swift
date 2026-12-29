@@ -55,6 +55,7 @@ private struct FileTransport: Decodable {
     let transport: String
     let directory: String
     let token: String
+    let agentToken: String?
 }
 private struct FileResponse: Decodable {
     let id: String
@@ -155,7 +156,7 @@ private final class FileSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
-        remove(urlSchemeTask)
+        cancel(urlSchemeTask)
     }
 
     func finish(_ response: FileResponse) {
@@ -175,10 +176,13 @@ private final class FileSchemeHandler: NSObject, WKURLSchemeHandler {
         }
     }
 
-    private func remove(_ task: WKURLSchemeTask) {
+    private func cancel(_ task: WKURLSchemeTask) {
         lock.lock(); defer { lock.unlock() }
         let key = tasks.first(where: {$0.value.0 as AnyObject === task as AnyObject})?.key
-        if let key { tasks.removeValue(forKey:key) }
+        if let key {
+            tasks.removeValue(forKey:key)
+            worker?.sendFileRequest(["type":"cancel","id":key])
+        }
     }
     private func take(_ id:String) -> (WKURLSchemeTask,URLRequest)? {
         lock.lock(); defer { lock.unlock() }
@@ -216,11 +220,12 @@ private final class FileEditorWindowController: NSWindowController, NSWindowDele
         window.isReleasedWhenClosed=false
     }
     required init?(coder:NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func openEditor() {
+    func openEditor(agentToken:String?=nil) {
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps:true)
-        webView.load(URLRequest(url:URL(string:"vidbricks://editor/")!))
+        let suffix = agentToken.map { "#vidbricks=\($0)" } ?? ""
+        webView.load(URLRequest(url:URL(string:"vidbricks://editor/\(suffix)")!))
     }
     func receive(_ response:FileResponse) { handler.finish(response) }
     func windowWillClose(_ notification:Notification) { handler.worker?.stop() }
@@ -815,7 +820,7 @@ private final class Library: ObservableObject {
                 if let transport=msg?.fileTransport, transport.transport=="file-bearer" || transport.transport=="desktop" {
                     if w.fileEditor == nil {
                         w.fileEditor=FileEditorWindowController(worker:w)
-                        w.fileEditor?.openEditor()
+                        w.fileEditor?.openEditor(agentToken:transport.agentToken)
                     }
                     self.sessions[path]=w; self.running.insert(path); self.busy=nil; self.current=nil
                     self.recent.removeAll{$0 == path}; self.recent.insert(path,at:0); self.persist()
@@ -858,7 +863,7 @@ private final class Library: ObservableObject {
         current?.stop();current = nil; busy = nil; status = ui("操作已取消。已创建的文件会保留，可重新打开。", "Cancelled. Created files are available to reopen.")
     }
     func close(_ path:String){
-        let a = NSAlert();a.messageText = ui("停止此工程的编辑器？", "Stop the editor for this project?");a.informativeText = ui("请先在浏览器中保存改动。未保存的草稿可能丢失。", "Save changes in your browser first. Unsaved drafts may be lost.")
+        let a = NSAlert();a.messageText = ui("停止此工程的编辑器？", "Stop the editor for this project?");a.informativeText = ui("请先在编辑器中保存改动。未保存的草稿可能丢失。", "Save changes in the editor first. Unsaved drafts may be lost.")
         a.addButton(withTitle:ui("停止", "Stop"));a.addButton(withTitle:ui("取消", "Cancel"))
         if a.runModal() == .alertFirstButtonReturn {sessions.removeValue(forKey:path)?.stop();running.remove(path);status = ui("工程已停止。", "Project stopped.");failed = false}
     }

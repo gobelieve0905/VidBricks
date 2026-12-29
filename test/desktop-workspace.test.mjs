@@ -122,3 +122,11 @@ test('new projects accept even canvas dimensions without changing the template o
   }
   assert.equal(fs.readFileSync(path.join(template,file),'utf8'),original);
 });
+
+test('新工程创建失败会清理本次留下的半成品目录',async t=>{
+  const root=fixture(t),out=path.join(root,'半成品'),template=path.join(root,'不完整模板');
+  fs.mkdirSync(template);
+  fs.writeFileSync(path.join(template,'package.json'),'{}');
+  await assert.rejects(createFromTemplate(out,'',template));
+  assert.equal(fs.existsSync(out),false);
+});

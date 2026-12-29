@@ -2,7 +2,7 @@ import {editorJobs} from './editor-jobs.mjs';
 import {claimEditor,editorSession} from './editor-session.mjs';
 import {lockSession} from '../src/agent-sessions.mjs';
 import {once} from 'node:events';
-import {aiRequestBytes,projectBytes} from '../src/project-size.mjs';
+import {aiRequestBytes,projectBytes,checkpointBytes} from '../src/project-size.mjs';
 import {buildIdentity} from './build-identity.mjs';
 import {openChats} from './open-chats.mjs';
 import {generated} from './src/generated.mjs';
@@ -112,7 +112,7 @@ async function compile(directory) {
   return {snapshots,registry,job,assets,css,icon,script,version:version.digest('hex'),stamp,initial:stamp()};
 }
 
-export async function startEditor({directory=root,port=0,executable,agent,language,endpoint,hotfixes=hotfixStore(),transport:requestedTransport='auto'}={}) {
+export async function startEditor({directory=root,port=0,executable,agent,language,endpoint,agentToken,agentAuthorize,agentRequest,hotfixes=hotfixStore(),transport:requestedTransport='auto'}={}) {
   const session=editorSession();
   const online=onlineLibrary(undefined,undefined,{store:libraryCache()});
   const resources=renderResources(),{decoder}=resources;
@@ -224,6 +224,16 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     if(req.method==='POST'&&!session.allows(req))return res.writeHead(409).end('编辑会话已失效，请返回当前编辑器');
     if(font)res.setHeader('Access-Control-Allow-Origin','null');
     const json = value=>respond(req,res,['application/json',JSON.stringify(value)]);
+    const agentPrefix='/__vidbricks_agent__';
+    if(req.method==='POST'&&req.url.startsWith(agentPrefix+'/')){
+      if(!agentRequest||!agentToken)return res.writeHead(404).end();
+      const token=req.headers.authorization?.replace(/^Bearer /,'');
+      if(agentAuthorize?!agentAuthorize(token):token!==agentToken)return res.writeHead(401).end();
+      const chunks=[];let bytes=0;
+      for await(const chunk of req){bytes+=chunk.length;if(bytes>checkpointBytes)throw Error('请求过大');chunks.push(chunk);}
+      const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      return json(await agentRequest(req.url.slice(agentPrefix.length),body));
+    }
     if(req.method==='POST'&&['/hotfix/ready','/hotfix/retry','/hotfix/failed'].includes(req.url)){
       if((!fileMode&&!req.headers.origin)||req.headers['content-type']!=='application/json')return res.writeHead(403).end();
       let ticket='';
@@ -544,7 +554,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       case '/icon.svg': return respond(req,res,['image/svg+xml',state.icon]);
       case '/editor.js': return respond(req,res,['text/javascript',state.script]);
       case '/editor.css': return respond(req,res,['text/css',state.css]);
-      case '/job': return json({...state.job,editorEpoch:session.epoch(),identity:{...identity,sequence:selected()?.sequence??0},manual:manualEdits(state.job),version:state.version,language,endpoint,recent:recentResources(directory),media:listMedia(directory,state.job.manifest)});
+      case '/job': return json({...state.job,editorEpoch:session.epoch(),identity:{...identity,sequence:selected()?.sequence??0},manual:manualEdits(state.job),version:state.version,language,endpoint:agentRequest?'/__vidbricks_agent__':endpoint,recent:recentResources(directory),media:listMedia(directory,state.job.manifest)});
       case '/library': return json(listMedia(directory,state.job.manifest));
       case '/version': {
         const patch=selected();
@@ -626,9 +636,11 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     release();
     throw err;
   }
+  const browserUrl=fileBridge?.browserPage?pathToFileURL(fileBridge.browserPage).href:undefined;
   const info={transport,url:transport==='loopback-http'?'http://127.0.0.1:'+server.address().port:undefined,
+    endpoint:agentRequest?'/__vidbricks_agent__':endpoint,agentToken,
     directory:fileBridge?.directory,token:fileBridge?.token,browserPage:fileBridge?.browserPage,
-    browserUrl:fileBridge?.browserPage?pathToFileURL(fileBridge.browserPage).href:undefined};
+    browserUrl:browserUrl&&agentToken?browserUrl+'#vidbricks='+agentToken:browserUrl};
   const supervisor=createSessionSupervisor();
   supervisor.add(()=>release());
   supervisor.add(()=>{removeSessionMarker(editorSessionDir);});

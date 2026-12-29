@@ -15,6 +15,8 @@ test('Windows 内置编辑器通过 WebView2 消息通道启动',()=>{
   const embedded=html.slice(html.indexOf('async function connectEmbedded'));
   assert.doesNotMatch(embedded,/showDirectoryPicker/);
   assert.match(embedded,/window\.fetch=nativeRequest/);
+  assert.match(embedded,/__vidbricksAssetBlob/);
+  assert.match(embedded,/HTMLImageElement\.prototype,'src'/);
 });
 
 test('Windows 构建随应用打包 WebView2 组件且不打开外部浏览器',()=>{
@@ -50,6 +52,8 @@ test('Windows 构建随应用打包 WebView2 组件且不打开外部浏览器',
   assert.match(host,/IsInPrivateModeEnabled/);
   assert.match(host,/CleanupStaleUserDataFolders/);
   assert.match(host,/RemoveUserDataFolder/);
+  assert.match(host,/initializationTimer/);
+  assert.match(host,/initialization timed out/);
   assert.match(workspaceSource,/CreateJobObject/);
   assert.match(workspaceSource,/TerminateJobObject/);
   assert.match(workspaceSource,/JobObjectLimitKillOnJobClose/);
@@ -58,5 +62,12 @@ test('Windows 构建随应用打包 WebView2 组件且不打开外部浏览器',
   const embedded=studio.slice(studio.indexOf('void ShowStudio(Workspace worker)'));
   assert.match(embedded,/if\(worker!=null && !String\.IsNullOrEmpty\(worker\.FileTransportToken\)\)/);
   assert.match(embedded,/WebView2Host\.Open\(this,worker,worker\.Url\)/);
+  assert.match(embedded,/worker\.Stop\(\)/);
+});
+
+test('Windows 桌面回包保留成功状态字段',()=>{
+  const studio=fs.readFileSync(path.join(root,'bin.mjs'),'utf8');
+  assert.match(studio,/reply\.ok=response\.ok/);
+  assert.match(studio,/type==='cancel'/);
 });
 

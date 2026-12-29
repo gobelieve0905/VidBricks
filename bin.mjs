@@ -47,39 +47,60 @@ async function studio(input) {
   const service=await daemon();
   const endpoint=service.transport==='file-bearer'?undefined:daemonEndpoint(service);
   const lease=await acquireDaemonLease(service);
-  let editor;
+  let editor,internalToken,studioToken;
+  const agentTokens=new Set();
+  const internalTransport=true;
   try {
+    if(internalTransport){
+      const binding=await stage(service,'register',{root,args:[...agent?['--agent',agent]:[],...pi?['--pi',pi]:[]],
+        port:0,internal:true,executable:pi,agent,lease:lease.token});
+      internalToken=new URL(binding.url).hash.slice(1).match(/(?:^|&)vidbricks=([a-f0-9]{64})(?:&|$)/)?.[1];
+      if(!internalToken)throw Error('VidBricks 内部编辑器令牌无效');
+      agentTokens.add(internalToken);
+    }
     editor=await startEditor({directory:root,port,executable:pi,agent,endpoint,language:process.env.VIDBRICKS_LANGUAGE,
+      agentToken:internalToken,
+      agentAuthorize:token=>agentTokens.has(token),
+      agentRequest:internalTransport?async(route,body)=>stage(service,'agent-sync',{studioToken:internalToken,body}):undefined,
       transport:desktopFile?'desktop':file?'file-bearer':'auto'});
   } catch(error) {
+    if(internalToken) await stage(service,'unregister',{token:internalToken}).catch(()=>{});
     await lease.release();
     throw error;
   }
-  let studioToken;
   try {
     if(editor.transport==='file-bearer'||editor.transport==='desktop'){
-      console.log('VidBricks file-bearer: '+JSON.stringify({transport:editor.transport,directory:editor.directory,token:editor.token,browserUrl:editor.browserUrl}));
+      if(internalToken) await stage(service,'ready',{token:internalToken,browserUrl:editor.browserUrl});
+      console.log('VidBricks file-bearer: '+JSON.stringify({transport:editor.transport,directory:editor.directory,token:editor.token,agentToken:editor.agentToken,browserUrl:editor.browserUrl}));
       if(desktopFile){
         const {createInterface}=await import('node:readline');
         const inputLines=createInterface({input:process.stdin});
-        let queue=Promise.resolve();
+        const pending=new Map();
         inputLines.on('line',line=>{
-          queue=queue.then(async()=>{
-            let request;
-            try{request=JSON.parse(line);}catch{return;}
+          let request;
+          try{request=JSON.parse(line);}catch{return;}
+          if(request?.type==='cancel'){
+            pending.get(request.id)?.abort();
+            return;
+          }
+          const controller=new AbortController();
+          if(request?.id)pending.set(request.id,controller);
+          void (async()=>{
             const reply={id:request?.id};
             try{
               if(!request?.id||typeof request.url!=='string')throw Error('桌面文件请求无效');
-              const response=await editor.request({method:request.method??'GET',url:request.url,headers:request.headers??{},body:request.body?Buffer.from(request.body,'base64'):undefined});
+              const response=await editor.request({method:request.method??'GET',url:request.url,headers:request.headers??{},body:request.body?Buffer.from(request.body,'base64'):undefined,signal:controller.signal});
+              reply.ok=response.ok;
               reply.status=response.status;
               reply.headers=Object.fromEntries(Object.entries(response.headers??{}).map(([key,value])=>[key,String(value)]));
               reply.body=response.body.toString('base64');
-            }catch(error){reply.error=String(error?.message??error);reply.status=500;}
+            }catch(error){reply.ok=false;reply.error=String(error?.message??error);reply.status=500;}
+            finally{if(request?.id)pending.delete(request.id);}
             console.log('VidBricks file-response: '+JSON.stringify(reply));
-          }).catch(()=>{});
+          })().catch(()=>{});
         });
-        await new Promise(resolve=>inputLines.once('close',resolve));
-        await queue;
+        await new Promise(resolve=>inputLines.once('close',()=>{for(const controller of pending.values())controller.abort();resolve();}));
+        while(pending.size)await new Promise(resolve=>setTimeout(resolve,25));
         return;
       }
       await new Promise(resolve=>{
@@ -92,7 +113,10 @@ async function studio(input) {
       port:Number(new URL(editor.url).port),executable:pi,agent,lease:lease.token});
     const url=new URL(binding.url);
     studioToken=new URLSearchParams(url.hash.slice(1)).get('vidbricks');
+    agentTokens.add(studioToken);
+    url.hash='vidbricks='+internalToken;
     if (composition) url.searchParams.set('composition',composition);
+    await stage(service,'ready',{token:internalToken});
     await stage(service,'ready',{token:studioToken});
     console.log('VidBricks: '+url.href);
     if (!input.includes('--no-open')) open(url.href);
@@ -103,6 +127,7 @@ async function studio(input) {
   } finally {
     await editor.close();
     if (studioToken) await stage(service,'unregister',{token:studioToken}).catch(()=>{});
+    if (internalToken) await stage(service,'unregister',{token:internalToken}).catch(()=>{});
     await lease.release();
     if (process.connected) process.disconnect();
   }

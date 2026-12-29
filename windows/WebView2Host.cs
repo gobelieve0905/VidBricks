@@ -25,6 +25,7 @@ internal sealed class WebView2Host : IDisposable
     object core;
     Delegate initializationHandler;
     Delegate messageHandler;
+    System.Windows.Forms.Timer initializationTimer;
     bool closed;
     internal bool Initialized { get; private set; }
     internal string LastError { get; private set; }
@@ -148,6 +149,12 @@ internal sealed class WebView2Host : IDisposable
         if(initialized==null) throw new InvalidOperationException(Language.T("WebView2 初始化事件不可用。","WebView2 initialization event is unavailable."));
         initializationHandler=EventHandler(this,initialized,"OnInitialized");
         initialized.AddEventHandler(view,initializationHandler);
+        initializationTimer=new System.Windows.Forms.Timer { Interval=30000 };
+        initializationTimer.Tick+=(s,e)=>{
+            initializationTimer.Stop();
+            if(!Initialized&&!closed)ShowError(new TimeoutException(Language.T("WebView2 初始化超时。","WebView2 initialization timed out.")));
+        };
+        initializationTimer.Start();
         window.Shown+=(s,e)=>{
             try {
                 var source=type.GetProperty("Source",BindingFlags.Instance|BindingFlags.Public);
@@ -181,6 +188,7 @@ internal sealed class WebView2Host : IDisposable
 
     void ShowError(Exception error)
     {
+        initializationTimer?.Stop();
         var message=RuntimeErrorMessage(error);
         LastError=message;
         if(Environment.GetEnvironmentVariable("VIDBRICKS_SUPPRESS_WEBVIEW2_ERROR")!="1")
@@ -214,6 +222,7 @@ internal sealed class WebView2Host : IDisposable
             messageHandler=EventHandler(this,received,"OnMessage");
             received.AddEventHandler(core,messageHandler);
             Initialized=true;
+            initializationTimer?.Stop();
         } catch(Exception ex) { ShowError(ex); }
     }
 
@@ -232,11 +241,13 @@ internal sealed class WebView2Host : IDisposable
             var message=Call(args,"TryGetWebMessageAsString") as string;
             if(String.IsNullOrEmpty(message)) return;
             var request=Json.DeserializeObject(message) as Dictionary<string,object>;
-            if(request==null || !String.Equals(Convert.ToString(request["type"]),"fetch",StringComparison.Ordinal)) return;
+            if(request==null)return;
+            var type=Convert.ToString(request.ContainsKey("type")?request["type"]:null);
+            if(type!="fetch"&&type!="cancel")return;
             var id=Convert.ToString(request.ContainsKey("id")?request["id"]:null);
             requestId=id;
             var url=Convert.ToString(request.ContainsKey("url")?request["url"]:null);
-            if(String.IsNullOrEmpty(id)||String.IsNullOrEmpty(url)||!url.StartsWith("/",StringComparison.Ordinal))
+            if(String.IsNullOrEmpty(id)||(type=="fetch"&&(String.IsNullOrEmpty(url)||!url.StartsWith("/",StringComparison.Ordinal))))
                 throw new InvalidDataException(Language.T("内置编辑器请求无效。","Invalid embedded editor request."));
             var token=Convert.ToString(request.ContainsKey("token")?request["token"]:null);
             if(String.IsNullOrEmpty(worker.FileTransportToken) || !String.Equals(token,worker.FileTransportToken,StringComparison.Ordinal))
@@ -276,6 +287,7 @@ internal sealed class WebView2Host : IDisposable
 
     public void Dispose()
     {
+        initializationTimer?.Stop();
         if(closed && view.IsDisposed) { RemoveUserDataFolder(userDataFolder); return; }
         closed=true;
         try { window.Close(); } catch(InvalidOperationException) {}

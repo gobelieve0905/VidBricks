@@ -16,8 +16,10 @@ function cleanupStaleDaemonState() {
   if(!Number.isSafeInteger(info?.pid)||info.pid<=0)return;
   try { process.kill(info.pid,0); return; }
   catch(error) { if(error?.code==='EPERM')return; }
-  const bridge=typeof info.directory==='string'?info.directory:path.join(stateDir,'daemon-bridge');
-  fs.rmSync(bridge,{recursive:true,force:true});
+  const fallback=path.resolve(stateDir,'daemon-bridge');
+  const candidate=typeof info.directory==='string'?path.resolve(info.directory):fallback;
+  const stateRoot=path.resolve(stateDir)+path.sep;
+  if(candidate===fallback||candidate.startsWith(stateRoot))fs.rmSync(candidate,{recursive:true,force:true});
   fs.rmSync(daemonFile,{force:true});
 }
 function failure(zh,en) {

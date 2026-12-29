@@ -98,7 +98,7 @@ export async function requestFileHttp(info,{method='GET',url='/',headers={},body
 // Desktop WebViews use the same HTTP-shaped request contract without creating
 // request/response files. The native host still forwards JSON over the child
 // process stdin, while the editor handler runs entirely in memory.
-export async function requestMemoryHttp(handle,{method='GET',url='/',headers={},body}={}){
+export async function requestMemoryHttp(handle,{method='GET',url='/',headers={},body,signal}={}){
   if(typeof handle!=='function')throw Error('内存 HTTP 通道参数无效');
   const bytes=body===undefined?undefined:Buffer.isBuffer(body)?body:ArrayBuffer.isView(body)?
     Buffer.from(body.buffer,body.byteOffset,body.byteLength):Buffer.from(String(body));
@@ -106,7 +106,10 @@ export async function requestMemoryHttp(handle,{method='GET',url='/',headers={},
   const req=requestStream(record);
   req.headers['x-vb-file-transport']='1';
   const res=new FileResponse();
-  await handle(req,res);
+  const abort=()=>res.destroy();
+  signal?.addEventListener('abort',abort,{once:true});
+  try { await handle(req,res); }
+  finally { signal?.removeEventListener('abort',abort); }
   res.setHeader('x-vb-file-transport','1');
   const data=res.body();
   return {ok:res.statusCode>=200&&res.statusCode<300,status:res.statusCode,headers:res.headers,body:data,
