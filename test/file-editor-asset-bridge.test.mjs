@@ -32,7 +32,7 @@ test('桌面文件页面等待内置 WebView 素材响应后再解码图片', {t
         let body='',headers={};
         if(pathname==='/version')body=btoa(JSON.stringify({version:'test'}));
         else if(pathname==='/assets/photo.png'){
-          body='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+          body='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRAD/AP8A/6C9p5MAAAAHdElNRQfqDB0IIRn6bxycAAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTEyLTI5VDA4OjMzOjI1KzAwOjAwXjK5aQAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0xMi0yOVQwODozMzoyNSswMDowMC9vAdUAAAAodEVYdGRhdGU6dGltZXN0YW1wADIwMjYtMTItMjlUMDg6MzM6MjUrMDA6MDB4eiAKAAAADUlEQVQI12P4z8DwHwAFAAH/cpxSZwAAAABJRU5ErkJggg==';
           headers={'content-type':'image/png'};
         }
         setTimeout(()=>{
