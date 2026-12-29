@@ -3,9 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {fileEditorHtml} from '../src/file-http-browser.mjs';
+import {browserRequestPath,fileEditorHtml} from '../src/file-http-browser.mjs';
 import {shellPath} from '../scripts/render/prepare.mjs';
 import {rendererLaunchOptions,launchRenderer} from '../scripts/render/browser.mjs';
+
+test('Windows file 页面请求路径去掉盘符前缀',()=>{
+  assert.equal(browserRequestPath(new URL('/version','file:///D:/VidBricks/browser/index.html')),'/version');
+  assert.equal(browserRequestPath(new URL('/assets/photo.png?rev=1','file:///D:/VidBricks/browser/index.html')),'/assets/photo.png?rev=1');
+  assert.equal(browserRequestPath(new URL('/version','vidbricks://editor')),'/version');
+});
 
 // The native WKWebView/WebView2 host answers these messages over memory. The
 // browser test keeps that contract while avoiding a loopback listener.

@@ -4,6 +4,11 @@ import path from 'node:path';
 const escapeScript=value=>String(value??'').replace(/<\//g,'<\\/');
 const escapeStyle=value=>String(value??'').replace(/<\//g,'<\\/');
 
+export function browserRequestPath(url){
+  const pathname=url.protocol==='file:'?url.pathname.replace(/^\/[A-Za-z]:/,''):url.pathname;
+  return pathname+url.search;
+}
+
 // Build a browser page that speaks the same private file protocol as the Node
 // client. A normal browser receives an explicit directory grant. The embedded
 // WebView2 path uses its host's message channel and never opens a picker.
@@ -22,6 +27,7 @@ export function fileEditorHtml({token,language='zh',ticket='',sequence=0,script=
 <script type="module">
 const token=${JSON.stringify(token)},editorCode=${code},boot=${JSON.stringify({ticket,sequence})};
 const connect=document.querySelector('#vidbricks-file-connect'),button=document.querySelector('#vidbricks-file-choose'),errorBox=document.querySelector('#vidbricks-file-error');
+const requestPath=${browserRequestPath.toString()};
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const base64=bytes=>{let text='';for(let i=0;i<bytes.length;i+=0x8000)text+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(text);};
 const decode=text=>{const raw=atob(text??'');const bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes;};
@@ -72,7 +78,7 @@ const nativeRequest=async(input,options={})=>{
     };
     signal?.addEventListener('abort',abort,{once:true});
     pending.set(id,value=>{signal?.removeEventListener('abort',abort);resolve(value)});
-    try{webview.postMessage(JSON.stringify({type:'fetch',id,token,method,url:url.pathname+url.search,headers,...(bytes?{body:base64(bytes),bodyEncoding:'base64'}:{})}));}
+    try{webview.postMessage(JSON.stringify({type:'fetch',id,token,method,url:requestPath(url),headers,...(bytes?{body:base64(bytes),bodyEncoding:'base64'}:{})}));}
     catch(error){pending.delete(id);signal?.removeEventListener('abort',abort);reject(error)}
   });
   if(!result?.ok)throw Error(result?.error??'文件 HTTP 请求失败');
@@ -91,7 +97,7 @@ async function connectFileSystem(){
     const bytes=body===undefined?undefined:new Uint8Array(await new Response(body).arrayBuffer());
     const id=crypto.randomUUID(),name=id+'.json';
     const file=await requests.getFileHandle(name,{create:true}),writer=await file.createWritable();
-    const record={token,method,url:url.pathname+url.search,headers};
+    const record={token,method,url:requestPath(url),headers};
     if(bytes){record.body=base64(bytes);record.bodyEncoding='base64';}
     await writer.write(JSON.stringify(record));await writer.close();
     const signal=options.signal,deadline=Date.now()+30000;
