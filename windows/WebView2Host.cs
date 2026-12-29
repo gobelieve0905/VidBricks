@@ -257,6 +257,8 @@ internal sealed class WebView2Host : IDisposable
             var id=Convert.ToString(request.ContainsKey("id")?request["id"]:null);
             requestId=id;
             var url=Convert.ToString(request.ContainsKey("url")?request["url"]:null);
+            if(Environment.GetEnvironmentVariable("VIDBRICKS_WEBVIEW2_VERBOSE")=="1")
+                try { Console.Error.WriteLine("WebView2 request "+type+" "+url); } catch { }
             if(String.IsNullOrEmpty(id)||(type=="fetch"&&(String.IsNullOrEmpty(url)||!url.StartsWith("/",StringComparison.Ordinal))))
                 throw new InvalidDataException(Language.T("内置编辑器请求无效。","Invalid embedded editor request."));
             var token=Convert.ToString(request.ContainsKey("token")?request["token"]:null);
