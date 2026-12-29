@@ -51,6 +51,8 @@ test('升级回归只放行已就绪工作区的正常终止信号',()=>{
   assert.match(source,/new Set\(roots\)/);
   assert.match(source,/User Shell Folders/);
   assert.match(source,/Local AppData/);
+  assert.match(source,/if\(msg\.legacyChoice\)/);
+  assert.match(source,/child\.stdin\.write\('stop\\n'\)/);
 });
 
 for(const platform of ['Windows','macOS'])test(platform+' binds release files to the original run and upgrade baseline',t=>{

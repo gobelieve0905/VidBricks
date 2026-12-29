@@ -61,6 +61,11 @@ async function project(mode,dir){
     for await(const line of createInterface({input:child.stdout})){
       const msg=JSON.parse(line);
       if(msg.error)throw Error(msg.error);
+      if(msg.legacyChoice){
+        assert(msg.canStop,'旧版工作区无法交接');
+        child.stdin.write('stop\n');
+        continue;
+      }
       if(!msg.ready)continue;
       const url=new URL(msg.ready);
       assert.equal(url.hostname,'127.0.0.1');
