@@ -220,11 +220,16 @@ internal sealed class WebView2Host : IDisposable
         try {
             core=Property(view,"CoreWebView2");
             if(core==null) throw new InvalidOperationException(Language.T("WebView2 核心对象不可用。","WebView2 core is unavailable."));
+            var settings=Property(core,"Settings");
+            var webMessages=settings==null?null:settings.GetType().GetProperty("IsWebMessageEnabled",BindingFlags.Instance|BindingFlags.Public);
+            if(webMessages!=null)webMessages.SetValue(settings,true,null);
             var received=core.GetType().GetEvent("WebMessageReceived",BindingFlags.Instance|BindingFlags.Public);
             if(received==null) throw new InvalidOperationException(Language.T("WebView2 消息通道不可用。","WebView2 message channel is unavailable."));
             messageHandler=EventHandler(this,received,"OnMessage");
             received.AddEventHandler(core,messageHandler);
             Initialized=true;
+            if(Environment.GetEnvironmentVariable("VIDBRICKS_WEBVIEW2_VERBOSE")=="1")
+                try { Console.Error.WriteLine("WebView2 initialized and web messages enabled"); } catch { }
             if(initializationTimer!=null)initializationTimer.Stop();
         } catch(Exception ex) { ShowError(ex); }
     }
@@ -243,6 +248,8 @@ internal sealed class WebView2Host : IDisposable
         try {
             var message=Call(args,"TryGetWebMessageAsString") as string;
             if(String.IsNullOrEmpty(message)) return;
+            if(Environment.GetEnvironmentVariable("VIDBRICKS_WEBVIEW2_VERBOSE")=="1")
+                try { Console.Error.WriteLine("WebView2 message received"); } catch { }
             var request=Json.DeserializeObject(message) as Dictionary<string,object>;
             if(request==null)return;
             var type=Convert.ToString(request.ContainsKey("type")?request["type"]:null);
@@ -257,6 +264,8 @@ internal sealed class WebView2Host : IDisposable
                 throw new UnauthorizedAccessException(Language.T("内置编辑器通道未授权。","Embedded editor channel is unauthorized."));
             worker.SendFileRequest(message);
         } catch(Exception error) {
+            if(Environment.GetEnvironmentVariable("VIDBRICKS_WEBVIEW2_VERBOSE")=="1")
+                try { Console.Error.WriteLine("WebView2 message failed: "+error.Message); } catch { }
             Post(new FileTransportResponse { id=requestId,error=error.Message,status=500 });
         }
     }
@@ -264,6 +273,8 @@ internal sealed class WebView2Host : IDisposable
     internal void Receive(FileTransportResponse response)
     {
         if(IsClosed || response==null) return;
+        if(Environment.GetEnvironmentVariable("VIDBRICKS_WEBVIEW2_VERBOSE")=="1")
+            try { Console.Error.WriteLine("WebView2 response "+response.status+" "+(String.IsNullOrEmpty(response.error)?"ok":"error")); } catch { }
         var result=new Dictionary<string,object>();
         result["id"]=response.id;
         result["ok"]=String.IsNullOrEmpty(response.error);

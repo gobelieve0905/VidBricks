@@ -277,6 +277,7 @@ jobs:
           if (-not $runtime) { throw 'WebView2 Runtime 安装完成后仍未发现 msedgewebview2.exe' }
           $runtimeFile = $runtime | Select-Object -First 1
           "VIDBRICKS_WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$($runtimeFile.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          'VIDBRICKS_WEBVIEW2_VERBOSE=1' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       # 预览/测试包流程没有 windows-checks 矩阵，因此保留一次完整检查。
       # 正式 rehearse 使用上方 5 个矩阵分组，VIDBRICKS_PREVIEW 为 0，不在这里重复执行。
       - name: Windows 测试包单元与集成检查
