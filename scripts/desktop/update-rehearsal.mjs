@@ -39,8 +39,8 @@ const originalHome=process.env.HOME||os.homedir();
 const rendererCache=process.env.VIDBRICKS_TOOL_CACHE||path.join(win
   ?(process.env.LOCALAPPDATA||path.join(originalHome,'AppData','Local'))
   :path.join(originalHome,'Library','Caches'),'VidBricks','tools');
-const env={...process.env,HOME:root,USERPROFILE:root,APPDATA:path.join(root,'AppData'),
-  LOCALAPPDATA:path.join(root,'LocalAppData'),VIDBRICKS_HOME:path.join(root,'state'),
+const env={...process.env,HOME:root,USERPROFILE:root,APPDATA:path.join(root,'Roaming'),
+  LOCALAPPDATA:path.join(root,'Local'),VIDBRICKS_HOME:path.join(root,'state'),
   VIDBRICKS_TOOL_CACHE:rendererCache,VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'};
 const version=()=>JSON.parse(fs.readFileSync(path.join(resources,'agent/package.json'))).version;
 const portable=path.join(RUNNER_TEMP,'解压 测试',win?'VidBricks.exe':'VidBricks.app/Contents/MacOS/VidBricks');

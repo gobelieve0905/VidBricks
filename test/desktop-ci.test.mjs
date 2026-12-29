@@ -45,7 +45,7 @@ test('升级回归只放行已就绪工作区的正常终止信号',()=>{
   const source=fs.readFileSync(path.join(path.resolve(import.meta.dirname,'..'),'scripts/desktop/update-rehearsal.mjs'),'utf8');
   assert.match(source,/code===0\|\|\(ready&&signal==='SIGTERM'\)/);
   assert.match(source,/code===0\|\|signal==='SIGTERM'/);
-  assert.match(source,/HOME:root,USERPROFILE:root,APPDATA:path\.join\(root,'AppData'\)/);
+  assert.match(source,/HOME:root,USERPROFILE:root,APPDATA:path\.join\(root,'Roaming'\)/);
   assert.match(source,/VIDBRICKS_TOOL_CACHE:rendererCache/);
 });
 
