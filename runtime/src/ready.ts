@@ -103,6 +103,16 @@ export async function textReady(element:HTMLElement,file?:string,family?:string)
   } else checkText(font,text);
 }
 
+// Desktop file channels materialize /assets/ URLs asynchronously. Keep the
+// normal browser path unchanged while allowing the host bridge to delay a
+// decoder until the actual Blob URL has been installed on the element.
+function afterAssetReady<T>(element:Element,task:()=>T|PromiseLike<T>):Promise<T> {
+  const ready=(globalThis as any).__vidbricksAssetReady;
+  if(typeof ready!=='function')return Promise.resolve(task());
+  try { return Promise.resolve(ready(element)).then(task); }
+  catch(error) { return Promise.reject(error); }
+}
+
 // The host awaits all tasks from the synchronous commit before publishing a
 // frame number. Canceled seeks can neither publish nor unblock a later frame.
 export function barriers(signal:AbortSignal,ms:number) {
@@ -140,7 +150,9 @@ export function frameReady(signal:AbortSignal,ms:number){
 
 export function inspect(element:HTMLElement,time:number,fps:number,signal:AbortSignal,
     wait:(name:string,task:Promise<unknown>)=>void,probes?:Map<string,HTMLImageElement>) {
-  for (const img of element.querySelectorAll('img')) wait(img.getAttribute('src')??'图片',img.decode());
+  for (const img of element.querySelectorAll('img')) {
+    wait(img.getAttribute('src')??'图片',afterAssetReady(img,()=>img.decode()));
+  }
   const images=element.querySelectorAll<SVGImageElement>('svg image');
   const filters=element.querySelectorAll<SVGFEImageElement>('svg feImage');
   for(const image of [...images,...filters]){
@@ -157,17 +169,17 @@ export function inspect(element:HTMLElement,time:number,fps:number,signal:AbortS
         cache.set(href,probe);
       }
     }
-    wait(href.slice(0,160),probe.decode());
+    wait(href.slice(0,160),afterAssetReady(probe,()=>probe.decode()));
   }
   for (const clip of element.querySelectorAll<HTMLMediaElement>('video,audio')) {
     if(clip.parentElement?.hasAttribute('data-vb-held'))continue;
     // Speculative seeks never unblock the visible element. On promotion
     // the normal barrier checks the requested timestamp and decoder state.
     if(clip.parentElement?.hasAttribute('data-vb-ahead')){
-      void mediaReady(clip,(time+Number(clip.parentElement.dataset.vbAhead)+0.25)/fps,signal).catch(()=>{});
+      void afterAssetReady(clip,()=>mediaReady(clip,(time+Number(clip.parentElement.dataset.vbAhead)+0.25)/fps,signal)).catch(()=>{});
       continue;
     }
     // Sample just inside the frame to avoid rounding to the preceding timestamp.
-    wait(clip.getAttribute('src')??'媒体',mediaReady(clip,(time+0.25)/fps,signal));
+    wait(clip.getAttribute('src')??'媒体',afterAssetReady(clip,()=>mediaReady(clip,(time+0.25)/fps,signal)));
   }
 }

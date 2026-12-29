@@ -5,10 +5,14 @@ export function drawingPreview(surface,load){
   let active,sequence=0,seek;
   const assetBridge=`
 let __vidbricksPort;
+let __vidbricksResolvePort;
+const __vidbricksPortReady=new Promise(resolve=>{__vidbricksResolvePort=resolve;});
 const __vidbricksAssets=new Map();
+const __vidbricksPending=new WeakMap();
+const __vidbricksImagePlaceholder='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
 const __vidbricksAsset=async value=>{
   if(typeof value!=='string'||!value.startsWith('/assets/'))return value;
-  if(!__vidbricksPort)return value;
+  if(!__vidbricksPort)await __vidbricksPortReady;
   if(!__vidbricksAssets.has(value))__vidbricksAssets.set(value,new Promise((resolve,reject)=>{
     const id=globalThis.crypto?.randomUUID?.()??Date.now()+'-'+Math.random().toString(16).slice(2);
     const done=event=>{if(event.data?.type!=='vidbricks-asset-result'||event.data.id!==id)return;__vidbricksPort.removeEventListener('message',done);if(!event.data.ok)reject(Error(event.data.error||'素材读取失败'));else resolve(URL.createObjectURL(new Blob([event.data.body],{type:event.data.mime||'application/octet-stream'})));};
@@ -17,11 +21,14 @@ const __vidbricksAsset=async value=>{
   return __vidbricksAssets.get(value);
 };
 globalThis.__vidbricksAssetBlob=__vidbricksAsset;
+globalThis.__vidbricksAssetReady=element=>__vidbricksPending.get(element)??Promise.resolve();
 const __vidbricksFetch=globalThis.fetch;
 globalThis.fetch=async(input,options)=>{const value=typeof input==='string'?input:input?.url;if(typeof value==='string'&&value.startsWith('/assets/'))return __vidbricksFetch(await __vidbricksAsset(value),options);return __vidbricksFetch(input,options);};
-const __vidbricksPatch=(prototype,property)=>{const descriptor=Object.getOwnPropertyDescriptor(prototype,property);if(!descriptor?.set)return;Object.defineProperty(prototype,property,{configurable:true,get:descriptor.get,set(value){if(typeof value!=='string'||!value.startsWith('/assets/'))return descriptor.set.call(this,value);const target=this;descriptor.set.call(target,'');void __vidbricksAsset(value).then(url=>descriptor.set.call(target,url)).catch(()=>{});}});};
-__vidbricksPatch(HTMLImageElement.prototype,'src');__vidbricksPatch(HTMLMediaElement.prototype,'src');
-addEventListener('message',event=>{if(!event.ports?.[0])return;__vidbricksPort=event.ports[0];__vidbricksPort.start?.();});`;
+const __vidbricksPatch=(prototype,property,placeholder)=>{const descriptor=Object.getOwnPropertyDescriptor(prototype,property);if(!descriptor?.set)return;Object.defineProperty(prototype,property,{configurable:true,get:descriptor.get,set(value){if(typeof value!=='string'||!value.startsWith('/assets/')){__vidbricksPending.delete(this);return descriptor.set.call(this,value);}const target=this;const pending=__vidbricksAsset(value).then(url=>{if(__vidbricksPending.get(target)===pending)descriptor.set.call(target,url);return url;});__vidbricksPending.set(target,pending);descriptor.set.call(target,placeholder);pending.catch(()=>{});}});};
+__vidbricksPatch(HTMLImageElement.prototype,'src',__vidbricksImagePlaceholder);__vidbricksPatch(HTMLMediaElement.prototype,'src','');
+const __vidbricksDecode=HTMLImageElement.prototype.decode;
+HTMLImageElement.prototype.decode=async function(){const pending=__vidbricksPending.get(this);if(pending&&__vidbricksPort)await pending;return __vidbricksDecode.call(this);};
+addEventListener('message',event=>{if(!event.ports?.[0])return;__vidbricksPort=event.ports[0];__vidbricksPort.start?.();__vidbricksResolvePort?.();__vidbricksResolvePort=undefined;});`;
   const decoder=frameDecoder(true);
   function close(){
     seek?.abort();decoder.close();

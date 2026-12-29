@@ -119,6 +119,60 @@ test('视频首次加载后等待目标帧，旧事件不能解除等待',async 
   await finish();
 });
 
+test('桌面文件通道在素材完成后才调用图片解码',async t=>{
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const oldReady=globalThis.__vidbricksAssetReady;
+  const oldDocument=globalThis.document;
+  let decoded=false,materialized=false;
+  globalThis.__vidbricksAssetReady=()=>pending;
+  globalThis.document={fonts:{ready:Promise.resolve()}};
+  const image={getAttribute:()=>'/assets/photo.png',decode:async()=>{decoded=true;assert.equal(materialized,true);}};
+  const element={querySelectorAll:selector=>selector==='img'?[image]:[]};
+  t.after(()=>{
+    if(oldReady)globalThis.__vidbricksAssetReady=oldReady;else delete globalThis.__vidbricksAssetReady;
+    if(oldDocument)globalThis.document=oldDocument;else delete globalThis.document;
+  });
+  const controller=new AbortController();
+  const ready=frameReady(controller.signal,1000);
+  inspect(element,0,30,controller.signal,ready.layer('photo'));
+  await Promise.resolve();
+  assert.equal(decoded,false);
+  materialized=true;
+  release();
+  await ready.publish();
+  assert.equal(decoded,true);
+});
+
+test('桌面文件通道在素材完成后才启动媒体定位',async t=>{
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const oldReady=globalThis.__vidbricksAssetReady;
+  const oldDocument=globalThis.document;
+  globalThis.__vidbricksAssetReady=()=>pending;
+  globalThis.document={fonts:{ready:Promise.resolve()}};
+  const clip=new Clip();
+  clip.getAttribute=()=>'/assets/music.mp3';
+  const element={querySelectorAll:selector=>selector==='video,audio'?[clip]:[]};
+  t.after(()=>{
+    if(oldReady)globalThis.__vidbricksAssetReady=oldReady;else delete globalThis.__vidbricksAssetReady;
+    if(oldDocument)globalThis.document=oldDocument;else delete globalThis.document;
+  });
+  const controller=new AbortController();
+  const {wait,finish}=barriers(controller.signal,1000);
+  inspect(element,0,30,controller.signal,(name,task)=>wait('media',name,task));
+  await Promise.resolve();
+  assert.equal(clip.time,0);
+  release();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(clip.time,0.25/30);
+  clip.seeking=false;
+  clip.readyState=4;
+  clip.emit('seeked');
+  await finish();
+});
+
 test('就绪超时保留素材上下文，取消后清理监听器',async t=>{
   const {clip,seek}=fixture(t);
   const controller=new AbortController();

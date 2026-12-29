@@ -9,6 +9,7 @@ import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {copyStarter} from './starter-fixture.mjs';
 import {fileEditorHtml} from '../src/file-http-browser.mjs';
+import {cleanupEditorSession} from '../macos/workspace.mjs';
 import {readFileSync} from 'node:fs';
 
 test('macOS WKWebView 使用非持久网页数据存储',()=>{
@@ -19,6 +20,9 @@ test('macOS WKWebView 使用非持久网页数据存储',()=>{
 test('macOS workspace 取消时终止带 IPC 的 active 子进程',()=>{
   const workspace=readFileSync(new URL('../macos/workspace.mjs',import.meta.url),'utf8');
   assert.match(workspace,/if \(active\.connected\) active\.disconnect\(\);\s*try \{ active\.kill\(\);/);
+  assert.match(workspace,/stdio:output\?\['pipe','pipe','pipe','ipc'\]/);
+  assert.match(workspace,/result\.signal/);
+  assert.match(workspace,/编辑器进程在启动时被系统终止/);
 });
 
 test('macOS WKWebView 自定义地址自动进入内存通道',()=>{
@@ -28,6 +32,16 @@ test('macOS WKWebView 自定义地址自动进入内存通道',()=>{
   assert.match(html,/return browserFetch\(input,options\)/);
 });
 
+test('桌面文件通道等待素材桥接完成后再解码图片',()=>{
+  const html=fileEditorHtml({token:'a'.repeat(64),claimEditor:'()=>true',script:'window.__editorReady=true;'});
+  assert.match(html,/const pendingSources=new WeakMap\(\)/);
+  assert.match(html,/const originalImageDecode=HTMLImageElement\.prototype\.decode/);
+  assert.match(html,/if\(pending\)await pending/);
+  assert.match(html,/imagePlaceholder/);
+  assert.match(html,/globalThis\.__vidbricksAssetReady=element=>pendingSources\.get\(element\)\?\?Promise\.resolve\(\)/);
+  assert.equal((html.match(/patchSource\(HTMLImageElement\.prototype,'src',materialize\)/g)??[]).length,2);
+  assert.doesNotMatch(html,/descriptor\.set\.call\(target,''\);void materialize/);
+});
 test('桌面文件通道协议可驱动编辑器页面和请求',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-desktop-file-'));
   const state=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-desktop-state-'));
@@ -59,4 +73,30 @@ test('桌面文件通道协议可驱动编辑器页面和请求',async t=>{
   child.stdin.end();
   const [code]=await once(child,'exit');
   assert.equal(code,0,errors.join(''));
+});
+
+test('macOS 内置编辑器主动退出不进入启动失败状态',()=>{
+  const swift=readFileSync(new URL('../macos/Studio.swift',import.meta.url),'utf8');
+  const workspace=readFileSync(new URL('../macos/workspace.mjs',import.meta.url),'utf8');
+  assert.match(swift,/var stopRequested: Bool \{ stopped \}/);
+  assert.match(swift,/if w\.stopRequested \{[\s\S]*self\.failed = false[\s\S]*self\.status = ui\("工程已关闭。", "Project closed\."\)/);
+  assert.match(workspace,/if\(ready && cancellation\.signal\.aborted && result\.signal==='SIGTERM'\)return;/);
+});
+
+test('宿主在编辑器进程退出后清理会话目录和文件桥接残留',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-editor-cleanup-'));
+  const session=path.join(root,'.vidbricks','editor');
+  try {
+    fs.mkdirSync(path.join(session,'http-bridge','browser'),{recursive:true});
+    fs.writeFileSync(path.join(session,'.session.json'),'失效会话');
+    fs.writeFileSync(path.join(session,'http-bridge','browser','index.html'),'残留页面');
+    assert.equal(cleanupEditorSession(root),true);
+    assert.equal(fs.existsSync(session),false);
+  } finally { fs.rmSync(root,{recursive:true,force:true}); }
+});
+
+test('macOS workspace 退出后清理编辑器会话目录',()=>{
+  const workspace=readFileSync(new URL('../macos/workspace.mjs',import.meta.url),'utf8');
+  assert.match(workspace,/export function cleanupEditorSession\(folder\)\{[\s\S]*path\.join\(folder,'\.vidbricks','editor'\)[\s\S]*fs\.rmSync/);
+  assert.match(workspace,/clearTimeout\(timer\);\s*cleanupEditorSession\(folder\);\s*const code=result\.code/);
 });

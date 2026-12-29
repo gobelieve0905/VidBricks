@@ -74,6 +74,7 @@ private final class Worker {
     var browser: NSRunningApplication?
     var fileEditor: FileEditorWindowController?
     private var stopped=false
+    var stopRequested: Bool { stopped }
     func start(_ args:[String], deliver:@escaping (Message?)->Void) throws {
         process.executableURL = resources.appendingPathComponent("runtime/node")
         process.arguments = [resources.appendingPathComponent("workspace.mjs").path] + args
@@ -419,13 +420,21 @@ private final class UpdateManager: ObservableObject {
                     try await activateHotfix(digest)
                     return
                 }
-                let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+                // Keep release comparison on the base semantic version. Test
+                // builds still need their complete package identity in the
+                // hotfix status shown to the user.
+                let baseVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+                let packageVersion = displayVersion
                 func checkPatch(_ warning: String = "") async throws {
                     defer { if !warning.isEmpty { status += " · " + warning } }
                     stage = ui("检查应用补丁", "Checking hotfixes")
                     status = stage + "…"
                     let patch = try await hotfix("check")
-                    let label = patch.version ?? current
+                    let label = if let patchVersion = patch.version, patchVersion != baseVersion {
+                        patchVersion
+                    } else {
+                        packageVersion
+                    }
                     guard let digest = patch.digest else {
                         status = patch.message ?? (ui("补丁已是最新 v", "Hotfix up to date · v") + label)
                         return
@@ -454,7 +463,7 @@ private final class UpdateManager: ObservableObject {
                     throw URLError(.cannotParseResponse)
                 }
                 let version = String(tag.dropFirst())
-                guard version.compare(current, options:.numeric) == .orderedDescending else {
+                guard version.compare(baseVersion, options:.numeric) == .orderedDescending else {
                     try await checkPatch()
                     return
                 }
@@ -805,6 +814,14 @@ private final class Library: ObservableObject {
         do {
             try w.start([mode,path,entry]) { [weak self,weak w] msg in
                 guard let self, let w, self.current === w || self.sessions[path] === w else {return}
+                if w.stopRequested {
+                    self.running.remove(path)
+                    if self.sessions[path] === w { self.sessions[path] = nil }
+                    if self.current === w { self.current = nil; self.busy = nil }
+                    self.failed = false
+                    if self.busy == nil { self.status = ui("工程已关闭。", "Project closed.") }
+                    return
+                }
                 if msg == nil || msg?.error != nil {
                     if msg == nil {
                         w.fileEditor?.window?.delegate=nil

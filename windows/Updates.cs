@@ -187,7 +187,8 @@ internal sealed partial class Library
                     using(var worker=new Workspace()) patch=await worker.Run("hotfix","check");
                     if(IsDisposed || updateCancellation.IsCancellationRequested) return;
                     if(String.IsNullOrEmpty(patch.digest)) {
-                        UpdateStatus((patch.message??(Language.T("补丁已是最新 v","Hotfix up to date · v")+patch.version))+warning); return;
+                        string packageVersion=String.IsNullOrEmpty(patch.version) || patch.version==currentVersion ? DisplayVersion() : patch.version;
+                        UpdateStatus((patch.message??(Language.T("补丁已是最新 v","Hotfix up to date · v")+packageVersion))+warning); return;
                     }
                     if(!download || explicitInstall || !automatic.Checked) {
                         pendingHotfix=patch.digest;

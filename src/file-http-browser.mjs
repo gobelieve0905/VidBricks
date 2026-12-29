@@ -29,6 +29,27 @@ const webview=window.chrome?.webview;
 const embeddedScheme=location.protocol==='vidbricks:';
 const browserFetch=window.fetch.bind(window);
 const pending=new Map();
+const pendingSources=new WeakMap();
+const imagePlaceholder='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+const patchSource=(prototype,property,materialize)=>{
+  const descriptor=Object.getOwnPropertyDescriptor(prototype,property);if(!descriptor?.set)return;
+  Object.defineProperty(prototype,property,{configurable:true,get:descriptor.get,set(value){
+    if(typeof value!=='string'||!value.startsWith('/assets/')){pendingSources.delete(this);return descriptor.set.call(this,value);}
+    const target=this,pending=materialize(value).then(url=>{
+      if(pendingSources.get(target)===pending)descriptor.set.call(target,url);
+      return url;
+    });
+    pendingSources.set(target,pending);
+    descriptor.set.call(target,prototype===HTMLImageElement.prototype?imagePlaceholder:'');
+    pending.catch(()=>{});
+  }});
+};
+const originalImageDecode=HTMLImageElement.prototype.decode;
+HTMLImageElement.prototype.decode=async function(){
+  const pending=pendingSources.get(this);
+  if(pending)await pending;
+  return originalImageDecode.call(this);
+};
 webview?.addEventListener('message',event=>{
   const result=typeof event.data==='string'?(()=>{try{return JSON.parse(event.data)}catch{return{}}})():event.data;
   const resolve=pending.get(result?.id);if(!resolve)return;pending.delete(result.id);resolve(result);
@@ -99,14 +120,8 @@ async function connectFileSystem(){
     return assetCache.get(value);
   };
   globalThis.__vidbricksAssetBlob=value=>materialize(value);
-  const patchSource=(prototype,property)=>{
-    const descriptor=Object.getOwnPropertyDescriptor(prototype,property);if(!descriptor?.set)return;
-    Object.defineProperty(prototype,property,{configurable:true,get:descriptor.get,set(value){
-      if(typeof value!=='string'||!value.startsWith('/assets/'))return descriptor.set.call(this,value);
-      const target=this;descriptor.set.call(target,'');void materialize(value).then(url=>descriptor.set.call(target,url)).catch(()=>{});
-    }});
-  };
-  patchSource(HTMLImageElement.prototype,'src');patchSource(HTMLMediaElement.prototype,'src');
+  globalThis.__vidbricksAssetReady=element=>pendingSources.get(element)??Promise.resolve();
+  patchSource(HTMLImageElement.prototype,'src',materialize);patchSource(HTMLMediaElement.prototype,'src',materialize);
   connect.hidden=true;
   if(await (${claim})()){
     const blob=URL.createObjectURL(new Blob([editorCode],{type:'text/javascript'}));
@@ -126,14 +141,8 @@ async function connectEmbedded(){
       return assetCache.get(value);
     };
     globalThis.__vidbricksAssetBlob=value=>materialize(value);
-    const patchSource=(prototype,property)=>{
-      const descriptor=Object.getOwnPropertyDescriptor(prototype,property);if(!descriptor?.set)return;
-      Object.defineProperty(prototype,property,{configurable:true,get:descriptor.get,set(value){
-        if(typeof value!=='string'||!value.startsWith('/assets/'))return descriptor.set.call(this,value);
-        const target=this;descriptor.set.call(target,'');void materialize(value).then(url=>descriptor.set.call(target,url)).catch(()=>{});
-      }});
-    };
-    patchSource(HTMLImageElement.prototype,'src');patchSource(HTMLMediaElement.prototype,'src');
+    globalThis.__vidbricksAssetReady=element=>pendingSources.get(element)??Promise.resolve();
+    patchSource(HTMLImageElement.prototype,'src',materialize);patchSource(HTMLMediaElement.prototype,'src',materialize);
     connect.hidden=true;
     if(await (${claim})()){
       const blob=URL.createObjectURL(new Blob([editorCode],{type:'text/javascript'}));

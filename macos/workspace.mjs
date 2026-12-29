@@ -31,6 +31,19 @@ export function inspect(folder){
   return {composition:report.compositions[0].id,editable:true,install:false,
     migrate:report.status==='convertible',layers:report.compositions.reduce((n,c)=>n+c.ids.length,0)};
 }
+export function cleanupEditorSession(folder){
+  if(!folder)return false;
+  const directory=path.join(folder,'.vidbricks','editor');
+  try {
+    // This directory is reserved for the active editor bridge and marker.
+    // Removing it recursively also clears bridge files left by a forced
+    // SIGTERM before the agent's own supervisor can run.
+    fs.rmSync(directory,{recursive:true,force:true});
+    return true;
+  } catch {
+    return false;
+  }
+}
 const base=path.join(resources,'standard');
 // Windows has no APFS clone. Copy independent files concurrently, never link a
 // writable project to the app or to another project's node_modules.
@@ -172,11 +185,13 @@ function stopActive(){
   try { active.kill(); } catch { /* The child may have exited during disconnect. */ }
 }
 function run(root,args,output,notice){
-  active=spawn(process.execPath,args,{cwd:root,windowsHide:true,stdio:output?['pipe','pipe','inherit','ipc']:['ignore','ignore','inherit'],env:{...process.env,PATH:[path.dirname(process.execPath),process.env.PATH].filter(Boolean).join(path.delimiter)}});
+  active=spawn(process.execPath,args,{cwd:root,windowsHide:true,stdio:output?['pipe','pipe','pipe','ipc']:['ignore','ignore','inherit'],env:{...process.env,PATH:[path.dirname(process.execPath),process.env.PATH].filter(Boolean).join(path.delimiter)}});
   activeInput=active.stdin;
   if(notice)active.on('message',notice);
   if(output)createInterface({input:active.stdout}).on('line',output);
-  return once(active,'exit').then(([code])=>{activeInput=undefined;active=null;return code;});
+  let stderr='';
+  if(output)active.stderr.on('data',chunk=>{stderr=(stderr+String(chunk)).slice(-8192);});
+  return once(active,'exit').then(([code,signal])=>{activeInput=undefined;active=null;return {code,signal,stderr};});
 }
 function enableNativeFileInput(){
   if(nativeFileInput)return;
@@ -240,8 +255,9 @@ async function main(){
   // loopback HTTP listener or open an external browser.
   const args=[agent,'studio','--no-open','--desktop-file','--composition',plan.composition];
   let ready=false,reason=ui('编辑器启动失败，请重试。','Editor failed to start. Please retry.');
+  const defaultReason=reason;
   const timer=setTimeout(()=>{reason=ui('启动超时。请检查工程后重试。', 'Startup timed out. Check the project and retry.');stopActive();},90000);
-  const code=await run(folder,args,line=>{
+  const result=await run(folder,args,line=>{
     const m=line.match(/^VidBricks: (http:\/\/127\.0\.0\.1:\d+\/\?composition=[\w-]+#vidbricks=[a-f0-9]{64})$/);
     if(/^VidBricks file-response: /.test(line)){
       try{send({fileResponse:JSON.parse(line.slice('VidBricks file-response: '.length))});}catch{}
@@ -261,7 +277,19 @@ async function main(){
     if(typeof message?.startup==='string')send({progress:message.startup});
   });
   clearTimeout(timer);
-  if(!ready||code!==0)fail(`${reason}${ui('（退出码：',' (exit code: ')}${code ?? ui('已停止', 'stopped')}${ui('）',')')}`);
+  cleanupEditorSession(folder);
+  const code=result.code;
+  // SIGTERM is the expected shutdown path when the native desktop host closes
+  // an already-started editor. Do not turn that lifecycle event into a startup
+  // error sent back to the project library.
+  if(ready && cancellation.signal.aborted && result.signal==='SIGTERM')return;
+  if(!ready||code!==0){
+    if(!ready && reason===defaultReason){
+      if(!result.signal && result.stderr.trim()) reason=result.stderr.trim().split(/\r?\n/).filter(Boolean).at(-1).slice(0,800);
+      else if(result.signal) reason=ui('编辑器进程在启动时被系统终止。','The editor process was terminated during startup.');
+    }
+    fail(`${reason}${ui('（退出码：',' (exit code: ')}${code ?? (result.signal?result.signal:ui('已停止', 'stopped'))}${ui('）',')')}`);
+  }
 }
 if(process.argv[1] && path.relative(process.argv[1],fileURLToPath(import.meta.url))===''){
   const stop=()=>{cancellation.abort();stopActive();};

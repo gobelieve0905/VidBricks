@@ -20,6 +20,15 @@ test('desktop application identity and plugin version match the release',()=>{
   assert.ok(read('docs/releases/v'+version+'.md').startsWith('# VidBricks '+version));
 });
 
+test('macOS 更新状态保留完整测试包版本名',()=>{
+  const source=read('macos/Studio.swift');
+  assert.ok(source.includes('let packageVersion = displayVersion'));
+  assert.ok(source.includes('patchVersion != baseVersion'));
+  assert.ok(/else\s*\{\s*packageVersion\s*\}/.test(source));
+  const windows=read('windows/Updates.cs');
+  assert.ok(windows.includes('patch.version==currentVersion ? DisplayVersion() : patch.version'));
+});
+
 test('release links use the app, installer and Skill artifact names for this version',()=>{
   for(const file of ['README.md','README.en.md']){
     const guide=read(file);
