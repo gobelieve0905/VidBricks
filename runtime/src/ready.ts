@@ -175,8 +175,9 @@ export function inspect(element:HTMLElement,time:number,fps:number,signal:AbortS
     if(clip.parentElement?.hasAttribute('data-vb-held'))continue;
     // Speculative seeks never unblock the visible element. On promotion
     // the normal barrier checks the requested timestamp and decoder state.
-    if(clip.parentElement?.hasAttribute('data-vb-ahead')){
-      void afterAssetReady(clip,()=>mediaReady(clip,(time+Number(clip.parentElement.dataset.vbAhead)+0.25)/fps,signal)).catch(()=>{});
+    const ahead=clip.parentElement?.dataset.vbAhead;
+    if(ahead!==undefined){
+      void afterAssetReady(clip,()=>mediaReady(clip,(time+Number(ahead)+0.25)/fps,signal)).catch(()=>{});
       continue;
     }
     // Sample just inside the frame to avoid rounding to the preceding timestamp.
