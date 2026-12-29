@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
+using System.Runtime.InteropServices;
 
 internal static class Language
 {
@@ -97,10 +98,59 @@ internal sealed class Workspace : IDisposable
     internal static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
     readonly Process process=new Process();
     readonly object inputLock=new object();
+    IntPtr job=IntPtr.Zero;
     internal string Url;
     internal string FileTransportToken { get; set; }
     internal WebView2Host WebView { get; set; }
     internal bool Stopped { get; private set; }
+
+    const int JobObjectExtendedLimitInformation=9;
+    const uint JobObjectLimitKillOnJobClose=0x2000;
+    [StructLayout(LayoutKind.Sequential)] struct IoCounters
+    {
+        public ulong ReadOperationCount,WriteOperationCount,OtherOperationCount;
+        public ulong ReadTransferCount,WriteTransferCount,OtherTransferCount;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct BasicLimitInformation
+    {
+        public long PerProcessUserTimeLimit,PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize,MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public IntPtr Affinity;
+        public uint PriorityClass,SchedulingClass;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct ExtendedLimitInformation
+    {
+        public BasicLimitInformation BasicLimitInformation;
+        public IoCounters IoInfo;
+        public UIntPtr ProcessMemoryLimit,JobMemoryLimit,PeakProcessMemoryUsed,PeakJobMemoryUsed;
+    }
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr CreateJobObject(IntPtr attributes,string name);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job,int type,IntPtr info,uint length);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool AssignProcessToJobObject(IntPtr job,IntPtr process);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool TerminateJobObject(IntPtr job,uint code);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool CloseHandle(IntPtr handle);
+
+    static IntPtr CreateProcessJob(Process process)
+    {
+        IntPtr handle=IntPtr.Zero,buffer=IntPtr.Zero;
+        try {
+            handle=CreateJobObject(IntPtr.Zero,null);
+            if(handle==IntPtr.Zero)return IntPtr.Zero;
+            var limits=new ExtendedLimitInformation();
+            limits.BasicLimitInformation.LimitFlags=JobObjectLimitKillOnJobClose;
+            var size=Marshal.SizeOf(typeof(ExtendedLimitInformation));
+            buffer=Marshal.AllocHGlobal(size);
+            Marshal.StructureToPtr(limits,buffer,false);
+            if(!SetInformationJobObject(handle,JobObjectExtendedLimitInformation,buffer,(uint)size) ||
+               !AssignProcessToJobObject(handle,process.Handle)) {
+                CloseHandle(handle);return IntPtr.Zero;
+            }
+            return handle;
+        } catch { if(handle!=IntPtr.Zero)CloseHandle(handle);return IntPtr.Zero; }
+        finally { if(buffer!=IntPtr.Zero)Marshal.FreeHGlobal(buffer); }
+    }
 
     // Only the endpoint produced by this installation's workspace may be
     // passed to the shell. Keep the session token in the URL fragment.
@@ -146,6 +196,7 @@ internal sealed class Workspace : IDisposable
         info.StandardOutputEncoding=Encoding.UTF8;
         if(command=="new" || command=="migrate") info.EnvironmentVariables["UV_THREADPOOL_SIZE"]="12";
         process.Start();
+        job=CreateProcessJob(process);
         Reply last=null;
         string line;
         while((line=await process.StandardOutput.ReadLineAsync())!=null) {
@@ -184,6 +235,22 @@ internal sealed class Workspace : IDisposable
         try { process.StandardInput.Close(); }
         catch (InvalidOperationException) {}
         catch (IOException) {}
+        try {
+            if(!process.HasExited) {
+                if(job!=IntPtr.Zero) {
+                    TerminateJobObject(job,1);
+                    process.WaitForExit(5000);
+                } else if(!process.WaitForExit(5000)) {
+                    process.Kill();
+                    process.WaitForExit(5000);
+                }
+            }
+        }
+        catch (InvalidOperationException) {}
+        catch (System.ComponentModel.Win32Exception) {}
+        finally {
+            if(job!=IntPtr.Zero) { CloseHandle(job);job=IntPtr.Zero; }
+        }
     }
     public void Dispose() { Stop(); process.Dispose(); }
 }

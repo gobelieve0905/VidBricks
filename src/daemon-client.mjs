@@ -8,6 +8,18 @@ import {daemonFile, daemonEndpoint, liveDaemon, protocol, stateDir} from './stat
 
 const logFile = path.join(stateDir,'daemon.log');
 const ui = (zh,en) => process.env.VIDBRICKS_LANGUAGE==='en' ? en : zh;
+function cleanupStaleDaemonState() {
+  if(!fs.existsSync(daemonFile))return;
+  let info;
+  try { info=JSON.parse(fs.readFileSync(daemonFile,'utf8')); }
+  catch { return; }
+  if(!Number.isSafeInteger(info?.pid)||info.pid<=0)return;
+  try { process.kill(info.pid,0); return; }
+  catch(error) { if(error?.code==='EPERM')return; }
+  const bridge=typeof info.directory==='string'?info.directory:path.join(stateDir,'daemon-bridge');
+  fs.rmSync(bridge,{recursive:true,force:true});
+  fs.rmSync(daemonFile,{force:true});
+}
 function failure(zh,en) {
   return Object.assign(Error(ui(zh,en)), {startup:true});
 }
@@ -53,6 +65,20 @@ export async function stage(info,action,body={},options={}) {
   const data=await res.json();
   if (!res.ok) throw Error(data.error);
   return data;
+}
+
+export async function acquireDaemonLease(info) {
+  const result=await stage(info,'lease',{action:'acquire',pid:process.pid});
+  if(!/^[a-f0-9]{64}$/.test(result?.token??''))throw Error('后台租约响应无效');
+  let released=false;
+  return {
+    token:result.token,
+    async release(){
+      if(released)return;
+      released=true;
+      await stage(info,'lease',{action:'release',lease:result.token,pid:process.pid}).catch(()=>{});
+    }
+  };
 }
 
 export async function probe(allowOlder=false) {
@@ -104,6 +130,7 @@ async function releaseLock(lock,owner) {
 async function connect() {
   const existing=await probe();
   if (existing) return existing;
+  cleanupStaleDaemonState();
   fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
   const lock=path.join(stateDir,'daemon.start');
   // Publish a nonempty directory atomically. A concurrent stale-lock

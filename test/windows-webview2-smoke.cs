@@ -37,7 +37,7 @@ internal static class WebView2Smoke
                 return;
             }
             if(msg.fileTransport!=null) {
-                if(msg.fileTransport.transport!="file-bearer" || String.IsNullOrEmpty(msg.fileTransport.token) ||
+                if((msg.fileTransport.transport!="file-bearer" && msg.fileTransport.transport!="desktop") || String.IsNullOrEmpty(msg.fileTransport.token) ||
                    !Workspace.FileBrowserUrl(msg.fileTransport.browserUrl))
                     throw new InvalidDataException("Invalid file transport response");
                 worker.Url=msg.fileTransport.browserUrl;

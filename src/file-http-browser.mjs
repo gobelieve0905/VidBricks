@@ -26,13 +26,18 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const base64=bytes=>{let text='';for(let i=0;i<bytes.length;i+=0x8000)text+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(text);};
 const decode=text=>{const raw=atob(text??'');const bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes;};
 const webview=window.chrome?.webview;
+const embeddedScheme=location.protocol==='vidbricks:';
+const browserFetch=window.fetch.bind(window);
 const pending=new Map();
 webview?.addEventListener('message',event=>{
   const result=typeof event.data==='string'?(()=>{try{return JSON.parse(event.data)}catch{return{}}})():event.data;
   const resolve=pending.get(result?.id);if(!resolve)return;pending.delete(result.id);resolve(result);
 });
 const nativeRequest=async(input,options={})=>{
-  if(!webview)throw Error(${JSON.stringify(language==='en'?'The embedded editor channel is unavailable.':'内置编辑器通道不可用。')});
+  if(!webview){
+    if(!embeddedScheme)throw Error(${JSON.stringify(language==='en'?'The embedded editor channel is unavailable.':'内置编辑器通道不可用。')});
+    return browserFetch(input,options);
+  }
   const url=new URL(typeof input==='string'?input:input.url,location.href),method=options.method||(typeof input==='object'&&input.method)||'GET';
   const headers=Object.fromEntries(new Headers(options.headers??(typeof input==='object'?input.headers:undefined)));
   const body=options.body??(typeof input==='object'?input.body:undefined);
@@ -105,7 +110,7 @@ async function connectFileSystem(){
   }
 }
 async function connectEmbedded(){
-  if(!webview)return;
+ if(!webview&&!embeddedScheme)return;
   try{
     window.fetch=nativeRequest;
     const probe=await nativeRequest('/version');
@@ -117,7 +122,7 @@ async function connectEmbedded(){
     }
   }catch(error){errorBox.textContent=error?.message??String(error);}
 }
-if(webview)connectEmbedded();
+if(webview||embeddedScheme)connectEmbedded();
 else button.addEventListener('click',()=>connectFileSystem().catch(error=>{errorBox.textContent=error?.message??String(error);}));
 </script></body></html>`;
 }

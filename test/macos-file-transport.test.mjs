@@ -8,6 +8,25 @@ import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 import {copyStarter} from './starter-fixture.mjs';
+import {fileEditorHtml} from '../src/file-http-browser.mjs';
+import {readFileSync} from 'node:fs';
+
+test('macOS WKWebView 使用非持久网页数据存储',()=>{
+  const swift=readFileSync(new URL('../macos/Studio.swift',import.meta.url),'utf8');
+  assert.match(swift,/websiteDataStore=WKWebsiteDataStore\.nonPersistent\(\)/);
+});
+
+test('macOS workspace 取消时终止带 IPC 的 active 子进程',()=>{
+  const workspace=readFileSync(new URL('../macos/workspace.mjs',import.meta.url),'utf8');
+  assert.match(workspace,/if \(active\.connected\) active\.disconnect\(\);\s*try \{ active\.kill\(\);/);
+});
+
+test('macOS WKWebView 自定义地址自动进入内存通道',()=>{
+  const html=fileEditorHtml({token:'a'.repeat(64),claimEditor:'()=>true',script:'window.__editorReady=true;'});
+  assert.match(html,/location\.protocol==='vidbricks:'/);
+  assert.match(html,/if\(webview\|\|embeddedScheme\)connectEmbedded\(\)/);
+  assert.match(html,/return browserFetch\(input,options\)/);
+});
 
 test('桌面文件通道协议可驱动编辑器页面和请求',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-desktop-file-'));

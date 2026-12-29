@@ -463,7 +463,7 @@ internal sealed partial class Library : Form
                         return;
                     }
                     if(msg.fileTransport!=null && worker.Url==null) {
-                        if(msg.fileTransport.transport!="file-bearer" || String.IsNullOrEmpty(msg.fileTransport.token) ||
+                        if((msg.fileTransport.transport!="file-bearer" && msg.fileTransport.transport!="desktop") || String.IsNullOrEmpty(msg.fileTransport.token) ||
                            !Workspace.FileBrowserUrl(msg.fileTransport.browserUrl))
                             throw new InvalidDataException(Language.T("文件编辑器地址无效。", "Invalid file editor URL."));
                         worker.Url=msg.fileTransport.browserUrl;

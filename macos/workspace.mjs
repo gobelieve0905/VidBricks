@@ -165,7 +165,7 @@ function stopActive(){
   // Windows terminates a process on SIGTERM without running its JS handlers.
   activeInput?.end();
   if (active.connected) active.disconnect();
-  else active.kill();
+  try { active.kill(); } catch { /* The child may have exited during disconnect. */ }
 }
 function run(root,args,output,notice){
   active=spawn(process.execPath,args,{cwd:root,windowsHide:true,stdio:output?['pipe','pipe','inherit','ipc']:['ignore','ignore','inherit'],env:{...process.env,PATH:[path.dirname(process.execPath),process.env.PATH].filter(Boolean).join(path.delimiter)}});
@@ -231,6 +231,9 @@ async function main(){
   if(mode!=='open')await prepareCopy(folder);
   cancellation.signal.throwIfAborted();
   send({progress:ui('正在启动 VidBricks…','Starting VidBricks…')});
+  // Desktop editors always use the in-app file bearer channel. The native
+  // WKWebView/WebView2 host owns the page, so there is no reason to expose a
+  // loopback HTTP listener or open an external browser.
   const args=[agent,'studio','--no-open','--desktop-file','--composition',plan.composition];
   let ready=false,reason=ui('编辑器启动失败，请重试。','Editor failed to start. Please retry.');
   const timer=setTimeout(()=>{reason=ui('启动超时。请检查工程后重试。', 'Startup timed out. Check the project and retry.');stopActive();},90000);

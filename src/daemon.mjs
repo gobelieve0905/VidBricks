@@ -24,6 +24,7 @@ const studios = new Map();
 const hub=createHub(studios);
 const starting = new Map();
 const jobs = makeJobs();
+const leases = new Map();
 const browserOrigins = studioPort => [`http://localhost:${studioPort}`, `http://127.0.0.1:${studioPort}`];
 const entry = fileURLToPath(new URL('../bin.mjs', import.meta.url));
 const checkedProject = (index, id) => {
@@ -112,7 +113,8 @@ const handleRequest = async (req, res) => {
         if (!Number.isInteger(body.port) || body.port < 1024 || body.port > 65535 || !Array.isArray(body.args) || !body.args.every(arg => typeof arg === 'string')) throw Error('VidBricks 注册参数无效');
         const project = registerProject(body.root, body.args);
         const studioToken = randomBytes(32).toString('hex');
-        studios.set(studioToken, {token: studioToken, project, port: body.port, executable: body.executable, agent:body.agent, ready: false});
+        studios.set(studioToken, {token: studioToken, project, port: body.port, executable: body.executable, agent:body.agent,
+          lease:typeof body.lease==='string'&&leases.has(body.lease)?body.lease:undefined, ready: false});
         return send(200, studioInfo(studios.get(studioToken)));
       }
       if (req.url === '/admin/ready') {
@@ -126,17 +128,27 @@ const handleRequest = async (req, res) => {
         studios.delete(body.token);
         return send(200, {ok: true});
       }
+      if (req.url === '/admin/lease') {
+        if(body.action==='acquire') {
+          if(!Number.isInteger(body.pid)||body.pid<=0)throw Error('后台租约进程无效');
+          const lease=randomBytes(32).toString('hex');
+          leases.set(lease,{pid:body.pid});leaseManaged=true;startLeaseMonitor();
+          return send(200,{token:lease});
+        }
+        if(body.action==='release') {
+          const lease=leases.get(body.lease);
+          if(!lease||lease.pid!==body.pid)throw Error('后台租约无效');
+          leases.delete(body.lease);
+          for(const [studioToken,binding] of studios)
+            if(binding.lease===body.lease){jobs.disconnect(binding);studios.delete(studioToken);}
+          send(200,{ok:true});stopIfIdle();return;
+        }
+        throw Error('后台租约操作无效');
+      }
       if (req.url === '/admin/stop') {
         if (jobs.tasks(projects()).length) throw Error('还有任务正在运行');
         send(200, {ok: true});
-        if (server.listening) server.close();
-        else if (fileBridge) setTimeout(() => {
-          fileBridge.close();
-          try {
-            if (readJson(daemonFile).pid === process.pid) fs.rmSync(daemonFile, {force: true});
-          } catch { /* The marker may already have been replaced or removed. */ }
-          process.exit(0);
-        }, 250);
+        shutdownDaemon();
         return;
       }
     }
@@ -195,6 +207,46 @@ const handleRequest = async (req, res) => {
   }
 };
 const server = http.createServer(handleRequest);
+let leaseManaged=false;
+let leaseTimer;
+let stopping=false;
+const processAlive=pid=>{
+  if(!Number.isInteger(pid)||pid<=0)return false;
+  try { process.kill(pid,0); return true; }
+  catch(error) { return error?.code==='EPERM'; }
+};
+const stopIfIdle=()=>{
+  if(!leaseManaged||leases.size||studios.size)return;
+  try { if(jobs.tasks(projects()).length)return; } catch { return; }
+  shutdownDaemon();
+};
+const pruneLeases=()=>{
+  for(const [token,lease] of leases)if(!processAlive(lease.pid)){
+    leases.delete(token);
+    for(const [studioToken,binding] of studios)
+      if(binding.lease===token){jobs.disconnect(binding);studios.delete(studioToken);}
+  }
+  stopIfIdle();
+};
+function shutdownDaemon(){
+  if(stopping)return;
+  stopping=true;
+  if(leaseTimer)clearInterval(leaseTimer);
+  const finish=()=>process.exit(0);
+  if(server.listening)server.close(finish);
+  else {
+    setTimeout(()=>{
+      fileBridge?.close();
+      try { if(readJson(daemonFile).pid===process.pid)fs.rmSync(daemonFile,{force:true}); } catch {}
+      finish();
+    },250);
+  }
+}
+function startLeaseMonitor(){
+  if(leaseTimer)return;
+  leaseTimer=setInterval(pruneLeases,1000);
+  leaseTimer.unref?.();
+}
 
 class FileResponse extends EventEmitter {
   constructor(){super();this.destroyed=false;this.headersSent=false;this.statusCode=200;this.headers={};this.body='';}

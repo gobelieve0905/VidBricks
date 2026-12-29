@@ -55,3 +55,19 @@ test('编辑器显式文件模式不尝试回环监听',async t=>{
   assert.equal((await response.json()).hotfix,0);
   await editor.close();
 });
+
+test('桌面编辑器使用内存消息通道而不创建请求响应目录',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-editor-desktop-'));
+  fs.cpSync(new URL('../starter',import.meta.url),root,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const editor=await startEditor({directory:root,transport:'desktop',hotfixes:{current:()=>undefined}});
+  t.after(()=>editor.close());
+  assert.equal(editor.transport,'desktop');
+  assert.ok(editor.browserPage&&fs.existsSync(editor.browserPage));
+  assert.equal(fs.existsSync(path.join(editor.directory,'requests')),false);
+  assert.equal(fs.existsSync(path.join(editor.directory,'responses')),false);
+  const response=await editor.request({url:'/version'});
+  assert.equal(response.status,200);
+  await editor.close();
+  assert.equal(fs.existsSync(editor.browserPage),false);
+});

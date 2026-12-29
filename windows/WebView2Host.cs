@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Linq.Expressions;
@@ -19,6 +20,7 @@ internal sealed class WebView2Host : IDisposable
     readonly Form window;
     readonly Workspace worker;
     readonly string browserUrl;
+    readonly string userDataFolder;
     readonly Control view;
     object core;
     Delegate initializationHandler;
@@ -28,6 +30,53 @@ internal sealed class WebView2Host : IDisposable
     internal string LastError { get; private set; }
 
     internal bool IsClosed { get { return closed || window.IsDisposed; } }
+
+    static bool ProcessAlive(int pid)
+    {
+        if(pid<=0)return false;
+        try { using(var process=Process.GetProcessById(pid))return !process.HasExited; }
+        catch(ArgumentException) { return false; }
+        catch(InvalidOperationException) { return false; }
+    }
+
+    static void CleanupStaleUserDataFolders(string root)
+    {
+        if(!Directory.Exists(root))return;
+        foreach(var folder in Directory.GetDirectories(root)) {
+            var marker=Path.Combine(folder,".session.pid");
+            var live=false;
+            try { if(File.Exists(marker))live=ProcessAlive(Int32.Parse(File.ReadAllText(marker))); }
+            catch(FormatException) {}
+            catch(IOException) { live=true; }
+            if(!live)RemoveUserDataFolder(folder);
+        }
+    }
+
+    static string NewUserDataFolder()
+    {
+        var root=Path.Combine(Path.GetTempPath(),"VidBricks","WebView2");
+        Directory.CreateDirectory(root);
+        CleanupStaleUserDataFolders(root);
+        var folder=Path.Combine(root,Guid.NewGuid().ToString("N"));
+        try {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder,".session.pid"),Process.GetCurrentProcess().Id.ToString());
+            return folder;
+        } catch {
+            RemoveUserDataFolder(folder);
+            throw;
+        }
+    }
+
+    static void RemoveUserDataFolder(string folder)
+    {
+        if(String.IsNullOrEmpty(folder))return;
+        for(var attempt=0;attempt<5;attempt++) {
+            try { Directory.Delete(folder,true); return; }
+            catch(IOException) { System.Threading.Thread.Sleep(50); }
+            catch(UnauthorizedAccessException) { System.Threading.Thread.Sleep(50); }
+        }
+    }
 
     static Assembly LoadAssembly()
     {
@@ -72,19 +121,28 @@ internal sealed class WebView2Host : IDisposable
         return method.Invoke(target,arguments);
     }
 
-    WebView2Host(Form owner,Workspace worker,string url,Assembly assembly)
+    WebView2Host(Form owner,Workspace worker,string url,Assembly assembly,string dataFolder)
     {
         this.worker=worker;
         browserUrl=url;
+        userDataFolder=dataFolder;
         window=new Form {
             Text=Language.T("VidBricks · 编辑器","VidBricks · Editor"),
             StartPosition=FormStartPosition.CenterParent,
             Width=1280,Height=820,MinimumSize=new System.Drawing.Size(640,420)
         };
-        window.FormClosed+=(s,e)=>{closed=true;};
+        window.FormClosed+=(s,e)=>{closed=true;if(!worker.Stopped)worker.Stop();};
         var type=assembly.GetType("Microsoft.Web.WebView2.WinForms.WebView2",true);
         view=(Control)Activator.CreateInstance(type);
         view.Dock=DockStyle.Fill;
+        var creationType=assembly.GetType("Microsoft.Web.WebView2.WinForms.CoreWebView2CreationProperties",true);
+        var creation=Activator.CreateInstance(creationType);
+        creationType.GetProperty("UserDataFolder",BindingFlags.Instance|BindingFlags.Public).SetValue(creation,userDataFolder,null);
+        var privateMode=creationType.GetProperty("IsInPrivateModeEnabled",BindingFlags.Instance|BindingFlags.Public);
+        if(privateMode!=null)privateMode.SetValue(creation,true,null);
+        var creationProperties=type.GetProperty("CreationProperties",BindingFlags.Instance|BindingFlags.Public);
+        if(creationProperties==null)throw new MissingMemberException(type.FullName,"CreationProperties");
+        creationProperties.SetValue(view,creation,null);
         window.Controls.Add(view);
         var initialized=type.GetEvent("CoreWebView2InitializationCompleted",BindingFlags.Instance|BindingFlags.Public);
         if(initialized==null) throw new InvalidOperationException(Language.T("WebView2 初始化事件不可用。","WebView2 initialization event is unavailable."));
@@ -110,9 +168,15 @@ internal sealed class WebView2Host : IDisposable
         if(assembly==null) throw new InvalidOperationException(Language.T(
             "缺少内置 WebView2 组件，请重新安装 VidBricks。",
             "The embedded WebView2 component is missing. Reinstall VidBricks."));
-        var host=new WebView2Host(owner,worker,url,assembly);
-        host.window.Show(owner);
-        return host;
+        var dataFolder=NewUserDataFolder();
+        try {
+            var host=new WebView2Host(owner,worker,url,assembly,dataFolder);
+            host.window.Show(owner);
+            return host;
+        } catch {
+            RemoveUserDataFolder(dataFolder);
+            throw;
+        }
     }
 
     void ShowError(Exception error)
@@ -122,6 +186,7 @@ internal sealed class WebView2Host : IDisposable
         if(Environment.GetEnvironmentVariable("VIDBRICKS_SUPPRESS_WEBVIEW2_ERROR")!="1")
             try { MessageBox.Show(window,message,Language.T("无法打开内置编辑器","Cannot open embedded editor"),MessageBoxButtons.OK,MessageBoxIcon.Error); }
             catch(InvalidOperationException) {}
+        try { if(!window.IsDisposed)window.Close(); } catch(InvalidOperationException) {}
     }
 
     internal static string RuntimeErrorMessage(Exception error)
@@ -211,10 +276,11 @@ internal sealed class WebView2Host : IDisposable
 
     public void Dispose()
     {
-        if(closed)return;
+        if(closed && view.IsDisposed) { RemoveUserDataFolder(userDataFolder); return; }
         closed=true;
         try { window.Close(); } catch(InvalidOperationException) {}
-        view.Dispose();
-        window.Dispose();
+        try { view.Dispose(); } finally {
+            try { window.Dispose(); } finally { RemoveUserDataFolder(userDataFolder); }
+        }
     }
 }

@@ -16,7 +16,7 @@ import {saveJson,hash,sourceText} from '../src/files.mjs';
 import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {bundle,root} from './build.mjs';
 import {buildEditor,hasEditor,hotfixStore} from './hotfix.mjs';
 import {nodeModules} from './node-hotfix.mjs';
@@ -33,8 +33,10 @@ import {validateRefinement} from '../src/refine-store.mjs';
 import {importMedia,listMedia,readMedia,videoVersion} from './media-library.mjs';
 import {saveProject} from './src/project.mjs';
 import {respond} from '../scripts/render/serve.mjs';
-import {requestFileHttp,startFileHttpBridge} from '../src/file-http-bridge.mjs';
+import {requestFileHttp,requestMemoryHttp,startFileHttpBridge} from '../src/file-http-bridge.mjs';
 import {writeFileEditorPage} from '../src/file-http-browser.mjs';
+import {cleanupStaleSession,removeSessionMarker,writeSessionMarker} from '../src/session-cleanup.mjs';
+import {createSessionSupervisor} from '../src/session-supervisor.mjs';
 
 // Pin the HTML, both stylesheets and JS to one validated build. The bootstrap
 // is outside the patchable entry so even a broken module can be rolled back.
@@ -190,7 +192,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     return pending;
   }
   const jobs=editorJobs();
-  let transport=requestedTransport==='file-bearer'?'file-bearer':'loopback-http',fileBridge;
+  let transport=['file-bearer','desktop'].includes(requestedTransport)?requestedTransport:'loopback-http',fileBridge,memoryToken;
   // Upload and decoder run independently. Either request may arrive first.
   const checks=new Map();
   function importCheck(id){
@@ -209,7 +211,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     return check;
   }
   async function handle(req,res) {
-    const fileMode=transport==='file-bearer';
+    const fileMode=transport==='file-bearer'||transport==='desktop';
     const host=fileMode?undefined:'127.0.0.1:'+server.address().port;
     // Sandboxed preview frames have opaque origins. Permit only browser font loads,
     // never cross-origin script reads, API calls or writes.
@@ -573,34 +575,73 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
   const stat=fs.statSync(directory,{bigint:true});
   const identityKey=stat.ino?stat.dev+'/'+stat.ino:fs.realpathSync(directory);
   const release=lockSession('editor:'+identityKey,'此工程已打开，请回到原编辑器',localFolder(directory,'editors'));
+  const editorSessionDir=localFolder(directory,'editor');
+  const staleMarker=path.join(editorSessionDir,'.session.json');
+  if(fs.existsSync(staleMarker))cleanupStaleSession(editorSessionDir);
+  else if(fs.existsSync(editorSessionDir))fs.rmSync(editorSessionDir,{recursive:true,force:true});
+  writeSessionMarker(editorSessionDir,{kind:'editor',project:directory});
   if(transport==='loopback-http'){
     try{await new Promise((ok,fail)=>server.once('error',fail).listen(port,'127.0.0.1',ok));}
     catch(err){
-      if(!['EPERM','EACCES','EADDRNOTAVAIL'].includes(err?.code)){release();throw err;}
+      if(!['EPERM','EACCES','EADDRNOTAVAIL'].includes(err?.code)){
+        try { server.close();server.closeAllConnections(); } catch {}
+        try { fs.rmSync(editorSessionDir,{recursive:true,force:true}); } catch {}
+        release();
+        throw err;
+      }
       transport='file-bearer';
     }
   }
-  if(transport==='file-bearer'){
+  if(transport==='file-bearer'||transport==='desktop'){
     try{
-      fileBridge=startFileHttpBridge({directory:path.join(localFolder(directory,'editor'),'http-bridge'),handle});
+      const bridgeDirectory=transport==='desktop'?editorSessionDir:path.join(editorSessionDir,'http-bridge');
+      if(transport==='desktop')memoryToken=randomBytes(32).toString('hex');
+      else fileBridge=startFileHttpBridge({directory:bridgeDirectory,handle});
       const n=await pageBuild(current),build=n?builds.get(n):{script:current.script,css:current.css};
       const ticket=bootTicket(n,current.version);
-      fileBridge.browserPage=writeFileEditorPage({directory:fileBridge.directory,token:fileBridge.token,
+      const pageDirectory=fileBridge?.directory??bridgeDirectory;
+      const page=writeFileEditorPage({directory:pageDirectory,token:fileBridge?.token??memoryToken,
         language,ticket,sequence:n,script:build?.script??current.script,css:build?.css??current.css,icon:current.icon,
         claimEditor:claimEditor.toString()});
+      if(fileBridge)fileBridge.browserPage=page;
+      else fileBridge={directory:bridgeDirectory,token:memoryToken,browserPage:page,
+        close(){fs.rmSync(path.join(bridgeDirectory,'browser'),{recursive:true,force:true});}};
+    } catch(error){
+      fileBridge?.close();
+      removeSessionMarker(editorSessionDir);
+      try { fs.rmSync(editorSessionDir,{recursive:true,force:true}); } catch {}
+      release();
+      throw Error('编辑器文件通道无法启动。请检查工程目录权限。',{cause:error});
     }
-    catch(error){release();throw Error('编辑器文件通道无法启动。请检查工程目录权限。',{cause:error});}
   }
   let chats,releaseArt;
   try{
     chats=openChats(directory,transport==='loopback-http'?server.address().port:0);
     releaseArt=retainArt(directory);
-  }catch(err){chats?.close();server.close();release();throw err;}
+  } catch(err){
+    chats?.close();
+    fileBridge?.close();
+    try { server.close();server.closeAllConnections(); } catch {}
+    try { fs.rmSync(editorSessionDir,{recursive:true,force:true}); } catch {}
+    release();
+    throw err;
+  }
   const info={transport,url:transport==='loopback-http'?'http://127.0.0.1:'+server.address().port:undefined,
     directory:fileBridge?.directory,token:fileBridge?.token,browserPage:fileBridge?.browserPage,
     browserUrl:fileBridge?.browserPage?pathToFileURL(fileBridge.browserPage).href:undefined};
-  return {...info,request:transport==='file-bearer'?options=>requestFileHttp(info,options):undefined,
-    async close(){for(const check of checks.values())check.close();jobs.close();chats.close();releaseArt();fileBridge?.close();if(server.listening)server.close();server.closeAllConnections();session.release();try{await batch?.close();}finally{release();}}};
+  const supervisor=createSessionSupervisor();
+  supervisor.add(()=>release());
+  supervisor.add(()=>{removeSessionMarker(editorSessionDir);});
+  supervisor.add(()=>batch?.close());
+  supervisor.add(()=>session.release());
+  supervisor.add(()=>{if(server.listening)server.close();server.closeAllConnections();});
+  supervisor.add(()=>releaseArt());
+  supervisor.add(()=>chats.close());
+  supervisor.add(()=>fileBridge?.close());
+  supervisor.add(()=>jobs.close());
+  supervisor.add(()=>{for(const check of checks.values())check.close();});
+  return {...info,request:transport==='file-bearer'?options=>requestFileHttp(info,options):transport==='desktop'?options=>requestMemoryHttp(handle,options):undefined,
+    close(){return supervisor.close();}};
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {

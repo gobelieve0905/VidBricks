@@ -13,6 +13,13 @@ internal static class WorkspaceSmoke
         using(var worker=new Workspace()) {
             bool ready=false;
             var work=worker.Run(mode,path,source,msg=>{
+                if(msg.fileTransport!=null) {
+                    ready=(msg.fileTransport.transport=="file-bearer" || msg.fileTransport.transport=="desktop") &&
+                        !String.IsNullOrEmpty(msg.fileTransport.token) &&
+                        Workspace.FileBrowserUrl(msg.fileTransport.browserUrl);
+                    worker.Stop();
+                    return;
+                }
                 if(msg.ready==null) return;
                 ready=Workspace.StudioUrl(msg.ready);
                 worker.Stop();

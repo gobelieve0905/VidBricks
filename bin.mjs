@@ -39,17 +39,25 @@ async function studio(input) {
   if (!fs.existsSync(path.join(root,'vidbricks-project.json'))) throw Error('缺少 VidBricks 工程清单，请选择工程目录');
   if (readJson(path.join(root,'vidbricks-project.json')).runtimeVersion!==1) throw Error('旧工程请先执行 vidbricks scan，再迁移副本');
   const {startEditor}=await import('./runtime/editor.mjs');
-  const {daemon,stage}=await import('./src/daemon-client.mjs');
+  const {acquireDaemonLease,daemon,stage}=await import('./src/daemon-client.mjs');
   if (process.stdin.isTTY && !process.send && !input.includes('--no-open')) {
     const {promptLegacy}=await import('./src/legacy-daemon.mjs');
     if (!await promptLegacy()) return;
   }
   const service=await daemon();
   const endpoint=service.transport==='file-bearer'?undefined:daemonEndpoint(service);
-  const editor=await startEditor({directory:root,port,executable:pi,agent,endpoint,language:process.env.VIDBRICKS_LANGUAGE,transport:file?'file-bearer':'auto'});
+  const lease=await acquireDaemonLease(service);
+  let editor;
+  try {
+    editor=await startEditor({directory:root,port,executable:pi,agent,endpoint,language:process.env.VIDBRICKS_LANGUAGE,
+      transport:desktopFile?'desktop':file?'file-bearer':'auto'});
+  } catch(error) {
+    await lease.release();
+    throw error;
+  }
   let studioToken;
   try {
-    if(editor.transport==='file-bearer'){
+    if(editor.transport==='file-bearer'||editor.transport==='desktop'){
       console.log('VidBricks file-bearer: '+JSON.stringify({transport:editor.transport,directory:editor.directory,token:editor.token,browserUrl:editor.browserUrl}));
       if(desktopFile){
         const {createInterface}=await import('node:readline');
@@ -81,7 +89,7 @@ async function studio(input) {
       return;
     }
     const binding=await stage(service,'register',{root,args:[...agent?['--agent',agent]:[],...pi?['--pi',pi]:[]],
-      port:Number(new URL(editor.url).port),executable:pi,agent});
+      port:Number(new URL(editor.url).port),executable:pi,agent,lease:lease.token});
     const url=new URL(binding.url);
     studioToken=new URLSearchParams(url.hash.slice(1)).get('vidbricks');
     if (composition) url.searchParams.set('composition',composition);
@@ -95,6 +103,7 @@ async function studio(input) {
   } finally {
     await editor.close();
     if (studioToken) await stage(service,'unregister',{token:studioToken}).catch(()=>{});
+    await lease.release();
     if (process.connected) process.disconnect();
   }
 }

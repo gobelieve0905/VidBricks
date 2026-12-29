@@ -11,7 +11,7 @@ test('Windows 内置编辑器通过 WebView2 消息通道启动',()=>{
   assert.match(html,/const webview=window\.chrome\?\.webview/);
   assert.match(html,/webview\.postMessage\(JSON\.stringify\(\{type:'fetch'/);
   assert.match(html,/async function connectEmbedded\(\)/);
-  assert.match(html,/if\(webview\)connectEmbedded\(\)/);
+  assert.match(html,/if\(webview\|\|embeddedScheme\)connectEmbedded\(\)/);
   const embedded=html.slice(html.indexOf('async function connectEmbedded'));
   assert.doesNotMatch(embedded,/showDirectoryPicker/);
   assert.match(embedded,/window\.fetch=nativeRequest/);
@@ -23,11 +23,14 @@ test('Windows 构建随应用打包 WebView2 组件且不打开外部浏览器',
   const build=fs.readFileSync(path.join(root,'scripts/desktop/build-windows.mjs'),'utf8');
   const installer=fs.readFileSync(path.join(root,'windows/installer.iss'),'utf8');
   const studio=fs.readFileSync(path.join(root,'windows/Studio.cs'),'utf8');
+  const workspaceSource=fs.readFileSync(path.join(root,'windows/Workspace.cs'),'utf8');
+  const workspace=fs.readFileSync(path.join(root,'macos/workspace.mjs'),'utf8');
   for(const name of ['Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','WebView2Loader.dll'])
     assert.match(build,new RegExp(name.replaceAll('.','\\.')));
   assert.match(build,/windows-webview2-smoke\.cs/);
   assert.match(build,/WebView2Smoke\.exe/);
   assert.match(build,/VIDBRICKS_WEBVIEW2_SMOKE/);
+  assert.match(workspace,/--desktop-file/);
   assert.match(smoke,/WebView2Host\.RuntimeErrorMessage/);
   assert.match(smoke,/document\.querySelector\('#vidbricks-file-connect'\)/);
   for(const name of ['Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','WebView2Loader.dll'])
@@ -41,6 +44,15 @@ test('Windows 构建随应用打包 WebView2 组件且不打开外部浏览器',
   assert.match(host,/worker\.SendFileRequest\(message\)/);
   assert.match(host,/FileTransportToken/);
   assert.match(host,/requestId/);
+  assert.match(host,/void ShowError[\s\S]*window\.Close\(\)/);
+  assert.match(host,/CoreWebView2CreationProperties/);
+  assert.match(host,/UserDataFolder/);
+  assert.match(host,/IsInPrivateModeEnabled/);
+  assert.match(host,/CleanupStaleUserDataFolders/);
+  assert.match(host,/RemoveUserDataFolder/);
+  assert.match(workspaceSource,/CreateJobObject/);
+  assert.match(workspaceSource,/TerminateJobObject/);
+  assert.match(workspaceSource,/JobObjectLimitKillOnJobClose/);
   assert.match(fs.readFileSync(path.join(root,'windows/webview2/VERSION.txt'),'utf8'),/1\.0\.2903\.40/);
   assert.match(studio,/WebView2Host\.Open\(this,worker,worker\.Url\)/);
   const embedded=studio.slice(studio.indexOf('void ShowStudio(Workspace worker)'));

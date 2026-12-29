@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import CryptoKit
 import WebKit
+import Darwin
 
 private let languageKey = "vidbricks.language"
 private var interfaceLanguage: String {
@@ -71,6 +72,7 @@ private final class Worker {
     var studio: URL?
     var browser: NSRunningApplication?
     var fileEditor: FileEditorWindowController?
+    private var stopped=false
     func start(_ args:[String], deliver:@escaping (Message?)->Void) throws {
         process.executableURL = resources.appendingPathComponent("runtime/node")
         process.arguments = [resources.appendingPathComponent("workspace.mjs").path] + args
@@ -99,6 +101,8 @@ private final class Worker {
         }
     }
     func stop() {
+        if stopped { return }
+        stopped=true
         let editor=fileEditor
         fileEditor=nil
         editor?.window?.delegate=nil
@@ -109,7 +113,14 @@ private final class Worker {
         // and wait for the workspace to release its editor and daemon.
         try? input.fileHandleForWriting.close()
         process.terminate()
-        process.waitUntilExit()
+        for _ in 0..<50 {
+            if !process.isRunning { break }
+            usleep(100_000)
+        }
+        if process.isRunning {
+            kill(process.processIdentifier,SIGKILL)
+            process.waitUntilExit()
+        }
     }
     func sendFileRequest(_ request: [String:Any]) {
         guard process.isRunning, let data = try? JSONSerialization.data(withJSONObject:request) else { return }
@@ -193,6 +204,7 @@ private final class FileEditorWindowController: NSWindowController, NSWindowDele
     init(worker: Worker) {
         handler=FileSchemeHandler(worker:worker)
         let configuration=WKWebViewConfiguration()
+        configuration.websiteDataStore=WKWebsiteDataStore.nonPersistent()
         configuration.setURLSchemeHandler(handler,forURLScheme:"vidbricks")
         webView=WKWebView(frame:NSRect(x:0,y:0,width:1200,height:800),configuration:configuration)
         let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1200,height:800),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
@@ -800,7 +812,7 @@ private final class Library: ObservableObject {
                     return
                 }
                 if let response=msg?.fileResponse { w.fileEditor?.receive(response); return }
-                if let transport=msg?.fileTransport, transport.transport=="file-bearer" {
+                if let transport=msg?.fileTransport, transport.transport=="file-bearer" || transport.transport=="desktop" {
                     if w.fileEditor == nil {
                         w.fileEditor=FileEditorWindowController(worker:w)
                         w.fileEditor?.openEditor()
