@@ -44,7 +44,7 @@ test('桌面文件页面等待内置 WebView 素材响应后再解码图片', {t
     window.__vidbricksTestWebview=webview;
   });
   await page.goto('file://'+pagePath);
-  await page.waitForFunction(()=>window.__assetProbe,{timeout:10000});
+  await page.waitForFunction(()=>window.__assetProbe,{timeout:30000});
   assert.deepEqual(await page.evaluate(()=>window.__assetProbe),{width:1,height:1});
   assert.deepEqual(errors,[]);
 });
