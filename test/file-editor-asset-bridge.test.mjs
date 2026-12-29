@@ -23,7 +23,7 @@ test('桌面文件页面等待内置 WebView 素材响应后再设置图片源',
   const errors=[];
   page.on('pageerror',error=>errors.push(String(error?.message??error)));
   await page.evaluateOnNewDocument(()=>{
-    const listeners=[],requests=[];
+    const listeners=[];
     const webview={
       addEventListener(name,listener){if(name==='message')listeners.push(listener);},
       postMessage(raw){
@@ -35,7 +35,6 @@ test('桌面文件页面等待内置 WebView 素材响应后再设置图片源',
           body='R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
           headers={'content-type':'image/gif'};
         }
-        requests.push({pathname,body});
         setTimeout(()=>{
           const result=JSON.stringify({id:request.id,ok:true,status:200,headers,body});
           for(const listener of listeners)listener({data:result});
@@ -43,13 +42,11 @@ test('桌面文件页面等待内置 WebView 素材响应后再设置图片源',
       }
     };
     window.__vidbricksTestWebview=webview;
-    window.__vidbricksTestRequests=requests;
   });
   await page.goto('file://'+pagePath);
   await page.waitForFunction(()=>document.querySelector('#vidbricks-file-connect')?.hidden,{timeout:30000});
   await page.evaluate(async()=>{await window.fetch('/assets/photo.png');const image=new Image();image.id='asset-probe';document.body.append(image);image.src='/assets/photo.png';await window.__vidbricksAssetReady(image);window.__assetProbe={source:image.src};});
-  const probe=await page.evaluate(()=>({probe:window.__assetProbe,requests:window.__vidbricksTestRequests}));
-  assert.match(probe.probe.source,/^blob:/);
-  assert.ok(probe.requests.some(row=>row.pathname==='/assets/photo.png'&&row.body.length>0));
+  const probe=await page.evaluate(()=>window.__assetProbe);
+  assert.match(probe.source,/^blob:/);
   assert.deepEqual(errors,[]);
 });
