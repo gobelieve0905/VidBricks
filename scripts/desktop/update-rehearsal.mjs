@@ -53,6 +53,17 @@ if(win){
 }
 const version=()=>JSON.parse(fs.readFileSync(path.join(resources,'agent/package.json'))).version;
 const portable=path.join(RUNNER_TEMP,'解压 测试',win?'VidBricks.exe':'VidBricks.app/Contents/MacOS/VidBricks');
+async function stopDaemon(){
+  for(let attempt=0;;attempt++){
+    try{
+      run(node,['agent/bin.mjs','stop'],{cwd:resources,env,timeout:20000});
+      return;
+    }catch(error){
+      if(attempt>=4||!String(error.stderr??'').includes('编辑器'))throw error;
+      await delay(1000);
+    }
+  }
+}
 
 async function project(mode,dir){
   const child=spawn(node,['workspace.mjs',mode,dir],{cwd:resources,env,stdio:['pipe','pipe','inherit'],timeout:150000});
@@ -82,7 +93,7 @@ async function project(mode,dir){
     assert(code===0||(ready&&signal==='SIGTERM'),`旧版工作区关闭异常：${signal??code}`);
   }
   assert(ready,'编辑器未就绪 '+mode);
-  run(node,['agent/bin.mjs','stop'],{cwd:resources,env,timeout:20000});
+  await stopDaemon();
   await delay(1000);
   console.log(version(),mode,path.basename(dir),'OK');
 }
