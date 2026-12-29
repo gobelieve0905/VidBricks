@@ -36,6 +36,7 @@ delete process.env.GH_TOKEN;
 assert.equal(digest(archive),asset.digest);
 console.log('Verified previous release:',oldName,asset.digest);
 const originalHome=process.env.HOME||os.homedir();
+const originalAppData=process.env.APPDATA;
 const rendererCache=process.env.VIDBRICKS_TOOL_CACHE||path.join(win
   ?(process.env.LOCALAPPDATA||path.join(originalHome,'AppData','Local'))
   :path.join(originalHome,'Library','Caches'),'VidBricks','tools');
@@ -112,9 +113,13 @@ const server=await serveCandidate(file,tag,GITHUB_REPOSITORY);
 try{
   buildProbe(server.origin);
   if(win){
-    const settings=path.join(env.APPDATA,'VidBricks/settings.json');
-    fs.mkdirSync(path.dirname(settings),{recursive:true});
-    fs.writeFileSync(settings,JSON.stringify({language:'en',autoUpdate:true,recent:[folder]}));
+    const settings=JSON.stringify({language:'en',autoUpdate:true,recent:[folder]});
+    const roots=[env.APPDATA,originalAppData].filter(Boolean);
+    for(const rootDir of new Set(roots)){
+      const file=path.join(rootDir,'VidBricks/settings.json');
+      fs.mkdirSync(path.dirname(file),{recursive:true});
+      fs.writeFileSync(file,settings);
+    }
   }else{
     run('defaults',['write','com.vidbricks.app','recent','-array',folder]);
     run('defaults',['write','com.vidbricks.app','vidbricks.language','-string','en']);
