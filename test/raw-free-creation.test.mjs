@@ -8,6 +8,8 @@ import {prepareDecomposition} from '../src/decomposition.mjs';
 import {createFreeCreationTools,runFreeCreation} from '../src/agent-task.mjs';
 import {referencePacket,referencePrompt} from '../src/agent-reference.mjs';
 
+const {version}=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url)));
+
 function fakeAgentHost(root) {
   const directory=fs.realpathSync(root), id=randomUUID(), workspace={hash:'raw-free-creation-fixture',files:[]};
   const runSpec={schema:'vidbricks.agent-run.v1',runId:id,sessionId:id,surface:'external',workspaceRoot:directory,
@@ -25,7 +27,7 @@ function fakeAgentHost(root) {
 
 function packStub(args,cwd,env) {
   assert.deepEqual(args.slice(0,2),['pack','--ignore-scripts']);
-  fs.writeFileSync(path.join(env.npm_config_pack_destination,'vidbricks-0.6.0.tgz'),'offline fixture');
+  fs.writeFileSync(path.join(env.npm_config_pack_destination,`vidbricks-${version}.tgz`),'offline fixture');
 }
 
 test('自由创作工具只携带普通工作区上下文，不创建 VidBricks 工程骨架',async t=>{

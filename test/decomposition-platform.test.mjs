@@ -11,6 +11,7 @@ import {openProject,saveProject} from '../runtime/src/project.mjs';
 
 const repo=path.resolve(import.meta.dirname,'..');
 const source=path.join(repo,'qa','render-speed','preset-veryfast.mp4');
+const {version}=JSON.parse(fs.readFileSync(path.join(repo,'package.json')));
 
 function digest(file) {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -18,7 +19,7 @@ function digest(file) {
 
 async function packStub(args,cwd,env) {
   assert.deepEqual(args.slice(0,2),['pack','--ignore-scripts']);
-  fs.writeFileSync(path.join(env.npm_config_pack_destination,'vidbricks-0.6.0.tgz'),'offline fixture');
+  fs.writeFileSync(path.join(env.npm_config_pack_destination,`vidbricks-${version}.tgz`),'offline fixture');
 }
 
 test('真实视频拆解工程可在跨平台路径中检查、保存并重开',async t=>{
