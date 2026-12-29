@@ -19,7 +19,7 @@ const sharedCopy = [
   '最近使用',
   '开始制作第一条视频',
   '点「新建工程」从空白画布开始，或打开已有的工程文件夹。',
-  '选择工程文件夹后，VidBricks 会在默认浏览器中打开编辑器。',
+  '选择工程文件夹后，VidBricks 会在应用窗口中打开编辑器。',
   '插件与工具',
   '新建工程',
   '打开工程',
@@ -81,9 +81,9 @@ const focus = fs.readFileSync(new URL('macos/EditorFocus.swift',root),'utf8');
 const resume = mac.slice(mac.indexOf('func resumeEditor('),mac.indexOf('private func returnToEditor('));
 assert.match(resume,/guard reopen else \{returnToEditor\(/);
 assert.match(resume,/if let data = response\?\.0[\s\S]*show\(u,worker:worker\)/);
-assert.match(mac,/let u = worker\.studio \{returnToEditor\(/);
+assert.match(mac,/worker\.studio\s*\{\s*returnToEditor\(/);
 const macFocus=mac.slice(mac.indexOf('private func returnToEditor('),mac.indexOf('func inspect(_ folder:'));
-const windowsFocus=windows.slice(windows.indexOf('if(sessions.TryGetValue(dir,out live))'),windows.indexOf('var plan=await worker.Run("inspect"'));
+const windowsFocus=windows.slice(windows.indexOf('var handle=await Task.Run(()=>FindEditor(live.Url));'),windows.indexOf('var plan=await worker.Run("inspect",dir'));
 assert.match(macFocus,/editor\.focus\(in:app\)/);
 assert.doesNotMatch(macFocus+focus,/\.open\(|\bshow\(|\.launch\(|\.openApplication\(/);
 assert.match(fs.readFileSync(new URL('macos/Info.plist',root),'utf8'),/NSAppleEventsUsageDescription/);

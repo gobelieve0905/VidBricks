@@ -190,7 +190,7 @@ internal sealed partial class Library : Form
             if(!failed) Status(Language.T("新开的编辑器窗口将使用简体中文。","New editor windows will open in English."));
             Persist();
         };
-        Status(Language.T("选择工程文件夹后，VidBricks 会在内置窗口或浏览器中打开编辑器。", "Choose a project folder to open the editor in the embedded window or browser."));
+        Status(Language.T("选择工程文件夹后，VidBricks 会在应用窗口中打开编辑器。", "Choose a project folder to open the editor in the VidBricks window."));
         RefreshRows();
         Shown+=async (s,e)=>{
             LayoutFooter();

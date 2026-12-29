@@ -605,7 +605,7 @@ private final class Library: ObservableObject {
     @Published var running = Set<String>()
     @Published var busy: String? { didSet { percent = nil } }
     @Published var percent: Int?
-    @Published var status = ui("选择工程文件夹后，VidBricks 会在默认浏览器中打开编辑器。", "Choose a project folder to open the editor in your default browser.")
+    @Published var status = ui("选择工程文件夹后，VidBricks 会在应用窗口中打开编辑器。", "Choose a project folder to open the editor in the VidBricks window.")
     @Published var failed = false
     private var sessions = [String:Worker]()
     private var current: Worker?
