@@ -45,7 +45,7 @@ test('桌面文件页面等待内置 WebView 素材响应后再设置图片源',
   });
   await page.goto('file://'+pagePath);
   await page.waitForFunction(()=>document.querySelector('#vidbricks-file-connect')?.hidden,{timeout:30000});
-  await page.evaluate(async()=>{const response=await window.fetch('/assets/photo.png');const blob=await response.blob();const image=new Image();image.id='asset-probe';document.body.append(image);image.src='/assets/photo.png';await window.__vidbricksAssetReady(image);window.__assetProbe={source:image.src,size:blob.size,type:blob.type};});
+  await page.evaluate(async()=>{const response=await window.fetch('/assets/photo.png');const bytes=await response.arrayBuffer();const image=new Image();image.id='asset-probe';document.body.append(image);image.src='/assets/photo.png';await window.__vidbricksAssetReady(image);window.__assetProbe={source:image.src,size:bytes.byteLength,type:response.headers.get('content-type')};});
   const probe=await page.evaluate(()=>window.__assetProbe);
   assert.match(probe.source,/^blob:/);
   assert.ok(probe.size>0);
