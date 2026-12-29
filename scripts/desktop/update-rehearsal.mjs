@@ -42,7 +42,8 @@ const rendererCache=process.env.VIDBRICKS_TOOL_CACHE||path.join(win
   :path.join(originalHome,'Library','Caches'),'VidBricks','tools');
 const env={...process.env,HOME:root,USERPROFILE:root,APPDATA:path.join(root,'Roaming'),
   LOCALAPPDATA:path.join(root,'Local'),VIDBRICKS_HOME:path.join(root,'state'),
-  VIDBRICKS_TOOL_CACHE:rendererCache,VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'};
+  VIDBRICKS_TOOL_CACHE:rendererCache,VIDBRICKS_WORKSPACE_TRANSPORT:'loopback',
+  VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'};
 if(win){
   const folders='HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders';
   const shellFolders='HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders';
