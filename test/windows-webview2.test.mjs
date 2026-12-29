@@ -34,6 +34,7 @@ test('Windows 构建随应用打包 WebView2 组件且不打开外部浏览器',
   assert.match(build,/VIDBRICKS_WEBVIEW2_SMOKE/);
   assert.match(workspace,/--desktop-file/);
   assert.match(smoke,/WebView2Host\.RuntimeErrorMessage/);
+  assert.match(smoke,/\[STAThread\]/);
   assert.match(smoke,/document\.querySelector\('#vidbricks-file-connect'\)/);
   for(const name of ['Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','WebView2Loader.dll'])
     assert.match(installer,new RegExp(name.replaceAll('.','\\.')));

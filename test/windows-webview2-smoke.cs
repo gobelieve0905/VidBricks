@@ -64,6 +64,7 @@ internal static class WebView2Smoke
         finally { checking=false; }
     }
 
+    [STAThread]
     static void Main(string[] args)
     {
         if(args.Length!=1)throw new ArgumentException("Expected a disposable project directory");
