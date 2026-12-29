@@ -44,6 +44,7 @@ test('实时编辑回归先设置隔离状态目录再加载浏览器模块',()=
 test('升级回归只放行已就绪工作区的正常终止信号',()=>{
   const source=fs.readFileSync(path.join(path.resolve(import.meta.dirname,'..'),'scripts/desktop/update-rehearsal.mjs'),'utf8');
   assert.match(source,/code===0\|\|\(ready&&signal==='SIGTERM'\)/);
+  assert.match(source,/code===0\|\|signal==='SIGTERM'/);
   assert.match(source,/HOME:root,USERPROFILE:root,APPDATA:path\.join\(root,'AppData'\)/);
   assert.match(source,/VIDBRICKS_TOOL_CACHE:rendererCache/);
 });

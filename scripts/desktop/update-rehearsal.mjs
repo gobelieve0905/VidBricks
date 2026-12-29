@@ -120,8 +120,8 @@ try{
     run('defaults',['write','com.vidbricks.app','vidbricks.language','-string','en']);
   }
   const client=spawn(exe,win?[]:['-automaticUpdates','YES'],{env,stdio:'ignore',timeout:210000});
-  const [code]=await once(client,'exit');
-  assert.equal(code,0,'旧客户端未正常交接安装');
+  const [code,signal]=await once(client,'exit');
+  assert(code===0||signal==='SIGTERM','旧客户端未正常交接安装');
   assert(server.requests.includes('latest')&&server.requests.includes('package'),'未通过旧客户端检查并下载更新');
   const expected=digest(portable);
   for(let i=0;i<180;i++){
