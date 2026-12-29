@@ -32,6 +32,8 @@ test('便携包回归可显式使用回环传输完成导出对照',()=>{
   const smoke=readFileSync(new URL('../macos/smoke.mjs',import.meta.url),'utf8');
   assert.match(smoke,/VIDBRICKS_WORKSPACE_TRANSPORT:'loopback'/);
   assert.match(smoke,/job\.endpoint==='\/__vidbricks_agent__'/);
+  assert.doesNotMatch(smoke,/servicePort\?\?=/);
+  assert.match(smoke,/job\.endpoint==='http:\/\/127\.0\.0\.1:'\+service\.port/);
   assert.match(smoke,/job\.endpoint\.startsWith\('\/'\)\?u\.origin\+job\.endpoint/);
 });
 

@@ -36,7 +36,6 @@ if(win){
   env.APPDATA=path.join(temp,'Roaming');env.LOCALAPPDATA=path.join(temp,'Local');
   for(const p of [env.APPDATA,env.LOCALAPPDATA])fs.mkdirSync(p);
 }
-let servicePort;
 const node=path.join(r,win?'runtime/node.exe':'runtime/node');
 const agent=path.join(r,'agent/bin.mjs');
 const inspect=folder=>JSON.parse(execFileSync(node,['workspace.mjs','inspect',folder],{cwd:r,env,encoding:'utf8',timeout:15000}));
@@ -85,8 +84,7 @@ async function open(mode,folder=root,source='',seed=false){
       const job=await (await fetch(u.origin+'/job')).json();
       const service=JSON.parse(fs.readFileSync(path.join(env.VIDBRICKS_HOME,'daemon.json'),'utf8'));
       assert.notEqual(service.port,server.address().port);
-      servicePort??=service.port;
-      assert.ok(job.endpoint==='/__vidbricks_agent__'||job.endpoint==='http://127.0.0.1:'+servicePort);
+      assert.ok(job.endpoint==='/__vidbricks_agent__'||job.endpoint==='http://127.0.0.1:'+service.port);
       assert.equal(job.language,language);assert.equal(job.manifest.runtimeVersion,1);
       const launch={mode,folder:path.basename(folder),language,ms:Math.round(performance.now()-start),layers:job.manifest.compositions[0].objects.length};
       const token=new URLSearchParams(u.hash.slice(1)).get('vidbricks');
