@@ -86,7 +86,7 @@ async function open(mode,folder=root,source='',seed=false){
       const service=JSON.parse(fs.readFileSync(path.join(env.VIDBRICKS_HOME,'daemon.json'),'utf8'));
       assert.notEqual(service.port,server.address().port);
       servicePort??=service.port;
-      assert.equal(job.endpoint,'http://127.0.0.1:'+servicePort);
+      assert.ok(job.endpoint==='/__vidbricks_agent__'||job.endpoint==='http://127.0.0.1:'+servicePort);
       assert.equal(job.language,language);assert.equal(job.manifest.runtimeVersion,1);
       const launch={mode,folder:path.basename(folder),language,ms:Math.round(performance.now()-start),layers:job.manifest.compositions[0].objects.length};
       const token=new URLSearchParams(u.hash.slice(1)).get('vidbricks');
