@@ -43,6 +43,13 @@ const rendererCache=process.env.VIDBRICKS_TOOL_CACHE||path.join(win
 const env={...process.env,HOME:root,USERPROFILE:root,APPDATA:path.join(root,'Roaming'),
   LOCALAPPDATA:path.join(root,'Local'),VIDBRICKS_HOME:path.join(root,'state'),
   VIDBRICKS_TOOL_CACHE:rendererCache,VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'};
+if(win){
+  const folders='HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders';
+  const shellFolders='HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders';
+  for(const [key,type] of [[folders,'REG_EXPAND_SZ'],[shellFolders,'REG_SZ']])
+    for(const [name,value] of [['AppData',env.APPDATA],['Local AppData',env.LOCALAPPDATA]])
+      run('reg.exe',['add',key,'/v',name,'/t',type,'/d',value,'/f']);
+}
 const version=()=>JSON.parse(fs.readFileSync(path.join(resources,'agent/package.json'))).version;
 const portable=path.join(RUNNER_TEMP,'解压 测试',win?'VidBricks.exe':'VidBricks.app/Contents/MacOS/VidBricks');
 
