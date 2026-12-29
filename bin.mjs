@@ -114,7 +114,7 @@ async function studio(input) {
     const url=new URL(binding.url);
     studioToken=new URLSearchParams(url.hash.slice(1)).get('vidbricks');
     agentTokens.add(studioToken);
-    url.hash='vidbricks='+internalToken;
+    url.hash='vidbricks='+(desktopFile?internalToken:studioToken);
     if (composition) url.searchParams.set('composition',composition);
     await stage(service,'ready',{token:internalToken});
     await stage(service,'ready',{token:studioToken});
