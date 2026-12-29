@@ -48,6 +48,8 @@ test('Windows 构建随应用打包 WebView2 组件且不打开外部浏览器',
   assert.match(host,/requestId/);
   assert.match(host,/void ShowError[\s\S]*window\.Close\(\)/);
   assert.match(host,/CoreWebView2CreationProperties/);
+  assert.match(host,/BrowserExecutableFolder/);
+  assert.match(host,/VIDBRICKS_WEBVIEW2_BROWSER_EXECUTABLE_FOLDER/);
   assert.match(host,/UserDataFolder/);
   assert.match(host,/IsInPrivateModeEnabled/);
   assert.match(host,/CleanupStaleUserDataFolders/);

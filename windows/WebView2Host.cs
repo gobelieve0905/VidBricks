@@ -139,6 +139,9 @@ internal sealed class WebView2Host : IDisposable
         var creationType=assembly.GetType("Microsoft.Web.WebView2.WinForms.CoreWebView2CreationProperties",true);
         var creation=Activator.CreateInstance(creationType);
         creationType.GetProperty("UserDataFolder",BindingFlags.Instance|BindingFlags.Public).SetValue(creation,userDataFolder,null);
+        var browserFolder=Environment.GetEnvironmentVariable("VIDBRICKS_WEBVIEW2_BROWSER_EXECUTABLE_FOLDER");
+        var browserExecutable=creationType.GetProperty("BrowserExecutableFolder",BindingFlags.Instance|BindingFlags.Public);
+        if(browserExecutable!=null&&!String.IsNullOrEmpty(browserFolder))browserExecutable.SetValue(creation,browserFolder,null);
         var privateMode=creationType.GetProperty("IsInPrivateModeEnabled",BindingFlags.Instance|BindingFlags.Public);
         if(privateMode!=null)privateMode.SetValue(creation,true,null);
         var creationProperties=type.GetProperty("CreationProperties",BindingFlags.Instance|BindingFlags.Public);
