@@ -9,7 +9,7 @@ import {rendererLaunchOptions,launchRenderer} from '../scripts/render/browser.mj
 
 // The native WKWebView/WebView2 host answers these messages over memory. The
 // browser test keeps that contract while avoiding a loopback listener.
-test('桌面文件页面等待内置 WebView 素材响应后再解码图片', {timeout: 120000, skip: !shellPath()}, async t=>{
+test('桌面文件页面等待内置 WebView 素材响应后再设置图片源', {timeout: 120000, skip: !shellPath()}, async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-file-page-'));
   const pagePath=path.join(root,'index.html');
   const script='';
@@ -45,7 +45,10 @@ test('桌面文件页面等待内置 WebView 素材响应后再解码图片', {t
   });
   await page.goto('file://'+pagePath);
   await page.waitForFunction(()=>document.querySelector('#vidbricks-file-connect')?.hidden,{timeout:30000});
-  await page.evaluate(async()=>{const image=new Image();image.id='asset-probe';document.body.append(image);image.src='/assets/photo.png';await image.decode();window.__assetProbe={width:image.naturalWidth,height:image.naturalHeight};});
-  assert.deepEqual(await page.evaluate(()=>window.__assetProbe),{width:1,height:1});
+  await page.evaluate(async()=>{const response=await window.fetch('/assets/photo.png');const blob=await response.blob();const image=new Image();image.id='asset-probe';document.body.append(image);image.src='/assets/photo.png';await window.__vidbricksAssetReady(image);window.__assetProbe={source:image.src,size:blob.size,type:blob.type};});
+  const probe=await page.evaluate(()=>window.__assetProbe);
+  assert.match(probe.source,/^blob:/);
+  assert.ok(probe.size>0);
+  assert.equal(probe.type,'image/gif');
   assert.deepEqual(errors,[]);
 });
