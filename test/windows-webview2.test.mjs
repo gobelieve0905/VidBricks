@@ -54,6 +54,7 @@ test('Windows 构建随应用打包 WebView2 组件且不打开外部浏览器',
   assert.match(host,/RemoveUserDataFolder/);
   assert.match(host,/initializationTimer/);
   assert.match(host,/initialization timed out/);
+  assert.doesNotMatch(host,/\?\./);
   assert.match(workspaceSource,/CreateJobObject/);
   assert.match(workspaceSource,/TerminateJobObject/);
   assert.match(workspaceSource,/JobObjectLimitKillOnJobClose/);

@@ -39,7 +39,9 @@ test('桌面文件页面等待内置 WebView 素材响应后再解码图片', {t
         },25);
       }
     };
-    window.chrome={webview};
+    const chrome=window.chrome&&typeof window.chrome==='object'?window.chrome:{};
+    try{Object.defineProperty(chrome,'webview',{value:webview,configurable:true});}catch{chrome.webview=webview;}
+    try{Object.defineProperty(window,'chrome',{value:chrome,configurable:true});}catch{window.chrome=chrome;}
   });
   await page.goto('file://'+pagePath);
   await page.waitForFunction(()=>window.__assetProbe,{timeout:10000});

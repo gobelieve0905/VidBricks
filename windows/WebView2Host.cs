@@ -188,7 +188,7 @@ internal sealed class WebView2Host : IDisposable
 
     void ShowError(Exception error)
     {
-        initializationTimer?.Stop();
+        if(initializationTimer!=null)initializationTimer.Stop();
         var message=RuntimeErrorMessage(error);
         LastError=message;
         if(Environment.GetEnvironmentVariable("VIDBRICKS_SUPPRESS_WEBVIEW2_ERROR")!="1")
@@ -222,7 +222,7 @@ internal sealed class WebView2Host : IDisposable
             messageHandler=EventHandler(this,received,"OnMessage");
             received.AddEventHandler(core,messageHandler);
             Initialized=true;
-            initializationTimer?.Stop();
+            if(initializationTimer!=null)initializationTimer.Stop();
         } catch(Exception ex) { ShowError(ex); }
     }
 
@@ -287,7 +287,7 @@ internal sealed class WebView2Host : IDisposable
 
     public void Dispose()
     {
-        initializationTimer?.Stop();
+        if(initializationTimer!=null)initializationTimer.Stop();
         if(closed && view.IsDisposed) { RemoveUserDataFolder(userDataFolder); return; }
         closed=true;
         try { window.Close(); } catch(InvalidOperationException) {}
