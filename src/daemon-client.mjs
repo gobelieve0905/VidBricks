@@ -28,6 +28,7 @@ function failure(zh,en) {
 
 
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
+const transientConnection=error=>['ECONNREFUSED','ECONNRESET','EPIPE','UND_ERR_SOCKET'].includes(error?.cause?.code??error?.code);
 async function fileStage(info,action,body={},signal){
   if(typeof info?.directory!=='string'||!info.token)throw Error('后台文件通道信息无效');
   const requests=path.join(info.directory,'requests'),responses=path.join(info.directory,'responses');
@@ -70,7 +71,17 @@ export async function stage(info,action,body={},options={}) {
 }
 
 export async function acquireDaemonLease(info) {
-  const result=await stage(info,'lease',{action:'acquire',pid:process.pid});
+  let current=info,result;
+  for(let attempt=0;;attempt++){
+    try {
+      result=await stage(current,'lease',{action:'acquire',pid:process.pid});
+      break;
+    } catch(error) {
+      if(!transientConnection(error)||attempt>=2)throw error;
+      await sleep(100*(attempt+1));
+      current=await daemon();
+    }
+  }
   if(!/^[a-f0-9]{64}$/.test(result?.token??''))throw Error('后台租约响应无效');
   let released=false;
   return {
@@ -78,7 +89,7 @@ export async function acquireDaemonLease(info) {
     async release(){
       if(released)return;
       released=true;
-      await stage(info,'lease',{action:'release',lease:result.token,pid:process.pid}).catch(()=>{});
+      await stage(current,'lease',{action:'release',lease:result.token,pid:process.pid}).catch(()=>{});
     }
   };
 }
