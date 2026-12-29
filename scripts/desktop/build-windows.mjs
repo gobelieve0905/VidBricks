@@ -24,7 +24,7 @@ const copy=(a,b)=>fs.copyFileSync(a,b,fs.constants.COPYFILE_EXCL);
 const build=(output,...args)=>run(cs,['/nologo','/codepage:65001','/langversion:5','/optimize+','/platform:x64','/out:'+output,
   '/win32icon:'+path.join(root,'windows','Studio.ico'),'/win32manifest:'+path.join(root,'windows','Studio.manifest'),'/reference:System.Windows.Forms.dll',
   '/reference:Accessibility.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll','/reference:System.Net.Http.dll',
-  ...args,...['Studio','Theme','Workspace','Dialogs','Updates'].map(n=>path.join(root,'windows',n+'.cs'))]);
+  ...args,...['Studio','Theme','Workspace','Dialogs','Updates','WebView2Host'].map(n=>path.join(root,'windows',n+'.cs'))]);
 
 // Reuse the original PNG in the ICO. This avoids GDI scaling the wrong
 // icon representation at fractional DPI.
@@ -65,6 +65,11 @@ try {
     copy(path.join(root,item),path.join(app,path.basename(item)));
   extractLogo(app);
   copy(path.join(root,'windows/Studio.cmd'),path.join(app,'VidBricks.cmd'));
+  // Ship the managed WebView2 host and the x64 loader with the executable.
+  // The Evergreen runtime remains a Windows component and is checked when
+  // the embedded editor initializes. No external browser is launched.
+  for(const name of ['Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','WebView2Loader.dll','NOTICE.txt','LICENSE.txt','VERSION.txt'])
+    copy(path.join(root,'windows','webview2',name),path.join(app,name));
   const metadata=path.join(stage,'Version.cs');
   fs.writeFileSync(metadata,`using System.Reflection;
 [assembly: AssemblyTitle("VidBricks")]
@@ -99,6 +104,20 @@ try {
     assert.deepEqual(native,['win32-x64']);
   }
   node(['scripts/desktop/notices.mjs',app,'win-x64']);
+  // Exercise the actual embedded WebView2 editor on the Windows CI runner.
+  // Keep both the executable and disposable project outside the final archive.
+  if(win&&(process.env.GITHUB_ACTIONS==='true'||process.env.VIDBRICKS_WEBVIEW2_SMOKE==='1')){
+    const smoke=path.join(app,'WebView2Smoke.exe');
+    const project=path.join(stage,'webview2-project');
+    try {
+      fs.cpSync(path.join(root,'starter'),project,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
+      build(smoke,'/target:exe','/main:WebView2Smoke',metadata,path.join(root,'test','windows-webview2-smoke.cs'));
+      run(smoke,[project]);
+    } finally {
+      fs.rmSync(smoke,{force:true,maxRetries:3});
+      fs.rmSync(project,{recursive:true,force:true,maxRetries:3});
+    }
+  }
   // Exercise the actual C# to Node entry point with the bundled runtime.
   // Keep the test executable out of both the archive and the installer.
   if(win&&process.env.GITHUB_ACTIONS==='true'){

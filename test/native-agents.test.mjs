@@ -283,6 +283,7 @@ test('不同安装分别列出，显式选错路径不会压过其他客户端�
   assert(!env.PATH.split(path.delimiter).some(v=>v==='.'||!v||v.endsWith('.bin')));
   const wsl={wsl:'Ubuntu work',prefix:['--distribution','Ubuntu work','--cd','.','--exec','/home/me/run','acp']};
   assert.equal(agentArguments(wsl,'/mnt/d/含 空格')[3],'/mnt/d/含 空格');
+  assert.equal(agentArguments(wsl,'C:\\Project\\含 空格')[3],'/mnt/c/Project/含 空格');
   assert.equal(wsl.prefix[3],'.');
 });
 test('拒绝同一会话的并发写入，包括来自独立 CLI 进程的请求',()=>{

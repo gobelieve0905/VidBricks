@@ -189,7 +189,7 @@ internal sealed partial class Library : Form
             if(!failed) Status(Language.T("新开的编辑器窗口将使用简体中文。","New editor windows will open in English."));
             Persist();
         };
-        Status(Language.T("选择工程文件夹后，VidBricks 会在默认浏览器中打开编辑器。", "Choose a project folder to open the editor in your default browser."));
+        Status(Language.T("选择工程文件夹后，VidBricks 会在内置窗口或浏览器中打开编辑器。", "Choose a project folder to open the editor in the embedded window or browser."));
         RefreshRows();
         Shown+=async (s,e)=>{
             LayoutFooter();
@@ -325,6 +325,7 @@ internal sealed partial class Library : Form
             if(live) menu.Items.Add(Language.T("重新打开编辑器", "Reopen editor"),null,async (s,e)=>{
                 Workspace target;
                 if(current!=null || !sessions.TryGetValue(dir,out target)) return;
+                if(target.Url!=null && target.Url.StartsWith("file:",StringComparison.OrdinalIgnoreCase)) { ShowStudio(target); return; }
                 bool free=false;
                 try {
                     using(var client=new System.Net.WebClient()) {
@@ -391,6 +392,10 @@ internal sealed partial class Library : Form
             if(worker.Stopped) return;
             Workspace live;
             if(sessions.TryGetValue(dir,out live)) {
+                if(live.Url!=null && live.Url.StartsWith("file:",StringComparison.OrdinalIgnoreCase)) {
+                    ShowStudio(live);
+                    return;
+                }
                 var handle=await Task.Run(()=>FindEditor(live.Url));
                 Workspace active;
                 if(worker.Stopped || !sessions.TryGetValue(dir,out active) || active!=live) return;
@@ -453,6 +458,26 @@ internal sealed partial class Library : Form
                         return;
                     }
                     if(msg.progress!=null && current==worker) ProjectProgress(msg);
+                    if(msg.fileResponse!=null) {
+                        if(worker.WebView!=null) worker.WebView.Receive(msg.fileResponse);
+                        return;
+                    }
+                    if(msg.fileTransport!=null && worker.Url==null) {
+                        if(msg.fileTransport.transport!="file-bearer" || String.IsNullOrEmpty(msg.fileTransport.token) ||
+                           !Workspace.FileBrowserUrl(msg.fileTransport.browserUrl))
+                            throw new InvalidDataException(Language.T("文件编辑器地址无效。", "Invalid file editor URL."));
+                        worker.Url=msg.fileTransport.browserUrl;
+                        worker.FileTransportToken=msg.fileTransport.token;
+                        sessions[dir]=worker;
+                        Busy(null);
+                        settings.recent.RemoveAll(p=>String.Equals(p,dir,StringComparison.OrdinalIgnoreCase));
+                        settings.recent.Insert(0,dir);
+                        settings.entries.Remove(dir);
+                        RefreshRows();
+                        ShowStudio(worker);
+                        Persist();
+                        return;
+                    }
                     if(msg.ready==null || worker.Url!=null) return;
                     if(!Workspace.StudioUrl(msg.ready))
                         throw new InvalidDataException(Language.T("编辑器地址无效。", "Invalid editor URL."));
@@ -533,6 +558,21 @@ internal sealed partial class Library : Form
             return true;
         },IntPtr.Zero);
         return found;
+    }
+
+    void ShowStudio(Workspace worker)
+    {
+        if(worker!=null && !String.IsNullOrEmpty(worker.FileTransportToken)) {
+            try {
+                if(worker.WebView!=null && !worker.WebView.IsClosed) worker.WebView.Focus();
+                else worker.WebView=WebView2Host.Open(this,worker,worker.Url);
+                Status(Language.T("编辑器已在 VidBricks 内置窗口打开。", "The editor opened in the embedded VidBricks window."));
+            } catch(Exception error) {
+                Status(error.Message,true);
+            }
+            return;
+        }
+        ShowStudio(worker==null?null:worker.Url);
     }
 
     void ShowStudio(string url)

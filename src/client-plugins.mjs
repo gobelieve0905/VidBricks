@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {stateDir} from './state.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const {version}=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
@@ -84,7 +84,7 @@ export function prepareClients(action){
     };
   }
   if (!['codex','claude'].includes(action)) throw Error('请选择要导出的插件格式。');
-  const parent = path.join(os.homedir(), '.vidbricks', 'client-plugins');
+  const parent = path.join(stateDir, 'client-plugins');
   fs.mkdirSync(parent, {recursive:true});
   const dir = fs.mkdtempSync(path.join(parent, 'studio-' + version + '-'));
   if (action === 'claude') return {message:'双击 .mcpb 文件，用 Claude Desktop 安装。',directory:claudeBundle(dir)};

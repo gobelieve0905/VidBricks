@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {createProject} from './scaffold.mjs';
@@ -12,6 +11,7 @@ import {checkDesktopProject} from './migration.mjs';
 import {analyzeVideoObjects} from './local-video-analysis.mjs';
 import {decompositionSourcePlan} from './decomposition-request.mjs';
 import {reconstructCodeSource,snapshotCodeSource,codeSourceReconstructionProvider} from './code-source-reconstruction.mjs';
+import {privateTempDirectory} from './state.mjs';
 
 export const decompositionModes=Object.freeze(['exact','reconstruct','hybrid']);
 export const decompositionLayerLevels=Object.freeze(['L0','L1','L2','L3']);
@@ -342,7 +342,7 @@ async function renderDecompositionFrame(directory,frame) {
 }
 
 async function temporaryProject(root,mutate,run) {
-  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-decomposition-check-'));
+  const directory=privateTempDirectory('vidbricks-decomposition-check-');
   try {
     fs.cpSync(root,directory,{recursive:true});
     for(const item of mutate?(Array.isArray(mutate)?mutate:[mutate]):[])mutateElement(directory,item.id,item.edit);

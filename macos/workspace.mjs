@@ -158,17 +158,26 @@ async function prepareCopy(folder) {
   } finally {fs.rmSync(stage,{recursive:true,force:true});}
 }
 let active;
+let activeInput;
+let nativeFileInput;
 function stopActive(){
   if (!active) return;
   // Windows terminates a process on SIGTERM without running its JS handlers.
+  activeInput?.end();
   if (active.connected) active.disconnect();
   else active.kill();
 }
 function run(root,args,output,notice){
-  active=spawn(process.execPath,args,{cwd:root,windowsHide:true,stdio:output?['ignore','pipe','inherit','ipc']:['ignore','ignore','inherit'],env:{...process.env,PATH:[path.dirname(process.execPath),process.env.PATH].filter(Boolean).join(path.delimiter)}});
+  active=spawn(process.execPath,args,{cwd:root,windowsHide:true,stdio:output?['pipe','pipe','inherit','ipc']:['ignore','ignore','inherit'],env:{...process.env,PATH:[path.dirname(process.execPath),process.env.PATH].filter(Boolean).join(path.delimiter)}});
+  activeInput=active.stdin;
   if(notice)active.on('message',notice);
   if(output)createInterface({input:active.stdout}).on('line',output);
-  return once(active,'exit').then(([code])=>{active=null;return code;});
+  return once(active,'exit').then(([code])=>{activeInput=undefined;active=null;return code;});
+}
+function enableNativeFileInput(){
+  if(nativeFileInput)return;
+  nativeFileInput=createInterface({input:process.stdin});
+  nativeFileInput.on('line',line=>{if(activeInput?.writable)activeInput.write(line+'\n');});
 }
 async function main(){
   const [mode,folder,override]=process.argv.slice(2);
@@ -222,11 +231,20 @@ async function main(){
   if(mode!=='open')await prepareCopy(folder);
   cancellation.signal.throwIfAborted();
   send({progress:ui('正在启动 VidBricks…','Starting VidBricks…')});
-  const args=[agent,'studio','--no-open','--composition',plan.composition];
+  const args=[agent,'studio','--no-open','--desktop-file','--composition',plan.composition];
   let ready=false,reason=ui('编辑器启动失败，请重试。','Editor failed to start. Please retry.');
   const timer=setTimeout(()=>{reason=ui('启动超时。请检查工程后重试。', 'Startup timed out. Check the project and retry.');stopActive();},90000);
   const code=await run(folder,args,line=>{
     const m=line.match(/^VidBricks: (http:\/\/127\.0\.0\.1:\d+\/\?composition=[\w-]+#vidbricks=[a-f0-9]{64})$/);
+    if(/^VidBricks file-response: /.test(line)){
+      try{send({fileResponse:JSON.parse(line.slice('VidBricks file-response: '.length))});}catch{}
+      return;
+    }
+    if(/^VidBricks file-bearer: /.test(line)&&!ready){
+      try{clearTimeout(timer);ready=true;send({fileTransport:JSON.parse(line.slice('VidBricks file-bearer: '.length))});enableNativeFileInput();}
+      catch(error){reason=error.message;stopActive();}
+      return;
+    }
     if(!m||ready)return;
     clearTimeout(timer);ready=true;
     send({ready:m[1]});

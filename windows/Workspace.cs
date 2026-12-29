@@ -52,6 +52,21 @@ internal sealed class AgentLink
     public bool custom { get; set; }
     public string location { get; set; }
 }
+internal sealed class FileTransportReply
+{
+    public string transport { get; set; }
+    public string directory { get; set; }
+    public string token { get; set; }
+    public string browserUrl { get; set; }
+}
+internal sealed class FileTransportResponse
+{
+    public string id { get; set; }
+    public string error { get; set; }
+    public int status { get; set; }
+    public Dictionary<string,string> headers { get; set; }
+    public string body { get; set; }
+}
 internal sealed class Reply
 {
     public string error { get; set; }
@@ -71,6 +86,8 @@ internal sealed class Reply
     public bool canStop { get; set; }
     public bool migrate { get; set; }
     public int layers { get; set; }
+    public FileTransportReply fileTransport { get; set; }
+    public FileTransportResponse fileResponse { get; set; }
 }
 
 internal sealed class Workspace : IDisposable
@@ -79,7 +96,10 @@ internal sealed class Workspace : IDisposable
     internal static readonly string Node=Path.Combine(Root,@"runtime\node.exe");
     internal static readonly JavaScriptSerializer Json=new JavaScriptSerializer();
     readonly Process process=new Process();
+    readonly object inputLock=new object();
     internal string Url;
+    internal string FileTransportToken { get; set; }
+    internal WebView2Host WebView { get; set; }
     internal bool Stopped { get; private set; }
 
     // Only the endpoint produced by this installation's workspace may be
@@ -90,6 +110,14 @@ internal sealed class Workspace : IDisposable
         var match=Regex.Match(url,@"\Ahttp://127\.0\.0\.1:([1-9][0-9]{0,4})/\?composition=[A-Za-z0-9_-]+#vidbricks=[a-f0-9]{64}\z");
         int port;
         return match.Success && Int32.TryParse(match.Groups[1].Value,out port) && port>=1024 && port<=65535;
+    }
+
+    internal static bool FileBrowserUrl(string url)
+    {
+        Uri value;
+        if(String.IsNullOrEmpty(url) || !Uri.TryCreate(url,UriKind.Absolute,out value) || value.Scheme!="file") return false;
+        var path=value.LocalPath.Replace('\\','/').TrimEnd('/');
+        return path.EndsWith("/browser/index.html",StringComparison.OrdinalIgnoreCase);
     }
 
     internal static string DisplayStatus(string text)
@@ -138,10 +166,21 @@ internal sealed class Workspace : IDisposable
         process.StandardInput.Flush();
     }
 
+    internal void SendFileRequest(string json)
+    {
+        if(Stopped) throw new InvalidOperationException(Language.T("工程已停止。","The project has stopped."));
+        if(String.IsNullOrEmpty(json)) throw new ArgumentException(Language.T("文件编辑器请求无效。","Invalid file editor request."));
+        lock(inputLock) {
+            process.StandardInput.WriteLine(json);
+            process.StandardInput.Flush();
+        }
+    }
+
     internal void Stop()
     {
         if(Stopped) return;
         Stopped=true;
+        if(WebView!=null) { WebView.Dispose(); WebView=null; }
         try { process.StandardInput.Close(); }
         catch (InvalidOperationException) {}
         catch (IOException) {}

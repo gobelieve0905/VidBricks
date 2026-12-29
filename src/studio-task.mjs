@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {stateDir} from './state.mjs';
+import {stateDir,privateTempDirectory} from './state.mjs';
 import {hash} from './files.mjs';
 import {exchange} from './agent-tool.mjs';
 
@@ -19,9 +18,21 @@ function project(root){
 // cannot write the global VidBricks profile, while the host and its MCP can
 // both resolve a project-local capability without sharing a system TEMP.
 const locator=(root,ticket)=>path.join(root?path.join(root,'.vidbricks','turns'):path.join(stateDir,'turns'),hash(ticket)+'.json');
-const temporaryLocator=(ticket)=>path.join(os.tmpdir(),'vidbricks-turn-locators',hash(ticket)+'.json');
+const temporaryLocator=(ticket)=>path.join(stateDir,'turn-locators',hash(ticket)+'.json');
 const liveTickets=new Map();
 const expired=()=>Error('此 VidBricks 任务已结束或不在当前用户环境中');
+function projectTaskParent(root){
+  let current=root;
+  for(const part of ['.vidbricks','agent-turns']){
+    current=path.join(current,part);
+    const stat=fs.lstatSync(current,{throwIfNoEntry:false});
+    if(stat?.isSymbolicLink())throw Error('任务目录不能经过符号链接');
+    if(stat&&!stat.isDirectory())throw Error('任务目录不是文件夹');
+    if(!stat)fs.mkdirSync(current,{mode:0o700});
+  }
+  fs.chmodSync(current,0o700);
+  return current;
+}
 export function createInvitation(root,{storage='project'}={}){
   root=fs.realpathSync(root);
   const ticket=randomUUID(),file=locator(root,ticket),global=locator(undefined,ticket);
@@ -31,10 +42,12 @@ export function createInvitation(root,{storage='project'}={}){
   let primary=storage==='temp'?global:file;
   try{fs.mkdirSync(path.dirname(primary),{recursive:true,mode:0o700});}
   catch(error){
-    if(storage!=='temp')throw error;
-    // Restricted sandboxes may make the user-level locator read-only. Keep
-    // the raw workspace clean and fall back to a private temporary locator.
-    primary=temporaryLocator(ticket);
+    // A read-only project cannot host the locator. Keep the task addressable
+    // through the private user state directory, and use a temporary locator
+    // only when that state directory is also unavailable.
+    primary=storage==='temp'?temporaryLocator(ticket):global;
+    try{fs.mkdirSync(path.dirname(primary),{recursive:true,mode:0o700});}
+    catch{primary=temporaryLocator(ticket);}
     fs.mkdirSync(path.dirname(primary),{recursive:true,mode:0o700});
   }
   // Native clients launched by a desktop app can be sandboxed to the bound
@@ -42,9 +55,9 @@ export function createInvitation(root,{storage='project'}={}){
   // the host see the same files. The handoff mode may still use the system
   // temporary directory because the user explicitly opens that path in the
   // target client.
-  const parent=storage==='temp'?os.tmpdir():path.join(root,'.vidbricks','agent-turns');
-  fs.mkdirSync(parent,{recursive:true,mode:0o700});
-  const location=fs.mkdtempSync(path.join(parent,'vidbricks-turn-'));
+  const parents=[];
+  if(storage!=='temp')try{parents.push(projectTaskParent(root));}catch{}
+  const location=privateTempDirectory('vidbricks-turn-',parents);
   try{
     const folder=fs.realpathSync(location);
     const {dev,ino}=fs.lstatSync(folder);

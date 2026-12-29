@@ -89,8 +89,9 @@
       "required": ["schema", "transport", "endpoint", "token", "sessionId", "runId", "methods"],
       "properties": {
         "schema": {"const": "vidbricks.app-bridge.v1"},
-        "transport": {"const": "loopback-bearer"},
+        "transport": {"enum": ["loopback-bearer", "file-bearer"]},
         "endpoint": {"type": "string", "format": "uri"},
+        "directory": {"type": "string"},
         "token": {"type": "string", "minLength": 1},
         "sessionId": {"type": "string", "minLength": 1},
         "runId": {"type": "string", "minLength": 1},

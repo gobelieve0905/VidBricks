@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {parse} from '@babel/parser';
 import {build,transform} from 'esbuild';
 import puppeteer from 'puppeteer-core';
-import {rendererLaunchOptions,resolveRendererShell} from '../scripts/render/browser.mjs';
+import {launchRenderer,rendererLaunchOptions,resolveRendererShell} from '../scripts/render/browser.mjs';
 
 const MiB=1024*1024,readLimit=128*MiB,writeLimit=32*MiB;
 const areas=['assets','project','work'];
@@ -336,7 +336,7 @@ export async function runScript({root,language,source,entry='work/inline.js',onR
     try { shell=resolveRendererShell('请在工程库的「插件与工具」里准备离线渲染'); }
     catch(error) { return fail(error.message); }
     const budget=Math.min(30000,Math.max(1,Number(timeoutMs)||30000));
-    browser=await puppeteer.launch({...rendererLaunchOptions({shell,networkBlocked:true,pipe:true,
+    browser=await launchRenderer({...rendererLaunchOptions({shell,networkBlocked:true,pipe:true,
       protocolTimeout:budget+10000,extraArgs:['--disable-gpu','--js-flags=--max-old-space-size=128']}),timeout:15000});
     signal?.throwIfAborted();
     signal?.addEventListener('abort',close,{once:true});

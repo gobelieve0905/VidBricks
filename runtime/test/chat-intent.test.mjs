@@ -64,6 +64,8 @@ test('automatic actions respect selection and read-only requests',()=>{
   assert.equal(intent('为什么这个动画不够流畅',{selected:true}),'consult');
   assert.equal(intent('修改标题动画'),'refine');
   assert.equal(intent('只改第二个镜头的标题',{video:true}),'refine');
+  for(const request of ['不要修改，但可以直接改标题','只分析，接着替换素材','先别改，告诉我问题，然后修复标题'])
+    assert.equal(messageAction(request,{selected:true}),'refine',request);
 });
 
 test('message text cannot operate the editor history, with or without references and live previews',()=>{

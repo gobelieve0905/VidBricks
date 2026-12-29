@@ -7,6 +7,7 @@ import {hash} from '../src/files.mjs';
 import {fixture} from './hotfix-fixture.mjs';
 import {base,decode,hotfixCommand,hotfixStore} from '../runtime/hotfix.mjs';
 import {startEditor} from '../runtime/editor.mjs';
+import {loopbackTest} from './loopback.mjs';
 
 function temp(t){
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-hotfix-'));
@@ -73,7 +74,7 @@ test('check stages only, consent binds to a digest and rollback blocks replay',a
   assert.equal(store.status().highest,4);
 });
 
-test('patched editor and fallback keep project and rendering versions stable',async t=>{
+loopbackTest('patched editor and fallback keep project and rendering versions stable',async t=>{
   const home=temp(t);
   const {store,signed}=fixture(home);
   const server=await startEditor({hotfixes:store});
@@ -149,7 +150,7 @@ test('concurrent installs and checks never substitute a different patch',async t
   await assert.rejects(other.install(signed(3)));
 });
 
-test('a stale boot cannot disable a replacement and a read-only cache can fall back locally',async t=>{
+loopbackTest('a stale boot cannot disable a replacement and a read-only cache can fall back locally',async t=>{
   const {store,signed}=fixture(temp(t));
   const server=await startEditor({hotfixes:store});
   t.after(()=>server.close());
@@ -175,7 +176,7 @@ test('a stale boot cannot disable a replacement and a read-only cache can fall b
   assert.equal(store.status().sequence,2);
 });
 
-test('interrupted script requests fall back locally without disabling other projects',async t=>{
+loopbackTest('interrupted script requests fall back locally without disabling other projects',async t=>{
   const {store,signed}=fixture(temp(t));
   await store.install(signed(1,css));
   const server=await startEditor({hotfixes:store});

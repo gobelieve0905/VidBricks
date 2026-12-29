@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {hash} from './files.mjs';
 import {buildIdentity,validTestTag} from '../runtime/build-identity.mjs';
 import {skillManifest} from './skill-manifest.mjs';
+import {stateDir,stateDirFallback} from './state.mjs';
 
 // Inspect package-owned files only. Never import or launch a project's CLI
 // to determine which implementation it carries.
@@ -27,7 +28,8 @@ export function runtimeDiagnostic(project,{inspectArchive=false}={}){
   const identity=buildIdentity();
   const local=Object.fromEntries(probes.map(file=>[file,hash(fs.readFileSync(path.join(root,file)))]));
   local[probes[0]]=manifest.primary.sha256;
-  const active={...identity,skill:manifest.primary.sha256,skillSource:manifest.source,probes:local};
+  const active={...identity,skill:manifest.primary.sha256,skillSource:manifest.source,probes:local,
+    stateDir,stateDirFallback};
   try{
     const base='node_modules/vidbricks/';
     const unpacked=base+'offline/'+base;

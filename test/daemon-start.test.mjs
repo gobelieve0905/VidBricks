@@ -1,4 +1,4 @@
-import test from 'node:test';
+import {loopbackTest} from './loopback.mjs';
 import assert from 'node:assert/strict';
 import {execFile,spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -33,7 +33,7 @@ async function fixture(t,server) {
   return {run,home,state,file,read,port,env};
 }
 
-for(const legacy of [true,false]) test('automatic port fallback: '+(legacy?'older service':'unrelated listener'),async t=>{
+for(const legacy of [true,false]) loopbackTest('automatic port fallback: '+(legacy?'older service':'unrelated listener'),async t=>{
   let hits=0;
   const server=net.createServer(socket=>{hits++;socket.destroy();});
   const {run,home,state,file,read,port}=await fixture(t,server);
@@ -73,7 +73,7 @@ for(const legacy of [true,false]) test('automatic port fallback: '+(legacy?'olde
   assert.equal(fs.existsSync(file),false);
 });
 
-test('temporary file sharing errors while recovering and releasing a startup lock do not orphan the service',async t=>{
+loopbackTest('temporary file sharing errors while recovering and releasing a startup lock do not orphan the service',async t=>{
   const {run,state,read}=await fixture(t,net.createServer(socket=>socket.destroy()));
   const lock=path.join(state,'daemon.start');
   fs.mkdirSync(lock);
@@ -102,7 +102,7 @@ test('temporary file sharing errors while recovering and releasing a startup loc
   assert.equal((await run('--input-type=module','-e',start)).stdout,stdout);
 });
 
-test('failed startup identifies the failing operation without changing an inaccessible lock',async t=>{
+loopbackTest('failed startup identifies the failing operation without changing an inaccessible lock',async t=>{
   const {run,state,file}=await fixture(t,net.createServer(socket=>socket.destroy()));
   const lock=path.join(state,'daemon.start');
   fs.mkdirSync(lock);
@@ -118,7 +118,7 @@ test('failed startup identifies the failing operation without changing an inacce
   assert.deepEqual(fs.readdirSync(state),['daemon.start']);
 });
 
-test('same data directory with incompatible live service blocks a second writer',async t=>{
+loopbackTest('same data directory with incompatible live service blocks a second writer',async t=>{
   const server=http.createServer((req,res)=>{
     req.resume();
     res.end(JSON.stringify({pid:process.pid,protocol:protocol-1}));
@@ -130,7 +130,7 @@ test('same data directory with incompatible live service blocks a second writer'
   assert.equal(fs.readFileSync(file,'utf8'),original);
 });
 
-test('legacy service requires explicit consent, respects busy refusal and rechecks identity', {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+loopbackTest('legacy service requires explicit consent, respects busy refusal and rechecks identity', {skip:!['darwin','win32'].includes(process.platform)},async t=>{
   let stops=0,busy=false;
   const token='d'.repeat(64);
   const server=http.createServer((req,res)=>{

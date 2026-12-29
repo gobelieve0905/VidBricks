@@ -122,8 +122,8 @@ export async function withAgentTools(options,tools,entry=resolveAgent(options)){
       names:context.selectedLayers?.map(row=>row.name||row.id),requestedModel:options.model,
       requestedThinking:options.thinking,profile};
     const runOptions={...options,signal,prompt,
-      promptWithoutSkill:message({profile,includeSkill:false}),
-      resumePrompt:message({profile,includeSkill:false,resume:true}),
+      promptWithoutSkill:message({profile,includeSkill:false,includeRequestedSkills:false}),
+      resumePrompt:message({profile,includeSkill:false,includeRequestedSkills:false,resume:true}),
       protectProject:!!invitation&&!options.bindingRoot&&(context.mode==='consult'||context.mode==='selection'),
       onSteer:options.onSteer&&((send,mode)=>options.onSteer(send&& (async message=>{
         const receipt=await send(message);

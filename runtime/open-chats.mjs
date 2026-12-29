@@ -6,7 +6,8 @@ import {hash,saveJson} from '../src/files.mjs';
 import {recycleChat} from './chat-store.mjs';
 import {activityLog,manageSession} from './assistant-history.mjs';
 import {activeChats,creationLocks,creationFile,readLocal,readLocalFile,saveLocal} from './trial.mjs';
-import {stateDir,projects as registry,daemonEndpoint,liveDaemon,daemonFile} from '../src/state.mjs';
+import {stateDir,projects as registry,liveDaemon,daemonFile} from '../src/state.mjs';
+import {stage} from '../src/daemon-client.mjs';
 
 const pageSize=30;
 const chatRevision=messages=>hash(JSON.stringify(messages));
@@ -219,11 +220,7 @@ export function openChats(directory,port){
     if(action==='open'){
       const info=liveDaemon(daemonFile);
       if(!info||!owner.registered)throw Error('请从工程库打开原工程');
-      const res=await fetch(daemonEndpoint(info)+'/admin/open-chat',{method:'POST',redirect:'error',
-        headers:{Authorization:'Bearer '+info.token,'Content-Type':'application/json'},
-        body:JSON.stringify({project:owner.registered.id,composition:id}),signal});
-      const result=await res.json();
-      if(!res.ok)throw Error(result.error||'请从工程库打开原工程');
+      const result=await stage(info,'open-chat',{project:owner.registered.id,composition:id},{signal});
       const url=new URL(result.url);
       url.searchParams.set('chat',session);
       return {url:url.href};

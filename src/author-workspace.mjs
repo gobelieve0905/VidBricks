@@ -2,7 +2,6 @@ import {nativeWorkFiles} from './native-work-files.mjs';
 import {presentDesign,acknowledgeDesign} from './design-review.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import {TextDecoder} from 'node:util';
 import {projectBytes} from './project-size.mjs';
 import {z} from 'zod';
@@ -16,6 +15,7 @@ import {sceneProgram} from '../runtime/creation-native.mjs';
 import {scopedPage} from './creation-query.mjs';
 import {shellPath} from '../scripts/render/prepare.mjs';
 import {nativeCapabilities,runNative} from './author-native.mjs';
+import {privateTempDirectory} from './state.mjs';
 
 // The scratchpad belongs to a task, never to the project manifest. Only the
 // host can move a checkpoint between an isolated Studio copy and its chat.
@@ -177,7 +177,7 @@ async function runInCopy(ctx,files,args,signal){
     throw Error(command?'媒体程序仅使用 args 参数数组':'请在 source 与 path 中选择一种脚本来源');
   const source=args.path?decode(get(files,args.path)):args.source;
   if(!command&&(!source||Buffer.byteLength(source)>2*MiB))throw Error('请提交非空脚本，单脚本最多 2 MiB');
-  const temp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'vb-author-run-')));
+  const temp=privateTempDirectory('vb-author-run-');
   try{
     for(const dir of ['work','assets','project'])fs.mkdirSync(path.join(temp,dir),{mode:0o700});
     for(const [name,bytes] of files)install(temp,name,bytes);

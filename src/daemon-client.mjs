@@ -12,12 +12,40 @@ function failure(zh,en) {
   return Object.assign(Error(ui(zh,en)), {startup:true});
 }
 
+
+const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
+async function fileStage(info,action,body={},signal){
+  if(typeof info?.directory!=='string'||!info.token)throw Error('后台文件通道信息无效');
+  const requests=path.join(info.directory,'requests'),responses=path.join(info.directory,'responses');
+  const id=randomUUID(),name=id+'.json',request=path.join(requests,name),response=path.join(responses,name),temporary=request+'.tmp-'+randomUUID();
+  try{
+    fs.writeFileSync(temporary,JSON.stringify({token:info.token,method:'POST',url:'/admin/'+action,headers:{host:'127.0.0.1:0','content-type':'application/json',authorization:'Bearer '+info.token},body:JSON.stringify(body)}),{flag:'wx',mode:0o600});
+    fs.renameSync(temporary,request);
+    const deadline=Date.now()+(action==='app'?95_000:5_000);
+    for(;;){
+      signal?.throwIfAborted();
+      if(Date.now()>deadline)throw Error('后台文件通道响应超时');
+      if(!fs.existsSync(info.directory))throw Error('后台文件通道已关闭');
+      if(fs.existsSync(response)){
+        const result=JSON.parse(fs.readFileSync(response,'utf8'));
+        fs.rmSync(response,{force:true});
+        if(!result.ok)throw Error(result.error||'后台请求失败');
+        const value=result.body?JSON.parse(result.body):undefined;
+        if(result.status>=400)throw Error(value?.error||'后台请求失败');
+        return value;
+      }
+      await sleep(25);
+    }
+  }finally{fs.rmSync(temporary,{force:true});fs.rmSync(request,{force:true});fs.rmSync(response,{force:true});}
+}
+
 function reportStartup(message) {
   if (process.connected) process.send({startup:message},()=>{});
   else console.error(message);
 }
 
-export async function stage(info,action,body={}) {
+export async function stage(info,action,body={},options={}) {
+  if(info?.transport==='file-bearer')return fileStage(info,action,body,options.signal);
   const res = await fetch(daemonEndpoint(info)+'/admin/'+action, {
     method:'POST', redirect:'error', headers:{Authorization:'Bearer '+info.token,'Content-Type':'application/json'},
     body:JSON.stringify(body),signal:AbortSignal.timeout(2500)

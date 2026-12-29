@@ -51,12 +51,12 @@ export function directives(text=''){
   for(const clause of clauses){
     const c=clause.replace(/^(?:先|接着|然后|then\s+)\s*/i,'');
     // A bounded preservation instruction is not a ban on other edits.
-    const editStep=/(?:然后|之后|并|再|接着|同时|直接)(?:请|帮我)?(?:改|修改|制作|调整|生成|优化|重做|重剪)/.test(c);
+    const editStep=/(?:然后|之后|并|再|接着|同时|直接|但|可是|不过)(?:请|帮我|可以|允许)?(?:直接)?(?:改|修改|修复|纠正|处理|替换|移动|设置|制作|调整|生成|优化|重做|重剪)/.test(c);
     if(/^(?:(?:请勿|禁止|不要|不许|别|不用|无需)(?:再)?(?:动手|操作|改稿|改|修改|改动|编辑|做修改)(?:了|任何内容|任何东西|工程|原稿|作品)?|只(?:提建议|分析|给建议|做分析|讨论|要建议|回答|看|读)|仅(?:指出问题|查看|给出意见|分析|讨论|给建议))\s*$/i.test(c)||
       (clauses.length===1&&!editStep&&/^(?:只|仅)(?:分析|评估|讨论|查看|检查)(?!后|完|再|然后)[^?？]+$/u.test(c))||
       /^(?:read[- ]only|advice only|review only|(?:do not|don't|never) (?:make (?:any )?changes|edit|modify|change)(?: (?:please|anything|this|it|yet))?)$/i.test(c))result.readOnly=true;
-    if(/^(?:然后|接着|随后|then\s+)(?:(?:按|用)[^不别勿禁止等先?？]*?)?(?:改|修改|调整|重做|重剪|制作|edit\b|change\b)/i.test(clause)&&!/[?？]$/.test(c))result.readOnly=false;
-    if(/^(?:(?:可以|允许|请)?直接(?:改|修改|动手|制作|做)|开始(?:修改|制作|动手)|go ahead (?:and )?(?:edit|make)|edit now)/i.test(c)&&!/[?？]$/.test(c))result.readOnly=false;
+    if(/^(?:(?:然后|接着|随后|但|可是|不过|then\s+))(?:(?:按|用)[^不别勿禁止等先?？]*?)?(?:直接)?(?:把[^?？]*?)?(?:改|修改|修复|纠正|处理|替换|移动|设置|调整|重做|重剪|制作|edit\b|change\b)/i.test(clause)&&!/[?？]$/.test(c))result.readOnly=false;
+    if(/^(?:(?:可以|允许|请)?直接|开始|着手)(?:改|修改|修复|纠正|处理|替换|移动|设置|调整|制作|做|动手)|^(?:(?:但|可是|不过)\s*)?(?:可以|允许|请)?直接(?:改|修改|修复|纠正|处理|替换|移动|设置|调整|制作|做)|^(?:go ahead (?:and )?(?:edit|make)|edit now)/i.test(c)&&!/[?？]$/.test(c))result.readOnly=false;
     if(/^(?:等我(?:选|挑|决定)|我(?:选完|选好|选择|决定)(?:后|之后)?再|在我(?:选择|选好)之前|(?:wait (?:until|for me to)|after I) (?:I )?(?:choose|pick|select)\b)/i.test(c))result.choice=true;
     if(/^(?:(?:不必|不要|无需|不用|跳过|取消)(?:再|先)?(?:审图|确认|看设计稿|试听)|(?:skip|cancel) (?:the )?(?:approval|review))$/i.test(c))result.review=false;
     else if(/^(?:(?:先|等我|请先|需要先|让我先|给我先|我想先|你先)(?:给我|让我|展示|提供|看|发|出|做|一份|一个|一下|再|请|我|\s)*(?:审图|试听|设计稿|样稿|预览稿|看样|看稿|看预览|确认(?:设计|画面|方案|样片|成片|后|再|$))|(?:等我|等待|经我|我)?确认(?:之后|后|再)(?:再)?(?:改|做|制作|动手|开始|修改)|(?:approve|review) (?:the )?(?:design|preview) first\b|wait for (?:my )?approval\b)/i.test(clause))result.review=true;

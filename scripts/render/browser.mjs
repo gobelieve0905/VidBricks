@@ -89,6 +89,29 @@ function memoryResponse() {
     result(){return {status,headers,body};}};
 }
 
+let rendererLaunchTail=Promise.resolve();
+export async function launchRenderer(options){
+  // Starting two headless shells at the same time can exceed the process or
+  // shared-memory allowance of a managed sandbox. Serialize only launches.
+  // Rendering pages remains concurrent once their browser processes exist.
+  const previous=rendererLaunchTail;
+  let release;
+  rendererLaunchTail=new Promise(resolve=>{release=resolve;});
+  await previous;
+  try {
+    try{return await puppeteer.launch(options);}
+    catch(error){
+      // Some managed sandboxes block Chromium's zygote even though the renderer
+      // itself is available. Retry a single-process launch without changing the
+      // normal multi-process profile on unrestricted hosts.
+      if(!/Target(?:\.setDiscoverTargets| closed)|TargetCloseError/i.test(String(error?.message??error)))throw error;
+      return puppeteer.launch({...options,args:[...(options.args??[]),'--no-zygote','--single-process']});
+    }
+  } finally { release(); }
+}
+
+const targetClosed = error => /Target(?:\.setDiscoverTargets| closed)|TargetCloseError/i.test(String(error?.message??error));
+
 // A browser page still sees ordinary same-origin URLs, while Puppeteer answers
 // every request in memory. No TCP listener or external network is involved.
 async function serveMemory(script,job,assets,receive) {
@@ -138,7 +161,13 @@ export async function createRenderTransport({script,job,assets=new Map(),receive
   // is opt-in until every caller has supplied a matching page origin.
   const requested=transport??process.env.VIDBRICKS_RENDER_TRANSPORT??'loopback-http';
   if(requested==='memory-pipe')return serveMemory(script,job,assets,receive);
-  if(requested==='loopback-http')return serveLoopback(script,job,assets,receive);
+  if(requested==='loopback-http'){
+    try{return await serveLoopback(script,job,assets,receive);}
+    catch(error){
+      if(['EPERM','EACCES','EADDRNOTAVAIL'].includes(error?.code))return serveMemory(script,job,assets,receive);
+      throw error;
+    }
+  }
   throw Error('未知渲染传输模式 '+requested);
 }
 
@@ -204,8 +233,13 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
   let browser,context,entry,partner,completed=false;
   const isolated=job.isolated||job.controlAudit||job.manifest?.art?.startsWith('src/ai-');
   // Restricted jobs pin their own ephemeral proxy origin on the command line.
+  // The headless shell shipped for restricted/offline runs cannot create a
+  // second browser context reliably. Memory-pipe pages still reuse the browser's
+  // default context, which is already private to the pooled process.
   const pool=!isolated&&['export','preview','check'].includes(job.mode)?session:undefined;
+  const separateContext=server.kind==='loopback-http';
   const start=performance.now();
+  let page,videoPeer;
   try{
     // Avoid duplicating large pixel uploads in DevTools network events.
     const key=JSON.stringify([shell,shellInfo.sha256,offlineFrames,job.mode]);
@@ -213,7 +247,7 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
     // screenshots even for pages in separate browser contexts.
     if(secondPage&&secondPage!=='video'&&!isolated&&offlineFrames){
       partner=(async()=>{
-        const peer=await puppeteer.launch(rendererLaunchOptions({shell,width,height,offlineFrames,
+        const peer=await launchRenderer(rendererLaunchOptions({shell,width,height,offlineFrames,
           networkEnabled:server.kind==='memory-pipe'}));
         try{return {browser:peer,page:await openPage(peer,server.url,undefined,server),version:await peer.version()};}
         catch{await peer.close();}
@@ -222,23 +256,40 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
     entry=await pool?.take(key);
     if(entry){
       browser=entry.browser;
-      try{context=await browser.createBrowserContext();}
+      try{if(separateContext)context=await browser.createBrowserContext();}
       catch{
         // Retry only before any project code has run.
         await browser.close().catch(()=>{});
         entry=browser=undefined;
       }
     }
-    browser??=await puppeteer.launch(rendererLaunchOptions({shell,width,height,offlineFrames,
+    const browserOptions=rendererLaunchOptions({shell,width,height,offlineFrames,
       protocolTimeout:isolated?30000:undefined,isolatedProxy:isolated&&server.kind==='loopback-http'?server.url:undefined,
-      networkEnabled:server.kind==='memory-pipe'}));
-    if(pool&&!context)context=await browser.createBrowserContext();
+      networkEnabled:server.kind==='memory-pipe'});
+    browser??=await launchRenderer(browserOptions);
+    if(pool&&!context&&separateContext)context=await browser.createBrowserContext();
     // A built-in video export can overlap two independent source clocks
     // without starting another browser or GPU service. Both pages belong
     // to the per-job context, which is discarded even for a warm session.
     const open=(target,viewport=pool?job.scene:undefined)=>openPage(target??context??browser,server.url,viewport,server);
-    const [page,videoPeer]=await Promise.all([open(),
-      secondPage==='video'&&!isolated&&offlineFrames?open().catch(()=>undefined):undefined]);
+    let pages;
+    try {
+      pages=await Promise.all([open(),
+        secondPage==='video'&&!isolated&&offlineFrames?open().catch(()=>undefined):undefined]);
+    } catch(error) {
+      // A warm Chromium process can report connected while its target service
+      // is already closing. Recreate only that process and retry page creation
+      // once. Project code and the in-memory transport have not run yet.
+      if(!targetClosed(error))throw error;
+      await context?.close().catch(()=>{});
+      await browser?.close().catch(()=>{});
+      entry=undefined;context=undefined;
+      browser=await launchRenderer({...browserOptions,args:[...(browserOptions.args??[]),'--no-zygote','--single-process']});
+      if(pool&&separateContext)context=await browser.createBrowserContext();
+      pages=await Promise.all([open(),
+        secondPage==='video'&&!isolated&&offlineFrames?open().catch(()=>undefined):undefined]);
+    }
+    [page,videoPeer]=pages;
     const browserVersion=await browser.version();
     const browserVersionNumber=browserVersion.match(/\b\d+\.\d+\.\d+\.\d+\b/)?.[0]??null;
     if(shellInfo.version&&browserVersionNumber&&shellInfo.version!==browserVersionNumber)
@@ -246,6 +297,8 @@ export async function withPage({script,job,assets=new Map(),receive,offlineFrame
     const info={browser:browserVersion,reused:!!entry,renderer:{shell:{...shellInfo,browserVersion}},readyMs:Math.round(performance.now()-start)};
     const other=await partner;
     await run({page,info:{...info,transport:server.kind},peer:videoPeer??(other?.version===browserVersion?other.page:undefined),openPage:open});
+    await page?.close().catch(()=>{});
+    await videoPeer?.close().catch(()=>{});
     await context?.close();
     completed=true;
     entry={browser,key,jobs:(entry?.jobs??0)+1};

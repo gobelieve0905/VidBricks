@@ -28,6 +28,7 @@
     "docs/native-agents.md",
     "docs/agent-parity-v1.md",
     "docs/agent-host-v1.md",
+    "docs/local-file-transport.md",
     "docs/schemas",
     "runtime/*.mjs",
     "runtime/src",
@@ -68,7 +69,9 @@
     "./timing": "./src/timing.mjs",
     "./layers": "./src/layers.mjs",
     "./content": "./src/content.mjs",
-    "./plugin": "./src/app-plugin.mjs"
+    "./plugin": "./src/app-plugin.mjs",
+    "./file-http": "./src/file-http-bridge.mjs",
+    "./mcp-file": "./src/mcp-file.mjs"
   },
   "pi": {
     "skills": [

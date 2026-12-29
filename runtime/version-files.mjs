@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {projectText,hash,sourceText} from '../src/files.mjs';
@@ -13,6 +12,7 @@ import {stagedArt} from './generated-art.mjs';
 import {fileDigest} from './creation-baseline.mjs';
 import {lease} from './version-usage.mjs';
 import {publishVersion,versionFile,checkedFile,historyPath,readVersion} from './version-store.mjs';
+import {privateTempDirectory} from '../src/state.mjs';
 
 const project='vidbricks-project.json',refine='vidbricks-refine.json';
 const encode=value=>Buffer.from(projectText(value));
@@ -114,7 +114,7 @@ export async function withVersion(root,id,run){
 async function isolated(root,id,run){
   const record=readVersion(root,id);
   if(record.status!=='complete'||record.missing?.length)throw Error('仅文档或缺少依赖的历史不能作为完整版本恢复');
-  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'vb-history-'));
+  const folder=privateTempDirectory('vb-history-');
   try{
     const sources=new Map(record.files.map(f=>[f.path,checkedFile(root,f)]));
     const parse=name=>JSON.parse(fs.readFileSync(sources.get(name),'utf8'));

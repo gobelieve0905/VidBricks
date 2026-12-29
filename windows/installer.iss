@@ -57,7 +57,7 @@ Filename: "{app}\VidBricks.exe"; Description: "启动 {#AppName}"; Flags: postin
 [Code]
 var
   OldApp, Backup: String;
-  ProgramFiles: array[0..14] of String;
+  ProgramFiles: array[0..20] of String;
   PreviousBuild, Committed: Boolean;
 
 function IsAutomaticUpdate: Boolean;
@@ -138,6 +138,12 @@ begin
   ProgramFiles[12] := '{#LegacyEngine}-studio-agent-icon.svg';
   ProgramFiles[13] := 'VidBricks.exe';
   ProgramFiles[14] := 'VidBricks.cmd';
+  ProgramFiles[15] := 'Microsoft.Web.WebView2.WinForms.dll';
+  ProgramFiles[16] := 'Microsoft.Web.WebView2.Core.dll';
+  ProgramFiles[17] := 'WebView2Loader.dll';
+  ProgramFiles[18] := 'NOTICE.txt';
+  ProgramFiles[19] := 'LICENSE.txt';
+  ProgramFiles[20] := 'VERSION.txt';
   Target := OldApp + '.legacy-' + GetDateTimeString('yyyymmdd-hhnnss', '-', '-');
   if Exists(Target) or not CreateDir(Target) then begin
     Result := 'Unable to create a backup of the previous app. Check folder access and retry.';

@@ -4,7 +4,46 @@ import os from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {hash, readJson, saveJson} from './files.mjs';
 
-export const stateDir = path.resolve(process.env.VIDBRICKS_HOME || path.join(os.homedir(), '.vidbricks'));
+function chooseStateDir(){
+  const configured=path.resolve(process.env.VIDBRICKS_HOME || path.join(os.homedir(), '.vidbricks'));
+  try{
+    fs.mkdirSync(configured,{recursive:true,mode:0o700});
+    fs.accessSync(configured,fs.constants.W_OK);
+    return configured;
+  }catch(error){
+    if(process.env.VIDBRICKS_HOME)throw Error('VIDBRICKS_HOME 无法写入：'+configured+'（'+(error.code??'权限错误')+'）');
+    try{
+      // The fallback must be stable across daemon, CLI and child processes.
+      // A random directory would make each process see a different history.
+      const fallback=path.join(os.tmpdir(),'vidbricks-state');
+      fs.mkdirSync(fallback,{recursive:true,mode:0o700});
+      fs.chmodSync(fallback,0o700);
+      fs.accessSync(fallback,fs.constants.W_OK);
+      return fallback;
+    }catch(fallbackError){
+      throw Error('默认状态目录和临时目录均不可写，请设置可写的 VIDBRICKS_HOME：'+(fallbackError.code??'权限错误'));
+    }
+  }
+}
+export const stateDir = chooseStateDir();
+const defaultStateDir=path.resolve(path.join(os.homedir(),'.vidbricks'));
+export const stateDirFallback = !process.env.VIDBRICKS_HOME && stateDir!==defaultStateDir && !stateDir.startsWith(defaultStateDir+path.sep);
+// Runtime scratch data must remain usable when the host denies the default
+// system temporary directory. Preserve the normal platform location first,
+// then fall back to a private state directory.
+export function privateTempDirectory(prefix='vidbricks-',parents=[]){
+  const candidates=[...parents,os.tmpdir(),path.join(stateDir,'tmp')];
+  let last;
+  for(const parent of candidates){
+    try{
+      fs.mkdirSync(parent,{recursive:true,mode:0o700});
+      const directory=fs.mkdtempSync(path.join(parent,prefix));
+      fs.chmodSync(directory,0o700);
+      return fs.realpathSync(directory);
+    }catch(error){last=error;}
+  }
+  throw Error('当前沙箱没有可写的临时目录，请设置可写的 VIDBRICKS_HOME：'+(last?.code??'权限错误'));
+}
 export const port = Number(process.env.VIDBRICKS_PORT || 43823);
 // Production proposals require a live manifest, generation and undoable apply.
 export const protocol = 14;

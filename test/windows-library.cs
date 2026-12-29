@@ -25,10 +25,21 @@ internal sealed partial class Library
         foreach(var bad in new[]{url+"!",url.Replace("42123","65536"),url.Replace("42123","80"),
             url.Replace("127.0.0.1","example.com"),url.Replace("scene_1-B","A&B"),url.Replace("#","?")})
             Require(!Workspace.StudioUrl(bad),"Unexpected editor address accepted");
+        Require(Workspace.FileBrowserUrl("file:///C:/Users/test/.vidbricks/editor/http-bridge/browser/index.html"),"File editor address rejected");
+        Require(!Workspace.FileBrowserUrl("file:///C:/Users/test/index.html"),"Unexpected file editor address accepted");
+        Require(!Workspace.FileBrowserUrl("http://127.0.0.1:42123/browser/index.html"),"HTTP file editor address accepted");
         Require(Workspace.Quote(@"C:\")=="\"C:\\\\\"","Drive root quoting");
         Require(Workspace.Quote(@"C:\中文 路径\A&B")=="\"C:\\中文 路径\\A&B\"","Project path quoting");
         var plan=Workspace.Json.Deserialize<Reply>("{\"migrate\":true,\"layers\":8}");
         Require(plan.migrate && plan.layers==8,"Migration reply was lost");
+        var file=Workspace.Json.Deserialize<Reply>("{\"fileTransport\":{\"transport\":\"file-bearer\",\"browserUrl\":\"file:///C:/browser/index.html\"}}");
+        Require(file.fileTransport!=null && Workspace.FileBrowserUrl(file.fileTransport.browserUrl),"File transport reply was lost");
+        var embedded=Workspace.Json.Deserialize<Reply>("{\"fileResponse\":{\"id\":\"native-1\",\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":\"e30=\"}}");
+        Require(embedded.fileResponse!=null && embedded.fileResponse.id=="native-1" && embedded.fileResponse.status==200 &&
+            embedded.fileResponse.headers["content-type"]=="application/json","Embedded WebView2 response was lost");
+        var runtime=WebView2Host.RuntimeErrorMessage(new System.Runtime.InteropServices.COMException(
+            "Class not registered",unchecked((int)0x80040154)));
+        Require(runtime.IndexOf("Evergreen",StringComparison.OrdinalIgnoreCase)>=0,"Missing WebView2 Runtime message is unclear");
     }
 
     sealed class ReleaseHandler : HttpMessageHandler

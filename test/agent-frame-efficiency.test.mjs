@@ -8,6 +8,7 @@ import {still,withDeliverySession,withStillBatch} from '../runtime/delivery.mjs'
 import {observeSnapshot} from '../runtime/observations.mjs';
 import {observe} from '../src/agent-observe.mjs';
 import {liveProduction} from '../src/live-production.mjs';
+import {loopbackAvailable} from './loopback.mjs';
 
 const root=fileURLToPath(new URL('../starter/',import.meta.url));
 const read=file=>JSON.parse(readFileSync(new URL('../starter/'+file,import.meta.url)));
@@ -64,6 +65,10 @@ test('一批内置静帧只复用进程，隔离页面、替换脚本及已取�
 });
 
 test('成批取图按需启动，换工程和换脚本不串画面，取消后释放进程',async t=>{
+  if(!await loopbackAvailable()){
+    t.skip('当前环境禁止回环监听，无法验证多浏览器进程池');
+    return;
+  }
   const {withProject}=await import('../runtime/test/corpus/suite.mjs');
   const {projects}=await import('../runtime/test/corpus/projects.mjs');
   const {prepare}=await import('../runtime/host.mjs');

@@ -8,6 +8,7 @@ import {after,test} from 'node:test';
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb portable launcher-'));
 const taskRoot=fs.mkdtempSync(path.join(os.tmpdir(),'vb portable launcher-task-'));
 const fixture=fileURLToPath(new URL('./native-client-fixture.mjs',import.meta.url));
+const bridgeModule=new URL('../src/agent-bridge-client.mjs',import.meta.url).href;
 fs.copyFileSync(fixture,path.join(root,'agent-fixture.mjs'));
 fs.cpSync(fileURLToPath(new URL('../starter/',import.meta.url)),taskRoot,{recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
 fs.copyFileSync(fixture,path.join(taskRoot,'agent-fixture.mjs'));
@@ -55,8 +56,8 @@ test('工程 launcher 在另一台电脑缺少程序时保留配置但不伪造�
 test('未知 terminal launcher 自动启动并继承 Host、Bridge 与工作区',async()=>{
   fs.writeFileSync(path.join(root,'unknown-agent.mjs'),`import fs from 'node:fs';
 const request=JSON.parse(fs.readFileSync(process.env.VIDBRICKS_AGENT_HOST_REQUEST_FILE,'utf8'));
-const response=await fetch(process.env.VIDBRICKS_AGENT_HOST_BRIDGE_URL,{method:'POST',headers:{Authorization:'Bearer '+process.env.VIDBRICKS_AGENT_HOST_BRIDGE_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sessionId:process.env.VIDBRICKS_AGENT_HOST_SESSION,runId:process.env.VIDBRICKS_AGENT_HOST_RUN_ID,method:'workspace.describe',args:{}})});
-const bridge=await response.json();
+const {callAgentBridge}=await import(${JSON.stringify(bridgeModule)});
+const bridge={result:await callAgentBridge({transport:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_TRANSPORT,endpoint:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_URL,directory:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_DIRECTORY,token:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_TOKEN,sessionId:process.env.VIDBRICKS_AGENT_HOST_SESSION,runId:process.env.VIDBRICKS_AGENT_HOST_RUN_ID},'workspace.describe',{})};
 fs.writeFileSync(process.env.VIDBRICKS_AGENT_HOST_WORKSPACE+'/unknown-agent-output.json',JSON.stringify({request,bridge}));
 fs.writeFileSync(process.env.VIDBRICKS_AGENT_HOST_RESULT_FILE,JSON.stringify({schema:'vidbricks.agent-runtime-result.v1',answer:'未知 Agent 已完成'}));`);
   setProjectExternalLauncher(root,{protocol:'terminal',command:'node',args:['unknown-agent.mjs']});

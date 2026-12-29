@@ -80,14 +80,14 @@ export function promptContext(context,request){
 export function referenceMessages(packet){
   const wire=JSON.stringify({schema:packet.schema,context:promptContext(packet.context,packet.request),channel:packet.channel,attachments:packet.attachments});
   const freeCreation=packet.mode==='free-creation';
-  return ({resume=false,profile=packet.profile,includeSkill=true}={})=>[
+  return ({resume=false,profile=packet.profile,includeSkill=true,includeRequestedSkills=true}={})=>[
     packet.request,
     freeCreation?'【用户选择与批注上下文】':'【VidBricks 用户选择与批注上下文】',
     wire,
     !resume&&profile&&`【VidBricks 能力档案】\n${JSON.stringify(profile)}`,
     profile?.workspace?.projectCli?.status==='different'&&'工程附带的 CLI 与当前宿主实现不同。当前任务的工具以邀请通道 list 和 help 为准，旧 CLI 可用于复现原版工程。',
     !freeCreation&&includeSkill&&packet.skill&&`【VidBricks 默认 Skill】\n${packet.skill}`,
-    packet.requestedSkills?.map(row=>`【用户指定 Skill @${row.name}】\n${row.text}`).join('\n\n'),
+    includeRequestedSkills&&packet.requestedSkills?.map(row=>`【用户指定 Skill @${row.name}】\n${row.text}`).join('\n\n'),
     freeCreation&&'【自由创作模式】此处只提供用户选中的对象、画面、帧和附件。创作方法、工具、素材、代码、结构和验收方式由原生 Agent 自主决定。',
     packet.decomposition&&`【已确认的拆解选择】\n${JSON.stringify(packet.decomposition)}`,
     !freeCreation&&!resume&&packet.bridgeTools.includes('studio_selection')&&'当前草稿和素材可直接用本轮 VidBricks MCP（如 video_pick、video_verify），工具可延迟发现。只读终端优先用可用的 MCP，无需提权写文件。任务 CLI 可用 probe 实测队列，工具名前加 --files 返回单份 JSON 和按请求顺序的媒体路径、帧号、版本，--collect 自动续取。按返回索引查看，勿按目录时间推测。原生工具的参考观察可直接在 video_verify.references 补交。',

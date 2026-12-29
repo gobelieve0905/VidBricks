@@ -1,5 +1,6 @@
 import http from 'node:http';
 import {daemonFile,daemonEndpoint,liveDaemon,protocol} from './state.mjs';
+import {stage} from './daemon-client.mjs';
 
 // Local plug-in API. No model, shell command, MCP server or project directory required.
 export async function studioRequest(method,args={},signal){
@@ -11,6 +12,7 @@ export async function studioRequest(method,args={},signal){
   // timeout. Keep the loopback request cancellable until the audit finishes.
   const timeout=AbortSignal.timeout(method.startsWith('video_')||method==='apply'?95000:16000);
   const stop=render?signal:signal?AbortSignal.any([timeout,signal]):timeout;
+  if(info.transport==='file-bearer')return stage(info,'app',{...args,method},{signal:stop});
   return new Promise((resolve,reject)=>{
     const request=http.request(daemonEndpoint(info)+'/admin/app',{method:'POST',signal:stop,
       headers:{'Content-Type':'application/json',Authorization:'Bearer '+info.token}},async response=>{

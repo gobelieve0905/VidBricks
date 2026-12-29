@@ -9,7 +9,6 @@ export {preflight,mergeTracks} from './src/linked-tracks.mjs';
 export {protectEdits} from './object-tracks.mjs';
 import {validateResources} from '../src/resources.mjs';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {saveJson,hash} from '../src/files.mjs';
@@ -21,6 +20,7 @@ import {projectArt} from './project-art.mjs';
 import {bundle} from './build.mjs';
 import {prepare} from './host.mjs';
 import {withStillBatch} from './delivery.mjs';
+import {privateTempDirectory} from '../src/state.mjs';
 
 // Survive module upgrades while a creation request is in flight.
 export const creationLocks=new Set();
@@ -100,7 +100,7 @@ export function restore(directory,id) {
 }
 
 export async function inCopy(directory,doc,run,extraPaths=[],sources=stagedArt(directory,doc.manifest),sounds=new Map()) {
-  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks trial '));
+  const folder=privateTempDirectory('VidBricks-trial-');
   try {
     const {manifest,values}=doc;
     saveJson(path.join(folder,plan),manifest);

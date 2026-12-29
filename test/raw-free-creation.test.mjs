@@ -17,7 +17,7 @@ function fakeAgentHost(root) {
     skill:{hash:null,bundleHash:null,source:'none'},
     environment:{path:process.env.PATH??'',cwd:directory,hostCwd:directory,inheritedKeys:[],injectedKeys:[],secretValuesOmitted:true},
     permissions:{source:'host',workspaceRead:true,workspaceWrite:true,shell:true,codeExecution:true,network:null},
-    appBridge:{schema:'vidbricks.app-bridge.v1',transport:'memory',endpoint:'memory://bridge',token:'fixture',
+    appBridge:{schema:'vidbricks.app-bridge.v1',transport:'file-bearer',endpoint:'file:///fixture',token:'fixture',
       sessionId:id,runId:id,methods:[]},capabilityFingerprint:'raw-free-creation-fixture'};
   return {baseVersion:{workspace},workspace:{list:()=>workspace},capabilities:()=>({}),
     prepareRuntime:async()=>({runSpec,close:async()=>{}}),close:async()=>{}};

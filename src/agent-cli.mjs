@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import {createInterface} from 'node:readline/promises';
 import {agentCatalog,linkAgent,unlinkAgent,preferAgent,setProjectExternalLauncher,clearProjectExternalLauncher} from './agent-catalog.mjs';
 import {runAgent} from './agents.mjs';
@@ -15,6 +14,7 @@ import {saveProject} from '../runtime/src/project.mjs';
 import {schema} from '../runtime/src/schema.mjs';
 import {describeAgentTransport} from './agent-transport.mjs';
 import {replyImages} from './agent-reply-images.mjs';
+import {privateTempDirectory} from './state.mjs';
 
 export const usage='vidbricks agents [list | use <id> | clear | check <id> | sessions <id> | launcher set --protocol acp|claude|codex|pi|terminal --command <PATH命令或工程相对入口> [-- ...启动参数] | launcher clear | link <id> --protocol acp|claude|codex|pi --path <绝对路径> [--name <名称>] [--wsl <发行版>] [-- ...启动参数] | unlink <id>]';
 export async function agentCommand(args,take){
@@ -52,7 +52,7 @@ async function terminalQuestion(q,signal){
   let gallery;
   try{
     if(design){
-      gallery=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-design-'));
+      gallery=privateTempDirectory('vidbricks-design-');
       for(const [i,image] of images.entries()){
         const file=path.join(gallery,(i+1)+(image.mimeType==='image/png'?'.png':'.jpg'));
         fs.writeFileSync(file,Buffer.from(image.data,'base64'),{flag:'wx',mode:0o600});

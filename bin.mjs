@@ -26,7 +26,9 @@ function open(url) {
 }
 async function studio(input) {
   const root=fs.realpathSync(process.cwd());
-  const args=input.filter(arg=>!['--no-open','--quiet','-q'].includes(arg));
+  const file=input.includes('--file');
+  const desktopFile=input.includes('--desktop-file');
+  const args=input.filter(arg=>!['--no-open','--quiet','-q','--file','--desktop-file'].includes(arg));
   const executable=take(args,'--pi');
   const agent=take(args,'--agent');
   const pi=/[\\/]/.test(executable)?path.resolve(root,executable):executable;
@@ -43,10 +45,41 @@ async function studio(input) {
     if (!await promptLegacy()) return;
   }
   const service=await daemon();
-  const endpoint=daemonEndpoint(service);
-  const editor=await startEditor({directory:root,port,executable:pi,agent,endpoint,language:process.env.VIDBRICKS_LANGUAGE});
+  const endpoint=service.transport==='file-bearer'?undefined:daemonEndpoint(service);
+  const editor=await startEditor({directory:root,port,executable:pi,agent,endpoint,language:process.env.VIDBRICKS_LANGUAGE,transport:file?'file-bearer':'auto'});
   let studioToken;
   try {
+    if(editor.transport==='file-bearer'){
+      console.log('VidBricks file-bearer: '+JSON.stringify({transport:editor.transport,directory:editor.directory,token:editor.token,browserUrl:editor.browserUrl}));
+      if(desktopFile){
+        const {createInterface}=await import('node:readline');
+        const inputLines=createInterface({input:process.stdin});
+        let queue=Promise.resolve();
+        inputLines.on('line',line=>{
+          queue=queue.then(async()=>{
+            let request;
+            try{request=JSON.parse(line);}catch{return;}
+            const reply={id:request?.id};
+            try{
+              if(!request?.id||typeof request.url!=='string')throw Error('桌面文件请求无效');
+              const response=await editor.request({method:request.method??'GET',url:request.url,headers:request.headers??{},body:request.body?Buffer.from(request.body,'base64'):undefined});
+              reply.status=response.status;
+              reply.headers=Object.fromEntries(Object.entries(response.headers??{}).map(([key,value])=>[key,String(value)]));
+              reply.body=response.body.toString('base64');
+            }catch(error){reply.error=String(error?.message??error);reply.status=500;}
+            console.log('VidBricks file-response: '+JSON.stringify(reply));
+          }).catch(()=>{});
+        });
+        await new Promise(resolve=>inputLines.once('close',resolve));
+        await queue;
+        return;
+      }
+      await new Promise(resolve=>{
+        process.once('SIGINT',resolve);process.once('SIGTERM',resolve);
+        if(process.send){process.once('disconnect',resolve);if(!process.connected)resolve();}
+      });
+      return;
+    }
     const binding=await stage(service,'register',{root,args:[...agent?['--agent',agent]:[],...pi?['--pi',pi]:[]],
       port:Number(new URL(editor.url).port),executable:pi,agent});
     const url=new URL(binding.url);
@@ -338,10 +371,12 @@ try {
     const {serveMcp} = await import('./src/mcp.mjs');
     const stdio = args.includes('--stdio');
     if (stdio) args.splice(args.indexOf('--stdio'),1);
+    const file = args.includes('--file');
+    if (file) args.splice(args.indexOf('--file'),1);
     const port = take(args,'--port');
     const tokenFile = take(args,'--token-file');
-    if(args.length>1)throw Error('用法：vidbricks mcp [工程目录] [--stdio|--port 43924] [--token-file <文件>]');
-    await serveMcp({root:path.resolve(args[0]??'.'),stdio,port:port===undefined?43924:Number(port),tokenFile});
+    if(args.length>1)throw Error('用法：vidbricks mcp [工程目录] [--stdio|--file|--port 43924] [--token-file <文件>]');
+    await serveMcp({root:path.resolve(args[0]??'.'),stdio,file,port:port===undefined?43924:Number(port),tokenFile});
   }
   else if (command==='scan'||command==='migrate') {
     const {scanProject,migrateProject}=await import('./src/migration.mjs');
@@ -387,7 +422,7 @@ try {
     const service = await probe(true);
     if (service) await stage(service, 'stop');
     console.log('VidBricks 本地后台已停止');
-  } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks hotfix status | diagnose | check | update | install <file> | rollback\nvidbricks studio [--composition 合成] [--port 端口] [--agent <id>]\nvidbricks pick \'{"source":"draft","frames":[0,30]}\' | frames \'{"frames":[0,30]}\' | audio \'{"from":0,"to":30}\'\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成] [--fps 帧率]\nvidbricks agents [list | use <id> | clear | check <id> | sessions <id> | link <id> --protocol acp|claude|codex|pi --path <绝对路径> | unlink <id>]\n' + generateUsage + '\n' + decomposeUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--port 43924]\nvidbricks app tools | app help <工具名> | app <工具名> - | app projects | app selection | app layers - | app preview - | app apply - （窗口草稿，- 从标准输入读取 JSON）\nvidbricks layers list | layers - [--apply] （磁盘工程，默认预览，可传 scope、frames、maxEdge）\nvidbricks assets [--offset 0] [--limit 30]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
+  } else console.log('VidBricks · AI 组件化视频设计工具\n\nvidbricks hotfix status | diagnose | check | update | install <file> | rollback\nvidbricks studio [--composition 合成] [--port 端口] [--agent <id>] [--file]\nvidbricks pick \'{"source":"draft","frames":[0,30]}\' | frames \'{"frames":[0,30]}\' | audio \'{"from":0,"to":30}\'\nvidbricks preview 静帧.png [--frame 0]\nvidbricks render 视频.mp4 [--composition 合成] [--fps 帧率]\nvidbricks agents [list | use <id> | clear | check <id> | sessions <id> | link <id> --protocol acp|claude|codex|pi --path <绝对路径> | unlink <id>]\n' + generateUsage + '\n' + decomposeUsage + '\nvidbricks init <新目录> [--package <发行包.tgz>]\nvidbricks mcp [工程目录] [--stdio|--file|--port 43924]\nvidbricks app tools | app help <工具名> | app <工具名> - | app projects | app selection | app layers - | app preview - | app apply - （窗口草稿，- 从标准输入读取 JSON）\nvidbricks layers list | layers - [--apply] （磁盘工程，默认预览，可传 scope、frames、maxEdge）\nvidbricks assets [--offset 0] [--limit 30]\nvidbricks check [--layers] [--edits] [--frames] [--layer ID]\nvidbricks scan\nvidbricks migrate <新目录>\nvidbricks migrate-animation <副本目录> [--stretch 图层ID]… [--package 发行包.tgz]\nvidbricks stop');
 } catch (error) {
   if (error.startup && process.connected) process.send({startupError:error.message},()=>{});
   else console.error(error.message);

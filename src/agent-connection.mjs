@@ -14,11 +14,16 @@ export function connection(entry,args,ctx){
   const {cwd,signal}=ctx;
   signal.throwIfAborted();
   if(![...agentArguments(entry,ctx.cwd),...args].every(s=>typeof s==='string'&&!s.includes('\0')))throw Error('无效的 Agent 参数');
-  const child=ctx.hostRuntime?.spawn(entry,args,ctx)??(ctx.runSpec
-    ?launchAgentTransport({runSpec:ctx.runSpec,entry,args,env:process.env}).child
-    :spawn(entry.command,[...agentArguments(entry,ctx.cwd),...args],{
-      cwd:ctx.hostCwd??cwd,env:agentEnvironment(entry,process.env,cwd),windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']
-    }));
+  let child;
+  try{
+    child=ctx.hostRuntime?.spawn(entry,args,ctx)??(ctx.runSpec
+      ?launchAgentTransport({runSpec:ctx.runSpec,entry,args,env:process.env}).child
+      :spawn(entry.command,[...agentArguments(entry,ctx.cwd),...args],{
+        cwd:ctx.hostCwd??cwd,env:agentEnvironment(entry,process.env,cwd),windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']
+      }));
+  }catch(error){
+    throw Error(entry.name+' 无法启动，请检查启动器和当前沙箱权限 '+(error.code??error.message));
+  }
   const pending=new Map(),complete=Promise.withResolvers();
   let closed=false,failed,onEvent=()=>{},interrupt,closing;
   // Always drain stderr. Clients may log authentication, command input or
