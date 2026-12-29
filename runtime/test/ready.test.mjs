@@ -210,7 +210,7 @@ test('暂停回看保留的视频不跟随当前帧定位，重新显示时检�
   clip.time=2;
   clip.getAttribute=()=> 'video.mp4';
   let held=true;
-  clip.parentElement={hasAttribute:name=>name==='data-vb-held'&&held};
+  clip.parentElement={hasAttribute:name=>name==='data-vb-held'&&held,dataset:{}};
   const element={querySelectorAll:selector=>selector==='video,audio'?[clip]:[]};
   const {signal}=new AbortController();
   inspect(element,30,30,signal,()=>assert.fail('保留帧不可阻塞当前帧'));

@@ -29,6 +29,13 @@ test('only a successful main rehearsal with both desktop and Windows groups can 
   }
 });
 
+test('正式预演与预览包的 Windows 全量检查路径互斥',()=>{
+  const workflow=fs.readFileSync(path.join(path.resolve(import.meta.dirname,'..'),'.github/workflows/release.yml'),'utf8');
+  assert.match(workflow,/if: inputs\.rehearse && inputs\.platform != 'macos'/);
+  assert.match(workflow,/fail-fast: true/);
+  assert.match(workflow,/if: runner\.os == 'Windows' && env\.VIDBRICKS_PREVIEW == '1' && inputs\.rehearse != true/);
+});
+
 for(const platform of ['Windows','macOS'])test(platform+' binds release files to the original run and upgrade baseline',t=>{
   const dir=temporary(t);
   const id={sha:'abc',tag:'v2.0.0',previous:'v1.9.1',mode:'candidate',run:'123'};

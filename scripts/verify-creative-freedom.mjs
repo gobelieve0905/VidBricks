@@ -51,6 +51,9 @@ else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作�
         console.log('耗时较长',Math.round(data.details.duration_ms)+' ms',path.relative(process.cwd(),data.file??''),data.name);
       if(type==='test:stderr')process.stderr.write(data.message);
       if(type==='test:summary'){
+        if(data.file&&data.counts?.tests>0&&data.counts.passed===data.counts.tests&&
+          (data.counts.failed??0)===0&&(data.counts.skipped??0)===0&&(data.counts.todo??0)===0)
+          missing.delete(path.resolve(data.file));
         if(data.file)console.log(path.relative(process.cwd(),data.file),data.counts.passed+'/'+data.counts.tests);
         else summary=data;
       }

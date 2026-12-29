@@ -68,7 +68,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
-      fail-fast: false
+      # 正式验收仍要求所有分组成功。任一分组失败时立即停止其余分组，
+      # 避免把失败的预演继续运行到超时。失败运行不会进入 acceptance 或 publish。
+      fail-fast: true
       matrix:
         phase: [unit, runtime-1, runtime-2, runtime-3, integration]
     env:
@@ -275,8 +277,10 @@ jobs:
           if (-not $runtime) { throw 'WebView2 Runtime 安装完成后仍未发现 msedgewebview2.exe' }
           $runtimeFile = $runtime | Select-Object -First 1
           "VIDBRICKS_WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$($runtimeFile.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      # 预览/测试包流程没有 windows-checks 矩阵，因此保留一次完整检查。
+      # 正式 rehearse 使用上方 5 个矩阵分组，VIDBRICKS_PREVIEW 为 0，不在这里重复执行。
       - name: Windows 测试包单元与集成检查
-        if: runner.os == 'Windows' && env.VIDBRICKS_PREVIEW == '1'
+        if: runner.os == 'Windows' && env.VIDBRICKS_PREVIEW == '1' && inputs.rehearse != true
         shell: pwsh
         run: ./scripts/desktop/windows-checks.ps1
       - name: Upload render baseline
