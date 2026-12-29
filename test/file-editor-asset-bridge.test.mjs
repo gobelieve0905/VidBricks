@@ -12,8 +12,8 @@ import {rendererLaunchOptions,launchRenderer} from '../scripts/render/browser.mj
 test('桌面文件页面等待内置 WebView 素材响应后再解码图片', {timeout: 120000, skip: !shellPath()}, async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-file-page-'));
   const pagePath=path.join(root,'index.html');
-  const script=`const image=new Image();image.id='asset-probe';document.body.append(image);image.src='/assets/photo.png';await image.decode();window.__assetProbe={width:image.naturalWidth,height:image.naturalHeight};`;
-  const html=fileEditorHtml({token:'a'.repeat(64),claimEditor:'()=>true',script});
+  const script='';
+  const html=fileEditorHtml({token:'a'.repeat(64),claimEditor:'()=>false',script});
   assert.match(html,/const webview=window\.chrome\?\.webview;/);
   fs.writeFileSync(pagePath,html.replace('const webview=window.chrome?.webview;','const webview=window.__vidbricksTestWebview;'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
@@ -44,7 +44,8 @@ test('桌面文件页面等待内置 WebView 素材响应后再解码图片', {t
     window.__vidbricksTestWebview=webview;
   });
   await page.goto('file://'+pagePath);
-  await page.waitForFunction(()=>window.__assetProbe,{timeout:30000});
+  await page.waitForFunction(()=>document.querySelector('#vidbricks-file-connect')?.hidden,{timeout:30000});
+  await page.evaluate(async()=>{const image=new Image();image.id='asset-probe';document.body.append(image);image.src='/assets/photo.png';await image.decode();window.__assetProbe={width:image.naturalWidth,height:image.naturalHeight};});
   assert.deepEqual(await page.evaluate(()=>window.__assetProbe),{width:1,height:1});
   assert.deepEqual(errors,[]);
 });
