@@ -156,7 +156,10 @@ if(import.meta.main) {
       assert.equal(desktop.links,0,'Windows archives should not depend on symlink privileges');
       const binaries=new Map(desktop.native.filter(f=>/\.(?:exe|dll|node|so|dylib)$/i.test(f.name)).map(f=>[f.name,f.sha256]));
       const tools=['agent','standard'].map(name=>name+'/node_modules/@esbuild/win32-x64/esbuild.exe');
-      assert.deepEqual([...binaries.keys()].sort(),['VidBricks.exe','runtime/node.exe',...tools].sort());
+      assert.deepEqual([...binaries.keys()].sort(),[
+        'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','VidBricks.exe',
+        'WebView2Loader.dll','runtime/node.exe',...tools
+      ].sort());
       assert.equal(binaries.get('runtime/node.exe'),platforms['win-x64'].node);
       for(const name of tools)assert.equal(binaries.get(name),'ec02ee9b14ab332416fedd10614dfb80eed5304d94f67745067c011934a8c3c3');
       assert(fs.statSync(path.join(resources,'standard/node_modules/.bin/vidbricks.cmd')).isFile());

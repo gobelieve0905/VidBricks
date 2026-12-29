@@ -23,12 +23,15 @@ test('Windows 构建随应用打包 WebView2 组件且不打开外部浏览器',
   const host=fs.readFileSync(path.join(root,'windows/WebView2Host.cs'),'utf8');
   const smoke=fs.readFileSync(path.join(root,'test/windows-webview2-smoke.cs'),'utf8');
   const build=fs.readFileSync(path.join(root,'scripts/desktop/build-windows.mjs'),'utf8');
+  const audit=fs.readFileSync(path.join(root,'scripts/desktop/audit.mjs'),'utf8');
   const installer=fs.readFileSync(path.join(root,'windows/installer.iss'),'utf8');
   const studio=fs.readFileSync(path.join(root,'windows/Studio.cs'),'utf8');
   const workspaceSource=fs.readFileSync(path.join(root,'windows/Workspace.cs'),'utf8');
   const workspace=fs.readFileSync(path.join(root,'macos/workspace.mjs'),'utf8');
   for(const name of ['Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','WebView2Loader.dll'])
     assert.match(build,new RegExp(name.replaceAll('.','\\.')));
+  for(const name of ['Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','WebView2Loader.dll'])
+    assert.match(audit,new RegExp(name.replaceAll('.','\\.')));
   assert.match(build,/windows-webview2-smoke\.cs/);
   assert.match(build,/WebView2Smoke\.exe/);
   assert.match(build,/VIDBRICKS_WEBVIEW2_SMOKE/);
