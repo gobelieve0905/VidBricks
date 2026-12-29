@@ -19,7 +19,7 @@ export async function desktop(standard,exercise) {
   await once(reserve,'listening');
   const env={...process.env,HOME:temp,USERPROFILE:temp,VIDBRICKS_HOME:path.join(temp,'state'),
     VIDBRICKS_SYSTEM_PI:'off',VIDBRICKS_PORT:String(reserve.address().port),VIDBRICKS_LANGUAGE:'zh',
-    npm_config_offline:'true',NODE_PATH:'',NODE_OPTIONS:''};
+    VIDBRICKS_WORKSPACE_TRANSPORT:'loopback',npm_config_offline:'true',NODE_PATH:'',NODE_OPTIONS:''};
   delete env.VIDBRICKS_PI;
   delete env.VIDBRICKS_AGENT;
   await new Promise(resolve=>reserve.close(resolve));

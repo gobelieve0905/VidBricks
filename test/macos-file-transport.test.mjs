@@ -42,6 +42,11 @@ test('回环编辑器使用编辑器令牌，桌面文件通道使用内部令�
   assert.match(bin,/url\.hash='vidbricks='\+\(desktopFile\?internalToken:studioToken\)/);
 });
 
+test('浏览器回归使用回环工作区通道',()=>{
+  const session=readFileSync(new URL('../scripts/desktop/session.mjs',import.meta.url),'utf8');
+  assert.match(session,/VIDBRICKS_WORKSPACE_TRANSPORT:'loopback'/);
+});
+
 test('macOS WKWebView 自定义地址自动进入内存通道',()=>{
   const html=fileEditorHtml({token:'a'.repeat(64),claimEditor:'()=>true',script:'window.__editorReady=true;'});
   assert.match(html,/location\.protocol==='vidbricks:'/);
