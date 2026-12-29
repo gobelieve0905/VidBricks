@@ -34,7 +34,9 @@ gh('release','download',previous,'--pattern',oldName,'--dir',root);
 delete process.env.GH_TOKEN;
 assert.equal(digest(archive),asset.digest);
 console.log('Verified previous release:',oldName,asset.digest);
-const env={...process.env,VIDBRICKS_HOME:path.join(root,'state'),VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'};
+const env={...process.env,HOME:root,USERPROFILE:root,APPDATA:path.join(root,'AppData'),
+  LOCALAPPDATA:path.join(root,'LocalAppData'),VIDBRICKS_HOME:path.join(root,'state'),
+  VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'};
 const version=()=>JSON.parse(fs.readFileSync(path.join(resources,'agent/package.json'))).version;
 const portable=path.join(RUNNER_TEMP,'解压 测试',win?'VidBricks.exe':'VidBricks.app/Contents/MacOS/VidBricks');
 
