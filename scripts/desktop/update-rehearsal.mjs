@@ -57,8 +57,8 @@ async function project(mode,dir){
     }
   }finally{
     child.stdin.end();
-    const [code]=await done;
-    assert.equal(code,0);
+    const [code,signal]=await done;
+    assert(code===0||(ready&&signal==='SIGTERM'),`旧版工作区关闭异常：${signal??code}`);
   }
   assert(ready,'编辑器未就绪 '+mode);
   run(node,['agent/bin.mjs','stop'],{cwd:resources,env,timeout:20000});

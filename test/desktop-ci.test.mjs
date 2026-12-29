@@ -41,6 +41,11 @@ test('实时编辑回归先设置隔离状态目录再加载浏览器模块',()=
   assert(source.indexOf('env.VIDBRICKS_HOME=')<source.indexOf("load('scripts/render/browser.mjs')"));
 });
 
+test('升级回归只放行已就绪工作区的正常终止信号',()=>{
+  const source=fs.readFileSync(path.join(path.resolve(import.meta.dirname,'..'),'scripts/desktop/update-rehearsal.mjs'),'utf8');
+  assert.match(source,/code===0\|\|\(ready&&signal==='SIGTERM'\)/);
+});
+
 for(const platform of ['Windows','macOS'])test(platform+' binds release files to the original run and upgrade baseline',t=>{
   const dir=temporary(t);
   const id={sha:'abc',tag:'v2.0.0',previous:'v1.9.1',mode:'candidate',run:'123'};
