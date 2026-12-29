@@ -260,9 +260,19 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
           $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
-          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/?linkid=2124701' -OutFile $installer
           $proc = Start-Process -FilePath $installer -ArgumentList '/silent','/install' -Wait -PassThru
           if ($proc.ExitCode -notin @(0,3010)) { throw "WebView2 Runtime 安装失败：$($proc.ExitCode)" }
+          $roots = @((Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application'), (Join-Path $env:LOCALAPPDATA 'Microsoft\EdgeWebView\Application'))
+          $deadline = (Get-Date).AddMinutes(2)
+          do {
+            $runtime = foreach ($root in $roots) {
+              if (Test-Path $root) { Get-ChildItem -Path $root -Filter 'msedgewebview2.exe' -File -Recurse -ErrorAction SilentlyContinue }
+            }
+            if ($runtime) { break }
+            Start-Sleep -Seconds 2
+          } while ((Get-Date) -lt $deadline)
+          if (-not $runtime) { throw 'WebView2 Runtime 安装完成后仍未发现 msedgewebview2.exe' }
       - name: Windows 测试包单元与集成检查
         if: runner.os == 'Windows' && env.VIDBRICKS_PREVIEW == '1'
         shell: pwsh
