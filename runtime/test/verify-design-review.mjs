@@ -1,6 +1,7 @@
 // Exercise the real job poller, conversation and browser decoder. No model,
 // network, live editor, user profile or project media are involved.
 import assert from 'node:assert/strict';
+import {checkImeKeys} from './ime-keys.mjs';
 import path from 'node:path';
 import {launch} from 'puppeteer-core';
 import {build} from 'esbuild';
@@ -23,7 +24,10 @@ try{
   ]){
     const page=await browser.newPage();
     await page.setOfflineMode(true);
-    page.setDefaultTimeout(5000);
+    // Data-URI images and nested design controls can settle more slowly on
+    // macOS ARM64 runners. Keep every wait bounded while allowing that local
+    // browser work to finish before reporting a test failure.
+    page.setDefaultTimeout(15000);
     await page.setViewport({width,height:720});
     await page.setContent('<div id="aiSheet" class="studioDialog" style="height:100vh;display:flex;flex-direction:column"><div class="chatPage"><section class="dialogBody"><div class="aiForm" inert></div></section><footer><textarea></textarea><button id="aiRequest"></button></footer></div></div>');
     await page.addStyleTag({path:path.join(source,'editor.css')});
@@ -51,10 +55,14 @@ try{
         {key:'style',title:'灯光',type:'string',choices:['day','night'],labels:['明亮','夜景'],initial:'night'}]}),
       prompts.confirm({kind:'text',title:'Choose a format',choices:['Wide','Square']}),
       prompts.confirm({kind:'text',title:'Caption',detail:'What should appear?'})];
-    await page.exposeFunction('fixture',request=>{
+    // Emit the final progress before the simulated client finishes. Replies
+    // no longer leave an implicit polling delay for these events.
+    const finished=Promise.withResolvers();
+    await page.exposeFunction('fixture',async request=>{
       assert.equal(request.viewer,'owner');
       if(request.command==='answer')assert(prompts.answer(request.request,request.value));
       const current=prompts.question();
+      if(!current)await finished.promise;
       return {events:[],cursor:0,question:current&&current.id===request.seenQuestion?{id:current.id}:current,
         terminal:!current?{result:{answer:'Done'}}:undefined};
     });
@@ -79,7 +87,7 @@ try{
       void api({session:store.id,action:'plan'},controller.signal,chat.report,undefined,chat.questions).then(result=>{
         turns.push({session:store.id,composition:'clip',prompt:title,at:Date.now(),native:true,...result});
         left.inert=false;
-        chat.end(true,true);
+        chat.end(true);
       });
     },{title,language});
     const approve='#aiSheet .designApprove';
@@ -94,6 +102,7 @@ try{
     await page.click('.designReview:last-child .designGallery button');
     await page.waitForSelector('.designGallery .expanded');
     await page.type('.designFeedback','More contrast');
+    await checkImeKeys(page,'.designFeedback');
     assert(await page.$eval(approve,n=>n.disabled));
     await page.click('.designDecline');
     await page.waitForSelector(approve+':enabled');
@@ -137,6 +146,7 @@ try{
     await page.click('.agentReplyActions .primary');
     await page.waitForSelector('.agentExchange textarea');
     await page.type('.agentExchange textarea','Opening credits');
+    await checkImeKeys(page,'.agentExchange textarea');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.agentExchange + .aiTrace[open]:last-child');
     await page.evaluate(()=>{
@@ -145,6 +155,10 @@ try{
       if(trace.querySelector('.agentStreaming').textContent!=='Public preview')throw Error('Missing preview');
       window.reportProgress({phase:'commentary',text:'Checking layout'});
       if(trace.textContent.includes('Public preview'))throw Error('Duplicate preview');
+      window.reportProgress({phase:'brief'});
+      if(!/已收到创作要求|Brief received/.test(trace.textContent))throw Error('Legacy progress could not be read');
+      window.reportProgress({phase:'brief',settings:{width:1080,height:1920,seconds:10,fps:30}});
+      if(!trace.textContent.includes('1080 × 1920'))throw Error('Missing canvas dimensions');
       window.reportProgress({phase:'reasoning',text:'PRIVATE'});
       for(const call of [1,2])window.reportProgress({phase:'tool',tool:'read',source:'native',call});
       for(const call of [2,1])window.reportProgress({phase:'nativeToolEnd',tool:'read',source:'native',call,status:call===2?'error':'returned',elapsedMs:call*5});
@@ -152,6 +166,7 @@ try{
     assert(await page.$eval('.aiDesigns>.aiTrace:last-child',trace=>
       trace.querySelector('.aiComment')?.textContent==='Checking layout'&&trace.querySelectorAll('.agentTool').length===2&&
       !trace.textContent.includes('PRIVATE')&&!!trace.querySelector('.agentTools[open] .agentError')));
+    finished.resolve();
     await page.waitForSelector('.aiLog .designReview img');
     assert(await page.$eval('.aiLog .agentExchange:last-of-type',node=>
       node.nextElementSibling.querySelector('.aiComment')?.textContent==='Checking layout'));
@@ -161,37 +176,53 @@ try{
     assert.equal((await page.$$('.aiLog .designReview')).length,4);
     assert.equal(await page.$('.designActions'),null);
     assert.equal(await page.$('#agentQuestion'),null);
-    await page.evaluate(()=>{window.ask=q=>{
-      const {node,answer}=testUI.exchange(q,new AbortController().signal);
-      document.querySelector('.aiDesigns').append(node);
-      window.reply=answer;
+    // A missed click must fail at the page timeout. Returning a pending answer
+    // from evaluate would leave the CDP call waiting for the protocol timeout.
+    const click=selector=>page.locator(selector).click();
+    const submit=async selector=>{
+      try{
+        await click(selector);
+        await page.waitForFunction(()=>window.decision.settled);
+        return await page.evaluate(()=>window.decision.answer);
+      }catch(error){
+        throw new Error(`提交失败 (${width}px, ${language}) ${selector}`,{cause:error});
+      }
     };
-    window.ask({kind:'confirm',title:'素材库 · 查询图片',decisions:[
-      {kind:'allow_always',id:'remember',label:'允许查询这个素材目录'},{kind:'reject_once',id:'reject',label:'拒绝这次查询'}]});});
+    await page.evaluate(()=>{
+      window.trackAnswer=answer=>{
+        const decision=window.decision={answer,settled:false};
+        const settle=()=>{decision.settled=true;};
+        answer.then(settle,settle);
+      };
+      window.ask=q=>{
+        const {node,answer}=testUI.exchange(q,new AbortController().signal);
+        document.querySelector('.aiDesigns').append(node);
+        window.trackAnswer(answer);
+      };
+      window.ask({kind:'confirm',title:'素材库 · 查询图片',decisions:[
+        {kind:'allow_always',id:'remember',label:'允许查询这个素材目录'},{kind:'reject_once',id:'reject',label:'拒绝这次查询'}]});
+    });
     assert.doesNotMatch(await page.$eval('.agentConfirm',n=>n.innerText),/允许本次|Allow once/);
     if(process.env.VB_SCREENSHOTS&&width===640)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,'agent-permission.png')});
-    await page.click('.agentConfirm .permissionDecisions button');
-    assert.equal(await page.evaluate(()=>window.reply),'remember');
+    assert.equal(await submit('.agentConfirm .permissionDecisions button'),'remember');
     await page.evaluate(()=>{window.ask({kind:'confirm',title:'Regular permission'});});
-    await page.click('.agentConfirm .primary');
-    assert.equal(await page.evaluate(()=>window.reply),true);
+    assert.equal(await submit('.agentConfirm .primary'),true);
     assert.equal(await page.$('#agentQuestion'),null);
     await page.evaluate(()=>window.ask({kind:'text',pages:[
       {title:'采访',choices:['主持人','嘉宾']},
       {title:'收音',choices:['人声','音乐','环境'],multiple:true,allowOther:true}
     ]}));
-    await page.click(question+' input[value=主持人]');
-    await page.click(question+' .primary');
-    await page.click(question+' input[value=人声]');
-    await page.click(question+' input[value=环境]');
-    await page.click(question+' .primary');
-    await page.click('.questionReview button:first-child');
-    await page.click(question+' input[value=嘉宾]');
-    await page.click(question+' .primary');
+    await click(question+' input[value=主持人]');
+    await click(question+' .primary');
+    await click(question+' input[value=人声]');
+    await click(question+' input[value=环境]');
+    await click(question+' .primary');
+    await click('.questionReview button:first-child');
+    await click(question+' input[value=嘉宾]');
+    await click(question+' .primary');
     assert.equal(await page.$$(question+' :checked').then(rows=>rows.length),2);
-    await page.click(question+' .primary');
-    await page.click('.agentReplyActions .primary');
-    assert.deepEqual(await page.evaluate(()=>window.reply),['嘉宾',['人声','环境']]);
+    await click(question+' .primary');
+    assert.deepEqual(await submit('.agentExchange:has(.questionReview) .agentReplyActions .primary'),['嘉宾',['人声','环境']]);
     assert(await page.evaluate(()=>{
       const n=testUI.prose(document.createElement('div'),'**标题** <script> `ok`');
       return n.querySelector('strong').textContent==='标题'&&!n.querySelector('script')&&!!n.querySelector('code');
@@ -202,12 +233,12 @@ try{
       for(const [at,n] of [[4,1636],[16,16],[24,8000],[28,16000],[40,1600]])v.setUint32(at,n,true);
       for(const [at,n] of [[20,1],[22,1],[32,2],[34,16]])v.setUint16(at,n,true);
       const {node,answer}=testUI.designMessage({images:[{type:'audio',mimeType:'audio/wav',data:btoa(String.fromCharCode(...bytes))}]},new AbortController().signal);
-      document.body.append(node);window.audioDecision=answer;
+      document.querySelector('.aiDesigns').append(node);
+      window.trackAnswer(answer);
     });
     await page.waitForSelector('.designApprove:enabled');
     assert(await page.$eval('.designGallery audio',a=>a.duration>0&&a.controls));
-    await page.click('.designApprove:enabled');
-    assert.equal(await page.evaluate(()=>window.audioDecision),true);
+    assert.equal(await submit('.aiDesigns .designApprove:enabled'),true);
     // A utility job with its own disabled form must keep the reply interactive.
     await page.evaluate(()=>{
       const host=document.createElement('dialog');
@@ -222,13 +253,12 @@ try{
           {terminal:{result:window.selected},events:[]}:
           {question:{kind:'text',id:'format',title:'Format',choices:['MP4','WebM']},events:[]});
       };
-      window.utility=api({action:'variants'},new AbortController().signal);
+      window.trackAnswer(api({action:'variants'},new AbortController().signal));
     });
     await page.waitForSelector('.taskExchange input[value=WebM]');
     assert.equal(await page.$('#agentQuestion'),null);
-    await page.click('.taskExchange input[value=WebM]');
-    await page.click('.taskExchange .primary');
-    assert.equal(await page.evaluate(()=>window.utility),'WebM');
+    await click('.taskExchange input[value=WebM]');
+    assert.equal(await submit('.taskExchange .primary'),'WebM');
     await page.close();
   }
   console.log('Inline design reviews verified in Chromium Headless Shell');

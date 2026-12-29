@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import {agentOptions} from '../src/agents.mjs';
+import {imageBlock} from '../src/agent-delivery.mjs';
+import {replyImages} from '../src/agent-reply-images.mjs';
+import {rasterType} from '../src/image-type.mjs';
 import {createWithAgent} from '../src/agent-task.mjs';
+import {resolveAgentRequestMode} from '../src/decomposition-request.mjs';
 import {checkDraftOutput} from '../src/design-review.mjs';
 import {bindingPath} from '../src/agent-sessions.mjs';
 import {hash,readJson,saveJson} from '../src/files.mjs';
@@ -51,7 +55,7 @@ function checkpoint(directory,file,base,body,snapshot){
   const {next,scope,changes,affected,sources,metrics,plan,checked,output}=snapshot;
   const sounds=[...draftSounds(directory,next,plan?.sounds)].map(([p,b])=>[p,b.toString('base64')]);
   saveJson(target,{base,issue:snapshot.issue,coverage:snapshot.coverage,scopeNote:snapshot.scopeNote,frame:body.frame??0,action:body.action,requested:body.scope,next,scope,changes,affected,checked,output,
-    warnings:plan?.deferred,metrics,sources:sources&&[...sources],sounds},0);
+    revalidated:snapshot.revalidated,warnings:plan?.deferred,metrics,sources:sources&&[...sources],sounds},0);
   if(!snapshot.issue)fs.rmSync(file+'.pending',{force:true});
 }
 export async function recoverAgentDraft(ctx,body){
@@ -280,9 +284,59 @@ export async function verifyAgentDraft(ctx,body){
   const compare=await Promise.all([doc,merged].map(doc=>sampleDocument(directory,doc,id,frame,signal)));
   return {refreshed:true,next:merged,compare,proof:identity(directory,id,merged)};
 }
+// Keep image bytes out of the textual context, history, and project media.
+// The editor checks decoding. Recheck the wire format at the service boundary.
+export function chatImageBlocks(images=[]){
+  const invalid=()=>Error('图片附件无效，请重新选择 PNG、JPEG 或 WebP 图片。');
+  if(!Array.isArray(images))throw invalid();
+  return images.map(image=>{
+    if(!imageBlock(image))throw invalid();
+    const {mimeType,data}=image;
+    const header=Buffer.from(data.slice(0,24),'base64');
+    if(rasterType(header)!==mimeType)throw invalid();
+    return {type:'image',mimeType,data};
+  });
+}
+
 export async function agentTurn(ctx,body){
   const {directory,state,signal}=ctx;
   const {action,doc,id,prompt,session='legacy',frame=0}=body;
+  // A plain workspace is the default for ordinary creation. Decomposition is
+  // the only user-facing route that remains in the VidBricks workflow.
+  const route=resolveAgentRequestMode(prompt,{codeSourceAvailable:body.codeSourceAvailable});
+  if(!doc&&route.mode==='native'){
+    const options={...agentOptions(ctx,body),prompt,freeCreation:true,standaloneCreation:true};
+    if(body.includeReplyImages===true&&!body.privateNotes)options.replyImages=replyImages();
+    const images=chatImageBlocks(body.chatImages);
+    if(images.length)options.images=images;
+    const references=(Array.isArray(body.references)?body.references:[]).map(value=>
+      typeof value==='string'?value:value?.path).filter(value=>typeof value==='string'&&value);
+    const visualContext={
+      mode:'free-creation',
+      frame:body.frame??frame,
+      selection:body.selection,
+      selectedLayers:body.selectedLayers,
+      scope:body.scope,
+      references:body.references,
+      attachments:body.attachments,
+      canvas:body.settings
+    };
+    const result=await createWithAgent(options,{standalone:true,references,context:visualContext});
+    signal.throwIfAborted();
+    const imageItems=options.replyImages?.values?.();
+    return {...result,freeCreation:true,standalone:true,
+      ...(imageItems?.length?{replyImages:{id:crypto.randomUUID(),count:imageItems.length,items:imageItems}}:{}),
+      ...(result.draft?{draft:{...result.draft,standalone:true}}:{})};
+  }
+  if(!doc&&route.mode==='decompose'){
+    const options={...agentOptions(ctx,body),prompt,freeCreation:false,standaloneCreation:false};
+    const references=(Array.isArray(body.references)?body.references:[]).map(value=>
+      typeof value==='string'?value:value?.path).filter(value=>typeof value==='string'&&value);
+    const result=await createWithAgent(options,{standalone:true,references,context:{mode:'decomposition',...body}});
+    if(result.decompositionIntake)
+      return {answer:result.answer,decompositionIntake:result.decompositionIntake,decompositionRequested:true,requiresUserChoice:true,previewOnly:true,checked:false};
+    return {...result,decompositionRoute:true,requiresVidBricksProject:true};
+  }
   checkDocument(directory,state,doc,id);
   const projectId=body.projectId??ctx.projectId??ctx.project?.id;
   const attachments=[...(Array.isArray(body.attachments)?body.attachments:[])];
@@ -290,14 +344,25 @@ export async function agentTurn(ctx,body){
   const options={...agentOptions(ctx,body),confirmDesign:ctx.confirm,composition:id,projectId,chat:body.privateNotes?undefined:session,nativeSession:body.nativeSession,
     ...(loop?{turnLoop:loop}:{}),prompt,
     onBound:ctx.onBound};
+  if(body.includeReplyImages===true&&!body.privateNotes)options.replyImages=replyImages();
+  const images=chatImageBlocks(body.chatImages);
+  const requireInline=body.requireInline===true||body.attachment?.requireInline===true;
+  for(const [i,{mimeType}] of images.entries()){
+    const name=body.chatImages[i].name;
+    attachments.push({kind:'image',index:i+1,mimeType,
+      ...typeof name==='string'&&name&&!/[\\/\x00-\x1f]/.test(name)&&{name},...requireInline&&{requireInline}});
+  }
   if(body.attachment){
     const {at,doc:source}=body.attachment;
     const target=checkDocument(directory,state,source,id);
     if(!Number.isSafeInteger(at)||at<0||at>=(target.duration??target.timing.duration))throw Error('预览帧越界');
     const {src}=await sampleDocument(directory,source,id,at,signal);
-    options.images=[{type:'image',mimeType:'image/png',data:src.split(',')[1]}];
-    if(body.attachment.requireInline===true)options.capabilityRequirements={...options.capabilityRequirements,imageInput:true};
-    attachments.push({kind:'frame',frame:at,mimeType:'image/png',...body.attachment.requireInline===true&&{requireInline:true}});
+    images.push({type:'image',mimeType:'image/png',data:src.split(',')[1]});
+    attachments.push({kind:'frame',frame:at,mimeType:'image/png',...requireInline&&{requireInline}});
+  }
+  if(images.length){
+    options.images=images;
+    if(requireInline)options.capabilityRequirements={...options.capabilityRequirements,imageInput:true};
   }
   const media=(body.references??[]).filter(t=>t.type==='asset');
   const paths=purpose=>media.filter(t=>t.purpose===purpose).map(t=>t.path);
@@ -319,10 +384,19 @@ export async function agentTurn(ctx,body){
       catch{stale=true;ctx.report?.({phase:'checkpointUnavailable'});}
     }});
   signal.throwIfAborted();
+  if(result.decompositionIntake){
+    return {answer:result.answer,decompositionIntake:result.decompositionIntake,decompositionRequested:true,requiresUserChoice:true,previewOnly:true,checked:false};
+  }
   const {answer,draft,turns,turnLoop}=result;
   const response=draft.next?await present(ctx,body,draft):{native:true,answer,agentEvidence:draft.metrics};
+  // Only the task response contains bytes. Saved transcripts can identify a
+  // reply in this tab, but cannot retrieve its files or forward them.
+  const items=options.replyImages?.values();
+  const imageReply=items?.length?{id:crypto.randomUUID(),count:items.length}:undefined;
+  if(imageReply)response.replyImages={id:imageReply.id,items};
   if(draft.previewOnly)Object.assign(response,{previewOnly:true,checked:false,summary:draft.issue,warnings:[draft.issue]});
-  if(!draft.next&&!answer)response.answer=draft.partial?'已收到部分文件，尚未生成可预览的工作稿。':'会话已结束，未收到修改提案。';
+  if(!draft.next&&!answer)response.answer=draft.partial?'已收到部分文件，尚未生成可预览的工作稿。':
+    imageReply?(body.language==='en'?'Image reply':'图片回复'):'会话已结束，未收到修改提案。';
   if(result.workspaceChanges?.length){
     response.workspaceChanges=result.workspaceChanges;
     const extra=result.workspaceChanges.filter(f=>!['vidbricks-refine.json','vidbricks-project.json'].includes(f.path));
@@ -335,7 +409,7 @@ export async function agentTurn(ctx,body){
   if(draft.nativeIssue)response.warnings=[...response.warnings??[],draft.nativeIssue];
   if(draft.next)response.summary=[answer,draft.nativeIssue,response.summary].filter(Boolean).join('\n');
   const text=[answer||response.answer||'已收到工作稿',draft.scopeNote].filter(Boolean).join('\n');
-  ctx.record(directory,{action,composition:id,prompt:ctx.brief(),native:true,agent:result.agent??'external',
+  ctx.record(directory,{action,composition:id,prompt:ctx.brief(),native:true,agent:result.agent??'external',imageReply,
     nativeSession:result.session,nativePermissions:result.capability?.nativePermissions,taskChannel:result.capability?.taskChannel,scope:body.scope?.kind,answer:text,result:text,coverage:draft.coverage,agentEvidence:draft.metrics,
     ...(turns?{turns}:{ }),...(turnLoop?{turnLoop}:{ }),
     ...(result.usage?{nativeUsage:result.usage}:{}),hasProposal:!!draft.next||body.previewBase===base});

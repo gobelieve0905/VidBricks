@@ -49,7 +49,11 @@ test('并行组装片段按规则归属取证，关卡顺序、重叠时刻和�
   assert.throws(()=>check('让3个参与'),/实际 2 个/);
 });
 
-for(const old of [false,true])test('P2-B 无参考同色断言不可改写，阵营与外观分开 · '+(old?'旧玩法':'空库'),async t=>{
+// These are end-to-end render checks. A repair can start several real
+// browser passes on a shared runner. Cancel the entire case, including
+// rendering, from the test runner instead of timing out mid-repair.
+const renderCheck={timeout:90_000};
+for(const old of [false,true])test('P2-B 无参考同色断言不可改写，阵营与外观分开 · '+(old?'旧玩法':'空库'),renderCheck,async t=>{
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-evidence-'));
   t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
   const body=fixture(directory,old),program=example(old);
@@ -73,7 +77,7 @@ for(const old of [false,true])test('P2-B 无参考同色断言不可改写，阵
   program.assertions=[];program.checks=[];
   assert.throws(()=>verifyEvents(compile(),{},expected),/gel-1.*60.*异色/);
   const issues=[],sites=[];let calls=0;
-  const result=await studioAgent({directory,state:{registry:new Map()},signal:AbortSignal.timeout(20000),
+  const result=await studioAgent({directory,state:{registry:new Map()},signal:t.signal,
     report:e=>{if(e.problem)sites.push(e);if(e.issue)issues.push(e.issue);},invoke:async({prompt})=>{
       if(calls++){
         assert.match(prompt,/异色逻辑阵营/);
@@ -95,7 +99,7 @@ for(const old of [false,true])test('P2-B 无参考同色断言不可改写，阵
 });
 
 import {verifyCategories} from '../creation-verification.mjs';
-test('P2-B 逐类逐层验证 8、48、3，拒绝同总数错配、重复来源与错误父级',async t=>{
+test('P2-B 逐类逐层验证 8、48、3，拒绝同总数错配、重复来源与错误父级',renderCheck,async t=>{
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'vb-evidence-'));
   t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
   const body=fixture(directory,false);
@@ -135,7 +139,7 @@ test('P2-B 逐类逐层验证 8、48、3，拒绝同总数错配、重复来源�
   const repeated=structuredClone(scene);
   repeated.timing.events=[{sources:['bead-0-1'],result:'bead-0-0'}];
   assert.throws(()=>check(repeated),/48.*47/);
-  const result=await studioAgent({directory,state:{registry:new Map()},signal:AbortSignal.timeout(20000),
+  const result=await studioAgent({directory,state:{registry:new Map()},signal:t.signal,
     invoke:async()=>JSON.stringify(program)},body,body.media,{});
   assert.equal(result.report.subjects,59);
   assert.equal(result.report.validation.categories[1].ids.length,48);

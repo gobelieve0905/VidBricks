@@ -126,7 +126,7 @@ function normalizeModel(m){
 }
 export function codexClient(entry,ctx){
   return useConnection(entry,['app-server'],ctx,async(io,questions)=>{
-    const items=new Map(),messages=new Map(),progress=publicProgress(ctx);
+    const items=new Map(),messages=new Map(),progress=publicProgress(ctx),generations=new Set();
     let thread,turn,answer='',usage,started,permissionMs=0,waiting=0,waitStart;
     let completed=false;
     const count=turnUsage(!!ctx.session);
@@ -162,6 +162,11 @@ export function codexClient(entry,ctx){
       }
       if(e.method==='item/completed'){
         const item=p.item;
+        if(ctx.replyImages&&started&&turn&&p.turnId===turn&&!completed&&item.type==='imageGeneration'&&
+          item.status==='completed'&&!item.failure&&item.id&&!generations.has(item.id)){
+          generations.add(item.id);
+          ctx.replyImages.add([{type:'image',data:item.result}]);
+        }
         items.delete(item.id);
         finishActivity(ctx,item.id,item.status==='failed'||item.exitCode>0||item.error?'error':
           ['declined','cancelled','interrupted'].includes(item.status)?'cancelled':'returned');

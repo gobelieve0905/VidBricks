@@ -48,10 +48,23 @@ async function open(mode,folder=root,source='',seed=false){
   const closed=once(child,'exit');
   const timer=setTimeout(()=>child.kill(),150000);
   let ready=false;
+  let fileMode=false;
   try{
     for await(const line of createInterface({input:child.stdout})){
       const msg=JSON.parse(line);
       if(msg.error)throw Error(msg.error);
+      if(msg.fileTransport){
+        fileMode=true;
+        child.stdin.write(JSON.stringify({id:'smoke',method:'GET',url:'/version',headers:{}})+'\n');
+        continue;
+      }
+      if(fileMode&&msg.fileResponse){
+        assert.equal(msg.fileResponse.id,'smoke');
+        assert.equal(msg.fileResponse.status,200);
+        assert.match(Buffer.from(msg.fileResponse.body??'','base64').toString('utf8'),/"version"/);
+        ready=true;
+        break;
+      }
       if(msg.progress){
         if(msg.percent!=null){
           assert.ok(Number.isInteger(msg.percent)&&msg.percent>=0&&msg.percent<=100);

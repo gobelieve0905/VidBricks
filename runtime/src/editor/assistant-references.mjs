@@ -1,7 +1,42 @@
 import {readResources,resourceType} from './insert.mjs';
 import {ui} from '../../../src/language.mjs';
-import {button,el} from './forms.mjs';
+import {button,el,imeKey} from './forms.mjs';
 import {lengthOf,shotAt} from '../insert.mjs';
+
+// Capture only what accompanied the candidate. The composer can already
+// contain another message and different roles for the very same media.
+export function candidateBrief(params){
+  const {prompt='',references=[],files=[]}=params??{};
+  const privateText=params?.privateNotes||/\bBearer\s+\S+|\bsk-[\w-]+|(?:api[_-]?key|access[_-]?token|password)\s*[=:]\s*\S+|:\/\/[^/\s:@]+:[^/\s@]+@/i.test(prompt);
+  if(privateText)return {withheld:true};
+  return {text:prompt,files:[...files],references:references.filter(r=>r.token&&prompt.includes(r.token)).map(r=>({...r})),
+    temporary:!!(params?.attachment||params?.chatImages?.length)};
+}
+
+export function forkCandidate(step,selection){
+  if(step?.result?.previewOnly)throw Error(ui('请先回到可编辑的草稿','Return to an editable draft first'));
+  const message=step?.result?.next?step.request:undefined;
+  const text=message?.text??'',tokens=new Map(),steps=[];
+  for(const ref of message?.references??[]){
+    const item={...ref};
+    if(item.purpose==='required')item.purpose='reference'; // derived from the new chat's file selection
+    tokens.set(ref.token,item);
+  }
+  if(step?.result?.native&&step.result.next){
+    // Keep the editable candidate and verification inputs. Session IDs,
+    // model replies, history, approvals and old checks belong to the source.
+    const {action,scope,generation,version,revision,choice,base,request}=step;
+    const {next,proof,nextScope,previewBase,compare,drawings,sounds,changes,affected,replacesScene,warnings}=step.result;
+    steps.push({action,scope,generation,version,revision,choice,base,request,number:1,brief:text,
+      result:{native:true,next,proof,nextScope,previewBase,compare,drawings,sounds,changes,affected,replacesScene,warnings,
+        scope:step.result.scope,checked:false,revalidated:true}});
+  }
+  const scope=steps[0]?.result.nextScope??steps[0]?.scope;
+  const targets=scope?(scope.kind==='selection'?scope.ids:scope.targets):selection;
+  return {text,tokens,files:[...message?.files??[]],selection:[...targets??[]],
+    steps,versionNumber:steps.length,fromProject:{withheld:!!message?.withheld,temporary:!!message?.temporary,
+      unlinked:!!step?.result?.next&&!steps.length}};
+}
 
 function catalog({read,scene,updateLibrary}){
   const nodes=read().bound.graph.all.filter(n=>!n.removed);
@@ -55,15 +90,46 @@ export function checkReferences(refs,scope,graph){
   }
 }
 
-export function referencePicker(ctx,prompt,tokens,changed){
+export function referencePicker(ctx,prompt,tokens){
   const labels={layer:ui('图层','Layer'),asset:ui('素材','Media'),shot:ui('镜头','Shot'),component:ui('组件','Part')};
   const menu=el('div','aiMentions');
   menu.id='aiMentions';menu.hidden=true;
   menu.setAttribute('role','listbox');
+  menu.ariaLabel=ui('可用引用','Available references');
+  prompt.setAttribute('aria-autocomplete','list');
   prompt.setAttribute('aria-controls',menu.id);
   const refs=(text=prompt.value)=>[...tokens].filter(([token])=>text.includes(token)).map(([token,r])=>({...r,token}));
-  let start,index=0,options=[],matches=[];
-  function hide(){menu.hidden=true;prompt.removeAttribute('aria-activedescendant');}
+  function remove(token){
+    const {value,selectionStart,selectionEnd,selectionDirection}=prompt;
+    let from=selectionStart,to=selectionEnd;
+    // Each chip covers all occurrences. Count only the removed characters
+    // before each endpoint, even when it falls inside a mention.
+    const before=distance=>Math.min(token.length,Math.max(0,distance));
+    const next=value.replaceAll(token,(_,index)=>{
+      from-=before(selectionStart-index);
+      to-=before(selectionEnd-index);
+      return '';
+    });
+    if(next===value)return;
+    prompt.value=next;
+    prompt.setSelectionRange(from,to,selectionDirection);
+    prompt.focus();
+    prompt.dispatchEvent(new Event('input'));
+  }
+  let query,index=0,options=[],matches=[];
+  function hide(){
+    if(!query)return;
+    query=undefined;matches=[];options=[];
+    menu.hidden=true;menu.replaceChildren();
+    prompt.removeAttribute('aria-activedescendant');
+  }
+  // Moving a caret need not fire input, and selectionchange may arrive after
+  // the next click. Check again before using the old replacement range.
+  function current(){
+    return query&&!prompt.disabled&&prompt.selectionStart===query.end&&prompt.selectionEnd===query.end&&
+      prompt.value===query.text;
+  }
+  function moved(){if(query&&!current())hide();}
   function highlight(){
     [...menu.children].forEach((n,i)=>n.setAttribute('aria-selected',i===index));
     const item=menu.children[index];
@@ -72,7 +138,7 @@ export function referencePicker(ctx,prompt,tokens,changed){
       item.scrollIntoView({block:'nearest'});
     }
   }
-  function choose(r){
+  function choose(r,start=prompt.selectionStart){
     const name=r.name.replace(/[【】\n]/g,' ');
     let token='@【'+labels[r.type]+' · '+name+'】';
     if(tokens.has(token)&&tokens.get(token).detail!==r.detail)token=token.slice(0,-1)+' · '+r.detail+'】';
@@ -87,7 +153,7 @@ export function referencePicker(ctx,prompt,tokens,changed){
     const available=catalog(ctx);
     for(const item of items){
       const r=available.find(t=>t.type===item.type&&t.detail===item.key);
-      if(r){start=prompt.selectionStart;choose(r);}
+      if(r)choose(r);
     }
   }
   prompt.addEventListener('resources',e=>insert(e.detail));
@@ -100,46 +166,56 @@ export function referencePicker(ctx,prompt,tokens,changed){
   function search(){
     const prefix=prompt.value.slice(0,prompt.selectionStart);
     const match=prefix.match(/@([^@\n【】]*)$/);
-    if(!match||prompt.disabled){hide();return;}
-    start=prefix.length-match[0].length;
+    if(!match||prompt.disabled||prompt.selectionEnd!==prefix.length){hide();return;}
+    query={text:prompt.value,start:prefix.length-match[0].length,end:prefix.length};
     const q=match[1].trim().toLowerCase();
     matches=catalog(ctx).filter(r=>
       [labels[r.type],r.name,r.detail].some(t=>t.toLowerCase().includes(q)));
     options=[];index=0;menu.replaceChildren();
     showMore();
-    menu.hidden=!options.length;
-    if(!menu.hidden)highlight();
+    if(!options.length)return hide();
+    menu.hidden=false;highlight();
   }
   function showMore(){
+    const origin=query;
     menu.querySelector('[data-more]')?.remove();
     const page=matches.slice(options.length,options.length+40);
     options.push(...page);
     for(const r of page){
-      const item=button('',()=>choose(r));
+      const item=button('',()=>{
+        if(query!==origin)return;
+        if(!current())return hide();
+        choose(r,origin.start);
+      });
       item.id='aiMention'+menu.childElementCount;item.setAttribute('role','option');
       item.append(el('span','',labels[r.type]),el('strong','',r.name),el('small','',r.detail));
       item.onmousedown=e=>e.preventDefault();
       menu.append(item);
     }
     if(options.length<matches.length){
-      const more=button(ui('显示更多','Show more')+' · '+options.length+'/'+matches.length,showMore);
+      const more=button(ui('显示更多','Show more')+' · '+options.length+'/'+matches.length,()=>{
+        if(origin===query&&current())showMore();
+      });
       more.dataset.more='';more.onmousedown=e=>e.preventDefault();
       menu.append(more);
     }
   }
   prompt.addEventListener('keydown',e=>{
-    if(menu.hidden||e.isComposing||e.metaKey||e.ctrlKey)return;
+    if(menu.hidden||imeKey(e)||e.defaultPrevented||e.metaKey||e.ctrlKey)return;
     if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;
+    if(e.shiftKey&&e.key!=='Escape'){hide();return;}
     e.preventDefault();
-    if(e.key==='Escape')hide();
-    else if(e.key==='Enter')choose(options[index]);
+    if(e.key==='Escape'||!current())hide();
+    else if(e.key==='Enter')choose(options[index],query.start);
     else {
       if(e.key==='ArrowDown'&&index===options.length-1&&options.length<matches.length)showMore();
       index=(index+(e.key==='ArrowDown'?1:-1)+options.length)%options.length;highlight();}
   });
-  prompt.addEventListener('blur',()=>{hide();});
+  for(const event of ['selectionchange','keyup','pointerup'])prompt.addEventListener(event,moved);
+  prompt.addEventListener('blur',hide);
+  prompt.addEventListener('compositionstart',hide);
   prompt.addEventListener('compositionend',search);
-  prompt.addEventListener('input',e=>{if(!e.isComposing)search();changed();});
+  prompt.addEventListener('input',e=>{if(!e.isComposing)search();});
   function valid(text=prompt.value){
     const chosen=refs(text);
     const available=catalog(ctx);
@@ -152,5 +228,5 @@ export function referencePicker(ctx,prompt,tokens,changed){
       throw Error(ui('请从列表重新选择引用','Select references from the list'));
     return chosen;
   }
-  return {menu,refs,valid,hide};
+  return {menu,refs,valid,hide,remove};
 }

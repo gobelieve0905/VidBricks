@@ -53,8 +53,28 @@ jobs:
           npm --prefix runtime ci --ignore-scripts --no-audit --no-fund
           npm --prefix scripts/render ci --ignore-scripts --no-audit --no-fund
           node bin.mjs prepare
+      - name: 准备 macOS 媒体场景工具
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
+          ffmpeg -version
+          ffprobe -version
+      - name: 准备 Windows 媒体场景工具
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+          }
+          ffmpeg -version
+          ffprobe -version
       - run: npm --prefix runtime run typecheck
       - run: npm run test:freedom
+      - name: 双端完整场景矩阵
+        run: node scripts/desktop/cross-platform-scenarios.mjs
       - name: 对照视频与自绘导出耗时及逐帧结果
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && steps.prepare.outcome == 'success' }}
         run: node scripts/render/motion-benchmark.mjs

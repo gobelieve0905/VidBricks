@@ -1,5 +1,6 @@
 // Local editor and a test-only loopback endpoint. No daemon, Pi executable
 // or model account is used.
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,7 +20,7 @@ try{
   const {startEditor}=await import('../editor.mjs');
   const {createHub}=await import('../../src/app-hub.mjs');
   const {withPage}=await import('../../scripts/render/browser.mjs');
-  fs.cpSync(new URL('../../starter/',import.meta.url),root,{recursive:true});
+  copyStarter(root);
   const original=fs.readFileSync(path.join(root,'vidbricks-project.json'));
   const token=randomUUID(),binding={project:{id:'sample',name:'sample',root},ready:true,token};
   const hub=createHub(new Map([[token,binding]]));

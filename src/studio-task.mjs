@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {stateDir} from './state.mjs';
+import {stateDir,privateTempDirectory} from './state.mjs';
 import {hash} from './files.mjs';
 import {exchange} from './agent-tool.mjs';
 
@@ -19,34 +18,66 @@ function project(root){
 // cannot write the global VidBricks profile, while the host and its MCP can
 // both resolve a project-local capability without sharing a system TEMP.
 const locator=(root,ticket)=>path.join(root?path.join(root,'.vidbricks','turns'):path.join(stateDir,'turns'),hash(ticket)+'.json');
+const temporaryLocator=(ticket)=>path.join(stateDir,'turn-locators',hash(ticket)+'.json');
 const liveTickets=new Map();
 const expired=()=>Error('此 VidBricks 任务已结束或不在当前用户环境中');
+function projectTaskParent(root){
+  let current=root;
+  for(const part of ['.vidbricks','agent-turns']){
+    current=path.join(current,part);
+    const stat=fs.lstatSync(current,{throwIfNoEntry:false});
+    if(stat?.isSymbolicLink())throw Error('任务目录不能经过符号链接');
+    if(stat&&!stat.isDirectory())throw Error('任务目录不是文件夹');
+    if(!stat)fs.mkdirSync(current,{mode:0o700});
+  }
+  fs.chmodSync(current,0o700);
+  return current;
+}
 export function createInvitation(root,{storage='project'}={}){
   root=fs.realpathSync(root);
   const ticket=randomUUID(),file=locator(root,ticket),global=locator(undefined,ticket);
-  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+  // Temporary handoffs must not leave a VidBricks locator directory inside a
+  // raw free-creation workspace. The global locator is still private to this
+  // user and studioTask can resolve it through the live-ticket fallback.
+  let primary=storage==='temp'?global:file;
+  try{fs.mkdirSync(path.dirname(primary),{recursive:true,mode:0o700});}
+  catch(error){
+    // A read-only project cannot host the locator. Keep the task addressable
+    // through the private user state directory, and use a temporary locator
+    // only when that state directory is also unavailable.
+    primary=storage==='temp'?temporaryLocator(ticket):global;
+    try{fs.mkdirSync(path.dirname(primary),{recursive:true,mode:0o700});}
+    catch{primary=temporaryLocator(ticket);}
+    fs.mkdirSync(path.dirname(primary),{recursive:true,mode:0o700});
+  }
   // Native clients launched by a desktop app can be sandboxed to the bound
   // project. Keep their task channel in the project so the external Agent and
   // the host see the same files. The handoff mode may still use the system
   // temporary directory because the user explicitly opens that path in the
   // target client.
-  const parent=storage==='temp'?os.tmpdir():path.join(root,'.vidbricks','agent-turns');
-  fs.mkdirSync(parent,{recursive:true,mode:0o700});
-  const location=fs.mkdtempSync(path.join(parent,'vidbricks-turn-'));
+  const parents=[];
+  if(storage!=='temp')try{parents.push(projectTaskParent(root));}catch{}
+  const location=privateTempDirectory('vidbricks-turn-',parents);
   try{
     const folder=fs.realpathSync(location);
     const {dev,ino}=fs.lstatSync(folder);
     const record=JSON.stringify({folder,dev,ino,project:project(root)});
-    fs.writeFileSync(file,record,{mode:0o600,flag:'wx'});
-    let globalFile;
-    try{
+    try{fs.writeFileSync(primary,record,{mode:0o600,flag:'wx'});}
+    catch(error){
+      if(storage!=='temp'||primary!==global)throw error;
+      primary=temporaryLocator(ticket);
+      fs.mkdirSync(path.dirname(primary),{recursive:true,mode:0o700});
+      fs.writeFileSync(primary,record,{mode:0o600,flag:'wx'});
+    }
+    let globalFile=storage==='temp'&&primary===global?primary:undefined;
+    if(storage!=='temp')try{
       fs.mkdirSync(path.dirname(global),{recursive:true,mode:0o700});
       fs.writeFileSync(global,record,{mode:0o600,flag:'wx'});
       globalFile=global;
     }catch{/* The project-local locator remains authoritative in restricted sandboxes. */}
-    liveTickets.set(ticket,{file,global:globalFile,record});
+    liveTickets.set(ticket,{file:primary,global:globalFile,record});
     return {ticket,folder,forget(){
-      for(const candidate of [file,globalFile])
+      for(const candidate of new Set([file,primary,globalFile]))
         if(candidate&&fs.lstatSync(candidate,{throwIfNoEntry:false})?.isFile()&&fs.readFileSync(candidate,'utf8')===record)fs.unlinkSync(candidate);
       liveTickets.delete(ticket);
     }};

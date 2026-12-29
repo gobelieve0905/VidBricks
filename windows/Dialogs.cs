@@ -9,6 +9,60 @@ internal sealed partial class Library
     Reply lastConnections;
     bool managing;
     string clientStatus="";
+    Form projectDetails;
+
+    // Keep a snapshot available even if the project reports new progress.
+    // The owned window leaves Cancel and the independent update controls usable.
+    void ShowProjectDetails(Action<string> copy)
+    {
+        string snapshot=statusMessage;
+        if(projectDetails!=null) {
+            if((string)projectDetails.Tag==snapshot) { projectDetails.Activate(); return; }
+            projectDetails.Close();
+        }
+        var area=Screen.FromControl(this).WorkingArea;
+        int w=Math.Min(540,Math.Max(310,(int)(area.Width/Theme.Scale)-48));
+        int h=Math.Min(330,Math.Max(164,(int)(area.Height/Theme.Scale)-84));
+        var box=Sheet(details.AccessibleName,w,h);
+        projectDetails=box;
+        box.Tag=snapshot;
+        box.StartPosition=FormStartPosition.Manual;
+        box.Location=new Point(Math.Max(area.Left,Math.Min(area.Right-box.Width,Left+(Width-box.Width)/2)),
+            Math.Max(area.Top,Math.Min(area.Bottom-box.Height,Top+(Height-box.Height)/2)));
+        var body=new TextBox {
+            AccessibleName=box.Text,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
+            BorderStyle=BorderStyle.None,BackColor=Theme.Paper,ForeColor=Theme.Ink,
+            Text=snapshot.Replace("\r\n","\n").Replace('\r','\n').Replace("\n","\r\n"),
+            Bounds=Theme.Box(22,20,w-44,h-88)
+        };
+        box.Controls.Add(body);
+        var feedback=Caption(box,"",h-58,46);
+        feedback.Width=Theme.Px(w-206);
+        AddButton(box,Language.T("复制","Copy"),()=>{
+            try {
+                copy(snapshot);
+                feedback.Text=Language.T("已复制","Copied");
+            } catch(System.Runtime.InteropServices.ExternalException) {
+                body.Focus();
+                body.SelectAll();
+                feedback.Text=Language.T("请按 Ctrl+C 复制","Press Ctrl+C to copy");
+            }
+        },w-176,h-50,72,30);
+        box.CancelButton=AddButton(box,Language.T("关闭","Close"),box.Close,w-94,h-50,72,30,"primary");
+        box.ActiveControl=body;
+        box.FormClosed+=(s,e)=>{projectDetails=null;};
+        box.Show(this);
+        body.Select(0,0);
+    }
+
+    internal static string DisplayVersion()
+    {
+        var assembly=typeof(Library).Assembly;
+        var info=Attribute.GetCustomAttribute(assembly,typeof(System.Reflection.AssemblyInformationalVersionAttribute))
+            as System.Reflection.AssemblyInformationalVersionAttribute;
+        return info!=null && !String.IsNullOrWhiteSpace(info.InformationalVersion)
+            ? info.InformationalVersion : assembly.GetName().Version.ToString();
+    }
 
     Form Sheet(string title,int w,int h)
     {
@@ -132,9 +186,12 @@ internal sealed partial class Library
             Caption(view,Language.T("Codex 插件", "Codex plugin"),140,25,true);
             Caption(view,Language.T("在 Codex 添加 GitHub 市场或解压后的 ZIP 目录，再安装插件。插件通过 MCP 读取图层和选区，修改进入可撤销草稿。", "Add the GitHub marketplace or extracted ZIP folder in Codex, then install the plugin. MCP reads layers and selections. Edits go into an undoable draft."),168,43);
             Caption(view,Language.T("插件需要 Codex 能运行 node。也可单独使用 MCP 配置，直接调用应用内置运行环境。", "The plugin needs Node.js. Alternatively, use MCP with the bundled runtime."),254,39);
-            Caption(view,Language.T("应用更新", "App updates"),299,26,true);
-            var version=Attribute.GetCustomAttribute(typeof(Library).Assembly,typeof(System.Reflection.AssemblyInformationalVersionAttribute)) as System.Reflection.AssemblyInformationalVersionAttribute;
-            var versionLabel=Caption(view,"VidBricks "+(version?.InformationalVersion ?? typeof(Library).Assembly.GetName().Version.ToString()),299,26);
+            var updateHeading=Caption(view,Language.T("应用更新", "App updates"),299,26,true);
+            updateHeading.Width=Theme.Px(140);
+            var versionLabel=Caption(view,"VidBricks "+DisplayVersion(),299,26);
+            int end=versionLabel.Right;
+            versionLabel.Left=updateHeading.Right+Theme.Px(8);
+            versionLabel.Width=end-versionLabel.Left;
             versionLabel.TextAlign=ContentAlignment.MiddleRight;
             var toggle=new CheckBox { Text=automatic.AccessibleName,Checked=automatic.Checked,Bounds=Theme.Box(22,327,550,25) };
             toggle.CheckedChanged+=(s,e)=>automatic.Checked=toggle.Checked;

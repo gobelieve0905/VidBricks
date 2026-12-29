@@ -8,6 +8,7 @@ import {trackEdits,propertyChanges,conflictsWith,replacementConflicts,handoffRev
 import {referenceScope,checkReferences} from '../src/editor/assistant-references.mjs';
 import {preserveManual,mergeIndependent,mentionPacket} from '../agent-turn.mjs';
 import {assistantContext} from '../assistant-context.mjs';
+import {validateRefinement} from '../../src/refine-store.mjs';
 
 const directory=path.resolve(import.meta.dirname,'../../starter');
 const state=await prepare({directory});
@@ -51,6 +52,38 @@ test('只有同层同属性有效值的覆盖发生冲突，坐标按轴识别',
   assert.deepEqual(trackEdits(marks,delta(moved,doc),true),[]);
 });
 
+test('旧插画分轴缩放与新透明度并存，重做后保留全部调整，独立位移仍可采用',()=>{
+  const imported={manifest,values:{...values,scalesX:{[art]:135},scalesY:{[art]:77}}};
+  const local=set(imported,art,{opacity:61});
+  const marks=manual(imported,local);
+  const next={manifest,values:{...values,positions:{[art]:[0,27]}}};
+  const review=handoffReview(local,next,id,marks,true);
+  assert.deepEqual(review.hits.map(h=>h.path[0]).sort(),['opacity','scaleX','scaleY']);
+  assert.equal(review.hits.filter(h=>h.override).length,2);
+  const keep=preserveManual(local,next,id,review.hits);
+  assert.deepEqual(delta(local,keep).map(c=>[c.layer,c.path[0],c.value]),[[art,'y',27]]);
+  assert.deepEqual(handoffReview(local,keep,id,marks,true).hits,[]);
+  assert.deepEqual(handoffReview(local,next,id,marks,false).hits.map(h=>h.path[0]),['opacity']);
+  // Both axis overrides still apply, even if the base scale changes.
+  const baseScale={manifest,values:{...local.values,scales:{[art]:145}}};
+  assert.deepEqual(replacementConflicts(local,baseScale,id,marks),[]);
+});
+
+test('讲解片的多段音量覆盖各自提示，同一时段的新手调不重复计入旧设置',()=>{
+  const lesson={id,layerVersion:1,layerEntry:scene.layerEntry,fps:25,width:800,height:600,duration:90,
+    objects:[{id:'voice',name:'旁白',component:'Music',pivot:[0,0],audio:true,from:0,to:90}]};
+  const version=regions=>({manifest:{...manifest,compositions:[{...lesson,regions}]},
+    values:editLayers(lesson,{}, {})});
+  const volume=(from,to,value)=>({from,to,changes:[{path:['layers',id,'edits','voice','opacity'],value}]});
+  const base=version([]),old=version([volume(10,30,41),volume(52,70,23)]);
+  const marks=[{layer:'voice',path:['opacity'],from:16,to:25,baseline:81}];
+  const review=handoffReview(old,base,id,marks,true);
+  const spans=review.hits.sort((a,b)=>a.from-b.from).map(h=>[h.path[0],h.from,h.to,!!h.override]);
+  assert.deepEqual(spans,[['opacity',10,16,true],['opacity',16,25,false],['opacity',25,30,true],['opacity',52,70,true]]);
+  assert.deepEqual(review.retained,[]);
+  assert.deepEqual(replacementConflicts(old,old,id,marks),[]);
+});
+
 test('跨镜头的局部 AI 修改仅清除已确认时段的手调归属',()=>{
   const edited=text(doc,'手调');
   const marks=manual(doc,edited);
@@ -66,6 +99,24 @@ test('跨镜头的局部 AI 修改仅清除已确认时段的手调归属',()=>{
   assert.equal(conflictsWith(retained,delta(next,text(next,'另一区间',range(30,40)))).length,1);
 });
 
+test('交错的多轨调整按原顺序保留，切段、隐藏和撤销不串层或改写旧记录',()=>{
+  const mark=(layer,path,from=0,to=90)=>({layer,path,from,to,baseline:0});
+  const marks=[mark(title,['x']),mark(null,['timing','jump']),mark(art,['keys','12','y']),mark(title,['y'])];
+  const initial=structuredClone(marks);
+  const changes=[
+    {layer:title,path:['x'],from:20,to:45,before:8,value:0},
+    {layer:art,path:['hidden'],from:0,to:90,before:false,value:true},
+    {layer:title,path:['x'],from:56,to:68,before:8,value:14},
+    {layer:null,path:['timing','jump'],from:0,to:90,before:28,value:0}
+  ];
+  const pieces=[mark(title,['x'],0,20),mark(title,['x'],45,56),mark(title,['x'],68,90)];
+  assert.deepEqual(conflictsWith(marks,changes).map(h=>h.manualPath),[marks[0].path,marks[2].path,marks[0].path,marks[1].path]);
+  assert.deepEqual(trackEdits(marks,changes,false),[...pieces,marks[3]]);
+  assert.deepEqual(trackEdits(marks,changes,true),[...pieces,marks[2],marks[3],
+    {...mark(art,['hidden']),baseline:false},mark(title,['x'],56,68)]);
+  assert.deepEqual(marks,initial);
+});
+
 test('整组关键帧回写只提示真正改变的帧和属性，AI 自己的修改不计入手调',()=>{
   const key=(f,x)=>({f,x,y:0,opacity:100,scale:100,ease:'linear'});
   const a=set(doc,title,{keys:[key(0,0),key(40,10)]});
@@ -76,6 +127,28 @@ test('整组关键帧回写只提示真正改变的帧和属性，AI 自己的�
   assert.deepEqual(conflictsWith(marks,delta(b,c)),[]);
   assert.deepEqual(trackEdits([],delta(a,b),false),[]);
   assert.equal(conflictsWith(marks,delta(b,a)).length,1);
+});
+
+test('密集轨道按实际帧号复核插入、删除、缓动和末帧，不改写草稿或共享数组',()=>{
+  const keys=Array.from({length:44},(_,i)=>({f:i*2,x:i,y:0,opacity:100,scale:100,ease:'linear'}));
+  const before=set(doc,title,{keys});
+  const original=structuredClone(before);
+  assert.deepEqual(delta(before,original),[]);
+  assert.deepEqual(delta(before,set(before,art,{opacity:47})).map(c=>c.path),[['opacity']]);
+  const track=structuredClone(keys);
+  track[2].ease=[.2,0,.8,1];
+  track.splice(8,1,{...track[8],f:17});
+  track.at(-1).scaleY=112;
+  const next=set(before,title,{keys:track});
+  const changes=delta(before,next);
+  assert.deepEqual([...new Set(changes.map(c=>c.path[1]))],['4','16','86','17']);
+  assert.ok(changes.every(c=>c.layer===title&&c.path[0]==='keys'));
+  assert.deepEqual(changes.find(c=>c.path[1]==='4').value,[.2,0,.8,1]);
+  assert.equal(changes.find(c=>c.path[1]==='86'&&c.path[2]==='scaleY').value,112);
+  assert.deepEqual(handoffReview(before,next,id,manual(doc,before)).changes,changes);
+  assert.deepEqual(delta(before,set(before,title,{keys:[]})),delta(before,doc));
+  assert.deepEqual(before,original);
+  assert.deepEqual(next.values.layers[id].edits[title].keys,track);
 });
 
 test('@图层与镜头取交集，越界读写、未登记素材和重复镜头均受限',()=>{
@@ -144,6 +217,84 @@ test('原生文件与界面精修使用同一选区和保护规则，不能夹�
   }
 });
 
+
+test('工作副本回收嵌套样式、进场与事件帧，组件级修改仍受全体实例的选区和保护约束',async t=>{
+  const target='cards:a:tile',single={kind:'selection',ids:[target]},all={kind:'all'};
+  const instance={op:'layer',id:target,value:{props:{tint:'#2d6645'},animation:{enter:{type:'scaleIn',duration:15}}}};
+  const event={op:'frame',id:'cards:highlight',value:26};
+  const shared={op:'component',id:'Tile',value:{tint:'#406db9'}};
+  const open=async(scope,base=doc)=>{
+    const task=await createAgentDraft({root:directory,id,doc:base,scope,frame:25,signal:t.signal,prompt:'调整展品标签'});
+    t.after(()=>task.close());
+    return task;
+  };
+  const agent=await open(single);
+  const edit=(base,...ops)=>proposal(state.registry,base,id,25,all,ops).next;
+  const next=edit(doc,instance,event);
+  const actual=agent.fromFiles(structuredClone(next),state.registry);
+  assert.ok(actual.revalidated&&!actual.checked,actual.issue);
+  await agent.execute('studio_preview',{revision:agent.context.revision,operations:[instance,event]});
+  assert.deepEqual(actual.next,agent.snapshot().next);
+  const group=edit(doc,shared);
+  const global=await open(all);
+  assert.ok(global.fromFiles(group,state.registry).revalidated);
+  assert.ok(agent.fromFiles(group,state.registry,mergeIndependent).previewOnly);
+  const guarded=set(doc,'cards:b:tile',{protect:['style']});
+  const restricted=await open(all,guarded);
+  const changed=structuredClone(guarded);
+  changed.values.layers[id].components=group.values.layers[id].components;
+  assert.ok(restricted.fromFiles(changed,state.registry).previewOnly);
+  const revert=await open(single,next);
+  const reset=edit(next,{...event,value:24},{...instance,value:{props:{tint:null}}});
+  const restored=revert.fromFiles(reset,state.registry);
+  assert.ok(restored.revalidated,restored.issue);
+  assert.deepEqual(restored.next,reset);
+  const malformed=structuredClone(next);
+  malformed.values.timing['cards:highlight']=99;
+  assert.ok(global.fromFiles(malformed,state.registry).previewOnly);
+});
+
+test('指定对象的整段授权不能修改没有关联对象的全局事件，整片授权仍可调时',async t=>{
+  const base=structuredClone(doc);
+  const event={id:'narration-start',name:'导览起点',base:10,min:0,max:30};
+  base.manifest.compositions[0].timing.events.push(event);
+  const operations=[{op:'frame',id:event.id,value:19}];
+  const move=scope=>proposal(state.registry,base,id,25,scope,operations);
+  const next=move({kind:'all'}).next;
+  assert.equal(next.values.timing[event.id],9);
+  for(const scope of [{kind:'all',targets:[title]},{kind:'selection',ids:[title]}]){
+    assert.deepEqual(move(scope).outside,[event.id]);
+    const agent=await createAgentDraft({root:directory,id,doc:base,frame:25,scope,signal:t.signal,prompt:'只改标题'});
+    try{
+      assert.ok(agent.fromFiles(next,state.registry).previewOnly);
+      await assert.rejects(agent.execute('studio_preview',{revision:agent.context.revision,operations}),/范围|授权/);
+    }finally{agent.close();}
+  }
+});
+
+test('原生工作稿可以恢复整体或单轴缩放，并保留另一轴的手调',async t=>{
+  const scope={kind:'selection',ids:[art]};
+  const change=(base,op,value)=>proposal(state.registry,base,id,25,scope,[{op,id:art,value}]).next;
+  for(const [op,first,reset] of [['scale',165,100],['layer',{scaleX:128,scaleY:56},{scaleX:100}]]){
+    const original=change(doc,op,first);
+    const next=change(original,op,reset);
+    const agent=await createAgentDraft({root:directory,id,doc:original,scope,frame:25,signal:t.signal,prompt:'恢复比例'});
+    try{
+      const result=agent.fromFiles(structuredClone(next),state.registry);
+      assert.ok(result.revalidated,result.issue);
+      assert.deepEqual(result.next,next);
+      await agent.execute('studio_preview',{revision:agent.context.revision,operations:[{op,id:art,value:reset}]});
+      const saved={...next,values:validateRefinement(next.values)};
+      assert.deepEqual(agent.snapshot().next,saved);
+      const recovered=await createAgentDraft({root:directory,id,doc:original,scope,frame:25,signal:t.signal,prompt:'恢复比例'});
+      try{
+        const roundTrip=recovered.fromFiles(saved,state.registry);
+        assert.ok(roundTrip.revalidated,roundTrip.issue);
+        assert.deepEqual(roundTrip.next,saved);
+      }finally{recovered.close();}
+    }finally{agent.close();}
+  }
+});
 
 test('分轴复核和部分采用保留同一实例的其他手调，无法拆开的关键帧不进入草稿',()=>{
   const move=(x,y)=>({manifest,values:{...values,positions:{[art]:[x,y]}}});

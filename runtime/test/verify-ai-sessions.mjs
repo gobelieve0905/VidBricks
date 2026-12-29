@@ -1,5 +1,7 @@
 // Exercise actual protocol steering, approval-safe reconnect, queue and chat isolation.
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
+import {checkImeKeys} from './ime-keys.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -12,8 +14,9 @@ Object.assign(process.env,{VIDBRICKS_HOME:out,TMPDIR:out,TMP:out,TEMP:out});
 const {withPage}=await import('../../scripts/render/browser.mjs');
 const {hotfixStore}=await import('../hotfix.mjs');
 const {startEditor}=await import('../editor.mjs');
+const {history:readHistory}=await import('../assistant.mjs');
 const directory=path.join(out,'project'),executable=path.join(out,'peer.mjs'),log=path.join(out,'requests.jsonl');
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+copyStarter(directory);
 installAuthor(executable,async({prompt,call,sessionId,flag,receive,send})=>{
   const name=prompt.split('\n')[0];
   fs.appendFileSync(new URL('./requests.jsonl',import.meta.url),JSON.stringify({sessionId,name,
@@ -29,12 +32,12 @@ installAuthor(executable,async({prompt,call,sessionId,flag,receive,send})=>{
     send({type:'message_end',message:{role:'assistant',stopReason:'toolUse',content:[{type:'text',text:'正在检查夏日素材'}]}});
     const input=await receive();
     assert.equal(input.type,'steer');
-    assert.equal(input.message,'保留标题');
+    assert.equal(input.message,'   保留标题\n\t保持原来的时间  ');
     send({type:'response',id:input.id,success:true,data:{}});
     send({type:'tool_execution_start',toolName:'first-steer-received'});
     const second=await receive();
     assert.equal(second.type,'steer');
-    assert.equal(second.message,'沿用蓝色');
+    assert.equal(second.message,'\n沿用蓝色\n\n');
     assert.notEqual(second.id,input.id);
     send({type:'response',id:second.id,success:true,data:{}});
     const scene={width:640,height:360,fps:30,seconds:59,objects:[
@@ -83,19 +86,41 @@ try{
       await history('正在检查夏日素材');
       assert.equal(await value('#aiSession'),first);
       assert.equal(seen().length,1,'Reconnecting must not resend a prompt');
-      await fill('#aiPrompt','保留标题');
+      const updates=['   保留标题\n\t保持原来的时间  ','\n沿用蓝色\n\n'];
+      await fill('#aiPrompt',updates[0]);
       await page.waitForSelector('#aiSend:enabled',{visible:true});await page.click('#aiSend');
       await history('first-steer-received');
-      await fill('#aiPrompt','沿用蓝色');
+      await fill('#aiPrompt',updates[1]);
       await page.waitForSelector('#aiSend:enabled',{visible:true});await page.click('#aiSend');
       await wait();
       await page.waitForSelector('#aiAccept',{visible:true});
       assert.equal(await value('#aiPrompt'),'');
       assert.equal(await page.$eval('#currentFrame',n=>n.max),'1769');
       assert.equal(seen().length,1,'Steering uses the running native client');
+      const turn=readHistory(directory).at(-1);
+      assert.deepEqual(turn.updates,updates);
+      assert.equal(turn.prompt,['做一个夏日主题动画',...updates].join('\n'));
+      const item='.aiLog article:first-of-type';
+      await page.waitForSelector(item+' > button',{visible:true});
+      await page.click(item+' > button');
+      assert.equal(await value('#aiPrompt'),'做一个夏日主题动画');
+      assert.deepEqual(await page.$$eval(item+' .chatUpdate',nodes=>nodes.map(n=>n.textContent)),updates);
+      for(const [index,text] of updates.entries()){
+        await fill('#aiPrompt','');
+        await page.$$eval(item+' .chatUpdate',(nodes,i)=>nodes[i].click(),index);
+        assert.equal(await value('#aiPrompt'),text);
+      }
+      await fill('#aiPrompt','');
+      await page.click(item+' .chatReuseAll');
+      assert.equal(await value('#aiPrompt'),turn.prompt);
+      assert.equal(seen().length,1);
+      await fill('#aiPrompt','');
+      if(process.env.VB_SCREENSHOTS)await page.screenshot({path:path.join(process.env.VB_SCREENSHOTS,'chat-updates.png')});
       await page.waitForFunction(()=>!document.querySelector('#aiManage').disabled);
       await page.click('#aiManage');await page.click('#aiRename');
-      await fill('#aiChatTitle','夏日主题广告');await page.keyboard.press('Enter');
+      await fill('#aiChatTitle','夏日主题广告');
+      await checkImeKeys(page,'#aiChatTitle',['Enter','Escape']);
+      await page.keyboard.press('Enter');
       await page.waitForFunction(()=>document.querySelector('#aiSession').title==='夏日主题广告');
       await send('失败测试');await wait();await history('离线故障测试');
       assert.equal(seen().length,2,'Errors must not trigger automatic model retries');
@@ -109,11 +134,17 @@ try{
       await history('pending-user-cancel');
       await fill('#aiPrompt','排队消息');await page.click('#aiQueueSend');
       await page.waitForSelector('.queueRow');
+      await fill('#aiPrompt','保留片尾原声');await page.click('#aiQueueSend');
       await page.click('#aiRequest');await wait();
       await page.waitForSelector('.aiQueue>button',{visible:true});
-      assert.match(await page.$eval('.queueRow',n=>n.innerText),/排队消息/);
-      await page.click('.queueRow button');
+      const queued=()=>page.$$eval('.queueRow span',nodes=>nodes.map(n=>n.textContent));
+      const remove='.queueRow button[aria-label="从队列移除"]';
+      assert.deepEqual(await queued(),['排队消息','保留片尾原声']);
+      await page.click(remove);
+      assert.deepEqual(await queued(),['保留片尾原声']);
+      await page.click(remove);
       assert.equal(await page.$('.queueRow'),null);
+      assert.equal(await value('#aiPrompt'),'等待取消');
       assert.equal(seen().length,4);
       assert.equal(seen()[2].sessionId,seen()[3].sessionId);
       await page.waitForFunction(id=>[...document.querySelectorAll('.chatRow')].some(o=>o.dataset.session===id),{},first);

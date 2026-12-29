@@ -3,9 +3,13 @@ import path from 'node:path';
 import http from 'node:http';
 import {spawn} from 'node:child_process';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import os from 'node:os';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {visibleProjectPath} from './agent-workspace-view.mjs';
 import {hash,saveJson} from './files.mjs';
-import {agentArguments,agentEnvironment} from './agent-catalog.mjs';
+import {agentArguments,agentEnvironment,wslPath} from './agent-catalog.mjs';
+import {callAgentBridge} from './agent-bridge-client.mjs';
+import {stateDir} from './state.mjs';
 
 export const AGENT_HOST_SCHEMA='vidbricks.agent-host.v1';
 export const AGENT_HOST_CAPABILITIES='vidbricks.agent-host-capabilities.v1';
@@ -41,9 +45,9 @@ function realRoot(root){
   return resolved;
 }
 
-function storagePath(root,relative=''){
-  const storage=path.join(root,internalRoot);
-  let part=root;
+function storagePath(root,relative='',metadataRoot=root){
+  const storage=path.join(metadataRoot,internalRoot);
+  let part=metadataRoot;
   for(const name of [internalRoot.split('/'),relative.split(path.sep)].flat().filter(Boolean)){
     if(name==='.'||name==='..')throw Error('Agent Host 版本目录无效');
     part=path.join(part,name);
@@ -77,7 +81,12 @@ function fileDigest(file){
 function walk(root,directory='',rows=[],cache){
   const folder=directory?path.join(root,directory):root;
   if(!fs.existsSync(folder))return rows;
-  const entries=fs.readdirSync(folder,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name,'en'));
+  let entries;
+  try{entries=fs.readdirSync(folder,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name,'en'));}
+  catch(error){
+    if(['EACCES','EPERM'].includes(error.code)){rows.push({path:directory?directory+'/':'',kind:'unreadable',issue:error.code});return rows;}
+    throw error;
+  }
   for(const entry of entries){
     const relative=directory?directory+'/'+entry.name:entry.name;
     if(relative==='.git'||relative.startsWith('.git/'))continue;
@@ -89,12 +98,17 @@ function walk(root,directory='',rows=[],cache){
       rows.push({path:relative+'/',kind:'directory'});
       walk(root,relative,rows,cache);
     }else if(entry.isFile()){
-      const stat=fs.statSync(file,{bigint:true});
-      const stamp=[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join('/');
-      const old=cache?.get(relative);
-      const digest=old?.stamp===stamp?old.digest:fileDigest(file);
-      if(cache&&(old||cache.size<8192))cache.set(relative,{stamp,digest});
-      rows.push({path:relative,kind:'file',bytes:Number(stat.size),digest,mode:Number(stat.mode)&0o777});
+      try{
+        const stat=fs.statSync(file,{bigint:true});
+        const stamp=[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join('/');
+        const old=cache?.get(relative);
+        const digest=old?.stamp===stamp?old.digest:fileDigest(file);
+        if(cache&&(old||cache.size<8192))cache.set(relative,{stamp,digest});
+        rows.push({path:relative,kind:'file',bytes:Number(stat.size),digest,mode:Number(stat.mode)&0o777});
+      }catch(error){
+        if(!['EACCES','EPERM'].includes(error.code))throw error;
+        rows.push({path:relative,kind:'unreadable',issue:error.code});
+      }
     }
   }
   return rows;
@@ -104,7 +118,9 @@ function manifest(root,cache){
   const entries=walk(root,'',[],cache);
   const files=entries.filter(row=>row.kind==='file');
   const directories=entries.filter(row=>row.kind==='directory').map(row=>row.path).sort();
-  return {schema:'vidbricks.agent-workspace.v1',root,files,directories,hash:hash(JSON.stringify({files,directories}))};
+  const inaccessible=entries.filter(row=>row.kind==='unreadable');
+  return {schema:'vidbricks.agent-workspace.v1',root,files,directories,inaccessible,
+    hash:hash(JSON.stringify({files,directories,inaccessible}))};
 }
 
 function copyFile(source,destination,mode){
@@ -117,8 +133,8 @@ function copyFile(source,destination,mode){
   }finally{fs.rmSync(temp,{force:true});}
 }
 
-function snapshot(root,label,parent,cache){
-  const id=randomUUID(),folder=storagePath(root,path.join('versions',id));
+function snapshot(root,label,parent,cache,metadataRoot=root){
+  const id=randomUUID(),folder=storagePath(root,path.join('versions',id),metadataRoot);
   fs.mkdirSync(path.join(folder,'files'),{recursive:true,mode:0o700});
   const view=manifest(root,cache);
   for(const file of view.files)copyFile(path.join(root,file.path),path.join(folder,'files',file.path),file.mode);
@@ -127,23 +143,23 @@ function snapshot(root,label,parent,cache){
   return record;
 }
 
-function readSnapshot(root,id){
+function readSnapshot(root,id,metadataRoot=root){
   if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))throw Error('Agent Host 版本 ID 无效');
-  const file=storagePath(root,path.join('versions',id,'record.json'));
+  const file=storagePath(root,path.join('versions',id,'record.json'),metadataRoot);
   if(!fs.existsSync(file))throw Error('Agent Host 版本不存在');
   const record=JSON.parse(fs.readFileSync(file,'utf8'));
   if(record.schema!=='vidbricks.agent-host-version.v1'||record.id!==id||!record.workspace?.hash)
     throw Error('Agent Host 版本记录损坏');
-  const workspaceHash=hash(JSON.stringify({files:record.workspace.files??[],directories:record.workspace.directories??[]}));
+  const workspaceHash=hash(JSON.stringify({files:record.workspace.files??[],directories:record.workspace.directories??[],inaccessible:record.workspace.inaccessible??[]}));
   if(workspaceHash!==record.workspace.hash)throw Error('Agent Host 版本清单校验失败');
   return record;
 }
 
-function restore(root,record,beforeWrite){
+function restore(root,record,beforeWrite,metadataRoot=root){
   // Validate every source before touching any live file.
   for(const row of record.workspace.files){
     const {name}=resolveWorkspacePath(root,row.path,{create:true});
-    const source=storagePath(root,path.join('versions',record.id,'files',name));
+    const source=storagePath(root,path.join('versions',record.id,'files',name),metadataRoot);
     if(!fs.lstatSync(source,{throwIfNoEntry:false})?.isFile()||fileDigest(source)!==row.digest)
       throw Error('Agent Host 版本文件损坏 '+name);
   }
@@ -162,7 +178,7 @@ function restore(root,record,beforeWrite){
   }
   for(const folder of directories)fs.mkdirSync(path.join(root,folder),{recursive:true});
   for(const row of record.workspace.files){
-    const source=storagePath(root,path.join('versions',record.id,'files',row.path));
+    const source=storagePath(root,path.join('versions',record.id,'files',row.path),metadataRoot);
     if(!fs.existsSync(source)||fileDigest(source)!==row.digest)throw Error('Agent Host 版本文件损坏 '+row.path);
     copyFile(source,path.join(root,row.path),row.mode);
   }
@@ -177,9 +193,9 @@ function capabilitySnapshot(root,bridgeNames){
     shell:true,
     terminal:true,
     codeExecution:true,
-    network:true,
+    network:null,
     appBridge:true,
-    appBridgeTransport:'loopback-bearer',
+    appBridgeTransport:'loopback-bearer|file-bearer',
     appBridgeMethods:[...bridgeNames].sort(),
     versionSnapshot:true,
     versionRestore:true
@@ -204,6 +220,76 @@ async function bodyJson(request,limit=256*1024){
   return value;
 }
 
+function ensurePrivateDirectory(directory,strictRoot){
+  const absolute=path.resolve(directory);
+  if(!strictRoot){
+    fs.mkdirSync(absolute,{recursive:true,mode:0o700});
+    fs.chmodSync(absolute,0o700);
+    return absolute;
+  }
+  const boundary=path.resolve(strictRoot);
+  const relative=path.relative(boundary,absolute);
+  if(relative.startsWith('..'+path.sep)||path.isAbsolute(relative))throw Error('App Bridge 目录边界无效');
+  let current=boundary;
+  const boundaryStat=fs.lstatSync(current,{throwIfNoEntry:false});
+  if(boundaryStat?.isSymbolicLink()||boundaryStat&&!boundaryStat.isDirectory())throw Error('工作区目录不可用');
+  if(!boundaryStat)fs.mkdirSync(current,{recursive:true,mode:0o700});
+  for(const part of relative.split(path.sep).filter(Boolean)){
+    current=path.join(current,part);
+    const stat=fs.lstatSync(current,{throwIfNoEntry:false});
+    if(stat?.isSymbolicLink())throw Error('App Bridge 目录不能经过符号链接');
+    if(stat&&!stat.isDirectory())throw Error('App Bridge 目录不是文件夹');
+    if(!stat)fs.mkdirSync(current,{mode:0o700});
+  }
+  fs.chmodSync(absolute,0o700);
+  return absolute;
+}
+
+async function openFileBridge(host,runId){
+  const parents=[path.join(host.workspaceRoot,'.vidbricks','agent-turns'),path.join(stateDir,'bridges'),os.tmpdir()];
+  let directory;
+  for(const parent of parents){
+    try{const strict=path.resolve(parent).startsWith(path.resolve(host.workspaceRoot)+path.sep);ensurePrivateDirectory(parent,strict?host.workspaceRoot:undefined);directory=fs.mkdtempSync(path.join(parent,'bridge-'));fs.chmodSync(directory,0o700);break;}catch{}
+  }
+  if(!directory)throw Error('当前沙箱没有可写的 App Bridge 临时目录');
+  const requests=path.join(directory,'requests'),responses=path.join(directory,'responses');
+  fs.mkdirSync(requests,{recursive:true,mode:0o700});
+  fs.mkdirSync(responses,{recursive:true,mode:0o700});
+  const token=randomBytes(32).toString('hex');
+  const seen=new Set();
+  let closed=false,busy=false;
+  const processRequests=async()=>{
+    if(closed||busy)return;
+    busy=true;
+    try{
+      for(const name of fs.readdirSync(requests)){
+        if(!name.endsWith('.json')||seen.has(name))continue;
+        seen.add(name);
+        const file=path.join(requests,name);
+        let result;
+        try{
+          const stat=fs.lstatSync(file,{throwIfNoEntry:false});
+          if(!stat?.isFile()||stat.size>256*1024){fs.rmSync(file,{force:true});throw Error('App Bridge 请求过大');}
+          const body=JSON.parse(fs.readFileSync(file,'utf8'));
+          fs.rmSync(file,{force:true});
+          if(!sameSecret(body.token,token)||body.sessionId!==host.sessionId||body.runId!==runId)
+            throw Error('App Bridge 未授权');
+          result={ok:true,result:await host.appBridge.call(body.method,body.args??{})};
+        }catch(error){result={ok:false,error:String(error.message??'App Bridge 调用失败').slice(0,900)};}
+        const output=path.join(responses,name),temporary=output+'.tmp-'+randomUUID();
+        try{fs.writeFileSync(temporary,JSON.stringify(result),{flag:'wx',mode:0o600});fs.renameSync(temporary,output);}
+        finally{fs.rmSync(temporary,{force:true});}
+      }
+    }finally{busy=false;}
+  };
+  const timer=setInterval(()=>{processRequests().catch(()=>{});},25);timer.unref?.();
+  return {schema:'vidbricks.app-bridge.v1',transport:'file-bearer',endpoint:pathToFileURL(directory).href,
+    directory,token,sessionId:host.sessionId,runId,methods:host.appBridge.methods(),close:async()=>{
+      if(closed)return;
+      closed=true;clearInterval(timer);fs.rmSync(directory,{recursive:true,force:true});
+    }};
+}
+
 async function openSecureBridge(host,runId){
   const token=randomBytes(32).toString('hex');
   const server=http.createServer(async(request,response)=>{
@@ -221,7 +307,15 @@ async function openSecureBridge(host,runId){
       return send(200,{ok:true,result});
     }catch(error){return send(400,{error:String(error.message??'App Bridge 调用失败').slice(0,900)});}
   });
-  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  try{
+    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  }catch(error){
+    // Managed desktop sandboxes may deny all local sockets. Keep the bridge
+    // available through private file IPC so the whole Agent task can proceed.
+    try{server.close();}catch{}
+    if(['EPERM','EACCES','EADDRNOTAVAIL'].includes(error?.code))return openFileBridge(host,runId);
+    throw error;
+  }
   const address=server.address();
   if(!address||typeof address==='string')throw Error('App Bridge 无法绑定本机端口');
   let closed=false;
@@ -237,7 +331,7 @@ async function openSecureBridge(host,runId){
 function comparableRunSpec(spec){
   const copy=structuredClone(spec);
   delete copy.runId;delete copy.sessionId;delete copy.surface;delete copy.capabilityFingerprint;
-  if(copy.appBridge){delete copy.appBridge.endpoint;delete copy.appBridge.token;delete copy.appBridge.sessionId;delete copy.appBridge.runId;}
+  if(copy.appBridge){delete copy.appBridge.endpoint;delete copy.appBridge.directory;delete copy.appBridge.token;delete copy.appBridge.sessionId;delete copy.appBridge.runId;}
   return copy;
 }
 
@@ -247,14 +341,36 @@ export function runSpecFingerprint(spec){
 }
 
 export function agentRunEnvironment(spec){
+  const bridge=spec.appBridge??{};
   return {
     VIDBRICKS_AGENT_HOST_RUN_SPEC:JSON.stringify(spec),
-    VIDBRICKS_AGENT_HOST_BRIDGE_URL:spec.appBridge.endpoint,
-    VIDBRICKS_AGENT_HOST_BRIDGE_TOKEN:spec.appBridge.token,
+    VIDBRICKS_AGENT_HOST_BRIDGE_URL:bridge.endpoint??'',
+    VIDBRICKS_AGENT_HOST_BRIDGE_TRANSPORT:bridge.transport??'',
+    VIDBRICKS_AGENT_HOST_BRIDGE_DIRECTORY:bridge.directory??'',
+    VIDBRICKS_AGENT_HOST_BRIDGE_TOKEN:bridge.token??'',
     VIDBRICKS_AGENT_HOST_SESSION:spec.sessionId,
     VIDBRICKS_AGENT_HOST_RUN_ID:spec.runId,
     VIDBRICKS_AGENT_HOST_WORKSPACE:spec.workspaceRoot
   };
+}
+
+function wslRunSpec(spec){
+  const mapped=structuredClone(spec);
+  for(const key of ['workspaceRoot','cwd','hostCwd']){
+    try{mapped[key]=wslPath(mapped[key]);}catch{}
+  }
+  if(mapped.environment){
+    for(const key of ['cwd','hostCwd'])try{mapped.environment[key]=wslPath(mapped.environment[key]);}catch{}
+  }
+  const bridge=mapped.appBridge;
+  if(bridge?.transport==='file-bearer'){
+    try{
+      if(bridge.directory)bridge.directory=wslPath(bridge.directory);
+      if(typeof bridge.endpoint==='string'&&bridge.endpoint.startsWith('file:'))
+        bridge.endpoint=pathToFileURL(wslPath(fileURLToPath(bridge.endpoint))).href;
+    }catch{}
+  }
+  return mapped;
 }
 
 export function assertRunSpec(spec){
@@ -269,6 +385,7 @@ export function assertRunSpec(spec){
     throw Error('Agent RunSpec runtime 参数无效');
   if(!spec.permissions||typeof spec.permissions!=='object')throw Error('Agent RunSpec 权限无效');
   if(!spec.appBridge||spec.appBridge.schema!=='vidbricks.app-bridge.v1'||
+    !['loopback-bearer','file-bearer'].includes(spec.appBridge.transport)||
     typeof spec.appBridge.endpoint!=='string'||typeof spec.appBridge.token!=='string')
     throw Error('Agent RunSpec App Bridge 无效');
   if(!spec.skill||typeof spec.skill!=='object')throw Error('Agent RunSpec Skill 无效');
@@ -294,11 +411,13 @@ function executeWorkspace(root,command,args=[],options={}){
   const maxOutput=options.maxOutput===undefined?1024*1024:options.maxOutput;
   if(!Number.isSafeInteger(timeout)||timeout<1||timeout>120000)throw Error('工作区命令超时无效');
   if(!Number.isSafeInteger(maxOutput)||maxOutput<1||maxOutput>8*1024*1024)throw Error('工作区命令输出上限无效');
-  const child=spawn(command,args,{cwd,env:{...process.env,...options.env},shell:false,windowsHide:true,stdio:['ignore','pipe','pipe']});
+  let child;
+  try{child=spawn(command,args,{cwd,env:{...process.env,...options.env},shell:false,windowsHide:true,detached:true,stdio:['ignore','pipe','pipe']});}
+  catch(error){return Promise.reject(Error('工作区命令无法启动 '+error.message));}
   const stdout=[],stderr=[];let bytes=0,finished=false,timer;
   const signal=options.signal;
   return new Promise((resolve,reject)=>{
-    const stop=reason=>{if(finished)return;finished=true;clearTimeout(timer);try{child.kill('SIGTERM');}catch{};reject(reason);};
+    const stop=reason=>{if(finished)return;finished=true;clearTimeout(timer);try{if(child.pid)process.kill(-child.pid,'SIGTERM');else child.kill('SIGTERM');}catch{try{child.kill('SIGTERM');}catch{}};setTimeout(()=>{try{if(child.pid)process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL');}catch{}},500).unref?.();reject(reason);};
     const collect=(target,chunk)=>{
       bytes+=chunk.length;
       if(bytes>maxOutput)return stop(Error('工作区命令输出超过限制'));
@@ -319,22 +438,23 @@ function executeWorkspace(root,command,args=[],options={}){
 }
 
 export async function callAgentHostBridge(runSpec,method,args={},signal){
-  if(!runSpec?.appBridge?.endpoint||!runSpec.appBridge.token||!runSpec.appBridge.sessionId||!runSpec.appBridge.runId)
-    throw Error('Agent RunSpec 缺少 App Bridge 凭据');
-  const response=await fetch(runSpec.appBridge.endpoint,{method:'POST',signal,
-    headers:{Authorization:'Bearer '+runSpec.appBridge.token,'Content-Type':'application/json'},
-    body:JSON.stringify({sessionId:runSpec.appBridge.sessionId,runId:runSpec.appBridge.runId,method,args})});
-  let body;
-  try{body=await response.json();}catch{throw Error('App Bridge 返回无效');}
-  if(!response.ok||body?.ok!==true)throw Error(body?.error||'App Bridge 调用失败');
-  return body.result;
+  return callAgentBridge(runSpec?.appBridge,method,args,signal);
 }
 
 export function createAgentHost({root,selection={},bridge={}}={}){
   const workspaceRoot=realRoot(root);
+  let metadataRoot=workspaceRoot;
+  try{
+    fs.mkdirSync(path.join(workspaceRoot,internalRoot),{recursive:true,mode:0o700});
+    fs.accessSync(path.join(workspaceRoot,internalRoot),fs.constants.W_OK);
+  }catch{
+    metadataRoot=path.join(stateDir,'hosts',hash(workspaceRoot));
+    try{fs.mkdirSync(metadataRoot,{recursive:true,mode:0o700});}
+    catch(error){throw Error('工程目录不可写，且无法创建 Agent 临时状态目录：'+(error.code??'权限错误'));}
+  }
   const sessionId=randomUUID();
   const cache=new Map();
-  const base=snapshot(workspaceRoot,'Agent Host 基础版本',null,cache);
+  const base=snapshot(workspaceRoot,'Agent Host 基础版本',null,cache,metadataRoot);
   const versions=new Map([[base.id,base]]);
   let currentVersion=base.id,pendingVersion;
   let closed=false,working=false;
@@ -385,10 +505,10 @@ export function createAgentHost({root,selection={},bridge={}}={}){
     if(working)throw Error('Agent Host 正在登记版本');
     working=true;
     try{
-      const record=snapshot(workspaceRoot,label,pendingVersion??currentVersion,cache);
+      const record=snapshot(workspaceRoot,label,pendingVersion??currentVersion,cache,metadataRoot);
       if(metadata&&typeof metadata==='object'&&!Array.isArray(metadata)){
         record.agent=structuredClone(metadata);
-        saveJson(storagePath(workspaceRoot,path.join('versions',record.id,'record.json')),record);
+        saveJson(storagePath(workspaceRoot,path.join('versions',record.id,'record.json'),metadataRoot),record);
       }
       versions.set(record.id,record);pendingVersion=record.id;return structuredClone(record);
     }finally{working=false;}
@@ -396,19 +516,19 @@ export function createAgentHost({root,selection={},bridge={}}={}){
   const restoreVersion=id=>{
     ensureOpen();
     if(working)throw Error('Agent Host 正在恢复版本');
-    const record=versions.get(id)??readSnapshot(workspaceRoot,id);
+    const record=versions.get(id)??readSnapshot(workspaceRoot,id,metadataRoot);
     working=true;
     let rollback;
     try{
       restore(workspaceRoot,record,()=>{
-        rollback=snapshot(workspaceRoot,'恢复前的工作副本',pendingVersion??currentVersion);
-      });
+        rollback=snapshot(workspaceRoot,'恢复前的工作副本',pendingVersion??currentVersion,cache,metadataRoot);
+      },metadataRoot);
       if(manifest(workspaceRoot).hash!==record.workspace.hash)throw Error('恢复后的工作区与快照不一致');
       currentVersion=record.id;pendingVersion=undefined;
       return structuredClone(record);
     }catch(error){
       if(rollback){
-        try{restore(workspaceRoot,rollback);}
+        try{restore(workspaceRoot,rollback,undefined,metadataRoot);}
         catch(recovery){throw new AggregateError([error,recovery],'恢复未完成，保留恢复前版本 '+rollback.id);}
       }
       throw error;
@@ -420,6 +540,7 @@ export function createAgentHost({root,selection={},bridge={}}={}){
   };
   const prepareRuntime=async({entry=null,ctx={},model,thinking,surface='internal'}={})=>{
     ensureOpen();
+    const freeCreation=ctx.freeCreation===true;
     const runId=randomUUID();
     const bridgeTransport=await openSecureBridge(host,runId);
     let runSpec;
@@ -437,8 +558,15 @@ export function createAgentHost({root,selection={},bridge={}}={}){
         runtime:{id:entry?.id??'agent-host',protocol:entry?.protocol??'exec',identity:entry?.identity??null,
           version:entry?.version??null,command:entry?.command??null,args:entry?.prefix??[]},
         model:model??null,thinking:thinking??null,
-        skill:{hash:ctx.agentProfile?.skill?.hash??null,bundleHash:ctx.agentProfile?.skill?.bundleHash??null,
-          source:'VidBricks default Skill'},
+        mode:freeCreation?'free-creation':'vidbricks-project',
+        // A raw free-creation run has no VidBricks project Skill. Keep the
+        // explicit mode in the Host RunSpec so native and external clients
+        // receive the same capability claim instead of a misleading default
+        // Skill identity.
+        skill:freeCreation
+          ?{hash:null,bundleHash:null,source:'none'}
+          :{hash:ctx.agentProfile?.skill?.hash??null,bundleHash:ctx.agentProfile?.skill?.bundleHash??null,
+            source:'VidBricks default Skill'},
         environment:{path:inheritedEnvironment.PATH??inheritedEnvironment.Path??'',
           cwd:ctx.cwd??workspaceRoot,hostCwd:ctx.hostCwd??workspaceRoot,
           inheritedKeys:Object.keys(inheritedEnvironment).sort(),injectedKeys:Object.keys(injectedEnvironment).sort(),
@@ -448,7 +576,8 @@ export function createAgentHost({root,selection={},bridge={}}={}){
         permissions:entry?{source:'native',workspaceRead:null,workspaceWrite:null,shell:null,codeExecution:null,network:null}:
           {source:'host',workspaceRead:true,workspaceWrite:true,shell:true,codeExecution:true,network:null},
         appBridge:{schema:bridgeTransport.schema,transport:bridgeTransport.transport,endpoint:bridgeTransport.endpoint,
-          token:bridgeTransport.token,sessionId:bridgeTransport.sessionId,runId:bridgeTransport.runId,methods:bridgeTransport.methods}
+          ...(bridgeTransport.directory?{directory:bridgeTransport.directory}:{}),token:bridgeTransport.token,
+          sessionId:bridgeTransport.sessionId,runId:bridgeTransport.runId,methods:bridgeTransport.methods}
       };
       runSpec.capabilityFingerprint=runSpecFingerprint(runSpec);
       assertRunSpec(runSpec);
@@ -462,8 +591,10 @@ export function createAgentHost({root,selection={},bridge={}}={}){
         const clientCwd=runtimeCtx.cwd??workspaceRoot;
         const hostCwd=runtimeCtx.hostCwd??workspaceRoot;
         const command=executableArgs(runtimeEntry,clientCwd,args);
+        const childRunSpec=runtimeEntry?.wsl?wslRunSpec(runSpec):runSpec;
+        const childEnvironment=runtimeEntry?.wsl?agentRunEnvironment(childRunSpec):runtime.environment;
         return spawn(command.command,command.args,{cwd:hostCwd,
-          env:{...agentEnvironment(runtimeEntry,process.env,clientCwd),...runtime.environment,...runtimeCtx.env},
+          env:{...agentEnvironment(runtimeEntry,process.env,clientCwd),...childEnvironment,...runtimeCtx.env},
           shell:false,windowsHide:true,stdio:['pipe','pipe','pipe']});
       },
       async close(){
@@ -519,7 +650,8 @@ export async function capabilitySmokeTest(host){
     child.once('error',reject);
     child.once('close',(code,signal)=>resolve({code,signal,stdout:Buffer.concat(stdout).toString('utf8'),stderr:Buffer.concat(stderr).toString('utf8')}));
   });
-  const bridgeScript=runtime=>`const response=await fetch(process.env.VIDBRICKS_AGENT_HOST_BRIDGE_URL,{method:'POST',headers:{Authorization:'Bearer '+process.env.VIDBRICKS_AGENT_HOST_BRIDGE_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sessionId:process.env.VIDBRICKS_AGENT_HOST_SESSION,runId:process.env.VIDBRICKS_AGENT_HOST_RUN_ID,method:'selection.get',args:{}})});if(!response.ok)throw Error('bridge '+response.status);const body=await response.json();if(!body.ok)throw Error(body.error);const bridgeFs=(await import('node:fs')).default;bridgeFs.writeFileSync(${JSON.stringify(bridgeFile)},JSON.stringify(body.result));console.log(process.cwd());`;
+  const bridgeModule=new URL('./agent-bridge-client.mjs',import.meta.url).href;
+  const bridgeScript=runtime=>`const {callAgentBridge}=await import(${JSON.stringify(bridgeModule)});const body=await callAgentBridge({transport:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_TRANSPORT,endpoint:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_URL,directory:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_DIRECTORY,token:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_TOKEN,sessionId:process.env.VIDBRICKS_AGENT_HOST_SESSION,runId:process.env.VIDBRICKS_AGENT_HOST_RUN_ID},'selection.get',{});const bridgeFs=(await import('node:fs')).default;bridgeFs.writeFileSync(${JSON.stringify(bridgeFile)},JSON.stringify(body));console.log(process.cwd());`;
   try{
     const internalRun=await runRuntime(internalRuntime,`const fs=(await import('node:fs')).default;fs.mkdirSync('work',{recursive:true});fs.writeFileSync(${JSON.stringify(probe)},'来自内部 Runtime');${bridgeScript(internalRuntime)}`);
     result.checks.internalRuntimeStarted=internalRun.code===0;

@@ -14,6 +14,7 @@ internal sealed partial class Library : Form
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        Theme.UseScreenScale();
         using(var instance=new Mutex(false,@"Local\VidBricks.Library"))
         using(var reopen=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\VidBricks.Reopen")) {
             bool owner;
@@ -40,8 +41,9 @@ internal sealed partial class Library : Form
     readonly ProgressStrip preparation=new ProgressStrip(Language.T("工程准备进度", "Project progress")), downloadBar=new ProgressStrip(Language.T("应用更新进度", "Update progress"));
     readonly Label updateText=new Label { Visible=false,TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,UseMnemonic=false,ForeColor=Theme.Muted };
     readonly UpdateSwitch automatic=new UpdateSwitch();
-    readonly ActionButton check,install,cancel;
-    readonly TextBox status=new TextBox();
+    readonly ActionButton check,install,cancel,details;
+    readonly TextBox status=new TextBox { ReadOnly=true,AutoSize=false,BorderStyle=BorderStyle.None };
+    string statusMessage="";
     Workspace current;
     bool quitting,failed,targeted;
     static readonly string Documents=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -51,29 +53,34 @@ internal sealed partial class Library : Form
         settings=preferences;
         Language.English=settings.language=="en";
         AutoScaleMode=AutoScaleMode.None;
-        using(var g=Graphics.FromHwnd(IntPtr.Zero)) Theme.Scale=g.DpiX/96f;
         var iconFile=Path.Combine(Workspace.Root,"Studio.ico");
         try { Icon=new Icon(iconFile,128,128); }
         catch(Exception) { Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); }
-        Font=new Font(Theme.BodyFamily,9.5f);
+        Font=new Font(Theme.BodyFamily,12.75f*Theme.Scale,GraphicsUnit.Pixel);
         BackColor=Theme.Paper;
         ForeColor=Theme.Ink;
         StartPosition=FormStartPosition.CenterScreen;
-        ClientSize=Theme.Box(0,0,720,452).Size;
-        MinimumSize=SizeFromClientSize(Theme.Box(0,0,710,390).Size);
+        // Fit the entire frame, including the system title bar, above the
+        // taskbar. A constrained top-level window can be smaller than the
+        // value assigned to ClientSize, even after the handle is created.
+        var area=Screen.FromPoint(Cursor.Position).WorkingArea;
+        var preferred=SizeFromClientSize(Theme.Box(0,0,720,452).Size);
+        MinimumSize=SizeFromClientSize(Theme.Box(0,0,480,310).Size);
+        Size=new Size(Math.Min(area.Width,preferred.Width),Math.Min(area.Height,preferred.Height));
         DoubleBuffered=true;
         var logoPath=Path.Combine(Workspace.Root,"Studio.png");
         var logo=File.Exists(logoPath)?Image.FromFile(logoPath):Icon.ToBitmap();
         header.Disposed+=(s,e)=>logo.Dispose();
-        header.Bounds=Theme.Box(0,0,720,144);
-        header.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right;
-        header.Paint+=(s,e)=>{Theme.Prepare(e.Graphics); Theme.Header(e.Graphics,LogicalWidth,logo);};
-        header.Resize+=(s,e)=>header.Invalidate();
-        var toolsButton=AddButton(header,"",Tools,600,103,96,30);
-        var newButton=AddButton(header,"",Create,497,32,93,31,"new");
-        var openButton=AddButton(header,"",Choose,601,32,95,31,"open");
+        header.Height=Theme.Px(144);
+        header.Dock=DockStyle.Top;
+        header.Paint+=(s,e)=>{Theme.Prepare(e.Graphics); Theme.Header(e.Graphics,HeaderWidth,logo);};
+        var toolsButton=new ActionButton("",Tools);
+        var newButton=new ActionButton("",Create,"new");
+        var openButton=new ActionButton("",Choose,"open");
+        newButton.TabIndex=1;openButton.TabIndex=2;toolsButton.TabIndex=3;
         list.AutoScroll=true;
-        list.Bounds=Theme.Box(24,144,672,252);
+        int inset=Theme.Px(24), foot=Theme.Px(56);
+        list.SetBounds(inset,header.Height,ClientSize.Width-2*inset,ClientSize.Height-header.Height-foot);
         list.Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
         list.Paint+=(s,e)=>{
             if(settings.recent.Count==0) {
@@ -82,19 +89,16 @@ internal sealed partial class Library : Form
             }
         };
         list.Resize+=(s,e)=>SizeRows();
-        footer.Bounds=Theme.Box(0,396,720,56);
+        footer.SetBounds(0,ClientSize.Height-foot,ClientSize.Width,foot);
         footer.Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Bottom;
         footer.Paint+=(s,e)=>{
             Theme.Prepare(e.Graphics);
             Theme.Footer(e.Graphics,LogicalWidth,failed,current!=null);
         };
         footer.Resize+=(s,e)=>LayoutFooter();
-        status.ReadOnly=true;
-        status.Multiline=true;
-        status.BorderStyle=BorderStyle.None;
         status.BackColor=BackColor;
         status.ForeColor=ForeColor;
-        updateText.Font=new Font(Font.FontFamily,8.25f);
+        updateText.Font=new Font(Font.FontFamily,12f*Theme.Scale,GraphicsUnit.Pixel);
         footer.Controls.AddRange(new Control[]{status,preparation,updateText,downloadBar});
         automatic.Checked=settings.autoUpdate;
         automatic.CheckedChanged+=(s,e)=>{
@@ -105,9 +109,16 @@ internal sealed partial class Library : Form
 
         footer.Controls.Add(automatic);
         check=AddButton(footer,"",()=>CheckUpdate(false),626,15,71,26);
-        install=AddButton(footer,"",()=>CheckUpdate(true,true),453,15,113,26);
+        install=AddButton(footer,"",()=>CheckUpdate(true,true),583,54,113,26);
         cancel=AddButton(footer,"",Cancel,645,15,52,26);
-        install.Visible=cancel.Visible=false;
+        details=AddButton(footer,"",()=>ShowProjectDetails(Clipboard.SetText),24,15,68,26);
+        install.Visible=cancel.Visible=details.Visible=false;
+        status.TabIndex=0;
+        details.TabIndex=1;
+        cancel.TabIndex=2;
+        automatic.TabIndex=3;
+        check.TabIndex=4;
+        install.TabIndex=5;
         Controls.AddRange(new Control[]{header,list,footer});
         AllowDrop=true;
         DragEnter+=(s,e)=>{
@@ -128,20 +139,32 @@ internal sealed partial class Library : Form
         tray.ContextMenuStrip=new ContextMenuStrip();
         tray.ContextMenuStrip.Items.Add(Language.T("显示工程库", "Show library"),null,(s,e)=>Restore());
         tray.ContextMenuStrip.Items.Add(Language.T("退出", "Quit"),null,(s,e)=>Quit());
-        var language=new ComboBox {
-            DropDownStyle=ComboBoxStyle.DropDownList, AccessibleName="Language / 语言",
-            Bounds=Theme.Box(362,35,116,26),Anchor=AnchorStyles.Top|AnchorStyles.Right
+        var language=new LanguagePicker {
+            AccessibleName="Language / 语言", TabIndex=0,Width=Theme.Px(112)
         };
         language.Items.AddRange(new object[]{"简体中文","English"});
         language.SelectedIndex=Language.English?1:0;
-        header.Controls.Add(language);
+        // A resize can move the actions between rows. Position both axes in
+        // one layout pass instead of mixing right anchors with manual offsets.
+        header.Layout+=(s,e)=>{
+            var layout=new Theme.HeaderLayout(HeaderWidth);
+            newButton.Bounds=layout.CreateBounds;
+            openButton.Bounds=layout.OpenBounds;
+            toolsButton.Bounds=layout.ToolsBounds;
+            language.Location=layout.LanguageLocation(language.Height);
+        };
+        header.Controls.AddRange(new Control[]{language,newButton,openButton,toolsButton});
         Action refreshLanguage=()=>{
             toolsButton.Text=toolsButton.AccessibleName=Language.T("插件与工具", "Tools");
             newButton.Text=newButton.AccessibleName=Language.T("新建工程", "New");
             openButton.Text=openButton.AccessibleName=Language.T("打开工程", "Open");
+            hint.SetToolTip(newButton,newButton.Text+"  Ctrl+N");
+            hint.SetToolTip(openButton,openButton.Text+"  Ctrl+O");
             check.Text=check.AccessibleName=Language.T("检查更新", "Updates");
             install.Text=install.AccessibleName=Language.T("立即下载并安装", "Install update");
             cancel.Text=cancel.AccessibleName=Language.T("取消", "Cancel");
+            details.Text=Language.T("详情","Details");
+            details.AccessibleName=Language.T("工程详情","Project details");
             Text=Language.T("工程库", "Project library");
             header.AccessibleName=Language.T("VidBricks · 拖入工程文件夹或工程清单", "VidBricks · Drop a project folder or manifest");
             list.AccessibleName=Language.T("最近使用", "Recent projects");
@@ -166,7 +189,7 @@ internal sealed partial class Library : Form
             if(!failed) Status(Language.T("新开的编辑器窗口将使用简体中文。","New editor windows will open in English."));
             Persist();
         };
-        Status(Language.T("选择工程文件夹后，VidBricks 会在默认浏览器中打开编辑器。", "Choose a project folder to open the editor in your default browser."));
+        Status(Language.T("选择工程文件夹后，VidBricks 会在内置窗口或浏览器中打开编辑器。", "Choose a project folder to open the editor in the embedded window or browser."));
         RefreshRows();
         Shown+=async (s,e)=>{
             LayoutFooter();
@@ -182,6 +205,7 @@ internal sealed partial class Library : Form
     }
 
     int LogicalWidth { get { return (int)Math.Round(ClientSize.Width/Theme.Scale); } }
+    int HeaderWidth { get { return (int)Math.Round(header.ClientSize.Width/Theme.Scale); } }
 
     internal static ActionButton AddButton(Control parent,string text,Action action,int x,int y,int w,int h,string style="")
     {
@@ -207,26 +231,33 @@ internal sealed partial class Library : Form
         int switchWidth=Language.English?124:102;
         automatic.Bounds=Theme.Box(right-81-switchWidth,14,switchWidth,28);
         right-=93+switchWidth;
-        if(install.Visible) { install.Left=Theme.Px(right-113); right-=121; }
-        // Keep the project and update messages on independent rows.
-        updateText.Bounds=Theme.Box(24,49,LogicalWidth-48,checking?22:36);
+        // The install action belongs to the update row. A project can still
+        // need space for progress, details and cancellation at the same time.
+        install.Bounds=Theme.Box(LogicalWidth-137,checking?45:54,113,26);
+        install.Enabled=!checking;
+        updateText.Bounds=Theme.Box(24,49,LogicalWidth-48-(install.Visible?121:0),checking?22:36);
         downloadBar.Bounds=Theme.Box(24,73,LogicalWidth-48,6);
         if(busy) { cancel.Left=Theme.Px(right-52); right-=62; }
-        if(busy) {
-            status.Bounds=Theme.Box(24,9,right-24,22);
-            preparation.Bounds=Theme.Box(24,35,right-24,6);
-        } else {
-            status.Bounds=Theme.Box(48,10,right-48,38);
-            if(status.GetLineFromCharIndex(status.TextLength)==0) status.Bounds=Theme.Box(48,18,right-48,22);
+        if(busy) preparation.Bounds=Theme.Box(24,35,right-24,6);
+        int left=busy?24:48;
+        bool clipped=TextRenderer.MeasureText(status.Text,status.Font,Size.Empty,
+            TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix).Width>Theme.Px(right-left);
+        bool show=statusMessage.Length>0 && (failed || clipped || status.Text!=statusMessage);
+        details.Visible=show;
+        if(show) {
+            details.Bounds=Theme.Box(right-68,busy?6:15,68,26);
+            right-=76;
         }
+        status.Bounds=Theme.Box(left,busy?10:18,right-left,22);
         footer.Invalidate();
     }
 
     void Status(string text,bool error=false)
     {
         failed=error;
-        status.Text=text;
-        hint.SetToolTip(status,text);
+        statusMessage=Workspace.DisplayStatus(text);
+        status.Text=statusMessage.TrimStart().Split(new[]{'\r','\n'},2)[0];
+        hint.SetToolTip(status,status.Text);
         LayoutFooter();
     }
 
@@ -272,14 +303,19 @@ internal sealed partial class Library : Form
             bool live=sessions.ContainsKey(dir);
             var card=new Surface { Bounds=Theme.Box(0,y,672,66), AccessibleName=dir,
                 Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Right };
-            var name=Path.GetFileName(dir);
+            var name=Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar));
+            if(String.IsNullOrEmpty(name)) name=dir;
+            card.DoubleClick+=(s,e)=>Open(dir);
             card.Paint+=(s,e)=>{
                 Theme.Prepare(e.Graphics);
                 Theme.Card(e.Graphics,(int)Math.Round(card.Width/Theme.Scale),name,dir,live);
             };
             hint.SetToolTip(card,dir);
-            int w=live?90:46;
-            AddButton(card,live?Language.T("回到编辑器", "Editor"):Language.T("打开", "Open"),()=>Open(dir),614-w,21,w,25).BackColor=Theme.Row;
+            int w=live?96:58;
+            var action=AddButton(card,live?Language.T("回到编辑器", "Editor"):Language.T("打开", "Open"),()=>Open(dir),614-w,18,w,30,"row");
+            action.BackColor=Theme.Row;
+            action.AccessibleName=action.Text+" · "+name;
+            action.AccessibleDescription=dir;
             var menu=new ContextMenuStrip();
             menu.Items.Add(Language.T("在资源管理器中显示", "Show in Explorer"),null,(s,e)=>Reveal(dir));
             if(live) menu.Items.Add(Language.T("停止工程", "Stop project"),null,(s,e)=>Stop(dir));
@@ -289,6 +325,7 @@ internal sealed partial class Library : Form
             if(live) menu.Items.Add(Language.T("重新打开编辑器", "Reopen editor"),null,async (s,e)=>{
                 Workspace target;
                 if(current!=null || !sessions.TryGetValue(dir,out target)) return;
+                if(target.Url!=null && target.Url.StartsWith("file:",StringComparison.OrdinalIgnoreCase)) { ShowStudio(target); return; }
                 bool free=false;
                 try {
                     using(var client=new System.Net.WebClient()) {
@@ -303,7 +340,10 @@ internal sealed partial class Library : Form
             });
             card.ContextMenuStrip=menu;
             card.Disposed+=(s,e)=>menu.Dispose();
-            AddButton(card,Language.T("更多操作", "More actions"),()=>menu.Show(card,card.Width-Theme.Px(48),Theme.Px(48)),621,20,34,26,"more").BackColor=Theme.Row;
+            var more=AddButton(card,Language.T("更多操作", "More actions"),()=>menu.Show(card,card.Width-Theme.Px(48),Theme.Px(48)),621,17,36,32,"more");
+            more.BackColor=Theme.Row;
+            more.AccessibleName=more.Text+" · "+name;
+            hint.SetToolTip(more,more.AccessibleName);
             list.Controls.Add(card);
             y+=74;
         }
@@ -352,6 +392,10 @@ internal sealed partial class Library : Form
             if(worker.Stopped) return;
             Workspace live;
             if(sessions.TryGetValue(dir,out live)) {
+                if(live.Url!=null && live.Url.StartsWith("file:",StringComparison.OrdinalIgnoreCase)) {
+                    ShowStudio(live);
+                    return;
+                }
                 var handle=await Task.Run(()=>FindEditor(live.Url));
                 Workspace active;
                 if(worker.Stopped || !sessions.TryGetValue(dir,out active) || active!=live) return;
@@ -414,6 +458,26 @@ internal sealed partial class Library : Form
                         return;
                     }
                     if(msg.progress!=null && current==worker) ProjectProgress(msg);
+                    if(msg.fileResponse!=null) {
+                        if(worker.WebView!=null) worker.WebView.Receive(msg.fileResponse);
+                        return;
+                    }
+                    if(msg.fileTransport!=null && worker.Url==null) {
+                        if(msg.fileTransport.transport!="file-bearer" || String.IsNullOrEmpty(msg.fileTransport.token) ||
+                           !Workspace.FileBrowserUrl(msg.fileTransport.browserUrl))
+                            throw new InvalidDataException(Language.T("文件编辑器地址无效。", "Invalid file editor URL."));
+                        worker.Url=msg.fileTransport.browserUrl;
+                        worker.FileTransportToken=msg.fileTransport.token;
+                        sessions[dir]=worker;
+                        Busy(null);
+                        settings.recent.RemoveAll(p=>String.Equals(p,dir,StringComparison.OrdinalIgnoreCase));
+                        settings.recent.Insert(0,dir);
+                        settings.entries.Remove(dir);
+                        RefreshRows();
+                        ShowStudio(worker);
+                        Persist();
+                        return;
+                    }
                     if(msg.ready==null || worker.Url!=null) return;
                     if(!Workspace.StudioUrl(msg.ready))
                         throw new InvalidDataException(Language.T("编辑器地址无效。", "Invalid editor URL."));
@@ -494,6 +558,21 @@ internal sealed partial class Library : Form
             return true;
         },IntPtr.Zero);
         return found;
+    }
+
+    void ShowStudio(Workspace worker)
+    {
+        if(worker!=null && !String.IsNullOrEmpty(worker.FileTransportToken)) {
+            try {
+                if(worker.WebView!=null && !worker.WebView.IsClosed) worker.WebView.Focus();
+                else worker.WebView=WebView2Host.Open(this,worker,worker.Url);
+                Status(Language.T("编辑器已在 VidBricks 内置窗口打开。", "The editor opened in the embedded VidBricks window."));
+            } catch(Exception error) {
+                Status(error.Message,true);
+            }
+            return;
+        }
+        ShowStudio(worker==null?null:worker.Url);
     }
 
     void ShowStudio(string url)

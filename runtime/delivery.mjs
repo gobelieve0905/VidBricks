@@ -3,8 +3,9 @@ import {checkDeliveryJob} from './src/delivery-check.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {audit} from './rights.mjs';
-import {renderPlan,renderResources} from './render-cache.mjs';
+import {isBuiltinSnapshot,renderPlan,renderResources} from './render-cache.mjs';
 import {mixChunks} from './audio.mjs';
+import {captureStill} from '../scripts/render/surface.mjs';
 
 // A queue owns its session. Single exports and injected renderers need no
 // resident browser, and all exits (including cancel/error) release the pool.
@@ -16,14 +17,32 @@ export async function withDeliverySession(run,resources=renderResources()){
   try{return await run(session);}finally{await session.close();}
 }
 
-export async function still(snapshot,frame) {
+// Start only on the first built-in image. Comparing unavailable versions
+// must still work when the offline renderer has not been prepared.
+export async function withStillBatch(run,signal){
+  let session;
+  const acquire=create=>session??=create();
+  const capture=(snapshot,frame)=>renderStill(snapshot,frame,signal,acquire);
+  signal?.throwIfAborted();
+  try{return await run(capture);}finally{await session?.close();}
+}
+
+export function still(snapshot,frame,{signal,session}={}){
+  return renderStill(snapshot,frame,signal,()=>session);
+}
+
+async function renderStill(snapshot,frame,signal,acquire){
+  signal?.throwIfAborted();
   audit('scripts/render');
-  const {withPage}=await import('../scripts/render/browser.mjs');
+  const {withPage,renderSession}=await import('../scripts/render/browser.mjs');
+  signal?.throwIfAborted();
   let image;
-  await withPage(snapshot,async({page})=>{
-    await page.evaluate(f=>window.seekFrame(f),frame);
-    image=Buffer.from(await page.screenshot({omitBackground:snapshot.job.mode==='check'||!!snapshot.job.componentExport?.transparent}));
+  const pool=isBuiltinSnapshot(snapshot)?acquire(renderSession):undefined;
+  await withPage({...snapshot,session:pool},async({page})=>{
+    const omitBackground=snapshot.job.mode==='check'||!!snapshot.job.componentExport?.transparent;
+    image=Buffer.from(await captureStill(page,frame,{signal,omitBackground,optimizeForSpeed:false}));
   });
+  signal?.throwIfAborted();
   return image;
 }
 
@@ -102,7 +121,7 @@ export async function deliver(snapshot,destination,{frame,signal,onProgress,deco
     if (png) {
       fs.mkdirSync(raw);
       onProgress?.('frames',0,1);
-      fs.writeFileSync(file,await still(snapshot,frame));
+      fs.writeFileSync(file,await still(snapshot,frame,{signal,session}));
     } else record=await renderSnapshot(snapshot,{raw,signal,onProgress,decoder,fps,session,resources});
     signal?.throwIfAborted();
     // Atomic creation on the same volume. Even a competing writer wins safely.

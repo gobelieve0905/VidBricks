@@ -17,12 +17,19 @@ let active=session,draining=false;
 const approvals=[];
 let acpReply,steering,firstId;
 const v2=flags.includes('--v2');
+const pictures=flags.includes('--reply-images')?JSON.parse(fs.readFileSync(log+'.images','utf8')):[];
 function launcherFrom(text){
   const row=text.split('\n').find(s=>s.startsWith('VidBricks · '));
   return row.split("' list")[0].slice('VidBricks · '.length)+"'";
 }
 function perform(prompt){
   write({prompt,active});
+  if(flags.includes('--images-only'))return '';
+  if(flags.includes('--edit-copy')){
+    if(!path.dirname(process.cwd()).endsWith('.native'))throw Error('Expected isolated working copy');
+    fs.copyFileSync(log+'.refine','vidbricks-refine.json');
+    return '已修改工作副本';
+  }
   if(flags.includes('--capture-only')||!prompt.includes('VidBricks · '))return '本地响应';
   const row=prompt.split('\n').findLast(s=>s.includes("vb.mjs' list"));
   const file=row?.slice(0,row.indexOf("' list")).split(" '").at(-1).replaceAll("'\\''","'").replaceAll("''","'");
@@ -131,7 +138,8 @@ for await(const line of createInterface({input:process.stdin})){
         send({type:'tool_execution_end',toolName:'read',toolCallId:'call',result:'PRIVATE'});
       }
       const text=perform(m.message);
-      send({type:'message_end',message:{role:'assistant',content:[{type:'text',text}],stopReason:'stop'}});
+      if(pictures.length)send({type:'message_end',message:{role:'toolResult',content:pictures}});
+      send({type:'message_end',message:{role:'assistant',content:[{type:'text',text},...pictures],stopReason:'stop'}});
       send({type:'agent_end'});if(!legacy)send({type:'agent_settled'});
     }
   }else if(protocol==='claude'){
@@ -189,6 +197,11 @@ for await(const line of createInterface({input:process.stdin})){
       send({type:'assistant',message:{content:[{type:'thinking',thinking:'PRIVATE'},{type:'tool_use',id:'call',name:'read'}]}});
       send({type:'user',message:{content:[{type:'tool_result',tool_use_id:'call',content:'PRIVATE'}]}});
     }
+    if(pictures.length){
+      const content=pictures.map(b=>({type:'image',source:{type:'base64',media_type:b.mimeType,data:b.data}}));
+      for(const extra of [{parent_tool_use_id:'nested'},{isReplay:true},{}])
+        send({type:'assistant',session_id:session,message:{role:'assistant',content,stop_reason:'end_turn'},...extra});
+    }
     send({type:'result',subtype:'success',result:perform(m.message.content[0].text),session_id:session});
   }else if(protocol==='acp'){
     const configOptions=[
@@ -229,7 +242,8 @@ for await(const line of createInterface({input:process.stdin})){
           steering=true;reply({messageId});continue;
         }
         update({sessionUpdate:'agent_message_chunk',messageId:'response',content:{type:'text',text:'草稿'}});
-        update({sessionUpdate:'agent_message',messageId:'response',content:[{type:'text',text}]});
+        if(pictures.length)update({sessionUpdate:'agent_message_chunk',messageId:'response',content:pictures[0]});
+        update({sessionUpdate:'agent_message',messageId:'response',content:[{type:'text',text},...pictures]});
         update({sessionUpdate:'state_update',state:'idle',stopReason:'end_turn'});
         reply({messageId});
       }
@@ -291,6 +305,11 @@ for await(const line of createInterface({input:process.stdin})){
       }
       const text=perform(p.prompt[0].text);
       event('session/update',{sessionId:active,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}});
+      for(const content of pictures){
+        event('session/update',{sessionId:'other',update:{sessionUpdate:'agent_message_chunk',content}});
+        event('session/update',{sessionId:active,update:{sessionUpdate:'agent_thought_chunk',content}});
+        event('session/update',{sessionId:active,update:{sessionUpdate:'agent_message_chunk',content}});
+      }
       reply({stopReason:'end_turn'});
     }
   }else if(protocol==='codex'){
@@ -374,6 +393,13 @@ for await(const line of createInterface({input:process.stdin})){
       if(text.startsWith('elicitation-form')){
         send({jsonrpc:'2.0',id:13,method:'mcpServer/elicitation/request',params:{threadId:active,serverName:'offline-mcp',request:{mode:'form',message:'填写离线测试字段',requestedSchema:{type:'object',properties:{answer:{type:'string'}}}}}});
         continue;
+      }
+      for(const [i,b] of pictures.entries()){
+        const item={type:'imageGeneration',id:randomUUID(),status:'completed',result:b.data};
+        event('item/completed',{threadId:active,turnId:'other',item:{...item,id:randomUUID()}});
+        event('item/completed',{threadId:active,turnId:'t',item:{...item,id:randomUUID(),status:'failed'}});
+        for(let copy=0;copy<2;copy++)event('item/completed',{threadId:active,turnId:'t',item:{...item,
+          result:i?'data:'+b.mimeType+';base64,'+b.data:b.data}});
       }
       event('item/completed',{threadId:active,turnId:'t',item:{type:'agentMessage',text:perform(text)}});
       event('turn/completed',{threadId:active,turn:{...turn,status:'completed'}});

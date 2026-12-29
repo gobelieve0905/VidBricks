@@ -1,3 +1,4 @@
+import {copyStarter} from './starter-fixture.mjs';
 import {legacyEngine,engineFolder} from '../src/legacy-identity.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -140,7 +141,7 @@ test('JSX/TSX diagnostics follow relative imports and aliases without matching c
   assert.deepEqual(scanAnimation(dir,'art.jsx').map(x=>[x.file,x.line]),[['label.tsx',2],['label.tsx',3],['label.tsx',4]]);
 });
 test('layer API round trips mode and transition changes through the saved refinement',t=>{
-  const dir=temp(t);fs.cpSync(new URL('../starter/',import.meta.url),dir,{recursive:true});
+  const dir=temp(t);copyStarter(dir);
   const {revision}=layerRequest(dir),animation={exit:{type:'fadeOut',duration:10}};
   layerRequest(dir,{revision,operations:[{id:'scene:title',op:'layer',value:{animation,timeMode:'hold',out:44}}],apply:true});
   const r=layerRequest(dir,{frame:39}).rows.find(n=>n.id==='scene:title');
@@ -149,7 +150,7 @@ test('layer API round trips mode and transition changes through the saved refine
 });
 test('animation upgrade keeps drawings and refinement bytes but replaces old scripts, lock and packages',async t=>{
   const dir=temp(t),original=path.join(dir,'original'),copy=path.join(dir,'copy');
-  fs.cpSync(new URL('../starter/',import.meta.url),original,{recursive:true});
+  copyStarter(original);
   const name='vidbricks-project.json',spec=JSON.parse(fs.readFileSync(path.join(original,name)));
   delete spec.compositions[0].animationVersion;
   for(const item of spec.compositions[0].objects)delete item.animation;

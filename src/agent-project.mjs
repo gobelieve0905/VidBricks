@@ -106,6 +106,10 @@ export async function projectTask(options,file,context){
   const root=options.cwd;
   const projectId=context?.projectId??options.projectId;
   const source=readWorkspace(root,projectFile);
+  if(context?.freeCreation===true&&(!source||JSON.parse(source).runtimeVersion!==1))
+    return createWithAgent({...options,projectId,freeCreation:true,standaloneCreation:true},
+      {standalone:true,context,references:(context.references??[]).map(value=>
+        typeof value==='string'?value:value?.path).filter(value=>typeof value==='string'&&value)});
   if(!source||JSON.parse(source).runtimeVersion!==1)
     return withAgentTools({...options,composition:'source',projectId},legacySources(root,file,
       createTurnContext({...context,projectId,composition:'source'})));
@@ -116,7 +120,10 @@ export async function projectTask(options,file,context){
     workspaceFile:options.chat?bindingPath(root,id,options.chat)+'.work':undefined,
     scope,selection:context.selection,frame:context.frame,mentions:context.mentions,
     references:context.references,required:context.required,excluded:context.excluded,referenceOnly:context.referenceOnly,settings:context.settings,reviewProfile:context.reviewProfile,
-    readOnly:context.mode==='consult',permissionProfile:context.permissionProfile,autoSound:context.autoSound});
+    readOnly:context.mode==='consult',permissionProfile:context.permissionProfile,autoSound:context.autoSound,
+    freeCreation:context.freeCreation===true,decompositionLevel:context.decompositionLevel,
+    decompositionSourceMode:context.decompositionSourceMode,codeSource:context.codeSource,
+    codeSourceAvailable:context.codeSourceAvailable});
   await stageProjectDraft(root,file,base,result.draft,options.signal);
   return result;
 }

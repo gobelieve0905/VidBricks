@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 
 // In-memory only. Only the submitting viewer may poll or answer a question.
 // A disconnected or cancelled turn cannot grant a pending permission.
-export function interactions(signal){
+export function interactions(signal,changed=()=>{}){
   const pending=new Map();
   function confirm(request,stop){
     return new Promise((resolve,reject)=>{
@@ -11,12 +11,13 @@ export function interactions(signal){
       const active=stop?AbortSignal.any([signal,stop]):signal;
       const id=randomUUID();
       active.throwIfAborted();
-      const cancel=()=>{pending.delete(id);reject(active.reason);};
+      const cancel=()=>{pending.delete(id);reject(active.reason);changed();};
       active.addEventListener('abort',cancel,{once:true});
       pending.set(id,{question:{...request,id},answer(value){
         active.removeEventListener('abort',cancel);
-        pending.delete(id);resolve(value);
+        pending.delete(id);resolve(value);changed();
       }});
+      changed();
     });
   }
   confirm.supportsPages=true;
@@ -38,7 +39,7 @@ export function interactions(signal){
     return true;
   }
   async function handoff(detail,images,stop,ticket,target){
-    const value=await confirm({kind:'handoff',detail,images,ticket,target});
+    const value=await confirm({kind:'handoff',detail,images,ticket,target},stop);
     if(typeof value!=='string')throw Error('已取消外部会话交接');
     return {answer:value};
   }

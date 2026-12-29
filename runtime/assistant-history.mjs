@@ -1,7 +1,55 @@
 import {recycleChat} from './chat-store.mjs';
 import path from 'node:path';
-import {saveJson} from '../src/files.mjs';
-import {activeChats,creationLocks,localFolder,readLocal,checkDocument,sampleDocument} from './trial.mjs';
+import {activeChats,creationLocks,localFolder,readLocal,saveLocal,checkDocument,sampleDocument} from './trial.mjs';
+import {publicText} from '../src/agent-progress.mjs';
+export {publicText};
+
+// Display records only. Never feed these back into the agent or replace a
+// tool response, attachment, user request or native transcript with one.
+const phases=new Set(['brief','commentary','reasoning','receiving','tool','nativeToolEnd','toolFinished','inspect','draftChanged','draftDiscarded','toolFailed','repeatObservation','compare','verified','retry','redirected','validate','render','reconnecting']);
+const counts=['call','elapsedMs','references','samples','layers','animated','frames','assets','reasoning','characters'];
+function displayRecord(event){
+  if(!phases.has(event?.phase))return;
+  const {phase,settings}=event;
+  const item={phase};
+  for(const key of counts)if(Number.isFinite(event[key]))item[key]=event[key];
+  for(const key of ['tool','source','status','call']){
+    if(typeof event[key]==='string')item[key]=publicText(event[key]).slice(0,150);
+  }
+  if(phase==='brief'&&settings){
+    const {width,height,seconds,fps}=settings;
+    if([width,height,seconds,fps].every(Number.isFinite))item.settings={width,height,seconds,fps};
+  }
+  if(phase==='inspect'&&Array.isArray(event.frames))item.frames=event.frames.slice(0,64).filter(Number.isSafeInteger);
+  const text=phase==='commentary'?event.text:phase==='retry'?event.reason??event.text:undefined;
+  if(typeof text==='string')item.text=publicText(text).slice(0,600);
+  return item;
+}
+
+// Count the JSON brackets, commas and UTF-8 bytes once per change. Keep the
+// opening step when possible and always make room for the latest status.
+export function activityLog(){
+  const rows=[],sizes=[];
+  let bytes=2,previous;
+  function remove(index){
+    bytes-=sizes.splice(index,1)[0]+(rows.length>1?1:0);
+    rows.splice(index,1);
+  }
+  function append(event){
+    const item=displayRecord(event);
+    if(!item)return false;
+    const json=JSON.stringify(item);
+    if(json===previous)return false;
+    const size=Buffer.byteLength(json);
+    if((item.phase==='receiving'||item.phase==='reasoning')&&rows.at(-1)?.phase===item.phase)remove(rows.length-1);
+    while(rows.length&&(rows.length>=60||bytes+1+size>12000))remove(rows.length>1?1:0);
+    bytes+=size+(rows.length?1:0);
+    previous=json;
+    rows.push(item);sizes.push(size);
+    return true;
+  }
+  return {rows,append};
+}
 
 function logFile(directory) {return path.join(localFolder(directory,'conversation'),'history.json');}
 export function history(directory) {return readLocal(logFile(directory),[]);}
@@ -14,21 +62,21 @@ export function manageSession(directory,body,file){
   if(action==='pinSession'||action==='archiveSession'){
     const prop=action==='pinSession'?'pinned':'archived';
     for(const turn of turns)if(matches(turn))turn[prop]=body.enabled===true;
-    saveJson(logFile(directory),turns);
+    saveLocal(logFile(directory),turns);
     return {ok:true};
   }
   if(action==='renameSession'){
     const title=typeof body.title==='string'?body.title.trim():'';
     if(!title||title.length>80||/[\x00-\x1F]/.test(title))throw Error('会话标题应为 1 到 80 个字符');
     for(const turn of turns)if(matches(turn))turn.sessionTitle=title;
-    saveJson(logFile(directory),turns);
+    saveLocal(logFile(directory),turns);
     return {title};
   }
   // Only the private checkpoint belongs to this chat. Shared project files
   // and independent restore snapshots may still be in use after an edit.
   if(action!=='deleteSession')throw Error('未知操作');
   const bytes=recycleChat(directory,id,session,file,turns.filter(matches),
-    ()=>saveJson(logFile(directory),turns.filter(t=>!matches(t))));
+    ()=>saveLocal(logFile(directory),turns.filter(t=>!matches(t))));
   const next=turns.findLast(t=>t.composition===id&&!matches(t)&&!t.archived);
   return {deleted:true,checkpointBytes:bytes,nextSession:next?(next.session??'legacy'):undefined};
 }
@@ -47,7 +95,7 @@ export function remember(directory,turn) {
     turns.push({...prior,...record});
   }
   else turns.push(record);
-  saveJson(logFile(directory),turns);
+  saveLocal(logFile(directory),turns);
 }
 
 export async function versionAction(ctx,body){

@@ -1,4 +1,4 @@
-import test from 'node:test';
+import {loopbackTest} from './loopback.mjs';
 import assert from 'node:assert/strict';
 import {execFile,spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -33,7 +33,7 @@ async function fixture(t,server) {
   return {run,home,state,file,read,port,env};
 }
 
-for(const legacy of [true,false]) test('automatic port fallback: '+(legacy?'older service':'unrelated listener'),async t=>{
+for(const legacy of [true,false]) loopbackTest('automatic port fallback: '+(legacy?'older service':'unrelated listener'),async t=>{
   let hits=0;
   const server=net.createServer(socket=>{hits++;socket.destroy();});
   const {run,home,state,file,read,port}=await fixture(t,server);
@@ -73,7 +73,52 @@ for(const legacy of [true,false]) test('automatic port fallback: '+(legacy?'olde
   assert.equal(fs.existsSync(file),false);
 });
 
-test('same data directory with incompatible live service blocks a second writer',async t=>{
+loopbackTest('temporary file sharing errors while recovering and releasing a startup lock do not orphan the service',async t=>{
+  const {run,state,read}=await fixture(t,net.createServer(socket=>socket.destroy()));
+  const lock=path.join(state,'daemon.start');
+  fs.mkdirSync(lock);
+  fs.utimesSync(lock,0,0);
+  const {stdout}=await run('--input-type=module','-e',`
+    import fs from 'node:fs';
+    import path from 'node:path';
+    const lock=path.join(process.env.VIDBRICKS_HOME,'daemon.start');
+    const transient=[['lstatSync','EPERM'],['readdirSync','EACCES'],['renameSync','EBUSY'],
+      ['unlinkSync','EPERM'],['rmdirSync','EBUSY']];
+    for(const [method] of transient){
+      const original=fs[method];
+      fs[method]=function(file,...args){
+        if(transient[0]?.[0]===method&&(file===lock||args[0]===lock||path.dirname(file)===lock)){
+          const [,code]=transient.shift();
+          throw Object.assign(Error(code),{code,syscall:method});
+        }
+        return original.call(this,file,...args);
+      };
+    }
+    ${start}
+    if(transient.length)throw Error(JSON.stringify(transient));
+  `);
+  assert.equal(Number(stdout),read().pid);
+  assert(!fs.readdirSync(state).some(name=>name.startsWith('daemon.start')));
+  assert.equal((await run('--input-type=module','-e',start)).stdout,stdout);
+});
+
+loopbackTest('failed startup identifies the failing operation without changing an inaccessible lock',async t=>{
+  const {run,state,file}=await fixture(t,net.createServer(socket=>socket.destroy()));
+  const lock=path.join(state,'daemon.start');
+  fs.mkdirSync(lock);
+  fs.writeFileSync(path.join(lock,'other'),'keep');
+  fs.utimesSync(lock,0,0);
+  await assert.rejects(run('--input-type=module','-e',`
+    import fs from 'node:fs';
+    fs.readdirSync=()=>{throw Object.assign(Error('private trace'),{code:'EIO',syscall:'scandir'});};
+    ${start}
+  `),e=>/scandir.*EIO/.test(e.stderr)&&!e.stderr.includes('private trace'));
+  assert(!fs.existsSync(file));
+  assert.equal(fs.readFileSync(path.join(lock,'other'),'utf8'),'keep');
+  assert.deepEqual(fs.readdirSync(state),['daemon.start']);
+});
+
+loopbackTest('same data directory with incompatible live service blocks a second writer',async t=>{
   const server=http.createServer((req,res)=>{
     req.resume();
     res.end(JSON.stringify({pid:process.pid,protocol:protocol-1}));
@@ -85,7 +130,7 @@ test('same data directory with incompatible live service blocks a second writer'
   assert.equal(fs.readFileSync(file,'utf8'),original);
 });
 
-test('legacy service requires explicit consent, respects busy refusal and rechecks identity', {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+loopbackTest('legacy service requires explicit consent, respects busy refusal and rechecks identity', {skip:!['darwin','win32'].includes(process.platform)},async t=>{
   let stops=0,busy=false;
   const token='d'.repeat(64);
   const server=http.createServer((req,res)=>{

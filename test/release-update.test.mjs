@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {checkVersions,digest,redirect,serveCandidate,verifyDraft} from '../scripts/desktop/update-fixture.mjs';
+import {loopbackTest} from './loopback.mjs';
 
 test('stable release must advance numerically',()=>{
   checkVersions('v1.9.9','v1.10.0');
@@ -12,7 +13,7 @@ test('stable release must advance numerically',()=>{
 });
 
 for(const [win,client,suffix] of [[true,'windows/Updates.cs','win-x64-Setup.exe'],[false,'macos/Studio.swift','mac-arm64.dmg']]){
-  test(client+' can rehearse the next update without changing the shipped client',async t=>{
+  loopbackTest(client+' can rehearse the next update without changing the shipped client',async t=>{
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'vb-rehearsal-'));
     t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
     const tag='v1.2.3',name='VidBricks-1.2.3-'+suffix,file=path.join(dir,name);

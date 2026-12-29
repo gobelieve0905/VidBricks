@@ -1,5 +1,6 @@
 import {parentDelta} from './transform.mjs';
 import {ui} from './language.mjs';
+import {imeKey,onEnter} from './keyboard.mjs';
 import {timeModes,syncModes,effects,sourceTime,sourceToFrame} from './animation.mjs';
 import {limits,arrangeLayers,layerData,editLayers,layerGraph,layerFrame,sampleLayer,changePose,componentTransformRoots,scaleWholeTrack,scaleWholeTrackAxis,scaleComponentFamily,scaleComponentFamilyAxis,duplicateLayers,groupLayers,editMembers,setEditGroup,translateSelection,shiftSelection} from './layers.mjs';
 
@@ -180,7 +181,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
   }
   const menu=el('div',null,'layerMenu');menu.hidden=true;root.append(menu);
   window.addEventListener('pointerdown',e=>{if(!e.composedPath().includes(menu))menu.hidden=true},true);
-  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){menu.hidden=true;e.stopImmediatePropagation()}},true);
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!imeKey(e)&&!menu.hidden){menu.hidden=true;e.stopImmediatePropagation()}},true);
   function context(e,n){
     e.preventDefault();e.stopPropagation();if(!ids.includes(n.id))select(n.id);
     const entries=[...orderActions.map(([name,action])=>[name,()=>arrange(action)]),[ui('编组', 'Group'),group],[ui('复制', 'Copy'),copy],[ui('粘贴', 'Paste'),fromClip],[ui('删除', 'Delete'),remove]];
@@ -495,11 +496,7 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
                 input.type='number';input.step='any';input.value=current;input.ariaLabel=edit.title;
                 input.style.left='clamp(36px, '+edit.style.left+', calc(100% - 36px))';
                 input.onclick=event=>event.stopPropagation();
-                input.onkeydown=event=>{
-                  if(event.isComposing)return;
-                  if(event.key==='Escape'){input.value=current;input.blur();}
-                  if(event.key==='Enter')input.blur();
-                };
+                onEnter(input,()=>input.blur(),()=>{input.value=current;input.blur();});
                 input.onblur=()=>{
                   if(!input.isConnected)return;
                   const value=input.valueAsNumber;
@@ -551,7 +548,8 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
       }
       if(type!=='number'||Number.isFinite(next))fn(next);
     });
-    input.onkeydown=e=>{if(e.key==='Enter')input.blur()};label.append(input);return label;
+    if(!options)onEnter(input,()=>input.blur());
+    label.append(input);return label;
   }
   function inspect(){
     const n=primary(),before=info.scrollTop,changed=info.dataset.selected!==n?.id;info.replaceChildren();
@@ -761,11 +759,12 @@ export function mountLayers({studio,read,commit,save,undo,redo,locked,view}){
     active=e.composedPath().includes(host)||e.composedPath().includes(view.surface);
   },true);
   window.addEventListener('keydown',e=>{
+    if(imeKey(e))return;
     if(dragging){
       if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();abortDrag?.()}
       return;
     }
-    if(locked()||e.isComposing||e.defaultPrevented)return;
+    if(locked()||e.defaultPrevented)return;
     if(document.querySelector('dialog[open],:popover-open')||root.querySelector(':popover-open'))return;
     if(e.repeat&&['Delete','Backspace'].includes(e.key)&&!e.composedPath()[0]?.matches?.('input,textarea,[contenteditable=true]')){
       e.preventDefault();return;

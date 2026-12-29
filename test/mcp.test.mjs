@@ -1,5 +1,7 @@
+import {copyStarter} from './starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
@@ -8,14 +10,12 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {fileURLToPath} from 'node:url';
 import {serveMcp} from '../src/mcp.mjs';
+import {FileMcpClientTransport} from '../src/mcp-file.mjs';
 import {createWorkspace} from '../src/project-workspace.mjs';
+import {loopbackTest} from './loopback.mjs';
 
-// A local editor cache may contain a complete runtime. Copying it while
-// serving HTTP blocks both sides of the test until keep-alive expires.
-const copyStarter=root=>fs.cpSync(new URL('../starter/',import.meta.url),root,
-  {recursive:true,filter:source=>path.basename(source)!=='.vidbricks'});
 const text = result => result.content?.filter(c=>c.type==='text').map(c=>c.text).join('\n');
-test('MCP HTTP initializes, lists tools, stages nested source, applies, undoes and blocks unsafe paths',async t=>{
+loopbackTest('MCP HTTP initializes, lists tools, stages nested source, applies, undoes and blocks unsafe paths',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-mcp-test-'));
   const listener=await serveMcp({root,port:0});
   const port=listener.address().port;
@@ -62,6 +62,41 @@ test('MCP HTTP initializes, lists tools, stages nested source, applies, undoes a
   const blocked=await call('video_check');
   assert.equal(blocked.isError,true);
   assert.match(text(blocked),/动态导入/);
+});
+
+test('MCP 文件传输在禁止回环监听时完成初始化、列工具和调用',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-mcp-file-'));
+  const listener=await serveMcp({root,file:true});
+  const client=new Client({name:'file-transport-test',version:'1.0.0'});
+  t.after(async()=>{await client.close();await listener.close();fs.rmSync(root,{recursive:true,force:true});});
+  await client.connect(new FileMcpClientTransport({directory:listener.directory,token:listener.token}));
+  const tools=await client.listTools();
+  assert.ok(tools.tools.some(tool=>tool.name==='video_stage'));
+  const guide=await client.callTool({name:'video_guide',arguments:{document:'skill'}});
+  assert.match(guide.content?.[0]?.text??'',/VidBricks/);
+  const staged=await client.callTool({name:'video_stage',arguments:{path:'notes.txt',content:'file transport'}});
+  assert.equal(staged.isError,undefined);
+  const read=await client.callTool({name:'video_read',arguments:{path:'notes.txt'}});
+  assert.match(read.content?.[0]?.text??'',/file transport/);
+});
+
+test('HTTP MCP 回环被系统拒绝时自动切换文件传输',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-mcp-auto-file-'));
+  const original=http.Server.prototype.listen;
+  http.Server.prototype.listen=function(){throw Object.assign(Error('loopback blocked'),{code:'EPERM'});};
+  let listener;
+  try{
+    listener=await serveMcp({root,port:0});
+    assert.equal(listener.transport,'file-bearer');
+    const client=new Client({name:'auto-file-transport-test',version:'1.0.0'});
+    t.after(async()=>{await client.close();});
+    await client.connect(new FileMcpClientTransport({directory:listener.directory,token:listener.token}));
+    assert.ok((await client.listTools()).tools.length);
+  }finally{
+    http.Server.prototype.listen=original;
+    await listener?.close();
+    fs.rmSync(root,{recursive:true,force:true});
+  }
 });
 
 test('MCP stdio transport is supported without leaking diagnostics to JSON-RPC stdout',async t=>{

@@ -1,7 +1,6 @@
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {setImmediate} from 'node:timers/promises';
@@ -9,6 +8,7 @@ import {rate} from '../scripts/render/pcm.mjs';
 import {validateProject} from './src/contract.mjs';
 import {assetUrl} from './src/scene.mjs';
 import {codeVideoAudio} from '../src/code-video-pipeline.mjs';
+import {privateTempDirectory} from '../src/state.mjs';
 
 const run=promisify(execFile);
 const formats='mov,matroska,webm,wav,flac,mp3,ogg,aac';
@@ -21,7 +21,7 @@ async function decode(data,signal,type) {
     const {readPcm,browserAudio}=await import('../scripts/render/read-audio.mjs');
     return readPcm(data)??browserAudio(data,signal,type);
   }
-  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vidbricks-audio-'));
+  const dir=privateTempDirectory('vidbricks-audio-');
   try {
     const file=path.join(dir,'media');
     await fs.writeFile(file,data,{signal});

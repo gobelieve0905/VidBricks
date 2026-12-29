@@ -1,5 +1,5 @@
 import {ui} from '../../../src/language.mjs';
-import {answerField,button,el} from './forms.mjs';
+import {answerField,button,el,submitKey} from './forms.mjs';
 
 // Render a small Markdown subset with text nodes only. Raw HTML, links and
 // command output must never create active content in the editor.
@@ -133,7 +133,7 @@ export function exchange(record,signal){
         field.oninput();
         field.onkeydown=e=>{
           e.stopPropagation();
-          if(page.prefill===undefined&&!e.isComposing&&e.key==='Enter'&&!e.shiftKey&&field.tagName==='TEXTAREA'){
+          if(page.prefill===undefined&&!e.shiftKey&&field.tagName==='TEXTAREA'&&submitKey(e)){
             e.preventDefault();if(!send.disabled)send.click();
           }
         };

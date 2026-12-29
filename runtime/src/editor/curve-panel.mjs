@@ -1,4 +1,5 @@
 import {ui} from '../../../src/language.mjs';
+import {imeKey,onEnter} from '../../../src/keyboard.mjs';
 import {editLayers,interpolateCurve,sourceTime,sourceToFrame} from '../../../src/layers.mjs';
 import {handles,keySelection,offsetKeys,retime} from './keyframes.mjs';
 import {icon} from './icons.mjs';
@@ -244,7 +245,7 @@ export function curvePanel({root,scene,read,commit,preview,seek,pause,play,occup
   };
   buttons.forEach((button,i)=>button.onclick=()=>applyEase(presets[i][0]));
   fields.forEach((field,i)=>{
-    field.onkeydown=e=>{if(e.key==='Enter')field.blur();};
+    onEnter(field,()=>field.blur());
     field.onchange=()=>{
       if(!Number.isFinite(field.valueAsNumber)||field.valueAsNumber<0||field.valueAsNumber>1){
         draw(ease);
@@ -292,7 +293,7 @@ export function curvePanel({root,scene,read,commit,preview,seek,pause,play,occup
   }
   window.addEventListener('blur',()=>end(true));
   window.addEventListener('keydown',e=>{
-    if(drag&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();end(true);}
+    if(drag&&e.key==='Escape'&&!imeKey(e)){e.preventDefault();e.stopImmediatePropagation();end(true);}
   },true);
   function editKey(node,key,prop,value){
     if(!canEdit()||row.id!==node.id||!Number.isFinite(value))return;

@@ -1,4 +1,5 @@
 // Real decoding, observation and revision evidence. Only the client is scripted.
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import {installAuthor} from './offline-author.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -18,7 +19,7 @@ const {withPage}=await import('../../scripts/render/browser.mjs');
 const {hotfixStore}=await import('../hotfix.mjs');
 const {startEditor}=await import('../editor.mjs');
 const directory=path.join(out,'fixture'),executable=path.join(out,'pi.mjs');
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+copyStarter(directory);
 for(const i of [1,2,3])fs.copyFileSync(path.join(directory,'public/artwork/night.svg'),path.join(directory,'public/item_'+i+'.svg'));
 const names=['Style-720 X 1280.webm','Motion.webm'];
 for(const [i,name] of names.entries())execFileSync(encoder,['-v','error','-f','lavfi','-i',
@@ -141,8 +142,12 @@ try{
     await page.select('#aiMode','generate');
     await page.click('#aiMore');
     assert.equal(await page.$('#aiSettings'),null);
-    assert.equal(await page.$$eval('.aiQuick button',ns=>ns.length),3);
-    await page.click('.aiQuick button:nth-child(2)');
+    assert.deepEqual(await page.$$eval('.aiQuick button',buttons=>buttons
+      .filter(b=>b.getClientRects().length&&!b.disabled).map(b=>b.ariaLabel)),
+      ['附加图片到消息','从素材库添加','导入工程素材','附加当前帧','版本历史']);
+    assert.equal(await page.$eval('#aiAttachImage',b=>b===document.activeElement),true);
+    assert.equal(await page.$eval('#aiLocalUndo',b=>b.hidden),true,'初次打开时没有可撤回的操作');
+    await page.click('#aiAttachMedia');
     await page.type('.chatMedia input[type=search]','sunrise');
     const selected='.briefMedia input[value="artwork/sunrise.svg"]';
     await page.click(selected);
@@ -151,7 +156,7 @@ try{
     const chip='.aiChips button[title*="sunrise.svg"]';
     await page.click(chip);
     await page.click('#aiMore');
-    await page.click('.aiQuick button:nth-child(2)');
+    await page.click('#aiAttachMedia');
     assert.equal(await page.$eval(selected,n=>n.checked),false);
     await page.click(selected);
     await page.click('#aiPrompt');

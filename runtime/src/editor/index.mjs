@@ -10,6 +10,7 @@ import {insertTools} from './insert.mjs';
 import {connectEditor} from '../../../src/live-editor.mjs';
 import {canvasSize} from './canvas-size.mjs';
 import {mountLayers} from '../../../src/layer-panel.mjs';
+import {imeKey,onEnter} from '../../../src/keyboard.mjs';
 import {initializeLanguage,ui} from '../../../src/language.mjs';
 import {createStage} from '../Stage.tsx';
 import {extendCatalog} from '../catalog.mjs';
@@ -400,7 +401,7 @@ const studio={
   clear:()=>plane.selection([])
 };
 window.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&!occupied()&&get('workspace').classList.contains('focus')&&!document.querySelector('dialog[open],:popover-open')){
+  if(e.key==='Escape'&&!imeKey(e)&&!occupied()&&get('workspace').classList.contains('focus')&&!document.querySelector('dialog[open],:popover-open')){
     e.preventDefault();e.stopImmediatePropagation();get('focus').click();
   }
 },true);
@@ -517,15 +518,15 @@ controls.frame.onchange=e=>{
   }
   error(null);transportSeek(at);
 };
-controls.frame.onkeydown=e=>{if(e.key==='Enter')e.target.blur();};
+onEnter(controls.frame,()=>controls.frame.blur());
 window.addEventListener('keydown',e=>{
-  if (e.isComposing || e.defaultPrevented || document.querySelector('dialog[open],:popover-open') ||
+  if (imeKey(e) || e.defaultPrevented || document.querySelector('dialog[open],:popover-open') ||
       get('agent-layers').shadowRoot.querySelector(':popover-open')) return;
   const target=e.composedPath()[0];
   if ((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s') {
     e.preventDefault();target.blur?.();void save();return;
   }
-  if (target.matches?.('input,select,textarea,[contenteditable=true]')) return;
+  if (target.matches?.('input,select,textarea,[contenteditable=true]')||target.closest?.('.chatImages,.replyGrid')) return;
   if(target.closest?.('.point')&&e.key.startsWith('Arrow'))return;
   if (!occupied()&&e.altKey&&e.code==='KeyK'){
     e.preventDefault();if(!e.repeat)openCurves();return;
@@ -558,7 +559,7 @@ window.addEventListener('keydown',e=>{
     const action={KeyV:'select',KeyH:'hand',KeyF:'focus',KeyL:'loop',Home:'start',End:'end'}[e.code];
     if(action){e.preventDefault();if(!e.repeat)get(action).click();return;}
   }
-  if (e.code==='Space'&&target.closest?.('summary,.tick'))return;
+  if (e.code==='Space'&&target.closest?.('summary,.tick,#aiSheet button'))return;
   if (e.code==='Space') { e.preventDefault();playing?pause():play(); }
   else if (e.key==='ArrowLeft'||e.key==='ArrowRight') {
     if (target.closest?.('#head,.divider,[role=separator]')) return;

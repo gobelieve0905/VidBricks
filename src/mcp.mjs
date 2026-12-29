@@ -37,6 +37,8 @@ import {studioTools} from './studio-tools.mjs';
 import {readProjectManifest} from './content-project.mjs';
 import {createCodeVideoPipeline,collectCodeVideoFonts} from './code-video-pipeline.mjs';
 import {captureApplyCheckpoint} from './apply-checkpoint.mjs';
+import {stateDir} from './state.mjs';
+import {FileMcpServerTransport,createMcpFileBridge} from './mcp-file.mjs';
 
 const packageRoot = fileURLToPath(new URL('../',import.meta.url));
 const metadata = JSON.parse(fs.readFileSync(path.join(packageRoot,'package.json'),'utf8'));
@@ -330,7 +332,27 @@ export function makeTaskMcpServer(root,ticket){
   return server;
 }
 
-export async function serveMcp({root,stdio=false,port=43924,tokenFile}) {
+async function serveMcpFile({root,workspace}){
+  const id=crypto.randomUUID(),token=crypto.randomBytes(32).toString('hex');
+  const directory=path.join(stateDir,'mcp-file-'+id),connectionFile=path.join(stateDir,'mcp-'+id+'.json');
+  const server=makeMcpServer(root,workspace);
+  const transport=new FileMcpServerTransport();
+  await server.connect(transport);
+  let bridge;
+  try{bridge=await createMcpFileBridge({directory,token,handle:(message,reply)=>transport.receive(message,reply)});}
+  catch(error){await transport.close();await server.close();throw error;}
+  try{
+    fs.writeFileSync(connectionFile,JSON.stringify({transport:'file-bearer',directory,token,root},null,2)+'\n',{mode:0o600,flag:'wx'});
+  }catch(error){await bridge.close();await transport.close();await server.close();throw Error('无法创建私有 MCP 文件连接信息。'+(error.code??error.message));}
+  console.error(`MCP 已切换到文件通道，连接信息保存在 ${connectionFile}。请勿公开该文件。`);
+  let closed=false;
+  const onSignal=()=>{void close();};
+  const close=async()=>{if(closed)return;closed=true;process.off('SIGINT',onSignal);process.off('SIGTERM',onSignal);await bridge.close();await transport.close();await server.close();fs.rmSync(connectionFile,{force:true});};
+  process.once('SIGINT',onSignal);process.once('SIGTERM',onSignal);
+  return {transport:'file-bearer',directory,token,connectionFile,close};
+}
+
+export async function serveMcp({root,stdio=false,file=false,port=43924,tokenFile}) {
   root=fs.realpathSync(root);
   if(stdio&&process.env.VIDBRICKS_TASK_TICKET!==undefined){
     const ticket=process.env.VIDBRICKS_TASK_TICKET;
@@ -344,6 +366,7 @@ export async function serveMcp({root,stdio=false,port=43924,tokenFile}) {
     return server;
   }
   const workspace=createWorkspace(root);
+  if(file)return serveMcpFile({root,workspace});
   if (stdio) {
     const server=makeMcpServer(root,workspace,{elicitation:true});
     await server.connect(new StdioServerTransport());
@@ -373,7 +396,8 @@ export async function serveMcp({root,stdio=false,port=43924,tokenFile}) {
       if(!res.headersSent)res.writeHead(500).end('MCP request failed');else res.end();
     }
   });
-  await new Promise((resolve,reject)=>{httpServer.once('error',reject);httpServer.listen(port,'127.0.0.1',resolve);});
+  try{await new Promise((resolve,reject)=>{httpServer.once('error',reject);httpServer.listen(port,'127.0.0.1',resolve);});}
+  catch(error){if(['EPERM','EACCES','EADDRNOTAVAIL'].includes(error?.code))return serveMcpFile({root,workspace});throw error;}
   const address=httpServer.address();
   const connectionFile=path.join(root,`.vidbricks-mcp-${address.port}.json`);
   try {

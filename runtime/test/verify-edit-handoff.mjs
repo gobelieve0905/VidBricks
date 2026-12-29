@@ -121,6 +121,7 @@ try{
       await page.click('.versionList button:first-child');
       await page.waitForSelector('.aiImpact input[data-property=opacity]');
       await page.click('.versionList button:last-child');
+      await page.waitForFunction(()=>document.querySelector('.aiImpact input[data-property=opacity]')===null);
       assert.equal(await page.$('.aiImpact input[data-property=opacity]'),null);
       await page.click('#markNote');
       const note=async label=>{

@@ -1,3 +1,5 @@
+import {copyStarter} from '../../test/starter-fixture.mjs';
+import {checkImeKeys} from './ime-keys.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +11,7 @@ import {withPage} from '../../scripts/render/browser.mjs';
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'vb-ai-panel-'));
 process.env.VIDBRICKS_HOME=out;
 const directory=path.join(out,'fixture');
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+copyStarter(directory);
 const editor=await startEditor({directory});
 console.log(out);
 try {
@@ -28,12 +30,13 @@ try {
         if(action==='inspectAgent')return Response.json({status:window.connectionState||'ready',models:[]});
         if(action==='models'&&window.connectionState)return Response.json({status:window.connectionState,models:[]});
         if(action==='models')return Response.json({models:[{id:'测试模型',provider:'fixture'}]});
-        if(action==='history')return Response.json({turns:[],snapshots:[]});
+        if(action==='history')return Response.json({turns:window.turns??[],snapshots:[]});
         if(action==='resumeCreation')return Response.json({});
         window.queries.push({action,scope,prompt,frame});
         if(window.hold&&action==='refine'){
           await new Promise(resolve=>window.release=resolve);
           options.signal.throwIfAborted();
+          window.turns?.push({session:'legacy',composition:'LayeredScene',prompt,action,at:Date.now(),result:'已调整层级'});
         }
         if(prompt==='失败测试')return new Response('测试失败',{status:500});
         if(action==='refine')return Response.json({next:doc,changes:[{label:'标题',before:'A',after:'B'}]});
@@ -62,13 +65,108 @@ try {
       await page.click('.taskIdeas button');
       assert.match(await value('#aiPrompt'),/制作/);
       assert.equal(await page.evaluate(()=>queries.length),0);
+      const measure=text=>page.$eval('#aiPrompt',(n,text)=>{
+        const changes=new MutationObserver(()=>{});
+        changes.observe(document.querySelector('.taskScope summary'),{childList:true});
+        n.value=text;n.dispatchEvent(new Event('input'));n.focus();
+        const {height,width}=n.getBoundingClientRect();
+        return {height,width,changes:changes.takeRecords().length,resize:getComputedStyle(n).resize};
+      },text);
+      const short=await measure('保留现场声');
+      const lines='采访旁白\n保留现场声\n把第二句移到画面切换后\n标注拍摄时间\n片尾留白';
+      const expanded=await measure(lines);
+      assert.equal(expanded.changes,1);
+      assert(expanded.height>short.height&&expanded.width===short.width);
+      assert.equal(expanded.resize,'vertical');
+      const stable=await page.$eval('#aiPrompt',(n,text)=>{
+        const rows=document.querySelector('.briefRows'),observer=new MutationObserver(()=>{});
+        observer.observe(rows,{childList:true,subtree:true});
+        n.value=text;n.dispatchEvent(new Event('input'));
+        return observer.takeRecords().length;
+      },lines);
+      assert.equal(stable,0);
+      const long=await measure('Roadmap '.repeat(400));
+      assert(long.height<=810*.24+1&&long.width===short.width);
+      assert(await page.$eval('#aiPrompt',n=>n.scrollHeight>n.clientHeight&&n.value.length===3200));
+      const draftState=()=>page.$eval('#aiPrompt',n=>[n.value,n.selectionStart,n.selectionEnd,n.selectionDirection,n.scrollTop]);
+      await page.$eval('#aiPrompt',n=>{n.setSelectionRange(550,613,'backward');n.scrollTop=120;});
+      const beforeCollapse=await draftState();
+      assert.ok(beforeCollapse[4]>0);
+      await page.click('#aiSheet .close');await page.click('#assistant');
+      await page.waitForFunction(()=>document.querySelector('#aiSession')?.value);
+      const afterCollapse=await draftState();
+      assert.equal(afterCollapse[0],beforeCollapse[0]);
+      assert.deepEqual(afterCollapse.slice(1),beforeCollapse.slice(1));
+      await measure('\n    ');
+      assert.equal(await page.$eval('.taskIdeas',n=>n.hidden),true);
+      await page.keyboard.press('Enter');
+      assert.equal(await value('#aiPrompt'),'\n    ');
+      assert.equal(await page.evaluate(()=>queries.length),0);
+      assert.equal((await measure('第一段')).height,short.height);
+      await page.keyboard.down('Shift');await page.keyboard.press('Enter');await page.keyboard.up('Shift');
+      await page.keyboard.sendCharacter('第二段');
+      await checkImeKeys(page,'#aiPrompt',['Enter','Escape']);
+      assert.equal(await value('#aiPrompt'),'第一段\n第二段');
+      assert.equal(await page.evaluate(()=>queries.length),0);
+      // A selection can move before the browser delivers selectionchange.
+      // A stale pointer or Enter must not replace that text or send it.
+      const interview='先放旁白 @\n保留受访者的停顿';
+      for(const activate of ['pointer','Enter']){
+        const state=await page.$eval('#aiPrompt',(n,{text,activate})=>{
+          n.value=text;
+          const at=text.indexOf('@')+1;
+          n.setSelectionRange(at,at);
+          n.dispatchEvent(new Event('input'));
+          const list=document.querySelector('#aiMentions');
+          if(list.hidden)throw Error('mention list missing');
+          n.setSelectionRange(2,text.length,'backward');
+          if(activate==='pointer')list.querySelector('[role=option]').click();
+          else n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+          return [n.value,n.selectionStart,n.selectionEnd,n.selectionDirection,list.hidden];
+        },{text:interview,activate});
+        assert.deepEqual(state,[interview,2,interview.length,'backward',true]);
+      }
+      await measure('画面说明 @');
+      await page.waitForSelector('#aiMentions [role=option]',{visible:true});
+      const active=()=>page.$eval('#aiPrompt',n=>n.getAttribute('aria-activedescendant'));
+      const first=await active();
+      assert(first);
+      await checkImeKeys(page,'#aiPrompt',['ArrowDown','ArrowUp','Enter','Escape']);
+      assert.equal(await active(),first);
+      await page.keyboard.down('Shift');await page.keyboard.press('Enter');await page.keyboard.up('Shift');
+      assert.equal(await value('#aiPrompt'),'画面说明 @\n');
+      assert.equal(await page.evaluate(()=>queries.length),0);
       await page.$eval('#aiPrompt',n=>{n.value='';n.dispatchEvent(new Event('input'));n.focus();});
       await page.keyboard.sendCharacter('只改标题；保留价格；最后停一下');
       await page.click('.taskScope summary');
       await page.waitForSelector('.briefRows button',{visible:true});
-      assert.match(await page.$eval('.briefRows',n=>n.innerText),/准备修改.*保持不变.*需要确认/s);
+      assert.deepEqual(await page.$$eval('.briefRows>div button:first-child',buttons=>buttons.map(b=>b.textContent)),
+        ['#1 · 只改标题','#2 · 保留价格','#3 · 最后停一下']);
+      await page.click('.briefRows>div:nth-child(2) button:first-child');
+      assert.equal(await page.$eval('#aiPrompt',n=>n.value.slice(n.selectionStart,n.selectionEnd)),'保留价格');
       await page.click('.briefRows>div:last-child button:last-child');
-      assert.doesNotMatch(await value('#aiPrompt'),/停一下/);
+      assert.equal(await value('#aiPrompt'),'只改标题；保留价格');
+      await page.click('.undoBriefRemoval');
+      assert.equal(await value('#aiPrompt'),'只改标题；保留价格；最后停一下');
+      const source='  图表 (1, 2)；删除此段\n\n  🎬 收尾  ';
+      await page.$eval('#aiPrompt',(n,text)=>{
+        n.value=text;n.dispatchEvent(new Event('input'));n.focus();
+        n.setSelectionRange(text.indexOf('🎬'),text.length-2,'backward');
+      },source);
+      const selected=()=>page.$eval('#aiPrompt',n=>[n.value,n.value.slice(n.selectionStart,n.selectionEnd),n.selectionDirection]);
+      await page.click('.briefRows>div:nth-child(2) button:last-child');
+      assert.deepEqual(await selected(),['  图表 (1, 2)\n\n  🎬 收尾  ','🎬 收尾','backward']);
+      await page.click('.undoBriefRemoval');
+      assert.deepEqual(await selected(),[source,'🎬 收尾','backward']);
+      await page.click('.briefRows>div:first-child button:last-child');
+      await page.$eval('#aiPrompt',n=>{
+        const undo=document.querySelector('.undoBriefRemoval');
+        n.value='新要求';n.dispatchEvent(new Event('input'));
+        undo.click();
+      });
+      assert.equal(await value('#aiPrompt'),'新要求');
+      assert.equal(await page.$('.undoBriefRemoval'),null);
+      assert.equal(await page.evaluate(()=>queries.length),0);
       await page.click('.taskScope summary');
       await page.$eval('#aiPrompt',n=>{n.value='';n.dispatchEvent(new Event('input'));n.focus();});
       const text='保持原来的版式';
@@ -137,7 +235,21 @@ try {
       await page.click('#redo');
       await page.click('#save');
       await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
+      await page.$eval('#aiPrompt',n=>{
+        n.value='';n.dispatchEvent(new Event('input'));
+        const transfer=new DataTransfer(),canvas=document.createElement('canvas');
+        canvas.width=160;canvas.height=90;
+        transfer.items.add(new File([Uint8Array.from(atob(canvas.toDataURL().split(',')[1]),c=>c.charCodeAt(0))],
+          '下一条.png',{type:'image/png'}));
+        n.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
+      });
+      await page.waitForSelector('.chatImages img');
+      await page.click('.aiChips [data-inline-image]');
       await page.click('#aiDiscard');
+      assert.equal(await value('#aiPrompt'),'');
+      assert.equal(await page.$eval('.chatImages img',n=>n.alt),'下一条.png');
+      assert.equal(await page.$eval('.aiChips [data-inline-image]',n=>n.ariaPressed),'true');
+      await page.click('.chatImages [data-remove-image]');
       await place('left');
       await page.focus('#aiPanel .divider');
       await page.keyboard.press('ArrowRight');
@@ -192,8 +304,13 @@ try {
       await page.evaluate(()=>{window.hold=false;window.release();});
       await page.waitForSelector('.aiQueue>button',{visible:true});
       assert.equal(await page.evaluate(()=>queries.length),1);
+      // The first turn was not delivered. Preserve it separately from the
+      // queued request and the third, still unsent, message.
+      assert.deepEqual(await page.$$eval('.queueRow span',rows=>rows.map(r=>r.textContent)),['失败测试','生成新的广告视频']);
+      await page.click('.queueRow button[aria-label="从队列移除"]');
       await page.click('.aiQueue>button');
       await page.waitForFunction(()=>queries.length===2);
+      assert.equal(await page.evaluate(()=>queries[1].prompt),'生成新的广告视频');
       assert(!await page.$('.aiSettingsConflict'));
       assert.equal(await value('#aiPrompt'),'保留这条草稿');
       assert(!await page.$('.queueRow'));
@@ -206,6 +323,25 @@ try {
       await page.waitForFunction(()=>queries.length>0);
       assert.equal(await page.evaluate(()=>queries[0].action),'refine');
       assert.deepEqual(await page.evaluate(()=>queries[0].scope),{kind:'range',from:18,to:37});
+      await page.reload();await page.waitForFunction(()=>window.vidbricks);
+      await page.evaluate(()=>{
+        window.hold=true;
+        window.turns=Array.from({length:10},(_,i)=>({session:'legacy',composition:'LayeredScene',
+          at:1000+i,action:'consult',prompt:'查看图层 '+i,result:'标题与环境图层分别可编辑。'}));
+      });
+      await selectTitle();await page.click('#assistant');
+      await page.waitForSelector('.aiLog .aiAnswer');
+      assert.equal(await page.$eval('.taskIdeas',n=>n.hidden),true);
+      await page.type('#aiPrompt','调整标题层级');await page.click('#aiRequest');
+      await page.waitForFunction(()=>!!window.release);
+      const body='#aiSheet .chatPage>.dialogBody';
+      await page.$eval(body,n=>n.scrollTop=0);
+      await page.evaluate(()=>window.release());
+      await page.waitForFunction(()=>document.querySelector('.aiLog').innerText.includes('已调整层级'));
+      assert.equal(await page.$eval(body,n=>n.scrollTop),0);
+      await page.click('#aiLatest');
+      await page.waitForSelector('#aiLatest',{hidden:true});
+      assert(await page.$eval(body,n=>n.scrollHeight-n.clientHeight-n.scrollTop<2));
       assert.deepEqual(errors,[]);
       console.log('PASS AI panel');
     } catch(error){

@@ -3,7 +3,8 @@ import {aiMessage} from './ai-message.mjs';
 import {chatTitle} from './intent.mjs';
 import {chatSidebar} from './chat-sidebar.mjs';
 import {ui} from '../../../src/language.mjs';
-import {button,dropdown,el,field} from './forms.mjs';
+import {button,dropdown,el,field,imeKey,onEnter} from './forms.mjs';
+import {decorate} from './icons.mjs';
 import {prose,exchange,questionRecord,appendActivity,snapshotActivity,pastActivity} from './agent-timeline.mjs';
 import {designMessage,interaction} from './agent-controls.mjs';
 
@@ -54,7 +55,8 @@ function eventLabel(e){
     if(e.phase==='commentary')return e.text;
     if(e.phase==='reasoning')return ui('思考','Thinking');
     if(e.phase==='brief'){
-      const {width,height,seconds,fps}=e.settings;
+      const {width,height,seconds,fps}=e.settings??{};
+      if(![width,height,seconds,fps].every(Number.isFinite))return ui('已收到创作要求','Brief received');
       return ui(`我会按 ${width} × ${height}、${seconds} 秒、${fps} fps 制作这条视频。`,`I’ll use ${width} × ${height} at ${fps} fps for ${seconds} seconds.`)+
         (!e.references?'':e.samples?ui(`已收到 ${e.references} 份参考素材，附带 ${e.samples} 个视频采样帧。`,` Received ${e.references} references and ${e.samples} sampled frames.`):
           ui(`已绑定 ${e.references} 份参考素材，可自主查看原件与选帧。`,` ${e.references} references available for inspection and frame selection.`));
@@ -116,12 +118,13 @@ function eventLabel(e){
 function appendEvent(container,e){
   appendActivity(container,e,eventLabel(e));
 }
-function response(t,reviews=[]){
+function response(t,reviews=[],showReplyImages,updateButton){
 
   const content=document.createDocumentFragment();
   for(const review of reviews){
     if(review.before?.length)content.append(pastActivity(review.before));
-    content.append((review.kind?exchange:designMessage)(review).node);
+    if(review.kind==='message'&&updateButton)content.append(updateButton(review.reply));
+    else content.append((review.kind?exchange:designMessage)(review).node);
   }
   const tail=reviews.at(-1)?.after;
   if(tail?.length)content.append(pastActivity(tail));
@@ -141,6 +144,12 @@ function response(t,reviews=[]){
   }else if(!t.status&&t.action==='consult')answer=result;
   else if(!t.native&&!t.status&&t.action==='plan')answer=(t.interrupted||/^生成中断/.test(result)?ui('已保留方案，等待继续。','Plan saved. Resume when ready.'):ui('已生成整片方案。','Video ready.'))+'\n'+result;
   content.append(t.status==='failed'?el('div','failed',answer):prose(el('div','aiAnswer'),answer));
+  if(typeof t.imageReply?.id==='string'&&Number.isSafeInteger(t.imageReply.count)&&t.imageReply.count>0){
+    const count=t.imageReply.count;
+    content.append((!t.branchCopy&&showReplyImages?.(t.imageReply))||el('span','replyInfo',
+      ui('本条回复有 '+count+' 张图片，仅在原会话的接收页面保留。','Images in this reply ('+count+') were kept only in the original tab and chat.')));
+  }
+  if(t.branchCopy)content.append(el('small','aiUsage',ui('分支副本 · 仅供查看，未带入原生会话','Local copy · not included in the native session')));
   for(const delivery of t.deliveries??[]){
     if(delivery.attachments||delivery.status!=='acknowledged')
       content.append(el('small','aiUsage',deliveryLabel(delivery)));
@@ -184,7 +193,53 @@ function response(t,reviews=[]){
   return content;
 }
 
-export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,confirmUpdate,clearDraft,restoreFiles,onFinish}){
+function unsavedNotice(turn){
+  const reason=turn.reason==='limit'?ui('会话记录已达上限。','Chat storage is full. '):
+    turn.reason==='disk'?ui('磁盘空间不足。','Disk space is low. '):ui('无法保存会话记录。','Could not save the chat. ');
+  return localTextNotice(reason+ui('此回复仅在本窗口显示，刷新或关闭网页前请复制。','Copy this reply before reloading or closing this tab.'),
+    turn.answer,ui('复制回复','Copy reply'),ui('回复原文','Original reply')).note;
+}
+
+function localTextNotice(message,value,action,description,preview=false){
+  const note=el('div','aiUnsaved'),label=el('span','',message);
+  label.role='status';
+  const status=el('span');status.role='status';
+  function show(){
+    const text=note.querySelector('textarea')??el('textarea');
+    text.readOnly=true;text.value=value;text.rows=3;text.ariaLabel=description;
+    label.after(text);
+    return text;
+  }
+  const copy=button(action,async()=>{
+    try{
+      await navigator.clipboard.writeText(value);
+      if(!preview)note.querySelector('textarea')?.remove();
+      status.textContent=ui('已复制','Copied');
+    }catch{
+      const text=show();text.focus();text.select();
+      status.textContent=ui('已选中，请手动复制','Selected. Copy manually.');
+    }
+  });
+  note.append(label,copy,status);
+  if(preview)show();
+  return {note,status};
+}
+
+// The stored brief joins the initial message and acknowledged updates with
+// one newline. Only split it when all available records agree byte for byte.
+function requestParts({prompt,updates,temporary},exchanges){
+  const whole={original:prompt,updates:[],inline:false};
+  if(!updates&&!temporary)return whole;
+  const live=exchanges.filter(r=>r.kind==='message');
+  if(temporary&&updates==null)updates=live.map(r=>r.reply);
+  if(!Array.isArray(updates)||!updates.length||updates.some(t=>typeof t!=='string'||!t.trim()))return whole;
+  if(live.length&&(live.length!==updates.length||live.some((r,i)=>r.reply!==updates[i])))return whole;
+  const suffix='\n'+updates.join('\n');
+  if(!prompt.endsWith(suffix))return whole;
+  return {original:prompt.slice(0,-suffix.length),updates,inline:!!live.length};
+}
+
+export function aiConversation({api,id,store,switchChat,forget,drafts,model,prompt,footer,lifetime,warn,change,reuse,syncSteer,restoreUpdate,clearDraft,onFinish,onActivity,onHistory,showReplyImages}){
 
   const box=el('div','aiSessions'),bar=el('div','aiSessionBar'),picker=el('strong');
   picker.id='aiSession';picker.setAttribute('aria-label',ui('历史会话','Chat history'));
@@ -198,6 +253,8 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   const current=el('div','aiPending');current.hidden=true;
   const designs=el('div','aiDesigns'),pendingExchanges=[];
   const exchangeHistory=store.exchangeHistory??=new Map();
+  let turnRef,priorRows=0;
+  const exchangeKey=(turn,index)=>turn.turnRef??('local:'+index+':'+turn.at);
   function continueAfter(record,node){
     record.before=snapshotActivity(events);
     if(record.before.length)node.before(pastActivity(record.before));
@@ -237,18 +294,52 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       });
     }
     waiting=node;
+    onActivity?.();
     tick();
     designs.append(node);
     node.scrollIntoView({block:'start'});
     return answer.then(value=>{
-      if(waiting===node)waiting=null;
+      if(waiting===node){waiting=null;onActivity?.();}
       if(active&&!stop.aborted&&node.isConnected)continueAfter(record,node);
       return value;
     });
   }
-  const questions={reviewDesign:presentQuestion,interaction:presentQuestion};
+  function revealQuestion(){
+    if(!waiting?.isConnected)return false;
+    waiting.scrollIntoView({block:'nearest'});
+    // Reopening the panel must never turn Enter into a permission grant.
+    const field=waiting.querySelector('input:not(:disabled),textarea:not(:disabled),select:not(:disabled)');
+    waiting.tabIndex=-1;
+    (field??waiting).focus({preventScroll:true});
+    return true;
+  }
+  const questions={reviewDesign:presentQuestion,interaction:presentQuestion,bindTurn:ref=>{turnRef=ref;}};
   const history=el('section','aiLog'),rows=el('div');
-  history.append(rows);box.append(bar,tools,history);
+  const historyWarning=el('output','warning',ui('暂时无法读取会话记录。已保存的预览不受影响。','Chat history unavailable. Saved previews are unaffected.'));
+  historyWarning.hidden=true;
+  history.append(rows);box.append(bar,tools,history,historyWarning);
+  const body=footer.parentElement.querySelector('.dialogBody');
+  const following=()=>body.scrollHeight-body.clientHeight-body.scrollTop<80;
+  const jump=el('div','aiJump'),endMarker=el('div','aiLogEnd');
+  const latest=button(ui('回到最新','Jump to latest'),()=>{
+    if(!revealQuestion()){
+      body.scrollTop=body.scrollHeight;
+      body.focus({preventScroll:true});
+    }
+  });
+  latest.id='aiLatest';latest.hidden=true;
+  decorate(latest,'down');
+  body.tabIndex=-1;body.ariaLabel=ui('会话内容','Conversation');
+  // Reserve space outside the scroller. The jump action must never cover a
+  // design approval, tool permission, or editable field under the pointer.
+  jump.append(latest);body.after(jump);body.append(endMarker);
+  const observer=new IntersectionObserver(([entry])=>{
+    if(lifetime.aborted||!body.isConnected)return;
+    if(entry.isIntersecting&&document.activeElement===latest)body.focus({preventScroll:true});
+    latest.hidden=entry.isIntersecting;
+  },{root:body,rootMargin:'0px 0px 64px 0px'});
+  observer.observe(endMarker);
+  lifetime.addEventListener('abort',()=>observer.disconnect());
   const thinking=dropdown([['',ui('默认','Default')],...levels.map(([v])=>[v,strength(v)])]);
   thinking.id='aiThinking';thinking.value=store.thinking||'';
   thinking.onchange=()=>{store.thinking=thinking.value;syncModel();};
@@ -271,6 +362,13 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   const level=field('thinking',ui('推理强度','Reasoning effort'),thinking);
   let turns=[],seq=0,active=false;
   const list=()=>turns.filter(t=>group(t)===store.id);
+  // Display temporary replies in order without including them in persisted
+  // branch cursors, chat management or reconstructed native input.
+  const temporary=store.unsavedTurns??=[];
+  function keepUnsaved(turn){
+    if(!turn||turn.session!==store.id||turn.composition!==id||typeof turn.answer!=='string'||typeof turn.prompt!=='string')return;
+    temporary.push({...turn,native:true,result:turn.answer,temporary:true,position:list().filter(t=>!t.running).length+temporary.length});
+  }
   let saving=false;
   function menu(view){
     tools.replaceChildren();tools.hidden=!view;
@@ -290,7 +388,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       const field=el('input'),save=button(ui('保存','Save'),()=>update('renameSession',field.value));
       field.maxLength=80;field.id='aiChatTitle';field.setAttribute('aria-label',ui('会话标题','Chat title'));
       field.value=list()[0]?.sessionTitle||picker.title.slice(0,80);
-      field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();save.click();}};
+      onEnter(field,()=>save.click());
       row.append(field,save,cancel);
     }else{
       tools.append(el('p','',ui('将本地消息和工作稿移入回收文件？原生会话、工程和素材保留。','Recycle this local chat and its draft? The native session and project remain intact.')));
@@ -301,7 +399,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     const input=row.querySelector('input');
     if(input){input.focus();input.select();}else if(view==='delete')cancel.focus();
   }
-  tools.onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing){e.preventDefault();menu('');manage.focus();}};
+  tools.onkeydown=e=>{if(e.key==='Escape'&&!imeKey(e)){e.preventDefault();menu('');manage.focus();}};
   menu('');
   async function update(action,title,enabled,session=store.id){
     if(saving||active)return;
@@ -321,46 +419,87 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     }catch(error){if(!lifetime.aborted)warn(error);}
     finally{saving=false;box.inert=active;}
   }
+  const copy=text=>{if(!active)reuse(text);};
+  function message(text,update=false){
+    const empty=!text.trim();
+    const use=button(empty?ui('图片消息','Image message'):text,()=>copy(text),update?'chatUpdate':'');
+    use.disabled=empty;
+    use.title=empty?ui('图片未保存到聊天记录','Images are not saved in chat history'):
+      update?ui('复用这条补充','Reuse this update'):ui('点击复用文字要求','Reuse text');
+    return use;
+  }
+  const updateButton=text=>message(text,true);
+  function messageRow(t,exchanges=[]){
+    const row=el('article'),stamp=new Date(t.at).toLocaleString();
+    const {original,updates,inline}=requestParts(t,exchanges);
+    const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
+      !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
+    row.append(el('small','',details.filter(Boolean).join(' · ')),message(original));
+    if(!inline)for(const text of updates)row.append(updateButton(text));
+    row.append(response(t,exchanges,showReplyImages,inline?updateButton:undefined));
+    let actions=row;
+    if(updates.length){
+      actions=el('div','chatTurnActions');
+      actions.append(button(ui('复用本轮全部文字','Reuse full request'),()=>copy(t.prompt),'chatReuseAll'));
+      row.append(actions);
+    }
+    if(t.temporary){
+      row.dataset.temporary='';
+      row.append(unsavedNotice(t));
+    }else if(t.at!=null&&!t.running)actions.append(button(ui('从这里分支','Branch here'),()=>{
+      if(!active)return sidebar.fork(list(),[...rows.children].filter(n=>!n.hasAttribute('data-temporary')).indexOf(row));
+    },'chatFork'));
+    return row;
+  }
+  // Keep the DOM, selection and nested disclosure state of unchanged turns.
+  // Timestamps alone are not unique, particularly for imported histories.
+  let rendered=new Map();
   function display(){
+    const follow=following();
     const latest=turns.findLast(t=>!t.archived);
     picker.value=store.id??=latest?group(latest):crypto.randomUUID();
-    const first=list()[0];
-    picker.textContent=picker.title=first?.sessionTitle||(first?chatTitle(first.prompt):ui('新会话','New chat'));
+    const messages=list(),saved=messages.length;
+    for(const t of temporary)messages.splice(t.position,0,t);
+    const first=messages[0];
+    picker.textContent=picker.title=first?.sessionTitle||(first?chatTitle(first.prompt)||ui('图片消息','Image message'):ui('新会话','New chat'));
     const grip=footer.closest('#aiSheet')?.querySelector('header strong');
     if(grip)grip.textContent=picker.title;
     sidebar.update();
-    const messages=list();
-    // Keep question cards local to this chat, never in the brief, project or
-    // shared history. One job can include several successive revisions.
+    // Older services provide no turn reference. Only match new rows, and
+    // distinguish separate entries even if their timestamps are identical.
     if(!active&&pendingExchanges.length){
       for(const record of pendingExchanges.splice(0)){
-        const turn=messages.find(t=>!t.running&&t.at>=record.shown);
-        if(!turn)continue;
-        if(!exchangeHistory.has(turn.at))exchangeHistory.set(turn.at,[]);
-        exchangeHistory.get(turn.at).push(record);
+        const index=messages.findIndex((t,i)=>i>=priorRows&&!t.running&&t.at>=record.shown);
+        if(index<0)continue;
+        const key=exchangeKey(messages[index],index);
+        if(!exchangeHistory.has(key))exchangeHistory.set(key,[]);
+        exchangeHistory.get(key).push(record);
       }
       designs.replaceChildren();
     }
+    if(Boolean(messages.length)!==Boolean(rendered.size))onHistory?.();
     history.hidden=!messages.length;manage.disabled=active;
-    manage.title=manage.ariaLabel=messages.length?ui('管理会话','Manage chat'):ui('查找和管理历史会话','Find and manage chats');
+    manage.title=manage.ariaLabel=saved?ui('管理会话','Manage chat'):ui('查找和管理历史会话','Find and manage chats');
     history.ariaLabel=ui('会话消息','Messages');
-    rows.replaceChildren();
-    for(const t of messages){
-      const row=el('article'),stamp=new Date(t.at).toLocaleString();
-      const exchanges=exchangeHistory.get(t.at);
-      const suffix=t.updates?.length&&exchanges?.some(r=>r.kind==='message')?'\n'+t.updates.join('\n'):'';
-      const display=suffix&&t.prompt.endsWith(suffix)?t.prompt.slice(0,-suffix.length):t.prompt;
-      const use=button(display,()=>{if(!active)reuse(t.prompt);});
-      use.title=ui('点击复用要求','Reuse brief');
-      const details=[stamp,t.model,t.thinking&&strength(t.thinking),t.retried&&ui('已自动重试','Retried'),
-        !t.activity?.length&&t.durationMs!=null&&elapsed(t.durationMs)];
-      row.append(el('small','',details.filter(Boolean).join(' · ')),use,
-        response(t,exchanges));
-      if(!active&&t.at)row.append(button(ui('从这里分支','Branch here'),()=>sidebar.fork(t),'chatFork'));
-      rows.append(row);
+    const previous=rendered,ordered=[];
+    rendered=new Map();
+    for(const [index,t] of messages.entries()){
+      const exchanges=exchangeHistory.get(exchangeKey(t,index));
+      const {sessionTitle,pinned,archived,...message}=t;
+      const key=JSON.stringify([message,exchanges?.length]);
+      const row=previous.get(key)?.shift()??messageRow(t,exchanges);
+      if(!rendered.has(key))rendered.set(key,[]);
+      rendered.get(key).push(row);
+      ordered.push(row);
     }
-    if(!active&&messages.length>1&&rows.closest('.dialogBody')?.scrollTop===0)
-      rows.lastElementChild.scrollIntoView({block:'nearest'});
+    for(const stale of previous.values())for(const row of stale)row.remove();
+    let cursor=rows.firstElementChild;
+    for(const row of ordered){
+      if(row===cursor)cursor=cursor.nextElementSibling;
+      else if(row.parentNode===rows&&rows.moveBefore)rows.moveBefore(row,cursor);
+      else rows.insertBefore(row,cursor);
+    }
+    if(follow&&!active&&messages.length)body.scrollTop=body.scrollHeight;
   }
   function choose(key,newChat=false){
     if(!key||saving)return;
@@ -375,43 +514,39 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     turns=[];switchChat(crypto.randomUUID());
     return true;
   }
+  // The chat index and the transcript are independent reads. The index
+  // may already be current when the transcript temporarily fails.
+  let retryAt=0,retryDelay=1000;
   const sidebar=chatSidebar({resetFolder,shell:footer.parentElement,lifetime,id,store,drafts,choose,remove:key=>update('deleteSession',undefined,undefined,key),forget,locked:()=>active||saving,busy:()=>saving,
-    sync:()=>{if(!active&&!saving)void reload();},preferences:()=>({model:model.value,thinking:thinking.value}),
+    sync:changed=>{
+      if(!active&&!saving&&(changed||retryAt&&performance.now()>=retryAt))void reload();
+    },preferences:()=>({model:model.value,thinking:thinking.value}),
     format:t=>response({...t,images:undefined})});
   bar.prepend(sidebar.toggle);
   sidebar.place(fresh);
   async function reload(){
     const token=++seq;
+    retryAt=0;
     try{
       const data=await api({action:'history',id,session:store.id});
       if(lifetime.aborted||seq!==token)return;
       store.hasAgentDraft=!!data.hasAgentDraft;
-      if(data.historyUnavailable){
-        warn(ui('会话记录暂不可用，已保存的生成预览不受影响。','Chat history unavailable. Saved previews are unaffected.'));
-        return;
-      }
-      turns=data.turns.filter(t=>t.composition===id&&typeof t.prompt==='string');
-    }catch(error){warn(error);}
-    if(!lifetime.aborted&&seq===token)display();
-  }
-  const context=run=>{
-    // A new preview can branch from an older version. Keep the transcript
-    // intact, but omit skipped versions when building the model context.
-    const rows=list(),branch=[];
-    const end=run?rows.findIndex(t=>t.run===run):-1;
-    for(let i=end<0?rows.length-1:end;i>=0;){
-      const t=rows[i--];
-      if(t.status)continue;
-      branch.unshift({prompt:t.prompt,result:summary(t),status:'preview'});
-      if(t.sourceRun){
-        const parent=rows.findIndex(p=>p.run===t.sourceRun);
-        i=parent<=i?parent:-1;
-      }
+      const rows=data.turns.filter(t=>t.composition===id&&typeof t.prompt==='string');
+      historyWarning.hidden=!data.historyUnavailable;
+      turns=data.historyUnavailable?[...turns.filter(t=>!t.running),...rows.filter(t=>t.running)]:rows;
+    }catch{
+      if(lifetime.aborted||seq!==token)return;
+      historyWarning.hidden=false;
     }
-    return branch;
-  };
+    if(historyWarning.hidden)retryDelay=1000;
+    else{
+      retryAt=performance.now()+retryDelay;
+      retryDelay=Math.min(retryDelay*2,30000);
+    }
+    display();
+  }
   if(store.id)picker.value=store.id;
-  const loaded=reload().then(()=>{store.baseline??=context();});
+  const loaded=reload();
   const live=el('div','aiActivity'),status=el('summary'),meta=el('small');
   const trace=el('details','aiTrace'),events=el('div');
   const streaming=el('div','aiComment agentStreaming');
@@ -419,36 +554,55 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
   live.hidden=true;status.setAttribute('role','status');
   const sent=el('div','aiSent');
   live.append(sent);footer.prepend(live);
-  function recover(text){
-    if(!text||lifetime.aborted)return;
-    prompt.value=[text,prompt.value].filter(Boolean).join('\n');
-    prompt.dispatchEvent(new Event('input'));
+  // No receipt means the native client may already have acted. Keep the
+  // original separate from the next turn, even if the composer is empty.
+  const recovery=el('div','aiReturned'),returned=store.returnedUpdates??=[];
+  function showUpdate(item){
+    const reason=item.unsent?ui('任务已结束，补充未发送。','Task ended. Update not sent. '):
+      ui('收件未确认，请核对会话。','No receipt. Check the native chat first. ');
+    const {note,status}=localTextNotice(reason+ui('刷新后此处清空。','This copy clears on reload.'),
+      item.text,ui('复制','Copy'),ui('补充原文','Original update'),true);
+    function remove(){
+      const index=returned.indexOf(item);
+      if(index<0)return;
+      returned.splice(index,1);
+      note.remove();sidebar.render();onHistory?.();prompt.focus();
+    }
+    status.before(button(ui('放回输入框','Move to input'),()=>{
+      if(restoreUpdate(item.text))remove();
+      else status.textContent=ui('请先处理输入框里的草稿或附件。','Finish your current draft or remove its attachments first.');
+    },'restoreUpdate'),button(ui('移除','Dismiss'),()=>{
+      if(window.confirm(ui('从本窗口移除这条补充？','Discard this local copy?')))remove();
+    },'dismissUpdate'));
+    recovery.append(note);
   }
-  async function steer(value){
-    const original=prompt.value;
-    let text=value.trim();
-    if(!active||!text)return;
+  returned.forEach(showUpdate);
+  function recover(text,unsent=false){
+    const follow=following(),item={text,unsent};
+    returned.push(item);showUpdate(item);sidebar.render();onActivity?.();
+    if(follow)body.scrollTop=body.scrollHeight;
+  }
+  async function steer(text){
+    if(!active||lifetime.aborted||!text.trim())return;
     if(!canSteer()){warn(ui('当前无法立即补充，请排队发送。','Queue this message instead.'));return;}
-    try{text=await confirmUpdate(text);}catch(error){warn(error);return;}
-    if(!active||!text||lifetime.aborted)return;
-    if(!canSteer())return;
-    const token=task;
+    const token=task,origin=round;
     task=null;
-    if(prompt.value===original){prompt.value='';prompt.dispatchEvent(new Event('input'));}
+    if(prompt.value===text){prompt.value='';prompt.dispatchEvent(new Event('input'));}
     prompt.focus();warn('');
     sent.textContent=ui('等待客户端确认 · ','Awaiting client acknowledgement · ')+text;
     syncSteer?.();
     sending=api({action:'steer',id,session:store.id,task:token,message:text},lifetime).then(response=>{
-      if(!response.accepted)throw Error(ui('任务已结束，消息已放回输入框。','Task finished. Message restored.'));
-      if(active&&!lifetime.aborted)userMessage(text);
-      sent.textContent='';
-    }).catch(error=>{
       if(lifetime.aborted)return;
-      recover(text);sent.textContent=ui('未收到确认，请核对会话','No acknowledgement. Check the conversation.');warn(error);
-    }).finally(()=>{sending=null;syncSteer?.();});
+      if(!response?.accepted)recover(text,response?.settled===true);
+      else if(active&&origin===round)userMessage(text);
+    },error=>{
+      if(lifetime.aborted)return;
+      recover(text);
+      if(origin===round)warn(error);
+    }).finally(()=>{sending=null;sent.textContent='';syncSteer?.();});
     return sending;
   }
-  let task,sending,mode='turn';
+  let task,sending,mode='turn',round=0;
   function canSteer(){return !!(active&&task&&!waiting&&!sending);}
   // Never turn a late update into a second model call without user intent.
   async function follow(result){
@@ -476,8 +630,7 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     if(!label)return;
     reasoning=e.phase==='reasoning';
     if(label!==phase||['tool','toolFinished','nativeToolEnd'].includes(e.phase)){
-      const body=current.closest('.dialogBody');
-      const follow=body&&body.scrollHeight-body.clientHeight-body.scrollTop<90;
+      const follow=following();
       streaming.textContent=e.phase==='receiving'?e.preview||'':'';
       appendEvent(events,e);
       if(!waiting&&follow&&trace.open)(streaming.textContent?streaming:events.lastElementChild)?.scrollIntoView({block:'nearest'});
@@ -485,15 +638,20 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     phase=streaming.textContent?'':label;
     tick();
   }
-  let submitted,placeholder;
+  let placeholder;
   function begin(text,entry){
+    round++;
+    turnRef=undefined;
+    priorRows=list().filter(t=>!t.running).length+temporary.length;
     waiting=null;reasoning=false;
     events.replaceChildren();streaming.textContent='';phase='';trace.hidden=false;trace.open=true;
     const run=footer.querySelector('#aiRequest');
     run.textContent='■';run.title=run.ariaLabel=ui('停止','Stop');
     // Keep an immutable submitted brief and reserve the normal composer for the next turn.
-    entry.handled=true;submitted=entry;placeholder=prompt.placeholder;
-    current.textContent=entry.text.trim()||text;current.hidden=false;
+    entry.handled=true;placeholder=prompt.placeholder;
+    const count=(entry.chatImages?.length??0)+(entry.attachment?1:0);
+    current.textContent=[entry.text,count&&ui(count+' 张附图',count+' attached image(s)')].filter(Boolean).join('\n')||text;
+    current.hidden=false;
     prompt.disabled=false;
     prompt.placeholder=ui('输入下一条消息，回车排队…','Enter to queue a follow-up…');
     if(!entry.preserve)clearDraft();
@@ -502,20 +660,20 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
     menu('');task=null;mode='turn';sent.textContent='';start=entry.started??Date.now();actual=model.title;attempt='';
     report({phase:entry.started?ui('正在恢复任务进度','Restoring task progress'):text});timer=setInterval(tick,1000);
   }
-  function end(generated=false,completed=false){
+  function end(completed=false){
     prompt.placeholder=placeholder;
-    if(!completed&&submitted&&!submitted.preserve&&!prompt.value){
-      store.attachment??=submitted.attachment;
-      if(submitted.files.length||submitted.mediaPurposes?.length)restoreFiles(submitted.files,submitted.mediaPurposes);
-      recover(submitted.text);
-    }
-    submitted=undefined;
     const run=footer.querySelector('#aiRequest');
     run.textContent='↑';run.title=run.ariaLabel=ui('发送','Send');
     current.hidden=true;
     if(trace.parentNode===designs){
       pendingExchanges.at(-1).after=snapshotActivity(events);
       current.after(trace);
+    }
+    // Save cards only in the originating chat's memory, before attempting
+    // to reload history. A delayed read must not move them to the next turn.
+    if(turnRef&&pendingExchanges.length){
+      exchangeHistory.set(turnRef,pendingExchanges.splice(0));
+      designs.replaceChildren();
     }
     trace.open=false;trace.hidden=true;
     task=null;
@@ -525,16 +683,14 @@ export function aiConversation({api,id,store,switchChat,forget,drafts,model,prom
       sidebar.update(key);
       void reload().then(()=>{
         if(lifetime.aborted||active||key!==store.id)return;
-        if(generated)store.baseline=context();
         onFinish(completed);
-        rows.lastElementChild?.querySelector('.aiAnswer,.failed')?.scrollIntoView({block:'nearest'});
       });
     }
   }
   lifetime.addEventListener('abort',()=>clearInterval(timer));
-  return {box,history,current,trace,designs,questions,level,report,loaded,begin,end,follow,steer,canSteer,steerMode:()=>task&&mode,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
-    recorded:()=>!!list().length,
+  return {box,history,current,trace,designs,recovery,questions,level,report,loaded,begin,end,follow,following,steer,canSteer,steerMode:()=>task&&mode,pause:sidebar.pause,resume(){sidebar.resume();sidebar.update();void reload();},busy:()=>saving,
+    keepUnsaved,recorded:()=>!!(temporary.length||returned.length||list().length),awaitingReceipt:()=>!!sending,waiting:()=>!!waiting,revealQuestion,updateList:sidebar.render,
     hasVideo:()=>list().some(t=>['generate','plan'].includes(t.action)&&!t.status),
-    session:()=>store.id,params:()=>({session:store.id,attachment:store.attachment,thinking:thinking.value||undefined}),
-    fromVersion:context,context:local=>local?[...store.baseline,...local].slice(-8):context()};
+    session:()=>store.id,params:()=>({session:store.id,thinking:thinking.value||undefined,
+      includeReplyImages:true,language:document.documentElement.lang})};
 }

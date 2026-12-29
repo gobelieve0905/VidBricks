@@ -7,13 +7,49 @@ import {mediaHints} from '../runtime/production-evidence.mjs';
 import {effectiveBrief} from '../runtime/src/turn-directives.mjs';
 import {assetUrl} from '../runtime/src/scene.mjs';
 
-// This is a file version, not a receipt for its decoded content. Refresh it
-// for bound paths only, without loading a video into memory on every tool call.
-function fileVersion(root,manifest,path){
+// File copies can preserve every timestamp and overwrite an existing inode.
+// Supplement a live binding's metadata with at most three 4 KiB reads. These
+// bytes only invalidate stale views. They are never observation evidence.
+const block=4096;
+function probeFile(file,stat,digest){
+  const size=Number(stat.size);
+  const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+  try{
+    const opened=fs.fstatSync(fd,{bigint:true});
+    if(!opened.isFile()||opened.dev!==stat.dev||opened.ino!==stat.ino||opened.size!==stat.size)return false;
+    const bytes=Buffer.allocUnsafe(Math.min(size,block*3));
+    const offsets=size>bytes.length?[0,Math.floor((size-block)/2),size-block]:[0];
+    const length=bytes.length/offsets.length;
+    for(const [i,offset] of offsets.entries()){
+      let n=0;
+      while(n<length){
+        const count=fs.readSync(fd,bytes,i*length+n,length-n,offset+n);
+        if(!count)return false;
+        n+=count;
+      }
+    }
+    digest.update(bytes);
+    return true;
+  }finally{fs.closeSync(fd);}
+}
+
+// A listing alone must not open originals. Register the task object once per
+// authoring session, independently of resets to the agent-supplied brief.
+const liveTasks=new WeakSet();
+export function trackTaskMedia(task){
+  liveTasks.add(task);
+  return task;
+}
+
+function fileVersion(root,manifest,path,live){
   try{
     const file=assetFile(root,(manifest.publicDir??'public')+'/'+path);
     const stat=fs.lstatSync(file,{bigint:true});
-    if(stat.isFile())return 'stat:'+hash([stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join('|'));
+    if(!stat.isFile())return null;
+    const stamp=[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join('|');
+    if(!live)return 'stat:'+hash(stamp);
+    const digest=createHash('sha256').update(stamp+'|');
+    return probeFile(file,stat,digest)?'file:'+digest.digest('hex'):null;
   }catch{/* Keep an unavailable binding visible, without following a link or substituting a namesake. */}
   return null;
 }
@@ -29,6 +65,7 @@ function declarations(references,required,referenceOnly,excluded){
 // Project a task without changing its original prompt, bindings or file order.
 // Explicit user controls take precedence over a later author's selection.
 export function taskMediaBindings(root,manifest,task,input={}){
+  const live=liveTasks.has(task);
   const {userReferences,userRequired,userReferenceOnly,userExcluded}=task;
   const user=declarations(userReferences,userRequired,userReferenceOnly,userExcluded);
   const references=task.references??input.references?.map(r=>r.path);
@@ -51,7 +88,8 @@ export function taskMediaBindings(root,manifest,task,input={}){
     const reference=!excluded&&(referenceOnly||refs.has(path));
     const promptHint=hints.get(path),hint=promptHint??author.get(path);
     const role=required?'required':excluded?'excluded':promptHint?.role??'reference';
-    const row={path,version:fileVersion(root,manifest,path),source,purpose,required,reference,referenceOnly,excluded,role};
+    const version=fileVersion(root,manifest,path,live&&!excluded);
+    const row={path,version,source,purpose,required,reference,referenceOnly,excluded,role};
     row.userRequired=required&&source==='user';
     if(required&&reference&&promptHint?.role)row.referenceRole=promptHint.role;
     if(hint){
@@ -85,11 +123,9 @@ export function taskMedia(root,manifest,task,input={}){
 
 // Observation receipts use content digests, never a stat stamp or basename.
 // Reuse video checks and the immutable bytes prepared for this candidate.
-// For other observed sources keep at most one digest per path in this task.
-const checkedSources=new WeakMap();
-export async function mediaRevisions(root,snapshot,ledger,revisions,signal,{sources,audio}){
-  const cache=checkedSources.get(ledger)??new Map();
-  checkedSources.set(ledger,cache);
+// Other observed sources must be read in full on each review. Even an
+// unchanged probe cannot prove that the rest of a large file is identical.
+export async function mediaRevisions(root,snapshot,revisions,signal,{sources,audio}){
   const {manifest}=snapshot.job;
   for(const path of new Set([...sources,...audio].map(row=>row.asset).filter(Boolean))){
     if(revisions.has(path))continue;
@@ -99,25 +135,19 @@ export async function mediaRevisions(root,snapshot,ledger,revisions,signal,{sour
       revisions.set(path,hash(data));
       continue;
     }
-    const version=fileVersion(root,manifest,path);
+    const version=fileVersion(root,manifest,path,true);
     if(!version)continue;
-    if(cache.get(path)?.version===version){
-      revisions.set(path,cache.get(path).revision);
-      continue;
-    }
     try{
       const file=assetFile(root,(manifest.publicDir??'public')+'/'+path);
       const digest=createHash('sha256');
       for await(const chunk of fs.createReadStream(file,{signal,flags:fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)}))
         digest.update(chunk);
-      if(fileVersion(root,manifest,path)!==version)continue;
-      const revision=digest.digest('hex');
-      cache.set(path,{version,revision});
-      revisions.set(path,revision);
+      if(fileVersion(root,manifest,path,true)!==version)continue;
+      revisions.set(path,digest.digest('hex'));
     }catch(error){
       signal?.throwIfAborted();
       if(['ENOENT','EACCES','EBUSY','EPERM','ELOOP'].includes(error.code))continue;
-      if(fileVersion(root,manifest,path)===version)throw error;
+      if(fileVersion(root,manifest,path,true)===version)throw error;
     }
   }
   return revisions;

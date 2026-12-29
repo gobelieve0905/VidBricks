@@ -1,3 +1,4 @@
+import {copyStarter} from './starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import register from './legacy/generation-tools.mjs';
 import {generationPrompt} from './legacy/generation-prompt.mjs';
-import {guides,videoGuide} from '../src/video-guide.mjs';
+import {agentContract,guides,videoGuide} from '../src/video-guide.mjs';
 import {validateRefinement} from '../src/refine-store.mjs';
 import {formatModel} from './legacy/models.mjs';
 
@@ -84,7 +85,7 @@ test('generation rejects invalid levels, empty paths and duplicate local choices
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const root=path.join(dir,'sample');
   const cli=fileURLToPath(new URL('../bin.mjs',import.meta.url));
-  const result=spawnSync(process.execPath,[cli,'generate',root,'--prompt','预览','--layer-level=L1',
+  const result=spawnSync(process.execPath,[cli,'generate',root,'--vidbricks-project','--prompt','预览','--layer-level=L1',
     '--layer-override','镜头 / 杯子=L3','--layer-override=镜头/杯子=L0'],{encoding:'utf8'});
   assert.equal(result.status,1);
   assert.match(result.stderr,/重复的局部分层范围/);
@@ -96,7 +97,7 @@ test('two writes produce a checked single-layer composition without replacing th
   // the disposable project so Windows can remove the project after the test.
   await import('../runtime/build.mjs');
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'video-stage-'));
-  fs.cpSync(new URL('../starter/',import.meta.url),root,{recursive:true});
+  copyStarter(root);
   fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({scripts:{studio:'agent studio',render:'vidbricks render',check:'agent check --layers'},dependencies:{'vidbricks':'file:vendor/agent.tgz'}}));
   const before=process.cwd();
   process.chdir(root);
@@ -142,5 +143,20 @@ test('生成入口原样保留不指定规格的需求，未选择 Agent 时不�
     assert(!fs.existsSync(root));
   }
   assert.doesNotMatch(videoGuide('skill'),/生成前必问/);
-  assert.match(videoGuide('skill'),/直接使用素材库中匹配的原件/);
+});
+
+test('生成和精修都保留指定原件与备选素材的区别，素材匹配不等于用户指定',()=>{
+  for(const guide of [videoGuide('skill'),agentContract()]){
+    assert.match(guide,/mediaBindings.*路径.*版本.*用途.*来源/);
+    assert.match(guide,/必用原件入片/);
+    assert.match(guide,/仅参考可看不入片/);
+    assert.match(guide,/排除项不用/);
+    assert.match(guide,/备选素材和预设可不用/);
+    assert.doesNotMatch(guide,/直接使用素材库中匹配的原件/);
+  }
+  for(const brief of ['图解恒星的形成，不使用预设。','片头使用指定原声，装帧图仅参考。']){
+    const prompt=generationPrompt(brief);
+    assert.ok(prompt.endsWith(brief));
+    assert.ok(prompt.includes(agentContract()));
+  }
 });

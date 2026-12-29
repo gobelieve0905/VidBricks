@@ -2,12 +2,13 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {readJson} from './files.mjs';
 import {agentCatalog,preferAgent,setProjectExternalLauncher,clearProjectExternalLauncher} from './agent-catalog.mjs';
 import {bind,binding} from './agent-sessions.mjs';
-import {publicText} from './agent-connection.mjs';
+import {publicText} from './agent-progress.mjs';
 import {acpClient} from './agent-acp.mjs';
 import {claudeClient} from './agent-claude.mjs';
 import {codexClient} from './agent-codex.mjs';
@@ -17,8 +18,10 @@ import {promptDelivery} from './agent-delivery.mjs';
 import {agentMcpInjection} from './agent-mcp.mjs';
 import {createAgentHost} from './agent-host.mjs';
 import {describeAgentTransport,readAgentRuntimeResult,writeAgentRuntimeRequest} from './agent-transport.mjs';
+import {stateDir} from './state.mjs';
 
 const clients={acp:acpClient,claude:claudeClient,codex:codexClient,pi:piClient};
+const requireWritableTemp=()=>os.tmpdir();
 const version=readJson(new URL('../package.json',import.meta.url)).version;
 
 export function resolveAgent(ctx){
@@ -176,8 +179,11 @@ async function dispatchAgent(ctx,entry,delivery){
       if(autoExternal){
         let taskFolder=ctx.taskFolder;
         if(!taskFolder){
-          fs.mkdirSync(path.join(ctx.cwd,'.vidbricks','agent-turns'),{recursive:true,mode:0o700});
-          taskFolder=fs.mkdtempSync(path.join(ctx.cwd,'.vidbricks','agent-turns','runtime-'+randomUUID()+'-'));
+          const parents=[path.join(ctx.cwd,'.vidbricks','agent-turns'),path.join(stateDir,'agent-turns'),requireWritableTemp()];
+          for(const parent of parents){
+            try{fs.mkdirSync(parent,{recursive:true,mode:0o700});taskFolder=fs.mkdtempSync(path.join(parent,'runtime-'+randomUUID()+'-'));break;}catch{}
+          }
+          if(!taskFolder)throw Error('当前沙箱没有可写的 Agent 任务目录，请选择可写工程或设置 VIDBRICKS_HOME');
         }
         if(!ctx.taskFolder)requestCleanup=()=>fs.rmSync(taskFolder,{recursive:true,force:true});
         const request=writeAgentRuntimeRequest({folder:taskFolder,prompt:input.prompt,ticket:ctx.ticket,
@@ -257,7 +263,14 @@ export function agentOptions(ctx,body){
     agentIdentity:body.agentIdentity,signal:ctx.signal,model:body.model,thinking:body.thinking,
     codexAccess:body.codexAccess,permissionProfile:body.permissionProfile,capabilityRequirements:body.capabilityRequirements,
     confirm:ctx.confirm,report:ctx.report,onSteer:ctx.onSteer,handoff:ctx.handoff,
-    ...(body.turnLoop?{turnLoop:body.turnLoop}: {})};
+    ...(body.turnLoop?{turnLoop:body.turnLoop}: {}),
+    ...(body.freeCreation===true?{freeCreation:true}: {}),
+    ...(body.standaloneCreation===true?{standaloneCreation:true}: {}),
+    ...(body.decompositionLevel?{decompositionLevel:body.decompositionLevel}: {}),
+    ...(body.decompositionSourceMode?{decompositionSourceMode:body.decompositionSourceMode}: {}),
+    ...(body.decompositionRequested===true?{decompositionRequested:true}: {}),
+    ...(body.codeSource?{codeSource:body.codeSource}: {}),
+    ...(body.codeSourceAvailable!==undefined?{codeSourceAvailable:body.codeSourceAvailable}: {})};
 }
 // Listing is filesystem-only. Start a client's handshake exclusively on an
 // explicit request. No login, package manager, provider test or model call.

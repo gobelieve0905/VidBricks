@@ -8,6 +8,7 @@ import {base,hotfixCommand,hotfixStore,preflight} from '../runtime/hotfix.mjs';
 import {startEditor} from '../runtime/editor.mjs';
 import {nodeFiles} from '../runtime/node-hotfix.mjs';
 import {hash} from '../src/files.mjs';
+import {loopbackTest} from './loopback.mjs';
 
 function setup(t){
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks 补丁 '));
@@ -32,13 +33,17 @@ test('Node patches are opt-in, restricted by module, imports and interface',asyn
     "import 'node:fs';"+translation,translation+';import(name)',translation+';require("fs")',
     "export * from '../src/files.mjs';"+translation,'const = 1'])
     await assert.rejects(store.install(patch(1,{'node/translation.mjs':text})));
+  for(const dependency of ['./open-chats.mjs','../src/agent-connection.mjs']){
+    const dispatcher='import '+JSON.stringify(dependency)+';\n'+source('assistant.mjs');
+    await assert.rejects(store.install(patch(1,{'node/assistant.mjs':dispatcher})),/Unsupported Node hotfix dependency/);
+  }
   assert.equal(store.status().highest,0);
   const all=Object.fromEntries([...nodeFiles].map(k=>[k,source(k.slice(5))]));
   await store.install(patch(1,all));
   assert.equal(store.status().sequence,1);
 });
 
-test('live Node and AI endpoints switch revisions, pin running calls and restore built-ins',{timeout:15000},async t=>{
+loopbackTest('live Node and AI endpoints switch revisions, pin running calls and restore built-ins',{timeout:15000},async t=>{
   const {home,store,patch,other}=setup(t);
   const directory=path.join(home,'project');
   fs.cpSync(new URL('../starter',import.meta.url),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
@@ -179,7 +184,7 @@ test('diagnostics distinguish damaged receipts, disabled versions and network fa
   assert(!JSON.stringify(report).includes(home));
 });
 
-test('a live batch keeps its controls until completion, then picks up the new queue',async t=>{
+loopbackTest('a live batch keeps its controls until completion, then picks up the new queue',async t=>{
   const {home,store,patch}=setup(t);
   const directory=path.join(home,'project');
   fs.cpSync(new URL('../starter',import.meta.url),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
@@ -261,7 +266,7 @@ test('revocations remain effective during a full upgrade and do not stage code',
   assert.equal((await store.activate(next.digest)).sequence,2);
 });
 
-test('live editor stops serving stylesheets and scripts after a withdrawal',async t=>{
+loopbackTest('live editor stops serving stylesheets and scripts after a withdrawal',async t=>{
   const {home,store,patch,serve}=setup(t);
   const directory=path.join(home,'project');
   fs.cpSync(new URL('../starter',import.meta.url),directory,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});

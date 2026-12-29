@@ -5,12 +5,12 @@ import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {Worker,isMarkedAsUntransferable} from 'node:worker_threads';
 import {screenshotPixels} from './screenshot.mjs';
-import {openPage,withPage,sampleTree} from './browser.mjs';
+import {checkedRenderer,openPage,withPage,sampleTree} from './browser.mjs';
 import {waveBlocks,rate} from './pcm.mjs';
-import {streamEncoder} from './encoder.mjs';
+import {encoderInput,streamEncoder} from './encoder.mjs';
 import {independentPlan} from '../../runtime/render-cache.mjs';
 import {plannedFrames} from './planned-frames.mjs';
-import {seekAndCapture} from './surface.mjs';
+import {primeVideo,seekAndCapture} from './surface.mjs';
 import {defaultCodeVideoPipeline,codeVideoAudio} from '../../src/code-video-pipeline.mjs';
 
 const save=(file,value)=>fs.writeFileSync(file,JSON.stringify(value,null,2)+'\n');
@@ -215,7 +215,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       return {bytes:Buffer.from(pixels.buffer,pixels.byteOffset,pixels.byteLength),checksum};
     }finally{pendingDecode=undefined;}
   }
-  let transport,renderer,lastPNG;
+  let transport,renderer,lastPNG,replay;
   const resume=new WeakSet(),history=new WeakMap();
   // Arbitrary scripts must run on every source frame. Only an exact PNG
   // match after the validated screenshot can authorize reuse of its decode.
@@ -229,13 +229,14 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     try{
       const paired=videoPlan&&workers===2;
       const f=(timing?timing.frame(i):i)+(job.componentExport?.offset??0);
-      const key=videoPlan?.videoKey?.(f,renderer);
-      const cached=key&&videoPlan.cache.read(key);
+      const key=!replay&&videoPlan?.videoKey?.(f,renderer);
+      const cached=replay?replay.frames[i]:key&&videoPlan.cache.read(key);
+      if(replay)assert(cached);
       const measured=cached?undefined:await page.evaluate(seekAndCapture,{f,index:i,width,height,
         mode:forceScreen?'screen':mode,reuseScreen:compare&&!paired,autoCanvas,profile,resume:resume.has(page),hasVideo,upcoming:lookahead?upcoming(i,f):undefined},transport);
       // A skipped seek leaves the browser on a different source frame.
       // Its previous markup must never authorize a repeat on the next miss.
-      if(cached)resume.add(page);else resume.delete(page);
+      if(page){if(cached)resume.add(page);else resume.delete(page);}
       const route=cached?'screen':typeof measured==='string'?measured:measured.route;
       if(profile)timings.frames[i]={...measured?.metrics,evaluateMs:performance.now()-t};
       if(route==='blocks'||route==='same-canvas'){
@@ -266,11 +267,8 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
           if(profile){const m=timings.frames[i];m.screenshotMs=(m.screenshotMs??0)+performance.now()-start;}
           return bytes;
         };
-        // The first readback flushes the compositor for each newly visible
-        // decoder. Never cache or encode that potentially empty surface.
         if(measured?.prime){
-          timings.pngBytes+=(await capture()).byteLength;
-          await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+          timings.pngBytes+=await primeVideo(page,capture);
           signal?.throwIfAborted();
           record.primedFrames=(record.primedFrames??0)+1;
         }
@@ -338,7 +336,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
           previous=slot.bytes;
         }
       }
-      if(!paired&&key&&!cached&&lastPNG)videoPlan.cache.put(key,lastPNG);
+      if(!paired&&key&&!cached&&lastPNG)videoPlan.cache.put(key,lastPNG,renderer);
       if(routes[i]===undefined)routes[i]=route==='repeat'?'screen':route;
       assert(slot.bytes);
       return {i,checksum:slot.checksum,repeat:route==='repeat',bytes:slot.bytes,ms:performance.now()-t,
@@ -369,22 +367,14 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     const {promise:captured,resolve}=Promise.withResolvers();
     return {captured,done:render(page,i,resolve,prior)};
   }
-  let child,closed,deadline,stderr='';
-  const stop=()=>{child?.stdin.destroy();child?.kill();};
-  // Count stalled capture/encoding time, excluding user-initiated pauses.
-  const arm=()=>{
-    clearTimeout(deadline);
-    deadline=setTimeout(()=>{stderr+='Encoder timed out';stop();},360000);
-    deadline.unref();
-  };
-  signal?.addEventListener('abort',stop,{once:true});
+  let pipe;
   try{
     const offlineFrames=mode==='screen'&&job.mode==='export'&&process.env.VIDBRICKS_RENDER_PACING!=='display';
     const input=profile||lookahead?{...job,profile,lookahead}:job;
     const secondPage=plan&&workers===2?(videoPlan?'video':'independent'):false;
-    await withPage({job:input,assets,script,receive,offlineFrames,session,secondPage},async({page,info,peer})=>{
+    async function encode({page,info,peer,openPage}){
       signal?.throwIfAborted();
-      const newPage=()=>openPage(page.browserContext(),page.url(),job.scene);
+      const newPage=()=>page&&openPage?.(page.browserContext(),job.scene);
       const pages=[page];
       renderer=info.renderer.shell;
       if(plan){
@@ -407,13 +397,8 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
       const first=videoPlan&&workers===2?pages.map((page,i)=>schedule(page,i)):undefined;
       await audioReady;
       signal?.throwIfAborted();
-      child=spawn(encoder.command,encoder.args,{windowsHide:true,stdio:['pipe','ignore','pipe']});
-      arm();
-      child.stderr.on('data',b=>{stderr+=b});
-      let failed;
-      child.stdin.on('error',err=>{failed=err});
-      child.on('error',err=>{failed=err});
-      closed=new Promise(resolve=>child.once('close',resolve));
+      const child=spawn(encoder.command,encoder.args,{windowsHide:true,stdio:['pipe','ignore','pipe']});
+      pipe=encoderInput(child,encoder.name,signal);
       record.browser=info;
       const t=performance.now();
       timings.startupMs=t-launch;
@@ -435,7 +420,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
           signal?.throwIfAborted();
         }
         assert.equal(frame.i,i);
-        if(frame.png)videoPlan.cache.put(frame.key,frame.png);
+        if(frame.png)videoPlan.cache.put(frame.key,frame.png,renderer);
         timings.duration.push(frame.ms);
         const target=expected?.[i];
         const hashing=performance.now();
@@ -445,6 +430,7 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
         if(target&&checksum!==target){
           // Confirm a history-sensitive render on an independent page. Never substitute old pixels.
           const retry=await newPage();
+          if(!retry)throw Error('无法为重试创建渲染页面');
           try{
             const fresh=await render(retry,i);
             if(fresh.error)throw fresh.error;
@@ -464,36 +450,36 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
         }
         hashes.push(checksum);
         if(record.actualSamples.includes(i))record.shots[i]=checksum;
-        if(failed)throw failed;
         const writing=performance.now();
         // The macOS encoder retains the prior RGBA input. Only reuse an
         // explicit repeat, never a probe match. FFmpeg requires full frames.
-        if(tagged&&!frame.repeat)child.stdin.write(freshTag);
         const payload=tagged&&frame.repeat?repeatTag:frame.bytes;
-        await new Promise((ok,bad)=>child.stdin.write(payload,e=>e?bad(e):ok()));
+        await pipe.write(i,payload,tagged&&!frame.repeat?freshTag:undefined);
         const writeMs=performance.now()-writing;
         timings.writeMs+=writeMs;
         if(profile)timings.frames[i].writeMs=writeMs;
-        clearTimeout(deadline);
-        await onProgress('frames',i+1,count);
-        arm();
+        await pipe.progress(onProgress,'frames',i+1,count);
         if(i%Math.max(1,Math.round(fps))===0||i===count-1)timings.rss.push(sampleTree());
       }
       signal?.throwIfAborted();
-      clearTimeout(deadline);
-      await onProgress('encode',count,count);
-      arm();
-      child.stdin.end();
+      await pipe.progress(onProgress,'encode',count,count);
+      const drained=pipe.finish();
       timings.loopMs=performance.now()-t;
-      const exitCode=await closed;
-      signal?.throwIfAborted();
-      assert.equal(exitCode,0,stderr||'Encoder failed');
+      await drained;
       const end=performance.now();
       timings.drainMs=end-t-timings.loopMs;
       timings.peakSampledTreeMiB=timings.rss.every(Number.isFinite)?Math.max(...timings.rss):null;
       record.renderMs=end-mixedAt;
       record.elapsedMs=end-start;
-    });
+    }
+    if(videoPlan?.replay&&workers===1){
+      replay=await videoPlan.replay(checkedRenderer(job).shellInfo,timing,signal);
+    }
+    if(replay){
+      const {renderer:shell}=replay;
+      await encode({info:{browser:shell.browserVersion,renderer:{shell},cached:true,reused:false,
+        readyMs:Math.round(performance.now()-launch)}});
+    }else await withPage({job:input,assets,script,receive,offlineFrames,session,secondPage},encode);
     const verifying=performance.now();
     const streams=await encoder.verify(signal);
     timings.verifyMs=performance.now()-verifying;
@@ -512,14 +498,11 @@ export async function renderStream({raw,job,assets,script,inputs,count,timing,ma
     fs.renameSync(temp,out);
     return record;
   }finally{
-    clearTimeout(deadline);
-    signal?.removeEventListener('abort',stop);
-    child?.stdin.destroy();
+    const closing=pipe?.close();
     independent?.close();
     await audioReady.catch(()=>{});
     await decoder?.terminate();
-    if(closed)await closed;
+    await closing;
     fs.rmSync(temp,{force:true});
-    if(stderr)console.error(stderr);
   }
 }

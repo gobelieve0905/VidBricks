@@ -2,12 +2,12 @@ import {nativeWorkFiles} from './native-work-files.mjs';
 import {presentDesign,acknowledgeDesign} from './design-review.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import {TextDecoder} from 'node:util';
 import {projectBytes} from './project-size.mjs';
 import {z} from 'zod';
 import {layerChange} from './layer-tools.mjs';
 import {hash} from './files.mjs';
+import {rasterType} from './image-type.mjs';
 import {emptyState,readState,persist,checkpoint,describe,revision,retain,diffFiles,diffText,historyLimits} from './author-history.mjs';
 import {assetFile} from './content-project.mjs';
 import {relatedIssues} from '../runtime/creation-diagnostics.mjs';
@@ -15,6 +15,7 @@ import {sceneProgram} from '../runtime/creation-native.mjs';
 import {scopedPage} from './creation-query.mjs';
 import {shellPath} from '../scripts/render/prepare.mjs';
 import {nativeCapabilities,runNative} from './author-native.mjs';
+import {privateTempDirectory} from './state.mjs';
 
 // The scratchpad belongs to a task, never to the project manifest. Only the
 // host can move a checkpoint between an isolated Studio copy and its chat.
@@ -136,9 +137,7 @@ function decode(bytes){
   catch{throw Error('此文件不是 UTF-8 文本，请用 view 查看图片或用脚本按字节读取');}
 }
 function imageType(file){
-  const mimeType=file.subarray(0,8).toString('hex')==='89504e470d0a1a0a'?'image/png':
-    file[0]===255&&file[1]===216&&file[2]===255?'image/jpeg':
-    file.toString('ascii',0,4)==='RIFF'&&file.toString('ascii',8,12)==='WEBP'?'image/webp':null;
+  const mimeType=rasterType(file);
   if(!mimeType||file.length>8*MiB)throw Error('请查看 8 MiB 以内的 PNG、JPEG 或 WebP 图片');
   return mimeType;
 }
@@ -178,7 +177,7 @@ async function runInCopy(ctx,files,args,signal){
     throw Error(command?'媒体程序仅使用 args 参数数组':'请在 source 与 path 中选择一种脚本来源');
   const source=args.path?decode(get(files,args.path)):args.source;
   if(!command&&(!source||Buffer.byteLength(source)>2*MiB))throw Error('请提交非空脚本，单脚本最多 2 MiB');
-  const temp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'vb-author-run-')));
+  const temp=privateTempDirectory('vb-author-run-');
   try{
     for(const dir of ['work','assets','project'])fs.mkdirSync(path.join(temp,dir),{mode:0o700});
     for(const [name,bytes] of files)install(temp,name,bytes);

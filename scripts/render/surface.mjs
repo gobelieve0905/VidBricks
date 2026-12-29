@@ -1,15 +1,17 @@
 // Serialized by Puppeteer. Recheck the whole surface on every frame.
 // The private handle holds only the last successful dense canvas transport.
-export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false,profile=false,dependencies=false,resume=false,hasVideo=false,upcoming},transport){
+export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,autoCanvas=false,profile=false,dependencies=false,resume=false,hasVideo=false,upcoming,trial},transport){
+  const previousVideos=window.seekFrame.lastVideos;
+  if(previousVideos)window.seekFrame.lastVideos=undefined;
   if(resume){
     window.seekFrame.lastMarkup=null;
-    window.seekFrame.lastVideo=null;
     window.seekFrame.visibleSources=undefined;
   }
   const base=transport?.words;
   if(transport)transport.words=undefined;
   const start=performance.now();
-  const result=await (upcoming?window.seekFrame(f,undefined,undefined,undefined,undefined,upcoming):window.seekFrame(f));
+  const result=await (trial||upcoming?
+    window.seekFrame(f,trial?.subject,trial?.move,trial?.operation,trial?.pass,upcoming):window.seekFrame(f));
   const sought=performance.now();
   await document.fonts.ready;
   await Promise.all([...document.images].map(image=>image.decode()));
@@ -32,8 +34,8 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
   const done=route=>profile?{route,metrics}:route;
   async function screen(){
     metrics.routeMs=performance.now()-ready;
-    if(!reuseScreen&&!hasVideo)return done('screen');
     const stage=document.getElementById('stage');
+    if(!reuseScreen&&!hasVideo&&!stage?.querySelector('video'))return done('screen');
     // Stretch and hold can map adjacent output frames to the same media
     // sample. Markup alone cannot distinguish changing video pixels.
     const videos=[...stage.querySelectorAll('video')].filter(v=>!v.parentElement.matches('[data-vb-ahead],[data-vb-held]'));
@@ -44,22 +46,25 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
     // A preloaded element with the same URL has its own first texture.
     // Track actual decoder nodes, including those behind custom overlays.
     const seen=window.seekFrame.visibleSources??=new WeakMap();
-    const prime=hasVideo&&videos.some(v=>v.currentSrc&&seen.get(v)!==v.currentSrc);
+    const first=videos.some(v=>v.currentSrc&&seen.get(v)!==v.currentSrc);
     for(const v of videos)seen.set(v,v.currentSrc);
-    const repeat=!prime&&key!==null&&key===window.seekFrame.lastMarkup;
+    // A warm decoder can return from a hidden preload slot with the same
+    // URL as the outgoing one. Its visible layer still needs a full paint.
+    const promoted=videos.some((v,i)=>v!==previousVideos?.[i]);
+    const repeat=!first&&!promoted&&key!==null&&key===window.seekFrame.lastMarkup;
     window.seekFrame.lastMarkup=key;
-    const active=videos[0];
     // A paused decoder can be ready before the compositor has submitted
     // its first texture. The first visible frame after a cut or cache hit
     // must cross a paint boundary, even without a spare decoder.
-    if(prime||active&&(!window.seekFrame.lastVideo||active.currentSrc!==window.seekFrame.lastSource)){
+    if(first||promoted){
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-    }else if(!repeat&&active&&active!==window.seekFrame.lastVideo&&stage.querySelector('[data-vb-ahead],[data-vb-held]')){
+    }else if(!repeat&&videos.length){
+      // A seek on the same element can finish before its new frame is
+      // submitted, including a direct observation without a preload slot.
       await new Promise(resolve=>requestAnimationFrame(resolve));
     }
-    window.seekFrame.lastVideo=active;
-    window.seekFrame.lastSource=active?.currentSrc;
-    if(prime)return {route:'screen',prime:true,...(profile?{metrics}:{})};
+    if(videos.length)window.seekFrame.lastVideos=videos;
+    if(hasVideo&&first)return {route:'screen',prime:true,...(profile?{metrics}:{})};
     return done(repeat?'repeat':'screen');
   }
   if(mode!=='opaque-canvas'&&!autoCanvas)return screen();
@@ -200,9 +205,39 @@ export async function seekAndCapture({f,index=f,width,height,mode,reuseScreen,au
   if(reuseScreen)window.seekFrame.lastMarkup=null;
   const upload=performance.now();
   metrics.readbackMs=upload-checked;
-  const response=await fetch('/'+index,{method:'POST',body,signal:AbortSignal.timeout(20000),
-    headers:packed?{'X-VB-Runs':'1'}:{}});
+  const headers=packed?{'X-VB-Runs':'1'}:{};
+  let payload=body;
+  if(window.__vidbricksMemoryPipe){
+    let binary='';
+    const bytes=new Uint8Array(body.buffer,body.byteOffset,body.byteLength);
+    for(let at=0;at<bytes.length;at+=0x8000)
+      binary+=String.fromCharCode(...bytes.subarray(at,Math.min(at+0x8000,bytes.length)));
+    payload=btoa(binary);
+    headers['X-VB-Memory-Base64']='1';
+  }
+  const response=await fetch('/'+index,{method:'POST',body:payload,signal:AbortSignal.timeout(20000),headers});
   if(!response.ok)throw Error(await response.text());
   metrics.uploadMs=performance.now()-upload;
   return done('canvas');
+}
+
+// Flush the first texture of a newly visible decoder without re-running
+// the project's seek. Never cache or encode this initial readback.
+export async function primeVideo(page,capture){
+  const bytes=(await capture()).byteLength;
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  return bytes;
+}
+
+export async function captureStill(page,f,{trial,signal,inspect,...options}={}){
+  signal?.throwIfAborted();
+  const result=await page.evaluate(seekAndCapture,{f,trial,hasVideo:true});
+  if(inspect)await inspect();
+  signal?.throwIfAborted();
+  const capture=()=>page.screenshot({type:'png',optimizeForSpeed:true,...options});
+  if(result?.prime){
+    await primeVideo(page,capture);
+    signal?.throwIfAborted();
+  }
+  return capture();
 }

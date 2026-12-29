@@ -3,6 +3,25 @@ import {frameDecoder} from '../media-frames.ts';
 // accepts completion/error notifications over a private port, never commands.
 export function drawingPreview(surface,load){
   let active,sequence=0,seek;
+  const assetBridge=`
+let __vidbricksPort;
+const __vidbricksAssets=new Map();
+const __vidbricksAsset=async value=>{
+  if(typeof value!=='string'||!value.startsWith('/assets/'))return value;
+  if(!__vidbricksPort)return value;
+  if(!__vidbricksAssets.has(value))__vidbricksAssets.set(value,new Promise((resolve,reject)=>{
+    const id=globalThis.crypto?.randomUUID?.()??Date.now()+'-'+Math.random().toString(16).slice(2);
+    const done=event=>{if(event.data?.type!=='vidbricks-asset-result'||event.data.id!==id)return;__vidbricksPort.removeEventListener('message',done);if(!event.data.ok)reject(Error(event.data.error||'素材读取失败'));else resolve(URL.createObjectURL(new Blob([event.data.body],{type:event.data.mime||'application/octet-stream'})));};
+    __vidbricksPort.addEventListener('message',done);__vidbricksPort.postMessage({type:'vidbricks-asset',id,path:value});
+  }));
+  return __vidbricksAssets.get(value);
+};
+globalThis.__vidbricksAssetBlob=__vidbricksAsset;
+const __vidbricksFetch=globalThis.fetch;
+globalThis.fetch=async(input,options)=>{const value=typeof input==='string'?input:input?.url;if(typeof value==='string'&&value.startsWith('/assets/'))return __vidbricksFetch(await __vidbricksAsset(value),options);return __vidbricksFetch(input,options);};
+const __vidbricksPatch=(prototype,property)=>{const descriptor=Object.getOwnPropertyDescriptor(prototype,property);if(!descriptor?.set)return;Object.defineProperty(prototype,property,{configurable:true,get:descriptor.get,set(value){if(typeof value!=='string'||!value.startsWith('/assets/'))return descriptor.set.call(this,value);const target=this;descriptor.set.call(target,'');void __vidbricksAsset(value).then(url=>descriptor.set.call(target,url)).catch(()=>{});}});};
+__vidbricksPatch(HTMLImageElement.prototype,'src');__vidbricksPatch(HTMLMediaElement.prototype,'src');
+addEventListener('message',event=>{if(!event.ports?.[0])return;__vidbricksPort=event.ports[0];__vidbricksPort.start?.();});`;
   const decoder=frameDecoder(true);
   function close(){
     seek?.abort();decoder.close();
@@ -26,12 +45,21 @@ export function drawingPreview(surface,load){
       port1.onmessage=({data})=>{
         if(data?.ready){clearTimeout(timer);resolve();}
       };
+      port1.addEventListener('message',async({data})=>{
+        if(data?.type!=='vidbricks-asset'||typeof data.path!=='string')return;
+        try{
+          if(!data.path.startsWith('/assets/'))throw Error('素材路径无效');
+          const response=await fetch(data.path),body=await response.arrayBuffer();
+          port1.postMessage({type:'vidbricks-asset-result',id:data.id,ok:response.ok,body,mime:response.headers.get('content-type')||'application/octet-stream',error:response.ok?undefined:'素材读取失败'},[body]);
+        }catch(error){port1.postMessage({type:'vidbricks-asset-result',id:data.id,ok:false,error:String(error?.message??error)});}
+      });
+      port1.start?.();
       frame.onload=()=>{
         frame.onload=null;
         frame.contentWindow.postMessage('stage','*',[port2]);
       };
     });
-    frame.srcdoc='<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><style>body{margin:0;overflow:hidden}</style><div id="stage"></div><script type="module">'+script.replace(/<\/script/gi,'<\\/script')+'</script>';
+    frame.srcdoc='<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><style>body{margin:0;overflow:hidden}</style><div id="stage"></div><script>'+assetBridge.replace(/<\/script/gi,'<\\/script')+'</script><script type="module">'+script.replace(/<\/script/gi,'<\\/script')+'</script>';
     surface.insertBefore(frame,surface.querySelector('#hits'));
     return ready;
   }

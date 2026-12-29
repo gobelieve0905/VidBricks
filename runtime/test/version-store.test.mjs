@@ -1,3 +1,4 @@
+import {starterFixture} from '../../test/starter-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -84,8 +85,7 @@ test('T3.2 素材改名和同名替换后仍能隔离重开、抽取相同画面
 });
 
 test('T3.2 暂存模块、手写绘制和导入链，仅归档实际依赖',async t=>{
-  const root=setup(t);
-  fs.cpSync(new URL('../../starter/',import.meta.url),root,{recursive:true});
+  const root=starterFixture(t);
   const doc={manifest:readJson(path.join(root,'vidbricks-project.json')),values:readJson(path.join(root,'vidbricks-refine.json'))};
   const {next,sources}=attachDrawings(root,doc,{components:[{name:'Halo'}]},{
     'drawings/art.tsx':"import {tint} from './tint';export default {Halo:()=> <div style={{color:tint}}/>};",
@@ -175,6 +175,7 @@ test('T3.4 依照同一秒数对照版本，短片、旧快照与不同合成不
   const left=(await captureVersion(root,doc)).id;
   const right=(await captureVersion(root,make(24,2,'日落'))).id;
   const check=options=>compareVersions(root,{left,right,id:body.id,frame:30,fps:30,...options});
+  await assert.rejects(compareVersions(root,{left,right,id:body.id,frame:30,fps:30},AbortSignal.abort()),{name:'AbortError'});
   const pair=await check();
   assert.deepEqual(pair.items.map(n=>n.image.frame),[30,24]);
   assert.deepEqual(pair.objects,['vb-title']);

@@ -1,3 +1,4 @@
+import {starterFixture} from './starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -43,7 +44,7 @@ test('同一请求在外置与内置入口共享 Skill、上下文和工具目�
 });
 
 test('Codex 新会话接收 canonical Skill developerInstructions',async t=>{
-  const root=path.resolve('starter'),temp=fs.mkdtempSync(path.join(os.tmpdir(),'vb-profile-codex-'));
+  const root=starterFixture(t),temp=fs.mkdtempSync(path.join(os.tmpdir(),'vb-profile-codex-'));
   t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
   const log=path.join(temp,'requests.jsonl'),fixture=path.resolve('test/native-client-fixture.mjs');
   const entry={id:'profile-codex',name:'Profile Codex',protocol:'codex',identity:'profile-codex',

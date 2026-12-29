@@ -1,5 +1,5 @@
 import {ui} from '../../../src/language.mjs';
-import {button,dropdown,el,field,input,modal} from './forms.mjs';
+import {button,dropdown,el,field,input,modal,submitKey} from './forms.mjs';
 
 export const nativeActions=new Set(['plan','refine','rebuild','consult','suggest','organize','extractEffect','translate','framing','variants','generateVariants','variation']);
 // Mirror the native client's own reads and writes while the handoff dialog
@@ -62,7 +62,7 @@ export function designMessage(record,signal){
       feedback.setAttribute('aria-label',feedback.placeholder);
       feedback.addEventListener('keydown',event=>{
         event.stopPropagation();
-        if(event.key==='Enter'&&!event.isComposing&&feedback.value.trim()){
+        if(submitKey(event)&&feedback.value.trim()){
           event.preventDefault();finish(false);
         }
       });

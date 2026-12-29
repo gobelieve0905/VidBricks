@@ -9,8 +9,9 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 base="$stage/VidBricks.app/Contents"
 r="$base/Resources"
-mkdir -p "$base/MacOS" "$r/runtime" "$r/agent"
-swiftc -parse-as-library -O -swift-version 5 -target arm64-apple-macosx13.0 macos/Studio.swift macos/EditorFocus.swift -o "$base/MacOS/VidBricks"
+swift_cache="$stage/swift-module-cache"
+mkdir -p "$base/MacOS" "$r/runtime" "$r/agent" "$swift_cache"
+swiftc -Xcc -fmodules-cache-path="$swift_cache" -parse-as-library -O -swift-version 5 -target arm64-apple-macosx13.0 macos/Studio.swift macos/EditorFocus.swift -o "$base/MacOS/VidBricks"
 cp macos/Info.plist "$base/Info.plist"
 cp macos/AppIcon.icns "$r/AppIcon.icns"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$base/Info.plist"
@@ -26,7 +27,7 @@ if [[ -n "$tag" ]]; then
 fi
 cp package-lock.json "$r/agent/"
 (cd "$r/agent" && npm ci --omit=dev --ignore-scripts --prefer-offline --no-audit --no-fund)
-swiftc -swift-version 5 -O -target arm64-apple-macosx13.0 scripts/render/encode.swift -o "$r/agent/scripts/render/encode-stream"
+swiftc -Xcc -fmodules-cache-path="$swift_cache" -swift-version 5 -O -target arm64-apple-macosx13.0 scripts/render/encode.swift -o "$r/agent/scripts/render/encode-stream"
 cp macos/studio-agent "$r/"
 cp macos/update.sh "$r/update-macos.sh"
 chmod +x "$r/studio-agent" "$r/update-macos.sh"

@@ -149,13 +149,18 @@ export function acpClient(entry,ctx){
       if(['agent_message','agent_message_chunk','tool_call'].includes(u.sessionUpdate))ctx.delivery.acknowledged();
       lifecycle?.update(session,u);
       if(lifecycle&&['agent_message','agent_message_chunk'].includes(u.sessionUpdate)){
-        const old=messages.get(u.messageId)??'';
-        const text=u.sessionUpdate==='agent_message_chunk'?old+(u.content?.type==='text'?u.content.text:''):
-          u.content===undefined?old:(u.content??[]).filter(b=>b.type==='text').map(b=>b.text).join('');
+        const prior=messages.get(u.messageId)??{text:'',key:Symbol()};
+        const chunk=u.sessionUpdate==='agent_message_chunk';
+        const text=chunk?prior.text+(u.content?.type==='text'?u.content.text:''):
+          u.content===undefined?prior.text:(u.content??[]).filter(b=>b.type==='text').map(b=>b.text).join('');
+        ctx.replyImages?.add(chunk?[u.content]:u.content,prior.key,!chunk);
         if(!messages.has(u.messageId))messageId=u.messageId;
-        messages.set(u.messageId,text);
+        messages.set(u.messageId,{text,key:prior.key});
         if(messageId===u.messageId){answer=text;progress(text);}
-      }else if(u.sessionUpdate==='agent_message_chunk'&&u.content?.type==='text'){answer+=u.content.text;progress(answer);}
+      }else if(u.sessionUpdate==='agent_message_chunk'){
+        if(u.content?.type==='text'){answer+=u.content.text;progress(answer);}
+        else ctx.replyImages?.add([u.content]);
+      }
       if(u.sessionUpdate==='tool_call'||lifecycle&&u.sessionUpdate==='tool_call_update'&&!tools.has(u.toolCallId)){
         tools.add(u.toolCallId);
         if(answer){say(ctx,answer);answer='';}

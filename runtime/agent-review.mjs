@@ -27,7 +27,7 @@ import {hash,saveJson,sourceText} from '../src/files.mjs';
 import {PNG} from 'pngjs';
 import {checkPositionProject} from '../src/position-check.mjs';
 import {withPage} from '../scripts/render/browser.mjs';
-import {seekAndCapture} from '../scripts/render/surface.mjs';
+import {captureStill,seekAndCapture} from '../scripts/render/surface.mjs';
 import {replaceScene} from './src/story.mjs';
 import {mergeTracks} from './src/linked-tracks.mjs';
 import {prepare} from './host.mjs';
@@ -139,10 +139,7 @@ async function inspect(snapshot,scene,signal,custom,focus,check){
   await withPage(input,async({page})=>{
     if(audit)await page.evaluate(traceDrawingMedia);
     for(const [i,f] of frames.entries()){
-      signal?.throwIfAborted();
-      await page.evaluate(seekAndCapture,{f,width,height});
-      await audit?.inspect(page,f);
-      const png=PNG.sync.read(await page.screenshot({type:'png',optimizeForSpeed:true}));
+      const png=PNG.sync.read(await captureStill(page,f,{signal,inspect:()=>audit?.inspect(page,f)}));
       if(png.width!==width||png.height!==height)throw Error('实际渲染尺寸偏离目标规格');
       await occlusion?.inspect(page,f,png,signal);
       const fine=check?.retry&&scale<1;
@@ -767,7 +764,7 @@ export async function verifyNative(root,id,signal,ledger,shot,review,controlProg
     if(ledger&&!hit)auditMemos.set(ledger,{key,value:structuredClone(audit)});
     config.performance.auditCacheHit=hit;
     if(hit)Object.assign(config.performance,{visualCacheHit:true,visualMs:0});
-    const assetRevisions=plan&&await mediaRevisions(mediaRoot,snapshot,ledger,digests,signal,usage);
+    const assetRevisions=plan&&await mediaRevisions(mediaRoot,snapshot,digests,signal,usage);
     const {frames,image,controls,changed,flat,validation}=audit;
     const details={composition:scene.id,frames,controls,changed,flat,validation,
       ...config.referenceEvidence?.length?{referenceEvidence:config.referenceEvidence}:{},revision};

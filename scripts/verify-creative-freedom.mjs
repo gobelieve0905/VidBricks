@@ -20,11 +20,12 @@ else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作�
   Object.assign(process.env,{VIDBRICKS_HOME:home,VIDBRICKS_PI:offline,VIDBRICKS_SYSTEM_PI:'off',npm_config_offline:'true'});
   if(!process.argv.includes('--integration')){
     const files=[
-      'test/agent-design-interactions.test.mjs','test/agent-frame-efficiency.test.mjs','test/runtime-handoff.test.mjs',
+      'test/agent-design-interactions.test.mjs','runtime/test/editor-jobs.test.mjs','test/agent-frame-efficiency.test.mjs','test/runtime-handoff.test.mjs',
       'test/native-agents.test.mjs','test/author-js.test.mjs','test/author-parity.test.mjs','test/author-experiments.test.mjs','test/author-media-context.test.mjs',
       'runtime/test/requirement-evidence.test.mjs','runtime/test/selection-author.test.mjs','runtime/test/chat-intent.test.mjs',
-      'test/scene-compute.test.mjs',
-      'runtime/test/production-session.test.mjs','runtime/test/pi-history.test.mjs','runtime/test/pi-branch.test.mjs',
+      'test/scene-compute.test.mjs','test/agent-reply-images.test.mjs',
+      'runtime/test/production-session.test.mjs','runtime/test/production-resources.test.mjs',
+      'runtime/test/pi-history.test.mjs','runtime/test/pi-branch.test.mjs',
       'test/skill.test.mjs','test/layers.test.mjs','test/transform.test.mjs','test/context-budget.test.mjs',
       'test/animation.test.mjs','test/app-hub.test.mjs','test/external-layers.test.mjs','scripts/render/render.test.mjs',
       ...['creative-freedom','creative-quality','creative-reliability','creation-baseline','creation-fidelity','creation-cost','creation-advanced','creation-scale',
@@ -46,6 +47,8 @@ else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作�
       if(type==='test:pass'&&!data.skip&&!data.todo&&data.file&&data.name!==path.relative(process.cwd(),data.file))
         missing.delete(path.resolve(data.file));
       if(type==='test:fail'||data.skip||data.todo)console.error(data.file,data.name,data.details?.error??data.skip??data.todo);
+      if((type==='test:pass'||type==='test:fail')&&data.details?.duration_ms>=20_000)
+        console.log('耗时较长',Math.round(data.details.duration_ms)+' ms',path.relative(process.cwd(),data.file??''),data.name);
       if(type==='test:stderr')process.stderr.write(data.message);
       if(type==='test:summary'){
         if(data.file)console.log(path.relative(process.cwd(),data.file),data.counts.passed+'/'+data.counts.tests);
@@ -57,7 +60,12 @@ else {fs.writeFileSync(import.meta.filename+'.invoked','');throw Error('创作�
     if(!summary?.success||!summary.counts.tests||summary.counts.skipped||summary.counts.todo)
       throw Error('创作回归存在未执行或未通过的测试');
   }
-  for(const check of ['verify-agent-followup','verify-design-review','verify-native-agents','verify-edit-handoff','verify-notes','verify-object-tracks','verify-creation-protection','verify-creation-overwrite','verify-tsx-agent','benchmark-creation']){
+  for(const check of [
+    'verify-agent-followup','verify-agent-input','verify-chat-images','verify-reply-images','verify-native-chat',
+    'verify-chat-sidebar','verify-design-review','verify-native-agents','verify-edit-handoff','verify-notes',
+    'verify-library-preview','verify-object-tracks','verify-creation-protection','verify-creation-overwrite',
+    'verify-tsx-agent','benchmark-creation',
+  ]){
     console.log('▶ '+check);
     execFileSync(process.execPath,['runtime/test/'+check+'.mjs'],{stdio:'inherit'});
   }

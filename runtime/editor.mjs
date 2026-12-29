@@ -1,8 +1,8 @@
-import {interactions as createInteractions} from '../src/agent-interactions.mjs';
+import {editorJobs} from './editor-jobs.mjs';
 import {claimEditor,editorSession} from './editor-session.mjs';
 import {lockSession} from '../src/agent-sessions.mjs';
 import {once} from 'node:events';
-import {projectBytes} from '../src/project-size.mjs';
+import {aiRequestBytes,projectBytes} from '../src/project-size.mjs';
 import {buildIdentity} from './build-identity.mjs';
 import {openChats} from './open-chats.mjs';
 import {generated} from './src/generated.mjs';
@@ -15,7 +15,7 @@ import {inCopy,readLocal,localFolder} from './trial.mjs';
 import {saveJson,hash,sourceText} from '../src/files.mjs';
 import http from 'node:http';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {bundle,root} from './build.mjs';
 import {buildEditor,hasEditor,hotfixStore} from './hotfix.mjs';
@@ -33,6 +33,8 @@ import {validateRefinement} from '../src/refine-store.mjs';
 import {importMedia,listMedia,readMedia,videoVersion} from './media-library.mjs';
 import {saveProject} from './src/project.mjs';
 import {respond} from '../scripts/render/serve.mjs';
+import {requestFileHttp,startFileHttpBridge} from '../src/file-http-bridge.mjs';
+import {writeFileEditorPage} from '../src/file-http-browser.mjs';
 
 // Pin the HTML, both stylesheets and JS to one validated build. The bootstrap
 // is outside the patchable entry so even a broken module can be rolled back.
@@ -108,7 +110,7 @@ async function compile(directory) {
   return {snapshots,registry,job,assets,css,icon,script,version:version.digest('hex'),stamp,initial:stamp()};
 }
 
-export async function startEditor({directory=root,port=0,executable,agent,language,endpoint,hotfixes=hotfixStore()}={}) {
+export async function startEditor({directory=root,port=0,executable,agent,language,endpoint,hotfixes=hotfixStore(),transport:requestedTransport='auto'}={}) {
   const session=editorSession();
   const online=onlineLibrary(undefined,undefined,{store:libraryCache()});
   const resources=renderResources(),{decoder}=resources;
@@ -153,12 +155,16 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     }
   }
   function page(n,version){
-    if(!n)return html(0,'',language);
+    const ticket=bootTicket(n,version);
+    return html(n,ticket,language);
+  }
+  function bootTicket(n,version){
+    if(!n)return '';
     const ticket=randomUUID();
     for(const [key,boot] of boots)if(boot.expires<Date.now())boots.delete(key);
     if(boots.size>=64)boots.delete(boots.keys().next().value);
     boots.set(ticket,{n,version,expires:Date.now()+120000,served:false});
-    return html(n,ticket,language);
+    return ticket;
   }
   async function pageBuild(state) {
     const patch=selected();
@@ -183,9 +189,8 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     pending=compile(directory).then(result=>current=result).finally(()=>{pending=undefined;});
     return pending;
   }
-  // Keep inference independent of individual HTTP connections. A cursor makes
-  // polling idempotent even if the response containing the result is lost.
-  const jobs=new Map();
+  const jobs=editorJobs();
+  let transport=requestedTransport==='file-bearer'?'file-bearer':'loopback-http',fileBridge;
   // Upload and decoder run independently. Either request may arrive first.
   const checks=new Map();
   function importCheck(id){
@@ -203,62 +208,14 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     checks.set(id,check);
     return check;
   }
-  function launch(body,work){
-    const job=randomUUID(),controller=new AbortController(),events=[];
-    let timer,cursor=0,terminal;
-    const interactions=createInteractions(controller.signal);
-    const expire=()=>{
-      clearTimeout(timer);
-      timer=setTimeout(()=>{
-        jobs.delete(job);
-        if(!terminal)controller.abort(Error('编辑器连接已中断'));
-      },180000);
-      timer.unref();
-    };
-    const release=()=>{clearTimeout(timer);jobs.delete(job);};
-    jobs.set(job,({after=0,command,request,value,viewer,seenQuestion})=>{
-      if(command!=='shutdown'&&viewer!==body.viewer)throw Error('只能从发起任务的窗口访问');
-      if(command==='answer')interactions.answer(request,value);
-      if(command==='stop'||command==='shutdown'){
-        delete jobs.get(job).ticket;
-        controller.abort(Error('已请求停止'));
-      }
-      if(command==='shutdown'||command==='release'&&terminal)release();
-      else expire();
-      const prompt=viewer===body.viewer&&!terminal?interactions.question():undefined;
-      // Do not resend an attachment, the full handoff or a large patch on every poll.
-      return {cursor,events:events.filter(item=>item.index>after),terminal,
-        question:prompt&&seenQuestion===prompt.id?{id:prompt.id}:prompt};
-    });
-    // Reattach only from the submitting tab. Keep metadata, never retain
-    // the full request (draft, image samples and attachments) for discovery.
-    const {viewer,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,version,revision,draftKey}=body;
-    if(typeof viewer==='string'&&typeof session==='string'){
-      jobs.get(job).ticket={viewer,job,id,session,action,prompt,frame,model,thinking,scope,engine,direct,settings,
-        version,revision,draftKey,started:Date.now()};
-    }
-    expire();
-    operations++;
-    void work(controller.signal,event=>{
-      // A contact sheet can be large. Only the newest one is useful on reconnect.
-      if(event.phase==='stagePreview'){
-        const previous=events.findIndex(item=>item.event.phase==='stagePreview');
-        if(previous>=0)events.splice(previous,1);
-      }
-      if(event.phase==='receiving'&&events.at(-1)?.event.phase==='receiving')events.pop();
-      events.push({index:++cursor,event});
-      if(events.length>128)events.shift();
-    },interactions).then(result=>{terminal={result};},error=>{terminal={error:error.message||String(error)};})
-      .finally(()=>{interactions.close();operations--;if(jobs.has(job))expire();});
-    return {job};
-  }
   async function handle(req,res) {
-    const host='127.0.0.1:'+server.address().port;
+    const fileMode=transport==='file-bearer';
+    const host=fileMode?undefined:'127.0.0.1:'+server.address().port;
     // Sandboxed preview frames have opaque origins. Permit only browser font loads,
     // never cross-origin script reads, API calls or writes.
     const font=req.method==='GET'&&req.headers.origin==='null'&&req.headers['sec-fetch-dest']==='font'&&
       /^\/assets\/[^?]+\.woff2?$/i.test(req.url);
-    if (req.headers.host!==host || (!font&&req.headers.origin && req.headers.origin!=='http://'+host))
+    if (!fileMode && (req.headers.host!==host || (!font&&req.headers.origin && req.headers.origin!=='http://'+host)))
       return res.writeHead(403).end();
     if(req.method==='GET'&&req.url==='/editor-session')return session.accept(req,res);
     if(req.method==='GET'&&req.url==='/editor-status')return respond(req,res,['text/plain',session.active()?'busy':'free']);
@@ -266,7 +223,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     if(font)res.setHeader('Access-Control-Allow-Origin','null');
     const json = value=>respond(req,res,['application/json',JSON.stringify(value)]);
     if(req.method==='POST'&&['/hotfix/ready','/hotfix/retry','/hotfix/failed'].includes(req.url)){
-      if(!req.headers.origin||req.headers['content-type']!=='application/json')return res.writeHead(403).end();
+      if((!fileMode&&!req.headers.origin)||req.headers['content-type']!=='application/json')return res.writeHead(403).end();
       let ticket='';
       for await(const data of req){
         ticket+=data;
@@ -288,12 +245,12 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       return json({ok:true});
     }
     if(req.method==='POST'&&req.url==='/import/checked'){
-      if(!req.headers.origin)return res.writeHead(403).end();
+      if(!fileMode&&!req.headers.origin)return res.writeHead(403).end();
       importCheck(req.headers['x-import-check']).approve();
       return json({ok:true});
     }
     if (req.method==='POST'&&req.url==='/import') {
-      if (!req.headers.origin||req.headers['content-type']!=='application/octet-stream') return res.writeHead(403).end();
+      if ((!fileMode&&!req.headers.origin)||req.headers['content-type']!=='application/octet-stream') return res.writeHead(403).end();
       const state=await refresh();
       if(req.headers['x-vidbricks-version']!==state.version)throw Error('工程已变化，请先重新载入');
       const id=req.headers['x-import-check'];
@@ -313,11 +270,11 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       }
     }
     if (req.method==='POST' && ['/online-library','/notes','/ai-job','/chats','/drawing','/control-audit','/resources','/ai','/batch','/save','/mix','/export','/cancel'].includes(req.url)) {
-      if (!req.headers.origin || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
+      if ((!fileMode&&!req.headers.origin) || req.headers['content-type']!=='application/json') return res.writeHead(403).end();
       const chunks=[];
       // A local recheck compares the sent draft, the live draft and the proposal.
       const limit=req.url==='/online-library'?14*1024*1024:req.url==='/resources'?92_000_000:
-        req.url==='/ai'?projectBytes*3+100_000:
+        req.url==='/ai'?aiRequestBytes:
         ['/save','/export','/mix','/drawing','/control-audit','/batch'].includes(req.url)?projectBytes*2+100_000:8_100_000;
       let bytes=0;
       for await (const chunk of req) {
@@ -329,13 +286,16 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       if(!session.allows(req))return res.writeHead(409).end('编辑会话已失效');
       if(req.url==='/ai-job'){
         if(body.command==='pending'&&typeof body.viewer==='string'){
-          const pending=[...jobs.values()].map(p=>p.ticket).filter(t=>t&&t.viewer===body.viewer&&t.id===body.id);
-          return json({pending});
+          return json({pending:jobs.pending(body.viewer,body.id,body.hold)});
         }
-        const poll=jobs.get(body.job);
-        if(!poll)return res.writeHead(410).end('任务已结束或连接过期，请查看会话记录');
         if(body.command&&!['stop','release','answer'].includes(body.command))return res.writeHead(400).end();
-        return json(poll(body));
+        const control=new AbortController();
+        res.once('close',()=>control.abort());
+        const response=await jobs.poll(body,control.signal);
+        if(res.destroyed)return;
+        if(!session.allows(req))return res.writeHead(409).end('编辑会话已失效');
+        if(!response)return res.writeHead(410).end('任务已结束或连接过期，请查看会话记录');
+        return json(response);
       }
       if(req.url==='/chats'){
         const control=new AbortController();
@@ -423,15 +383,11 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const {assistant}=(await business())['assistant.mjs']??await import('./assistant.mjs');
-        const liveHistory=(composition,session)=>{
-          if(typeof composition!=='string'||typeof session!=='string')return [];
-          try{return chats.list({project:hash(directory),composition,session}).messages??[];}
-          catch{return [];} // A transient history read must not break the request.
-        };
+        const {liveHistory}=chats;
         if((res.destroyed||controller.signal.aborted)&&!(body.live===true&&body.detached===true))return;
         if(state!==current)throw Error('工程已变化，请重新预览');
         if(body.live===true&&body.detached===true){
-          return json(launch(body,async(signal,report,interactions)=>{
+          return json(jobs.launch(body,async(signal,report,interactions)=>{
             const finish=chats.track(body);
             try{
               const result=await assistant({directory,executable,agent,state,signal,liveHistory,
@@ -593,7 +549,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
         // A Node-only change needs no browser reload. Dropping a previously
         // active UI overlay still switches the page back to the built-in UI.
         return json({version:state.version,revision:state.job.revision,
-          hotfix:hasEditor(patch)?patch.sequence:0,working:Boolean(active||batch?.busy||operations)});
+          hotfix:hasEditor(patch)?patch.sequence:0,working:Boolean(active||batch?.busy||operations||jobs.busy)});
       }
       default: {
         const data=state.assets.get(req.url)??readMedia(directory,state.job.manifest,req.url);
@@ -607,7 +563,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
     res.setHeader('X-Frame-Options','DENY');
     res.setHeader('X-Content-Type-Options','nosniff');
     if(req.url.startsWith('/assets/')) res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; sandbox");
-    const operation=req.method==='POST';
+    const operation=req.method==='POST'&&req.url!=='/ai-job';
     if(operation)operations++;
     handle(req,res).finally(()=>{if(operation)operations--;}).catch(error=>{
       if (!res.headersSent) res.writeHead(422,{'content-type':'text/plain;charset=utf-8'});
@@ -617,14 +573,34 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
   const stat=fs.statSync(directory,{bigint:true});
   const identityKey=stat.ino?stat.dev+'/'+stat.ino:fs.realpathSync(directory);
   const release=lockSession('editor:'+identityKey,'此工程已打开，请回到原编辑器',localFolder(directory,'editors'));
-  try{await new Promise((ok,fail)=>server.once('error',fail).listen(port,'127.0.0.1',ok));}
-  catch(err){release();throw err;}
+  if(transport==='loopback-http'){
+    try{await new Promise((ok,fail)=>server.once('error',fail).listen(port,'127.0.0.1',ok));}
+    catch(err){
+      if(!['EPERM','EACCES','EADDRNOTAVAIL'].includes(err?.code)){release();throw err;}
+      transport='file-bearer';
+    }
+  }
+  if(transport==='file-bearer'){
+    try{
+      fileBridge=startFileHttpBridge({directory:path.join(localFolder(directory,'editor'),'http-bridge'),handle});
+      const n=await pageBuild(current),build=n?builds.get(n):{script:current.script,css:current.css};
+      const ticket=bootTicket(n,current.version);
+      fileBridge.browserPage=writeFileEditorPage({directory:fileBridge.directory,token:fileBridge.token,
+        language,ticket,sequence:n,script:build?.script??current.script,css:build?.css??current.css,icon:current.icon,
+        claimEditor:claimEditor.toString()});
+    }
+    catch(error){release();throw Error('编辑器文件通道无法启动。请检查工程目录权限。',{cause:error});}
+  }
   let chats,releaseArt;
   try{
-    chats=openChats(directory,server.address().port);
+    chats=openChats(directory,transport==='loopback-http'?server.address().port:0);
     releaseArt=retainArt(directory);
   }catch(err){chats?.close();server.close();release();throw err;}
-  return {url:'http://127.0.0.1:'+server.address().port,async close(){for(const check of checks.values())check.close();for(const poll of jobs.values())poll({command:'shutdown'});chats.close();releaseArt();server.close();server.closeAllConnections();try{await batch?.close();}finally{release();}}};
+  const info={transport,url:transport==='loopback-http'?'http://127.0.0.1:'+server.address().port:undefined,
+    directory:fileBridge?.directory,token:fileBridge?.token,browserPage:fileBridge?.browserPage,
+    browserUrl:fileBridge?.browserPage?pathToFileURL(fileBridge.browserPage).href:undefined};
+  return {...info,request:transport==='file-bearer'?options=>requestFileHttp(info,options):undefined,
+    async close(){for(const check of checks.values())check.close();jobs.close();chats.close();releaseArt();fileBridge?.close();if(server.listening)server.close();server.closeAllConnections();session.release();try{await batch?.close();}finally{release();}}};
 }
 
 if (process.argv[1]===fileURLToPath(import.meta.url)) {

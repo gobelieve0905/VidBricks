@@ -122,6 +122,8 @@ Transport Adapter 只负责启动、认证、流式输出、取消、重连和�
 }
 ```
 
+受限桌面沙箱禁止本机监听时，Host 会把 `transport` 切换为 `file-bearer`，在工程 `.vidbricks/agent-turns/` 或用户状态目录创建权限为 700 的临时桥接目录。此时客户端应使用 VidBricks 提供的桥接客户端读取 `VIDBRICKS_AGENT_HOST_BRIDGE_TRANSPORT` 和 `VIDBRICKS_AGENT_HOST_BRIDGE_DIRECTORY`，不要直接对空的 `VIDBRICKS_AGENT_HOST_BRIDGE_URL` 调用 `fetch`。桥接目录只保留当前回合，关闭或取消时删除。工作区读写和任务工具仍可继续，网络能力按客户端实际权限协商，不能从 Host 的桥接状态推断网络已开启。
+
 内部面板和外部终端必须使用相同的 RunSpec。只有展示方式、消息传输和审批 UI 可以不同。
 
 当前 P1 接线方式如下。Transport 描述遵守 [`docs/schemas/agent-transport.v1.schema.json`](schemas/agent-transport.v1.schema.json)。

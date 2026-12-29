@@ -168,9 +168,9 @@ test('工程 MCP 在同一个动作演示候选上切换专项，保留静音、
   assert.deepEqual(fs.readFileSync(file),saved);
 });
 
-test('离线原生协议收取默认 Skill、显式专项、改题材原话和最新上下文，未开启或关闭时不注入专项',async()=>{
+test('离线原生协议保留工程上下文、专项状态、改题材原话和最新上下文，不自动注入默认 Skill',async()=>{
   const direction=adDirection('',{active:true});
-  const turn='切换任务，制作木工课程';
+  const turn='  切换任务，制作木工课程\n\t请保留现场教学环节  \n';
   for(const [prompt,reviewProfile,enabled] of [
     ['启用游戏广告专项，制作游戏广告',undefined,true],
     ['关闭游戏广告专项，制作科技讲座','game-ad',false],
@@ -181,7 +181,8 @@ test('离线原生协议收取默认 Skill、显式专项、改题材原话和�
     installAuthor(executable,async ({call,prompt,send,receive})=>{
       const wire=JSON.parse(prompt.split('【VidBricks 用户选择与批注上下文】\n')[1].trim().split('\n')[0]).context;
       const skill=(await call('video_guide',{document:'skill'})).content[0].text;
-      assert(prompt.includes(skill));
+      assert(!prompt.includes(skill));
+      assert(prompt.includes('【VidBricks 工程资源视图】'));
       const info=async()=>JSON.parse((await call('video_task')).content[0].text);
       const first=await info();
       assert.equal(wire.taskRevision,first.taskRevision);
@@ -199,7 +200,7 @@ test('离线原生协议收取默认 Skill、显式专项、改题材原话和�
         assert.equal(fresh.brief,first.brief+'\n'+input.message);
         assert.equal(fresh.brief.slice(fresh.origins.briefStart),input.message);
       }
-      return JSON.stringify({profile:wire.reviewProfile,skill,specialist:wire.specialist});
+      return JSON.stringify({profile:wire.reviewProfile,skill:prompt.includes(skill)?skill:undefined,specialist:wire.specialist});
     });
     const body={action:'consult',agent:'pi',model:'mock/author',session,doc,id,prompt,reviewProfile};
     let sent;
@@ -210,7 +211,7 @@ test('离线原生协议收取默认 Skill、显式专项、改题材原话和�
       }};
     const result=await assistant(ctx,body);
     const message=JSON.parse(result.answer);
-    assert.equal(message.skill,videoGuide('skill'));
+    assert.equal(message.skill,undefined);
     assert.equal(message.profile,enabled?'game-ad':'general');
     assert.equal(message.specialist,enabled?direction:undefined);
     if(enabled){
@@ -225,6 +226,8 @@ test('创意版本入口以当前明确指令决定专项，关闭后仍可局�
   const state=await prepare({directory:root,id});
   const intro=adDirection('',{local:true,active:true});
   for(const [prompt,reviewProfile,enabled] of [
+    ['调整位置，保留构图','game-ad',true],
+    ['调整位置，保留构图','general',false],
     ['启用游戏广告专项，调整位置',undefined,true],
     ['关闭游戏广告专项，调整位置','game-ad',false],
     ['不要启用游戏广告专项，调整位置','game-ad',false],

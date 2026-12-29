@@ -39,6 +39,7 @@ export function piClient(entry,ctx){
     function finish(aborted){
       active=false;
       if(aborted||['aborted','error'].includes(last?.stopReason))return io.fail(Error(publicText(last?.errorMessage||'Pi 已中断')));
+      if(last?.stopReason==='stop')ctx.replyImages?.add(last.content);
       const answer=last?.content?.filter(b=>b.type==='text').map(b=>b.text).join('\n')??'';
       io.finish({answer,session,usage:last?.usage});
     }
@@ -90,7 +91,7 @@ export function piClient(entry,ctx){
           if(Date.now()-lastUpdate>=400){receive(ctx,characters);lastUpdate=Date.now();}
         }
       }
-      if(e.type==='message_end'&&e.message?.role==='assistant'){
+      if(active&&e.type==='message_end'&&e.message?.role==='assistant'){
         last=e.message;
         for(const block of last.content??[])
           if(block.type==='thinking'&&typeof block.thinking==='string'&&block.thinking.length>reasoning){

@@ -1,4 +1,5 @@
 // Run with a standalone headless shell. No real submissions or external requests.
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,7 +14,7 @@ const directory=path.join(tmp,'sample');
 const original=globalThis.fetch,posts=[];
 let browser,editor;
 try{
-  fs.cpSync('starter',directory,{recursive:true});
+  copyStarter(directory);
   globalThis.fetch=async (url,opts)=>{
     assert.equal(url,'https://vidbrickslibrary.gobelievehub.top/api/v1/submissions');
     const body=JSON.parse(opts.body);

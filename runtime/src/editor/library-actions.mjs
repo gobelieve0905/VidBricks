@@ -10,6 +10,7 @@ import {ui} from '../../../src/language.mjs';
 import {editResources} from '../../../src/resources.mjs';
 import {copyInstances,compatibleMedia,editableAsset,usageTargets,replaceMedia} from './library-model.mjs';
 import {button,el,dropdown,modal,field,input} from './forms.mjs';
+import {imageZoom} from './zoom.mjs';
 
 import {soundEditor} from './sound.mjs';
 export function resourceActions(ctx,catalog){
@@ -62,14 +63,37 @@ export function resourceActions(ctx,catalog){
     const result=copyInstances(scene,read().draft,ids,frame,pivot);
     commit(result.values);select(result.ids,frame);catalog.hub.record(items);
   });
+  let viewer;
+  function clearPreview(){
+    viewer?.dispose();
+    viewer=null;
+    const main=get('media'),player=main.querySelector('audio,video');
+    if(player){
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+    }
+    main.replaceChildren();
+  }
   function preview(file){
     pause();catalog.stop();catalog.hub.record([file]);
+    clearPreview();
+    const name=file.name||file.path,main=get('media');
     const media=el(file.kind==='image'?'img':file.kind);
-    if(file.kind!=='image')media.controls=true;
+    const filename=get('filename');
+    filename.title=filename.textContent=name;
+    main.append(media);
+    if(file.kind==='image'){
+      media.alt=name;
+      viewer=imageZoom({dialog,head:dialog.querySelector('header'),main},media);
+      media.onload=()=>{
+        if(!main.contains(media))return;
+        viewer.setReady(true);
+        filename.title+=' · '+media.naturalWidth+' × '+media.naturalHeight;
+      };
+    }else media.controls=true;
     media.src=assetUrl(file.path);
-    get('media').replaceChildren(media);
     get('addAsset').dataset.path=file.path;
-    get('filename').textContent=file.name||file.path;
     const targets=get('targets');
     targets.replaceChildren();
     for(const n of read().bound.graph.all){
@@ -80,7 +104,7 @@ export function resourceActions(ctx,catalog){
     get('apply').onclick=()=>{dialog.close();replace([targets.value],file);};
     dialog.showModal();
   }
-  dialog.onclose=()=>get('media').replaceChildren();
+  dialog.onclose=()=>{if(!dialog.open)clearPreview();};
   function send(items){
     if(!get('aiPrompt'))get('assistant').click();
     get('aiPrompt')?.dispatchEvent(new CustomEvent('resources',{detail:items}));

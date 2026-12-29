@@ -1,5 +1,6 @@
 import {PNG} from 'pngjs';
 import {layerFrame,layerGraph} from '../src/layers.mjs';
+import {captureStill,seekAndCapture} from '../scripts/render/surface.mjs';
 
 // Compare the actual composite with and without one subject. Do not infer
 // occlusion from geometry, alpha or the ordering of bounding boxes.
@@ -44,9 +45,7 @@ export function occlusionAudit(scene,values,ids,frames){
           const batch=await page.evaluate(()=>!!document.querySelector('#stage canvas[data-single-plane="false"]'));
           if(!batch)continue;
           const compare=async action=>{
-            signal?.throwIfAborted();
-            await page.evaluate((f,id,action)=>window.seekFrame(f,id,action),f,id,action);
-            const pixels=PNG.sync.read(await page.screenshot({type:'png',optimizeForSpeed:true}));
+            const pixels=PNG.sync.read(await captureStill(page,f,{signal,trial:{subject:id,move:action}}));
             return !pixels.data.equals(original.data);
           };
           try{
@@ -65,7 +64,7 @@ export function occlusionAudit(scene,values,ids,frames){
             signal?.throwIfAborted();
             incomplete.add(id);
           }finally{
-            await page.evaluate(f=>window.seekFrame(f),f);
+            await page.evaluate(seekAndCapture,{f});
           }
           continue;
         }

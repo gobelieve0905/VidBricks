@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import {loopbackTest} from './loopback.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,7 +41,7 @@ await vb.writeText('work/result.json',JSON.stringify({objects}));
 const json=reply=>JSON.parse(reply.content[0].text);
 const picture=reply=>reply.content.find(c=>c.type==='image')?.data;
 
-test('窗口与工程 MCP 用同一工具链读原件、运行脚本、暂存源文件、抽帧验收，互不共享工作区且原件不变',async t=>{
+loopbackTest('窗口与工程 MCP 用同一工具链读原件、运行脚本、暂存源文件、抽帧验收，互不共享工作区且原件不变',async t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'vb-author-parity-'));
   let client;
   t.after(async()=>{

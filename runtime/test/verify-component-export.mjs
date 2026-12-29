@@ -1,3 +1,4 @@
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +10,7 @@ import {withPage} from '../../scripts/render/browser.mjs';
 
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'vb-component-export-'));
 const directory=path.join(home,'fixture');
-fs.cpSync(path.resolve(import.meta.dirname,'../../starter'),directory,{recursive:true});
+copyStarter(directory);
 const plan=path.join(directory,'vidbricks-project.json'),refine=path.join(directory,'vidbricks-refine.json');
 const manifest=JSON.parse(fs.readFileSync(plan));
 const tile=manifest.compositions[0].objects.find(n=>n.id==='cards:b:tile');

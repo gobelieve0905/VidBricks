@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {createPublicKey,randomUUID,verify} from 'node:crypto';
 import {hash,saveJson} from '../src/files.mjs';
+import {stateDir} from '../src/state.mjs';
 import {nodeFiles,probeNode} from './node-hotfix.mjs';
 import publisher from './hotfix-key.mjs';
 import {bundle,root} from './build.mjs';
@@ -194,7 +195,9 @@ async function download(request,timeout){
 
 // Each installation is an immutable full overlay. A rejection marker preserves
 // the high-water mark so a failed update is never installed again automatically.
-export function hotfixStore({home=process.env.VIDBRICKS_HOME||path.join(os.homedir(),'.vidbricks'),
+// Keep hotfix state on the same writable, stable root as the daemon and Agent
+// Host. `stateDir` already falls back when the user's home is read-only.
+export function hotfixStore({home=process.env.VIDBRICKS_HOME||stateDir,
   key=publisher,request=fetch}={}){
   const publicKey=typeof key==='string'?createPublicKey(key):key;
   const fingerprint=hash(publicKey.export({type:'spki',format:'der'})).slice(0,24);

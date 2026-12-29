@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import {checkImeKeys} from './ime-keys.mjs';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {startEditor} from '../editor.mjs';
@@ -328,6 +329,7 @@ async function verify({page,info}) {
   assert.deepEqual(channels.editable,[true,true,true,true,true,true]);
   const originalX=(await readKeys())[0].x;
   await (await tree(page,'.keyLane .keyValue')).click();
+  await checkImeKeys(page,'#agent-layers >>> .editKeyValue',['Enter','Escape']);
   await page.keyboard.type(String(originalX+1));await page.keyboard.press('Enter');await ready(page);
   assert.equal((await readKeys())[0].x,originalX+1);
   await rollback();assert.equal((await readKeys())[0].x,originalX);

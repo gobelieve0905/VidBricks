@@ -1,6 +1,8 @@
 import {ui} from '../../../src/language.mjs';
 import {icon} from './icons.mjs';
 
+export {imeKey,submitKey,onEnter} from '../../../src/keyboard.mjs';
+
 export function el(tag,cls='',text) {
   const node=document.createElement(tag);
   if(cls)node.className=cls;

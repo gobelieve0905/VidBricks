@@ -37,18 +37,24 @@ for (const [platform, source] of [
   }
 }
 
-// Tools moved to the recent-projects row. Windows assigns the labels in
-// declaration order, so check the actual button bounds there.
+// Check the Windows bounds used in both header arrangements, independent
+// of the order in which the button labels are assigned.
 assert(macHome.indexOf('新建工程') < macHome.indexOf('打开工程'));
 assert(macHome.indexOf('打开工程') < macHome.indexOf('最近使用'));
 assert(macHome.indexOf('最近使用') < macHome.indexOf('插件与工具'));
 function buttonPosition(name) {
-  const match=windowsHome.match(new RegExp('var '+name+'=AddButton[(]header,"",\\w+,(\\d+),(\\d+)'));
-  assert(match,name);
-  return {x:Number(match[1]),y:Number(match[2])};
+  const field=windowsHome.match(new RegExp(name+'[.]Bounds=layout[.](\\w+);'))?.[1];
+  assert(field,name);
+  const bounds=theme.match(new RegExp(field+'=Box[(]width-(\\d+),(ActionsTop|\\d+),(\\d+),(\\d+)[)]'));
+  assert(bounds,field);
+  return {rightOffset:Number(bounds[1]),top:bounds[2],width:Number(bounds[3]),height:Number(bounds[4])};
 }
 const create=buttonPosition('newButton'),open=buttonPosition('openButton'),tools=buttonPosition('toolsButton');
-assert(create.x<open.x&&create.y===open.y&&tools.y>open.y);
+const tops=theme.match(/ActionsTop=stacked\?(\d+):(\d+)/);
+assert(tops&&create.top==='ActionsTop'&&open.top===create.top);
+assert(create.rightOffset-create.width>open.rightOffset&&open.rightOffset>=open.width);
+for(const top of tops.slice(1))assert(Number(tools.top)>Number(top)+Math.max(create.height,open.height));
+assert(tools.rightOffset>=tools.width);
 
 const dialogs=fs.readFileSync(new URL('windows/Dialogs.cs', root), 'utf8');
 for(const phrase of ['将旧工程转换为可编辑副本？','原件保留在原位置，副本包含素材和转换报告。','另存副本…','信任并打开','准备离线渲染']) {

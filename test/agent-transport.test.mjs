@@ -22,7 +22,8 @@ test('外部 Transport Adapter 从 RunSpec 注入 cwd、环境和 App Bridge',as
   const host=createAgentHost({root,selection:{targets:['title']}});
   const entry={id:'transport-fixture',protocol:'exec',identity:'transport-fixture',command:process.execPath,prefix:[],nativePath:[]};
   const runtime=await host.prepareRuntime({entry,surface:'external'});
-  const source="const fs=(await import('node:fs')).default;const r=await fetch(process.env.VIDBRICKS_AGENT_HOST_BRIDGE_URL,{method:'POST',headers:{Authorization:'Bearer '+process.env.VIDBRICKS_AGENT_HOST_BRIDGE_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sessionId:process.env.VIDBRICKS_AGENT_HOST_SESSION,runId:process.env.VIDBRICKS_AGENT_HOST_RUN_ID,method:'selection.get',args:{}})});const b=await r.json();fs.writeFileSync('transport-result.json',JSON.stringify({cwd:process.cwd(),workspace:process.env.VIDBRICKS_AGENT_HOST_WORKSPACE,selection:b.result}));";
+  const bridgeModule=new URL('../src/agent-bridge-client.mjs',import.meta.url).href;
+  const source=`const fs=(await import('node:fs')).default;const {callAgentBridge}=await import(${JSON.stringify(bridgeModule)});const selection=await callAgentBridge({transport:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_TRANSPORT,endpoint:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_URL,directory:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_DIRECTORY,token:process.env.VIDBRICKS_AGENT_HOST_BRIDGE_TOKEN,sessionId:process.env.VIDBRICKS_AGENT_HOST_SESSION,runId:process.env.VIDBRICKS_AGENT_HOST_RUN_ID},'selection.get',{});fs.writeFileSync('transport-result.json',JSON.stringify({cwd:process.cwd(),workspace:process.env.VIDBRICKS_AGENT_HOST_WORKSPACE,selection}));`;
   const descriptor=prepareAgentTransport({runSpec:runtime.runSpec,entry,args:['--input-type=module','-e',source]});
   assert.equal(descriptor.cwd,fs.realpathSync(root));
   assert.equal(descriptor.env.VIDBRICKS_AGENT_HOST_WORKSPACE,fs.realpathSync(root));

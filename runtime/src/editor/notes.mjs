@@ -1,6 +1,6 @@
 import {detailParameters,parameter} from '../effect-detail.mjs';
 import {effectKey,localDetails} from '../note-detail.mjs';
-import {el,button,field,input,dropdown} from './forms.mjs';
+import {el,button,field,input,dropdown,imeKey} from './forms.mjs';
 import {ui} from '../../../src/language.mjs';
 import {pointAt,noteFrame,noteDigest} from '../notes.mjs';
 import {eventAt,groupNotes,notePrompt,reviewGroups,statusOf,associations} from '../note-review.mjs';
@@ -421,7 +421,7 @@ export function mountNotes({noteBoxes,related,seek,get,scene,read,select,studio,
   get('select').addEventListener('click',close);get('hand').addEventListener('click',close);
   window.addEventListener('blur',cancel);
   window.addEventListener('keydown',e=>{
-    if(e.isComposing||e.keyCode===229||document.querySelector('dialog[open]'))return;
+    if(imeKey(e)||document.querySelector('dialog[open]'))return;
     if(panel.contains(e.target)&&e.key!=='Escape'&&e.target.matches('input,textarea,select,button')){e.stopPropagation();return;}
     if(e.key==='Escape'&&!panel.hidden){
       e.stopImmediatePropagation();

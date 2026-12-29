@@ -36,6 +36,32 @@ test('offline scan and copy keep original bytes and never reuse legacy packages 
   assert.deepEqual(one.job,two.job);
   assert.equal(one.job.scene.duration,90);
 });
+
+test('migration preserves the optional decomposition sidecar without making it a core import requirement',async t=>{
+  const {root,copy,options}=fixture(t);
+  const sidecar='{"schemaVersion":1,"task":"video-decomposition","status":"partial"}\n';
+  fs.writeFileSync(path.join(root,'vidbricks-decomposition.json'),sidecar);
+  const before=scanProject(root);
+  const result=await migrateProject(root,copy,options);
+  assert.equal(result.decompositionMetadata.status,'copied');
+  assert.equal(result.decompositionMetadata.digest.length,64);
+  assert.equal(fs.readFileSync(path.join(copy,'vidbricks-decomposition.json'),'utf8'),sidecar);
+  assert.deepEqual(scanProject(root),before);
+  assert.equal(scanProject(copy).status,'current');
+  const report=JSON.parse(fs.readFileSync(path.join(copy,'migration-report.json'),'utf8'));
+  assert.deepEqual(report.decompositionMetadata,result.decompositionMetadata);
+});
+
+test('invalid optional decomposition metadata is copied as-is and does not block migration',async t=>{
+  const {root,copy,options}=fixture(t);
+  const sidecar='{ this is retained for later repair }\n';
+  fs.writeFileSync(path.join(root,'vidbricks-decomposition.json'),sidecar);
+  const result=await migrateProject(root,copy,options);
+  assert.equal(result.decompositionMetadata.status,'copied');
+  assert.equal(fs.readFileSync(path.join(copy,'vidbricks-decomposition.json'),'utf8'),sidecar);
+  assert.equal(scanProject(copy).status,'current');
+});
+
 test('hand-drawn JSX can use nested TSX and static asset helpers without loading the old engine',async t=>{
   const {root,copy,options}=fixture(t);
   const art=path.join(root,'src/art.jsx');

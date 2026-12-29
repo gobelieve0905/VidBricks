@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import {registerHooks} from 'node:module';
 import {prepare,publishPreview} from '../host.mjs';
 import {root,bundle,digestInputManifest} from '../build.mjs';
 import {audit} from '../rights.mjs';
@@ -20,6 +21,29 @@ function fixture(t) {
     fs.cpSync(path.join(root,f),path.join(dir,f),{recursive:true});
   return dir;
 }
+
+test('离线编辑和查看历史无需根目录依赖或启动原生连接',async()=>{
+  const shared=new URL('../../src/',import.meta.url).href;
+  const hooks=registerHooks({resolve(specifier,context,next){
+    const result=next(specifier,context);
+    if(context.parentURL?.startsWith(shared)){
+      assert.ok(result.url.startsWith('node:')||specifier.startsWith('.'),
+        context.parentURL+' → '+specifier);
+    }
+    assert.notEqual(result.url,shared+'agent-connection.mjs');
+    return result;
+  }});
+  try{
+    const {startEditor}=await import('../editor.mjs');
+    assert.equal(typeof startEditor,'function');
+    const {activityLog}=await import('../assistant-history.mjs');
+    const log=activityLog();
+    log.append({phase:'commentary',text:'索引已就绪 Bearer DEMO_ONLY'});
+    log.append({phase:'tool',tool:'read asset',call:6,input:'private'});
+    assert.deepEqual(log.rows,[{phase:'commentary',text:'索引已就绪 [redacted]'},
+      {phase:'tool',tool:'read asset',call:6}]);
+  }finally{hooks.deregister();}
+});
 
 test('scene selection, duration, independent entry, resource URLs and invalid mode combinations',async()=>{
   const {job,inputs,script} = await prepare();

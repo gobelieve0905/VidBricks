@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import {fileEditorHtml} from '../src/file-http-browser.mjs';
+
+const root=path.resolve(import.meta.dirname,'..');
+
+test('Windows 内置编辑器通过 WebView2 消息通道启动',()=>{
+  const html=fileEditorHtml({token:'a'.repeat(64),claimEditor:'()=>true',script:'window.__editorReady=true;'});
+  assert.match(html,/const webview=window\.chrome\?\.webview/);
+  assert.match(html,/webview\.postMessage\(JSON\.stringify\(\{type:'fetch'/);
+  assert.match(html,/async function connectEmbedded\(\)/);
+  assert.match(html,/if\(webview\)connectEmbedded\(\)/);
+  const embedded=html.slice(html.indexOf('async function connectEmbedded'));
+  assert.doesNotMatch(embedded,/showDirectoryPicker/);
+  assert.match(embedded,/window\.fetch=nativeRequest/);
+});
+
+test('Windows 构建随应用打包 WebView2 组件且不打开外部浏览器',()=>{
+  const host=fs.readFileSync(path.join(root,'windows/WebView2Host.cs'),'utf8');
+  const smoke=fs.readFileSync(path.join(root,'test/windows-webview2-smoke.cs'),'utf8');
+  const build=fs.readFileSync(path.join(root,'scripts/desktop/build-windows.mjs'),'utf8');
+  const installer=fs.readFileSync(path.join(root,'windows/installer.iss'),'utf8');
+  const studio=fs.readFileSync(path.join(root,'windows/Studio.cs'),'utf8');
+  for(const name of ['Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','WebView2Loader.dll'])
+    assert.match(build,new RegExp(name.replaceAll('.','\\.')));
+  assert.match(build,/windows-webview2-smoke\.cs/);
+  assert.match(build,/WebView2Smoke\.exe/);
+  assert.match(build,/VIDBRICKS_WEBVIEW2_SMOKE/);
+  assert.match(smoke,/WebView2Host\.RuntimeErrorMessage/);
+  assert.match(smoke,/document\.querySelector\('#vidbricks-file-connect'\)/);
+  for(const name of ['Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','WebView2Loader.dll'])
+    assert.match(installer,new RegExp(name.replaceAll('.','\\.')));
+  for(const name of ['Microsoft.Web.WebView2.WinForms.dll','Microsoft.Web.WebView2.Core.dll','WebView2Loader.dll'])
+    assert.ok(fs.statSync(path.join(root,'windows/webview2',name)).size>1024,name+' 未随源码提供');
+  assert.match(host,/Microsoft\.Web\.WebView2\.WinForms/);
+  assert.match(host,/WebMessageReceived/);
+  assert.match(host,/PostWebMessageAsJson/);
+  assert.match(host,/String\.IsNullOrEmpty\(worker\.FileTransportToken\)/);
+  assert.match(host,/worker\.SendFileRequest\(message\)/);
+  assert.match(host,/FileTransportToken/);
+  assert.match(host,/requestId/);
+  assert.match(fs.readFileSync(path.join(root,'windows/webview2/VERSION.txt'),'utf8'),/1\.0\.2903\.40/);
+  assert.match(studio,/WebView2Host\.Open\(this,worker,worker\.Url\)/);
+  const embedded=studio.slice(studio.indexOf('void ShowStudio(Workspace worker)'));
+  assert.match(embedded,/if\(worker!=null && !String\.IsNullOrEmpty\(worker\.FileTransportToken\)\)/);
+  assert.match(embedded,/WebView2Host\.Open\(this,worker,worker\.Url\)/);
+});
+

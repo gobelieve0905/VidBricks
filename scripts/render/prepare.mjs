@@ -7,6 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {pipeline} from 'node:stream/promises';
 import {rendererContract} from './renderer-contract.mjs';
+import {stateDir} from '../../src/state.mjs';
 
 const version=rendererContract.shell.version;
 const builds={
@@ -47,9 +48,18 @@ const win=process.platform==='win32';
 const program='chrome-headless-shell'+(win?'.exe':'');
 const build=builds[process.platform+'-'+process.arch];
 // Keep executable resources outside document folders and the user's project.
-export const toolCache=()=>process.env.VIDBRICKS_TOOL_CACHE||path.join(
+const preferredToolCache=()=>path.join(
   win?(process.env.LOCALAPPDATA||path.join(os.homedir(),'AppData','Local')):
     path.join(os.homedir(),process.platform==='darwin'?'Library/Caches':'.cache'),'VidBricks','tools');
+export const toolCache=()=>{
+  if(process.env.VIDBRICKS_TOOL_CACHE)return path.resolve(process.env.VIDBRICKS_TOOL_CACHE);
+  const preferred=preferredToolCache();
+  try{
+    fs.mkdirSync(preferred,{recursive:true,mode:0o700});
+    fs.accessSync(preferred,fs.constants.W_OK);
+    return preferred;
+  }catch{return path.join(stateDir,'render-tools');}
+};
 const target=()=>path.join(toolCache(),version+'-'+build.platform);
 const run=promisify(execFile);
 const verified=new Map();

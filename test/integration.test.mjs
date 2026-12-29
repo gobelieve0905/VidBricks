@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {test} from 'node:test';
 import {formatModel, sessionModel} from './legacy/models.mjs';
+import {loopbackTest} from './loopback.mjs';
 
 const daemonPath = fileURLToPath(new URL('../src/daemon.mjs', import.meta.url));
 const listen = async server => {
@@ -26,7 +27,7 @@ async function until(fn, timeout = 30_000) {
   throw Error('Timed out waiting for fixture state');
 }
 
-test('Native peer stages edits in two projects, resumes history, and detects source conflicts', {timeout: 120_000}, async t => {
+loopbackTest('Native peer stages edits in two projects, resumes history, and detects source conflicts', {timeout: 120_000}, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vidbricks-test-'));
   const state = path.join(root, 'state');
   const agentDir = path.join(root, 'offline');

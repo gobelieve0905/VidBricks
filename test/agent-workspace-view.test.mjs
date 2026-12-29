@@ -1,3 +1,4 @@
+import {starterFixture} from './starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -66,7 +67,7 @@ test('project workspace view rejects symlinks and exposes JSON schemas for adapt
 });
 
 test('外部交接目录携带同一套项目资源工具',async t=>{
-  const root=path.resolve('starter');
+  const root=starterFixture(t);
   const doc={manifest:readJson(path.join(root,'vidbricks-project.json')),values:readRefinement(root).values};
   const result=await createWithAgent({agent:'external',cwd:root,prompt:'读取项目资源',
     handoff:async message=>{
@@ -80,8 +81,8 @@ test('外部交接目录携带同一套项目资源工具',async t=>{
   assert.equal(result.answer,'已读取');
 });
 
-test('窗口入口通过同一工具名读取绑定工程资源',async()=>{
-  const root=path.resolve('starter');
+test('窗口入口通过同一工具名读取绑定工程资源',async t=>{
+  const root=starterFixture(t);
   const studios=new Map([['token',{token:'token',ready:true,project:{id:'starter-project',root}}]]);
   const hub=createHub(studios);
   const result=await hub.dispatch({method:'project_read',path:'src/art.tsx'},AbortSignal.timeout(5000));
@@ -90,7 +91,7 @@ test('窗口入口通过同一工具名读取绑定工程资源',async()=>{
 });
 
 test('内置任务入口通过同一工具名读取项目资源',async t=>{
-  const root=path.resolve('starter');
+  const root=starterFixture(t);
   const doc={manifest:readJson(path.join(root,'vidbricks-project.json')),values:readRefinement(root).values};
   const {createAgentDraft}=await import('../src/agent-draft.mjs');
   const task=await createAgentDraft({root,id:'LayeredScene',projectId:'starter-project',doc,

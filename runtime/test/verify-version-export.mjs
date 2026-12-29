@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {checkImeKeys} from './ime-keys.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -62,6 +63,9 @@ try{
     };
     const save=async name=>{
       await set('#exportName',name);
+      await page.focus('#exportName');
+      await checkImeKeys(page,'#exportName');
+      assert.equal(await page.$eval('#saveExportVersion',n=>n.disabled),false);
       await page.click('#saveExportVersion');
       await page.waitForSelector('.exportPoints input:checked');
     };

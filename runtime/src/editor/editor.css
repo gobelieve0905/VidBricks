@@ -225,9 +225,12 @@ dialog::backdrop{background:#030309a3;backdrop-filter:blur(4px)}
 dialog header{border-bottom:1px solid var(--line);font-size:14px}
 dialog dl{padding:22px 23px 4px}
 kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2e2e35;padding:2px 7px;margin-left:4px}
-#media{display:grid;place-items:center;padding:18px;background:#16161a}
-#media>*{max-height:50vh;max-width:100%;width:100%;border-radius:7px}
-#replace{padding:16px;gap:10px}
+#media:not(.imageViewport){display:grid;place-items:center;background:#16161a}
+#media :is(video,audio){width:100%;max-height:60vh;min-width:0;object-fit:contain}
+#preview:has(audio){width:min(640px,92vw)}
+#preview footer{flex:none;flex-wrap:wrap}
+#replace{flex:1 1 300px;max-width:500px;min-width:0;gap:10px}
+#replace label{white-space:nowrap}
 #bench[data-library=closed] #library,.focus :is(#timeline,#expand,#rail),#unfold{display:none}
 #bench[data-library=closed] #unfold{display:flex}
 @container workspace (max-width:820px){
@@ -391,7 +394,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 @media(max-width:1130px){#tools #export{padding:0 6px}#export span{display:none}#export[data-task]:not([data-task=""]) svg{display:none}#export[data-task]:not([data-task=""]) span{display:inline}}
 @media(max-width:520px){#tools #launcher{display:none}}
 #importStatus{font-size:11px;color:var(--muted);margin:6px 15px 0;overflow-wrap:anywhere}
-#addAsset{margin:10px auto 3px;padding:0 14px}
+#preview #addAsset{margin-right:auto;height:33px}
 #assets button[draggable]{cursor:grab}
 #assets img{pointer-events:none}
 .drop-target{outline:2px dashed var(--accent);outline-offset:-3px}
@@ -437,7 +440,11 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #inspector .fields .typeAlert{color:#ffb07f}
 @media(max-width:720px){#typography .dialogBody{grid-template-columns:1fr}}
 
-#assistant{margin-left:6px;color:#ffb482;background:#332921;padding-inline:9px;gap:5px}
+#assistant{position:relative;margin-left:6px;color:#ffb482;background:#332921;padding-inline:9px;gap:5px}
+#assistant .aiNotice{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#assistant[data-activity]::after{content:"";position:absolute;right:-2px;top:-2px;background:#8db4ff;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 2px #1a1a1e}
+#assistant[data-activity=updated]::after{background:#74d9b2}
+#assistant[data-activity=waiting]::after{content:"?";background:#ffb56d;color:#251503;top:-5px;right:-5px;height:14px;width:14px;font:700 11px/14px system-ui}
 #assistant:hover{background:#473329}
 #assistant[aria-expanded=true]{background:var(--wash);box-shadow:inset 0 0 0 1px #ff914e66}
 #aiPanel{position:fixed;z-index:11}
@@ -736,7 +743,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .aiActivity .aiSent{max-height:3.2em;overflow:auto;color:var(--text);white-space:pre-wrap;line-height:1.5}
 
 /* Chat navigation and composer stay in place while messages scroll. */
-#aiSheet .chatPage{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden}
+#aiSheet .chatPage{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden;container-type:size}
 #aiSheet .aiSessions{flex:none}
 #aiSheet .aiSessionTools:not([hidden]){margin:10px}
 #aiSheet .aiSessionTools .aiSessionBar{flex-wrap:wrap}
@@ -751,6 +758,8 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .aiChips{overflow:auto;max-height:58px}
 #aiSheet .aiChips select[data-media-purpose]{max-width:100%;height:25px;font-size:11px}
 #aiSheet .aiChips button{overflow:hidden;max-width:100%;height:25px;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#ffb482;background:var(--wash)}
+#aiSheet .aiChips :is([data-whole-scope][aria-pressed=false],[data-previous-scope]){color:var(--muted);background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+#aiSheet .aiChips :is([data-whole-scope][aria-pressed=false],[data-previous-scope]):hover{color:var(--accent);box-shadow:inset 0 0 0 1px currentColor}
 #aiSheet .aiVersions{flex:1 1 100%;min-width:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:7px;font-size:12px;color:var(--ink)}
 #aiSheet footer:has(.aiActivity:not([hidden])) .aiVersions{display:none}
 #aiSheet .versionList{flex-wrap:nowrap;overflow:auto;max-width:100%}
@@ -765,11 +774,26 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .impactRow button{flex:none;font-size:11px}
 #aiSheet .aiTrace>div{max-height:100px;overflow:auto;line-height:1.75;color:var(--muted);font-size:12px}
 #aiSheet .aiForm .aiTrace{color:var(--muted)}
-#aiSheet .chatOptions{display:grid;gap:9px;overflow:auto;flex:none;margin-inline:14px;border-radius:12px;border:1px solid #404049;background:#242429;box-shadow:0 5px 14px #0002;padding:8px;max-height:46%}
+#aiSheet .chatOptions{display:grid;gap:9px;overflow:auto;overscroll-behavior:contain;margin-inline:14px;border-radius:12px;border:1px solid #404049;background:#242429;box-shadow:0 5px 14px #0002;padding:8px;max-height:46%}
 #aiSheet .chatOptions button{font-size:12px;padding:0 8px}
+#aiDraftReuse{width:min(500px,94vw)}
+#aiDraftReuse .dialogBody{display:grid;gap:8px;padding-top:8px;overscroll-behavior:contain}
+#aiDraftReuse .dialogBody strong{font-size:12px;color:var(--muted)}
+#aiDraftReuse .dialogBody div{white-space:pre-wrap;overflow-wrap:anywhere;max-height:21vh;overflow:auto;background:var(--well);padding:10px 12px;border-radius:8px;line-height:1.5;user-select:text}
+#aiDraftReuse footer{flex-wrap:wrap}
+#aiDraftReuse footer .warning:empty{display:none}
+#aiDraftReuse footer button:first-of-type{margin-right:auto}
 #aiSheet .aiQuick{display:grid;gap:2px}
+#aiSheet .aiQuick hr{width:100%;margin:4px 0;border:0;border-top:1px solid var(--line)}
 #aiSheet .aiQuick button{justify-content:flex-start;gap:9px;height:34px;background:transparent;text-align:left}
 #aiSheet .aiQuick button:hover{background:#38383f;color:var(--accent)}
+@container (height < 540px){
+  #aiSheet .dialogBody:has(+.chatOptions:not([hidden])){padding-block:0}
+  #aiSheet .chatOptions{padding:5px}
+  #aiSheet .aiQuick{grid-template-columns:repeat(auto-fit,minmax(min(166px,100%),1fr))}
+  #aiSheet .aiQuick hr{grid-column:1/-1;margin:2px 0}
+  #aiSheet .aiQuick button{height:30px;line-height:1.18;white-space:normal}
+}
 #aiSheet .chatMedia{display:grid;gap:7px;font-size:12px;min-width:0}
 #aiSheet .chatMedia :is(small,.withImages){color:var(--muted);margin:0;font-size:12px}
 #aiSheet .chatMedia input[type=search]{width:100%}
@@ -780,7 +804,7 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .chatFile label,#aiSheet .chatFile img{flex:none}
 #aiSheet .chatJump{display:inline-block;color:var(--accent);margin-bottom:12px}
 #aiSheet .chatTree .chatArchives{color:var(--muted)}
-#aiSheet .chatRow.unread::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--accent)}
+#aiSheet .chatRow.unread::before{content:'';position:absolute;left:4px;top:12px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
 #aiSheet .aiResult:empty{display:none}
 .chatComposer label{font-size:0;gap:0}
 #aiSheet .aiLog{background:none;margin-bottom:16px}
@@ -790,15 +814,74 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .aiLog article small{order:2;font-size:10px;color:var(--muted)}
 #aiSheet .aiPending,#aiSheet .aiLog article button{align-self:end;background:#35353e;border-radius:16px 16px 4px 16px;max-width:92%;padding:9px 13px;line-height:1.6}
 #aiSheet .aiLog article div{line-height:1.65;white-space:pre-wrap}
-#aiSheet .chatComposer{min-width:0;flex:1 1 100%;background:#292930;border:1px solid #42424e;border-radius:16px;padding:8px;display:grid;gap:5px}
+#aiSheet .chatComposer{min-width:0;flex:1 1 100%;background:#292930;border:1px solid #42424e;border-radius:16px;padding:8px;display:flex;flex-direction:column;gap:5px}
+#aiSheet .chatComposer>:not(.chatContext){flex:none}
+#aiSheet .chatSummary{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 10px;min-width:0}
+#aiSheet .chatSummary .taskScope{flex:1 1 140px;min-width:0}
+#aiSheet .chatSummary .agentConnection{min-width:0}
+#aiSheet .chatSummary:has([open])>*{flex-basis:100%}
+#aiSheet .chatSummary:not(:has(details:not([hidden]))){display:none}
 #aiSheet .chatComposer:focus-within{border-color:#867266}
-#aiSheet .chatComposer #aiPrompt{height:76px;background:none;border:none;box-shadow:none;outline:none;padding:5px 7px;resize:vertical;max-height:24vh}
+#aiSheet .chatContext{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;gap:5px;overflow:auto;min-height:0}
+#aiSheet .chatContext .aiMentions{margin-top:0}
+#aiSheet .chatContext :is(.agentConnection[open],.aiChips,.aiQueue,.aiMentions){max-height:none;overflow:visible}
+#aiSheet .chatComposer.fileHover{border-color:var(--accent);background:var(--wash)}
+#aiSheet .chatImages{position:relative;display:flex;gap:10px;min-width:0;margin:0;padding:6px 7px 5px;list-style:none;overflow-x:auto;overscroll-behavior-x:contain}
+#aiSheet .chatImages li{position:relative;flex:none;scroll-margin-inline:7px}
+#aiSheet .imageOrderStatus{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#aiSheet .chatImages [draggable=true]{cursor:grab}
+#aiSheet .chatImages .moving{opacity:.5}
+#aiSheet .chatImages [data-drop]::after{content:"";position:absolute;inset-block:5px;width:3px;border-radius:4px;background:var(--accent);pointer-events:none}
+#aiSheet .chatImages [data-drop=before]::after{left:-6px}
+#aiSheet .chatImages [data-drop=after]::after{right:-6px}
+#aiSheet .chatImages select{position:absolute;left:-4px;bottom:-4px;min-width:0;width:auto;max-width:66px;height:24px;padding:0 2px;border:1px solid #51515a;border-radius:8px;background:#17171cea;color:var(--ink);font:600 11px system-ui;font-variant-numeric:tabular-nums;cursor:pointer}
+#aiSheet .chatImages select:is(:focus-visible,:hover){border-color:var(--accent)}
+#aiSheet .chatImages button{width:64px;height:54px;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:9px;background:var(--well)}
+#aiSheet .chatImages img{object-fit:contain}
+#aiSheet .chatImages [data-remove-image]{position:absolute;right:-6px;top:-6px;width:24px;min-width:24px;height:24px;border-radius:50%;font-size:16px;background:#17171cea;color:var(--ink)}
+#aiSheet .chatImages button:hover{border-color:var(--accent)}
+#aiSheet .chatImages button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#aiSheet .chatImages .invalid button:first-child{border-color:#fa9784;color:#ffbeaf;font-size:11px}
+:is(#preview,#chatImagePreview){width:min(900px,92vw);max-width:92vw;overscroll-behavior:contain}
+:is(#preview,#chatImagePreview)::backdrop{overflow:hidden;overscroll-behavior:contain}
+:is(#preview,#chatImagePreview) header strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:is(#preview,#chatImagePreview) header .imageZoom+*{margin-left:6px}
+.imageZoom{display:flex;align-items:center;gap:3px;margin-left:auto;font-size:13px;font-weight:500}
+.imageZoom output{min-width:54px;text-align:center;font-variant-numeric:tabular-nums}
+.imageZoom button[data-zoom]{padding:0 7px;background:none}
+.imageZoom button[data-zoom][aria-pressed=true]{background:var(--wash);color:var(--accent)}
+.imageViewport{display:flex;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;height:70vh;min-height:0;padding:0;background:var(--well)}
+.imageViewport:focus-visible{outline-offset:-2px}
+.imageViewport img{display:block;flex:none;margin:auto;-webkit-user-select:none;user-select:none;cursor:zoom-in}
+.imageViewport img:not(.scaled){max-width:100%;max-height:100%;object-fit:contain}
+.imageViewport img.scaled{cursor:zoom-out}
+.imageViewport.canPan img{cursor:grab}
+.imageViewport.canPan img:active{cursor:grabbing}
+@media(max-width:520px){
+  :is(#preview,#chatImagePreview) header{padding-inline:10px;gap:4px}
+  :is(#preview,#chatImagePreview) header>svg{display:none}
+  .imageZoom{gap:1px}
+}
+#chatImagePreview .warning:empty{display:none}
+#chatImagePreview footer span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chatImagePreview footer{flex:none;flex-wrap:wrap}
+#chatImagePreview footer:has(.replyActions) span{flex-basis:128px}
+#chatImagePreview .replyActions{display:flex;gap:8px;flex-wrap:wrap;justify-content:end}
+#aiSheet .chatReplyImages{width:100%;min-width:0;margin:0;display:grid;gap:5px}
+#aiSheet .replyGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:8px}
+#aiSheet .aiLog article .replyGrid button{display:grid;place-items:center;padding:0;max-width:100%;width:100%;aspect-ratio:4/3;max-height:210px;align-self:center;border:1px solid var(--line);background:var(--well);border-radius:10px;overflow:hidden}
+#aiSheet .aiLog article .replyGrid button:is(:hover,:focus-visible){border-color:var(--accent)}
+#aiSheet .replyGrid img{width:100%;height:100%;min-height:0;min-width:0;object-fit:contain}
+#aiSheet .replyInfo{color:var(--muted);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+#aiSheet .chatComposer #aiPrompt{min-height:54px;height:76px;width:100%;max-width:100%;background:none;border:none;box-shadow:none;outline:none;padding:5px 7px;resize:vertical;max-height:24vh;overscroll-behavior:contain}
+@supports(field-sizing:content){
+  #aiSheet .chatComposer #aiPrompt{height:auto;field-sizing:content}
+}
 .chatSelectors{display:grid;align-items:center;grid-template-columns:29px minmax(0,1fr) minmax(55px,23%) 30px;gap:5px}
 #aiSheet footer #aiRequest,#aiSheet footer #aiMore{font-size:19px;line-height:1;flex:none;width:29px;height:29px;border-radius:50%;padding:0}
 #aiSheet footer #aiMore{background:transparent}
 #aiSheet footer #aiMore:hover,#aiSheet footer #aiMore[aria-expanded=true]{background:#43434b}
 #aiSheet .chatSelectors select{height:28px;font-size:11px;border:none;background:#35353d;border-radius:9px;padding-inline:7px}
-#aiSheet footer:has(.aiActivity:not([hidden])) #aiPrompt{height:52px}
 #aiSheet .aiSent:empty,#aiSheet .queueActions{display:none}
 #aiSheet .aiActivity:has(.aiSent:empty){height:0;margin:0}
 #aiSheet footer:has(.aiActivity:not([hidden])) .chatSelectors{grid-template-columns:29px minmax(0,1fr) auto 30px}
@@ -817,6 +900,13 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 .queueRow small{color:var(--accent)}
 .queueRow span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #aiSheet footer{max-height:53%;overflow:auto}
+/* Keep the draft and actions reachable as the context grows. Leave part of
+   the chat visible even when the floating panel is shorter than the window. */
+@supports (height:1cqh){
+  #aiSheet footer{--compose-space:min(68cqh,max(53cqh,260px));--edge:clamp(6px,1.6cqh,12px);max-height:var(--compose-space);padding-block:var(--edge)}
+  #aiSheet .chatComposer{max-height:calc(var(--compose-space) - 2 * var(--edge) - 1px)}
+  #aiSheet .chatComposer #aiPrompt{max-height:min(24vh,28cqh)}
+}
 #aiSheet footer button.primary{border-radius:12px}
 .resourceTools{flex-wrap:wrap}
 .resourceTools [data-remove-media]{color:#ff9a92}
@@ -838,21 +928,21 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .chatNavHead{height:49px;display:flex;align-items:center;justify-content:space-between;padding-left:7px}
 #aiSheet .chatNavHead button{font-size:21px}
 #aiSheet .chatNav input{height:31px;background:var(--well);padding:0 9px;font-size:12px;width:100%}
+#aiSheet .chatListStatus{padding:6px 4px 0;color:var(--accent);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 #aiSheet .chatTree{overflow:auto;flex:1;padding:5px 0 18px}
 #aiSheet .chatTree button{width:100%;justify-content:start;font-size:12px;text-align:left;height:33px;gap:6px}
-#aiSheet .chatFolder{margin:10px 0 3px;color:var(--ink);font-weight:600}
-#aiSheet .chatRow{padding-left:18px}
-#aiSheet .chatRow[aria-current=true]{color:var(--ink);background:#35353e}
+#aiSheet .chatFolder{color:var(--ink);font-weight:600}
+#aiSheet .chatRow[aria-current=true]{color:var(--ink);background:#35353e;box-shadow:inset 2px 0 var(--accent)}
 #aiSheet #aiSession,#aiSheet .chatTree span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #aiSheet .chatTree small{font-size:10px;color:var(--muted);flex:none}
 #aiSheet .chatTree .running{color:var(--accent)}
 #aiSheet .chatEmpty{display:block;padding:7px 16px}
 #aiSheet .chatReader{position:absolute;inset:0;display:flex;flex-direction:column;min-height:0;background:var(--bg);z-index:4;overflow:hidden;padding:12px}
 #aiSheet .chatPage.withChats .chatReader{left:var(--chat-width)}
-#aiSheet .chatReader strong{display:block;margin:12px 0;overflow-wrap:anywhere}
+#aiSheet .chatReader>strong{display:block;margin:12px 0;overflow-wrap:anywhere;max-height:4.5em;overflow:auto}
 #aiSheet .chatQuestion{margin:0;align-self:end;white-space:pre-wrap;background:#35353e;border-radius:14px 14px 4px 14px;padding:9px 12px}
-#aiPanel{container-type:inline-size}
-@container (width < 510px){
+#aiPanel{container:agent-panel / inline-size}
+@container agent-panel (width < 510px){
   #aiSheet .chatPage.withChats{padding-left:0}
   #aiSheet .chatNav{width:min(260px,92%);box-shadow:12px 0 30px #0006}
   #aiSheet .chatPage.withChats .chatReader{left:0}
@@ -936,10 +1026,15 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .taskIdeas button{font-size:11px;height:26px;border-radius:12px;padding:0 9px}
 #aiSheet .taskIdeas summary{font-size:11px;cursor:pointer;color:#c9c9d2}
 .taskScope{font-size:12px;color:#c9c9d2;overflow-wrap:anywhere}
-.taskScope summary{cursor:pointer}
-.briefRows,.briefReview{max-height:22vh;overflow:auto}
-.briefRows>div{display:flex;gap:4px;margin-top:4px}
-#aiSheet .briefRows button:first-child{flex:1;min-width:0;white-space:normal;height:auto;text-align:left;overflow-wrap:anywhere}
+.taskScope summary,.briefReview summary{cursor:pointer}
+.taskScope:not([open]) summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.briefRows>div{display:flex;gap:4px;margin-top:4px;align-items:baseline}
+#aiSheet .briefRows>div button:first-child{flex:1;min-width:0;white-space:pre-wrap;height:auto;text-align:left;overflow-wrap:anywhere}
+#aiSheet .undoBriefRemoval{display:block;color:#ffb482;background:none;padding:0;font-size:12px}
+.briefReview{overflow-wrap:anywhere}
+.briefReview p{white-space:pre-wrap}
+.briefReview details{margin:4px 0 8px;padding-inline-start:12px}
+.briefReview>button{margin:4px 4px 0 0;max-width:calc(100% - 4px);white-space:normal;min-height:30px;height:auto}
 .briefReview small{display:block;overflow-wrap:anywhere}
 .agentConnection{font-size:11px;color:#c9c9d2}
 .nativeThread{color:#ffac73;font-size:12px;text-underline-offset:3px}
@@ -1052,7 +1147,6 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #library #filters svg{display:none}
 #library #customRail{margin:0;width:26px;height:27px;padding:0}
 #library #unfold{display:none}
-.taskScope summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .notePanel>select{background:var(--well);padding:5px;width:auto}
 .notePanel>button{display:inline-flex;margin:4px 3px}
 .notePanel.inlineNote>button{display:none}
@@ -1144,21 +1238,45 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #librarySubmission button{padding:0 12px;background:#36363d}
 #librarySubmission .primary{background:var(--accent);color:#18181c}
 #librarySubmission output{color:#ffb97f;user-select:text;overflow-wrap:anywhere}
-#aiSheet .chatLine{display:flex;align-items:center;min-width:0}
-#aiSheet .chatLine .chatRow{flex:1;min-width:0}
-#aiSheet .chatLine .chatMore{width:26px;justify-content:center;color:var(--muted);padding:0}
+#aiSheet .chatLine{position:relative;min-width:0;margin-block:3px}
+#aiSheet .chatLine :is(.chatRow,.chatFolder){display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 24px;height:auto;gap:1px;padding:6px 7px 2px 13px}
+#aiSheet .chatLine button:focus-visible{outline-offset:-2px}
+#aiSheet .chatLine span{display:block}
+#aiSheet .chatLine button:focus-visible span{white-space:normal;overflow-wrap:anywhere}
+#aiSheet .chatLine small{margin-right:58px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11px;font-weight:400}
+#aiSheet .chatLine :is(.chatMore,.chatDelete,.chatClearHistory){position:absolute;bottom:2px;right:3px;height:24px;min-width:24px}
+#aiSheet .chatLine .chatMore{right:29px;width:26px;justify-content:center;color:var(--muted);padding:0}
+#aiSheet .chatLine:not(:has(.chatDelete)) .chatMore{right:3px}
 #aiSheet .chatLine:hover .chatMore{color:var(--ink)}
 #aiSheet .chatActions{display:flex;gap:4px;flex-wrap:wrap;margin:10px 0;color:var(--muted)}
 #aiSheet .chatActions button{padding:5px 9px;background:var(--well);font-size:12px}
 #aiSheet .chatReader .aiLog>div{max-height:none}
 #aiSheet .chatReader .aiAnswer,#aiSheet .chatReader .chatQuestion{white-space:pre-wrap}
 #aiSheet .chatReader:not([hidden]) .aiLog{width:100%;min-height:0;overflow:auto;overscroll-behavior:contain;flex:1}
+#aiSheet .chatReader .aiLog .chatEarlier,#aiSheet .chatNotice .chatReload{display:block;margin:0 auto;padding:6px 12px;background:var(--well);border-radius:12px;color:var(--accent)}
+#aiSheet .chatReader .chatEarlier:disabled{opacity:.55;cursor:wait}
 #aiSheet .aiLog button.chatFork{font-size:11px;color:var(--muted);justify-self:end}
+#aiSheet .aiLog .chatTurnActions{display:flex;align-self:end;justify-content:end;flex-wrap:wrap;gap:4px}
+#aiSheet .aiLog .chatTurnActions button{font-size:11px;padding:5px 8px;border-radius:7px;background:var(--well)}
+#aiSheet .aiLog .chatTurnActions .chatReuseAll{color:var(--accent)}
+/* Keep the local copy beside the composer while earlier turns load above it. */
+#aiSheet .aiConversation:has(>.aiReturned:not(:empty)){min-height:100%}
+#aiSheet .aiReturned{display:grid;gap:8px;min-width:0;margin-top:auto}
+#aiSheet .aiReturned:empty{display:none}
+#aiSheet :is(.aiLog,.aiReturned) .aiUnsaved{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;box-sizing:border-box;width:100%;min-width:0;border-left:2px solid var(--accent);background:var(--well);border-radius:3px 8px 8px 3px;padding:8px 10px;font-size:12px;line-height:1.55;white-space:normal}
+#aiSheet .aiUnsaved>span:first-child{flex:1 1 100%}
+#aiSheet .aiUnsaved>span:empty{display:none}
+#aiSheet :is(.aiLog article,.aiReturned) .aiUnsaved button{align-self:center;min-height:28px;padding:3px 10px;border-radius:6px;color:var(--accent);font-size:12px}
+#aiSheet .aiReturned .aiUnsaved .dismissUpdate{color:var(--muted)}
+#aiSheet .aiReturned .aiUnsaved span:last-child{flex-basis:100%;color:var(--muted)}
+#aiSheet .aiUnsaved textarea{width:100%;min-width:0;box-sizing:border-box}
+@media(pointer:coarse){#aiSheet :is(.aiLog article,.aiReturned) .aiUnsaved button{min-height:44px}}
 #aiSheet .chatNotice{color:var(--accent);overflow-wrap:anywhere}
 #aiSheet .chatLine .chatDelete{width:24px;flex:none;padding:0;justify-content:center;color:var(--muted)}
 #aiSheet .chatLine .chatDelete:is(:hover,:focus-visible){color:#ff857a;background:#ff857a18}
 #aiSheet .chatFolderLine{margin:10px 0 3px}
-#aiSheet .chatFolderLine .chatFolder{flex:1;min-width:0;margin:0}
+#aiSheet .chatFolderLine .chatFolder{padding-left:25px}
+#aiSheet .chatFolderLine .chatFolder svg{position:absolute;top:7px;left:5px}
 #aiSheet .chatFolderLine .chatClearHistory{width:auto;flex:none;padding:0 4px;font-size:11px;color:var(--muted)}
 #aiSheet .chatFolderLine .chatClearHistory:enabled:is(:hover,:focus-visible){color:#ff857a;background:#ff857a18}
 #aiSheet .aiRecovery{display:grid;gap:9px;min-width:0;border:1px solid #544133;border-radius:12px;padding:12px;background:#262325}
@@ -1280,6 +1398,11 @@ kbd{font:12px system-ui;border-radius:5px;border:1px solid #414149;background:#2
 #aiSheet .aiTrace .agentTools[open]>summary::after{transform:rotate(45deg) translateY(-2px)}
 #aiSheet .aiTrace .agentTools summary::after{flex-shrink:0}
 #aiSheet .aiConversation{display:flex;flex-direction:column;gap:13px;min-width:0}
+#aiSheet .aiJump:has(button:not([hidden])){flex:none;display:flex;justify-content:center;padding:2px 0 5px}
+#aiSheet #aiLatest{gap:5px;padding-inline:12px;height:29px;border-radius:18px;border:1px solid #565662;background:#34343e;color:var(--ink);font-size:12px}
+#aiSheet #aiLatest:hover{background:#454551;border-color:#747481}
+#aiSheet #aiLatest:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#aiSheet .chatPage:has(.aiActivity:not([hidden])) .aiLog :is(.chatFork,.chatTurnActions){visibility:hidden}
 
 #agentQuestion header{height:auto;flex:none}
 #agentQuestion header strong{min-width:0;overflow-wrap:anywhere}

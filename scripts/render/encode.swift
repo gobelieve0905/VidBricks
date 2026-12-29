@@ -69,10 +69,12 @@ func encode(_ dir: URL, _ output: URL, _ width: Int, _ height: Int, _ count: Int
     guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw Failure("No PCM audio") }
     let reader = try AVAssetReader(asset: asset)
     let pcm = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey:kAudioFormatLinearPCM])
-    guard reader.canAdd(pcm), writer.canAdd(video), writer.canAdd(audio) else { throw Failure("Unsupported tracks") }
+    guard reader.canAdd(pcm) else { throw Failure("Cannot read PCM input at 48000 Hz") }
     reader.add(pcm)
     video.mediaTimeScale = scale
+    guard writer.canAdd(video) else { throw Failure("Cannot attach H.264 track (\(width)×\(height), \(fps) fps)") }
     writer.add(video)
+    guard writer.canAdd(audio) else { throw Failure("Cannot attach AAC track (\(channels) channels, 48000 Hz)") }
     writer.add(audio)
     guard writer.startWriting(), reader.startReading() else { throw writer.error ?? reader.error ?? Failure("start") }
     writer.startSession(atSourceTime: .zero)

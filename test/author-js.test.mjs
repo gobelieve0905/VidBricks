@@ -26,6 +26,7 @@ test('author-js 与代码视频渲染共用浏览器启动契约',()=>{
   assert.ok(author.args.includes('--disable-gpu'));
   assert.deepEqual(render.defaultViewport,{width:320,height:180,deviceScaleFactor:1});
   assert.equal(author.pipe,true);
+  assert.equal(render.pipe,true);
 });
 
 function workspace(t){

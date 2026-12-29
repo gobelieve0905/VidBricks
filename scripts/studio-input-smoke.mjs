@@ -82,7 +82,7 @@ await desktop(process.argv[2],async({open,directory})=>{
     assert.equal(await page.$eval('#aiPrompt',n=>n.value),draft);
     assert.equal(await page.evaluate(()=>window.submissions.length),0);
     await page.keyboard.press('Enter');
-    await page.waitForFunction(()=>document.querySelector('#aiSheet output').textContent.includes('模拟发送失败'));
+    await page.waitForFunction(()=>document.querySelector('#aiSheet footer output.warning')?.textContent.includes('模拟发送失败'));
     assert.deepEqual(await page.evaluate(()=>window.submissions),[[draft,'offline','test-identity']]);
     assert.equal(await page.$eval('#aiPrompt',n=>n.value),draft);
     await shot('draft');

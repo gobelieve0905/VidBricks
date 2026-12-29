@@ -4,7 +4,7 @@ import {layerGraph} from './layers.mjs';
 import {canvasSettings,replaceScene} from '../runtime/src/story.mjs';
 import {briefCanvas} from '../runtime/src/brief.mjs';
 import {effectiveBrief} from '../runtime/src/turn-directives.mjs';
-import {taskMedia} from './task-media.mjs';
+import {taskMedia,trackTaskMedia} from './task-media.mjs';
 export {taskMedia};
 import {drawingPath,attachDrawings} from '../runtime/generated-art.mjs';
 import {prepareDraft,previewInputs} from '../runtime/creation-draft.mjs';
@@ -33,7 +33,7 @@ export function authoring(ledger,id){
   if(!ledger)return {drawings:{}};
   if(!sessions.has(ledger))sessions.set(ledger,new Map());
   const all=sessions.get(ledger);
-  if(!all.has(id))all.set(id,{drawings:{}});
+  if(!all.has(id))all.set(id,trackTaskMedia({drawings:{}}));
   return all.get(id);
 }
 export const beginFields={

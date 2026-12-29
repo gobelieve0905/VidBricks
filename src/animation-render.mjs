@@ -1,4 +1,5 @@
-import {prepare,still} from '../runtime/host.mjs';
+import {prepare} from '../runtime/host.mjs';
+import {withStillBatch} from '../runtime/delivery.mjs';
 import {PNG} from 'pngjs';
 import {layerGraph,layerFrame} from './layers.mjs';
 import {editCases} from './animation-check.mjs';
@@ -40,7 +41,8 @@ export function* frameCases(scene,values,layer){
   }
 }
 
-export async function verifyFrames(root,{layer,required=[]}={}){
+export async function verifyFrames(root,{layer,required=[],signal}={}){
+  signal?.throwIfAborted();
   const spec=readProjectManifest(root),{values}=readRefinement(root);
   const cases=[];
   for(const scene of spec.compositions){
@@ -55,13 +57,16 @@ export async function verifyFrames(root,{layer,required=[]}={}){
     if(layer)throw Error('找不到可单独抽帧的可见图层 '+layer);
     return {frames:0,failures:[]};
   }
-  const failures=[];
-  for (const {composition:id,frame,layer,action,values,only} of cases) {
-    const snapshot=await prepare({directory:root,id,mode:'check',draft:values,only});
-    const {data}=PNG.sync.read(await still(snapshot,frame));
-    let opaque=false;
-    for(let i=3;i<data.length;i+=4) if(data[i]>0) {opaque=true;break;}
-    if(!opaque) failures.push({composition:id,layer,action,frame,message:'应可见的图层抽帧全透明，请核对退场时间与绘制条件'});
-  }
-  return {frames:cases.length,failures};
+  return withStillBatch(async capture=>{
+    const failures=[];
+    for (const {composition:id,frame,layer,action,values,only} of cases) {
+      signal?.throwIfAborted();
+      const snapshot=await prepare({directory:root,id,mode:'check',draft:values,only});
+      const {data}=PNG.sync.read(await capture(snapshot,frame));
+      let opaque=false;
+      for(let i=3;i<data.length;i+=4) if(data[i]>0) {opaque=true;break;}
+      if(!opaque) failures.push({composition:id,layer,action,frame,message:'应可见的图层抽帧全透明，请核对退场时间与绘制条件'});
+    }
+    return {frames:cases.length,failures};
+  },signal);
 }

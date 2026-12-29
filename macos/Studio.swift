@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import CryptoKit
+import WebKit
 
 private let languageKey = "vidbricks.language"
 private var interfaceLanguage: String {
@@ -45,6 +46,21 @@ private struct Message: Decodable {
     var canStop: Bool?
     var migrate: Bool?
     var layers: Int?
+    var fileTransport: FileTransport?
+    var fileResponse: FileResponse?
+}
+
+private struct FileTransport: Decodable {
+    let transport: String
+    let directory: String
+    let token: String
+}
+private struct FileResponse: Decodable {
+    let id: String
+    let status: Int?
+    let headers: [String:String]?
+    let body: String?
+    let error: String?
 }
 
 // A dedicated pipe carries the binding URL to Launch Services, never to a log or preferences.
@@ -54,6 +70,7 @@ private final class Worker {
     let output = Pipe()
     var studio: URL?
     var browser: NSRunningApplication?
+    var fileEditor: FileEditorWindowController?
     func start(_ args:[String], deliver:@escaping (Message?)->Void) throws {
         process.executableURL = resources.appendingPathComponent("runtime/node")
         process.arguments = [resources.appendingPathComponent("workspace.mjs").path] + args
@@ -82,6 +99,10 @@ private final class Worker {
         }
     }
     func stop() {
+        let editor=fileEditor
+        fileEditor=nil
+        editor?.window?.delegate=nil
+        editor?.close()
         guard process.isRunning else { return }
         // Closing stdin alone can leave workspace.mjs orphaned when the host
         // app exits before its EOF handler runs. Send the signal explicitly
@@ -90,6 +111,107 @@ private final class Worker {
         process.terminate()
         process.waitUntilExit()
     }
+    func sendFileRequest(_ request: [String:Any]) {
+        guard process.isRunning, let data = try? JSONSerialization.data(withJSONObject:request) else { return }
+        try? input.fileHandleForWriting.write(contentsOf:data)
+        try? input.fileHandleForWriting.write(contentsOf:Data([10]))
+    }
+}
+
+private final class FileSchemeHandler: NSObject, WKURLSchemeHandler {
+    weak var worker: Worker?
+    private var tasks: [String:(WKURLSchemeTask, URLRequest)] = [:]
+    private let lock = NSLock()
+    init(worker: Worker) { self.worker = worker }
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        let request=urlSchemeTask.request
+        guard let url = request.url else { return }
+        let id = UUID().uuidString
+        lock.lock(); tasks[id] = (urlSchemeTask,request); lock.unlock()
+        let parts=URLComponents(url:url,resolvingAgainstBaseURL:false)
+        var path = parts?.percentEncodedPath ?? url.path
+        if path.isEmpty { path = "/" }
+        if let query = parts?.percentEncodedQuery, !query.isEmpty { path += "?" + query }
+        var payload: [String:Any] = [
+            "id": id,
+            "method": request.httpMethod ?? "GET",
+            "url": path,
+            "headers": request.allHTTPHeaderFields ?? [:]
+        ]
+        if let body = Self.body(request) { payload["body"] = body.base64EncodedString() }
+        worker?.sendFileRequest(payload)
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+        remove(urlSchemeTask)
+    }
+
+    func finish(_ response: FileResponse) {
+        guard let (task,request) = take(response.id) else { return }
+        DispatchQueue.main.async {
+            if let error = response.error {
+                task.didFailWithError(NSError(domain:"VidBricks.FileEditor",code:1,
+                    userInfo:[NSLocalizedDescriptionKey:error]))
+                return
+            }
+            let status = response.status ?? 500
+            let reply = HTTPURLResponse(url:request.url!,statusCode:status,httpVersion:"HTTP/1.1",
+                headerFields:response.headers ?? [:]) ?? URLResponse()
+            task.didReceive(reply)
+            if let encoded=response.body, let data=Data(base64Encoded:encoded) { task.didReceive(data) }
+            task.didFinish()
+        }
+    }
+
+    private func remove(_ task: WKURLSchemeTask) {
+        lock.lock(); defer { lock.unlock() }
+        let key = tasks.first(where: {$0.value.0 as AnyObject === task as AnyObject})?.key
+        if let key { tasks.removeValue(forKey:key) }
+    }
+    private func take(_ id:String) -> (WKURLSchemeTask,URLRequest)? {
+        lock.lock(); defer { lock.unlock() }
+        return tasks.removeValue(forKey:id)
+    }
+    private static func body(_ request:URLRequest) -> Data? {
+        if let body=request.httpBody { return body }
+        guard let stream=request.httpBodyStream else { return nil }
+        stream.open(); defer { stream.close() }
+        var result=Data(), bytes=[UInt8](repeating:0,count:64*1024)
+        while stream.hasBytesAvailable {
+            let count=stream.read(&bytes,maxLength:bytes.count)
+            if count<=0 { break }
+            result.append(bytes,count:count)
+        }
+        return result.isEmpty ? nil : result
+    }
+}
+
+private final class FileEditorWindowController: NSWindowController, NSWindowDelegate {
+    private let handler: FileSchemeHandler
+    private let webView: WKWebView
+    init(worker: Worker) {
+        handler=FileSchemeHandler(worker:worker)
+        let configuration=WKWebViewConfiguration()
+        configuration.setURLSchemeHandler(handler,forURLScheme:"vidbricks")
+        webView=WKWebView(frame:NSRect(x:0,y:0,width:1200,height:800),configuration:configuration)
+        let window=NSWindow(contentRect:NSRect(x:0,y:0,width:1200,height:800),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+        window.title="VidBricks"
+        window.contentView=webView
+        window.center()
+        super.init(window:window)
+        window.delegate=self
+        window.isReleasedWhenClosed=false
+    }
+    required init?(coder:NSCoder) { fatalError("init(coder:) has not been implemented") }
+    func openEditor() {
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps:true)
+        webView.load(URLRequest(url:URL(string:"vidbricks://editor/")!))
+    }
+    func receive(_ response:FileResponse) { handler.finish(response) }
+    func windowWillClose(_ notification:Notification) { handler.worker?.stop() }
 }
 
 // Use a delegate-backed task so byte callbacks and the temporary file's
@@ -565,9 +687,11 @@ private final class Library: ObservableObject {
     }
     func resumeEditor(_ path:String, reopen:Bool=false) {
         guard busy == nil, !returning else {return}
-        guard let worker=sessions[path], worker.process.isRunning, let u=worker.studio else {
+        guard let worker=sessions[path], worker.process.isRunning else {
             issue(ui("工程已停止，请重新打开工程。","Project stopped. Open it again."));return
         }
+        if let fileEditor=worker.fileEditor { fileEditor.openEditor(); return }
+        guard let u=worker.studio else { issue(ui("工程已停止，请重新打开工程。","Project stopped. Open it again."));return }
         guard reopen else {returnToEditor(u,worker:worker);return}
         returning = true
         Task { @MainActor in
@@ -622,7 +746,11 @@ private final class Library: ObservableObject {
     func inspect(_ folder:URL){
         guard busy == nil else {return}
         let path = folder.standardizedFileURL.resolvingSymlinksInPath().path
-        if let worker = sessions[path], worker.process.isRunning, let u = worker.studio {returnToEditor(u,worker:worker);return}
+        if let worker = sessions[path], worker.process.isRunning {
+            if let fileEditor=worker.fileEditor { fileEditor.openEditor() }
+            else if let u=worker.studio { returnToEditor(u,worker:worker) }
+            return
+        }
         failed = false; status = ui("正在检查工程…", "Checking project…"); busy = path
         let w = Worker(); current = w
         do {
@@ -661,9 +789,25 @@ private final class Library: ObservableObject {
             try w.start([mode,path,entry]) { [weak self,weak w] msg in
                 guard let self, let w, self.current === w || self.sessions[path] === w else {return}
                 if msg == nil || msg?.error != nil {
+                    if msg == nil {
+                        w.fileEditor?.window?.delegate=nil
+                        w.fileEditor?.close()
+                        w.fileEditor=nil
+                    }
                     self.running.remove(path);self.sessions[path] = nil
                     if self.current === w { self.issue(msg?.error ?? ui("打开失败，请检查工程是否完整。", "Cannot open project. Check the project files.")) }
                     else if self.busy == nil {self.issue(msg?.error ?? ui("工程已关闭。", "Project closed."))}
+                    return
+                }
+                if let response=msg?.fileResponse { w.fileEditor?.receive(response); return }
+                if let transport=msg?.fileTransport, transport.transport=="file-bearer" {
+                    if w.fileEditor == nil {
+                        w.fileEditor=FileEditorWindowController(worker:w)
+                        w.fileEditor?.openEditor()
+                    }
+                    self.sessions[path]=w; self.running.insert(path); self.busy=nil; self.current=nil
+                    self.recent.removeAll{$0 == path}; self.recent.insert(path,at:0); self.persist()
+                    self.failed=false; self.status=ui("编辑器已在 VidBricks 窗口打开。","The editor opened in a VidBricks window.")
                     return
                 }
                 if let msg, msg.legacyChoice == true, self.current === w {

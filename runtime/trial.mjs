@@ -9,7 +9,6 @@ export {preflight,mergeTracks} from './src/linked-tracks.mjs';
 export {protectEdits} from './object-tracks.mjs';
 import {validateResources} from '../src/resources.mjs';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {saveJson,hash} from '../src/files.mjs';
@@ -19,7 +18,9 @@ import {validateProject} from './src/contract.mjs';
 import {selectScene} from './src/scene.mjs';
 import {projectArt} from './project-art.mjs';
 import {bundle} from './build.mjs';
-import {prepare,still} from './host.mjs';
+import {prepare} from './host.mjs';
+import {withStillBatch} from './delivery.mjs';
+import {privateTempDirectory} from '../src/state.mjs';
 
 // Survive module upgrades while a creation request is in flight.
 export const creationLocks=new Set();
@@ -46,16 +47,28 @@ export function localFolder(root,name) {
 }
 export {checkpointBytes};
 export function saveCheckpoint(file,data){
-  if(Buffer.byteLength(JSON.stringify(data))>checkpointBytes)throw Error('工程快照超过本地记录上限，原记录已保留');
-  saveJson(file,data,0);
+  saveJson(file,data,0,checkpointBytes);
+}
+function localLimit(file){
+  const name=path.basename(file),folder=path.basename(path.dirname(file));
+  if(isProjectData(name))return projectBytes;
+  if(folder==='conversation'&&name==='history.json'||['snapshots','creation'].includes(folder)||
+    ['.inspected.json','.query-index.json','.history.json'].includes(name))return checkpointBytes;
+  return 16_000_000;
+}
+// Check the exact compact UTF-8 payload before replacing a readable record.
+export function saveLocal(file,data){
+  saveJson(file,data,0,localLimit(file));
+}
+export function readLocalFile(file,encoding) {
+  const stat=fs.lstatSync(file,{throwIfNoEntry:false});
+  if(!stat)return;
+  if(!stat.isFile()||stat.size>localLimit(file))throw Error('本地记录无效');
+  return fs.readFileSync(file,encoding);
 }
 export function readLocal(file,fallback) {
-  const stat=fs.lstatSync(file,{throwIfNoEntry:false});
-  if(!stat)return fallback;
-  const limit=['.inspected.json','.query-index.json','.history.json'].includes(path.basename(file))?checkpointBytes:isProjectData(path.basename(file))?projectBytes:
-    ['snapshots','creation'].includes(path.basename(path.dirname(file)))?checkpointBytes:16_000_000;
-  if(!stat.isFile()||stat.size>limit)throw Error('本地记录无效');
-  return JSON.parse(fs.readFileSync(file,'utf8'));
+  const text=readLocalFile(file,'utf8');
+  return text===undefined?fallback:JSON.parse(text);
 }
 export function checkDocument(directory,state,doc,id) {
   const {manifest,values}=doc;
@@ -87,7 +100,7 @@ export function restore(directory,id) {
 }
 
 export async function inCopy(directory,doc,run,extraPaths=[],sources=stagedArt(directory,doc.manifest),sounds=new Map()) {
-  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'VidBricks trial '));
+  const folder=privateTempDirectory('VidBricks-trial-');
   try {
     const {manifest,values}=doc;
     saveJson(path.join(folder,plan),manifest);
@@ -141,13 +154,15 @@ export async function sampleDocument(directory,doc,id,at,signal,{check=false,sou
     }
     const snapshot=await prepare({directory:folder,id});
     signal?.throwIfAborted();
-    const results=[];
-    for(const f of Array.isArray(at)?at:[at]){
-      signal?.throwIfAborted();
-      const frame=Math.min(snapshot.job.scene.duration-1,f);
-      const image=await still(snapshot,frame);
-      results.push({frame,src:'data:image/png;base64,'+image.toString('base64')});
-    }
-    return Array.isArray(at)?results:results[0];
+    const frames=Array.isArray(at)?at:[at];
+    return withStillBatch(async capture=>{
+      const results=[];
+      for(const f of frames){
+        const frame=Math.min(snapshot.job.scene.duration-1,f);
+        const image=await capture(snapshot,frame);
+        results.push({frame,src:'data:image/png;base64,'+image.toString('base64')});
+      }
+      return Array.isArray(at)?results:results[0];
+    },signal);
   },[],sources);
 }

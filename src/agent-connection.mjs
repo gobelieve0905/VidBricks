@@ -5,19 +5,25 @@ import {createInterface} from 'node:readline';
 import {agentEnvironment,agentArguments} from './agent-catalog.mjs';
 import {piLines} from './pi-stream.mjs';
 import {launchAgentTransport} from './agent-transport.mjs';
+import {publicText,say} from './agent-progress.mjs';
+export {publicText,publicProgress,activity,finishActivity,announce,say,think,receive} from './agent-progress.mjs';
 
 // One child owned by this request. Never signal a user's existing process,
 // never ask the shell to parse a command, never change a provider's settings.
-export const publicText=value=>String(value??'').replace(/Bearer\s+\S+|sk-[\w-]+|(?:api[_-]?key|access[_-]?token|password)\s*[=:]\s*\S+/gi,'[redacted]');
 export function connection(entry,args,ctx){
   const {cwd,signal}=ctx;
   signal.throwIfAborted();
   if(![...agentArguments(entry,ctx.cwd),...args].every(s=>typeof s==='string'&&!s.includes('\0')))throw Error('无效的 Agent 参数');
-  const child=ctx.hostRuntime?.spawn(entry,args,ctx)??(ctx.runSpec
-    ?launchAgentTransport({runSpec:ctx.runSpec,entry,args,env:process.env}).child
-    :spawn(entry.command,[...agentArguments(entry,ctx.cwd),...args],{
-      cwd:ctx.hostCwd??cwd,env:agentEnvironment(entry,process.env,cwd),windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']
-    }));
+  let child;
+  try{
+    child=ctx.hostRuntime?.spawn(entry,args,ctx)??(ctx.runSpec
+      ?launchAgentTransport({runSpec:ctx.runSpec,entry,args,env:process.env}).child
+      :spawn(entry.command,[...agentArguments(entry,ctx.cwd),...args],{
+        cwd:ctx.hostCwd??cwd,env:agentEnvironment(entry,process.env,cwd),windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']
+      }));
+  }catch(error){
+    throw Error(entry.name+' 无法启动，请检查启动器和当前沙箱权限 '+(error.code??error.message));
+  }
   const pending=new Map(),complete=Promise.withResolvers();
   let closed=false,failed,onEvent=()=>{},interrupt,closing;
   // Always drain stderr. Clients may log authentication, command input or
@@ -106,47 +112,6 @@ export function connection(entry,args,ctx){
     finish:complete.resolve,result:complete.promise};
 }
 
-// Keep protocol IDs, arguments and tool output local to the connection.
-const nativeCalls=new WeakMap();
-export function activity(ctx,tool,id){
-  const name=publicText(tool).slice(0,150);
-  let calls=nativeCalls.get(ctx);
-  if(!calls)nativeCalls.set(ctx,calls={next:0,active:new Map()});
-  const call=++calls.next;
-  if(id!=null)calls.active.set(id,{tool:name,call,start:performance.now()});
-  ctx.report?.({phase:'tool',source:'native',tool:name,call});
-}
-export function finishActivity(ctx,id,status){
-  const calls=nativeCalls.get(ctx)?.active,item=calls?.get(id);
-  if(!item)return;
-  calls.delete(id);
-  ctx.report?.({phase:'nativeToolEnd',source:'native',tool:item.tool,call:item.call,status,
-    elapsedMs:Math.round(performance.now()-item.start)});
-}
-export function announce(ctx,model,thinking,entry){
-  ctx.report?.({phase:'request',agent:entry.id,model:model||entry.name,thinking});
-}
-// Public reply chunks only. Keep one transient preview, never append raw
-// protocol events or private reasoning to the conversation history.
-export function publicProgress(ctx){
-  let last=-Infinity;
-  return text=>{
-    const now=performance.now();
-    if(!text||now-last<100)return;
-    last=now;
-    const safe=publicText(text).replace(/[\w.-]+$/,'');
-    ctx.report?.({phase:'receiving',characters:text.length,preview:safe.slice(-600)});
-  };
-}
-export function say(ctx,text){
-  if(text?.trim())ctx.report?.({phase:'commentary',text:publicText(text).slice(0,1800)});
-}
-export function think(ctx,characters){
-  ctx.report?.({phase:'reasoning',reasoning:Number.isFinite(characters)?characters:0});
-}
-export function receive(ctx,characters){
-  ctx.report?.({phase:'receiving',characters:Number.isFinite(characters)?characters:0});
-}
 export async function askUser(ctx,request){
   if(!ctx.confirm){say(ctx,'此操作需要在原生客户端中确认，未授予权限');return null;}
   ctx.signal.throwIfAborted();

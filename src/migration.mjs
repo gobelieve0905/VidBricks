@@ -311,6 +311,24 @@ function copyFolder(root,stage,name,dest=name){
   }});
 }
 
+// Decomposition evidence is optional metadata. Preserve a regular sidecar
+// when it is available, but never make a core project migration depend on its
+// shape, version or readability.
+function copyOptionalMetadata(root,stage,name){
+  const from=path.join(root,name);
+  const stat=fs.lstatSync(from,{throwIfNoEntry:false});
+  if(!stat)return {status:'missing'};
+  if(stat.isSymbolicLink()||!stat.isFile())
+    return {status:'skipped',reason:'只复制普通文件'};
+  try {
+    const data=fs.readFileSync(from);
+    fs.writeFileSync(path.join(stage,name),data,{flag:'wx'});
+    return {status:'copied',digest:hash(data)};
+  } catch (error) {
+    return {status:'skipped',reason:error.message};
+  }
+}
+
 async function writeCopy({root,report,manifest,modules,publicDir,rewrites},destination,options) {
   const parent=fs.realpathSync(path.dirname(destination));
   const target=path.join(parent,path.basename(destination));
@@ -324,6 +342,9 @@ async function writeCopy({root,report,manifest,modules,publicDir,rewrites},desti
     if(!modules)copyFolder(root,stage,'src');
     if((report.kind==='previous-project'||report.kind==='vidbricks')&&sourceText(root,'vidbricks-checks.json')!==null)
       fs.copyFileSync(path.join(root,'vidbricks-checks.json'),path.join(stage,'vidbricks-checks.json'));
+    if((report.kind==='previous-project'||report.kind==='vidbricks')&&sourceText(root,'vidbricks-decomposition-checks.json')!==null)
+      fs.copyFileSync(path.join(root,'vidbricks-decomposition-checks.json'),path.join(stage,'vidbricks-decomposition-checks.json'));
+    const decompositionMetadata=copyOptionalMetadata(root,stage,'vidbricks-decomposition.json');
     for(const [name,text] of modules??[]) {
       const file=path.join(stage,name);
       fs.mkdirSync(path.dirname(file),{recursive:true});
@@ -342,7 +363,7 @@ async function writeCopy({root,report,manifest,modules,publicDir,rewrites},desti
     if(after.status!==report.status||JSON.stringify(after.files)!==JSON.stringify(report.files))throw Error('转换期间原件变化，已停止');
     if(scanProject(stage).status!=='current')throw Error('迁移副本未通过重复扫描');
     const record={...report,status:'converted',checked:result,originalUnchanged:true,
-      idsPreserved:true,refinement:hash(fs.readFileSync(path.join(stage,refine)))};
+      idsPreserved:true,refinement:hash(fs.readFileSync(path.join(stage,refine))),decompositionMetadata};
     saveJson(path.join(stage,'migration-report.json'),record);
     if(fs.lstatSync(target,{throwIfNoEntry:false}))throw Error('迁移目录已被占用');
     fs.renameSync(stage,target);

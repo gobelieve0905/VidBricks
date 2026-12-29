@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {checkImeKeys} from './ime-keys.mjs';
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
@@ -84,6 +85,7 @@ try{
         assert.match(await value('#aiPrompt'),/@【素材 · 日出插画】/);
         await click('#assistant');await click('#joinParts');await click('[data-filter=assets]');
         await page.type('#find','晨曦');
+        await checkImeKeys(page,'#find',['Escape']);
         assert.equal(await count('#assets button'),1);
         await page.keyboard.press('Escape');await page.keyboard.press('Escape');
         await click('#assets button:nth-child(2)');
@@ -196,6 +198,14 @@ try{
         await (await page.$('#importFiles')).uploadFile(clip);
         const video='#assets [data-path$="swap.webm"]';
         await page.waitForSelector(video);
+        await page.click(video,{count:2});
+        await page.waitForFunction(()=>document.querySelector('#media video[controls]')?.readyState>=2);
+        const playing=await page.$('#media video');
+        await playing.evaluate(n=>n.play());
+        await click('#preview form button');
+        await page.waitForFunction(()=>!document.querySelector('#preview[open],#media video'));
+        assert(await playing.evaluate(n=>n.paused&&!n.hasAttribute('src')));
+        await playing.dispose();
         await page.evaluate(selector=>{
           const dataTransfer=new DataTransfer();
           const send=(node,type)=>node.dispatchEvent(new DragEvent(type,{dataTransfer,bubbles:true,cancelable:true,composed:true}));

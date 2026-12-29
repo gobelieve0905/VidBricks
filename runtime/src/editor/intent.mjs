@@ -1,13 +1,10 @@
 import {directives} from '../turn-directives.mjs';
 import {canvasRequest,hypothetical,cleanBrief,wholeVideoBrief,imageRequest} from '../creation-requirements.mjs';
-// Scope is resolved locally before sharing the request. Ambiguous edits on
-// existing layers stay scoped. Explicit overrides always take precedence.
-export function intent(text,{selected=false,master=true,preview=false,video=false,empty=false}={}){
+// Only suggest an agent action here. Local edits and version navigation
+// use explicit editor controls, including when a request contains references.
+export function intent(text,{selected=false,master=true,video=false,empty=false}={}){
   const value=text.replace(/@【[^】]*】/g,' ').trim();
-  if(/^(?:请)?(?:版本历史|查看版本历史|恢复快照|查看快照|打开快照|恢复历史版本|restore snapshot|show snapshots)$/i.test(value))return 'restore';
   if(master&&/先(?:给我)?看(?:看)?分镜|先出分镜|先做分镜|仅生成分镜|只做分镜|storyboard first|review plan/i.test(value))return 'generate';
-  if(/^(?:撤回上一步|撤销上一步|撤回上轮|undo)$/i.test(value))return 'undo';
-  if(/^(?:(?:恢复|回到|退回|还原)(?:上一个版本|上一版|上版|上次预览)|restore previous|previous version)[。.!！]?$/i.test(value))return preview?'previous':'restore';
   if(master&&!selected&&hypothetical(value)&&/改|调整|换|what if/i.test(value)&&!/只提建议|只分析|不要修改/.test(value))return 'generate';
   const creationRequest=master&&!selected&&/^(?:(?:请|麻烦|帮我|请帮我|直接|给我)\s*)*(?:制作|生成|创建|创作|做一|make |create |generate )/i.test(value)&&
     /视频|动画|广告|短片|video|animation/i.test(value)&&!/建议|分析|不要|不能|如何|为什么|是否|教程|流程|方案|思路|方法|怎么|能否/.test(value);
@@ -56,6 +53,7 @@ export function shotScope(text,shots=[]){
   return {kind:'range',from:shot.from,to:shot.to};
 }
 export function chatTitle(text){
+  if(!text.trim())return '';
   const clean=text.replace(/@【[^】]*】/g,' ').replace(/\S+\.(?:mp4|mov|webm|png|jpg|wav)\b/gi,' ')
     .replace(/\s+/g,' ').replace(/^(?:请|帮我|请帮我|参考|这个视频的呈现方式|的玩法|生成一个|制作一个|\s)+/g,'').trim();
   return clean.split(/[。！？!；]/)[0].slice(0,36)||'…';

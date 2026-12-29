@@ -1,6 +1,6 @@
 import {ui} from '../../../src/language.mjs';
 import {checkFormat} from '../reframe.mjs';
-import {button,dropdown,el,field,input,modal} from './forms.mjs';
+import {button,dropdown,el,field,input,modal,onEnter} from './forms.mjs';
 
 const presets=[
   ['640x360','16:9  ·  640 × 360'],
@@ -62,7 +62,7 @@ export function canvasSize(scene,apply){
   confirm.id='applyCanvasSize';
   for(const n of [width,height]){
     n.required=true;
-    n.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();confirm.click();}};
+    onEnter(n,()=>confirm.click());
   }
   box.footer.append(button(ui('取消','Cancel'),()=>box.dialog.close()),confirm);
   refresh();box.show();size.focus();

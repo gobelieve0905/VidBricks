@@ -1,7 +1,7 @@
 import {expandKeyEdits} from './key-edits.mjs';
 import {contentValue, record, setContentValue, validateContentOverrides} from './content.mjs';
 import {positionOffset} from './position.mjs';
-import {changePose,componentRoot,duplicateLayers,editLayers,groupLayers,arrangeLayers,layerData,layerGraph,layerFrame,sampleLayer,scaleComponentFamily,scaleComponentFamilyAxis,validateLayers} from './layers.mjs';
+import {changePose,componentRoot,duplicateLayers,editLayers,groupLayers,arrangeLayers,layerData,layerGraph,layerFrame,sampleLayer,scaleComponentFamily,scaleComponentFamilyAxis} from './layers.mjs';
 import {eventFrame} from './timing.mjs';
 import {parentDelta, resolveTransforms, scaleMin, scaleMax, scalePercent} from './transform.mjs';
 
@@ -135,7 +135,8 @@ export function applyRefineOperations(draft, operations, {objects, events, posit
             values=changePose(values,scene,object,frame,{opacity:value.opacity});
         }
         if(Object.keys(patch).length)values=editLayers(scene,values,{[id]:patch});
-        validateLayers(values.layers);
+        // Static scale adjustments need no layer overrides. layerGraph
+        // validates the overrides whenever the draft has them.
         layerGraph(scene,values);
         label=object.name+' · 图层';
         if(value.keyEdits&&Object.keys(value).length===1){

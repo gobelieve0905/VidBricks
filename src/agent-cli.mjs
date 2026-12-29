@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import {createInterface} from 'node:readline/promises';
 import {agentCatalog,linkAgent,unlinkAgent,preferAgent,setProjectExternalLauncher,clearProjectExternalLauncher} from './agent-catalog.mjs';
 import {runAgent} from './agents.mjs';
@@ -14,6 +13,8 @@ import {inCopy} from '../runtime/trial.mjs';
 import {saveProject} from '../runtime/src/project.mjs';
 import {schema} from '../runtime/src/schema.mjs';
 import {describeAgentTransport} from './agent-transport.mjs';
+import {replyImages} from './agent-reply-images.mjs';
+import {privateTempDirectory} from './state.mjs';
 
 export const usage='vidbricks agents [list | use <id> | clear | check <id> | sessions <id> | launcher set --protocol acp|claude|codex|pi|terminal --command <PATH命令或工程相对入口> [-- ...启动参数] | launcher clear | link <id> --protocol acp|claude|codex|pi --path <绝对路径> [--name <名称>] [--wsl <发行版>] [-- ...启动参数] | unlink <id>]';
 export async function agentCommand(args,take){
@@ -51,7 +52,7 @@ async function terminalQuestion(q,signal){
   let gallery;
   try{
     if(design){
-      gallery=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-design-'));
+      gallery=privateTempDirectory('vidbricks-design-');
       for(const [i,image] of images.entries()){
         const file=path.join(gallery,(i+1)+(image.mimeType==='image/png'?'.png':'.jpg'));
         fs.writeFileSync(file,Buffer.from(image.data,'base64'),{flag:'wx',mode:0o600});
@@ -81,8 +82,71 @@ async function terminalQuestion(q,signal){
     return kind==='confirm'?/^(y|yes)$/i.test(value.trim()):value;
   }finally{input.close();if(gallery)fs.rmSync(gallery,{recursive:true,force:true});}
 }
+
+function freeImageExtension(mimeType){
+  return ({'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif','image/avif':'avif'})[mimeType]??'bin';
+}
+
+function saveFreeCreationArtifacts(root,{answer,prompt,result,imageStore,assets=[]}){
+  const generated=path.join(root,'generated');
+  const images=[];
+  const values=imageStore?.values?.()??[];
+  if(values.length)fs.mkdirSync(generated,{recursive:true,mode:0o700});
+  for(const [index,image] of values.entries()){
+    if(!image?.data||typeof image.data!=='string')continue;
+    const stem=`image-${String(index+1).padStart(3,'0')}`,extension=freeImageExtension(image.mimeType);
+    let file=`${stem}.${extension}`,suffix=2;
+    while(fs.existsSync(path.join(generated,file)))file=`${stem}-${suffix++}.${extension}`;
+    const relative=path.posix.join('generated',file);
+    fs.writeFileSync(path.join(root,relative),Buffer.from(image.data,'base64'),{flag:'wx',mode:0o600});
+    images.push({path:relative,mimeType:image.mimeType});
+  }
+  const workspace=result.projectVersion?.workspace;
+  const metadata={schema:'vidbricks.free-creation.v1',mode:'free-creation',prompt:String(prompt??''),
+    createdAt:new Date().toISOString(),assets:[...assets],images,
+    workspaceChanges:result.workspaceChanges??[],files:workspace?.files?.map(row=>row.path)??[]};
+  const metadataFile=path.join(root,'free-creation.json');
+  if(!fs.existsSync(metadataFile))fs.writeFileSync(metadataFile,JSON.stringify(metadata,null,2)+'\n',{flag:'wx',mode:0o600});
+  const answerFile=path.join(root,'FREE-CREATION.md');
+  if(!fs.existsSync(answerFile))fs.writeFileSync(answerFile,String(answer??'')+'\n',{flag:'wx',mode:0o600});
+  return {images,metadata};
+}
+
 export async function generateWithAgent(options,assets){
   const {cwd:root,signal}=options;
+  if(options.freeCreation===true){
+    // Raw creation deliberately bypasses project manifest, draft validation,
+    // media-library import and dependency installation. The Agent owns the
+    // normal workspace and can save source, generated images and videos there.
+    let pending=Promise.resolve();
+    function confirm(q,stop){
+      const active=stop?AbortSignal.any([signal,stop]):signal;
+      const reply=pending.then(()=>{active.throwIfAborted();return terminalQuestion(q,active);});
+      pending=reply.catch(()=>{});
+      return reply;
+    }
+    const defaultHandoff=async(message,images,stop,ticket,target)=>{
+      const transport=target?.runSpec?describeAgentTransport(target):undefined;
+      const runtimeInfo=transport&&['',`【Agent Host Runtime】`,`工作区：${transport.workspaceRoot}`,`运行目录：${transport.cwd}`,
+        `Bridge：${transport.appBridge}`,`可启动：${transport.launchable?'是':'否'}`].join('\n');
+      const answer=await confirm({title:transport?.autoStarted?'外部 Agent 已启动，完成后按回车取回工作稿':'请复制到原生会话，完成后按回车取回工作稿',
+        detail:message+(runtimeInfo??'')});
+      if(answer==null)throw Error('外部交接需要交互终端');
+      return {answer};
+    };
+    const handoff=options.handoff??defaultHandoff;
+    const confirmDesign=process.stdin.isTTY&&process.stdout.isTTY?confirm:options.confirmDesign;
+    const imageStore=options.replyImages??replyImages();
+    const result=await createWithAgent({...options,confirm,confirmDesign,handoff,replyImages:imageStore},
+      {standalone:true,references:Array.isArray(assets)?assets:[]});
+    signal.throwIfAborted();
+    if(!result.draft||result.draft.previewOnly)
+      throw Error(result.draft?.issue||result.answer||'自由创作任务未完成');
+    const artifacts=saveFreeCreationArtifacts(root,{answer:result.answer,prompt:options.prompt,result,imageStore,assets});
+    return {session:result.session,metrics:result.draft?.metrics,freeCreation:true,
+      workspaceVersion:result.projectVersion?.id,workspaceChanges:result.workspaceChanges??[],
+      images:artifacts.images,artifacts:artifacts.metadata};
+  }
   const manifest=readJson(path.join(root,'vidbricks-project.json'));
   const {values,revision}=readRefinement(root);
   const id=manifest.compositions[0].id;

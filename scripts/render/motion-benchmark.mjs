@@ -97,7 +97,8 @@ async function measure(kind){
       assert.deepEqual({hashes,audio:result.audioSha256},expected,kind+' '+name+' frame or audio mismatch');
       if(name==='replay')assert(result.cachedFrames>0,'video replay never used cached frames');
       if(round)(runs[name]??=[]).push({wallMs,workers:result.workers,primed:result.primedFrames,
-        startupMs:Math.round(result.timings.startupMs),loopMs:Math.round(result.timings.loopMs),cachedFrames:result.cachedFrames,blocks:result.blockFrames,
+        startupMs:Math.round(result.timings.startupMs),loopMs:Math.round(result.timings.loopMs),cachedFrames:result.cachedFrames,
+        browserFree:result.browser.cached,blocks:result.blockFrames,
         uploadBytes:result.timings.canvasUploadBytes,mediaInputMs:Math.round(result.timings.frames.reduce((sum,f)=>sum+(f.mediaInputMs??0),0))});
     }
   }

@@ -3,8 +3,48 @@ import {test} from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {spawn} from 'node:child_process';
+import {encoderInput} from './encoder.mjs';
 import {expandRuns,renderStream} from './frame-pipeline.mjs';
 import {wave} from './pcm.mjs';
+
+function inputFixture(t,source,signal=t.signal){
+  const child=spawn(process.execPath,['-e',source],{windowsHide:true,stdio:['pipe','ignore','pipe']});
+  const input=encoderInput(child,'fixture',signal);
+  t.after(()=>input.close());
+  return input;
+}
+
+test('encoder pipe reports an early rejection and a late mux error with their original diagnostics',{timeout:15000},async t=>{
+  const early=inputFixture(t,`process.stderr.write('video track unavailable',()=>process.exit(3))`);
+  await assert.rejects(early.write(8,Buffer.alloc(8*1024*1024),Buffer.of(0)),/第 8 帧.*3.*video track unavailable/);
+  const late=inputFixture(t,`
+    process.stdin.resume();
+    process.stdin.on('end',()=>{process.stderr.write('audio trailer failed');process.exitCode=4});
+  `);
+  await late.write(0,Buffer.alloc(4096));
+  await assert.rejects(late.finish(),/封装.*4.*audio trailer failed/);
+});
+
+test('encoder input preserves tagged bytes, caller cancellation and progress failures',{timeout:15000},async t=>{
+  const input=inputFixture(t,`
+    const chunks=[];
+    process.stdin.on('data',data=>chunks.push(data));
+    process.stdin.on('end',()=>{if(Buffer.concat(chunks).toString('hex')!=='00ff0080ff01')process.exitCode=2;});
+  `);
+  await input.write(0,Buffer.from([255,0,128,255]),Buffer.of(0));
+  await input.write(1,Buffer.of(1));
+  await input.finish();
+  const controller=new AbortController();
+  const blocked=inputFixture(t,'setInterval(()=>{},5000)',controller.signal);
+  const pending=blocked.write(0,Buffer.alloc(8*1024*1024));
+  const reason=Error('停止本次导出');
+  controller.abort(reason);
+  await assert.rejects(pending,e=>e===reason);
+  const interrupted=inputFixture(t,'setInterval(()=>{},5000)');
+  await assert.rejects(interrupted.progress(()=>{throw Error('interrupted');}),/interrupted/);
+  await interrupted.close();
+});
 
 test('interleaved 48 kHz PCM clamps at the signed 16-bit limits',()=>{
   const data=wave([-40000,40000,-1,1],2);
@@ -214,12 +254,37 @@ test('native subregions and binary cutouts preserve screenshot pixels, without r
     assert(record.timings.frames[0].uploadMs>=0&&record.timings.frames[3].screenshotMs>=0);
   });
 
+test('local render navigation recovers before startup and never replays project execution',async()=>{
+  const {openPage}=await import('./browser.mjs');
+  const base='http://127.0.0.1:53104';
+  async function tryPage(url,failures,{init=false,reason='ERR_NO_BUFFER_SPACE'}={}){
+    let attempts=0,starts=0,closed=0;
+    const error=Error('net::'+reason+' at '+url);
+    const page={
+      async goto(target){assert.equal(target,url);if(++attempts<=failures)throw error;},
+      async waitForFunction(){starts++;if(init)throw error;},
+      async close(){closed++;}
+    };
+    const result=await openPage({newPage:async()=>page},url).catch(e=>e);
+    if(result!==page)assert.equal(result,error);
+    return [attempts,starts,closed];
+  }
+  assert.deepEqual(await tryPage(base,1),[2,1,0]);
+  assert.deepEqual(await tryPage(base+'/',2),[3,1,0]);
+  assert.deepEqual(await tryPage(base,4),[3,0,1]);
+  assert.deepEqual(await tryPage(base,0,{init:true}),[1,1,1]);
+  assert.deepEqual(await tryPage(base,1,{reason:'ERR_CONNECTION_REFUSED'}),[1,0,1]);
+  assert.deepEqual(await tryPage(base+'/other',1),[1,0,1]);
+  assert.deepEqual(await tryPage('https://example.invalid',1),[1,0,1]);
+});
+
 test('batch owns one warm process, not its pages, storage, viewport or isolation profile',async t=>{
   const {renderSession,withPage}=await import('./browser.mjs');
   const session=renderSession({maxJobs:2});
   t.after(()=>session.close());
   const run=(width,check,extra={})=>withPage({job:{mode:'export',scene:{width,height:180},...extra},session,
     script:'window.seekFrame=()=>{}'},async({page,info})=>{
+    assert(page.browser().process().spawnargs.includes('--remote-debugging-pipe'));
     assert.equal(await page.evaluate(()=>innerWidth),width);
     await check(page,info.reused);
   });
@@ -510,11 +575,49 @@ test('stateful painters keep executing across partial updates, repeats and trans
   assert.notEqual(expected[5],expected[6]);
 });
 
+// A seek may reuse the visible decoder or promote a preloaded one. Sample
+// the paint marker in the same browser task, before another CDP round trip.
+async function checkVideoPaint(snapshot){
+  const {withPage}=await import('./browser.mjs');
+  const {seekAndCapture}=await import('./surface.mjs');
+  await withPage({...snapshot,offlineFrames:true},async({page})=>{
+    await page.evaluate('window.capture = '+seekAndCapture.toString());
+    const frames=[0,1,2,3,4,5,6,9,7,4];
+    const {painted,returns}=await page.evaluate(async frames=>{
+      const seek=window.seekFrame,seen=[];
+      const clips=new Set();
+      let previous,painted,returns=0;
+      window.seekFrame=async f=>{
+        const result=await seek(f);
+        const clip=[...document.querySelectorAll('#stage video')].find(v=>!v.parentElement.matches('[data-vb-ahead],[data-vb-held]'));
+        // A preloaded decoder can be ready while its visible layer has
+        // not painted yet. Track a complete paint on every promotion.
+        const promoted=previous!==clip;
+        if(promoted&&clips.has(clip))returns++;
+        const ready=()=>{painted=f;};
+        requestAnimationFrame(promoted?()=>requestAnimationFrame(ready):ready);
+        clips.add(clip);previous=clip;
+        return result;
+      };
+      for(const [index,f] of frames.entries()){
+        const options=index<7?{mode:'screen',hasVideo:true,reuseScreen:true}:{};
+        await window.capture({f,...options});
+        seen.push(painted);
+      }
+      return {painted:seen,returns};
+    },frames);
+    assert(returns>0,'The same decoder must return from preload');
+    assert.deepEqual(painted,frames);
+  });
+}
+
 test('video cache skips unchanged source frames, resumes after hits and invalidates on same-name replacement',
   {skip:!['darwin','win32'].includes(process.platform)},async t=>{
+  const {createHash}=await import('node:crypto');
+  const {screenshotPixels}=await import('./screenshot.mjs');
   const {project}=await import('../../runtime/test/media-demo.mjs');
   const {prepare}=await import('../../runtime/host.mjs');
-  const {renderSnapshot,withDeliverySession}=await import('../../runtime/delivery.mjs');
+  const {renderSnapshot,still,withDeliverySession}=await import('../../runtime/delivery.mjs');
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'vb-movie-'));
   t.after(()=>fs.rmSync(home,{recursive:true,force:true,maxRetries:3}));
   const scene={id:'Product',width:320,height:180,fps:30,duration:12,layerVersion:1,animationVersion:1,objects:[
@@ -534,39 +637,79 @@ test('video cache skips unchanged source frames, resumes after hits and invalida
   }
   project(directory,scene);await source(1);
   await withDeliverySession(async session=>{
-    const run=async(name,snapshot,accelerate=true)=>{
+    const run=async(name,snapshot,accelerate=true,options={})=>{
       const raw=path.join(home,name);
-      const record=await renderSnapshot(snapshot,{session,raw,accelerate});
+      const record=await renderSnapshot(snapshot,{session,raw,accelerate,...options});
       return {record,hashes:JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json')))};
     };
     const original=await load();
+    await checkVideoPaint(original);
     const a=await run('first',original);
+    assert(!a.record.browser.cached);
     assert.equal(new Set(a.hashes).size,12);
     assert.equal(a.record.primedFrames,3);
+    const overlay=scene.objects[1];
+    for(const index of [overlay.from,overlay.to,0,scene.duration-1]){
+      const pixels=screenshotPixels(await still(original,index),scene.width,scene.height);
+      const digest=createHash('sha256').update(pixels).digest('hex');
+      assert.equal(digest,a.hashes[index],
+        'Still differs from export at '+index+', matched frame '+a.hashes.indexOf(digest)+', corner '+pixels.subarray(0,4).join(','));
+    }
     const replay=await run('replay',original);
+    assert.equal(replay.record.browser.cached,true);
+    assert.deepEqual(replay.record.browser.renderer,a.record.browser.renderer);
     assert.equal(replay.record.cachedFrames,12);
     assert.equal(replay.record.primedFrames,undefined);
     assert.deepEqual(replay.hashes,a.hashes);
+    const doubled=await run('60fps',original,true,{fps:60});
+    assert.equal(doubled.record.browser.cached,true);
+    assert.equal(doubled.record.reusedFrames,12);
+    assert.deepEqual(doubled.hashes,a.hashes.flatMap(h=>[h,h]));
+    const abort=new AbortController();
+    await assert.rejects(run('cancel',original,true,{signal:abort.signal,onProgress(stage,n){
+      if(stage==='frames'&&n===3)abort.abort();
+    }}),{name:'AbortError'});
+    assert(!fs.existsSync(path.join(home,'cancel','output.mp4')));
+    const shell=process.env.VIDBRICKS_SHELL;
+    try{
+      process.env.VIDBRICKS_SHELL=path.join(home,'missing-shell');
+      await assert.rejects(run('missing',original),/离线渲染/);
+    }finally{
+      if(shell===undefined)delete process.env.VIDBRICKS_SHELL;else process.env.VIDBRICKS_SHELL=shell;
+    }
+    scene.objects.push({...scene.objects[1],id:'end',from:11,to:12});
+    const tail=await run('tail',await load());
+    assert(!tail.record.browser.cached);
+    assert.equal(tail.record.cachedFrames,11);
+    assert.equal(tail.record.capturedFrames,1);
+    assert.deepEqual(tail.hashes.slice(0,11),a.hashes.slice(0,11));
+    assert.notEqual(tail.hashes.at(-1),a.hashes.at(-1));
+    scene.objects.pop();
     scene.objects[1].props.tint='#cc4400';
     const edited=await load();
     const b=await run('edited',edited);
+    assert(!b.record.browser.cached);
     assert.equal(b.record.cachedFrames,8);
-    assert.deepEqual(b.hashes,(await run('sequential',edited,false)).hashes);
+    const sequential=await run('sequential',edited,false);
+    assert.deepEqual(b.hashes,sequential.hashes);
+    assert.equal(b.record.audioSha256,sequential.record.audioSha256);
     assert.notEqual(a.hashes[3],b.hashes[3]);
     assert.equal(a.record.audioSha256,b.record.audioSha256);
     await source(2);
     const c=await run('replaced',await load());
+    assert(!c.record.browser.cached);
     assert.equal(c.record.cachedFrames,0);
     assert(c.hashes.every((hash,i)=>hash!==b.hashes[i]));
     scene.objects[0].props.volume=25;
     const quieter=await run('volume',await load());
+    assert.equal(quieter.record.browser.cached,true);
     assert.equal(quieter.record.cachedFrames,12);
     assert.deepEqual(quieter.hashes,c.hashes);
     assert.notEqual(quieter.record.audioSha256,c.record.audioSha256);
   });
 });
 
-test('cold video pages preserve order, trim, stretch, overlays and audio, then replay on one page',
+test('cold video pages preserve order, trim, stretch, overlays and audio, then replay without a browser',
   {skip:!['darwin','win32'].includes(process.platform)},async t=>{
   const {project}=await import('../../runtime/test/media-demo.mjs');
   const {prepare}=await import('../../runtime/host.mjs');
@@ -596,7 +739,7 @@ test('cold video pages preserve order, trim, stretch, overlays and audio, then r
   const run=async(name,options)=>{
     const raw=path.join(home,name);
     const result=await renderSnapshot(snapshot,{raw,...options});
-    return {workers:result.workers,hits:result.cachedFrames,primed:result.primedFrames,
+    return {workers:result.workers,hits:result.cachedFrames,primed:result.primedFrames,cached:result.browser.cached,
       content:[JSON.parse(fs.readFileSync(path.join(raw,'rgba-hashes.json'))),result.audioSha256]};
   };
   const serial=await run('serial',{parallelVideo:false,resources:renderResources()});
@@ -609,6 +752,7 @@ test('cold video pages preserve order, trim, stretch, overlays and audio, then r
   assert.deepEqual(cold.content,serial.content);
   const replay=await run('replay',{resources});
   assert.equal(replay.workers,1);
+  assert.equal(replay.cached,true);
   assert.equal(replay.hits,scene.duration);
   assert.deepEqual(replay.content,serial.content);
   const uncached=await run('uncached',{});

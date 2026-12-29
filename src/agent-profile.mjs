@@ -22,20 +22,24 @@ function digest(value){return hash(typeof value==='string'?value:stableJson(valu
  * to persist in task history and compare across transports.
  */
 export function createAgentProfile({request='',effectivePrompt='',context={},catalog={},skill='',entry,
-  model,thinking,permissionProfile,workspace,injectionLayer='userPrompt'}={}){
+  model,thinking,permissionProfile,workspace,injectionLayer='userPrompt',mode='vidbricks-project'}={}){
   const skillText=String(skill??'');
   const promptText=String(effectivePrompt??'');
-  const skillInfo=skillIdentity(skillText);
+  const noSkill=!skillText.trim();
+  const skillInfo=noSkill?undefined:skillIdentity(skillText);
+  const skillRecord=noSkill
+    ?{path:null,hash:digest(''),bytes:0,source:'none',consistent:true}
+    :{path:skillInfo.primary.path,hash:digest(skillText),bytes:Buffer.byteLength(skillText),
+      bundleHash:skillInfo.bundleHash,source:skillInfo.source,consistent:skillInfo.consistent};
   return {
-    schema:AGENT_PROFILE_SCHEMA,build:buildIdentity(),
+    schema:AGENT_PROFILE_SCHEMA,build:buildIdentity(),mode,
     agent:entry?.id,
     protocol:entry?.protocol,
     model:model??null,
     thinking:thinking??null,
     permissionProfile:permissionProfile??context.permissionProfile??'controlled-authoring',
     prompt:{requestHash:digest(String(request??'')),effectiveHash:digest(promptText),injectionLayer},
-    skill:{path:skillInfo.primary.path,hash:digest(skillText),bytes:Buffer.byteLength(skillText),
-      bundleHash:skillInfo.bundleHash,source:skillInfo.source,consistent:skillInfo.consistent},
+    skill:skillRecord,
     contextHash:digest(context),
     toolCatalogHash:digest(catalog),
     workspace:workspace??null

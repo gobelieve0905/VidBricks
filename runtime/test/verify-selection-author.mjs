@@ -1,4 +1,5 @@
 // The Pi subprocess can only send this fixture to the local model named below.
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -59,7 +60,7 @@ try{
   const {assistant}=await import('../../test/legacy/runtime/assistant.mjs');
   const {prepare}=await import('../host.mjs');
   const {describeScope}=await import('../src/guard.mjs');
-  fs.cpSync(new URL('../../starter/',import.meta.url),directory,{recursive:true});
+  copyStarter(directory);
   const state=await prepare({directory}),{manifest,values}=state.job,id=manifest.compositions[0].id;
   const doc={manifest,values:{...values,positions:{'scene:title':[7,9]}}};
   const args={directory,executable,signal:AbortSignal.timeout(90000),state,

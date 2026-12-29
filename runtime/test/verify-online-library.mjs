@@ -1,3 +1,4 @@
+import {copyStarter} from '../../test/starter-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,7 +17,7 @@ globalThis.fetch=(url,options)=>{
 };
 const {startEditor}=await import('../editor.mjs');
 const directory=path.join(tmp,'sample');
-fs.cpSync('starter',directory,{recursive:true});
+copyStarter(directory);
 const editor=await startEditor({directory});
 const browser=await puppeteer.launch({executablePath:process.env.VIDBRICKS_SHELL,headless:'shell'});
 try{

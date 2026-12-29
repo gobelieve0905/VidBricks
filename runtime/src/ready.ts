@@ -80,7 +80,10 @@ export async function textReady(element:HTMLElement,file?:string,family?:string)
   if (file && family) {
     let face = fonts.get(file);
     if (!face) {
-      face = new FontFace(family,'url("'+assetUrl(file)+'")');
+      const source=assetUrl(file);
+      const local=(globalThis as any).__vidbricksAssetBlob;
+      const resolved=local?await local(source):source;
+      face = new FontFace(family,'url("'+resolved+'")');
       fonts.set(file,face);
       document.fonts.add(face);
     }

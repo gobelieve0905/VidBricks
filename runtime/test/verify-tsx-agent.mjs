@@ -69,7 +69,8 @@ installAuthor(executable,async({call,prompt})=>{
     await write(colorFile,colorSource);
   }else{
     assert(instruction.includes('用 TSX 创建轨道动画'));
-    assert(prompt.includes(skill),'VidBricks 默认 Skill 应随原生请求加载');
+    assert(!prompt.includes(skill),'普通工程请求不应自动加载 VidBricks 默认 Skill');
+    assert(prompt.includes('【VidBricks 工程资源视图】'),'普通工程请求仍应保留工程资源视图');
     await write('drawings/input.ts',input);
     await write('drawings/art.tsx',source);
     await write(colorFile,'export const color:string=123;');

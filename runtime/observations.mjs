@@ -12,7 +12,7 @@ import {hash} from '../src/files.mjs';
 import {readProjectManifest,assetFile} from '../src/content-project.mjs';
 import {shellPath} from '../scripts/render/prepare.mjs';
 import {withPage} from '../scripts/render/browser.mjs';
-import {seekAndCapture} from '../scripts/render/surface.mjs';
+import {captureStill} from '../scripts/render/surface.mjs';
 import {rate,wave} from '../scripts/render/pcm.mjs';
 import {prepare} from './host.mjs';
 import {inCopy,readLocal} from './trial.mjs';
@@ -305,12 +305,11 @@ export async function observeSnapshot(snapshot,name,q,signal,options={}){
   const render=async signal=>{
   await withPage({...snapshot,job:{...job,isolated:true,mode:q.layer?'check':'export',only:q.layer}},async({page})=>{
     const batch=await pictures(plan,signal,pick=>pick.frame,async(frame,{box,w,h})=>{
-      await page.evaluate(seekAndCapture,{f:frame,width,height});
       // Fractional CDP clip scales can re-rasterize text differently on
       // consecutive calls. Reduce the actual composition pixels instead.
       // Keep the existing allocation bound for very large source regions.
       const reduce=(w!==box.width||h!==box.height)&&box.width*box.height<=16_777_216;
-      const png=await page.screenshot({type:'png',clip:{...box,scale:reduce?1:w/box.width},optimizeForSpeed:true});
+      const png=await captureStill(page,frame,{signal,clip:{...box,scale:reduce?1:w/box.width}});
       if(reduce){
         const data=areaPreview(PNG.sync.read(Buffer.from(png)),w,h);
         return PNG.sync.write({width:w,height:h,data},{deflateLevel:3}).toString('base64');

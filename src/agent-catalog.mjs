@@ -365,9 +365,19 @@ export function agentEnvironment(entry,source=process.env,cwd){
   return env;
 }
 
+export function wslPath(cwd){
+  if(typeof cwd!=='string'||/[\r\n\0]/.test(cwd))throw Error('WSL 需要有效的工程工作目录');
+  if(!path.posix.isAbsolute(cwd)&&/^[A-Za-z]:[\\/]/.test(cwd))
+    cwd='/mnt/'+cwd[0].toLowerCase()+cwd.slice(2).replaceAll('\\','/');
+  if(!path.posix.isAbsolute(cwd))throw Error('WSL 需要有效的工程工作目录');
+  return cwd;
+}
+
 export function agentArguments(entry,cwd){
   if(!entry.wsl)return entry.prefix;
-  if(!path.posix.isAbsolute(cwd)||/[\r\n\0]/.test(cwd))throw Error('WSL 需要有效的工程工作目录');
+  // Host callers may retain a Windows project path while WSL needs the
+  // mounted POSIX spelling. Keep native POSIX paths unchanged.
+  cwd=wslPath(cwd);
   const args=entry.prefix.slice();
   args[args.indexOf('--cd')+1]=cwd;
   return args;

@@ -9,13 +9,17 @@ export function editorSession(){
     const key=randomUUID();
     epoch++;
     owner=key;
+    if(req.headers['x-vb-file-transport']==='1'){
+      res.writeHead(200,{'content-type':'text/plain','x-editor-session':key});
+      return res.end(' ');
+    }
     const ping=setInterval(()=>res.write(' '),15000);
     ping.unref();
     res.once('close',()=>{clearInterval(ping);if(owner===key)owner=undefined;});
     res.writeHead(200,{'content-type':'text/plain','x-editor-session':key});
     res.write(' ');
   }
-  return {accept,active:()=>!!owner,epoch:()=>epoch,allows:req=>(!epoch||!!owner)&&req.headers['x-editor-session']===owner};
+  return {accept,active:()=>!!owner,epoch:()=>epoch,release:()=>{owner=undefined;},allows:req=>(!epoch||!!owner)&&req.headers['x-editor-session']===owner};
 }
 
 // Embedded before the patchable editor bundle. A busy page is not a failed
@@ -57,6 +61,7 @@ export async function claimEditor(){
     headers.set('x-editor-session',key);
     return http(input,{...options,headers});
   };
+  if(response.headers.get('x-vb-file-transport')==='1')return true;
   void (async()=>{
     const stream=response.body.getReader();
     try{while(!(await stream.read()).done){ /* connection owned by this document */ }}

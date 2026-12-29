@@ -19,10 +19,10 @@ function stagePreview(viewport){
   function clear(){
     serial++;clearInterval(timer);layer.remove();canvas.width=0;original=false;caption.title='';
   }
-  function start(){
+  function start(visible){
     clear();sync();
     caption.textContent=ui('正在准备素材，等待首版画面','Preparing media · Waiting for first preview');
-    viewport.append(layer);
+    if(visible)viewport.append(layer);
   }
   function pending(status,reason,revision){
     serial++;clearInterval(timer);
@@ -66,7 +66,7 @@ export function creationTools({ctx,store={},chat,footer,prompt,mode,lifetime,war
   function report(event){
     if(event.phase!=='stagePreview')return chat.report(event);
     if(lifetime.aborted)return;
-    if(!showing){stage.start();showing=true;}
+    if(!showing){stage.start(footer.isConnected);showing=true;}
     stage.show('data:'+event.mimeType+';base64,'+event.image,event.frames,
       event.source?ui('查看素材 · ','Source · ')+event.source:ui('工作稿','Working draft'));
   }
@@ -100,27 +100,23 @@ export function creationTools({ctx,store={},chat,footer,prompt,mode,lifetime,war
     if(!files.childElementCount)files.append(el('small','',ui('没有匹配的素材','No matching media')));
   }
   search.oninput=showFiles;
+  let importing=0;
   const importReferences=safe(async list=>{
     if(!list.length)return;
-    const {imported,failed}=await upload(list);
-    prompt.dispatchEvent(new CustomEvent('resources',{detail:imported.map(file=>({type:'asset',key:file.path}))}));
-    prompt.focus();warn(failed.join(' · '));
+    importing++;
+    try{
+      const {imported,failed}=await upload(list);
+      if(lifetime.aborted)return;
+      prompt.dispatchEvent(new CustomEvent('resources',{detail:imported.map(file=>({type:'asset',key:file.path}))}));
+      prompt.focus();warn(failed.join(' · '));
+      return imported.length>0;
+    }finally{importing--;}
   });
   picker.onchange=()=>{const list=[...picker.files];picker.value='';return importReferences(list);};
-  prompt.addEventListener('paste',event=>{
-    const images=[...event.clipboardData?.files??[]].filter(file=>file.type.startsWith('image/'));
-    if(!images.length||prompt.disabled)return;
-    event.preventDefault();event.stopPropagation();void importReferences(images);
-  });
-  prompt.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});
-  prompt.addEventListener('drop',e=>{
-    if(e.defaultPrevented||prompt.disabled||!e.dataTransfer.files.length)return;
-    e.preventDefault();e.stopPropagation();void importReferences([...e.dataTransfer.files]);
-  });
   footer.append(picker);
   return {enabled:()=>mode.value==='generate',report,clearStage,
     hideStage:stage.hide,showStage:()=>{if(showing)stage.resume();},
-    media,showFiles,upload:()=>picker.click(),
+    media,showFiles,upload:()=>picker.click(),importReferences,importing:()=>importing>0,
     required:()=>[...chosen],removeRequired:path=>{chosen.delete(path);showFiles();mediaChanged();},
     selection:()=>({files:[...chosen]}),
     setFiles:paths=>{chosen.clear();for(const path of paths)chosen.add(path);mediaChanged();}};

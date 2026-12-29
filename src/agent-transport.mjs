@@ -88,8 +88,10 @@ export function prepareAgentTransport({runSpec,entry,env=process.env,args=[]}={}
 
 export function launchAgentTransport(options={}){
   const descriptor=prepareAgentTransport(options);
-  const child=spawn(descriptor.command,descriptor.args,{cwd:descriptor.cwd,env:descriptor.env,
-    shell:false,windowsHide:true,stdio:['pipe','pipe','pipe']});
+  let child;
+  try{child=spawn(descriptor.command,descriptor.args,{cwd:descriptor.cwd,env:descriptor.env,
+    shell:false,windowsHide:true,stdio:['pipe','pipe','pipe']});}
+  catch(error){throw Error('Agent Transport 无法启动 Runtime：'+error.message);}
   return {child,descriptor};
 }
 
@@ -104,6 +106,7 @@ export function describeAgentTransport(target){
     cwd,
     runtime:runSpec.runtime,
     appBridge:runSpec.appBridge.schema,
+    bridgeTransport:runSpec.appBridge.transport,
     methods:runSpec.appBridge.methods,
     launchable:typeof runSpec.runtime.command==='string'&&!!runSpec.runtime.command,
     ...(target?.transport?.autoStarted?{autoStarted:true,launcherMode:target.transport.launcherMode??'terminal'}:{})

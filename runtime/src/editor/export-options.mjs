@@ -1,5 +1,5 @@
 import {ui} from '../../../src/language.mjs';
-import {button,el,field,input} from './forms.mjs';
+import {button,el,field,input,onEnter} from './forms.mjs';
 import {aiService} from './assistant-service.mjs';
 
 export function frameRateField(id){
@@ -76,7 +76,7 @@ export function historyPicker(read,render,warn){
   const save=button(ui('保存版本','Save version'),()=>load(true));
   save.id='saveExportVersion';
   name.oninput=update;
-  name.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter')save.click();};
+  onEnter(name,()=>save.click());
   list.onchange=update;
   const line=el('div','cluster');
   line.append(name,save);

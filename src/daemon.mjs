@@ -2,7 +2,8 @@ import {checkpointBytes,projectBytes} from './project-size.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {once} from 'node:events';
+import {once,EventEmitter} from 'node:events';
+import {Readable} from 'node:stream';
 import {setTimeout as delay} from 'node:timers/promises';
 import {legacyPackage} from './legacy-identity.mjs';
 import {createHub} from './app-hub.mjs';
@@ -29,6 +30,9 @@ const checkedProject = (index, id) => {
   if (typeof id !== 'string' || !Object.hasOwn(index, id)) throw Error('找不到项目');
   return index[id];
 };
+let bound=0;
+let transport='loopback-http';
+let fileBridge;
 const matches = (a, b) => typeof a === 'string' && a.length === b.length && Buffer.byteLength(a) === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 function studioInfo(binding, composition, session) {
@@ -80,7 +84,7 @@ async function readBody(req) {
   return body;
 }
 
-const server = http.createServer(async (req, res) => {
+const handleRequest = async (req, res) => {
   const origin = req.headers.origin;
   const cors = origin && [...studios.values()].some(binding => browserOrigins(binding.port).includes(origin))
     ? {'Access-Control-Allow-Origin': origin, Vary: 'Origin'} : {};
@@ -88,14 +92,14 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors, ...headers});
     res.end(data === undefined ? undefined : JSON.stringify(data));
   };
-  if (req.headers.host !== `127.0.0.1:${bound}`) return send(403, {error: '本机连接无效'});
+  if (transport==='loopback-http' && req.headers.host !== `127.0.0.1:${bound}`) return send(403, {error: '本机连接无效'});
   if (req.method === 'OPTIONS' && cors['Access-Control-Allow-Origin']) {
     return send(204, undefined, {'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'POST'});
   }
   if (req.method !== 'POST') return send(405, {error: '请求方法无效'});
   const token = req.headers.authorization?.replace(/^Bearer /, '');
   try {
-    if (!origin && matches(token, adminToken)) {
+    if (!origin && (matches(token, adminToken)||(transport==='file-bearer'&&fileBridge&&matches(token,fileBridge.token)))) {
       const body = await readBody(req);
       if(req.url==='/admin/open-chat')return send(200,await openProject(checkedProject(projects(),body.project),body.composition));
       if(req.url==='/admin/app'){
@@ -125,7 +129,14 @@ const server = http.createServer(async (req, res) => {
       if (req.url === '/admin/stop') {
         if (jobs.tasks(projects()).length) throw Error('还有任务正在运行');
         send(200, {ok: true});
-        server.close();
+        if (server.listening) server.close();
+        else if (fileBridge) setTimeout(() => {
+          fileBridge.close();
+          try {
+            if (readJson(daemonFile).pid === process.pid) fs.rmSync(daemonFile, {force: true});
+          } catch { /* The marker may already have been replaced or removed. */ }
+          process.exit(0);
+        }, 250);
         return;
       }
     }
@@ -182,7 +193,45 @@ const server = http.createServer(async (req, res) => {
   } catch (error) {
     if (!res.destroyed && !res.headersSent) send(400, {error: error.message || '操作失败'});
   }
-});
+};
+const server = http.createServer(handleRequest);
+
+class FileResponse extends EventEmitter {
+  constructor(){super();this.destroyed=false;this.headersSent=false;this.statusCode=200;this.headers={};this.body='';}
+  writeHead(status,headers={}){this.statusCode=status;this.headers={...headers};this.headersSent=true;return this;}
+  end(value=''){this.body=Buffer.isBuffer(value)?value.toString('utf8'):String(value??'');this.headersSent=true;this.emit('finish');return this;}
+}
+function startFileBridge(){
+  const directory=path.join(stateDir,'daemon-bridge');
+  fs.rmSync(directory,{recursive:true,force:true});
+  const requests=path.join(directory,'requests'),responses=path.join(directory,'responses');
+  fs.mkdirSync(requests,{recursive:true,mode:0o700});fs.mkdirSync(responses,{recursive:true,mode:0o700});
+  const token=randomBytes(32).toString('hex');let closed=false,busy=false;
+  const processRequests=async()=>{
+    if(closed||busy)return;busy=true;
+    try{
+      for(const name of fs.readdirSync(requests)){
+        if(!name.endsWith('.json'))continue;
+        const file=path.join(requests,name),stat=fs.lstatSync(file,{throwIfNoEntry:false});
+        if(!stat?.isFile())continue;
+        let result;
+        try{
+          if(stat.size>256*1024)throw Error('请求过大');
+          const body=JSON.parse(fs.readFileSync(file,'utf8'));fs.rmSync(file,{force:true});
+          if(!matches(body.token,token))throw Error('后台连接未授权');
+          const request=Readable.from([Buffer.from(body.body??'','utf8')]);
+          request.method=body.method??'POST';request.url=body.url??'/admin/ping';request.headers=body.headers??{};
+          const response=new FileResponse();await handleRequest(request,response);
+          result={ok:true,status:response.statusCode,headers:response.headers,body:response.body};
+        }catch(error){result={ok:false,error:String(error.message??error).slice(0,900)};fs.rmSync(file,{force:true});}
+        const output=path.join(responses,name),temporary=output+'.tmp-'+randomBytes(8).toString('hex');
+        try{fs.writeFileSync(temporary,JSON.stringify(result),{flag:'wx',mode:0o600});fs.renameSync(temporary,output);}finally{fs.rmSync(temporary,{force:true});}
+      }
+    }finally{busy=false;}
+  };
+  const timer=setInterval(()=>{processRequests().catch(()=>{});},25);
+  return {directory,token,close(){if(closed)return;closed=true;clearInterval(timer);fs.rmSync(directory,{recursive:true,force:true});}};
+}
 
 fs.mkdirSync(stateDir, {recursive: true, mode: 0o700});
 async function listen(requested) {
@@ -203,21 +252,24 @@ function conflictType() {
 let conflict;
 try {
   await listen(port);
+  bound=server.address().port;
 } catch (error) {
-  if (!['EADDRINUSE','EACCES'].includes(error.code)) throw error;
+  if (!['EADDRINUSE','EACCES','EPERM','EADDRNOTAVAIL'].includes(error.code)) throw error;
   conflict=conflictType();
   console.error('VidBricks',error.code,port,conflict);
-  // Let the OS allocate and bind atomically, on loopback only.
-  try { await listen(0); }
-  catch (fallback) { console.error(fallback.message); process.exit(2); }
+  try { await listen(0); bound=server.address().port; }
+  catch (fallback) {
+    if(!['EPERM','EADDRNOTAVAIL','EACCES'].includes(fallback?.code))throw fallback;
+    transport='file-bearer';fileBridge=startFileBridge();bound=0;
+  }
 }
-const bound=server.address().port;
+if(!bound&&transport==='loopback-http'){transport='file-bearer';fileBridge=startFileBridge();}
 if (conflict) console.error('VidBricks fallback port',bound);
 recover();
 // A reader may briefly hold the previous marker open during replacement.
 for(let attempt=0;;attempt++){
   try{
-    saveJson(daemonFile,{pid:process.pid,token:adminToken,protocol,port:bound,preferredPort:port,conflict});
+    saveJson(daemonFile,{pid:process.pid,token:transport==='file-bearer'?fileBridge.token:adminToken,protocol,port:bound,preferredPort:port,conflict,transport,...fileBridge?{directory:fileBridge.directory}:{} });
     break;
   }catch(error){
     if(error.syscall!=='rename'||!['EBUSY','EACCES','EPERM'].includes(error.code)||attempt>=5)throw error;
