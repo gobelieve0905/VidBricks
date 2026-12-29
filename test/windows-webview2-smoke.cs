@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -14,6 +15,8 @@ internal static class WebView2Smoke
     static WebView2Host host;
     static Form owner;
     static Timer timer;
+    static Timer watchdog;
+    static Stopwatch watchdogClock;
     static Task workspaceTask;
 
     static void Finish(bool success,string message)
@@ -21,6 +24,7 @@ internal static class WebView2Smoke
         if(done)return;
         done=true;
         if(timer!=null)timer.Stop();
+        if(watchdog!=null)watchdog.Stop();
         if(!success)Console.Error.WriteLine(message);
         try { if(worker!=null)worker.Stop(); } catch(Exception error) { if(success) { success=false; Console.Error.WriteLine(error.Message); } }
         try { if(host!=null)host.Dispose(); } catch(Exception error) { if(success) { success=false; Console.Error.WriteLine(error.Message); } }
@@ -64,6 +68,24 @@ internal static class WebView2Smoke
         finally { checking=false; }
     }
 
+    static async void Watchdog(object sender,EventArgs args)
+    {
+        if(done)return;
+        if(watchdogClock==null || watchdogClock.Elapsed < TimeSpan.FromSeconds(90))return;
+        watchdog.Stop();
+        var detail="Windows WebView2 smoke timed out after 90 seconds";
+        if(host!=null) {
+            detail+=" (initialized="+host.Initialized+", closed="+host.IsClosed+", error="+(host.LastError??"")+")";
+            if(host.Initialized) {
+                try {
+                    var state=await host.Evaluate("JSON.stringify((()=>{const c=document.querySelector('#vidbricks-file-connect');const w=document.querySelector('#workspace');return {readyState:document.readyState,webview:!!(window.chrome&&window.chrome.webview),connect:!!c,hidden:c?c.hidden:null,workspace:w?w.childElementCount:null,title:document.title};})())");
+                    detail+=" state="+state;
+                } catch(Exception error) { detail+=" evaluate="+error.Message; }
+            }
+        } else detail+=" (editor host was not opened)";
+        Finish(false,detail);
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -93,6 +115,11 @@ internal static class WebView2Smoke
         timer=new Timer { Interval=100 };
         timer.Tick+=Poll;
         timer.Start();
+        watchdog=new Timer { Interval=1000 };
+        watchdogClock=new Stopwatch();
+        watchdogClock.Start();
+        watchdog.Tick+=Watchdog;
+        watchdog.Start();
         owner.FormClosed+=(s,e)=>{ if(!done)Finish(false,"Owner window closed before WebView2 became ready"); };
         Application.Run(owner);
         if(!done)Finish(false,"WebView2 smoke test ended without a result");
