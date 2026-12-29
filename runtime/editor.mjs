@@ -554,7 +554,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
       case '/icon.svg': return respond(req,res,['image/svg+xml',state.icon]);
       case '/editor.js': return respond(req,res,['text/javascript',state.script]);
       case '/editor.css': return respond(req,res,['text/css',state.css]);
-      case '/job': return json({...state.job,editorEpoch:session.epoch(),identity:{...identity,sequence:selected()?.sequence??0},manual:manualEdits(state.job),version:state.version,language,endpoint:agentRequest?'/__vidbricks_agent__':endpoint,recent:recentResources(directory),media:listMedia(directory,state.job.manifest)});
+      case '/job': return json({...state.job,editorEpoch:session.epoch(),identity:{...identity,sequence:selected()?.sequence??0},manual:manualEdits(state.job),version:state.version,language,endpoint:transport==='loopback-http'?endpoint:agentRequest?'/__vidbricks_agent__':endpoint,recent:recentResources(directory),media:listMedia(directory,state.job.manifest)});
       case '/library': return json(listMedia(directory,state.job.manifest));
       case '/version': {
         const patch=selected();
@@ -638,7 +638,7 @@ export async function startEditor({directory=root,port=0,executable,agent,langua
   }
   const browserUrl=fileBridge?.browserPage?pathToFileURL(fileBridge.browserPage).href:undefined;
   const info={transport,url:transport==='loopback-http'?'http://127.0.0.1:'+server.address().port:undefined,
-    endpoint:agentRequest?'/__vidbricks_agent__':endpoint,agentToken,
+    endpoint:transport==='loopback-http'?endpoint:agentRequest?'/__vidbricks_agent__':endpoint,agentToken,
     directory:fileBridge?.directory,token:fileBridge?.token,browserPage:fileBridge?.browserPage,
     browserUrl:browserUrl&&agentToken?browserUrl+'#vidbricks='+agentToken:browserUrl};
   const supervisor=createSessionSupervisor();

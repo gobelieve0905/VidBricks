@@ -90,6 +90,16 @@ test('桌面编辑器保留 Agent 内部同步入口和令牌',async t=>{
   assert.deepEqual(calls[0],{route:'/refine/sync',body:{windowId:'00000000-0000-4000-8000-000000000000',composition:'LayeredScene'}});
 });
 
+test('回环编辑器优先提供 HTTP 精修端点',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'vidbricks-editor-loopback-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.cpSync(new URL('../starter',import.meta.url),root,{recursive:true,filter:file=>path.basename(file)!=='.vidbricks'});
+  const editor=await startEditor({directory:root,transport:'loopback-http',endpoint:'http://127.0.0.1:43924',agentToken:'c'.repeat(64),agentRequest:async()=>({}),hotfixes:{current:()=>undefined}});
+  t.after(()=>editor.close());
+  const job=await fetch(editor.url+'/job').then(response=>response.json());
+  assert.equal(job.endpoint,'http://127.0.0.1:43924');
+});
+
 test('内存消息通道的取消会关闭正在处理的请求',async()=>{
   const controller=new AbortController();
   let closed=false;
