@@ -192,6 +192,8 @@ internal sealed class WebView2Host : IDisposable
     void ShowError(Exception error)
     {
         if(initializationTimer!=null)initializationTimer.Stop();
+        if(Environment.GetEnvironmentVariable("VIDBRICKS_WEBVIEW2_VERBOSE")=="1")
+            try { Console.Error.WriteLine("WebView2 initialization detail: "+error); } catch { }
         var message=RuntimeErrorMessage(error);
         LastError=message;
         if(Environment.GetEnvironmentVariable("VIDBRICKS_SUPPRESS_WEBVIEW2_ERROR")!="1")
