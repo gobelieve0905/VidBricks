@@ -45,6 +45,7 @@ test('Windows 构建随应用打包 WebView2 组件且不打开外部浏览器',
   assert.match(host,/Microsoft\.Web\.WebView2\.WinForms/);
   assert.match(host,/WebMessageReceived/);
   assert.match(host,/IsWebMessageEnabled/);
+  assert.match(host,/GetMethods\(BindingFlags\.Instance\|BindingFlags\.Public\)/);
   assert.match(host,/PostWebMessageAsJson/);
   assert.match(host,/String\.IsNullOrEmpty\(worker\.FileTransportToken\)/);
   assert.match(host,/worker\.SendFileRequest\(message\)/);

@@ -117,7 +117,11 @@ internal sealed class WebView2Host : IDisposable
 
     static object Call(object target,string name,params object[] arguments)
     {
-        var method=target.GetType().GetMethod(name,BindingFlags.Instance|BindingFlags.Public);
+        var method=target.GetType().GetMethods(BindingFlags.Instance|BindingFlags.Public)
+            .Where(candidate=>candidate.Name==name&&candidate.GetParameters().Length==arguments.Length)
+            .FirstOrDefault(candidate=>candidate.GetParameters().Select((parameter,index)=>
+                arguments[index]==null || parameter.ParameterType.IsInstanceOfType(arguments[index]) ||
+                parameter.ParameterType==arguments[index].GetType()).All(value=>value));
         if(method==null) throw new MissingMethodException(target.GetType().FullName,name);
         return method.Invoke(target,arguments);
     }
