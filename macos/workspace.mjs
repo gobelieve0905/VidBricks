@@ -253,7 +253,8 @@ async function main(){
   // Desktop editors always use the in-app file bearer channel. The native
   // WKWebView/WebView2 host owns the page, so there is no reason to expose a
   // loopback HTTP listener or open an external browser.
-  const args=[agent,'studio','--no-open','--desktop-file','--composition',plan.composition];
+  const desktopFile=process.env.VIDBRICKS_WORKSPACE_TRANSPORT!=='loopback';
+  const args=[agent,'studio','--no-open',...(desktopFile?['--desktop-file']:[]),'--composition',plan.composition];
   let ready=false,reason=ui('编辑器启动失败，请重试。','Editor failed to start. Please retry.');
   const defaultReason=reason;
   const timer=setTimeout(()=>{reason=ui('启动超时。请检查工程后重试。', 'Startup timed out. Check the project and retry.');stopActive();},90000);

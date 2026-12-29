@@ -28,7 +28,8 @@ const env={HOME:temp,USERPROFILE:temp,TEMP:temp,TMP:temp,TMPDIR:temp,
   VIDBRICKS_TOOL_CACHE:path.join(temp,'离线 渲染'),PLAYWRIGHT_BROWSERS_PATH:path.join(temp,'no-browsers'),
   NODE_OPTIONS:'--import='+new URL('../scripts/desktop/offline.mjs',import.meta.url).href,VIDBRICKS_AUDIT:audit,
   VIDBRICKS_SYSTEM_PI:'off',npm_config_cache:path.join(temp,'empty-cache'),
-  VIDBRICKS_HOME:path.join(temp,'state'),VIDBRICKS_PORT:String(server.address().port),npm_config_offline:'true'};
+  VIDBRICKS_HOME:path.join(temp,'state'),VIDBRICKS_PORT:String(server.address().port),
+  VIDBRICKS_WORKSPACE_TRANSPORT:'loopback',npm_config_offline:'true'};
 if(win){
   for(const key of ['SystemRoot','WINDIR','ComSpec','PATHEXT','ProgramFiles','ProgramFiles(x86)','ProgramData','PROCESSOR_ARCHITECTURE'])if(process.env[key])env[key]=process.env[key];
   env.UV_THREADPOOL_SIZE='12';

@@ -25,6 +25,14 @@ test('macOS workspace 取消时终止带 IPC 的 active 子进程',()=>{
   assert.match(workspace,/编辑器进程在启动时被系统终止/);
 });
 
+test('便携包回归可显式使用回环传输完成导出对照',()=>{
+  const workspace=readFileSync(new URL('../macos/workspace.mjs',import.meta.url),'utf8');
+  assert.match(workspace,/VIDBRICKS_WORKSPACE_TRANSPORT!=='loopback'/);
+  assert.match(workspace,/desktopFile\?\['--desktop-file'\]:\[\]/);
+  const smoke=readFileSync(new URL('../macos/smoke.mjs',import.meta.url),'utf8');
+  assert.match(smoke,/VIDBRICKS_WORKSPACE_TRANSPORT:'loopback'/);
+});
+
 test('macOS WKWebView 自定义地址自动进入内存通道',()=>{
   const html=fileEditorHtml({token:'a'.repeat(64),claimEditor:'()=>true',script:'window.__editorReady=true;'});
   assert.match(html,/location\.protocol==='vidbricks:'/);
