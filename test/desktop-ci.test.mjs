@@ -19,7 +19,7 @@ test('only a successful main rehearsal with both desktop and Windows groups can 
   assert(eligible(run,'abc'));
   for(const change of [{head_sha:'def'},{head_branch:'test'},{event:'push'},{path:'other.yml'},
     {status:'in_progress'},{conclusion:'failure'}])assert(!eligible({...run,...change},'abc'));
-  const jobs=['windows-checks (unit)','windows-checks (runtime-1)','windows-checks (runtime-2)',
+  const jobs=['preflight','windows-checks (unit)','windows-checks (runtime-1)','windows-checks (runtime-2)',
     'windows-checks (runtime-3)','windows-checks (integration)','desktop (windows-latest)',
     'desktop (macos-26)','acceptance'].map(name=>({name,conclusion:'success'}));
   assert(fullPass(jobs));
@@ -31,8 +31,17 @@ test('only a successful main rehearsal with both desktop and Windows groups can 
 
 test('正式预演与预览包的 Windows 全量检查路径互斥',()=>{
   const workflow=fs.readFileSync(path.join(path.resolve(import.meta.dirname,'..'),'.github/workflows/release.yml'),'utf8');
+  assert.match(workflow,/concurrency:\n  group: vidbricks-release-/);
+  assert.match(workflow,/preflight:/);
+  assert.match(workflow,/release-preflight\.mjs/);
+  assert.match(workflow,/needs: \[identity, preflight\]/);
+  assert.match(workflow,/github\.run_attempt <= 2/);
+  assert.match(workflow,/release-summary:/);
+  assert.match(workflow,/ATTEMPT: \$\{\{ github\.run_attempt \}\}/);
+  assert.match(workflow,/未启动/);
   assert.match(workflow,/if: inputs\.rehearse && inputs\.platform != 'macos'/);
   assert.match(workflow,/fail-fast: true/);
+  assert.match(workflow,/desktop:\n    needs: \[identity, preflight\]/);
   assert.match(workflow,/if: runner\.os == 'Windows' && env\.VIDBRICKS_PREVIEW == '1' && inputs\.rehearse != true/);
 });
 

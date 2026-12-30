@@ -1,4 +1,7 @@
 name: 独立编辑验收与发布
+concurrency:
+  group: vidbricks-release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 on:
   workflow_dispatch:
     inputs:
@@ -28,6 +31,7 @@ jobs:
       candidate: ${{ steps.baseline.outputs.candidate }}
       mode: ${{ steps.baseline.outputs.mode }}
       promote: ${{ steps.baseline.outputs.promote }}
+      sha: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,9 +66,46 @@ jobs:
         if: steps.baseline.outcome == 'skipped'
         id: preview
         run: node scripts/desktop/test-package.mjs ci
-  windows-checks:
+      - name: 限制正式验收重试次数
+        if: github.event_name == 'workflow_dispatch' && inputs.rehearse && github.run_attempt > 2
+        run: |
+          echo '正式验收最多允许两次尝试。同一失败超过两次时应先完成根因分析，再启动新的候选提交。' >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+  preflight:
     needs: identity
-    if: inputs.rehearse && inputs.platform != 'macos'
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.identity.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            runtime/package-lock.json
+            scripts/render/package-lock.json
+      - name: 安装预检依赖
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix runtime ci --ignore-scripts --no-audit --no-fund
+          npm --prefix scripts/render ci --ignore-scripts --no-audit --no-fund
+      - name: 锁定候选提交并运行快速预检
+        env:
+          CANDIDATE_TAG: ${{ needs.identity.outputs.candidate }}
+          ACCEPTANCE_MODE: ${{ needs.identity.outputs.mode }}
+        run: |
+          node scripts/desktop/release-preflight.mjs
+          npm test
+          node --test test/desktop-ci.test.mjs test/artifact-audit.test.mjs test/windows-webview2.test.mjs
+  windows-checks:
+    needs: [identity, preflight]
+    if: inputs.rehearse && inputs.platform != 'macos' && needs.preflight.result == 'success' && github.run_attempt <= 2
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
@@ -79,6 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.identity.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -108,10 +150,11 @@ jobs:
         shell: pwsh
         run: ./scripts/desktop/windows-checks.ps1 -Phase ${{ matrix.phase }}
   desktop:
-    needs: identity
-    if: needs.identity.outputs.promote != 'true'
+    needs: [identity, preflight]
+    if: needs.identity.outputs.promote != 'true' && needs.preflight.result == 'success' && github.run_attempt <= 2
     strategy:
-      fail-fast: false
+      # 一端失败时停止另一端的同轮重复消耗。成功发布仍要求两端全部通过。
+      fail-fast: true
       matrix:
         os: >-
           ${{ fromJSON(
@@ -134,6 +177,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.identity.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -482,8 +526,8 @@ jobs:
           compression-level: 0
           overwrite: true
   acceptance:
-    needs: [identity, windows-checks, desktop]
-    if: inputs.rehearse && inputs.platform == 'both' && github.ref == 'refs/heads/main'
+    needs: [identity, preflight, windows-checks, desktop]
+    if: inputs.rehearse && inputs.platform == 'both' && github.ref == 'refs/heads/main' && needs.preflight.result == 'success' && github.run_attempt <= 2
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -491,6 +535,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.identity.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -504,6 +549,63 @@ jobs:
         run: |
           node scripts/desktop/accepted-assets.mjs audit
           test -s "docs/releases/$CANDIDATE_TAG.md"
+  release-summary:
+    needs: [identity, preflight, windows-checks, desktop, acceptance, publish]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: 汇总实际耗时和门禁状态
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          STARTED_AT: ${{ github.run_started_at }}
+          SHA: ${{ needs.identity.outputs.sha }}
+          PREFLIGHT: ${{ needs.preflight.result }}
+          WINDOWS: ${{ needs.windows-checks.result }}
+          DESKTOP: ${{ needs.desktop.result }}
+          ACCEPTANCE: ${{ needs.acceptance.result }}
+          PUBLISH: ${{ needs.publish.result }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const response=await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.RUN_ID}/jobs?per_page=100`,{
+            headers:{Authorization:`Bearer ${process.env.GH_TOKEN}`,Accept:'application/vnd.github+json'}
+          });
+          if(!response.ok)throw Error(`读取任务耗时失败：${response.status}`);
+          const {jobs}=await response.json();
+          const started=Date.parse(process.env.STARTED_AT);
+          const elapsed=Math.max(0,Math.floor((Date.now()-started)/1000));
+          const format=seconds=>`${Math.floor(seconds/60)}分 ${seconds%60}秒`;
+          const duration=(startedAt,completedAt)=>{
+            if(!startedAt)return '未启动';
+            const start=Date.parse(startedAt);
+            const end=Date.parse(completedAt??new Date().toISOString());
+            if(!Number.isFinite(start)||!Number.isFinite(end))return '未知';
+            return format(Math.max(0,Math.floor((end-start)/1000)));
+          };
+          const lines=[
+            '### 发布编排摘要',
+            `- 候选提交：\`${process.env.SHA}\``,
+            `- 第 ${process.env.ATTEMPT} 次运行`,
+            `- 本次运行实际耗时：**${format(elapsed)}**（${elapsed} 秒）`,
+            `- 预检：${process.env.PREFLIGHT}`,
+            `- Windows 全量检查：${process.env.WINDOWS}`,
+            `- 双端桌面检查：${process.env.DESKTOP}`,
+            `- 原包回读：${process.env.ACCEPTANCE}`,
+            `- 发布：${process.env.PUBLISH}`,
+            '',
+            '| 任务 | 结果 | 用时 |',
+            '| --- | --- | --- |',
+            ...jobs.filter(job=>job.name!=='release-summary').map(job=>{
+              return `| ${job.name} | ${job.conclusion??job.status} | ${duration(job.started_at,job.completed_at)} |`;
+            })
+          ];
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\n')+'\n');
+          console.log(lines.join('\n'));
+          NODE
   publish:
     needs: identity
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.identity.outputs.promote == 'true'
