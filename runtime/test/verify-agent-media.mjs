@@ -102,14 +102,19 @@ installAuthor(executable,async({call:invoke,prompt:message,images,send})=>{
   const repaired=await read();
   repaired.objects.find(n=>n.part==='Badge').repeat=repaired.editableSets[0].count;
   await write(repaired);
+  // Render the repaired revision before verification, not just the two
+  // earlier solid-colour drafts. Require the actual first frame.
+  const first=await call('video_frames',{frames:[0],maxEdge:240});
+  assert.equal(first.details.frames[0].frame,0);
+  assert(first.content.some(block=>block.type==='image'));
   const check=await call('video_verify');
   assert(check.content.some(b=>b.type==='image'&&b.mimeType==='image/png'));
   const observed=data(await call('video_task',{section:'evidence'}));
   assert.equal(observed.counts.frameErrors,0);
   assert.equal(observed.sources.length,2);
   assert(observed.sources.every(s=>s.frames.length===8&&s.revision===revisions[s.asset]));
-  assert.deepEqual(observed.drafts.flatMap(d=>d.frames),[100,101]);
-  assert.equal(new Set(observed.drafts.map(d=>d.revision)).size,2);
+  assert.deepEqual(observed.drafts.flatMap(d=>d.frames),[100,101,0]);
+  assert.equal(new Set(observed.drafts.map(d=>d.revision)).size,3);
   return '已完成字母泡泡动画';
 });
 const editor=await startEditor({directory,executable,hotfixes:hotfixStore({home:out})});
@@ -135,6 +140,14 @@ try{
       };
     });
     await page.goto(editor.url);
+    for(const name of fs.readdirSync(path.join(directory,'public')).filter(name=>name.endsWith('.svg'))){
+      const bytes=fs.readFileSync(path.join(directory,'public',name));
+      await page.evaluate(async(name,base64)=>{
+        const image=new Image();
+        image.src='data:image/svg+xml;base64,'+base64;
+        try{await image.decode();}catch(error){throw Error(name+' 原件解码失败 '+error);}
+      },name,bytes.toString('base64'));
+    }
     await page.waitForFunction(()=>window.vidbricks);
     await page.click('#assistant');
     await page.waitForSelector('#agentPicker option[value="pi"]');

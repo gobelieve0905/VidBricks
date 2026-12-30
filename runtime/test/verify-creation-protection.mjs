@@ -89,6 +89,13 @@ try{
     assert.equal(delivery.status,'passed',JSON.stringify(delivery));
     return '完成图层修改';
   });
+  const waitForCandidate=async page=>{
+    // Approval starts the draft write, frame reads and verification. The
+    // editor unlocks mode in the same finally block that updates Accept.
+    await page.waitForFunction(()=>document.querySelector('#aiMode')?.disabled===false,{timeout:120000});
+    assert(await page.$eval('#aiAccept',button=>button.matches(':enabled')&&button.getClientRects().length>0),
+      '任务结束后没有可采用的候选');
+  };
   const approve=async page=>{
     const selector='#aiSheet .designApprove:enabled';
     await page.waitForSelector(selector,{visible:true});
@@ -111,7 +118,7 @@ try{
         assert(await page.$eval('#aiAccept',n=>n.hidden||n.disabled));
         return;
       }
-      try{await approve(page);await page.waitForSelector('#aiAccept:enabled',{visible:true});}
+      try{await approve(page);await waitForCandidate(page);}
       catch(err){if(fs.existsSync(executable+'.log'))console.error(fs.readFileSync(executable+'.log','utf8'));console.error(errors,await page.$eval('#aiSheet',n=>n.innerText.slice(-500)));throw err;}
     };
     const ready=()=>page.waitForFunction(()=>window.vidbricks?.sequences().some(n=>n.id==='sky'&&n.locked));
@@ -244,7 +251,7 @@ try{
     await page.click('#aiRequest');
     try{
       await approve(page);
-      await page.waitForSelector('#aiAccept:enabled',{visible:true});
+      await waitForCandidate(page);
       await page.click('#aiAccept');
       await page.waitForFunction(()=>window.vidbricks.composition().timing.events[1].sources.length===4);
       await page.click('#save');await page.waitForFunction(()=>document.querySelector('#status').textContent==='已保存');
