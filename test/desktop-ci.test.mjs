@@ -30,7 +30,7 @@ test('only a successful main rehearsal with both desktop and Windows groups can 
 });
 
 test('正式预演与预览包的 Windows 全量检查路径互斥',()=>{
-  const workflow=fs.readFileSync(path.join(path.resolve(import.meta.dirname,'..'),'.github/workflows/release.yml'),'utf8');
+  const workflow=fs.readFileSync(path.join(path.resolve(import.meta.dirname,'..'),'.github/workflows/release.yml'),'utf8').replace(/\r\n/g,'\n');
   assert.match(workflow,/concurrency:\n  group: vidbricks-release-/);
   assert.match(workflow,/preflight:/);
   assert.match(workflow,/release-preflight\.mjs/);
