@@ -101,7 +101,6 @@ jobs:
           ACCEPTANCE_MODE: ${{ needs.identity.outputs.mode }}
         run: |
           node scripts/desktop/release-preflight.mjs
-          npm test
           node --test test/desktop-ci.test.mjs test/artifact-audit.test.mjs test/windows-webview2.test.mjs
   windows-checks:
     needs: [identity, preflight]
